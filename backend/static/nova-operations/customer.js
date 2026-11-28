@@ -19,13 +19,14 @@
   }
 
   async function api(path, options) {
-    var headers = {"Accept": "application/json"};
-    if (options && options.headers) Object.assign(headers, options.headers);
-    if (session() && session().getAuthHeaders) Object.assign(headers, session().getAuthHeaders());
-    else if (token()) headers.Authorization = "Bearer " + token();
     var request = Object.assign({cache: "no-store", credentials: "same-origin"}, options || {});
+    var headers = {"Accept": "application/json"};
+    if (request.headers) Object.assign(headers, request.headers);
     request.headers = headers;
-    var response = await fetch(path, request);
+    var current = session();
+    var response = current && current.authFetch
+      ? await current.authFetch(path, request)
+      : await fetch(path, request);
     var body = null;
     try { body = await response.json(); } catch (err) { body = null; }
     if (!response.ok) {
@@ -79,7 +80,8 @@
   }
 
   async function boot() {
-    if (session() && session().restore) session().restore();
+    if (session() && session().ensureReady) await session().ensureReady();
+    else if (session() && session().restore) session().restore();
     if (new URLSearchParams(window.location.search).get("signin") === "1") el("login-email").focus();
     if (!token()) {
       showAccount(false);

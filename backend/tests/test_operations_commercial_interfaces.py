@@ -121,6 +121,14 @@ def test_dedicated_interfaces_and_purchase_route():
         assert f"/nova/operations/customer?signin=1&amp;operations_package={package}" in pricing
     assert script.count(ORIGIN) == 1
     assert "checkout.stripe.com" not in pricing
+    customer_js = (ROOT / "backend" / "static" / "nova-operations" / "customer.js").read_text(encoding="utf-8")
+    owner_js = (ROOT / "backend" / "static" / "nova-operations" / "owner.js").read_text(encoding="utf-8")
+    assert "current.authFetch(path, request)" in customer_js
+    assert "session().ensureReady" in customer_js
+    assert 'current.authFetch("/api/nova/work/operations/owner/storage-probe", request)' in owner_js
+    assert "session().ensureReady" in owner_js
+    assert customer_js.count('fetch("/api/auth/login"') == 1
+    assert owner_js.count('fetch("/api/auth/login"') == 1
 
 
 def test_authenticated_packages_stay_closed_and_isolated(customer_client):

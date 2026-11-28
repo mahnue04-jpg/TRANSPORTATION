@@ -11,7 +11,8 @@
   }
 
   async function boot() {
-    if (session() && session().restore) session().restore();
+    if (session() && session().ensureReady) await session().ensureReady();
+    else if (session() && session().restore) session().restore();
     signedIn(!!token());
     status(token() ? "Owner controls are available. The storage test has not run." : "Sign in with the owner account.");
   }
@@ -59,12 +60,16 @@
     status("Running the private storage round trip…");
     el("probe-result").textContent = "";
     try {
-      var headers = {"Accept": "application/json", "X-Nova-Owner-Action": "run-synthetic-storage-probe"};
-      if (session() && session().getAuthHeaders) Object.assign(headers, session().getAuthHeaders());
-      headers["X-Nova-Owner-Action"] = "run-synthetic-storage-probe";
-      var response = await fetch("/api/nova/work/operations/owner/storage-probe", {
-        method: "POST", cache: "no-store", credentials: "same-origin", headers: headers
-      });
+      var request = {
+        method: "POST",
+        cache: "no-store",
+        credentials: "same-origin",
+        headers: {"Accept": "application/json", "X-Nova-Owner-Action": "run-synthetic-storage-probe"}
+      };
+      var current = session();
+      var response = current && current.authFetch
+        ? await current.authFetch("/api/nova/work/operations/owner/storage-probe", request)
+        : await fetch("/api/nova/work/operations/owner/storage-probe", request);
       if (response.status === 403) {
         status("Owner access is required.");
         return;
