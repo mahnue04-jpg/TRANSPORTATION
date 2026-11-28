@@ -201,8 +201,8 @@ def test_customer_paths_and_price_consistency() -> None:
     for package in ("starter", "starter_49", "launch_99", "business_299"):
         assert f'data-operations-package="{package}"' in pricing
         assert f'data-operations-package="{package}"' in operations
-        assert f"operations_package={package}" in pricing
-        assert f"operations_package={package}" in operations
+        assert f"https://nova-operations-checkout-sandbox.onrender.com/nova/operations/customer?signin=1&amp;operations_package={package}" in pricing
+        assert f"https://nova-operations-checkout-sandbox.onrender.com/nova/operations/customer?signin=1&amp;operations_package={package}" in operations
         assert package + ": true" in script
     assert "Sign in to purchase" in pricing
     assert "Sign in to purchase" in operations
@@ -259,7 +259,7 @@ def test_one_catalog_card_per_product() -> None:
         if "tests" in path.parts:
             continue
         text = path.read_text(encoding="utf-8")
-        rel = str(path.relative_to(ROOT))
+        rel = path.relative_to(ROOT).as_posix()
         if "product-visual-card" in text and rel not in {"products/index.html", "index.html"}:
             visual_outside.append(rel)
         for product in PRODUCTS:

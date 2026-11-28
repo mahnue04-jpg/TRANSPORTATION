@@ -24,7 +24,7 @@ import operations_payment_intake as intake
 
 
 ROOT = Path(__file__).resolve().parents[2]
-ORIGIN = "https://amicor-health-isf-py.onrender.com"
+ORIGIN = "https://nova-operations-checkout-sandbox.onrender.com"
 PACKAGES = {
     "starter": 999,
     "starter_49": 4900,
@@ -119,8 +119,9 @@ def test_dedicated_interfaces_and_purchase_route():
     assert 'next.pathname === "/nova/operations/customer"' in script
     for package in PACKAGES:
         assert package + ": true" in script
-        assert f"/nova/operations/customer?signin=1&amp;operations_package={package}" in pricing
-        assert f"/nova/operations/customer?signin=1&amp;operations_package={package}" in operations_page
+        purchase = f"{ORIGIN}/nova/operations/customer?signin=1&amp;operations_package={package}"
+        assert purchase in pricing
+        assert purchase in operations_page
     assert "operations-checkout.js" in operations_page
     assert script.count(ORIGIN) == 1
     assert "checkout.stripe.com" not in pricing

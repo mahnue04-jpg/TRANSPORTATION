@@ -1,6 +1,6 @@
 (function () {
   "use strict";
-  var APP_ORIGIN = "https://amicor-health-isf-py.onrender.com";
+  var APP_ORIGIN = "https://nova-operations-checkout-sandbox.onrender.com";
   var PACKAGES = {
     starter: true,
     starter_49: true,

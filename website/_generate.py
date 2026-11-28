@@ -175,7 +175,7 @@ def page(
         nav.append(f'<a href="{href}"{current_attr}>{label}</a>')
     nav_html = "\n          ".join(nav)
     checkout_script = ""
-    if path == "/pricing/":
+    if path in {"/pricing/", "/nova-operations/"}:
         checkout_script = f'\n  <script src="{prefix}assets/js/operations-checkout.js"></script>'
     return f"""<!DOCTYPE html>
 <html lang="en">
