@@ -16,6 +16,10 @@ from sqlalchemy.orm import Session
 
 from app.auth import UserContext, get_current_user_context
 from app.core.nova.work_revenue.operations_customer_fulfillment import customer_fulfillment
+from app.core.nova.work_revenue.operations_customer_registration import (
+    OperationsCustomerRegistration,
+    register_operations_customer,
+)
 from app.db.session import get_db
 
 router = APIRouter(prefix="/api/nova/operations", tags=["nova-operations-checkout"])
@@ -63,6 +67,7 @@ def public_sales_enabled() -> bool:
 
 def require_verified_customer(db: Session, user: UserContext) -> UserContext:
     """Bind checkout to the signed-in account, never to a body field."""
+    from app.auth import ROLE_OPERATIONS_CUSTOMER, get_user_authorized_roles
     from app.core.nova.signup.isolation import _operator_owner_emails
     from app.db.models import User as PlatformUser
 
@@ -89,6 +94,11 @@ def require_verified_customer(db: Session, user: UserContext) -> UserContext:
         or str(getattr(row, "organization_id", "") or "") != organization_id
     ):
         raise HTTPException(status_code=403, detail="Verified customer account required")
+    if (
+        str(getattr(row, "role", "") or "") != ROLE_OPERATIONS_CUSTOMER
+        or get_user_authorized_roles(row) != {ROLE_OPERATIONS_CUSTOMER}
+    ):
+        raise HTTPException(status_code=403, detail="Operations customer account required")
     return user
 
 
@@ -191,6 +201,15 @@ def get_operations_fulfillment(
     report["authenticated"] = True
     report["sales_enabled"] = public_sales_enabled()
     return report
+
+
+@router.post("/register", status_code=201)
+def post_operations_customer_registration(
+    body: OperationsCustomerRegistration,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    return register_operations_customer(db, request, body)
 
 
 @router.post("/checkout")

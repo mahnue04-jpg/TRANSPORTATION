@@ -40,6 +40,8 @@ class Account:
         self.is_active = True
         self.is_verified = True
         self.organization_id = "org-1"
+        self.role = "operations_customer"
+        self.authorized_roles = '["operations_customer"]'
         for key, value in changes.items():
             setattr(self, key, value)
 

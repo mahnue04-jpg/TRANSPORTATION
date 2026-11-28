@@ -80,17 +80,16 @@ def test_customer_registration_reaches_all_four_packages_while_sales_stay_closed
     client = TestClient(app)
 
     denied_owner = client.post(
-        "/api/auth/register",
+        "/api/nova/operations/register",
         json={
             "email": owner_email,
             "password": PASSWORD,
             "display_name": "Operations Owner",
-            "role": "staff",
             "organization_name": "Owner Must Not Register",
         },
     )
     assert denied_owner.status_code == 403
-    assert denied_owner.json()["detail"] == "Owner accounts cannot self-register as customers"
+    assert denied_owner.json()["detail"] == "Owner accounts cannot register as Operations customers"
 
     with SessionLocal() as db:
         db.add(User(
@@ -117,12 +116,11 @@ def test_customer_registration_reaches_all_four_packages_while_sales_stay_closed
     assert owner_checkout.json()["detail"] == "Owner accounts cannot open customer checkout"
 
     created = client.post(
-        "/api/auth/register",
+        "/api/nova/operations/register",
         json={
             "email": customer_email,
             "password": PASSWORD,
             "display_name": "Synthetic Customer",
-            "role": "staff",
             "organization_name": "Synthetic Operations Customer",
         },
     )
@@ -131,6 +129,7 @@ def test_customer_registration_reaches_all_four_packages_while_sales_stay_closed
         customer = db.query(User).filter(User.email == customer_email).one()
         assert customer.is_active is True
         assert customer.is_verified is True
+        assert customer.role == "operations_customer"
         assert customer.organization_id
         assert customer.organization_id != "owner-org-1"
         customer_id = customer.id
@@ -329,3 +328,174 @@ def test_customer_registration_reaches_all_four_packages_while_sales_stay_closed
             ),
         )
     assert owner_download.value.status_code == 403
+
+
+def test_operations_customers_are_isolated_from_owners_and_other_organizations(monkeypatch):
+    monkeypatch.setenv("NOVA_STRIPE_LIVE_ENABLED", "false")
+    monkeypatch.setenv("NOVA_OPERATIONS_CUSTOMER_SALES_ENABLED", "false")
+    init_platform_db()
+    ensure_auth_schema()
+    ensure_health_isf_schema()
+    client = TestClient(app)
+    owner_email = str(OPERATOR_ACCOUNT_GRANTS[0]["email"]).strip().lower()
+
+    def register(email: str, organization: str, **extra):
+        body = {
+            "email": email,
+            "password": PASSWORD,
+            "display_name": "Synthetic Customer",
+            "organization_name": organization,
+        }
+        body.update(extra)
+        return client.post("/api/nova/operations/register", json=body)
+
+    first = register("alpha-customer@example.invalid", "Isolated Operations Alpha", role="admin")
+    assert first.status_code == 201, first.text
+    second = register("beta-customer@example.invalid", "Isolated Operations Beta")
+    assert second.status_code == 201, second.text
+    assert first.json()["organization_id"] != second.json()["organization_id"]
+
+    joined = register("gamma-customer@example.invalid", "isolated operations alpha")
+    assert joined.status_code == 409
+    assert joined.json()["detail"] == "An Operations customer cannot join an existing organization"
+    shared = register("delta-customer@example.invalid", "Amicor Health")
+    assert shared.status_code == 400
+    assert register(owner_email, "Owner Isolated Org").status_code == 403
+
+    with SessionLocal() as db:
+        alpha = db.query(User).filter(User.email == "alpha-customer@example.invalid").one()
+        beta = db.query(User).filter(User.email == "beta-customer@example.invalid").one()
+        assert alpha.role == "operations_customer"
+        assert alpha.organization_id != beta.organization_id
+        assert db.query(User).filter(User.organization_id == alpha.organization_id).count() == 1
+        db.add(User(
+            id="staff-checkout-1",
+            email="platform-staff@example.invalid",
+            hashed_password=hash_password(PASSWORD),
+            display_name="Platform Staff",
+            role="staff",
+            session_role="staff",
+            organization_name="Isolated Operations Alpha",
+            organization_id=alpha.organization_id,
+            is_active=True,
+            is_verified=True,
+        ))
+        db.commit()
+        alpha_id, alpha_org = alpha.id, alpha.organization_id
+        beta_id, beta_org = beta.id, beta.organization_id
+
+    platform = client.post(
+        "/api/auth/register",
+        json={
+            "email": "platform-user@example.invalid",
+            "password": PASSWORD,
+            "display_name": "Platform User",
+            "role": "staff",
+            "organization_name": "Platform Registration Org",
+        },
+    )
+    assert platform.status_code == 201, platform.text
+    operations_role = client.post(
+        "/api/auth/register",
+        json={
+            "email": "platform-operations-role@example.invalid",
+            "password": PASSWORD,
+            "display_name": "Platform User",
+            "role": "operations_customer",
+            "organization_name": "Platform Role Org",
+        },
+    )
+    assert operations_role.status_code == 403
+    with SessionLocal() as db:
+        platform_user = db.query(User).filter(User.email == "platform-user@example.invalid").one()
+        assert platform_user.is_verified is not True
+        assert platform_user.role == "staff"
+
+    alpha_token = _login(client, "alpha-customer@example.invalid")
+    beta_token = _login(client, "beta-customer@example.invalid")
+    staff_token = _login(client, "platform-staff@example.invalid")
+    platform_token = _login(client, "platform-user@example.invalid")
+    for package, amount in PACKAGES.items():
+        for token in (alpha_token, beta_token):
+            intent = client.get(
+                "/api/nova/operations/checkout",
+                params={"package": package},
+                headers=_auth(token),
+            )
+            assert intent.status_code == 200, intent.text
+            assert intent.json()["amount_cents"] == amount
+            assert intent.json()["sales_enabled"] is False
+    staff_checkout = client.get(
+        "/api/nova/operations/checkout",
+        params={"package": "starter"},
+        headers=_auth(staff_token),
+    )
+    assert staff_checkout.status_code == 403
+    assert staff_checkout.json()["detail"] == "Operations customer account required"
+    platform_checkout = client.get(
+        "/api/nova/operations/checkout",
+        params={"package": "business_299"},
+        headers=_auth(platform_token),
+    )
+    assert platform_checkout.status_code == 403
+    assert platform_checkout.json()["detail"] == "Verified customer account required"
+    switched = client.post(
+        "/api/auth/switch-role",
+        json={"role": "admin"},
+        headers=_auth(alpha_token),
+    )
+    assert switched.status_code == 403
+    probe = client.post(
+        "/api/nova/work/operations/owner/storage-probe",
+        headers={**_auth(alpha_token), "X-Nova-Owner-Action": "run-synthetic-storage-probe"},
+    )
+    assert probe.status_code == 403
+
+    from app.core.nova.work_revenue import operations_customer_delivery as delivery
+    monkeypatch.setattr(delivery, "_guard", lambda db: None)
+    monkeypatch.setattr(
+        delivery, "_exact_paid_lead",
+        lambda *args, **kwargs: SimpleNamespace(id="lead-1", work_email="alpha-customer@example.invalid"),
+    )
+    monkeypatch.setattr(
+        delivery.csv_jobs, "_owned",
+        lambda *args, **kwargs: {
+            "status": "APPROVED_FOR_DOWNLOAD", "engagement_id": "eng-1", "task_id": "task-1",
+            "output_sha256": "b" * 64,
+        },
+    )
+    monkeypatch.setattr(delivery.csv_jobs, "download_review", lambda *args, **kwargs: b"name\nAlpha\n")
+
+    class _AlphaGrant:
+        def execute(self, _statement):
+            return self
+
+        def mappings(self):
+            return self
+
+        def first(self):
+            return {
+                "job_id": "synthetic-job", "organization_id": "owner-org-1",
+                "owner_user_id": "owner-checkout-1", "engagement_id": "eng-1", "task_id": "task-1",
+                "lead_id": "lead-1", "recipient_user_id": alpha_id,
+                "recipient_organization_id": alpha_org, "output_sha256": "b" * 64,
+                "expires_at": datetime.now(timezone.utc) + timedelta(minutes=30),
+                "revoked_at": None,
+            }
+
+    assert delivery.recipient_download(
+        _AlphaGrant(), job_id="synthetic-job",
+        user=SimpleNamespace(
+            id=alpha_id, organization_id=alpha_org, email="alpha-customer@example.invalid",
+            is_active=True, is_verified=True,
+        ),
+    ) == b"name\nAlpha\n"
+    with pytest.raises(HTTPException) as cross_org:
+        delivery.recipient_download(
+            _AlphaGrant(), job_id="synthetic-job",
+            user=SimpleNamespace(
+                id=beta_id, organization_id=beta_org, email="beta-customer@example.invalid",
+                is_active=True, is_verified=True,
+            ),
+        )
+    assert cross_org.value.status_code == 403

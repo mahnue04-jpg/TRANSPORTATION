@@ -47,6 +47,7 @@ ROLE_COMPLIANCE_OFFICER = "compliance_officer"
 ROLE_SUPERVISOR = "supervisor"
 ROLE_DRIVER_SUPPORT = "driver_support"
 ROLE_MEDICAL_COORDINATOR = "medical_coordinator"
+ROLE_OPERATIONS_CUSTOMER = "operations_customer"
 VALID_ROLES = {
     ROLE_ADMIN,
     ROLE_DISPATCHER,
@@ -60,6 +61,7 @@ VALID_ROLES = {
     ROLE_SUPERVISOR,
     ROLE_DRIVER_SUPPORT,
     ROLE_MEDICAL_COORDINATOR,
+    ROLE_OPERATIONS_CUSTOMER,
 }
 DEFAULT_ROLE = ROLE_STAFF
 
@@ -232,6 +234,7 @@ ROLE_DEFAULT_AUTHORIZED: dict[str, tuple[str, ...]] = {
     ROLE_DRIVER_SUPPORT: (ROLE_DRIVER_SUPPORT, ROLE_STAFF),
     ROLE_MEDICAL_COORDINATOR: (ROLE_MEDICAL_COORDINATOR, ROLE_STAFF),
     ROLE_ANALYTICS_READONLY: (ROLE_ANALYTICS_READONLY,),
+    ROLE_OPERATIONS_CUSTOMER: (ROLE_OPERATIONS_CUSTOMER,),
 }
 
 
@@ -1153,9 +1156,8 @@ def register(req: RegisterRequest, request: Request, db: Session = Depends(get_d
     role = normalize_role(req.role)
     if role in {ROLE_ADMIN, ROLE_SUPER_ADMIN_SUPPORT}:
         raise HTTPException(status_code=403, detail="Privileged roles cannot self-register")
-    from app.core.nova.signup.isolation import _operator_owner_emails
-    if req.email.strip().lower() in _operator_owner_emails():
-        raise HTTPException(status_code=403, detail="Owner accounts cannot self-register as customers")
+    if role == ROLE_OPERATIONS_CUSTOMER:
+        raise HTTPException(status_code=403, detail="Operations customers register through Nova Operations")
 
     organization_id, organization_name = _resolve_registration_organization(db, req.organization_name)
     authorized_roles = ROLE_DEFAULT_AUTHORIZED.get(role, (role,))
@@ -1169,8 +1171,6 @@ def register(req: RegisterRequest, request: Request, db: Session = Depends(get_d
         session_role=role,
         organization_name=organization_name,
         organization_id=organization_id,
-        is_active=True,
-        is_verified=True,
     )
     db.add(user)
     db.commit()
