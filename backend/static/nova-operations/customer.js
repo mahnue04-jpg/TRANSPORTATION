@@ -106,6 +106,15 @@
     el("login-form").hidden = on;
   }
 
+  function checkoutDenied(err) {
+    var detail = err && err.body && typeof err.body.detail === "string" ? err.body.detail : "";
+    if (err && err.status === 401) return "Sign in again to continue.";
+    if (detail === "Owner accounts cannot open customer checkout") {
+      return "This owner account cannot purchase. Sign in with the customer account.";
+    }
+    return "This account cannot open Operations checkout.";
+  }
+
   function describeGates(fulfillment) {
     if (!fulfillment) return "Access gate: closed";
     var names = ["gate", "binding_gate", "delivery_gate", "adapter_gate", "execution_gate"];
@@ -161,7 +170,7 @@
       status("Signed in. No payment was opened.");
     } catch (err) {
       showAccount(false);
-      status(err.status === 401 ? "Sign in again to continue." : "This account cannot open Operations checkout.");
+      status(checkoutDenied(err));
     }
   }
 
@@ -197,7 +206,7 @@
       await loadAccount();
       status("Signed in. No payment was opened.");
     } catch (err) {
-      status("This account cannot open Operations checkout.");
+      status(checkoutDenied(err));
     }
   });
 

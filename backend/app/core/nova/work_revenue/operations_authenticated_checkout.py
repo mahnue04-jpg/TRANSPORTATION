@@ -63,11 +63,14 @@ def public_sales_enabled() -> bool:
 
 def require_verified_customer(db: Session, user: UserContext) -> UserContext:
     """Bind checkout to the signed-in account, never to a body field."""
+    from app.core.nova.signup.isolation import _operator_owner_emails
     from app.db.models import User as PlatformUser
 
     user_id = str(getattr(user, "user_id", "") or "")
     email = str(getattr(user, "email", "") or "").strip()
     organization_id = str(getattr(user, "organization_id", "") or "")
+    if email.casefold() in _operator_owner_emails():
+        raise HTTPException(status_code=403, detail="Owner accounts cannot open customer checkout")
     if (
         not _ACCOUNT_ID.fullmatch(user_id)
         or not _ACCOUNT_ID.fullmatch(organization_id)

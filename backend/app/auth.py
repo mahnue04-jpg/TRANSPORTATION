@@ -1153,6 +1153,9 @@ def register(req: RegisterRequest, request: Request, db: Session = Depends(get_d
     role = normalize_role(req.role)
     if role in {ROLE_ADMIN, ROLE_SUPER_ADMIN_SUPPORT}:
         raise HTTPException(status_code=403, detail="Privileged roles cannot self-register")
+    from app.core.nova.signup.isolation import _operator_owner_emails
+    if req.email.strip().lower() in _operator_owner_emails():
+        raise HTTPException(status_code=403, detail="Owner accounts cannot self-register as customers")
 
     organization_id, organization_name = _resolve_registration_organization(db, req.organization_name)
     authorized_roles = ROLE_DEFAULT_AUTHORIZED.get(role, (role,))
@@ -1166,6 +1169,8 @@ def register(req: RegisterRequest, request: Request, db: Session = Depends(get_d
         session_role=role,
         organization_name=organization_name,
         organization_id=organization_id,
+        is_active=True,
+        is_verified=True,
     )
     db.add(user)
     db.commit()
