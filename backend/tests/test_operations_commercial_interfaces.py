@@ -114,11 +114,14 @@ def test_dedicated_interfaces_and_purchase_route():
 
     script = (ROOT / "website" / "assets" / "js" / "operations-checkout.js").read_text(encoding="utf-8")
     pricing = (ROOT / "website" / "pricing" / "index.html").read_text(encoding="utf-8")
+    operations_page = (ROOT / "website" / "nova-operations" / "index.html").read_text(encoding="utf-8")
     assert 'APP_ORIGIN + "/nova/operations/customer?signin=1&operations_package="' in script
     assert 'next.pathname === "/nova/operations/customer"' in script
     for package in PACKAGES:
         assert package + ": true" in script
         assert f"/nova/operations/customer?signin=1&amp;operations_package={package}" in pricing
+        assert f"/nova/operations/customer?signin=1&amp;operations_package={package}" in operations_page
+    assert "operations-checkout.js" in operations_page
     assert script.count(ORIGIN) == 1
     assert "checkout.stripe.com" not in pricing
     customer_js = (ROOT / "backend" / "static" / "nova-operations" / "customer.js").read_text(encoding="utf-8")
@@ -128,6 +131,10 @@ def test_dedicated_interfaces_and_purchase_route():
     assert 'current.authFetch("/api/nova/work/operations/owner/storage-probe", request)' in owner_js
     assert "session().ensureReady" in owner_js
     assert customer_js.count('fetch("/api/auth/login"') == 1
+    assert 'Delivery gate: closed for " + failedEmail' in customer_js
+    assert "Download completed spreadsheet" in customer_js
+    assert "downloadSpreadsheet(path, button)" in customer_js
+    assert 'anchor.download = "nova-completed-task.csv"' in customer_js
     assert owner_js.count('fetch("/api/auth/login"') == 1
 
 

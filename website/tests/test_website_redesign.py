@@ -196,13 +196,18 @@ def test_customer_paths_and_price_consistency() -> None:
         assert "$29/month" not in text
         assert "does not collect payment" in text
     pricing = _html(PAGES["/pricing/"])
+    operations = _html(PAGES["/nova-operations/"])
     script = (ROOT / "assets" / "js" / "operations-checkout.js").read_text(encoding="utf-8")
     for package in ("starter", "starter_49", "launch_99", "business_299"):
         assert f'data-operations-package="{package}"' in pricing
+        assert f'data-operations-package="{package}"' in operations
         assert f"operations_package={package}" in pricing
+        assert f"operations_package={package}" in operations
         assert package + ": true" in script
     assert "Sign in to purchase" in pricing
+    assert "Sign in to purchase" in operations
     assert "operations-checkout.js" in pricing
+    assert "operations-checkout.js" in operations
     assert "data-operations-sales=\"disabled\"" in pricing
     assert "checkout.stripe.com" not in pricing
     assert "fetch(" not in script

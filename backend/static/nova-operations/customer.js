@@ -12,6 +12,69 @@
   function token() { return session() && session().getAccessToken ? session().getAccessToken() : ""; }
   function gate(value) { return value === "test" || value === "live" ? value : "closed"; }
   function status(message) { el("status").textContent = message; }
+  function signedInEmail() {
+    var current = session();
+    var profile = current && current.getSessionProfile ? current.getSessionProfile() : null;
+    var email = profile && profile.email ? String(profile.email).trim() : "";
+    return email.indexOf("@") > 0 && email.indexOf(" ") < 0 ? email : "";
+  }
+
+  function clearDeliveryFiles() {
+    var files = el("delivery-files");
+    if (files) files.replaceChildren();
+  }
+
+  async function downloadSpreadsheet(path, button) {
+    button.disabled = true;
+    try {
+      var request = {method: "GET", cache: "no-store", credentials: "same-origin", headers: {"Accept": "text/csv"}};
+      var current = session();
+      var response = current && current.authFetch
+        ? await current.authFetch(path, request)
+        : await fetch(path, request);
+      if (!response.ok) {
+        status("The completed spreadsheet is not available on this account.");
+        return;
+      }
+      var blob = await response.blob();
+      var url = URL.createObjectURL(blob);
+      var anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = "nova-completed-task.csv";
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      var email = signedInEmail();
+      status(email ? "Completed spreadsheet saved for " + email + "." : "Completed spreadsheet saved.");
+    } catch (err) {
+      status("The completed spreadsheet is not available on this account.");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  function showDeliveries(rows) {
+    clearDeliveryFiles();
+    var email = signedInEmail();
+    var files = el("delivery-files");
+    var offered = 0;
+    (rows || []).forEach(function (row) {
+      var path = row && typeof row.download_path === "string" ? row.download_path : "";
+      if (path.indexOf("/api/nova/work/operations/customer/deliveries/") !== 0 || !files) return;
+      var button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "Download completed spreadsheet";
+      button.addEventListener("click", function () { downloadSpreadsheet(path, button); });
+      files.appendChild(button);
+      offered += 1;
+    });
+    if (offered) {
+      el("deliveries").textContent = offered + " completed spreadsheet" + (offered === 1 ? " is" : "s are") + " ready" + (email ? " for " + email : " on this account") + ".";
+      return;
+    }
+    el("deliveries").textContent = email ? "No delivery is available for " + email + "." : "No delivery is available on this account.";
+  }
 
   function selectedPackage() {
     var key = new URLSearchParams(window.location.search).get("operations_package") || "";
@@ -60,6 +123,7 @@
       el("package-label").textContent = "No package selected";
       el("package-summary").textContent = "Return to pricing and choose Starter Plan, Starter Task, Launch Operations, or Business Operations.";
       el("gate-summary").textContent = "Access gate: closed";
+      clearDeliveryFiles();
       el("deliveries").textContent = "No package is selected.";
       return;
     }
@@ -73,9 +137,13 @@
     try {
       var deliveries = await api("/api/nova/work/operations/customer/deliveries");
       var rows = deliveries && Array.isArray(deliveries.deliveries) ? deliveries.deliveries : [];
-      el("deliveries").textContent = rows.length ? rows.length + " delivery available on this account." : "No delivery is available on this account.";
+      showDeliveries(rows);
     } catch (err) {
-      el("deliveries").textContent = err.status === 401 ? "Sign in to see deliveries." : "Delivery gate: closed";
+      clearDeliveryFiles();
+      var failedEmail = signedInEmail();
+      el("deliveries").textContent = err.status === 401
+        ? "Sign in to see deliveries."
+        : (failedEmail ? "Delivery gate: closed for " + failedEmail + "." : "Delivery gate: closed");
     }
   }
 
