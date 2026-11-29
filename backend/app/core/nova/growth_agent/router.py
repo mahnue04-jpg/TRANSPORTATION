@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import UserContext, get_current_user_context
 from app.core.nova.growth_agent.errors import GrowthAgentError
-from app.core.nova.growth_agent.flags import live_flags, widget_public_enabled
+from app.core.nova.growth_agent.flags import growth_agent_enabled, live_flags, widget_public_enabled
 from app.core.nova.growth_agent.demo import run_synthetic_demo
 from app.core.nova.growth_agent.schemas import (
     AgentStateIn,

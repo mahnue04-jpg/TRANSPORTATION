@@ -36,6 +36,44 @@ def test_growth_page_served(client: TestClient) -> None:
     assert res.status_code == 200
     assert "Growth Agent" in res.text
     assert "Synthetic" in res.text or "synthetic" in res.text.lower()
+    assert "Website inquiries" in res.text
+    assert "Supervised package" in res.text
+
+
+def test_customer_workspace_is_closed_and_tenant_scoped(client: TestClient) -> None:
+    headers = _headers(client)
+    workspace = client.get("/api/nova/growth-agent/customer/workspace", headers=headers)
+    assert workspace.status_code == 200, workspace.text
+    body = workspace.json()
+    assert body["package"] == "supervised_intake"
+    assert body["entitled"] is False
+    assert body["charge"] is False
+    assert body["sales_enabled"] is False
+    assert body["external_messaging"] is False
+    denied = client.get(
+        "/api/nova/growth-agent/customer/workspace",
+        headers=headers,
+        params={"organization_id": "other-tenant"},
+    )
+    assert denied.status_code == 403
+    checkout = client.post("/api/nova/growth-agent/customer/checkout", headers=headers, json={})
+    assert checkout.status_code == 403
+    detail = checkout.json()["detail"]
+    assert detail["charge"] is False
+    assert detail["stripe_called"] is False
+    customer = _headers(client, email="dispatcher@amicor.local")
+    customer_workspace = client.get("/api/nova/growth-agent/customer/workspace", headers=customer)
+    assert customer_workspace.status_code in {200, 403}
+    if customer_workspace.status_code == 200:
+        assert customer_workspace.json()["charge"] is False
+        assert customer_workspace.json()["entitled"] is False
+    customer_checkout = client.post(
+        "/api/nova/growth-agent/customer/checkout",
+        headers=customer,
+        json={},
+    )
+    assert customer_checkout.status_code == 403
+    assert customer_checkout.json()["detail"]["stripe_called"] is False
 
 
 def test_flags_and_plans_authenticated(client: TestClient) -> None:
