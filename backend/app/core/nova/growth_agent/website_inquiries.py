@@ -1,16 +1,21 @@
 """Read-only owner inbox interface for website-originated inquiries.
 
-No Cloudflare credentials or live source are configured here. A reviewed
-server-side adapter must be supplied before this endpoint can show real data.
-Never source credentials or a role from the browser request.
+No Cloudflare credentials are stored here. Genuine getamicor.com posts arrive
+only when the owner configures the intake token and organization. The endpoint
+does not send email or SMS.
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
+import os
+import re
+from datetime import datetime, timezone
 from typing import Any
-
 from uuid import uuid4
 
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.core.nova.growth_agent.flags import customer_inquiry_handoff_enabled, synthetic_inquiry_handoff_enabled
@@ -18,9 +23,10 @@ from app.core.nova.growth_agent.models import GaWebsiteInquiry
 from app.core.nova.growth_agent.schema_ensure import ensure_growth_agent_schema
 from app.core.nova.growth_agent.service import GrowthAgentService
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse, Response
 
-from app.auth import UserContext
+from app.auth import UserContext, check_rate_limit
 from app.core.nova.growth_agent.errors import GrowthAgentError
 from app.core.nova.growth_agent.tenant import require_growth_owner, resolve_org
 
@@ -51,15 +57,15 @@ def _local_inquiries(db: Session | None, organization_id: str) -> list[dict[str,
         return []
     return [
         {
-            "source_system": "authenticated_website_inquiry",
+            "source_system": "getamicor_website" if row.source == "getamicor.com" else "authenticated_website_inquiry",
             "source_key": row.source_key,
             "reference_id": None,
             "received_at": row.created_at.isoformat() + "Z" if row.created_at else "",
             "name": row.name,
-            "company": "",
-            "email": "",
-            "product": "supervised_intake",
-            "message": "",
+            "company": row.company or "",
+            "email": row.email or "",
+            "product": row.product or "supervised_intake",
+            "message": row.message or "",
             "consent": row.consent is True,
             "is_synthetic": row.is_synthetic is True,
             "status": row.status,
@@ -134,6 +140,9 @@ def website_inquiries(
             "is_synthetic": row.get("is_synthetic") is True,
             "status": "needs_review",
         })
+    for local in _local_inquiries(db, organization):
+        if local["source_key"] not in seen:
+            output.append(local)
     return {"synthetic_handoff_enabled": synthetic_inquiry_handoff_enabled(),
             "customer_handoff_enabled": customer_inquiry_handoff_enabled(),
             "state": "available", "source_system": "cloudflare_amicor_leads",
@@ -246,3 +255,131 @@ def dismiss_website_inquiry(
     row.status = "dismissed"
     db.commit()
     return {"source_key": key, "status": "dismissed"}
+
+
+_EMAIL = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+_PRODUCTS = frozenset({
+    "Business Services", "Ask Nova", "Nova Operations Agent", "Nova Creative Studio",
+    "Nova Casting & Auditions", "Nova Snap", "Work & Revenue", "Nova Today",
+    "AMICOR Health", "AMICOR Delivery",
+    "Lifesaver AI Care Cloud", "Home Hub", "AMICOR Farm App", "Partnership", "Other",
+    "VoiceLedger Pro", "CFSS Budget Co-Pilot", "Nova Growth Agent",
+    "Autonomous Operations Agent", "AMICOR Nova Work & Revenue", "AMICOR Nova Today",
+    "AMICOR Nova Create", "AMICOR Deliver",
+})
+
+
+class WebsiteIntakeIn(BaseModel):
+    receivedAt: str = Field(min_length=10, max_length=40)
+    name: str = Field(min_length=1, max_length=120)
+    company: str = ""
+    email: str = Field(min_length=3, max_length=254)
+    phone: str = ""
+    industry: str = ""
+    companySize: str = ""
+    product: str = Field(min_length=1, max_length=80)
+    message: str = Field(min_length=1, max_length=2000)
+    consent: bool | str = False
+    source: str = ""
+    marketingSource: str = ""
+    middle_name_confirm: str = ""
+
+
+def _plain(value: str, limit: int) -> str:
+    text = re.sub(r"<[^>]*>", "", value or "")
+    text = re.sub(r"[\u0000-\u001f\u007f]", " ", text)
+    return " ".join(text.split())[:limit]
+
+
+def _intake_key(email: str, product: str, message: str) -> str:
+    digest = hashlib.sha256(f"{email}|{product}|{message}".encode("utf-8")).hexdigest()[:32]
+    return f"lead:web:{digest}"
+
+
+def _intake_ready() -> tuple[str, str] | None:
+    token = (os.getenv("NOVA_GROWTH_WEBSITE_INTAKE_TOKEN") or "").strip()
+    organization = (os.getenv("NOVA_GA_WEBSITE_INTAKE_ORG_ID") or "").strip()
+    if len(token) < 16 or not organization or organization == "global":
+        return None
+    return token, organization
+
+
+@router.post("/website-inquiries/intake")
+def intake_website_inquiry(
+    body: WebsiteIntakeIn,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Store one getamicor.com inquiry for the configured organization."""
+    ready = _intake_ready()
+    if ready is None:
+        raise HTTPException(status_code=503, detail={"ok": False, "error": "lead_delivery_disabled"})
+    expected, organization = ready
+    supplied = (request.headers.get("authorization") or "").removeprefix("Bearer ").strip()
+    if not hmac.compare_digest(supplied, expected):
+        raise HTTPException(status_code=401, detail={"ok": False, "error": "unauthorized"})
+    if body.middle_name_confirm.strip():
+        return Response(status_code=204)
+    host = request.client.host if request.client else "unknown"
+    check_rate_limit(f"growth-website-intake:{host}", limit=5, window_s=3600)
+    name = _plain(body.name, 120)
+    email = _plain(body.email, 254).lower()
+    product = _plain(body.product, 80)
+    message = _plain(body.message, 2000)
+    consent = body.consent is True or body.consent == "yes"
+    received = body.receivedAt.strip()
+    try:
+        when = datetime.fromisoformat(received.replace("Z", "+00:00"))
+        if when.tzinfo is None:
+            raise ValueError
+        when = when.astimezone(timezone.utc)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail={"ok": False, "error": "invalid_received_at"}) from exc
+    if not name or not message:
+        raise HTTPException(status_code=400, detail={"ok": False, "error": "missing_fields"})
+    if not _EMAIL.fullmatch(email):
+        raise HTTPException(status_code=400, detail={"ok": False, "error": "invalid_email"})
+    if product not in _PRODUCTS:
+        raise HTTPException(status_code=400, detail={"ok": False, "error": "invalid_product"})
+    if not consent:
+        raise HTTPException(status_code=400, detail={"ok": False, "error": "consent_required"})
+    key = _intake_key(email, product, message)
+    ensure_growth_agent_schema(bind=db.get_bind())
+    existing = (
+        db.query(GaWebsiteInquiry)
+        .filter_by(organization_id=organization, source_key=key)
+        .one_or_none()
+    )
+    if existing is not None:
+        return JSONResponse(
+            status_code=202,
+            content={"ok": True, "stored": True, "duplicate": True, "notified": False},
+        )
+    row = GaWebsiteInquiry(
+        id=uuid4().hex,
+        organization_id=organization,
+        source_key=key,
+        name=name,
+        email=email,
+        company=_plain(body.company, 160),
+        product=product,
+        message=message,
+        source="getamicor.com",
+        consent=True,
+        is_synthetic=False,
+        status="needs_review",
+        created_at=when.replace(tzinfo=None),
+    )
+    db.add(row)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return JSONResponse(
+            status_code=202,
+            content={"ok": True, "stored": True, "duplicate": True, "notified": False},
+        )
+    return JSONResponse(
+        status_code=202,
+        content={"ok": True, "stored": True, "duplicate": False, "notified": False},
+    )

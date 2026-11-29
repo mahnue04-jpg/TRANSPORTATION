@@ -373,6 +373,15 @@ def growth_customer_confirm(
         raise
 
 
+@router.get("/billing/live-proposal")
+def growth_live_proposal(user: UserContext = Depends(require_growth_owner)) -> dict[str, Any]:
+    """Reviewed live price and webhook package. Does not call Stripe."""
+    del user
+    from app.core.nova.growth_agent.live_release import live_stripe_proposal
+
+    return live_stripe_proposal()
+
+
 @router.post("/billing/webhook")
 async def growth_billing_webhook(
     request: Request,

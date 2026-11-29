@@ -260,7 +260,7 @@
             row.is_synthetic ? data.synthetic_handoff_enabled === true : data.customer_handoff_enabled === true
           );
           return `<tr>
-            <td>${escapeHtml(row.name || row.source_key)}</td>
+            <td>${escapeHtml(row.name || row.source_key)}${row.email ? " · " + escapeHtml(row.email) : ""}${row.product ? " · " + escapeHtml(row.product) : ""}</td>
             <td>${row.consent === true ? "Recorded" : "Missing"}</td>
             <td><button type="button" class="secondary" data-inquiry="${escapeHtml(row.source_key)}" ${allowed ? "" : "disabled"}>Approve</button></td>
           </tr>`;
