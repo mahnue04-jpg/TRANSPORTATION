@@ -22,6 +22,7 @@
   </header>
   <section>
     <h2>Sign in</h2>
+    <p id="package-choice">No package selected.</p>
     <p id="status" role="status" aria-live="polite">Sign in with your Operations account.</p>
     <form id="login-form">
       <label for="login-email">Email</label>
@@ -29,6 +30,19 @@
       <label for="login-password">Password</label>
       <input id="login-password" name="password" type="password" autocomplete="current-password" required>
       <p><button type="submit" id="sign-in">Sign in</button></p>
+      <p><button type="button" id="show-register">Create an Operations account</button></p>
+    </form>
+    <form id="register-form" hidden>
+      <label for="register-name">Name</label>
+      <input id="register-name" name="name" autocomplete="name">
+      <label for="register-email">Email</label>
+      <input id="register-email" name="email" type="email" autocomplete="username" required>
+      <label for="register-organization">Organization</label>
+      <input id="register-organization" name="organization" autocomplete="organization" required minlength="3" maxlength="128">
+      <label for="register-password">Password</label>
+      <input id="register-password" name="password" type="password" autocomplete="new-password" required minlength="8">
+      <p><button type="submit" id="create-account">Create account</button></p>
+      <p><button type="button" id="show-sign-in">Use an existing account</button></p>
     </form>
   </section>
   <section id="account" hidden>

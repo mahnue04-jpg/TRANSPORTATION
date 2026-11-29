@@ -412,6 +412,13 @@ def test_operations_customers_are_isolated_from_owners_and_other_organizations(m
         assert platform_user.role == "staff"
 
     alpha_token = _login(client, "alpha-customer@example.invalid")
+    for path in (
+        "/api/health-isf/operations/workflow-overview",
+        "/api/nova/freight/shipments",
+        "/api/nova/business/dashboard",
+    ):
+        unrelated = client.get(path, headers=_auth(alpha_token))
+        assert unrelated.status_code == 403, (path, unrelated.status_code, unrelated.text)
     beta_token = _login(client, "beta-customer@example.invalid")
     staff_token = _login(client, "platform-staff@example.invalid")
     platform_token = _login(client, "platform-user@example.invalid")

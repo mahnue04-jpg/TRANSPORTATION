@@ -101,9 +101,27 @@
     return body;
   }
 
+  function showEntry(which) {
+    el("login-form").hidden = which !== "login";
+    el("register-form").hidden = which !== "register";
+  }
+
   function showAccount(on) {
     el("account").hidden = !on;
-    el("login-form").hidden = on;
+    if (on) {
+      el("login-form").hidden = true;
+      el("register-form").hidden = true;
+      return;
+    }
+    showEntry("login");
+  }
+
+  function describeSelection() {
+    var key = selectedPackage();
+    var known = PACKAGES[key];
+    el("package-choice").textContent = known
+      ? "Selected package: " + known.label + " (" + known.amount + ")."
+      : "No package selected. Return to pricing and choose Starter Plan, Starter Task, Launch Operations, or Business Operations.";
   }
 
   function checkoutDenied(err) {
@@ -156,7 +174,46 @@
     }
   }
 
+  function responseDetail(payload) {
+    return payload && typeof payload.detail === "string" ? payload.detail : "";
+  }
+
+  async function signIn(email, password) {
+    var response = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: {"Content-Type": "application/json", "Accept": "application/json"},
+      body: JSON.stringify({email: email, password: password})
+    });
+    var payload = null;
+    try { payload = await response.json(); } catch (err) { payload = null; }
+    if (!response.ok || !payload || !payload.access_token) {
+      status(responseDetail(payload) || "Sign-in was not accepted.");
+      return false;
+    }
+    if (session() && session().start) {
+      session().start({
+        userId: payload.user_id,
+        email: payload.email,
+        name: payload.display_name,
+        role: payload.role,
+        accessToken: payload.access_token,
+        refreshToken: payload.refresh_token,
+        organizationId: payload.organization_id,
+        organization_name: payload.organization_name,
+        authorizedRoles: payload.authorized_roles
+      });
+    }
+    try {
+      await loadAccount();
+      status("Signed in. No payment was opened.");
+    } catch (err) {
+      status(checkoutDenied(err));
+    }
+    return true;
+  }
+
   async function boot() {
+    describeSelection();
     if (session() && session().ensureReady) await session().ensureReady();
     else if (session() && session().restore) session().restore();
     if (new URLSearchParams(window.location.search).get("signin") === "1") el("login-email").focus();
@@ -174,40 +231,51 @@
     }
   }
 
+  el("show-register").addEventListener("click", function () {
+    showEntry("register");
+    describeSelection();
+    status("Create an Operations account. Your selected package stays on this page.");
+    el("register-email").focus();
+  });
+
+  el("show-sign-in").addEventListener("click", function () {
+    showEntry("login");
+    describeSelection();
+    status("Sign in with your Operations account.");
+    el("login-email").focus();
+  });
+
   el("login-form").addEventListener("submit", async function (event) {
     event.preventDefault();
     status("Checking your account…");
-    var response = await fetch("/api/auth/login", {
+    var accepted = await signIn(el("login-email").value, el("login-password").value);
+    if (accepted) el("login-password").value = "";
+  });
+
+  el("register-form").addEventListener("submit", async function (event) {
+    event.preventDefault();
+    status("Creating your Operations account…");
+    var email = el("register-email").value;
+    var password = el("register-password").value;
+    var response = await fetch("/api/nova/operations/register", {
       method: "POST",
       headers: {"Content-Type": "application/json", "Accept": "application/json"},
-      body: JSON.stringify({email: el("login-email").value, password: el("login-password").value})
+      body: JSON.stringify({
+        email: email,
+        password: password,
+        display_name: el("register-name").value,
+        organization_name: el("register-organization").value
+      })
     });
     var payload = null;
     try { payload = await response.json(); } catch (err) { payload = null; }
-    if (!response.ok || !payload || !payload.access_token) {
-      status("Sign-in was not accepted.");
+    if (!response.ok) {
+      status(responseDetail(payload) || "Registration was not accepted.");
       return;
     }
-    if (session() && session().start) {
-      session().start({
-        userId: payload.user_id,
-        email: payload.email,
-        name: payload.display_name,
-        role: payload.role,
-        accessToken: payload.access_token,
-        refreshToken: payload.refresh_token,
-        organizationId: payload.organization_id,
-        organization_name: payload.organization_name,
-        authorizedRoles: payload.authorized_roles
-      });
-    }
-    el("login-password").value = "";
-    try {
-      await loadAccount();
-      status("Signed in. No payment was opened.");
-    } catch (err) {
-      status(checkoutDenied(err));
-    }
+    el("register-password").value = "";
+    var accepted = await signIn(email, password);
+    if (!accepted) status("Account was created. Sign in was not accepted.");
   });
 
   el("continue-payment").addEventListener("click", async function () {

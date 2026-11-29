@@ -134,6 +134,11 @@ def test_dedicated_interfaces_and_purchase_route():
     assert 'current.authFetch("/api/nova/work/operations/owner/storage-probe", request)' in owner_js
     assert "session().ensureReady" in owner_js
     assert customer_js.count('fetch("/api/auth/login"') == 1
+    assert 'fetch("/api/nova/operations/register"' in customer_js
+    assert "organization_name: el(\"register-organization\").value" in customer_js
+    assert 'id="register-form"' in customer.text
+    assert 'id="package-choice"' in customer.text
+    assert "Selected package: " in customer_js
     assert 'Delivery gate: closed for " + failedEmail' in customer_js
     assert "Download completed spreadsheet" in customer_js
     assert "downloadSpreadsheet(path, button)" in customer_js
