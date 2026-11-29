@@ -655,3 +655,57 @@ def test_supervised_subscription_inquiry_and_scope_stay_separated(db):
     )
     assert scope["charge"] is False
     assert db.query(GaAuditEvent).filter_by(organization_id=other, action="operations.scope_requested").count() == 0
+
+
+def test_growth_checkout_uses_current_stripe_client(monkeypatch):
+    from app.core.nova.growth_agent.supervised_billing import SupervisedCommercial
+
+    calls = {}
+
+    class Sessions:
+        def create(self, params, options=None):
+            calls["params"] = params
+            calls["options"] = options
+            return type("Session", (), {
+                "id": "cs_test_growth",
+                "url": "https://checkout.stripe.com/c/pay/cs_test_growth",
+            })()
+
+        def retrieve(self, session_id, params=None):
+            calls["retrieve"] = (session_id, params)
+            return {"id": session_id}
+
+    class Subscriptions:
+        def cancel(self, subscription_id, params=None, options=None):
+            calls["cancel"] = subscription_id
+
+    class V1:
+        def __init__(self):
+            self.checkout = type("Checkout", (), {"sessions": Sessions()})()
+            self.subscriptions = Subscriptions()
+
+    class Client:
+        def __init__(self, key):
+            calls["key_class"] = "test" if str(key).startswith("sk_test_") else "other"
+            self.v1 = V1()
+
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_growth_client")
+    monkeypatch.setenv("APP_ENV", "staging")
+    monkeypatch.setenv("AMICOR_ENVIRONMENT", "staging")
+    monkeypatch.setenv("NOVA_STRIPE_LIVE_ENABLED", "false")
+    monkeypatch.setenv("NOVA_GROWTH_CUSTOMER_SALES_ENABLED", "false")
+    monkeypatch.setenv("NOVA_GROWTH_SUPERVISED_PRICE_ID", "price_test_growth")
+    monkeypatch.setattr("stripe.StripeClient", Client)
+    billing = SupervisedCommercial.__new__(SupervisedCommercial)
+    created = billing._create_test_session(
+        {"mode": "subscription", "line_items": [{"price": "price_test", "quantity": 1}]},
+        "checkout-1",
+    )
+    billing._retrieve_test_session("cs_test_growth")
+    billing._cancel_test_subscription(type("Row", (), {"stripe_subscription_id": "sub_test_growth"})())
+    assert created == {"id": "cs_test_growth", "url": "https://checkout.stripe.com/c/pay/cs_test_growth"}
+    assert calls["options"]["idempotency_key"] == "growth-checkout-1"
+    assert calls["params"]["mode"] == "subscription"
+    assert calls["retrieve"][0] == "cs_test_growth"
+    assert calls["cancel"] == "sub_test_growth"
+    assert calls["key_class"] == "test"

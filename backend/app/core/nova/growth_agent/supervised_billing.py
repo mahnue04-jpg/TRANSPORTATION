@@ -216,8 +216,11 @@ class SupervisedCommercial:
             raise GrowthAgentError("CHECKOUT_UNAVAILABLE", "Growth test checkout is not configured", http_status=503)
         try:
             import stripe
-            stripe.api_key = secret
-            created = stripe.checkout.Session.create(payload, idempotency_key=f"growth-{checkout_id}")
+            client = stripe.StripeClient(secret)
+            created = client.v1.checkout.sessions.create(
+                payload,
+                {"idempotency_key": f"growth-{checkout_id}"},
+            )
         except GrowthAgentError:
             raise
         except Exception as exc:
@@ -254,8 +257,8 @@ class SupervisedCommercial:
             raise GrowthAgentError("CHECKOUT_UNAVAILABLE", "Growth test checkout is not configured", http_status=503)
         try:
             import stripe
-            stripe.api_key = secret
-            created = stripe.checkout.Session.retrieve(session_id, expand=["subscription"])
+            client = stripe.StripeClient(secret)
+            created = client.v1.checkout.sessions.retrieve(session_id, {"expand": ["subscription"]})
             payload = created.to_dict() if hasattr(created, "to_dict") else dict(created)
         except Exception as exc:
             raise GrowthAgentError("CHECKOUT_UNAVAILABLE", sanitize_stripe_error(exc), http_status=503) from exc
@@ -382,8 +385,8 @@ class SupervisedCommercial:
         secret = stripe_secret_key()
         try:
             import stripe
-            stripe.api_key = secret
-            stripe.Subscription.cancel(subscription_id)
+            client = stripe.StripeClient(secret)
+            client.v1.subscriptions.cancel(subscription_id)
         except Exception as exc:
             raise GrowthAgentError("CANCEL_UNAVAILABLE", sanitize_stripe_error(exc), http_status=503) from exc
 
