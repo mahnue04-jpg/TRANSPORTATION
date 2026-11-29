@@ -69,7 +69,7 @@ def test_isolated_lifespan_denies_production(monkeypatch):
     async def run():
         async with main_module.lifespan(main_module.app):
             pass
-    with pytest.raises(RuntimeError, match="APP_ENV must be staging"):
+    with pytest.raises(RuntimeError, match="Isolated Growth production bootstrap denied"):
         asyncio.run(run())
 
 

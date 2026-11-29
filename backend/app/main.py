@@ -275,14 +275,22 @@ async def lifespan(app: FastAPI):
     # deferred tasks when this explicit gate is enabled. Normal startup is unchanged.
     # This does NOT make API requests read-only: verify route access separately.
     if os.getenv("NOVA_GA_ISOLATED_SKIP_DB_BOOTSTRAP", "").strip().lower() in {"1", "true", "yes", "on"}:
-        from app.core.nova.growth_agent.staging_preflight import validate
+        environment = dict(os.environ)
+        if environment.get("APP_ENV", "").strip().lower() == "production":
+            from app.core.nova.growth_agent.production_preflight import validate
 
-        ok, reason = validate(dict(os.environ))
+            label = "production"
+        else:
+            from app.core.nova.growth_agent.staging_preflight import validate
+
+            label = "staging"
+        ok, reason = validate(environment)
         if not ok:
-            raise RuntimeError("Isolated Growth staging bootstrap denied: " + reason)
+            raise RuntimeError(f"Isolated Growth {label} bootstrap denied: " + reason)
         logger.warning(
-            "Isolated Growth staging startup: skipping platform schema/seed/bootstrap "
-            "and background workers; request handlers remain subject to normal auth."
+            "Isolated Growth %s startup: skipping platform schema/seed/bootstrap "
+            "and background workers; request handlers remain subject to normal auth.",
+            label,
         )
         yield
         return
