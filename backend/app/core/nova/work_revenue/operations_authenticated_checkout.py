@@ -15,7 +15,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.auth import UserContext, get_current_user_context
-from app.core.nova.work_revenue.operations_customer_fulfillment import customer_fulfillment
+from app.core.nova.work_revenue.operations_customer_fulfillment import (
+    customer_fulfillment,
+    package_fulfillment_available,
+)
 from app.core.nova.work_revenue.operations_customer_registration import (
     OperationsCustomerRegistration,
     register_operations_customer,
@@ -113,6 +116,7 @@ def checkout_intent(package: str) -> dict:
         "lane": spec["lane"],
         "authenticated": True,
         "sales_enabled": public_sales_enabled(),
+        "fulfillment_available": package_fulfillment_available(package),
         "stripe_session_created": False,
         "executes_work": False,
         "checkout_method": "POST",
@@ -124,6 +128,7 @@ def checkout_intent(package: str) -> dict:
 def _with_session_flag(result: dict, package: str) -> dict:
     body = dict(result)
     body["stripe_session_created"] = bool(body.get("checkout_url") or body.get("checkout_session_id"))
+    body["fulfillment_available"] = package_fulfillment_available(package)
     body["executes_work"] = False
     body["fulfillment"] = customer_fulfillment(package)
     return body
@@ -170,6 +175,8 @@ def start_marketing_checkout(db: Session, user: UserContext, package: str, reque
 def start_package_checkout(db: Session, user: UserContext, package: str, request: Request):
     if not public_sales_enabled():
         raise HTTPException(status_code=403, detail="Public Operations sales are disabled")
+    if not package_fulfillment_available(package):
+        raise HTTPException(status_code=503, detail="Operations fulfillment is unavailable for this package")
     spec = AUTHENTICATED_PACKAGES.get(package)
     if spec is None:
         raise HTTPException(status_code=422, detail="Unknown Operations package")

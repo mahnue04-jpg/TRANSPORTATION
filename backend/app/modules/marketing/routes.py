@@ -408,7 +408,7 @@ async def nova_agent_stripe_webhook(
                 or event.get("livemode") is not expected_live
                 or agent_checkout_mode() != ("live" if mode == "live" else "test")):
             return {"ok": True, "handled": False, "result": "starter_confirmation_gated"}
-        evidence = reversal_evidence(event_type, obj)
+        evidence = reversal_evidence(event_type, obj, expected_livemode=expected_live)
         if evidence is None:
             return {"ok": True, "handled": False, "result": "reversal_evidence_unverified"}
         intent, state = evidence

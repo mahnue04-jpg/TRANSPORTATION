@@ -100,6 +100,10 @@ def from_reconciled_test_subscription(
             or invoice.get("currency") != "usd"
             or type(invoice.get("amount_paid")) is not int
             or invoice.get("amount_paid") != PRICES[plan]
+            or type(invoice.get("amount_refunded", 0)) is not int
+            or invoice.get("amount_refunded", 0) != 0
+            or type(invoice.get("post_payment_credit_notes_amount", 0)) is not int
+            or invoice.get("post_payment_credit_notes_amount", 0) != 0
             or _invoice_subscription(invoice) != saved_subscription_id
             or _id(invoice.get("customer")) != saved_customer_id):
         raise SubscriptionNotEntitled("invoice_not_verified")

@@ -159,7 +159,7 @@
     el("package-label").textContent = intent.label || known.label;
     el("package-summary").textContent = known.amount + " · authenticated checkout · payment session " + (intent.stripe_session_created ? "open" : "not opened");
     el("gate-summary").textContent = describeGates(intent.fulfillment) + ". Public sales: " + (intent.sales_enabled === true ? "open" : "closed") + ".";
-    el("continue-payment").disabled = intent.sales_enabled !== true || intent.executes_work === true;
+    el("continue-payment").disabled = intent.sales_enabled !== true || intent.fulfillment_available !== true || intent.executes_work === true;
     el("continue-payment").dataset.package = key;
     try {
       var deliveries = await api("/api/nova/work/operations/customer/deliveries");
@@ -288,7 +288,7 @@
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({package: key})
       });
-      if (created && created.sales_enabled === true && typeof created.checkout_url === "string" && created.checkout_url.indexOf("https://checkout.stripe.com/") === 0) {
+      if (created && created.sales_enabled === true && created.fulfillment_available === true && typeof created.checkout_url === "string" && created.checkout_url.indexOf("https://checkout.stripe.com/") === 0) {
         window.location.assign(created.checkout_url);
         return;
       }

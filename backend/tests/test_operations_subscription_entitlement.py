@@ -106,6 +106,8 @@ def test_current_stripe_invoice_rejects_proration_as_period_evidence():
     lambda s: s["items"]["data"][0].update(price="price_wrong"),
     lambda s: s["latest_invoice"].update(status="open"),
     lambda s: s["latest_invoice"].update(amount_paid=4900),
+    lambda s: s["latest_invoice"].update(amount_refunded=9900),
+    lambda s: s["latest_invoice"].update(post_payment_credit_notes_amount=9900),
     lambda s: s["latest_invoice"].update(subscription="sub_other"),
     lambda s: s["latest_invoice"]["lines"]["data"][0]["period"].update(end=int((END+timedelta(days=1)).timestamp())),
     lambda s: s["items"]["data"][0].update(current_period_end=int(NOW.timestamp())),

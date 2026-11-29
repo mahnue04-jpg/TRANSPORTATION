@@ -60,3 +60,51 @@ def customer_fulfillment(package: str) -> dict:
         "execution_gate": subscription_execution_mode() or "disabled",
         "delivery_gate": subscription_delivery_mode() or "disabled",
     }
+
+
+def _same_open_mode(modes: list[str | None]) -> bool:
+    if any(mode not in {"test", "live"} for mode in modes):
+        return False
+    return len(set(modes)) == 1
+
+
+def package_fulfillment_available(package: str) -> bool:
+    """True only when this package can confirm payment and fulfill it.
+
+    Sales flags alone are not enough. A missing webhook secret, access gate,
+    execution gate, private-delivery gate, or revenue gate keeps checkout closed.
+    """
+    if package not in PACKAGES:
+        return False
+    from app.core.nova.billing.stripe_client import (
+        nova_billing_webhook_secret,
+        stripe_webhook_secret_configured,
+    )
+    from app.core.nova.work_revenue.operations_commercial_mode import resolve_operations_mode
+    from app.core.nova.work_revenue.operations_revenue_recording import operations_revenue_mode
+    from app.modules.marketing.operations_billing import agent_webhook_secret
+
+    report = customer_fulfillment(package)
+    if package == "starter":
+        return _same_open_mode([report["gate"]]) and stripe_webhook_secret_configured(
+            nova_billing_webhook_secret()
+        )
+    if not stripe_webhook_secret_configured(agent_webhook_secret()):
+        return False
+    if package == "starter_49":
+        return _same_open_mode([
+            report["binding_gate"],
+            report["delivery_gate"],
+            operations_revenue_mode(),
+        ])
+    confirmation = resolve_operations_mode(
+        staging_flags=("NOVA_OPERATIONS_SUBSCRIPTION_WEBHOOK_STAGING_ENABLED",),
+        live_flags=("NOVA_OPERATIONS_SUBSCRIPTION_WEBHOOK_LIVE_ENABLED",),
+    )
+    return _same_open_mode([
+        report["adapter_gate"],
+        report["execution_gate"],
+        report["delivery_gate"],
+        operations_revenue_mode(),
+        confirmation,
+    ])

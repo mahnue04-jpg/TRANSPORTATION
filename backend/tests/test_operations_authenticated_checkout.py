@@ -148,10 +148,69 @@ def test_disabled_sales_never_open_stripe(client, monkeypatch):
     assert database.added == []
 
 
-def test_enabled_marketing_checkout_uses_the_signed_in_account_only(client, monkeypatch):
+def _open_live_package(monkeypatch, package: str) -> None:
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("AMICOR_ENVIRONMENT", "production")
+    monkeypatch.setenv("NOVA_STRIPE_LIVE_ENABLED", "true")
+    monkeypatch.setenv("NOVA_OPERATIONS_CUSTOMER_SALES_ENABLED", "true")
+    if package == "starter":
+        monkeypatch.setenv("NOVA_STARTER_SELF_SERVICE_PRODUCTION_ENABLED", "true")
+        monkeypatch.setenv("NOVA_STRIPE_PRICE_STARTER", "price_1UfWpDBCDlIbm4gm7kY4yIva")
+        monkeypatch.setenv("NOVA_BILLING_CHECKOUT_TRIAL_ENABLED", "false")
+        monkeypatch.setenv("STRIPE_NOVA_BILLING_WEBHOOK_SECRET", "whsec_synthetic_checkout_gate")
+        return
+    monkeypatch.setenv("STRIPE_NOVA_AGENT_WEBHOOK_SECRET", "whsec_synthetic_checkout_gate")
+    monkeypatch.setenv("NOVA_OPERATIONS_REVENUE_RECORDING_LIVE_ENABLED", "true")
+    if package == "starter_49":
+        monkeypatch.setenv("NOVA_OPERATIONS_STARTER_BINDING_LIVE_ENABLED", "true")
+        monkeypatch.setenv("NOVA_OPERATIONS_CUSTOMER_DELIVERY_LIVE_ENABLED", "true")
+        return
+    for flag in (
+        "NOVA_OPERATIONS_SUBSCRIPTION_BRIDGE_LIVE_ENABLED",
+        "NOVA_OPERATIONS_PACKAGE_LEDGER_LIVE_ENABLED",
+        "NOVA_OPERATIONS_SUBSCRIPTION_CSV_BINDING_LIVE_ENABLED",
+        "NOVA_OPERATIONS_SUBSCRIPTION_EXECUTION_LIVE_ENABLED",
+        "NOVA_OPERATIONS_SUBSCRIPTION_DELIVERY_LIVE_ENABLED",
+        "NOVA_OPERATIONS_SUBSCRIPTION_WEBHOOK_LIVE_ENABLED",
+    ):
+        monkeypatch.setenv(flag, "true")
+
+
+def test_sales_flags_cannot_open_checkout_without_fulfillment(client, monkeypatch):
     application, database = client
     monkeypatch.setenv("NOVA_STRIPE_LIVE_ENABLED", "true")
     monkeypatch.setenv("NOVA_OPERATIONS_CUSTOMER_SALES_ENABLED", "true")
+    for flag in (
+        "NOVA_STARTER_SELF_SERVICE_PRODUCTION_ENABLED",
+        "NOVA_OPERATIONS_STARTER_BINDING_LIVE_ENABLED",
+        "NOVA_OPERATIONS_CUSTOMER_DELIVERY_LIVE_ENABLED",
+        "NOVA_OPERATIONS_REVENUE_RECORDING_LIVE_ENABLED",
+        "NOVA_OPERATIONS_SUBSCRIPTION_BRIDGE_LIVE_ENABLED",
+        "NOVA_OPERATIONS_PACKAGE_LEDGER_LIVE_ENABLED",
+        "NOVA_OPERATIONS_SUBSCRIPTION_CSV_BINDING_LIVE_ENABLED",
+        "NOVA_OPERATIONS_SUBSCRIPTION_EXECUTION_LIVE_ENABLED",
+        "NOVA_OPERATIONS_SUBSCRIPTION_DELIVERY_LIVE_ENABLED",
+        "NOVA_OPERATIONS_SUBSCRIPTION_WEBHOOK_LIVE_ENABLED",
+        "STRIPE_NOVA_BILLING_WEBHOOK_SECRET",
+        "STRIPE_NOVA_AGENT_WEBHOOK_SECRET",
+    ):
+        monkeypatch.delenv(flag, raising=False)
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("checkout must not reach Stripe")
+
+    monkeypatch.setattr("app.core.nova.billing.service.start_checkout", forbidden)
+    monkeypatch.setattr("app.modules.marketing.routes.create_nova_agent_checkout", forbidden)
+    for package in ("starter", "starter_49", "launch_99", "business_299"):
+        response = application.post("/api/nova/operations/checkout", json={"package": package})
+        assert response.status_code == 503
+        assert response.json()["detail"] == "Operations fulfillment is unavailable for this package"
+    assert database.added == []
+
+
+def test_enabled_marketing_checkout_uses_the_signed_in_account_only(client, monkeypatch):
+    application, database = client
+    _open_live_package(monkeypatch, "starter_49")
     monkeypatch.setattr("app.modules.marketing.models.ensure_marketing_schema", lambda: None)
     seen = {}
 
@@ -179,8 +238,7 @@ def test_enabled_marketing_checkout_uses_the_signed_in_account_only(client, monk
 
 def test_enabled_saas_checkout_uses_the_starter_catalog_plan(client, monkeypatch):
     application, _database = client
-    monkeypatch.setenv("NOVA_STRIPE_LIVE_ENABLED", "true")
-    monkeypatch.setenv("NOVA_OPERATIONS_CUSTOMER_SALES_ENABLED", "true")
+    _open_live_package(monkeypatch, "starter")
     seen = {}
 
     def fake_start(db, *, user, plan_key, tenant_id=None):
@@ -198,8 +256,7 @@ def test_enabled_saas_checkout_uses_the_starter_catalog_plan(client, monkeypatch
 
 def test_checkout_connector_failure_rolls_back_the_lead(client, monkeypatch):
     application, database = client
-    monkeypatch.setenv("NOVA_STRIPE_LIVE_ENABLED", "true")
-    monkeypatch.setenv("NOVA_OPERATIONS_CUSTOMER_SALES_ENABLED", "true")
+    _open_live_package(monkeypatch, "launch_99")
     monkeypatch.setattr("app.modules.marketing.models.ensure_marketing_schema", lambda: None)
 
     def unavailable(*args, **kwargs):

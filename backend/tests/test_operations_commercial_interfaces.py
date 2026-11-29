@@ -155,6 +155,7 @@ def test_authenticated_packages_stay_closed_and_isolated(customer_client):
         assert body["amount_cents"] == amount
         assert body["authenticated"] is True
         assert body["sales_enabled"] is False
+        assert body["fulfillment_available"] is False
         assert body["stripe_session_created"] is False
         assert body["executes_work"] is False
         fulfillment = application.get("/api/nova/operations/fulfillment", params={"package": package})
