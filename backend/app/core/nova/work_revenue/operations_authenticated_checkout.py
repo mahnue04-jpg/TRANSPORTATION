@@ -127,6 +127,7 @@ def checkout_intent(package: str) -> dict:
 
 def _with_session_flag(result: dict, package: str) -> dict:
     body = dict(result)
+    body["sales_enabled"] = public_sales_enabled()
     body["stripe_session_created"] = bool(body.get("checkout_url") or body.get("checkout_session_id"))
     body["fulfillment_available"] = package_fulfillment_available(package)
     body["executes_work"] = False

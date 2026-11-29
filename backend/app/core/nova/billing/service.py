@@ -204,7 +204,21 @@ def start_checkout(
         catalog_plan = {"starter": "starter", "professional": "launch_99", "business": "business_299"}.get(plan)
         if price_id != LIVE_OPERATIONS_PRICES.get(catalog_plan) or nova_checkout_trial_enabled():
             raise BillingError("Paid Operations price or trial configuration is invalid", status_code=503)
-    strict_starter = os.getenv("NOVA_STARTER_SELF_SERVICE_STAGING_ENABLED") == "true"
+    # The staging rehearsal flag must not close a production customer purchase.
+    # It still rejects every non-production shape, including a production flag
+    # flipped on by itself.
+    production_sales = (
+        os.getenv("APP_ENV") == "production"
+        and os.getenv("AMICOR_ENVIRONMENT") == "production"
+        and os.getenv("NOVA_STRIPE_LIVE_ENABLED") == "true"
+        and os.getenv("NOVA_OPERATIONS_CUSTOMER_SALES_ENABLED") == "true"
+        and not nova_checkout_trial_enabled()
+        and is_live_stripe_key(stripe_secret_key() or "")
+    )
+    strict_starter = (
+        os.getenv("NOVA_STARTER_SELF_SERVICE_STAGING_ENABLED") == "true"
+        and not production_sales
+    )
     if strict_starter:
         if (os.getenv("APP_ENV") != "staging"
                 or os.getenv("AMICOR_ENVIRONMENT") != "staging"

@@ -119,9 +119,13 @@ def test_marketing_pages_still_serve():
 def test_operations_agent_top_account_box_shows_signup() -> None:
     response = client.get("/nova/anonymous-agent")
     assert response.status_code == 200
-    assert "Create account / Start free trial" in response.text
-    assert 'href="/nova/signup"' in response.text
-    assert "Sign in to existing account" in response.text
+    assert "Sign in to purchase" in response.text
+    assert 'href="/nova/operations/customer?signin=1"' in response.text
+    assert "There is no free trial" in response.text
+    assert "Start My Free" not in response.text
+    assert "Start a free trial" not in response.text
+    assert "7-day" not in response.text.lower()
+    assert "7 day" not in response.text.lower()
 
 
 def test_anonymous_operations_requires_work_description():

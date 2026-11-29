@@ -291,8 +291,8 @@ def checkout_payload(*, lead_id: str, email: str, plan_key: str, customer_id: st
         "client_reference_id": str(lead_id),
         "line_items": [{"price_data": price_data, "quantity": 1}],
         "metadata": metadata,
-        "success_url": f"{base}/nova/anonymous-agent?checkout=success&lead_id={lead_id}",
-        "cancel_url": f"{base}/nova/anonymous-agent?checkout=cancelled&lead_id={lead_id}",
+        "success_url": f"{base}/nova/operations/customer?checkout=success&operations_package={plan_key}",
+        "cancel_url": f"{base}/nova/operations/customer?checkout=cancelled&operations_package={plan_key}",
         "customer_update": {"name": "auto", "address": "auto"},
     }
     if is_live_stripe_key(stripe_secret_key() or ""):

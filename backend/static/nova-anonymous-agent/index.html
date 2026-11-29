@@ -29,9 +29,9 @@
     <section class="card" aria-label="Customer account">
       <div id="agent-account-signed-out">
         <strong>Already have an AMICOR Nova account?</strong>
-        <p class="hint">Sign in once and use the same account for Ask Nova and the Operations Agent. New here? Create your Nova account first.</p>
-        <a class="button" href="/nova/signup">Create account / Start free trial</a>
-        <a class="button secondary" href="/nova?signin=1">Sign in to existing account</a>
+        <p class="hint">Purchases use this Operations service. There is no free trial.</p>
+        <a class="button" href="/nova/operations/customer?signin=1">Sign in to purchase</a>
+        <a class="button secondary" href="/nova/operations/customer?signin=1">Sign in to an existing account</a>
       </div>
       <div id="agent-account-signed-in" class="hidden">
         <strong id="agent-account-name">Signed in</strong>
@@ -45,7 +45,7 @@
       <p class="eyebrow">AMICOR NOVA</p>
       <h1>Nova Operations Agent</h1>
       <p class="lead">Give Nova a supported digital operations task. AMICOR reviews the scope, Nova prepares the work, and an owner reviews the deliverable before external handoff.</p>
-      <div class="demo-actions"><a class="button" href="#operations-demo">Try the workflow example</a><a class="button secondary" href="/nova/signup">Start a free trial</a></div>
+      <div class="demo-actions"><a class="button" href="#operations-demo">Try the workflow example</a><a class="button secondary" href="/nova/operations/customer?signin=1">Sign in to purchase</a></div>
       <div class="capabilities">
         <span>Administrative operations</span><span>Business research</span><span>Spreadsheets & data</span>
         <span>Documentation</span><span>Customer-support operations</span><span>Workflow automation</span>
@@ -55,14 +55,14 @@
     </section>
 
     <section class="card">
-      <h2>Try the Operations Agent free for 7 days</h2>
-      <p class="hint"><strong>No credit card required.</strong> Create one AMICOR Nova account and experience both Ask Nova and the Operations Agent before you pay.</p>
+      <h2>Purchase on this Operations service</h2>
+      <p class="hint">The $9.99, $49, $99, and $299 packages are paid offers. There is no free trial, and checkout stays on this service.</p>
       <div class="trial-grid">
-        <div><strong>Try supported work</strong><p>Research, spreadsheets, documents, and customer-support preparation within the agreed scope.</p></div>
-        <div><strong>Keep your workspace</strong><p>Your account and prior work remain available to review after the trial.</p></div>
-        <div><strong>Choose when to upgrade</strong><p>$49 Starter Task · $99/month Launch Operations · $299/month Business Operations.</p></div>
+        <div><strong>Starter Plan</strong><p>$9.99/month. Self-service workspace. No managed tasks.</p></div>
+        <div><strong>Starter Task</strong><p>$49 one-time. One scoped task with private delivery.</p></div>
+        <div><strong>Monthly operations</strong><p>$99/month Launch or $299/month Business, with owner approval before each managed task.</p></div>
       </div>
-      <p><a class="button" href="/nova/signup">Start My Free 7-Day Trial</a> <a class="button secondary" href="/nova?signin=1">Existing customer sign in</a></p>
+      <p><a class="button" href="/nova/operations/customer?signin=1">Sign in to purchase</a></p>
       <p class="hint">Complex projects are quoted separately. Licensed professional work, regulated advice, physical work, and unsupported external authority are excluded.</p>
     </section>
 
@@ -118,7 +118,7 @@
     <section class="card" id="request-work">
       <h2>Already a customer or choosing paid work?</h2>
       <p><a class="button" href="/nova?signin=1">Sign in to my AMICOR Nova account</a></p>
-      <p class="hint">Existing trial and paid customers should sign in first. The form below remains available for a paid task request; new customers should start with the 7-day trial above.</p>
+      <p class="hint">Sign in on this service before purchasing. The form below can still request a scope check. Paid checkout does not start a free trial.</p>
       <h3>Request a business task</h3>
       <p class="hint">Describe the outcome you need. Nova will not accept licensed professional work, physical labor, driving, or any task that requires unsupported external authority.</p>
       <form id="agent-intake">
@@ -168,7 +168,7 @@
         <li><strong>Nova performs supported digital work.</strong> Work stays within the approved engagement.</li>
         <li><strong>AMICOR reviews the deliverable.</strong> External delivery remains owner-controlled.</li>
       </ol>
-      <p class="hint">Early launch is supervised. The 7-day trial lets customers experience supported Nova work before choosing a paid option; paid plans cover supported execution within the stated limits. Secure checkout does not authorize unsupported work, contract acceptance, filings, or other restricted external actions.</p>
+      <p class="hint">Paid plans cover supported execution within the stated limits. There is no free trial. Secure checkout does not authorize unsupported work, contract acceptance, filings, or other restricted external actions.</p>
     </section>
   </main>
   <script src="/static/ux/sessionManager.js"></script>

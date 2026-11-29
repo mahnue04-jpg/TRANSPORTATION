@@ -12,6 +12,9 @@
   function token() { return session() && session().getAccessToken ? session().getAccessToken() : ""; }
   function gate(value) { return value === "test" || value === "live" ? value : "closed"; }
   function status(message) { el("status").textContent = message; }
+  function stripeHostedCheckout(url) {
+    return typeof url === "string" && url.indexOf("https://checkout.stripe.com/") === 0 && url.indexOf(" ") < 0;
+  }
   function signedInEmail() {
     var current = session();
     var profile = current && current.getSessionProfile ? current.getSessionProfile() : null;
@@ -282,20 +285,53 @@
     var key = el("continue-payment").dataset.package || "";
     if (!PACKAGES[key] || el("continue-payment").disabled) return;
     el("continue-payment").disabled = true;
+    var opened = false;
     try {
       var created = await api("/api/nova/operations/checkout", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({package: key})
       });
-      if (created && created.sales_enabled === true && created.fulfillment_available === true && typeof created.checkout_url === "string" && created.checkout_url.indexOf("https://checkout.stripe.com/") === 0) {
+      if (created && created.fulfillment_available === true && created.executes_work !== true && stripeHostedCheckout(created.checkout_url)) {
+        opened = true;
         window.location.assign(created.checkout_url);
         return;
       }
       status("Payment stayed closed.");
     } catch (err) {
-      status("Payment stayed closed.");
+      var detail = err && err.body && typeof err.body.detail === "string" ? err.body.detail : "";
+      status(detail || "Payment stayed closed.");
+    } finally {
+      if (!opened) el("continue-payment").disabled = false;
     }
+  });
+
+  el("starter-workspace").addEventListener("click", async function (event) {
+    event.preventDefault();
+    var current = session();
+    if (!current || !current.persistBrowserSessionCookie || !await current.persistBrowserSessionCookie()) {
+      status("Sign in again to open the Starter workspace.");
+      return;
+    }
+    var response = await current.authFetch("/api/nova/starter/interface", {
+      method: "GET",
+      cache: "no-store",
+      credentials: "same-origin",
+      headers: {"Accept": "text/html"}
+    });
+    if (response.status === 401) {
+      status("Sign in again to open the Starter workspace.");
+      return;
+    }
+    if (response.status === 403) {
+      status("The Starter workspace opens after the $9.99 subscription is active.");
+      return;
+    }
+    if (!response.ok) {
+      status("The Starter workspace is not available on this account.");
+      return;
+    }
+    window.location.assign("/api/nova/starter/interface");
   });
 
   boot();

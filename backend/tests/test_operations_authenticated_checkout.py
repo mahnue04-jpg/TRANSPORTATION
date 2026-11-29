@@ -255,7 +255,9 @@ def test_enabled_saas_checkout_uses_the_starter_catalog_plan(client, monkeypatch
         "email": "buyer@example.invalid",
         "operations_customer_purchase": True,
     }
+    assert response.json()["sales_enabled"] is True
     assert response.json()["stripe_session_created"] is True
+    assert response.json()["checkout_url"].startswith("https://checkout.stripe.com/")
     assert response.json()["fulfillment"]["managed_task_allowance"] == 0
 
 
@@ -331,3 +333,84 @@ def test_operations_customer_can_buy_only_their_own_starter(monkeypatch):
         )
     assert other_tenant.value.status_code == 403
     assert "Cross-tenant" in str(other_tenant.value)
+
+
+def test_production_starter_checkout_ignores_the_staging_rehearsal_flag(monkeypatch):
+    from types import SimpleNamespace
+    from app.core.nova.billing.operations_catalog import LIVE_OPERATIONS_PRICES
+    from app.core.nova.billing.service import start_checkout
+
+    class Query:
+        def filter(self, *args, **kwargs):
+            return self
+
+        def first(self):
+            return None
+
+    database = SimpleNamespace(
+        query=lambda *args, **kwargs: Query(),
+        commit=lambda: None,
+        refresh=lambda row: None,
+    )
+    row = SimpleNamespace(
+        stripe_customer_id=None,
+        stripe_checkout_session_id=None,
+        checkout_url=None,
+        plan_key=None,
+        subscription_status="incomplete",
+        stripe_subscription_id=None,
+        stripe_price_id=None,
+        trial_used=False,
+        trial_started_at=None,
+        trial_ends_at=None,
+        updated_at=None,
+    )
+    created = {}
+
+    class Stripe:
+        def create_customer(self, **kwargs):
+            return {"id": "cus_production_starter"}
+
+        def create_checkout_session(self, **kwargs):
+            created["payload"] = kwargs["payload"]
+            return {"id": "cs_live_production_starter", "url": "https://checkout.stripe.com/c/pay/cs_live_production_starter"}
+
+    for key, value in {
+        "APP_ENV": "production",
+        "AMICOR_ENVIRONMENT": "production",
+        "NOVA_STRIPE_LIVE_ENABLED": "true",
+        "NOVA_OPERATIONS_CUSTOMER_SALES_ENABLED": "true",
+        "NOVA_BILLING_CHECKOUT_TRIAL_ENABLED": "false",
+        "NOVA_STARTER_SELF_SERVICE_STAGING_ENABLED": "true",
+        "NOVA_STRIPE_PRICE_STARTER": LIVE_OPERATIONS_PRICES["starter"],
+        "STRIPE_SECRET_KEY": "sk_live_synthetic_production_guard",
+    }.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr("app.core.nova.billing.service.ensure_nova_billing_schema", lambda: None)
+    monkeypatch.setattr("app.core.nova.billing.service._get_or_create_row", lambda db, tenant: row)
+    monkeypatch.setattr("app.core.nova.billing.service.get_nova_billing_stripe_client", lambda: Stripe())
+    result = start_checkout(
+        database,
+        user=UserContext(
+            user_id="user-1",
+            email="buyer@example.com",
+            role="operations_customer",
+            organization_id="org-1",
+        ),
+        plan_key="starter",
+        operations_customer_purchase=True,
+    )
+    assert result["checkout_url"] == "https://checkout.stripe.com/c/pay/cs_live_production_starter"
+    assert created["payload"]["line_items"] == [{"price": LIVE_OPERATIONS_PRICES["starter"], "quantity": 1}]
+    assert "trial_period_days" not in created["payload"]["subscription_data"]
+
+
+def test_customer_page_redirects_to_the_hosted_stripe_url():
+    from pathlib import Path
+
+    source = (Path(__file__).parents[1] / "static" / "nova-operations" / "customer.js").read_text(encoding="utf-8")
+    assert "function stripeHostedCheckout(url)" in source
+    assert "window.location.assign(created.checkout_url)" in source
+    assert "created.sales_enabled === true && created.fulfillment_available" not in source
+    assert 'persistBrowserSessionCookie' in source
+    assert 'window.location.assign("/api/nova/starter/interface")' in source
