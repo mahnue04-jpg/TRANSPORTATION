@@ -137,8 +137,14 @@ def _with_session_flag(result: dict, package: str) -> dict:
 def start_saas_checkout(db: Session, user: UserContext):
     from app.core.nova.billing.service import BillingError, start_checkout
 
+    require_verified_customer(db, user)
     try:
-        result = start_checkout(db, user=user, plan_key="starter")
+        result = start_checkout(
+            db,
+            user=user,
+            plan_key="starter",
+            operations_customer_purchase=True,
+        )
     except BillingError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     return _with_session_flag(result, "starter")

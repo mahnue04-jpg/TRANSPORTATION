@@ -8,7 +8,13 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from app.auth import ROLE_ADMIN, ROLE_SUPER_ADMIN_SUPPORT, UserContext, normalize_role
+from app.auth import (
+    ROLE_ADMIN,
+    ROLE_OPERATIONS_CUSTOMER,
+    ROLE_SUPER_ADMIN_SUPPORT,
+    UserContext,
+    normalize_role,
+)
 from app.core.nova.billing.operations_catalog import LIVE_OPERATIONS_PRICES
 from app.core.nova.billing.models import (
     NovaBillingRevenueEvent,
@@ -19,6 +25,7 @@ from app.core.nova.billing.plans import (
     ACCESS_STATUSES,
     BILLING_ROLES,
     PLAN_KEYS,
+    PLAN_STARTER,
     STATUS_ACTIVE,
     STATUS_CANCELLED,
     STATUS_EXPIRED,
@@ -165,11 +172,22 @@ def start_checkout(
     user: UserContext,
     plan_key: str,
     tenant_id: str | None = None,
+    operations_customer_purchase: bool = False,
 ) -> dict[str, Any]:
+    """Open a tenant checkout.
+
+    Billing administration remains limited to owner and administrator roles.
+    A verified Operations customer may purchase only the Starter plan, and
+    only for the organization already bound to that customer.
+    """
     ensure_nova_billing_schema()
-    _require_billing_role(user)
-    tenant = _tenant_id(user, tenant_id)
     plan = str(plan_key or "").strip().lower()
+    if operations_customer_purchase:
+        if plan != PLAN_STARTER or normalize_role(user.role) != ROLE_OPERATIONS_CUSTOMER:
+            raise BillingError("Owner or admin role required", status_code=403)
+    else:
+        _require_billing_role(user)
+    tenant = _tenant_id(user, tenant_id)
     if plan not in PLAN_KEYS:
         raise BillingError("Unknown plan", status_code=422)
     price_id = price_id_for_plan(plan)

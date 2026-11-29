@@ -241,15 +241,20 @@ def test_enabled_saas_checkout_uses_the_starter_catalog_plan(client, monkeypatch
     _open_live_package(monkeypatch, "starter")
     seen = {}
 
-    def fake_start(db, *, user, plan_key, tenant_id=None):
+    def fake_start(db, *, user, plan_key, tenant_id=None, operations_customer_purchase=False):
         seen["plan_key"] = plan_key
         seen["email"] = user.email
+        seen["operations_customer_purchase"] = operations_customer_purchase
         return {"checkout_url": "https://checkout.stripe.com/c/pay/cs_test_saas", "plan": plan_key}
 
     monkeypatch.setattr("app.core.nova.billing.service.start_checkout", fake_start)
     response = application.post("/api/nova/operations/checkout", json={"package": "starter"})
     assert response.status_code == 200
-    assert seen == {"plan_key": "starter", "email": "buyer@example.invalid"}
+    assert seen == {
+        "plan_key": "starter",
+        "email": "buyer@example.invalid",
+        "operations_customer_purchase": True,
+    }
     assert response.json()["stripe_session_created"] is True
     assert response.json()["fulfillment"]["managed_task_allowance"] == 0
 
@@ -273,3 +278,56 @@ def test_unknown_package_is_rejected_for_a_verified_customer(client):
     assert application.get("/api/nova/operations/checkout", params={"package": "free_scope"}).status_code == 422
     assert application.post("/api/nova/operations/checkout", json={"package": "free_scope"}).status_code == 422
     assert application.get("/api/nova/operations/fulfillment", params={"package": "free_scope"}).status_code == 422
+
+
+def test_operations_customer_can_buy_only_their_own_starter(monkeypatch):
+    from app.core.nova.billing.service import (
+        BillingError,
+        _require_billing_role,
+        start_checkout,
+        start_portal,
+        subscription_status,
+    )
+
+    monkeypatch.setattr("app.core.nova.billing.service.ensure_nova_billing_schema", lambda: None)
+
+    def forbidden_stripe(*_args, **_kwargs):
+        raise AssertionError("billing administration must not reach Stripe")
+
+    monkeypatch.setattr("app.core.nova.billing.service.get_nova_billing_stripe_client", forbidden_stripe)
+    customer = UserContext(
+        user_id="user-1",
+        email="buyer@example.invalid",
+        role="operations_customer",
+        organization_id="org-1",
+    )
+    admin = UserContext(
+        user_id="owner-1",
+        email="owner@example.invalid",
+        role="admin",
+        organization_id="org-1",
+    )
+    _require_billing_role(admin)
+    with pytest.raises(BillingError) as denied:
+        _require_billing_role(customer)
+    assert denied.value.status_code == 403
+    for call in (
+        lambda: start_checkout(object(), user=customer, plan_key="starter"),
+        lambda: start_checkout(object(), user=customer, plan_key="business", operations_customer_purchase=True),
+        lambda: start_portal(object(), user=customer),
+        lambda: subscription_status(object(), user=customer),
+    ):
+        with pytest.raises(BillingError) as blocked:
+            call()
+        assert blocked.value.status_code == 403
+        assert str(blocked.value) == "Owner or admin role required"
+    with pytest.raises(BillingError) as other_tenant:
+        start_checkout(
+            object(),
+            user=customer,
+            plan_key="starter",
+            tenant_id="org-2",
+            operations_customer_purchase=True,
+        )
+    assert other_tenant.value.status_code == 403
+    assert "Cross-tenant" in str(other_tenant.value)
