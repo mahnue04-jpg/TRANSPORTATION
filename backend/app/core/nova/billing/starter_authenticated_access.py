@@ -69,11 +69,13 @@ def starter_access_mode():
             and os.getenv("NOVA_STRIPE_LIVE_ENABLED") == "false"
             and os.getenv("NOVA_OPERATIONS_CUSTOMER_SALES_ENABLED") == "false"):
         return "test"
+    from app.core.nova.work_revenue.operations_acceptance import customer_sales_or_acceptance
+
     if (os.getenv("APP_ENV") == "production"
             and os.getenv("AMICOR_ENVIRONMENT") == "production"
             and os.getenv("NOVA_STARTER_SELF_SERVICE_PRODUCTION_ENABLED") == "true"
             and os.getenv("NOVA_STRIPE_LIVE_ENABLED") == "true"
-            and os.getenv("NOVA_OPERATIONS_CUSTOMER_SALES_ENABLED") == "true"
+            and customer_sales_or_acceptance()
             and os.getenv("NOVA_STRIPE_PRICE_STARTER") == LIVE_STARTER_PRICE
             and os.getenv("NOVA_BILLING_CHECKOUT_TRIAL_ENABLED") == "false"):
         return "live"

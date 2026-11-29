@@ -15,6 +15,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.auth import UserContext, get_current_user_context
+from app.core.nova.work_revenue.operations_acceptance import (
+    acceptance_checkout_active,
+    acceptance_checkout_scope,
+)
 from app.core.nova.work_revenue.operations_customer_fulfillment import (
     customer_fulfillment,
     package_fulfillment_available,
@@ -68,6 +72,11 @@ def public_sales_enabled() -> bool:
     )
 
 
+def checkout_permitted() -> bool:
+    """Public sales, or the single acceptance customer inside this request."""
+    return public_sales_enabled() or acceptance_checkout_active()
+
+
 def require_verified_customer(db: Session, user: UserContext) -> UserContext:
     """Bind checkout to the signed-in account, never to a body field."""
     from app.auth import ROLE_OPERATIONS_CUSTOMER, get_user_authorized_roles
@@ -116,6 +125,7 @@ def checkout_intent(package: str) -> dict:
         "lane": spec["lane"],
         "authenticated": True,
         "sales_enabled": public_sales_enabled(),
+        "acceptance_checkout": acceptance_checkout_active(),
         "fulfillment_available": package_fulfillment_available(package),
         "stripe_session_created": False,
         "executes_work": False,
@@ -128,6 +138,7 @@ def checkout_intent(package: str) -> dict:
 def _with_session_flag(result: dict, package: str) -> dict:
     body = dict(result)
     body["sales_enabled"] = public_sales_enabled()
+    body["acceptance_checkout"] = acceptance_checkout_active()
     body["stripe_session_created"] = bool(body.get("checkout_url") or body.get("checkout_session_id"))
     body["fulfillment_available"] = package_fulfillment_available(package)
     body["executes_work"] = False
@@ -180,7 +191,7 @@ def start_marketing_checkout(db: Session, user: UserContext, package: str, reque
 
 
 def start_package_checkout(db: Session, user: UserContext, package: str, request: Request):
-    if not public_sales_enabled():
+    if not checkout_permitted():
         raise HTTPException(status_code=403, detail="Public Operations sales are disabled")
     if not package_fulfillment_available(package):
         raise HTTPException(status_code=503, detail="Operations fulfillment is unavailable for this package")
@@ -199,7 +210,8 @@ def get_operations_checkout_intent(
     db: Session = Depends(get_db),
 ):
     require_verified_customer(db, user)
-    return checkout_intent(package)
+    with acceptance_checkout_scope(str(user.email or "")):
+        return checkout_intent(package)
 
 
 @router.get("/fulfillment")
@@ -236,6 +248,5 @@ def post_operations_checkout(
     if body.package not in AUTHENTICATED_PACKAGES:
         raise HTTPException(status_code=422, detail="Unknown Operations package")
     require_verified_customer(db, user)
-    if not public_sales_enabled():
-        raise HTTPException(status_code=403, detail="Public Operations sales are disabled")
-    return start_package_checkout(db, user, body.package, request)
+    with acceptance_checkout_scope(str(user.email or "")):
+        return start_package_checkout(db, user, body.package, request)

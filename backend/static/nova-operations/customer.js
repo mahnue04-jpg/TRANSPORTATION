@@ -161,8 +161,9 @@
     var intent = await api("/api/nova/operations/checkout?package=" + encodeURIComponent(key));
     el("package-label").textContent = intent.label || known.label;
     el("package-summary").textContent = known.amount + " · authenticated checkout · payment session " + (intent.stripe_session_created ? "open" : "not opened");
-    el("gate-summary").textContent = describeGates(intent.fulfillment) + ". Public sales: " + (intent.sales_enabled === true ? "open" : "closed") + ".";
-    el("continue-payment").disabled = intent.sales_enabled !== true || intent.fulfillment_available !== true || intent.executes_work === true;
+    var acceptance = intent.acceptance_checkout === true;
+    el("gate-summary").textContent = describeGates(intent.fulfillment) + ". Public sales: " + (intent.sales_enabled === true ? "open" : "closed") + (acceptance ? ". Acceptance checkout: open." : ".");
+    el("continue-payment").disabled = (intent.sales_enabled !== true && !acceptance) || intent.fulfillment_available !== true || intent.executes_work === true;
     el("continue-payment").dataset.package = key;
     try {
       var deliveries = await api("/api/nova/work/operations/customer/deliveries");

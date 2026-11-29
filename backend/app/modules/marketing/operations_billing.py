@@ -296,7 +296,8 @@ def checkout_payload(*, lead_id: str, email: str, plan_key: str, customer_id: st
         "customer_update": {"name": "auto", "address": "auto"},
     }
     if is_live_stripe_key(stripe_secret_key() or ""):
-        if agent_checkout_mode() != "live" or os.getenv("NOVA_OPERATIONS_CUSTOMER_SALES_ENABLED") != "true":
+        from app.core.nova.work_revenue.operations_acceptance import customer_sales_or_acceptance
+        if agent_checkout_mode() != "live" or not customer_sales_or_acceptance():
             raise RuntimeError("Live Operations checkout is unavailable.")
         payload["line_items"] = [{"price": LIVE_OPERATIONS_PRICES[plan_key], "quantity": 1}]
     if plan["mode"] == "subscription":

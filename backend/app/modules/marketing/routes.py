@@ -316,8 +316,9 @@ def create_nova_agent_checkout(
         raise HTTPException(status_code=422, detail="This starting option does not require checkout")
 
     checkout_mode = agent_checkout_mode()
+    from app.core.nova.work_revenue.operations_acceptance import customer_sales_or_acceptance
     if checkout_mode == "live_gated" or (
-        checkout_mode == "live" and os.getenv("NOVA_OPERATIONS_CUSTOMER_SALES_ENABLED") != "true"
+        checkout_mode == "live" and not customer_sales_or_acceptance()
     ):
         raise HTTPException(status_code=503, detail="Secure checkout is not available yet.")
 

@@ -29,11 +29,13 @@ def operations_test_mode(*, extra_enabled: Iterable[str] = ()) -> bool:
 
 
 def operations_live_mode(*, extra_enabled: Iterable[str] = ()) -> bool:
+    from app.core.nova.work_revenue.operations_acceptance import customer_sales_or_acceptance
+
     if not (
         os.getenv("APP_ENV") == "production"
         and os.getenv("AMICOR_ENVIRONMENT") == "production"
         and _truthy("NOVA_STRIPE_LIVE_ENABLED")
-        and _truthy("NOVA_OPERATIONS_CUSTOMER_SALES_ENABLED")
+        and customer_sales_or_acceptance()
     ):
         return False
     return all(_truthy(flag) for flag in extra_enabled)

@@ -198,8 +198,8 @@ def start_checkout(
     # The isolated paid Starter rehearsal must never fall back to legacy
     # trial behavior or a live Stripe account.
     import os
-    live_operations = (is_live_stripe_key(stripe_secret_key() or "")
-                       and os.getenv("NOVA_OPERATIONS_CUSTOMER_SALES_ENABLED") == "true")
+    from app.core.nova.work_revenue.operations_acceptance import customer_sales_or_acceptance
+    live_operations = is_live_stripe_key(stripe_secret_key() or "") and customer_sales_or_acceptance()
     if live_operations:
         catalog_plan = {"starter": "starter", "professional": "launch_99", "business": "business_299"}.get(plan)
         if price_id != LIVE_OPERATIONS_PRICES.get(catalog_plan) or nova_checkout_trial_enabled():
@@ -211,7 +211,7 @@ def start_checkout(
         os.getenv("APP_ENV") == "production"
         and os.getenv("AMICOR_ENVIRONMENT") == "production"
         and os.getenv("NOVA_STRIPE_LIVE_ENABLED") == "true"
-        and os.getenv("NOVA_OPERATIONS_CUSTOMER_SALES_ENABLED") == "true"
+        and customer_sales_or_acceptance()
         and not nova_checkout_trial_enabled()
         and is_live_stripe_key(stripe_secret_key() or "")
     )

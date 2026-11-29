@@ -405,12 +405,48 @@ def test_production_starter_checkout_ignores_the_staging_rehearsal_flag(monkeypa
     assert "trial_period_days" not in created["payload"]["subscription_data"]
 
 
+def test_acceptance_customer_opens_checkout_while_public_sales_stay_closed(client, monkeypatch):
+    application, _database = client
+    _open_live_package(monkeypatch, "starter_49")
+    monkeypatch.setenv("NOVA_OPERATIONS_CUSTOMER_SALES_ENABLED", "false")
+    monkeypatch.setenv("NOVA_OPERATIONS_ACCEPTANCE_ENABLED", "true")
+    monkeypatch.setenv("NOVA_OPERATIONS_ACCEPTANCE_EMAIL", "buyer@example.invalid")
+    monkeypatch.setattr("app.modules.marketing.models.ensure_marketing_schema", lambda: None)
+    monkeypatch.setattr(
+        "app.modules.marketing.routes.create_nova_agent_checkout",
+        lambda lead_id, request, db: {
+            "checkout_url": "https://checkout.stripe.com/c/pay/cs_test_acceptance",
+            "plan": "starter_49",
+        },
+    )
+    intent = application.get("/api/nova/operations/checkout", params={"package": "starter_49"})
+    assert intent.status_code == 200, intent.text
+    assert intent.json()["sales_enabled"] is False
+    assert intent.json()["acceptance_checkout"] is True
+    assert intent.json()["fulfillment_available"] is True
+    opened = application.post("/api/nova/operations/checkout", json={"package": "starter_49"})
+    assert opened.status_code == 200, opened.text
+    assert opened.json()["checkout_url"] == "https://checkout.stripe.com/c/pay/cs_test_acceptance"
+    assert opened.json()["sales_enabled"] is False
+    from app.core.nova.work_revenue.operations_authenticated_checkout import public_sales_enabled
+    assert public_sales_enabled() is False
+
+    monkeypatch.setenv("NOVA_OPERATIONS_ACCEPTANCE_EMAIL", "other@example.invalid")
+    refused = application.post("/api/nova/operations/checkout", json={"package": "starter_49"})
+    assert refused.status_code == 403
+    assert refused.json()["detail"] == "Public Operations sales are disabled"
+    closed = application.get("/api/nova/operations/checkout", params={"package": "starter_49"})
+    assert closed.json()["acceptance_checkout"] is False
+    assert closed.json()["sales_enabled"] is False
+
+
 def test_customer_page_redirects_to_the_hosted_stripe_url():
     from pathlib import Path
 
     source = (Path(__file__).parents[1] / "static" / "nova-operations" / "customer.js").read_text(encoding="utf-8")
     assert "function stripeHostedCheckout(url)" in source
     assert "window.location.assign(created.checkout_url)" in source
+    assert "intent.acceptance_checkout === true" in source
     assert "created.sales_enabled === true && created.fulfillment_available" not in source
     assert 'persistBrowserSessionCookie' in source
     assert 'window.location.assign("/api/nova/starter/interface")' in source
