@@ -109,3 +109,7 @@ class RetentionScheduleTickIn(OrgScoped):
 
 class OperationsScopeIn(BaseModel):
     package: str = "supervised_intake"
+
+
+class CheckoutConfirmIn(BaseModel):
+    session_id: str = Field(min_length=8, max_length=128)

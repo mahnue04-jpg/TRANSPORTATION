@@ -289,8 +289,10 @@
     try {
       const data = await api("/api/nova/growth-agent/customer/workspace");
       box.className = "";
-      const price = data.proposed_monthly_price_usd;
-      box.textContent = `${data.package}: proposed $${price}/month, ${data.pricing_status}. Entitlement ${data.entitled ? "open pending price approval" : "closed"}. Stripe was not called.`;
+      const price = data.monthly_price_usd || data.proposed_monthly_price_usd;
+      box.textContent = data.entitled
+        ? `${data.package}: $${price}/month test subscription is paid. Workspace is open. Public sales remain closed.`
+        : `${data.package}: $${price}/month, ${data.entitlement_reason}. Workspace is closed until a verified test payment.`;
     } catch (err) {
       box.className = "error";
       box.textContent = err.message;
@@ -378,17 +380,21 @@
       setBanner(err.message, "warn");
     }
   });
+  const checkoutParams = new URLSearchParams(window.location.search);
+  if (checkoutParams.get("checkout") === "success" && checkoutParams.get("session_id") && state.token) {
+    api("/api/nova/growth-agent/customer/checkout/confirm", {
+      method: "POST",
+      body: JSON.stringify({ session_id: checkoutParams.get("session_id") }),
+    }).then(() => refreshWorkspace()).catch((err) => setBanner(err.message, "warn"));
+  }
   $("prepare-checkout").addEventListener("click", async () => {
     try {
-      await api("/api/nova/growth-agent/customer/checkout", { method: "POST", body: "{}" });
-      await refreshWorkspace();
-    } catch (err) {
-      setBanner(err.message, "warn");
-    }
-  });
-  $("activate-subscription").addEventListener("click", async () => {
-    try {
-      await api("/api/nova/growth-agent/customer/subscription/activate", { method: "POST", body: "{}" });
+      const checkout = await api("/api/nova/growth-agent/customer/checkout", { method: "POST", body: "{}" });
+      if (checkout.url) {
+        window.location.assign(checkout.url);
+        return;
+      }
+      setBanner("Test checkout is not open in this environment. Public sales remain closed.", "warn");
       await refreshWorkspace();
     } catch (err) {
       setBanner(err.message, "warn");

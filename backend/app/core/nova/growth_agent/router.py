@@ -18,6 +18,7 @@ from app.core.nova.growth_agent.schemas import (
     BookIn,
     ConsentIn,
     LeadUpdateIn,
+    CheckoutConfirmIn,
     OperationsScopeIn,
     ProfileUpsertIn,
     RescheduleIn,
@@ -344,7 +345,46 @@ def growth_customer_checkout(
     if not growth_agent_enabled():
         raise HTTPException(status_code=404, detail="Growth Agent is disabled")
     try:
-        return SupervisedCommercial(db).prepare_checkout(user.organization_id, user.user_id)
+        return SupervisedCommercial(db).prepare_checkout(
+            user.organization_id,
+            user.user_id,
+            email=str(user.email or ""),
+        )
+    except GrowthAgentError as exc:
+        _handle(exc)
+        raise
+
+
+@router.post("/customer/checkout/confirm")
+def growth_customer_confirm(
+    body: CheckoutConfirmIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Unlock the workspace only after a verified paid test checkout."""
+    from app.core.nova.growth_agent.supervised_billing import SupervisedCommercial
+
+    if not growth_agent_enabled():
+        raise HTTPException(status_code=404, detail="Growth Agent is disabled")
+    try:
+        return SupervisedCommercial(db).confirm_checkout(user.organization_id, body.session_id, user.user_id)
+    except GrowthAgentError as exc:
+        _handle(exc)
+        raise
+
+
+@router.post("/billing/webhook")
+async def growth_billing_webhook(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Verify a Growth webhook. Operations webhook secrets are not accepted here."""
+    from app.core.nova.growth_agent.supervised_billing import SupervisedCommercial
+
+    commercial = SupervisedCommercial(db)
+    try:
+        event = commercial.verify_webhook(await request.body(), request.headers.get("stripe-signature"))
+        return commercial.apply_webhook(event)
     except GrowthAgentError as exc:
         _handle(exc)
         raise
@@ -355,7 +395,7 @@ def growth_customer_activate(
     user: UserContext = Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Open workspace access for the prepared checkout. Does not mark it paid."""
+    """Payment is required. This route cannot unlock the workspace by itself."""
     from app.core.nova.growth_agent.supervised_billing import SupervisedCommercial
 
     if not growth_agent_enabled():

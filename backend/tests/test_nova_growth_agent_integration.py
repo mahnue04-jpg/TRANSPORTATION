@@ -549,20 +549,67 @@ def test_supervised_subscription_inquiry_and_scope_stay_separated(db):
     assert prepared["amount_cents"] == 7900 and prepared["url"] is None
     assert again["duplicate"] is True and again["checkout_id"] == prepared["checkout_id"]
     assert commercial.latest(other) is None
-    active = commercial.activate(org, "customer-1")
-    assert active["status"] == "active" and active["paid"] is False
+    with pytest.raises(GrowthAgentError) as unpaid:
+        commercial.activate(org, "customer-1")
+    assert unpaid.value.code == "PAYMENT_REQUIRED"
+    session = {
+        "id": "cs_test_growth79",
+        "livemode": False,
+        "mode": "subscription",
+        "currency": "usd",
+        "amount_total": 7900,
+        "payment_status": "paid",
+        "customer": "cus_growth_test",
+        "subscription": {"id": "sub_growth_test", "customer": "cus_growth_test"},
+        "metadata": {
+            "nova_product": "nova_growth_supervised_intake",
+            "nova_growth_package": "supervised_intake",
+            "organization_id": org,
+            "trial_days": "0",
+        },
+    }
+    active = commercial.apply_checkout_session(org, session, actor_user_id="customer-1", event_id="evt_growth_paid")
+    assert active["status"] == "active" and active["paid"] is True and active["charge"] is False
+    duplicate_payment = commercial.apply_checkout_session(
+        org, session, actor_user_id="customer-1", event_id="evt_growth_paid"
+    )
+    assert duplicate_payment["duplicate"] is True
     workspace = customer_workspace(org, None, active)
     assert workspace["entitled"] is True
-    assert workspace["paid"] is False
-    assert workspace["proposed_monthly_price_usd"] == 79
+    assert workspace["paid"] is True
+    assert workspace["monthly_price_usd"] == 79
     assert customer_workspace(other, None)["entitled"] is False
     with pytest.raises(GrowthAgentError):
-        commercial.activate(other, "customer-1")
-    canceled = commercial.cancel(org, "customer-1")
-    assert canceled["status"] == "canceled"
-    closed = customer_workspace(org, None, canceled)
-    assert closed["entitled"] is False
-    assert closed["entitlement_reason"] == "subscription_canceled"
+        commercial.apply_checkout_session(other, session, actor_user_id="customer-1", event_id="evt_growth_other")
+    failed = {
+        **session,
+        "id": "cs_test_growth_fail",
+        "payment_status": "unpaid",
+        "customer": "cus_growth_failed",
+        "subscription": {"id": "sub_growth_failed"},
+        "metadata": {**session["metadata"], "organization_id": other},
+    }
+    commercial.prepare_checkout(other, "customer-2")
+    failed_result = commercial.apply_checkout_session(
+        other, failed, actor_user_id="customer-2", event_id="evt_growth_failed"
+    )
+    assert failed_result["status"] == "payment_failed" and failed_result["paid"] is False
+    refunded = commercial.apply_webhook({
+        "id": "evt_growth_refund",
+        "type": "charge.refunded",
+        "livemode": False,
+        "data": {"object": {"customer": "cus_growth_test", "refunded": True, "amount_refunded": 7900, "livemode": False}},
+    })
+    assert refunded["result"] == "refunded" and refunded["duplicate"] is False
+    assert commercial.apply_webhook({
+        "id": "evt_growth_refund",
+        "type": "charge.refunded",
+        "livemode": False,
+        "data": {"object": {"customer": "cus_growth_test", "refunded": True, "amount_refunded": 7900, "livemode": False}},
+    })["duplicate"] is True
+    assert customer_workspace(org, None, commercial.public_row(commercial.latest(org), duplicate=False))["entitled"] is False
+    with pytest.raises(GrowthAgentError):
+        commercial.apply_webhook({"id": "evt_live", "type": "checkout.session.completed", "livemode": True, "data": {"object": {}}})
 
     owner = UserContext(user_id="owner-1", email="owner@example.invalid", role="admin", organization_id=org)
     other_owner = UserContext(user_id="owner-2", email="other@example.invalid", role="admin", organization_id=other)

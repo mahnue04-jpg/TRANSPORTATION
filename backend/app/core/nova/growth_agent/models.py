@@ -443,9 +443,28 @@ class GaCustomerSubscription(Base):
     charge: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     paid: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     livemode: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    stripe_checkout_session_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    stripe_subscription_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    stripe_customer_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     payload_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow, onupdate=_utcnow)
+
+
+class GaGrowthPaymentEvent(Base):
+    """Growth webhook receipt. Separate from Operations billing events."""
+
+    __tablename__ = "nova_ga_growth_payment_events"
+    __table_args__ = (
+        UniqueConstraint("stripe_event_id", name="uq_nova_ga_growth_event"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    stripe_event_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    organization_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    result: Mapped[str] = mapped_column(String(40), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
 
 
 class GaWebsiteInquiry(Base):
@@ -500,6 +519,7 @@ GROWTH_AGENT_TABLES = (
     GaUsageEvent.__table__,
     GaAuditEvent.__table__,
     GaCustomerSubscription.__table__,
+    GaGrowthPaymentEvent.__table__,
     GaWebsiteInquiry.__table__,
     GaIdempotencyKey.__table__,
     GaRateLimitCounter.__table__,

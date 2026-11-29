@@ -63,22 +63,25 @@ def test_customer_workspace_is_closed_and_tenant_scoped(client: TestClient) -> N
     assert prepared["stripe_called"] is False
     assert prepared["paid"] is False
     assert prepared["amount_cents"] == 7900
-    assert prepared["pricing_status"] == "pending_owner_approval"
+    assert prepared["pricing_status"] == "approved_test"
+    assert prepared["trial_days"] == 0
     assert prepared["url"] is None
     activated = client.post("/api/nova/growth-agent/customer/subscription/activate", headers=headers, json={})
-    assert activated.status_code == 200, activated.text
-    assert activated.json()["status"] == "active"
-    assert activated.json()["paid"] is False
+    assert activated.status_code == 409
+    assert activated.json()["detail"]["error"] == "PAYMENT_REQUIRED"
     open_workspace = client.get("/api/nova/growth-agent/customer/workspace", headers=headers)
     assert open_workspace.status_code == 200
-    assert open_workspace.json()["entitled"] is True
+    assert open_workspace.json()["entitled"] is False
     assert open_workspace.json()["paid"] is False
-    assert open_workspace.json()["proposed_monthly_price_usd"] == 79
+    assert open_workspace.json()["monthly_price_usd"] == 79
+    assert open_workspace.json()["sales_enabled"] is False
     canceled = client.post("/api/nova/growth-agent/customer/subscription/cancel", headers=headers, json={})
     assert canceled.status_code == 200, canceled.text
     closed = client.get("/api/nova/growth-agent/customer/workspace", headers=headers)
     assert closed.json()["entitled"] is False
     assert closed.json()["entitlement_reason"] == "subscription_canceled"
+    webhook = client.post("/api/nova/growth-agent/billing/webhook", content=b"{}", headers={"stripe-signature": "invalid"})
+    assert webhook.status_code == 400
     customer = _headers(client, email="dispatcher@amicor.local")
     customer_workspace = client.get("/api/nova/growth-agent/customer/workspace", headers=customer)
     assert customer_workspace.status_code in {200, 403}

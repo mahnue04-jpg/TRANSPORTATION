@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 
-from sqlalchemy import inspect
+from sqlalchemy import inspect, text
 from sqlalchemy.engine import Engine
 
 from app.core.nova.growth_agent.models import GROWTH_AGENT_TABLES
@@ -27,8 +27,32 @@ def ensure_growth_agent_schema(bind: Engine | None = None) -> dict[str, object]:
     missing = [table for table in GROWTH_AGENT_TABLES if table.name not in existing]
     if missing:
         Base.metadata.create_all(bind=engine, tables=missing)
+    added = _add_subscription_columns(engine)
     return {
         "skipped": False,
         "created": [table.name for table in missing],
+        "columns_added": added,
         "present": [table.name for table in GROWTH_AGENT_TABLES],
     }
+
+
+def _add_subscription_columns(engine: Engine) -> list[str]:
+    """Add payment columns to a table created before test checkout."""
+    table = "nova_ga_customer_subscriptions"
+    existing = set(inspect(engine).get_table_names())
+    if table not in existing:
+        return []
+    present = {column["name"] for column in inspect(engine).get_columns(table)}
+    statements = {
+        "stripe_checkout_session_id": "ALTER TABLE nova_ga_customer_subscriptions ADD COLUMN stripe_checkout_session_id VARCHAR(128)",
+        "stripe_subscription_id": "ALTER TABLE nova_ga_customer_subscriptions ADD COLUMN stripe_subscription_id VARCHAR(128)",
+        "stripe_customer_id": "ALTER TABLE nova_ga_customer_subscriptions ADD COLUMN stripe_customer_id VARCHAR(64)",
+    }
+    added = []
+    with engine.begin() as connection:
+        for name, statement in statements.items():
+            if name in present:
+                continue
+            connection.execute(text(statement))
+            added.append(name)
+    return added
