@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
-from app.auth import UserContext
+from app.auth import UserContext, get_current_user_context
 from app.core.nova.growth_agent.errors import GrowthAgentError
 from app.core.nova.growth_agent.flags import live_flags, widget_public_enabled
 from app.core.nova.growth_agent.demo import run_synthetic_demo
@@ -18,6 +18,7 @@ from app.core.nova.growth_agent.schemas import (
     BookIn,
     ConsentIn,
     LeadUpdateIn,
+    OperationsScopeIn,
     ProfileUpsertIn,
     RescheduleIn,
     RetentionIn,
@@ -285,6 +286,56 @@ def handoff(
     except GrowthAgentError as exc:
         _handle(exc)
         raise
+
+
+@router.post("/conversations/{conversation_id}/operations-scope")
+def operations_scope(
+    conversation_id: str,
+    body: OperationsScopeIn,
+    user: UserContext = Depends(require_growth_owner),
+    svc: GrowthAgentService = Depends(_svc),
+) -> dict[str, Any]:
+    """Owner scope review for the supervised package. Does not create a charge."""
+    try:
+        return svc.request_operations_scope(
+            _org(user, None),
+            conversation_id,
+            package=body.package,
+            actor_user_id=user.user_id,
+        )
+    except GrowthAgentError as exc:
+        _handle(exc)
+        raise
+
+
+@router.get("/customer/workspace")
+def growth_customer_workspace(
+    organization_id: str | None = None,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    """Prepared customer view. Entitlement stays closed and no checkout is opened."""
+    from app.core.nova.growth_agent.customer_access import customer_workspace
+
+    if not growth_agent_enabled():
+        raise HTTPException(status_code=404, detail="Growth Agent is disabled")
+    try:
+        return customer_workspace(user.organization_id, organization_id)
+    except GrowthAgentError as exc:
+        _handle(exc)
+        raise
+
+
+@router.post("/customer/checkout")
+def growth_customer_checkout(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    """Payment integration is prepared and remains unable to charge."""
+    from app.core.nova.growth_agent.customer_access import prepare_supervised_checkout
+
+    if not growth_agent_enabled():
+        raise HTTPException(status_code=404, detail="Growth Agent is disabled")
+    del user
+    raise HTTPException(status_code=403, detail=prepare_supervised_checkout())
 
 
 @router.post("/workflows/preview")

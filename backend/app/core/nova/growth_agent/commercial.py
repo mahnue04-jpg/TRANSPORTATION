@@ -59,6 +59,25 @@ PLANS: dict[str, dict[str, Any]] = {
             "priority_support_placeholder",
         ],
     },
+    "supervised_intake": {
+        "label": "Supervised Intake",
+        "monthly_price_usd": None,
+        "launched": False,
+        "stripe_price_id": None,
+        "quotas": {
+            "conversations_per_month": 200,
+            "workflow_runs_per_month": 50,
+            "appointments_per_month": 50,
+            "ai_tokens_per_month": 0,
+        },
+        "features": [
+            "chat_widget",
+            "crm",
+            "booking",
+            "consented_inbox",
+            "operations_scope_review",
+        ],
+    },
 }
 
 # Estimated unit costs for instrumentation only — not billed.

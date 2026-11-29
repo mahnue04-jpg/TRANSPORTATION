@@ -430,3 +430,96 @@ def test_cross_tenant_query_isolation(db):
         svc.get_conversation("org-b", "missing")
     # Contact from A must not appear when listing B
     assert all(l["id"] != contact.id for l in svc.list_leads("org-b"))
+
+
+def test_operations_scope_consent_isolation_and_no_charge(db, monkeypatch):
+    from app.core.nova.growth_agent.customer_access import (
+        customer_workspace,
+        inquiry_handoff_allowed,
+        prepare_supervised_checkout,
+    )
+    from app.core.nova.growth_agent.errors import CrossTenantError, GrowthAgentError
+    from app.core.nova.growth_agent.models import GaAuditEvent
+
+    svc = GrowthAgentService(db)
+    org = "org-scope"
+    other = "org-scope-other"
+    _activate(svc, org)
+    _activate(svc, other)
+    widget = svc.create_widget_installation(org, domain="scope.example")
+    chat = svc.widget_chat(
+        token=widget["token"],
+        origin="https://scope.example",
+        message="What are your hours?",
+        visitor_email="scope@example.com",
+        visitor_name="Scope",
+        consent_transactional=True,
+        consent_marketing=True,
+    )
+    svc.record_consent(
+        org,
+        contact_id=chat["contact_id"],
+        channel="email",
+        purpose="marketing",
+        status="opted_out",
+        collection_source="owner_opt_out",
+        actor_user_id="owner-1",
+    )
+    first = svc.request_operations_scope(
+        org,
+        chat["conversation_id"],
+        package="supervised_intake",
+        actor_user_id="owner-1",
+    )
+    second = svc.request_operations_scope(
+        org,
+        chat["conversation_id"],
+        package="supervised_intake",
+        actor_user_id="owner-1",
+    )
+    assert first["charge"] is False and first["duplicate"] is False
+    assert second["duplicate"] is True
+    assert second["audit_id"] == first["audit_id"]
+    assert second["charge"] is False
+    with pytest.raises(GrowthAgentError) as missing:
+        svc.request_operations_scope(
+            other,
+            chat["conversation_id"],
+            package="supervised_intake",
+            actor_user_id="owner-1",
+        )
+    assert missing.value.code == "NOT_FOUND"
+    assert db.query(GaAuditEvent).filter_by(organization_id=other, action="operations.scope_requested").count() == 0
+    svc.record_consent(
+        org,
+        contact_id=chat["contact_id"],
+        channel="email",
+        purpose="transactional",
+        status="opted_out",
+        collection_source="owner_opt_out",
+        actor_user_id="owner-1",
+    )
+    with pytest.raises(GrowthAgentError) as opted_out:
+        svc.request_operations_scope(
+            org,
+            chat["conversation_id"],
+            package="supervised_intake",
+            actor_user_id="owner-1",
+        )
+    assert opted_out.value.code == "CONSENT_REQUIRED"
+    workspace = customer_workspace(org, None)
+    assert workspace["entitled"] is False
+    assert workspace["charge"] is False
+    assert workspace["sales_enabled"] is False
+    with pytest.raises(CrossTenantError):
+        customer_workspace(org, other)
+    monkeypatch.setenv("NOVA_GROWTH_CUSTOMER_SALES_ENABLED", "true")
+    checkout = prepare_supervised_checkout()
+    assert checkout["stripe_called"] is False
+    assert checkout["charge"] is False
+    assert inquiry_handoff_allowed(
+        consent=True, is_synthetic=False, synthetic_enabled=False, customer_enabled=True
+    ) is True
+    assert inquiry_handoff_allowed(
+        consent=False, is_synthetic=False, synthetic_enabled=True, customer_enabled=True
+    ) is False

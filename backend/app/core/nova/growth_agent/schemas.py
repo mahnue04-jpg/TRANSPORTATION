@@ -105,3 +105,7 @@ class RetentionScheduleTickIn(OrgScoped):
     limit: int = 10
     window_key: str | None = None
     ensure: bool = True
+
+
+class OperationsScopeIn(BaseModel):
+    package: str = "supervised_intake"

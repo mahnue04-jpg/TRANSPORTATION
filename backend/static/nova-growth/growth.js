@@ -147,7 +147,7 @@
             <td>${escapeHtml(c.subject || c.id)}${c.is_synthetic_demo ? ' <span class="tag demo">Synthetic</span>' : ""}</td>
             <td><span class="tag ${c.handler}">${c.handler}</span></td>
             <td>${escapeHtml(c.status)}</td>
-            <td><button type="button" data-handoff="${c.id}" class="secondary">Handoff</button></td>
+            <td><button type="button" data-handoff="${c.id}" class="secondary">Handoff</button> <button type="button" data-scope="${c.id}" class="secondary">Operations scope</button></td>
           </tr>`
         )
         .join("")}</tbody></table>`;
@@ -156,6 +156,15 @@
           await api(`/api/nova/growth-agent/conversations/${btn.dataset.handoff}/handoff`, {
             method: "POST",
             body: "{}",
+          });
+          await refreshInbox();
+        });
+      });
+      box.querySelectorAll("[data-scope]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          await api(`/api/nova/growth-agent/conversations/${btn.dataset.scope}/operations-scope`, {
+            method: "POST",
+            body: JSON.stringify({ package: "supervised_intake" }),
           });
           await refreshInbox();
         });
@@ -231,8 +240,64 @@
       .replace(/"/g, "&quot;");
   }
 
+  async function refreshInquiries() {
+    const box = $("website-inquiries");
+    if (!box) return;
+    try {
+      const data = await api("/api/nova/growth-agent/website-inquiries");
+      const rows = data.inquiries || [];
+      if (data.state !== "available" || !rows.length) {
+        box.className = "empty";
+        box.textContent = data.state === "available"
+          ? "No consented website inquiries are waiting."
+          : "Website inquiry source is not available to this owner session.";
+        return;
+      }
+      box.className = "";
+      box.innerHTML = `<table class="table"><thead><tr><th>Inquiry</th><th>Consent</th><th></th></tr></thead><tbody>${rows
+        .map((row) => {
+          const allowed = row.consent === true && (
+            row.is_synthetic ? data.synthetic_handoff_enabled === true : data.customer_handoff_enabled === true
+          );
+          return `<tr>
+            <td>${escapeHtml(row.name || row.source_key)}</td>
+            <td>${row.consent === true ? "Recorded" : "Missing"}</td>
+            <td><button type="button" class="secondary" data-inquiry="${escapeHtml(row.source_key)}" ${allowed ? "" : "disabled"}>Approve</button></td>
+          </tr>`;
+        })
+        .join("")}</tbody></table>`;
+      box.querySelectorAll("[data-inquiry]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          if (btn.disabled) return;
+          await api("/api/nova/growth-agent/website-inquiries/handoff", {
+            method: "POST",
+            body: JSON.stringify({ source_key: btn.dataset.inquiry }),
+          });
+          await refreshInquiries();
+          await refreshInbox();
+        });
+      });
+    } catch (err) {
+      box.className = "error";
+      box.textContent = err.message;
+    }
+  }
+
+  async function refreshWorkspace() {
+    const box = $("customer-workspace");
+    if (!box) return;
+    try {
+      const data = await api("/api/nova/growth-agent/customer/workspace");
+      box.className = "";
+      box.textContent = `${data.package}: entitlement ${data.entitled ? "active" : "closed"}. Checkout remains closed.`;
+    } catch (err) {
+      box.className = "error";
+      box.textContent = err.message;
+    }
+  }
+
   async function refreshAll() {
-    await Promise.all([refreshMetrics(), refreshInbox(), refreshLeads()]);
+    await Promise.all([refreshMetrics(), refreshInbox(), refreshLeads(), refreshInquiries(), refreshWorkspace()]);
   }
 
   $("login-form").addEventListener("submit", async (e) => {
@@ -294,6 +359,7 @@
   $("resume-agent").addEventListener("click", () => setAgent(false, false).catch((e) => setBanner(e.message)));
 
   $("refresh-inbox").addEventListener("click", refreshInbox);
+  $("refresh-inquiries").addEventListener("click", refreshInquiries);
   $("refresh-leads").addEventListener("click", refreshLeads);
   $("lead-search").addEventListener("change", refreshLeads);
 

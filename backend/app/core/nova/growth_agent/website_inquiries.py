@@ -117,7 +117,13 @@ def approve_inquiry_handoff(
     row = next((r for r in snapshot["inquiries"] if r["source_key"] == body.source_key), None)
     if row is None:
         raise HTTPException(404, "Inquiry not found")
-    eligible = synthetic_enabled if row["is_synthetic"] else customer_enabled
-    if not eligible or not row["consent"]:
+    from app.core.nova.growth_agent.customer_access import inquiry_handoff_allowed
+
+    if not inquiry_handoff_allowed(
+        consent=row["consent"] is True,
+        is_synthetic=row["is_synthetic"] is True,
+        synthetic_enabled=synthetic_enabled,
+        customer_enabled=customer_enabled,
+    ):
         raise HTTPException(409, "Handoff requires an enabled inquiry type and recorded consent")
     return GrowthAgentService(db).handoff_website_inquiry(resolve_org(user), row, user.user_id)

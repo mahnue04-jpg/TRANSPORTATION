@@ -1067,6 +1067,91 @@ class GrowthAgentService:
         self.db.commit()
         return self.get_conversation(org_id, conversation_id)
 
+    def _latest_consent_status(self, org_id: str, contact_id: str, purpose: str) -> str | None:
+        rows = (
+            self._org_query(GaConsentRecord, org_id)
+            .filter_by(contact_id=contact_id, purpose=purpose)
+            .order_by(GaConsentRecord.recorded_at.asc(), GaConsentRecord.id.asc())
+            .all()
+        )
+        if not rows:
+            return None
+        return rows[-1].status
+
+    def request_operations_scope(
+        self,
+        org_id: str,
+        conversation_id: str,
+        *,
+        package: str,
+        actor_user_id: str | None,
+    ) -> dict[str, Any]:
+        """Record an owner scope review for Operations. Does not create a charge."""
+        from app.core.nova.growth_agent.customer_access import SUPERVISED_PACKAGE
+
+        if package != SUPERVISED_PACKAGE:
+            raise GrowthAgentError(
+                "VALIDATION",
+                "Only the supervised Growth package can be submitted for scope review",
+                http_status=422,
+            )
+        conversation = self._org_query(GaConversation, org_id).filter_by(id=conversation_id).one_or_none()
+        if conversation is None:
+            raise GrowthAgentError("NOT_FOUND", "Conversation not found", http_status=404)
+        if not conversation.contact_id or self._latest_consent_status(
+            org_id, conversation.contact_id, "transactional"
+        ) != "opted_in":
+            raise GrowthAgentError(
+                "CONSENT_REQUIRED",
+                "Operations scope requires current transactional consent",
+                http_status=409,
+            )
+        prior = (
+            self._org_query(GaAuditEvent, org_id)
+            .filter_by(
+                action="operations.scope_requested",
+                entity_type="conversation",
+                entity_id=conversation.id,
+            )
+            .order_by(GaAuditEvent.created_at.asc(), GaAuditEvent.id.asc())
+            .all()
+        )
+        for event in prior:
+            payload = event.payload_redacted_json or {}
+            if payload.get("package") == package and payload.get("charge") is False:
+                return {
+                    "status": "scope_requested",
+                    "duplicate": True,
+                    "audit_id": event.id,
+                    "conversation_id": conversation.id,
+                    "package": package,
+                    "charge": False,
+                }
+        self.audit(
+            org_id,
+            action="operations.scope_requested",
+            entity_type="conversation",
+            entity_id=conversation.id,
+            actor_user_id=actor_user_id,
+            summary="Operations scope review requested",
+            payload={"package": package, "charge": False, "transport": "none"},
+        )
+        self.db.commit()
+        created = (
+            self._org_query(GaAuditEvent, org_id)
+            .filter_by(action="operations.scope_requested", entity_id=conversation.id)
+            .order_by(GaAuditEvent.created_at.desc(), GaAuditEvent.id.desc())
+            .first()
+        )
+        return {
+            "status": "scope_requested",
+            "duplicate": False,
+            "audit_id": created.id if created is not None else None,
+            "conversation_id": conversation.id,
+            "package": package,
+            "charge": False,
+        }
+
     # ── workflows ────────────────────────────────────────────────────────────
 
     def preview_workflow(
