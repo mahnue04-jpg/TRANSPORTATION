@@ -61,6 +61,8 @@ PLANS: dict[str, dict[str, Any]] = {
     },
     "supervised_intake": {
         "label": "Supervised Intake",
+        "proposed_monthly_price_usd": 79,
+        "pricing_status": "pending_owner_approval",
         "monthly_price_usd": None,
         "launched": False,
         "stripe_price_id": None,

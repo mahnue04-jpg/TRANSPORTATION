@@ -312,14 +312,22 @@ def operations_scope(
 def growth_customer_workspace(
     organization_id: str | None = None,
     user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Prepared customer view. Entitlement stays closed and no checkout is opened."""
+    """Customer view for the signed-in organization. Payment stays unapproved."""
     from app.core.nova.growth_agent.customer_access import customer_workspace
+    from app.core.nova.growth_agent.supervised_billing import SupervisedCommercial
 
     if not growth_agent_enabled():
         raise HTTPException(status_code=404, detail="Growth Agent is disabled")
     try:
-        return customer_workspace(user.organization_id, organization_id)
+        subscription = None
+        if str(user.organization_id or "").strip() not in {"", "global"}:
+            commercial = SupervisedCommercial(db)
+            row = commercial.latest(user.organization_id)
+            if row is not None:
+                subscription = commercial.public_row(row, duplicate=False)
+        return customer_workspace(user.organization_id, organization_id, subscription)
     except GrowthAgentError as exc:
         _handle(exc)
         raise
@@ -328,14 +336,52 @@ def growth_customer_workspace(
 @router.post("/customer/checkout")
 def growth_customer_checkout(
     user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Payment integration is prepared and remains unable to charge."""
-    from app.core.nova.growth_agent.customer_access import prepare_supervised_checkout
+    """Prepare the $79 supervised checkout. Does not call Stripe."""
+    from app.core.nova.growth_agent.supervised_billing import SupervisedCommercial
 
     if not growth_agent_enabled():
         raise HTTPException(status_code=404, detail="Growth Agent is disabled")
-    del user
-    raise HTTPException(status_code=403, detail=prepare_supervised_checkout())
+    try:
+        return SupervisedCommercial(db).prepare_checkout(user.organization_id, user.user_id)
+    except GrowthAgentError as exc:
+        _handle(exc)
+        raise
+
+
+@router.post("/customer/subscription/activate")
+def growth_customer_activate(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Open workspace access for the prepared checkout. Does not mark it paid."""
+    from app.core.nova.growth_agent.supervised_billing import SupervisedCommercial
+
+    if not growth_agent_enabled():
+        raise HTTPException(status_code=404, detail="Growth Agent is disabled")
+    try:
+        return SupervisedCommercial(db).activate(user.organization_id, user.user_id)
+    except GrowthAgentError as exc:
+        _handle(exc)
+        raise
+
+
+@router.post("/customer/subscription/cancel")
+def growth_customer_cancel(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Cancel the signed-in organization's supervised subscription."""
+    from app.core.nova.growth_agent.supervised_billing import SupervisedCommercial
+
+    if not growth_agent_enabled():
+        raise HTTPException(status_code=404, detail="Growth Agent is disabled")
+    try:
+        return SupervisedCommercial(db).cancel(user.organization_id, user.user_id)
+    except GrowthAgentError as exc:
+        _handle(exc)
+        raise
 
 
 @router.post("/workflows/preview")

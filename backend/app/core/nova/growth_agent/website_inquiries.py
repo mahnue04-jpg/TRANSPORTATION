@@ -8,10 +8,14 @@ from __future__ import annotations
 
 from typing import Any
 
+from uuid import uuid4
+
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.core.nova.growth_agent.flags import customer_inquiry_handoff_enabled, synthetic_inquiry_handoff_enabled
+from app.core.nova.growth_agent.models import GaWebsiteInquiry
+from app.core.nova.growth_agent.schema_ensure import ensure_growth_agent_schema
 from app.core.nova.growth_agent.service import GrowthAgentService
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -32,10 +36,43 @@ def get_website_inquiry_source() -> Any:
     return configured_website_source()
 
 
+def _local_inquiries(db: Session | None, organization_id: str) -> list[dict[str, Any]]:
+    if db is None:
+        return []
+    try:
+        ensure_growth_agent_schema(bind=db.get_bind())
+        rows = (
+            db.query(GaWebsiteInquiry)
+            .filter_by(organization_id=organization_id, status="needs_review")
+            .order_by(GaWebsiteInquiry.created_at.asc())
+            .all()
+        )
+    except Exception:
+        return []
+    return [
+        {
+            "source_system": "authenticated_website_inquiry",
+            "source_key": row.source_key,
+            "reference_id": None,
+            "received_at": row.created_at.isoformat() + "Z" if row.created_at else "",
+            "name": row.name,
+            "company": "",
+            "email": "",
+            "product": "supervised_intake",
+            "message": "",
+            "consent": row.consent is True,
+            "is_synthetic": row.is_synthetic is True,
+            "status": row.status,
+        }
+        for row in rows
+    ]
+
+
 def website_inquiries(
     organization_id: str | None = None,
     user: UserContext = Depends(require_growth_owner),
     source: Any = Depends(get_website_inquiry_source),
+    db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     try:
         organization = resolve_org(user, organization_id)
@@ -43,6 +80,16 @@ def website_inquiries(
         raise HTTPException(status_code=exc.http_status, detail=exc.message) from exc
 
     if source is None:
+        local = _local_inquiries(db, organization)
+        if local:
+            return {
+                "synthetic_handoff_enabled": synthetic_inquiry_handoff_enabled(),
+                "customer_handoff_enabled": customer_inquiry_handoff_enabled(),
+                "state": "available",
+                "source_system": "authenticated_website_inquiry",
+                "inquiries": local,
+                "complete": True,
+            }
         return {"state": "unavailable", "source_system": "cloudflare_amicor_leads",
                 "inquiries": [], "complete": False}
     try:
@@ -111,7 +158,7 @@ def approve_inquiry_handoff(
     customer_enabled = customer_inquiry_handoff_enabled()
     if not (synthetic_enabled or customer_enabled):
         raise HTTPException(404, "Website inquiry handoff is disabled")
-    snapshot = website_inquiries(None, user, source)
+    snapshot = website_inquiries(None, user, source, db)
     if not snapshot["complete"]:
         raise HTTPException(503, "Inquiry source unavailable")
     row = next((r for r in snapshot["inquiries"] if r["source_key"] == body.source_key), None)
@@ -127,3 +174,75 @@ def approve_inquiry_handoff(
     ):
         raise HTTPException(409, "Handoff requires an enabled inquiry type and recorded consent")
     return GrowthAgentService(db).handoff_website_inquiry(resolve_org(user), row, user.user_id)
+
+
+class InquiryReview(BaseModel):
+    source_key: str = Field(min_length=6, max_length=300)
+    name: str = Field(min_length=1, max_length=120)
+    consent: bool
+    is_synthetic: bool = True
+
+
+def _review_key(source_key: str) -> str:
+    key = source_key.strip()
+    if not key.startswith("lead:") or any(char.isspace() for char in key):
+        raise HTTPException(422, "Inquiry key must be a website lead key")
+    return key
+
+
+@router.post("/website-inquiries/review")
+def review_website_inquiry(
+    body: InquiryReview,
+    user: UserContext = Depends(require_growth_owner),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Record an inquiry for this owner organization. Does not send a message."""
+    try:
+        organization = resolve_org(user, None)
+    except GrowthAgentError as exc:
+        raise HTTPException(status_code=exc.http_status, detail=exc.message) from exc
+    key = _review_key(body.source_key)
+    ensure_growth_agent_schema(bind=db.get_bind())
+    existing = (
+        db.query(GaWebsiteInquiry)
+        .filter_by(organization_id=organization, source_key=key)
+        .one_or_none()
+    )
+    if existing is not None:
+        return {"source_key": existing.source_key, "consent": existing.consent is True, "duplicate": True, "status": existing.status}
+    row = GaWebsiteInquiry(
+        id=uuid4().hex,
+        organization_id=organization,
+        source_key=key,
+        name=body.name.strip()[:120],
+        consent=body.consent is True,
+        is_synthetic=body.is_synthetic is True,
+        status="needs_review",
+    )
+    db.add(row)
+    db.commit()
+    return {"source_key": row.source_key, "consent": row.consent, "duplicate": False, "status": row.status}
+
+
+@router.post("/website-inquiries/dismiss")
+def dismiss_website_inquiry(
+    body: InquiryHandoff,
+    user: UserContext = Depends(require_growth_owner),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    try:
+        organization = resolve_org(user, None)
+    except GrowthAgentError as exc:
+        raise HTTPException(status_code=exc.http_status, detail=exc.message) from exc
+    key = _review_key(body.source_key)
+    ensure_growth_agent_schema(bind=db.get_bind())
+    row = (
+        db.query(GaWebsiteInquiry)
+        .filter_by(organization_id=organization, source_key=key, status="needs_review")
+        .one_or_none()
+    )
+    if row is None:
+        raise HTTPException(404, "Inquiry not found")
+    row.status = "dismissed"
+    db.commit()
+    return {"source_key": key, "status": "dismissed"}

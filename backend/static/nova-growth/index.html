@@ -113,16 +113,25 @@
 
     <section class="panel" aria-label="Website inquiries">
       <h2>Website inquiries</h2>
-      <p class="hint">Owner-only. Approval stays closed unless the inquiry has recorded consent and the matching source flag is on. No message is sent.</p>
-      <div class="actions">
+      <p class="hint">Owner-only. Record a consented inquiry for this organization. Approval stays closed unless consent is recorded and the matching source flag is on. No message is sent.</p>
+      <form id="inquiry-review" class="actions">
+        <input id="inquiry-key" type="text" placeholder="lead:reference" maxlength="300" />
+        <input id="inquiry-name" type="text" placeholder="Name" maxlength="120" />
+        <label><input id="inquiry-consent" type="checkbox" /> Consent recorded</label>
+        <button type="submit" class="secondary">Record inquiry</button>
         <button type="button" id="refresh-inquiries" class="secondary">Refresh inquiries</button>
-      </div>
+      </form>
       <div id="website-inquiries" class="empty">Website inquiry source is not loaded.</div>
     </section>
 
     <section class="panel" aria-label="Customer workspace">
       <h2>Supervised package</h2>
-      <p class="hint">Prepared for the signed-in organization. Entitlement and checkout stay closed.</p>
+      <p class="hint">Proposed $79/month, waiting for owner pricing approval. Checkout does not call Stripe.</p>
+      <div class="actions">
+        <button type="button" id="prepare-checkout" class="secondary">Prepare checkout</button>
+        <button type="button" id="activate-subscription" class="secondary">Activate access</button>
+        <button type="button" id="cancel-subscription" class="secondary">Cancel access</button>
+      </div>
       <div id="customer-workspace" class="empty">Sign in to view the supervised package.</div>
     </section>
 

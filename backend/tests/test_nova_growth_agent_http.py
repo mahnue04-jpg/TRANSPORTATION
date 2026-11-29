@@ -57,10 +57,28 @@ def test_customer_workspace_is_closed_and_tenant_scoped(client: TestClient) -> N
     )
     assert denied.status_code == 403
     checkout = client.post("/api/nova/growth-agent/customer/checkout", headers=headers, json={})
-    assert checkout.status_code == 403
-    detail = checkout.json()["detail"]
-    assert detail["charge"] is False
-    assert detail["stripe_called"] is False
+    assert checkout.status_code == 200, checkout.text
+    prepared = checkout.json()
+    assert prepared["charge"] is False
+    assert prepared["stripe_called"] is False
+    assert prepared["paid"] is False
+    assert prepared["amount_cents"] == 7900
+    assert prepared["pricing_status"] == "pending_owner_approval"
+    assert prepared["url"] is None
+    activated = client.post("/api/nova/growth-agent/customer/subscription/activate", headers=headers, json={})
+    assert activated.status_code == 200, activated.text
+    assert activated.json()["status"] == "active"
+    assert activated.json()["paid"] is False
+    open_workspace = client.get("/api/nova/growth-agent/customer/workspace", headers=headers)
+    assert open_workspace.status_code == 200
+    assert open_workspace.json()["entitled"] is True
+    assert open_workspace.json()["paid"] is False
+    assert open_workspace.json()["proposed_monthly_price_usd"] == 79
+    canceled = client.post("/api/nova/growth-agent/customer/subscription/cancel", headers=headers, json={})
+    assert canceled.status_code == 200, canceled.text
+    closed = client.get("/api/nova/growth-agent/customer/workspace", headers=headers)
+    assert closed.json()["entitled"] is False
+    assert closed.json()["entitlement_reason"] == "subscription_canceled"
     customer = _headers(client, email="dispatcher@amicor.local")
     customer_workspace = client.get("/api/nova/growth-agent/customer/workspace", headers=customer)
     assert customer_workspace.status_code in {200, 403}
@@ -72,8 +90,10 @@ def test_customer_workspace_is_closed_and_tenant_scoped(client: TestClient) -> N
         headers=customer,
         json={},
     )
-    assert customer_checkout.status_code == 403
-    assert customer_checkout.json()["detail"]["stripe_called"] is False
+    assert customer_checkout.status_code in {200, 403}
+    if customer_checkout.status_code == 200:
+        assert customer_checkout.json()["stripe_called"] is False
+        assert customer_checkout.json()["charge"] is False
 
 
 def test_flags_and_plans_authenticated(client: TestClient) -> None:

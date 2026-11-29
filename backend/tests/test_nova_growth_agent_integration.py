@@ -517,9 +517,94 @@ def test_operations_scope_consent_isolation_and_no_charge(db, monkeypatch):
     checkout = prepare_supervised_checkout()
     assert checkout["stripe_called"] is False
     assert checkout["charge"] is False
+    assert checkout["amount_cents"] == 7900
+    assert checkout["url"] is None
     assert inquiry_handoff_allowed(
         consent=True, is_synthetic=False, synthetic_enabled=False, customer_enabled=True
     ) is True
     assert inquiry_handoff_allowed(
         consent=False, is_synthetic=False, synthetic_enabled=True, customer_enabled=True
     ) is False
+
+
+def test_supervised_subscription_inquiry_and_scope_stay_separated(db):
+    from app.core.nova.growth_agent.customer_access import customer_workspace
+    from app.core.nova.growth_agent.errors import GrowthAgentError
+    from app.core.nova.growth_agent.models import GaAuditEvent
+    from app.core.nova.growth_agent.supervised_billing import SupervisedCommercial, stripe_submission_allowed
+    from app.core.nova.growth_agent.website_inquiries import (
+        dismiss_website_inquiry,
+        review_website_inquiry,
+        website_inquiries,
+    )
+    from app.auth import UserContext
+
+    assert stripe_submission_allowed() is False
+    commercial = SupervisedCommercial(db)
+    org = "org-billing"
+    other = "org-billing-other"
+    prepared = commercial.prepare_checkout(org, "customer-1")
+    again = commercial.prepare_checkout(org, "customer-1")
+    assert prepared["stripe_called"] is False and prepared["charge"] is False
+    assert prepared["amount_cents"] == 7900 and prepared["url"] is None
+    assert again["duplicate"] is True and again["checkout_id"] == prepared["checkout_id"]
+    assert commercial.latest(other) is None
+    active = commercial.activate(org, "customer-1")
+    assert active["status"] == "active" and active["paid"] is False
+    workspace = customer_workspace(org, None, active)
+    assert workspace["entitled"] is True
+    assert workspace["paid"] is False
+    assert workspace["proposed_monthly_price_usd"] == 79
+    assert customer_workspace(other, None)["entitled"] is False
+    with pytest.raises(GrowthAgentError):
+        commercial.activate(other, "customer-1")
+    canceled = commercial.cancel(org, "customer-1")
+    assert canceled["status"] == "canceled"
+    closed = customer_workspace(org, None, canceled)
+    assert closed["entitled"] is False
+    assert closed["entitlement_reason"] == "subscription_canceled"
+
+    owner = UserContext(user_id="owner-1", email="owner@example.invalid", role="admin", organization_id=org)
+    other_owner = UserContext(user_id="owner-2", email="other@example.invalid", role="admin", organization_id=other)
+    from app.core.nova.growth_agent.website_inquiries import InquiryHandoff, InquiryReview
+
+    first = review_website_inquiry(
+        InquiryReview(source_key="lead:AMQ-SUPERVISED", name="Ada", consent=True, is_synthetic=True),
+        owner,
+        db,
+    )
+    duplicate = review_website_inquiry(
+        InquiryReview(source_key="lead:AMQ-SUPERVISED", name="Ada", consent=False, is_synthetic=True),
+        owner,
+        db,
+    )
+    assert first["duplicate"] is False and first["consent"] is True
+    assert duplicate["duplicate"] is True and duplicate["consent"] is True
+    visible = website_inquiries(None, owner, None, db)
+    hidden = website_inquiries(None, other_owner, None, db)
+    assert visible["state"] == "available"
+    assert visible["inquiries"][0]["source_key"] == "lead:AMQ-SUPERVISED"
+    assert hidden["state"] == "unavailable"
+    dismiss_website_inquiry(InquiryHandoff(source_key="lead:AMQ-SUPERVISED"), owner, db)
+    assert website_inquiries(None, owner, None, db)["state"] == "unavailable"
+
+    svc = GrowthAgentService(db)
+    _activate(svc, org)
+    widget = svc.create_widget_installation(org, domain="billing.example")
+    chat = svc.widget_chat(
+        token=widget["token"],
+        origin="https://billing.example",
+        message="What are your hours?",
+        visitor_email="billing@example.com",
+        visitor_name="Billing",
+        consent_transactional=True,
+        consent_marketing=False,
+    )
+    scope = svc.request_operations_scope(
+        org,
+        chat["conversation_id"],
+        package="supervised_intake",
+        actor_user_id="owner-1",
+    )
+    assert scope["charge"] is False
+    assert db.query(GaAuditEvent).filter_by(organization_id=other, action="operations.scope_requested").count() == 0

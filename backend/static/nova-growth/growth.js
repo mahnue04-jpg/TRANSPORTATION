@@ -289,7 +289,8 @@
     try {
       const data = await api("/api/nova/growth-agent/customer/workspace");
       box.className = "";
-      box.textContent = `${data.package}: entitlement ${data.entitled ? "active" : "closed"}. Checkout remains closed.`;
+      const price = data.proposed_monthly_price_usd;
+      box.textContent = `${data.package}: proposed $${price}/month, ${data.pricing_status}. Entitlement ${data.entitled ? "open pending price approval" : "closed"}. Stripe was not called.`;
     } catch (err) {
       box.className = "error";
       box.textContent = err.message;
@@ -360,6 +361,47 @@
 
   $("refresh-inbox").addEventListener("click", refreshInbox);
   $("refresh-inquiries").addEventListener("click", refreshInquiries);
+  $("inquiry-review").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+      await api("/api/nova/growth-agent/website-inquiries/review", {
+        method: "POST",
+        body: JSON.stringify({
+          source_key: $("inquiry-key").value,
+          name: $("inquiry-name").value,
+          consent: $("inquiry-consent").checked,
+          is_synthetic: true,
+        }),
+      });
+      await refreshInquiries();
+    } catch (err) {
+      setBanner(err.message, "warn");
+    }
+  });
+  $("prepare-checkout").addEventListener("click", async () => {
+    try {
+      await api("/api/nova/growth-agent/customer/checkout", { method: "POST", body: "{}" });
+      await refreshWorkspace();
+    } catch (err) {
+      setBanner(err.message, "warn");
+    }
+  });
+  $("activate-subscription").addEventListener("click", async () => {
+    try {
+      await api("/api/nova/growth-agent/customer/subscription/activate", { method: "POST", body: "{}" });
+      await refreshWorkspace();
+    } catch (err) {
+      setBanner(err.message, "warn");
+    }
+  });
+  $("cancel-subscription").addEventListener("click", async () => {
+    try {
+      await api("/api/nova/growth-agent/customer/subscription/cancel", { method: "POST", body: "{}" });
+      await refreshWorkspace();
+    } catch (err) {
+      setBanner(err.message, "warn");
+    }
+  });
   $("refresh-leads").addEventListener("click", refreshLeads);
   $("lead-search").addEventListener("change", refreshLeads);
 

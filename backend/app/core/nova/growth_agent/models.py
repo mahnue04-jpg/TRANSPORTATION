@@ -421,6 +421,52 @@ class GaAuditEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
 
 
+class GaCustomerSubscription(Base):
+    """Growth-only subscription record. It is not an Operations subscription."""
+
+    __tablename__ = "nova_ga_customer_subscriptions"
+    __table_args__ = (
+        Index("ix_nova_ga_subscription_org", "organization_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    organization_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    actor_user_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    package: Mapped[str] = mapped_column(String(40), nullable=False)
+    product: Mapped[str] = mapped_column(String(80), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    amount_cents: Mapped[int] = mapped_column(Integer, nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False, default="usd")
+    pricing_status: Mapped[str] = mapped_column(String(40), nullable=False)
+    stripe_price_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    stripe_called: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    charge: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    paid: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    livemode: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    payload_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow, onupdate=_utcnow)
+
+
+class GaWebsiteInquiry(Base):
+    """Owner-authenticated website inquiry. Separate from Operations leads."""
+
+    __tablename__ = "nova_ga_website_inquiries"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "source_key", name="uq_nova_ga_inquiry_org_key"),
+        Index("ix_nova_ga_inquiry_org", "organization_id", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    organization_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    source_key: Mapped[str] = mapped_column(String(300), nullable=False)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    consent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_synthetic: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="needs_review")
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
+
+
 class GaIdempotencyKey(Base):
     __tablename__ = "nova_ga_idempotency_keys"
     __table_args__ = (
@@ -453,6 +499,8 @@ GROWTH_AGENT_TABLES = (
     GaIntegrationConnection.__table__,
     GaUsageEvent.__table__,
     GaAuditEvent.__table__,
+    GaCustomerSubscription.__table__,
+    GaWebsiteInquiry.__table__,
     GaIdempotencyKey.__table__,
     GaRateLimitCounter.__table__,
     GaWorkerHeartbeat.__table__,
