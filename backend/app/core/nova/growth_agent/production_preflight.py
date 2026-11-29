@@ -46,8 +46,9 @@ def validate(environment: dict[str, str]) -> tuple[bool, str]:
         return False, "Unexpected database URL parameters"
     if environment.get("NOVA_STRIPE_LIVE_ENABLED", "").strip().lower() != "false":
         return False, "Live Stripe submission stays disabled"
-    if not _disabled(environment, "NOVA_GROWTH_CUSTOMER_SALES_ENABLED"):
-        return False, "Public Growth sales stay disabled"
+    sales = environment.get("NOVA_GROWTH_CUSTOMER_SALES_ENABLED", "").strip().lower()
+    if sales not in {"", "false", "0", "no", "off", "true"}:
+        return False, "Public Growth sales flag is invalid"
     if not _disabled(environment, "NOVA_GROWTH_PRODUCTION_SCHEMA_APPROVED"):
         return False, "Alembic production stamp stays unchanged"
     for name in (

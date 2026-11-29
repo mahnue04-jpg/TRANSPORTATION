@@ -41,13 +41,52 @@ def test_staging_database_is_rejected():
     assert "fake" not in message
 
 
-def test_public_sales_and_live_submission_are_rejected():
+def test_public_sales_flag_and_live_submission():
     sales = _env()
     sales["NOVA_GROWTH_CUSTOMER_SALES_ENABLED"] = "true"
-    assert validate(sales)[0] is False
+    assert validate(sales)[0] is True
+    unexpected = _env()
+    unexpected["NOVA_GROWTH_CUSTOMER_SALES_ENABLED"] = "yes"
+    assert validate(unexpected)[0] is False
     live = _env()
     live["NOVA_STRIPE_LIVE_ENABLED"] = "true"
     assert validate(live)[0] is False
+
+
+def test_public_sales_open_live_checkout_without_entitling_unpaid(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("AMICOR_ENVIRONMENT", "production")
+    monkeypatch.setenv("NOVA_STRIPE_LIVE_ENABLED", "false")
+    monkeypatch.setenv("NOVA_GROWTH_CUSTOMER_SALES_ENABLED", "true")
+    monkeypatch.setenv("STRIPE_GROWTH_LIVE_SECRET_KEY", "rk_live_example")
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_example")
+    monkeypatch.setenv("NOVA_GROWTH_LIVE_PRICE_ID", PRICE)
+    from app.core.nova.growth_agent.customer_access import customer_workspace
+    from app.core.nova.growth_agent.supervised_billing import (
+        authenticated_live_checkout_allowed,
+        test_checkout_allowed,
+    )
+
+    assert authenticated_live_checkout_allowed() is True
+    assert test_checkout_allowed() is False
+    unpaid = customer_workspace(
+        "org-1",
+        None,
+        {"status": "open", "paid": False, "livemode": True, "stripe_price_id": PRICE},
+    )
+    assert unpaid["sales_enabled"] is True
+    assert unpaid["entitled"] is False
+    assert unpaid["charge"] is False
+    assert unpaid["trial_days"] == 0
+    wrong_price = customer_workspace(
+        "org-1",
+        None,
+        {"status": "active", "paid": True, "livemode": True, "stripe_price_id": "price_other"},
+    )
+    assert wrong_price["entitled"] is False
+    assert wrong_price["paid"] is False
+    monkeypatch.setenv("NOVA_STRIPE_LIVE_ENABLED", "true")
+    assert authenticated_live_checkout_allowed() is False
 
 
 def test_wrong_price_is_rejected():

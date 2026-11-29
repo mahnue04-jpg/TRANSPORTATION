@@ -1,7 +1,7 @@
-"""Growth $79 test subscription. Separate from Nova Operations billing.
+"""Growth $79 subscription. Separate from Nova Operations billing.
 
-Public sales stay closed. A Stripe test checkout is created only for an
-authenticated staging organization, with no trial and no live price.
+Production checkout uses the approved restricted key and price. Staging
+checkout stays on the test key. There is no trial.
 """
 
 from __future__ import annotations
@@ -54,12 +54,12 @@ def growth_live_secret() -> str:
 
 
 def authenticated_live_checkout_allowed() -> bool:
-    """Signed-in production checkout only. Public sales and the test key stay untouched."""
+    """Signed-in production checkout on the approved price while live submission stays off."""
     return bool(
         os.getenv("APP_ENV") == "production"
         and os.getenv("AMICOR_ENVIRONMENT") == "production"
         and os.getenv("NOVA_STRIPE_LIVE_ENABLED") == "false"
-        and growth_sales_enabled() is False
+        and growth_sales_enabled()
         and growth_live_secret()
         and approved_live_price_id()
     )

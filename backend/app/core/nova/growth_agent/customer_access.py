@@ -1,4 +1,4 @@
-"""Supervised Growth package access. Public sales stay closed."""
+"""Supervised Growth package access. Public sales follow the exact owner flag."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ SUPERVISED_PACKAGE = "supervised_intake"
 
 
 def growth_sales_enabled() -> bool:
-    """Public Growth sales stay closed unless an owner sets this exact flag later."""
+    """Public Growth sales are on only when the owner flag is exactly true."""
     return os.getenv("NOVA_GROWTH_CUSTOMER_SALES_ENABLED") == "true"
 
 
@@ -64,7 +64,7 @@ def customer_workspace(
 
 
 def prepare_supervised_checkout() -> dict:
-    """Describe the approved test checkout. Public sales stay closed."""
+    """Describe the approved checkout. Payment still requires a paid subscription."""
     from app.core.nova.growth_agent.supervised_billing import test_checkout_allowed
 
     return {
@@ -81,7 +81,7 @@ def prepare_supervised_checkout() -> dict:
         "pricing_status": "approved_test",
         "stripe_price_id": None,
         "url": None,
-        "detail": "Approved $79/month test subscription. Public sales remain closed.",
+        "detail": "Approved $79/month subscription. No trial.",
     }
 
 

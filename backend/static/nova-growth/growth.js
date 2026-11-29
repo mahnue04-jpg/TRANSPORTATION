@@ -394,7 +394,7 @@
         window.location.assign(checkout.url);
         return;
       }
-      setBanner("Test checkout is not open in this environment. Public sales remain closed.", "warn");
+      setBanner("Checkout is unavailable in this environment.", "warn");
       await refreshWorkspace();
     } catch (err) {
       setBanner(err.message, "warn");
