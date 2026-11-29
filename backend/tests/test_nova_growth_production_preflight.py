@@ -54,3 +54,18 @@ def test_wrong_price_is_rejected():
     env = _env()
     env["NOVA_GROWTH_LIVE_PRICE_ID"] = "price_other"
     assert validate(env)[0] is False
+
+
+def test_live_credential_must_be_restricted_and_separate():
+    missing = _env()
+    assert validate(missing)[0] is True
+    restricted = _env()
+    restricted["STRIPE_GROWTH_LIVE_SECRET_KEY"] = "rk_live_example"
+    restricted["STRIPE_SECRET_KEY"] = "sk_test_example"
+    assert validate(restricted)[0] is True
+    copied = _env()
+    copied["STRIPE_SECRET_KEY"] = "sk_live_example"
+    assert validate(copied)[0] is False
+    full = _env()
+    full["STRIPE_GROWTH_LIVE_SECRET_KEY"] = "sk_live_example"
+    assert validate(full)[0] is False

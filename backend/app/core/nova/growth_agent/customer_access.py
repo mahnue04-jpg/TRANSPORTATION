@@ -1,4 +1,4 @@
-"""Supervised Growth package access. No charge and no live entitlement."""
+"""Supervised Growth package access. Public sales stay closed."""
 
 from __future__ import annotations
 
@@ -27,7 +27,11 @@ def customer_workspace(
     if requested and requested != organization_id:
         raise CrossTenantError("Growth workspace is limited to the signed-in organization")
     status = str((subscription or {}).get("status") or "")
-    paid = (subscription or {}).get("paid") is True and (subscription or {}).get("livemode") is False
+    livemode = (subscription or {}).get("livemode") is True
+    price = (subscription or {}).get("stripe_price_id")
+    paid = (subscription or {}).get("paid") is True
+    if livemode and price != "price_1UhF8rBCDlIbm4gm9w6RN9JJ":
+        paid = False
     entitled = status == "active" and paid
     if entitled:
         reason = "subscription_active"
@@ -50,9 +54,9 @@ def customer_workspace(
         "subscription_status": status or None,
         "proposed_monthly_price_usd": 79,
         "monthly_price_usd": 79,
-        "pricing_status": "approved_test",
+        "pricing_status": "approved_live" if livemode and paid else "approved_test",
         "trial_days": 0,
-        "stripe_price_id": None,
+        "stripe_price_id": price if livemode and paid else None,
         "sales_enabled": growth_sales_enabled(),
         "charge": False,
         "external_messaging": False,

@@ -23,6 +23,7 @@ GROWTH_PRODUCT = "nova_growth_supervised_intake"
 PROPOSED_AMOUNT_CENTS = 7900
 PRICING_STATUS = "approved_test"
 LOOKUP_KEY = "nova_growth_supervised_intake_monthly_79"
+LIVE_PRICE_ID = "price_1UhF8rBCDlIbm4gm9w6RN9JJ"
 
 
 def stripe_submission_allowed() -> bool:
@@ -35,6 +36,33 @@ def approved_test_price_id() -> str:
     if price.startswith("price_") and price.isascii() and len(price) <= 128:
         return price
     return ""
+
+
+def approved_live_price_id() -> str:
+    price = (os.getenv("NOVA_GROWTH_LIVE_PRICE_ID") or "").strip()
+    if price == LIVE_PRICE_ID:
+        return price
+    return ""
+
+
+def growth_live_secret() -> str:
+    """Dedicated Growth credential. Restricted live keys only; never the Operations secret."""
+    secret = (os.getenv("STRIPE_GROWTH_LIVE_SECRET_KEY") or "").strip()
+    if secret.startswith("rk_live_"):
+        return secret
+    return ""
+
+
+def authenticated_live_checkout_allowed() -> bool:
+    """Signed-in production checkout only. Public sales and the test key stay untouched."""
+    return bool(
+        os.getenv("APP_ENV") == "production"
+        and os.getenv("AMICOR_ENVIRONMENT") == "production"
+        and os.getenv("NOVA_STRIPE_LIVE_ENABLED") == "false"
+        and growth_sales_enabled() is False
+        and growth_live_secret()
+        and approved_live_price_id()
+    )
 
 
 def test_checkout_allowed() -> bool:
@@ -84,9 +112,65 @@ def checkout_payload(*, organization_id: str, email: str = "") -> dict[str, Any]
     return payload
 
 
+def live_checkout_payload(*, organization_id: str, email: str = "") -> dict[str, Any]:
+    price = approved_live_price_id()
+    metadata = {
+        "nova_product": GROWTH_PRODUCT,
+        "nova_growth_package": SUPERVISED_PACKAGE,
+        "organization_id": organization_id,
+        "pricing_status": "approved_live",
+        "stripe_price_id": price,
+        "trial_days": "0",
+    }
+    base = (os.getenv("AMICOR_PUBLIC_URL") or "http://127.0.0.1:8000").rstrip("/")
+    payload: dict[str, Any] = {
+        "mode": "subscription",
+        "line_items": [{"price": price, "quantity": 1}],
+        "metadata": metadata,
+        "subscription_data": {"metadata": metadata},
+        "success_url": f"{base}/nova/growth?checkout=success&session_id={{CHECKOUT_SESSION_ID}}",
+        "cancel_url": f"{base}/nova/growth?checkout=cancelled",
+    }
+    if email:
+        payload["customer_email"] = email
+    return payload
+
+
+def _metadata(session: dict[str, Any]) -> dict[str, Any]:
+    metadata = session.get("metadata")
+    return metadata if isinstance(metadata, dict) else {}
+
+
+def _assess_live_session(session: dict[str, Any], *, organization_id: str) -> str:
+    if not str(session.get("id") or "").startswith("cs_live_"):
+        raise GrowthAgentError("LIVE_PAYMENT_REJECTED", "Growth live checkout id was not recognized", http_status=409)
+    metadata = _metadata(session)
+    if metadata.get("nova_product") != GROWTH_PRODUCT or metadata.get("nova_growth_package") != SUPERVISED_PACKAGE:
+        raise GrowthAgentError("PRODUCT_MISMATCH", "Payment is not for the Growth subscription", http_status=409)
+    if metadata.get("organization_id") != organization_id:
+        raise CrossTenantError("Payment belongs to a different organization")
+    if metadata.get("stripe_price_id") != LIVE_PRICE_ID or metadata.get("trial_days") not in {None, "0", 0}:
+        raise GrowthAgentError("PRICE_MISMATCH", "Payment price does not match the approved live price", http_status=409)
+    subscription = session.get("subscription") if isinstance(session.get("subscription"), dict) else {}
+    if subscription.get("trial_end") or subscription.get("trial_start"):
+        raise GrowthAgentError("TRIAL_REJECTED", "The Growth subscription has no trial", http_status=409)
+    amount = session.get("amount_total")
+    if type(amount) is not int or amount != PROPOSED_AMOUNT_CENTS or session.get("currency") not in {None, "usd"}:
+        raise GrowthAgentError("AMOUNT_MISMATCH", "Payment amount must be $79.00", http_status=409)
+    if session.get("mode") != "subscription":
+        raise GrowthAgentError("VALIDATION", "Growth checkout must be a subscription", http_status=422)
+    if session.get("payment_status") == "paid":
+        return "paid"
+    return "failed"
+
+
 def assess_checkout_session(session: dict[str, Any], *, organization_id: str) -> str:
-    """Return paid or failed. Reject live mode, trials, other products, and other amounts."""
-    if not isinstance(session, dict) or session.get("livemode") is not False:
+    """Return paid or failed. Live sessions must use the approved Growth price."""
+    if not isinstance(session, dict):
+        raise GrowthAgentError("LIVE_PAYMENT_REJECTED", "Live Growth payments are not accepted", http_status=409)
+    if session.get("livemode") is True:
+        return _assess_live_session(session, organization_id=organization_id)
+    if session.get("livemode") is not False:
         raise GrowthAgentError("LIVE_PAYMENT_REJECTED", "Live Growth payments are not accepted", http_status=409)
     if not str(session.get("id") or "").startswith("cs_test_"):
         raise GrowthAgentError("LIVE_PAYMENT_REJECTED", "Growth checkout must be a test session", http_status=409)
@@ -135,6 +219,8 @@ class SupervisedCommercial:
 
     def public_row(self, row: GaCustomerSubscription, *, duplicate: bool) -> dict[str, Any]:
         payload = row.payload_json or {}
+        live = row.livemode is True and row.stripe_price_id == LIVE_PRICE_ID
+        paid = row.paid is True and (row.livemode is False or live)
         return {
             "package": row.package,
             "product": row.product,
@@ -142,18 +228,18 @@ class SupervisedCommercial:
             "checkout_id": row.id,
             "duplicate": duplicate,
             "charge": False,
-            "paid": row.paid is True and row.livemode is False,
+            "paid": paid,
             "stripe_called": row.stripe_called is True,
-            "livemode": False,
+            "livemode": live,
             "amount_cents": PROPOSED_AMOUNT_CENTS,
             "currency": "usd",
             "interval": "month",
             "trial_days": 0,
-            "pricing_status": PRICING_STATUS,
+            "pricing_status": "approved_live" if live else PRICING_STATUS,
             "proposed_monthly_price_usd": 79,
             "monthly_price_usd": 79,
-            "stripe_price_id": None,
-            "sales_enabled": False,
+            "stripe_price_id": LIVE_PRICE_ID if live else None,
+            "sales_enabled": growth_sales_enabled(),
             "external_messaging": False,
             "url": payload.get("url") if row.status in {"prepared", "open"} and row.paid is not True else None,
         }
@@ -173,6 +259,20 @@ class SupervisedCommercial:
                     **(current.payload_json or {}),
                     "url": created["url"],
                     "stripe_checkout_session_id": created["id"],
+                }
+                self.db.commit()
+            elif authenticated_live_checkout_allowed() and not (current.payload_json or {}).get("url"):
+                created = self._create_live_session(live_checkout_payload(organization_id=org, email=email), current.id)
+                current.stripe_called = True
+                current.status = "open"
+                current.livemode = True
+                current.stripe_price_id = LIVE_PRICE_ID
+                current.stripe_checkout_session_id = created["id"]
+                current.payload_json = {
+                    **(current.payload_json or {}),
+                    "url": created["url"],
+                    "stripe_checkout_session_id": created["id"],
+                    "stripe_price_id": LIVE_PRICE_ID,
                 }
                 self.db.commit()
             return self.public_row(current, duplicate=True)
@@ -207,6 +307,19 @@ class SupervisedCommercial:
                 "stripe_checkout_session_id": created["id"],
                 "stripe_price_id": approved_test_price_id(),
             }
+        elif authenticated_live_checkout_allowed():
+            created = self._create_live_session(live_checkout_payload(organization_id=org, email=email), row.id)
+            row.stripe_called = True
+            row.status = "open"
+            row.livemode = True
+            row.stripe_price_id = LIVE_PRICE_ID
+            row.stripe_checkout_session_id = created["id"]
+            row.payload_json = {
+                **row.payload_json,
+                "url": created["url"],
+                "stripe_checkout_session_id": created["id"],
+                "stripe_price_id": LIVE_PRICE_ID,
+            }
         self.db.commit()
         return self.public_row(row, duplicate=False)
 
@@ -235,6 +348,29 @@ class SupervisedCommercial:
             raise GrowthAgentError("CHECKOUT_UNAVAILABLE", "Stripe did not return a test checkout", http_status=503)
         return {"id": session_id, "url": url}
 
+    def _create_live_session(self, payload: dict[str, Any], checkout_id: str) -> dict[str, str]:
+        secret = growth_live_secret()
+        if not secret:
+            raise GrowthAgentError("CHECKOUT_UNAVAILABLE", "Growth live checkout is not configured", http_status=503)
+        try:
+            import stripe
+            client = stripe.StripeClient(secret)
+            created = client.v1.checkout.sessions.create(
+                payload,
+                {"idempotency_key": f"growth-live-{checkout_id}"},
+            )
+        except Exception as exc:
+            raise GrowthAgentError(
+                "CHECKOUT_UNAVAILABLE",
+                sanitize_stripe_error(exc),
+                http_status=503,
+            ) from exc
+        session_id = str(getattr(created, "id", "") or "")
+        url = str(getattr(created, "url", "") or "")
+        if not session_id.startswith("cs_live_") or "checkout.stripe.com" not in url:
+            raise GrowthAgentError("CHECKOUT_UNAVAILABLE", "Stripe did not return the approved live checkout", http_status=503)
+        return {"id": session_id, "url": url}
+
     def activate(self, organization_id: str | None, actor_user_id: str) -> dict[str, Any]:
         del actor_user_id
         self._org(organization_id)
@@ -246,6 +382,9 @@ class SupervisedCommercial:
 
     def confirm_checkout(self, organization_id: str | None, session_id: str, actor_user_id: str) -> dict[str, Any]:
         org = self._org(organization_id)
+        if str(session_id or "").startswith("cs_live_"):
+            session = self._retrieve_live_session(session_id)
+            return self.apply_checkout_session(org, session, actor_user_id=actor_user_id, event_id=f"confirm:{session_id}")
         if not str(session_id or "").startswith("cs_test_"):
             raise GrowthAgentError("LIVE_PAYMENT_REJECTED", "Only a test checkout can be confirmed", http_status=409)
         session = self._retrieve_test_session(session_id)
@@ -255,6 +394,21 @@ class SupervisedCommercial:
         secret = stripe_secret_key()
         if not test_checkout_allowed():
             raise GrowthAgentError("CHECKOUT_UNAVAILABLE", "Growth test checkout is not configured", http_status=503)
+        try:
+            import stripe
+            client = stripe.StripeClient(secret)
+            created = client.v1.checkout.sessions.retrieve(session_id, {"expand": ["subscription"]})
+            payload = created.to_dict() if hasattr(created, "to_dict") else dict(created)
+        except Exception as exc:
+            raise GrowthAgentError("CHECKOUT_UNAVAILABLE", sanitize_stripe_error(exc), http_status=503) from exc
+        if not isinstance(payload, dict):
+            raise GrowthAgentError("CHECKOUT_UNAVAILABLE", "Stripe checkout could not be read", http_status=503)
+        return payload
+
+    def _retrieve_live_session(self, session_id: str) -> dict[str, Any]:
+        secret = growth_live_secret()
+        if not authenticated_live_checkout_allowed():
+            raise GrowthAgentError("CHECKOUT_UNAVAILABLE", "Growth live checkout is not configured", http_status=503)
         try:
             import stripe
             client = stripe.StripeClient(secret)
@@ -290,7 +444,9 @@ class SupervisedCommercial:
         else:
             row.status = "payment_failed"
             row.paid = False
-        row.livemode = False
+        row.livemode = session.get("livemode") is True
+        if row.livemode:
+            row.stripe_price_id = LIVE_PRICE_ID
         row.charge = False
         row.stripe_called = True
         row.actor_user_id = str(actor_user_id or row.actor_user_id or "")[:36]
@@ -310,9 +466,32 @@ class SupervisedCommercial:
         self.db.commit()
         return self.public_row(row, duplicate=False)
 
+    def _recognized_live_growth(self, event_type: str, obj: dict[str, Any]) -> bool:
+        metadata = obj.get("metadata") if isinstance(obj.get("metadata"), dict) else {}
+        if metadata.get("nova_product") not in {None, "", GROWTH_PRODUCT}:
+            return False
+        if metadata.get("nova_product") == GROWTH_PRODUCT or metadata.get("stripe_price_id") == LIVE_PRICE_ID:
+            return metadata.get("stripe_price_id") in {None, "", LIVE_PRICE_ID}
+        lines = obj.get("lines") if isinstance(obj.get("lines"), dict) else {}
+        for line in lines.get("data") or []:
+            if not isinstance(line, dict):
+                continue
+            price = line.get("price")
+            price_id = price.get("id") if isinstance(price, dict) else price
+            if price_id == LIVE_PRICE_ID:
+                return True
+        subscription_id = str(obj.get("subscription") or (obj.get("id") if event_type == "customer.subscription.deleted" else "") or "")
+        if subscription_id.startswith("sub_"):
+            row = self._row_for_subscription(subscription_id)
+            if row is not None and row.product == GROWTH_PRODUCT:
+                return True
+        customer_id = str(obj.get("customer") or "")
+        if event_type == "charge.refunded" and customer_id.startswith("cus_"):
+            row = self._row_for_customer(customer_id)
+            return row is not None and row.product == GROWTH_PRODUCT
+        return False
+
     def apply_webhook(self, event: dict[str, Any]) -> dict[str, Any]:
-        if event.get("livemode") is True:
-            raise GrowthAgentError("LIVE_PAYMENT_REJECTED", "Live Growth webhooks are rejected", http_status=409)
         event_id = str(event.get("id") or "").strip()
         event_type = str(event.get("type") or "")
         if not event_id.startswith("evt_"):
@@ -322,8 +501,9 @@ class SupervisedCommercial:
         obj = event.get("data", {}).get("object", {}) if isinstance(event.get("data"), dict) else {}
         if not isinstance(obj, dict):
             obj = {}
-        if obj.get("livemode") is True:
-            raise GrowthAgentError("LIVE_PAYMENT_REJECTED", "Live Growth events are rejected", http_status=409)
+        live = event.get("livemode") is True or obj.get("livemode") is True
+        if live and not self._recognized_live_growth(event_type, obj):
+            raise GrowthAgentError("LIVE_PAYMENT_REJECTED", "Unrelated live events cannot grant Growth access", http_status=409)
         result = "ignored"
         org = str((obj.get("metadata") or {}).get("organization_id") or "") if isinstance(obj.get("metadata"), dict) else ""
         row = None
@@ -332,28 +512,42 @@ class SupervisedCommercial:
                 raise GrowthAgentError("PRODUCT_MISMATCH", "Growth checkout organization is missing", http_status=409)
             applied = self.apply_checkout_session(org, obj, actor_user_id="webhook", event_id=event_id)
             return {"duplicate": applied["duplicate"], "result": applied["status"], "charge": False, "paid": applied["paid"]}
-        if event_type == "invoice.payment_failed":
+        if event_type == "invoice.paid":
             row = self._row_for_subscription(str(obj.get("subscription") or ""))
-            if row is not None:
+            amount = obj.get("amount_paid")
+            if row is not None and row.product == GROWTH_PRODUCT and type(amount) is int and amount == PROPOSED_AMOUNT_CENTS:
+                row.status = "active"
+                row.paid = True
+                if live:
+                    row.livemode = True
+                    row.stripe_price_id = LIVE_PRICE_ID
+                result = "renewed"
+                org = row.organization_id
+        elif event_type == "invoice.payment_failed":
+            row = self._row_for_subscription(str(obj.get("subscription") or ""))
+            if row is not None and row.product == GROWTH_PRODUCT:
                 row.status = "payment_failed"
                 row.paid = False
                 result = "payment_failed"
                 org = row.organization_id
         elif event_type == "customer.subscription.deleted":
             row = self._row_for_subscription(str(obj.get("id") or ""))
-            if row is not None and (obj.get("metadata") or {}).get("nova_product") in {None, GROWTH_PRODUCT}:
-                metadata = obj.get("metadata") if isinstance(obj.get("metadata"), dict) else {}
-                if metadata.get("nova_product") not in {None, "", GROWTH_PRODUCT}:
-                    result = "ignored"
-                else:
-                    row.status = "canceled"
-                    row.paid = False
-                    result = "canceled"
-                    org = row.organization_id
+            metadata = obj.get("metadata") if isinstance(obj.get("metadata"), dict) else {}
+            if row is not None and row.product == GROWTH_PRODUCT and metadata.get("nova_product") in {None, "", GROWTH_PRODUCT}:
+                row.status = "canceled"
+                row.paid = False
+                result = "canceled"
+                org = row.organization_id
         elif event_type == "charge.refunded":
             row = self._row_for_customer(str(obj.get("customer") or ""))
             amount = obj.get("amount_refunded")
-            if row is not None and obj.get("refunded") is True and type(amount) is int and amount >= PROPOSED_AMOUNT_CENTS:
+            if (
+                row is not None
+                and row.product == GROWTH_PRODUCT
+                and obj.get("refunded") is True
+                and type(amount) is int
+                and amount >= PROPOSED_AMOUNT_CENTS
+            ):
                 row.status = "refunded"
                 row.paid = False
                 result = "refunded"
@@ -392,6 +586,10 @@ class SupervisedCommercial:
 
     def verify_webhook(self, payload: bytes, signature: str | None) -> dict[str, Any]:
         secret = (os.getenv("STRIPE_GROWTH_WEBHOOK_SECRET") or "").strip()
+        if os.getenv("APP_ENV") == "production":
+            live_secret = (os.getenv("STRIPE_GROWTH_LIVE_WEBHOOK_SECRET") or "").strip()
+            if live_secret.startswith("whsec_"):
+                secret = live_secret
         if not secret.startswith("whsec_") or not signature:
             raise GrowthAgentError("WEBHOOK_INVALID", "Growth webhook signature is required", http_status=400)
         try:

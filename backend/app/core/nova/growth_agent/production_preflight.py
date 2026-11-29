@@ -60,6 +60,12 @@ def validate(environment: dict[str, str]) -> tuple[bool, str]:
             return False, "Unsafe Growth runtime flag enabled"
     if environment.get("NOVA_GROWTH_LIVE_PRICE_ID", "").strip() != _LIVE_PRICE:
         return False, "Approved live price required"
+    live_key = environment.get("STRIPE_GROWTH_LIVE_SECRET_KEY", "").strip()
+    if live_key and not live_key.startswith("rk_live_"):
+        return False, "Growth live credential must be a restricted key"
+    secret_key = environment.get("STRIPE_SECRET_KEY", "")
+    if secret_key.startswith(("sk_live_", "rk_live_")):
+        return False, "Test Stripe credential must stay separate from the live key"
     if environment.get("NOVA_GA_ISOLATED_SKIP_DB_BOOTSTRAP", "").strip().lower() not in {"1", "true", "yes", "on"}:
         return False, "Production bootstrap skip must be explicit"
     return True, "Growth production preflight passed"
