@@ -4141,11 +4141,20 @@ def serve_nova_v3_lab() -> Response:
 @app.get("/nova/growth")
 @app.get("/nova/growth-agent")
 def serve_nova_growth_agent() -> Response:
-    """Owner dashboard for Nova AI Business Growth Agent (default-off APIs)."""
+    """Customer registration and the $79 supervised subscription."""
     page = os.path.join(_static_dir, "nova-growth", "index.html")
     if os.path.isfile(page):
         return FileResponse(page, media_type="text/html")
     return JSONResponse({"error": "Nova Growth Agent page not found"}, status_code=404)
+
+
+@app.get("/nova/growth/owner")
+def serve_nova_growth_owner() -> Response:
+    """Authenticated owner administration, including the inquiry inbox."""
+    page = os.path.join(_static_dir, "nova-growth", "owner.html")
+    if os.path.isfile(page):
+        return FileResponse(page, media_type="text/html")
+    return JSONResponse({"error": "Nova Growth owner page not found"}, status_code=404)
 
 
 @app.get("/nova/voice")

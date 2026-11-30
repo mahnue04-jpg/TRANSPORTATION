@@ -1173,7 +1173,7 @@ def _fetch_login_user(db: Session, email: str) -> Any | None:
     try:
         return (
             db.query(UserModel)
-            .filter(UserModel.email == normalized)
+            .filter(func.lower(UserModel.email) == normalized)
             .first()
         )
     except Exception:

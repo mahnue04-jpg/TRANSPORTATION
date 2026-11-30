@@ -56,7 +56,7 @@
     state.token = "";
     localStorage.removeItem("amicor_growth_token");
     sessionMeta.textContent = "Signed out.";
-    setBanner("Sign in required. Metrics, diagnostics, CRM, and booking need an owner session.", "warn");
+    setBanner("Sign in required. Website inquiries and owner controls stay on this page.", "warn");
     $("metrics").innerHTML = `<div class="hint">Sign in to load metrics. Live delivery remains off.</div>`;
     $("inbox").textContent = "Sign in to load conversations.";
     $("inbox").className = "empty";
@@ -291,8 +291,8 @@
       box.className = "";
       const price = data.monthly_price_usd || data.proposed_monthly_price_usd;
       box.textContent = data.entitled
-        ? `${data.package}: $${price}/month test subscription is paid. Workspace is open. Public sales remain closed.`
-        : `${data.package}: $${price}/month, ${data.entitlement_reason}. Workspace is closed until a verified test payment.`;
+        ? `Supervised intake: $${price}/month. No trial. Subscription is active.`
+        : `Supervised intake: $${price}/month. No trial. ${data.entitlement_reason}.`;
     } catch (err) {
       box.className = "error";
       box.textContent = err.message;
@@ -708,7 +708,7 @@
     });
   } else {
     setBanner(
-      "Sign in required. Set NOVA_GROWTH_AGENT_ENABLED=true in local/staging. Live providers remain off.",
+      "Sign in required. Website inquiries and owner controls stay on this page.",
       "warn"
     );
   }
