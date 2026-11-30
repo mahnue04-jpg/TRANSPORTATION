@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 const browser=await chromium.launch({headless:true});
 try {
  for(const width of [320,390,768,1280]){
-  const page=await browser.newPage({viewport:{width,height:900}});
+  const context=await browser.newContext({viewport:{width,height:900}});
+  const page=await context.newPage();
   await page.goto("http://127.0.0.1:8765/");
   await page.locator("#example").click();
   await page.locator("#results").waitFor({state:"visible"});
@@ -19,6 +20,6 @@ try {
   const result=await new AxeBuilder({page}).withTags(["wcag2a","wcag2aa","wcag21a","wcag21aa"]).analyze();
   console.log(JSON.stringify({width,violations:result.violations.map(v=>({id:v.id,impact:v.impact,targets:v.nodes.map(n=>n.target)}))}));
   assert.equal(result.violations.length,0,"Automated accessibility violations at "+width);
-  await page.close();
+  await context.close();
  }
 } finally {await browser.close();}
