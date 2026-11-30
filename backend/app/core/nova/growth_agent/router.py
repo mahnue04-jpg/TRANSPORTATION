@@ -19,6 +19,9 @@ from app.core.nova.growth_agent.schemas import (
     ConsentIn,
     LeadUpdateIn,
     CheckoutConfirmIn,
+    EngineReplyIn,
+    EngineRunIn,
+    EngineSettingsIn,
     OperationsScopeIn,
     ProfileUpsertIn,
     RescheduleIn,
@@ -736,6 +739,148 @@ def synthetic_demo(
         result = run_synthetic_demo(db, organization_id=org, owner_user_id=user.user_id)
         result["demo_mode_flag"] = True
         return result
+    except GrowthAgentError as exc:
+        _handle(exc)
+        raise
+
+
+def _engine_now(raw: str | None):
+    from datetime import datetime, timezone
+
+    if not raw:
+        return datetime.now(timezone.utc)
+    parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+@router.get("/engine/settings")
+def engine_settings(
+    user: UserContext = Depends(require_growth_owner),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.core.nova.growth_agent.engine import GrowthEngine
+
+    try:
+        return GrowthEngine(db).public_settings(GrowthEngine(db).settings_for(_org(user, None)))
+    except GrowthAgentError as exc:
+        _handle(exc)
+        raise
+
+
+@router.put("/engine/settings")
+def save_engine_settings(
+    body: EngineSettingsIn,
+    user: UserContext = Depends(require_growth_owner),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.core.nova.growth_agent.engine import GrowthEngine
+
+    try:
+        return GrowthEngine(db).save_settings(_org(user, None), body.model_dump(exclude_unset=True))
+    except GrowthAgentError as exc:
+        _handle(exc)
+        raise
+
+
+@router.post("/engine/pause")
+def engine_pause(
+    user: UserContext = Depends(require_growth_owner),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.core.nova.growth_agent.engine import GrowthEngine
+
+    try:
+        return GrowthEngine(db).set_pause(_org(user, None), paused=True, actor_user_id=user.user_id)
+    except GrowthAgentError as exc:
+        _handle(exc)
+        raise
+
+
+@router.post("/engine/resume")
+def engine_resume(
+    user: UserContext = Depends(require_growth_owner),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.core.nova.growth_agent.engine import GrowthEngine
+
+    try:
+        return GrowthEngine(db).set_pause(_org(user, None), paused=False, actor_user_id=user.user_id)
+    except GrowthAgentError as exc:
+        _handle(exc)
+        raise
+
+
+@router.post("/engine/run")
+def engine_run(
+    body: EngineRunIn,
+    user: UserContext = Depends(require_growth_owner),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.core.nova.growth_agent.engine import GrowthEngine
+
+    try:
+        return GrowthEngine(db).run(
+            _org(user, None),
+            now=_engine_now(body.now),
+            records=body.records,
+            replies=body.replies,
+            actor_user_id=user.user_id,
+        )
+    except GrowthAgentError as exc:
+        _handle(exc)
+        raise
+
+
+@router.post("/engine/replies")
+def engine_reply(
+    body: EngineReplyIn,
+    user: UserContext = Depends(require_growth_owner),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.core.nova.growth_agent.engine import GrowthEngine
+
+    try:
+        return GrowthEngine(db).record_reply(
+            _org(user, None),
+            prospect_id=body.prospect_id,
+            text=body.text,
+            now=_engine_now(body.now),
+            actor_user_id=user.user_id,
+        )
+    except GrowthAgentError as exc:
+        _handle(exc)
+        raise
+
+
+@router.get("/engine/report")
+def engine_report(
+    user: UserContext = Depends(require_growth_owner),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.core.nova.growth_agent.engine import GrowthEngine
+
+    try:
+        return GrowthEngine(db).latest_report(_org(user, None))
+    except GrowthAgentError as exc:
+        _handle(exc)
+        raise
+
+
+@router.post("/engine/tick")
+def engine_tick(
+    user: UserContext = Depends(require_growth_owner),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.core.nova.growth_agent.engine import GrowthEngine
+
+    try:
+        return GrowthEngine(db).scheduled_tick(
+            _org(user, None),
+            now=_engine_now(None),
+            actor_user_id=user.user_id,
+        )
     except GrowthAgentError as exc:
         _handle(exc)
         raise

@@ -113,3 +113,28 @@ class OperationsScopeIn(BaseModel):
 
 class CheckoutConfirmIn(BaseModel):
     session_id: str = Field(min_length=8, max_length=128)
+
+
+class EngineSettingsIn(BaseModel):
+    preset: str | None = None
+    services: list[str] = Field(default_factory=list)
+    ideal_customers: list[str] = Field(default_factory=list)
+    geography: dict = Field(default_factory=lambda: {"scope": "worldwide"})
+    daily_cap: int = 20
+    approved_channels: list[str] = Field(default_factory=list)
+    quiet_hours: dict = Field(default_factory=dict)
+    spending_limit_usd: float = 0
+    external_actions_enabled: bool = False
+    controls: dict = Field(default_factory=dict)
+
+
+class EngineRunIn(BaseModel):
+    now: str | None = None
+    records: list[dict] = Field(default_factory=list)
+    replies: list[dict] = Field(default_factory=list)
+
+
+class EngineReplyIn(BaseModel):
+    prospect_id: str = Field(min_length=8, max_length=64)
+    text: str = Field(min_length=1, max_length=500)
+    now: str | None = None

@@ -56,6 +56,13 @@ def retention_delete_enabled() -> bool:
     return _env_enabled("NOVA_GROWTH_AGENT_RETENTION_DELETE_ENABLED")
 
 
+def engine_schedule_enabled() -> bool:
+    """Automatic business-development tick. Default off. Never enables live send."""
+    if not growth_agent_enabled():
+        return False
+    return _env_enabled("NOVA_GROWTH_ENGINE_SCHEDULE_ENABLED")
+
+
 def retention_schedule_enabled() -> bool:
     """Scheduled retention processor. Default off. Dry-run unless delete also enabled."""
     if not growth_agent_enabled():
@@ -90,6 +97,8 @@ def live_flags() -> dict[str, bool]:
         "REAL_STRIPE_CHARGES": REAL_STRIPE_CHARGES,
         "BACKGROUND_WORKER_ENABLED": False,  # live worker hard-off; mock uses BACKGROUND_WORKER_MOCK
         "BULK_COLD_OUTREACH": BULK_COLD_OUTREACH,
+        "ENGINE_SCHEDULE_ENABLED": engine_schedule_enabled(),
+        "ENGINE_LIVE_OUTREACH": False,
         "HEADER_CAN_ENABLE_LIVE": HEADER_CAN_ENABLE_LIVE,
         "MOCK_TRANSPORT_ONLY": True,
         "CONSENT_REQUIRED_FOR_MARKETING": True,

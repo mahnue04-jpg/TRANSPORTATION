@@ -491,6 +491,126 @@ class GaWebsiteInquiry(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
 
 
+class GaEngineSettings(Base):
+    """Owner controls for the business-development cycle. External actions default off."""
+
+    __tablename__ = "nova_ga_engine_settings"
+    __table_args__ = (
+        UniqueConstraint("organization_id", name="uq_nova_ga_engine_settings_org"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    organization_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    pilot: Mapped[str] = mapped_column(String(40), nullable=False, default="")
+    services_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    ideal_customers_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    geography_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    daily_cap: Mapped[int] = mapped_column(Integer, nullable=False, default=20)
+    approved_channels_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    quiet_hours_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    spending_limit_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    external_actions_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    emergency_paused: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    controls_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    suppression_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow, onupdate=_utcnow)
+
+
+class GaEngineProspect(Base):
+    __tablename__ = "nova_ga_engine_prospects"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "fingerprint", name="uq_nova_ga_engine_prospect_fp"),
+        Index("ix_nova_ga_engine_prospect_org", "organization_id", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    organization_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    company_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    source_url: Mapped[str] = mapped_column(String(500), nullable=False)
+    source_name: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    location: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    country: Mapped[str] = mapped_column(String(8), nullable=False, default="")
+    summary: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    email: Mapped[str] = mapped_column(String(254), nullable=False, default="")
+    score: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    fit_reason: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    priority: Mapped[str] = mapped_column(String(20), nullable=False, default="none")
+    status: Mapped[str] = mapped_column(String(40), nullable=False, default="discovered")
+    contact_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    inbound: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    work_result: Mapped[str] = mapped_column(String(40), nullable=False, default="")
+    reply_text: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    reply_class: Mapped[str] = mapped_column(String(40), nullable=False, default="")
+    actions_applied: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    appointment_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    is_synthetic: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow, onupdate=_utcnow)
+
+
+class GaEngineOutreach(Base):
+    __tablename__ = "nova_ga_engine_outreach"
+    __table_args__ = (
+        UniqueConstraint(
+            "organization_id",
+            "prospect_id",
+            "kind",
+            name="uq_nova_ga_engine_outreach_kind",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    organization_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    prospect_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    kind: Mapped[str] = mapped_column(String(40), nullable=False, default="initial")
+    channel: Mapped[str] = mapped_column(String(20), nullable=False, default="email")
+    body: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(40), nullable=False, default="blocked_unauthorized")
+    scheduled_for: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    messages_sent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    attempt_number: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
+
+
+class GaEngineProposal(Base):
+    __tablename__ = "nova_ga_engine_proposals"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "prospect_id", name="uq_nova_ga_engine_proposal_prospect"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    organization_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    prospect_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    summary: Mapped[str] = mapped_column(String(500), nullable=False)
+    status: Mapped[str] = mapped_column(String(40), nullable=False, default="owner_approval_required")
+    price_approved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    charge: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    handoff_status: Mapped[str] = mapped_column(String(40), nullable=False, default="not_requested")
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
+
+
+class GaEngineRun(Base):
+    __tablename__ = "nova_ga_engine_runs"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "window_key", name="uq_nova_ga_engine_run_window"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    organization_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    window_key: Mapped[str] = mapped_column(String(40), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
+    attempt_number: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
+    result_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    error_code: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow, onupdate=_utcnow)
+
+
 class GaIdempotencyKey(Base):
     __tablename__ = "nova_ga_idempotency_keys"
     __table_args__ = (
@@ -530,6 +650,11 @@ GROWTH_AGENT_TABLES = (
     GaRateLimitCounter.__table__,
     GaWorkerHeartbeat.__table__,
     GaRetentionScheduleRun.__table__,
+    GaEngineSettings.__table__,
+    GaEngineProspect.__table__,
+    GaEngineOutreach.__table__,
+    GaEngineProposal.__table__,
+    GaEngineRun.__table__,
 )
 
 LEAD_STATES = ("new", "contacted", "qualified", "booked", "closed")

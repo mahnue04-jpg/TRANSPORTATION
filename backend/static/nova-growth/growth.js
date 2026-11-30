@@ -301,8 +301,30 @@
     }
   }
 
+  async function refreshEngine() {
+    const box = $("engine-report");
+    if (!box || !state.token) return;
+    try {
+      const data = await api("/api/nova/growth-agent/engine/settings");
+      document.querySelectorAll("[data-engine-control]").forEach((input) => {
+        input.checked = data.controls?.[input.dataset.engineControl] === true;
+      });
+      const report = await api("/api/nova/growth-agent/engine/report");
+      box.textContent = JSON.stringify({ settings: data, report }, null, 2);
+    } catch (err) {
+      box.textContent = err.message;
+    }
+  }
+
   async function refreshAll() {
-    await Promise.all([refreshMetrics(), refreshInbox(), refreshLeads(), refreshInquiries(), refreshWorkspace()]);
+    await Promise.all([
+      refreshMetrics(),
+      refreshInbox(),
+      refreshLeads(),
+      refreshInquiries(),
+      refreshWorkspace(),
+      refreshEngine(),
+    ]);
   }
 
   $("login-form").addEventListener("submit", async (e) => {
@@ -363,6 +385,67 @@
   $("disable-agent").addEventListener("click", () => setAgent(null, true).catch((e) => setBanner(e.message)));
   $("resume-agent").addEventListener("click", () => setAgent(false, false).catch((e) => setBanner(e.message)));
 
+  if ($("engine-preset")) {
+    $("engine-preset").addEventListener("click", async () => {
+      try {
+        requireSession();
+        await api("/api/nova/growth-agent/engine/settings", {
+          method: "PUT",
+          body: JSON.stringify({ preset: "amicor", external_actions_enabled: false }),
+        });
+        setBanner("AMICOR pilot saved. Live outreach stays off.", "ok");
+        await refreshEngine();
+      } catch (err) {
+        setBanner(err.message, "warn");
+      }
+    });
+  }
+  if ($("engine-run")) {
+    $("engine-run").addEventListener("click", async () => {
+      try {
+        requireSession();
+        const controls = {};
+        document.querySelectorAll("[data-engine-control]").forEach((input) => {
+          controls[input.dataset.engineControl] = input.checked;
+        });
+        await api("/api/nova/growth-agent/engine/settings", {
+          method: "PUT",
+          body: JSON.stringify({ controls, external_actions_enabled: false }),
+        });
+        const report = await api("/api/nova/growth-agent/engine/run", {
+          method: "POST",
+          body: JSON.stringify({ records: [], replies: [] }),
+        });
+        $("engine-report").textContent = JSON.stringify(report, null, 2);
+      } catch (err) {
+        setBanner(err.message, "warn");
+      }
+    });
+  }
+  if ($("engine-pause")) {
+    $("engine-pause").addEventListener("click", async () => {
+      try {
+        requireSession();
+        await api("/api/nova/growth-agent/engine/pause", { method: "POST", body: "{}" });
+        setBanner("Emergency pause is on. No outreach will be prepared.", "warn");
+        await refreshEngine();
+      } catch (err) {
+        setBanner(err.message, "warn");
+      }
+    });
+  }
+  if ($("engine-resume")) {
+    $("engine-resume").addEventListener("click", async () => {
+      try {
+        requireSession();
+        await api("/api/nova/growth-agent/engine/resume", { method: "POST", body: "{}" });
+        setBanner("Emergency pause cleared. Live outreach stays off.", "ok");
+        await refreshEngine();
+      } catch (err) {
+        setBanner(err.message, "warn");
+      }
+    });
+  }
   $("refresh-inbox").addEventListener("click", refreshInbox);
   $("refresh-inquiries").addEventListener("click", refreshInquiries);
   $("inquiry-review").addEventListener("submit", async (event) => {
