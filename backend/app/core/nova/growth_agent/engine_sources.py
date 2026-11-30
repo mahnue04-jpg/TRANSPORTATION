@@ -29,7 +29,7 @@ _BUYER_RANK = {"contract": 0, "unspecified": 1, "employment": 2}
 
 
 def buyer_kind(job: dict[str, Any]) -> str:
-    """Contract and solicitation notices outrank ordinary employment listings."""
+    """Job-board listings stay employment, including ones that say contract."""
     provider = str(job.get("provider_id") or "").strip().lower()
     job_type = str(job.get("job_type") or "").strip().lower()
     contract_type = str(job.get("contract_type") or "").strip().lower()
@@ -38,9 +38,11 @@ def buyer_kind(job: dict[str, Any]) -> str:
         for key in ("title", "description", "summary", "contract_type")
     ).lower()
     contract_text = any(token in contract_type or token in blob for token in _CONTRACT_TEXT)
+    if provider in _EMPLOYMENT_PROVIDERS:
+        return "employment"
     if provider in _CONTRACT_PROVIDERS or job_type == "contract" or contract_text:
         return "contract"
-    if provider in _EMPLOYMENT_PROVIDERS or job_type in {"job", "full_time", "employment"}:
+    if job_type in {"job", "full_time", "employment"}:
         return "employment"
     return "unspecified"
 
@@ -49,6 +51,7 @@ def buyers_from_public_jobs(jobs: RawJobs, services: list[str]) -> list[dict[str
     """Keep cited business listings that match the owner's service catalog."""
     catalog = [item.strip().lower() for item in services if str(item).strip()]
     found: list[dict[str, Any]] = []
+    excluded = 0
     for job in jobs:
         company = str(job.get("company_name") or "").strip()
         title = str(job.get("title") or "").strip()
@@ -61,6 +64,9 @@ def buyers_from_public_jobs(jobs: RawJobs, services: list[str]) -> list[dict[str
             continue
         email = str(job.get("email") or "").strip().lower()
         kind = buyer_kind(job)
+        if kind == "employment":
+            excluded += 1
+            continue
         found.append({
             "company_name": company[:200],
             "title": title[:200],
@@ -75,6 +81,7 @@ def buyers_from_public_jobs(jobs: RawJobs, services: list[str]) -> list[dict[str
             "provider_id": str(job.get("provider_id") or "")[:40],
         })
     found.sort(key=lambda item: (_BUYER_RANK[str(item["buyer_kind"])], str(item["company_name"]).casefold()))
+    buyers_from_public_jobs.employment_excluded = excluded  # type: ignore[attr-defined]
     return found
 
 
@@ -137,6 +144,7 @@ class PermittedResearch:
             "status": status,
             "fetched": len(jobs),
             "matched": len(matched),
+            "employment_excluded": int(getattr(buyers_from_public_jobs, "employment_excluded", 0)),
         }
         if status == "live":
             report["providers"] = providers

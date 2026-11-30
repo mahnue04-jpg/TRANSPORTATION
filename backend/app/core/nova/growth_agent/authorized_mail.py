@@ -34,6 +34,19 @@ def authorized_inbox_configured() -> bool:
     return _enabled("NOVA_GROWTH_AUTHORIZED_INBOX")
 
 
+def mailbox_connection_status() -> dict[str, bool]:
+    """Report whether the existing AMICOR SMTP account is configured. No connection."""
+    host = bool((os.getenv("MARKETING_SMTP_HOST") or "").strip())
+    sender = bool((os.getenv("MARKETING_SMTP_FROM") or "").strip())
+    return {
+        "configured": host and sender,
+        "authorized": authorized_email_configured(),
+        "inbox_authorized": authorized_inbox_configured(),
+        "probed": False,
+        "sent": False,
+    }
+
+
 class AuthorizedAmicorMailer:
     """Existing AMICOR SMTP account. Refuses mail that lacks recorded consent."""
 

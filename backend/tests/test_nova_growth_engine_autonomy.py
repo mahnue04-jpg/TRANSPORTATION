@@ -18,7 +18,9 @@ from sqlalchemy.pool import StaticPool
 
 os.environ["NOVA_GROWTH_AGENT_ENABLED"] = "true"
 
-from app.core.nova.growth_agent.authorized_mail import AuthorizedInbox, _owner_mailbox_replies
+from app.core.nova.growth_agent.authorized_mail import AuthorizedInbox, _owner_mailbox_replies, mailbox_connection_status
+from app.core.nova.growth_agent.engine_release import ACTIVATION, ENGINE_TABLES, SQL_PATH, apply_standalone_sql
+from app.core.nova.growth_agent.providers.base import DeliveryResult
 from app.core.nova.growth_agent.engine import GrowthEngine
 from app.core.nova.growth_agent.engine_schedule import EngineScheduleLoop, start_runtime_engine_schedule
 from app.core.nova.growth_agent.engine_sources import PermittedResearch, ReplyMailbox, buyers_from_public_jobs
@@ -100,10 +102,10 @@ def test_public_contract_notices_rank_ahead_of_employment_listings():
         {
             "title": "Supervised intake coordinator",
             "company_name": "Remote Hire",
-            "description": "Needs supervised intake.",
+            "description": "Contract opportunity for supervised intake.",
             "url": "https://remotive.com/remote-jobs/remote-hire",
             "provider_id": "remotive",
-            "job_type": "job",
+            "job_type": "contract",
             "candidate_required_location": "USA",
         },
         {
@@ -116,9 +118,9 @@ def test_public_contract_notices_rank_ahead_of_employment_listings():
         },
     ]
     rows = buyers_from_public_jobs(jobs, ["supervised intake"])
-    assert [row["company_name"] for row in rows] == ["County Procurement", "Remote Hire"]
+    assert [row["company_name"] for row in rows] == ["County Procurement"]
     assert rows[0]["buyer_kind"] == "contract"
-    assert rows[1]["buyer_kind"] == "employment"
+    assert buyers_from_public_jobs.employment_excluded == 1
 
 
 def test_daily_cap_keeps_the_contract_buyer_when_only_one_slot_remains(db):
@@ -146,9 +148,11 @@ def test_daily_cap_keeps_the_contract_buyer_when_only_one_slot_remains(db):
     ]
     report = engine.run("org-rank", now=DAY, records=records, replies=[], actor_user_id="owner-1")
     assert report["qualified"] == 1
-    assert report["capped"] == 1
+    assert report["employment_excluded"] == 1
+    assert report["capped"] == 0
     kept = db.query(GaEngineProspect).filter_by(status="qualified").one()
     assert kept.company_name == "County Procurement"
+    assert db.query(GaEngineProspect).filter_by(company_name="Remote Hire").count() == 0
 
 
 def test_authorized_amicor_mail_sends_only_after_consent(db, monkeypatch):
@@ -412,7 +416,16 @@ def test_live_research_uses_existing_free_sources(monkeypatch):
                     "geography": "United States",
                     "source_attribution": "RemoteOK",
                     "provider_id": "remoteok",
-                }
+                },
+                {
+                    "title": "Supervised intake solicitation",
+                    "company_name": "County Procurement",
+                    "description": "Request for proposal for supervised intake.",
+                    "source_url": "https://osp.admin.mn.gov/notice/county",
+                    "geography": "United States",
+                    "source_attribution": "Minnesota OSP",
+                    "provider_id": "mn_osp",
+                },
             ],
             "providers_queried": list(provider_ids or []),
         }
@@ -427,9 +440,10 @@ def test_live_research_uses_existing_free_sources(monkeypatch):
     assert "remoteok" in captured["provider_ids"]
     assert "jobicy" in captured["provider_ids"]
     assert captured["include_simulated"] is False
-    assert rows[0]["company_name"] == "North Clinic"
+    assert [row["company_name"] for row in rows] == ["County Procurement"]
     assert rows[0]["country"] == "US"
-    assert rows[0]["source_name"] == "RemoteOK"
+    assert rows[0]["buyer_kind"] == "contract"
+    assert meta["employment_excluded"] == 1
     assert "@" not in rows[0]["email"]
 
 
@@ -454,6 +468,167 @@ def test_automatic_schedule_stays_off_until_enabled(db, monkeypatch):
     again = EngineScheduleLoop(lambda: db).run_once(now=DAY + timedelta(minutes=20))
     assert again["organizations"] == 1
     assert db.query(GaEngineRun).count() == 4
+
+
+def test_mailbox_rehearsal_isolates_replies_and_recovers_without_smtp(db, monkeypatch):
+    monkeypatch.delenv("NOVA_GROWTH_AUTHORIZED_EMAIL", raising=False)
+    opened: list[str] = []
+
+    def _refuse_smtp(*args, **kwargs):
+        opened.append("smtp")
+        raise AssertionError("rehearsal must not open SMTP")
+
+    monkeypatch.setattr("app.core.nova.growth_agent.authorized_mail.smtplib.SMTP", _refuse_smtp)
+    status = mailbox_connection_status()
+    assert status["sent"] is False
+    assert status["probed"] is False
+    assert opened == []
+
+    class _Flaky:
+        name = "amicor_smtp"
+        live = True
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def send(self, *, channel, payload):
+            self.calls += 1
+            if payload.get("marketing_consent") is not True:
+                return DeliveryResult(status="suppressed", provider=self.name, error_code="CONSENT_REQUIRED")
+            if self.calls == 1:
+                return DeliveryResult(status="suppressed", provider=self.name, error_code="timeout")
+            return DeliveryResult(status="sent", provider=self.name, cost_estimate_usd=0, external_id="rehearsal")
+
+    flaky = _Flaky()
+    engine = _engine(db, "org-recover-mail")
+    other = _engine(db, "org-other-mail")
+    engine.mailer = flaky
+    engine.run("org-recover-mail", now=DAY, records=None, replies=[], actor_user_id="owner-1")
+    other.run("org-other-mail", now=DAY, records=None, replies=[], actor_user_id="owner-2")
+    harbor = db.query(GaEngineProspect).filter_by(organization_id="org-recover-mail", company_name="Harbor Clinics").one()
+    other_harbor = db.query(GaEngineProspect).filter_by(organization_id="org-other-mail", company_name="Harbor Clinics").one()
+    GrowthAgentService(db).record_consent(
+        "org-recover-mail",
+        contact_id=harbor.contact_id,
+        channel="email",
+        purpose="marketing",
+        status="opted_in",
+        collection_source="owner_recorded_test_consent",
+        actor_user_id="owner-1",
+    )
+    failed = engine.dispatch_ready("org-recover-mail", now=DAY, actor_user_id="owner-1")
+    draft = db.query(GaEngineOutreach).filter_by(prospect_id=harbor.id).one()
+    assert failed["dispatched"] == 0
+    assert failed["messages_sent"] == 0
+    assert failed["cost_usd"] == 0
+    assert draft.status == "delivery_retry"
+    engine.set_pause("org-recover-mail", paused=True, actor_user_id="owner-1")
+    paused = engine.dispatch_ready("org-recover-mail", now=DAY, actor_user_id="owner-1")
+    assert paused["status"] == "paused"
+    assert flaky.calls == 1
+    engine.set_pause("org-recover-mail", paused=False, actor_user_id="owner-1")
+    recovered = engine.dispatch_ready("org-recover-mail", now=DAY, actor_user_id="owner-1")
+    assert recovered["dispatched"] == 1
+    assert recovered["messages_sent"] == 1
+    assert recovered["live_send"] is True
+    assert recovered["cost_usd"] == 0
+    assert opened == []
+    engine.mailbox = ReplyMailbox([{"email": harbor.email, "text": "We are interested in a consultation"}])
+    tracked = engine.collect_replies("org-recover-mail", now=DAY, actor_user_id="owner-1")
+    assert tracked["replies"] == 1
+    db.refresh(harbor)
+    db.refresh(other_harbor)
+    assert harbor.reply_class == "interested"
+    assert other_harbor.reply_text == ""
+    assert other_harbor.reply_class == ""
+    duplicate = engine.run(
+        "org-recover-mail",
+        now=DAY + timedelta(days=1),
+        records=None,
+        replies=[],
+        actor_user_id="owner-1",
+    )
+    assert duplicate["duplicates"] >= 1
+    assert db.query(GaEngineOutreach).filter_by(organization_id="org-recover-mail").count() == 2
+
+
+def test_scheduler_restart_keeps_the_window_quiet_hours_and_cap(db, monkeypatch):
+    monkeypatch.setenv("NOVA_GROWTH_ENGINE_SCHEDULE_ENABLED", "true")
+    monkeypatch.delenv("NOVA_V3_LIVE_DISCOVERY_ENABLED", raising=False)
+    engine = _engine(db, "org-restart-schedule")
+    first = engine.scheduled_tick("org-restart-schedule", now=DAY, actor_user_id="owner-1")
+    assert first["status"] == "scheduled"
+    assert first["discover"]["qualified"] == 2
+    assert first["discover"]["cap"] == 20
+    assert first["messages_sent"] == 0
+    restarted = GrowthEngine(db, Directory(), source=engine.source, mailbox=engine.mailbox, mailer=engine.mailer)
+    second = restarted.scheduled_tick(
+        "org-restart-schedule",
+        now=DAY + timedelta(minutes=10),
+        actor_user_id="owner-1",
+    )
+    assert second["discover"]["duplicate"] is True
+    assert second["follow_up"]["duplicate"] is True
+    assert second["messages_sent"] == 0
+    assert second["cost_usd"] == 0
+    quiet = restarted.dispatch_ready("org-restart-schedule", now=QUIET, actor_user_id="owner-1")
+    assert quiet["dispatched"] == 0
+    assert quiet["messages_sent"] == 0
+
+
+def test_standalone_sql_preserves_alembic_history_and_existing_rows(monkeypatch):
+    assert SQL_PATH.is_file()
+    assert ACTIVATION["alembic_stamp"] == "unchanged"
+    assert "NOVA_STRIPE_LIVE_ENABLED" in ACTIVATION["required_false"]
+    assert ACTIVATION["migration"] == "20261130_nova_ga_engine.sql"
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.delenv("NOVA_GROWTH_PRODUCTION_SCHEMA_APPROVED", raising=False)
+    locked = sa.create_engine("sqlite://")
+    with locked.begin() as connection:
+        connection.execute(sa.text("CREATE TABLE alembic_version (version_num VARCHAR(64) NOT NULL)"))
+        connection.execute(sa.text(
+            "INSERT INTO alembic_version (version_num) VALUES ('20260918_nova_v3_live_infrastructure')"
+        ))
+        connection.execute(sa.text("CREATE TABLE nova_ops_subscriptions (id TEXT PRIMARY KEY, status TEXT)"))
+        connection.execute(sa.text(
+            "INSERT INTO nova_ops_subscriptions (id, status) VALUES ('ops-1', 'live')"
+        ))
+        with pytest.raises(RuntimeError, match="owner approval required"):
+            apply_standalone_sql(connection)
+        assert connection.execute(sa.text("SELECT version_num FROM alembic_version")).scalar() == (
+            "20260918_nova_v3_live_infrastructure"
+        )
+        assert connection.execute(sa.text("SELECT status FROM nova_ops_subscriptions WHERE id='ops-1'")).scalar() == "live"
+
+    monkeypatch.setenv("NOVA_GROWTH_PRODUCTION_SCHEMA_APPROVED", "true")
+    approved = sa.create_engine("sqlite://")
+    with approved.begin() as connection:
+        connection.execute(sa.text("CREATE TABLE alembic_version (version_num VARCHAR(64) NOT NULL)"))
+        connection.execute(sa.text(
+            "INSERT INTO alembic_version (version_num) VALUES ('20260918_nova_v3_live_infrastructure')"
+        ))
+        connection.execute(sa.text("CREATE TABLE nova_ops_subscriptions (id TEXT PRIMARY KEY, status TEXT)"))
+        connection.execute(sa.text(
+            "INSERT INTO nova_ops_subscriptions (id, status) VALUES ('ops-1', 'live')"
+        ))
+        apply_standalone_sql(connection)
+        connection.execute(sa.text(
+            "INSERT INTO nova_ga_engine_settings ("
+            "id, organization_id, services_json, ideal_customers_json, geography_json, "
+            "approved_channels_json, quiet_hours_json, controls_json, suppression_json, created_at, updated_at"
+            ") VALUES ('s1', 'org-1', '[]', '[]', '{}', '[]', '{}', '{}', '[]', '2026-11-30', '2026-11-30')"
+        ))
+        apply_standalone_sql(connection)
+        assert connection.execute(sa.text("SELECT version_num FROM alembic_version")).scalar() == (
+            "20260918_nova_v3_live_infrastructure"
+        )
+        assert connection.execute(sa.text("SELECT status FROM nova_ops_subscriptions WHERE id='ops-1'")).scalar() == "live"
+        assert connection.execute(sa.text("SELECT id FROM nova_ga_engine_settings")).scalar() == "s1"
+        for name in ENGINE_TABLES:
+            assert connection.execute(
+                sa.text("SELECT name FROM sqlite_master WHERE name=:name"),
+                {"name": name},
+            ).scalar() == name
 
 
 def _load_migration():

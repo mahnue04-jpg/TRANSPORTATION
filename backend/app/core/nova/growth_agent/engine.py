@@ -460,6 +460,7 @@ class GrowthEngine:
             "disqualified": 0,
             "capped": 0,
             "suppressed": 0,
+            "employment_excluded": 0,
             "replies": 0,
             "appointments": 0,
             "proposals": 0,
@@ -573,6 +574,10 @@ class GrowthEngine:
         source_url = str(record.get("source_url") or "").strip()
         if not company or not title:
             raise GrowthAgentError("VALIDATION", "company and title are required")
+        if str(record.get("buyer_kind") or "") == "employment":
+            report["employment_excluded"] += 1
+            report["discoveries"] += 1
+            return None
         blob = " ".join(
             str(record.get(key) or "")
             for key in ("company_name", "title", "summary", "email", "location")

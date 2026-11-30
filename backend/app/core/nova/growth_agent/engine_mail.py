@@ -86,7 +86,7 @@ def dispatch_ready(engine, org_id: str, *, now: datetime, actor_user_id: str | N
         engine.db.query(GaEngineOutreach)
         .filter(
             GaEngineOutreach.organization_id == org_id,
-            GaEngineOutreach.status.in_(("ready_unsent", "held_consent", "draft_quiet_hours")),
+            GaEngineOutreach.status.in_(("ready_unsent", "held_consent", "draft_quiet_hours", "delivery_retry")),
         )
         .all()
     )
@@ -149,7 +149,11 @@ def dispatch_ready(engine, org_id: str, *, now: datetime, actor_user_id: str | N
             if authorized:
                 result["messages_sent"] += 1
         else:
-            row.status = (delivery.error_code or delivery.status or "suppressed")[:40]
+            if int(row.attempt_number) < int(row.max_attempts or 3):
+                row.status = "delivery_retry"
+            else:
+                row.status = "delivery_exhausted"
+            row.messages_sent = False
             result["deferred"] += 1
     engine.svc.audit(
         org_id,
