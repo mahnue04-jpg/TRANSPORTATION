@@ -9,7 +9,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "website" / "cfss-copilot"
-FILES = ("index.html", "app.js", "style.css", "EVALUATION-GUIDE.md", "PROFESSIONAL-REVIEW-PACKET.md")
+FILES = ("index.html", "app.js", "style.css", "EVALUATION-GUIDE.md", "PROFESSIONAL-REVIEW-PACKET.md", "CUSTOMER-GUIDE-DRAFT.md")
 NOTICE = """AMICOR Nova CFSS Budget Co-Pilot — controlled evaluation only
 
 Extract all files to a private folder. Open index.html in a supported browser.
@@ -18,7 +18,7 @@ bound to 127.0.0.1 only. No internet or public hosting is necessary for calculat
 External reference and feedback links require a network if deliberately opened.
 Use fictional numbers only. Do not enter real participant, medical, or FMS records.
 Not DHS/FMS approved; not an authorization, payroll or official accounting system.
-See EVALUATION-GUIDE.md and PROFESSIONAL-REVIEW-PACKET.md.
+See EVALUATION-GUIDE.md, PROFESSIONAL-REVIEW-PACKET.md and CUSTOMER-GUIDE-DRAFT.md.
 Do not sell, distribute to customers, or enable payments before owner approval and
 independent program validation. This package is an internal evaluation artifact.
 """
