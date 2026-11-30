@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import sqlalchemy as sa
 
@@ -84,6 +85,9 @@ def parse_guards(sql: str) -> dict[str, str]:
         raise RuntimeError("Standalone Growth SQL is missing a safeguard")
     if not sql.lstrip().startswith("--") or "\nBEGIN;" not in sql or not sql.rstrip().endswith("COMMIT;"):
         raise RuntimeError("Standalone Growth SQL is missing an explicit transaction")
+    lowered = sql.lower()
+    if lowered.count("count(*) from alembic_version) <> 1") < 2 or "not exists (" in lowered:
+        raise RuntimeError("Standalone Growth SQL must require exactly one Alembic stamp")
     return {
         "host": host.group(1),
         "reject_host": reject_host.group(1),
@@ -130,8 +134,23 @@ def _reject_unexpected(statement: str) -> str:
     return statement.split()[5]
 
 
-def _stamp(connection) -> str | None:
-    return connection.execute(sa.text("SELECT version_num FROM alembic_version")).scalar()
+def verify_production_host(database_url: str) -> dict[str, str]:
+    """Confirm the production host from the URL. Do not connect or execute SQL."""
+    guards = parse_guards(SQL_PATH.read_text(encoding="utf-8"))
+    parsed = urlsplit(database_url)
+    host = (parsed.hostname or "").lower()
+    database = parsed.path.lstrip("/").split("/")[0]
+    if parsed.scheme not in {"postgres", "postgresql", "postgresql+psycopg2"} or host != guards["host"] or host == guards["reject_host"]:
+        raise RuntimeError("Growth engine migration refused: database host is not production")
+    if database != guards["database"] or database == guards["reject_database"]:
+        raise RuntimeError("Growth engine migration refused: database identity is not production amicor")
+    return {"host": host, "database": database, "stamp": guards["stamp"]}
+
+
+def _stamps(connection) -> list[str]:
+    return list(connection.execute(sa.text(
+        "SELECT version_num FROM alembic_version ORDER BY version_num"
+    )).scalars())
 
 
 def _end_read(connection) -> None:
@@ -139,27 +158,30 @@ def _end_read(connection) -> None:
         connection.rollback()
 
 
-def apply_standalone_sql(connection, *, database_name: str, database_host: str, stop_before: str | None = None) -> list[str]:
+def apply_standalone_sql(connection, *, database_url: str, stop_before: str | None = None) -> list[str]:
     """Create only the engine tables inside one transaction.
 
-    Refuses the wrong host, the wrong database, or an unexpected Alembic stamp
-    before any new table is created. A later failure rolls the transaction back.
+    The production host is verified from the URL before this connection is used.
+    The Alembic table must contain exactly one row, and that row must be the
+    expected stamp. A later failure rolls the transaction back.
     """
+    target = verify_production_host(database_url)
     if _production_locked() and os.getenv("NOVA_GROWTH_PRODUCTION_SCHEMA_APPROVED") != "true":
         raise RuntimeError(
             "Growth engine schema migration blocked in production: owner approval required"
         )
     sql = SQL_PATH.read_text(encoding="utf-8")
     guards = parse_guards(sql)
-    if database_host != guards["host"] or database_host == guards["reject_host"]:
+    connected_host = (connection.engine.url.host or "").lower()
+    if connected_host and connected_host != target["host"]:
         raise RuntimeError("Growth engine migration refused: database host is not production")
-    if database_name != guards["database"] or database_name == guards["reject_database"]:
+    if connection.dialect.name == "postgresql" and connection.engine.url.database != target["database"]:
         raise RuntimeError("Growth engine migration refused: database identity is not production amicor")
-    stamp = _stamp(connection)
+    stamps = _stamps(connection)
     _end_read(connection)
-    if stamp != guards["stamp"]:
+    if stamps != [guards["stamp"]]:
         raise RuntimeError(
-            "Growth engine migration refused: Alembic stamp is not 20260918_nova_v3_live_infrastructure"
+            "Growth engine migration refused: Alembic stamp must be exactly 20260918_nova_v3_live_infrastructure"
         )
     guard_sql, statements = _sections(sql)
     if len(guard_sql) != 2:
@@ -180,8 +202,8 @@ def apply_standalone_sql(connection, *, database_name: str, database_host: str, 
                     raise RuntimeError("Growth engine migration aborted before commit")
                 connection.exec_driver_sql(statement)
                 applied.append(name)
-            if _stamp(connection) != guards["stamp"]:
-                raise RuntimeError("Growth engine migration aborted: Alembic stamp changed during apply")
+            if _stamps(connection) != [guards["stamp"]]:
+                raise RuntimeError("Growth engine migration aborted: Alembic stamp must be exactly 20260918_nova_v3_live_infrastructure")
             if dialect == "postgresql":
                 connection.exec_driver_sql(guard_sql[1])
     except Exception:

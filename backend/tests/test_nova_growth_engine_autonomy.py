@@ -599,13 +599,32 @@ def test_standalone_sql_preserves_alembic_history_and_existing_rows(monkeypatch)
     assert guards["reject_host"] == "dpg-dbqv7mmtlv9c73d7tnb0-a"
     assert guards["stamp"] == "20260918_nova_v3_live_infrastructure"
     assert "BEGIN;" in sql and sql.rstrip().endswith("COMMIT;")
+    assert sql.lower().count("count(*) from alembic_version) <> 1") >= 2
+    assert "not exists (" not in sql.lower()
     assert ACTIVATION["alembic_stamp"] == "unchanged"
     assert "NOVA_STRIPE_LIVE_ENABLED" in ACTIVATION["required_false"]
     assert ACTIVATION["migration"] == "20261130_nova_ga_engine.sql"
-    identity = {
-        "database_name": guards["database"],
-        "database_host": guards["host"],
-    }
+    production_url = f"postgresql://synthetic:fake@{guards['host']}/{guards['database']}"
+    identity = {"database_url": production_url}
+
+    class _Untouched:
+        calls = 0
+
+        def execute(self, *args, **kwargs):
+            self.calls += 1
+            raise AssertionError("host verification executed SQL")
+
+        def exec_driver_sql(self, *args, **kwargs):
+            self.calls += 1
+            raise AssertionError("host verification executed SQL")
+
+    untouched = _Untouched()
+    with pytest.raises(RuntimeError, match="database host is not production"):
+        apply_standalone_sql(
+            untouched,
+            database_url=f"postgresql://synthetic:fake@{guards['reject_host']}/{guards['database']}",
+        )
+    assert untouched.calls == 0
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.delenv("NOVA_GROWTH_PRODUCTION_SCHEMA_APPROVED", raising=False)
     locked = sa.create_engine("sqlite://")
@@ -621,15 +640,30 @@ def test_standalone_sql_preserves_alembic_history_and_existing_rows(monkeypatch)
     with refused.connect() as connection:
         _seed_existing(connection)
         with pytest.raises(RuntimeError, match="database host is not production"):
-            apply_standalone_sql(connection, database_name=guards["database"], database_host=guards["reject_host"])
+            apply_standalone_sql(
+                connection,
+                database_url=f"postgresql://synthetic:fake@{guards['reject_host']}/{guards['database']}",
+            )
         with pytest.raises(RuntimeError, match="database identity is not production amicor"):
-            apply_standalone_sql(connection, database_name=guards["reject_database"], database_host=guards["host"])
+            apply_standalone_sql(
+                connection,
+                database_url=f"postgresql://synthetic:fake@{guards['host']}/{guards['reject_database']}",
+            )
         connection.execute(sa.text("UPDATE alembic_version SET version_num = 'other-stamp'"))
         connection.commit()
-        with pytest.raises(RuntimeError, match="Alembic stamp is not"):
+        with pytest.raises(RuntimeError, match="Alembic stamp must be exactly"):
             apply_standalone_sql(connection, **identity)
         connection.execute(sa.text(
             "UPDATE alembic_version SET version_num = '20260918_nova_v3_live_infrastructure'"
+        ))
+        connection.execute(sa.text(
+            "INSERT INTO alembic_version (version_num) VALUES ('20260918_nova_v3_live_infrastructure')"
+        ))
+        connection.commit()
+        with pytest.raises(RuntimeError, match="Alembic stamp must be exactly"):
+            apply_standalone_sql(connection, **identity)
+        connection.execute(sa.text(
+            "DELETE FROM alembic_version WHERE rowid <> (SELECT MIN(rowid) FROM alembic_version)"
         ))
         connection.commit()
         with pytest.raises(RuntimeError, match="aborted before commit"):

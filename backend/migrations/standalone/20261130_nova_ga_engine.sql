@@ -20,11 +20,9 @@ BEGIN
   IF current_database() = 'nova_ga_490_dispos' THEN
     RAISE EXCEPTION 'Growth engine migration refused: staging database must stay untouched';
   END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM alembic_version
-    WHERE version_num = '20260918_nova_v3_live_infrastructure'
-  ) THEN
-    RAISE EXCEPTION 'Growth engine migration refused: Alembic stamp is not 20260918_nova_v3_live_infrastructure';
+  IF (SELECT COUNT(*) FROM alembic_version) <> 1
+     OR (SELECT COUNT(*) FROM alembic_version WHERE version_num = '20260918_nova_v3_live_infrastructure') <> 1 THEN
+    RAISE EXCEPTION 'Growth engine migration refused: Alembic stamp must be exactly 20260918_nova_v3_live_infrastructure';
   END IF;
 END
 $guard$;
@@ -129,11 +127,9 @@ BEGIN
   IF current_database() IS DISTINCT FROM 'amicor' THEN
     RAISE EXCEPTION 'Growth engine migration aborted: database identity changed during apply';
   END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM alembic_version
-    WHERE version_num = '20260918_nova_v3_live_infrastructure'
-  ) THEN
-    RAISE EXCEPTION 'Growth engine migration aborted: Alembic stamp changed during apply';
+  IF (SELECT COUNT(*) FROM alembic_version) <> 1
+     OR (SELECT COUNT(*) FROM alembic_version WHERE version_num = '20260918_nova_v3_live_infrastructure') <> 1 THEN
+    RAISE EXCEPTION 'Growth engine migration aborted: Alembic stamp must be exactly 20260918_nova_v3_live_infrastructure';
   END IF;
 END
 $guard$;
