@@ -1,11 +1,33 @@
 -- Isolated Growth Engine tables for issue #592.
--- Apply this file by itself. Do not run Alembic upgrade, do not stamp
--- alembic_version, and do not change Nova Operations, Health, Stripe, or
--- existing customer rows.
+-- Apply this file by itself. Do not run Alembic upgrade and do not stamp
+-- alembic_version. Nova Operations, Health, Stripe, and existing customer rows stay.
 --
 -- Production gate: set NOVA_GROWTH_PRODUCTION_SCHEMA_APPROVED=true only for
--- the session that applies this file, then unset it. Downgrade is not provided.
--- Rehearse on a disposable database first. A second apply is a no-op.
+-- the session that applies this file, then unset it.
+-- require host dpg-d8uvfcugvqtc73bkgj10-a
+-- reject host dpg-dbqv7mmtlv9c73d7tnb0-a
+--
+-- One transaction. A failed check or statement aborts the transaction, so new
+-- tables are not left behind and existing rows are not modified.
+
+BEGIN;
+
+DO $guard$
+BEGIN
+  IF current_database() IS DISTINCT FROM 'amicor' THEN
+    RAISE EXCEPTION 'Growth engine migration refused: database identity is not production amicor';
+  END IF;
+  IF current_database() = 'nova_ga_490_dispos' THEN
+    RAISE EXCEPTION 'Growth engine migration refused: staging database must stay untouched';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM alembic_version
+    WHERE version_num = '20260918_nova_v3_live_infrastructure'
+  ) THEN
+    RAISE EXCEPTION 'Growth engine migration refused: Alembic stamp is not 20260918_nova_v3_live_infrastructure';
+  END IF;
+END
+$guard$;
 
 CREATE TABLE IF NOT EXISTS nova_ga_engine_settings (
     id VARCHAR(36) PRIMARY KEY,
@@ -101,3 +123,19 @@ CREATE TABLE IF NOT EXISTS nova_ga_engine_runs (
     updated_at TIMESTAMP NOT NULL,
     CONSTRAINT uq_nova_ga_engine_run_window UNIQUE (organization_id, window_key)
 );
+
+DO $guard$
+BEGIN
+  IF current_database() IS DISTINCT FROM 'amicor' THEN
+    RAISE EXCEPTION 'Growth engine migration aborted: database identity changed during apply';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM alembic_version
+    WHERE version_num = '20260918_nova_v3_live_infrastructure'
+  ) THEN
+    RAISE EXCEPTION 'Growth engine migration aborted: Alembic stamp changed during apply';
+  END IF;
+END
+$guard$;
+
+COMMIT;
