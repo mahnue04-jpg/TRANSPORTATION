@@ -650,14 +650,75 @@ def test_qualification_rejects_closed_dedupes_and_ranks_by_fit():
             "provider_id": "ted",
             "job_type": "contract",
             "publication_number": "100-2020",
+            "notice_type": "can-standard",
         },
     ]
     result = qualify_public_opportunities(jobs, ["crm support"], daily_cap=20)
-    assert result["rejected"].get("expired", 0) >= 2
+    assert result["rejected"].get("awarded", 0) >= 1
+    assert result["rejected"].get("expired", 0) + result["rejected"].get("awarded", 0) >= 2
     assert result["duplicates"] == 1
     assert [row["company_name"] for row in result["qualified"]] == ["Beta Buyer", "Alpha Buyer"]
     assert result["qualified"][0]["rank_score"] >= result["qualified"][1]["rank_score"]
     assert all(row["verification"] == "verified" for row in result["qualified"])
+
+
+def test_ted_award_pin_and_onsite_notices_are_rejected():
+    jobs = [
+        {
+            "title": "Luxembourg – Software programming and consultancy services – Provision of IT Administrative Support Services",
+            "company_name": "European Investment Bank",
+            "description": "Framework Agreement for IT Administrative Support Services.",
+            "url": "https://ted.europa.eu/en/notice/-/detail/826535-2026",
+            "provider_id": "ted",
+            "job_type": "contract",
+            "notice_type": "can-standard",
+            "publication_number": "826535-2026",
+        },
+        {
+            "title": "France – Miscellaneous business-related services – Facilities and Corporate Support Services",
+            "company_name": "European Banking Authority",
+            "description": (
+                "Prior information for administrative support and corporate support services for EU agencies "
+                "based in Paris, including reception and front desk services."
+            ),
+            "url": "https://ted.europa.eu/en/notice/-/detail/471015-2026",
+            "provider_id": "ted",
+            "job_type": "contract",
+            "notice_type": "pin-only",
+            "publication_number": "471015-2026",
+            "place_of_performance": ["FRA"],
+        },
+        {
+            "title": "France – Miscellaneous business-related services – Facilities and Corporate Support Services",
+            "company_name": "European Banking Authority",
+            "description": (
+                "Call for tenders for administrative support, front desk services and corporate support. "
+                "Services will be provided to EU agencies based in Paris. Mandatory site visit required "
+                "before tender submission. On-site delivery is required."
+            ),
+            "url": "https://ted.europa.eu/en/notice/-/detail/776300-2026",
+            "provider_id": "ted",
+            "job_type": "contract",
+            "notice_type": "cn-standard",
+            "publication_number": "776300-2026",
+            "response_deadline": "2027-01-28T15:00:59+01:00",
+            "place_of_performance": ["FRA"],
+        },
+    ]
+    result = qualify_public_opportunities(jobs, ["administrative support", "software development"], daily_cap=20)
+    assert result["qualified"] == []
+    assert result["potential"] == []
+    assert result["rejected"].get("awarded", 0) == 1
+    assert result["rejected"].get("superseded", 0) == 1
+    assert result["rejected"].get("physical_presence", 0) == 1
+    eib = assess_opportunity(jobs[0], ["software development", "administrative support"])
+    assert eib["reason"] == "awarded"
+    assert eib["verification"] == "rejected"
+    eba_pin = assess_opportunity({**jobs[1], "superseded": True}, ["administrative support"])
+    assert eba_pin["reason"] == "superseded"
+    eba_open = assess_opportunity(jobs[2], ["administrative support"])
+    assert eba_open["reason"] == "physical_presence"
+    assert eba_open["delivery_feasible"] is False
 
 
 def test_cutover_rehearsal_keeps_mail_off_and_migration_unchanged():

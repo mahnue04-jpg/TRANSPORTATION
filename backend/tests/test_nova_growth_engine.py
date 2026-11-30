@@ -88,6 +88,8 @@ def _buyer(name: str, **extra) -> dict:
         "email": f"ops@{slug}.example",
         "buyer_kind": "contract",
         "provider_id": "mn_osp",
+        "job_type": "contract",
+        "notice_type": "cn-standard",
         "response_deadline": "2027-12-01",
     }
     record.update(extra)

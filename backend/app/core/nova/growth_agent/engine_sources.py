@@ -122,13 +122,29 @@ _APPLICATION_FEE = re.compile(
 )
 _FEE_WAIVER = re.compile(r"\b(no|without|zero|waived|free)\b", re.I)
 _CLOSED_STATUS = ("expired", "closed", "awarded", "cancelled", "canceled", "archived", "withdrawn")
+_AWARD_NOTICE_TYPES = ("can-", "award", "result", "contr-award")
+_OPEN_NOTICE_TYPES = ("cn-", "competition", "cont-notice", "invitation")
+_PRIOR_NOTICE_TYPES = ("pin-", "prior-information", "pre-information")
 _INELIGIBLE = re.compile(
     r"\b(foreign (?:firms|bidders|companies) (?:are |is )?not eligible|"
     r"only (?:local|national) firms may|applications? will not be accepted from)\b",
     re.I,
 )
 _CLEARANCE = re.compile(r"\b(security clearance|government clearance|secret clearance)\b", re.I)
+_PHYSICAL_REQUIRED = re.compile(
+    r"\b("
+    r"mandatory site visits?|site visits? (?:are )?mandatory|compulsory site visits?|"
+    r"on[-\s]?site (?:delivery|presence|attendance|work|services?)|"
+    r"in[-\s]?person (?:attendance|presence|delivery|services?) required|"
+    r"must attend (?:a |the )?site visit|front desk services?|reception services?|"
+    r"facility management support|physical asset management|"
+    r"services? will be provided (?:on[- ]site|at the (?:buyer|authority|agency) Premises)|"
+    r"based in Paris|eu agencies based in Paris"
+    r")\b",
+    re.I,
+)
 _ISO_DATE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
+_PUB_NUMBER = re.compile(r"\b(\d{4,})-(20\d{2})\b")
 
 
 def buyer_kind(job: dict[str, Any]) -> str:
@@ -187,8 +203,18 @@ def terms_for_query(query: str) -> tuple[str, ...]:
 
 
 def _deadline_value(record: dict[str, Any]) -> str:
-    for key in ("response_deadline", "deadline", "submission_date", "submission_deadline"):
-        text = str(record.get(key) or "").strip()
+    for key in (
+        "response_deadline",
+        "deadline",
+        "submission_date",
+        "submission_deadline",
+        "deadline-receipt-request",
+        "deadline_receipt_request",
+    ):
+        raw = record.get(key)
+        if isinstance(raw, list):
+            raw = next((item for item in raw if str(item).strip()), "")
+        text = str(raw or "").strip()
         if text:
             return text[:80]
     return ""
@@ -250,7 +276,93 @@ def _publication_year(record: dict[str, Any], source_url: str = "") -> int | Non
     return None
 
 
+def _notice_type_value(record: dict[str, Any]) -> str:
+    parts = [
+        str(record.get(key) or "").strip()
+        for key in ("notice_type", "notice-type", "form_type", "form-type", "contract_type")
+    ]
+    return " ".join(part for part in parts if part).casefold()
+
+
+def _is_award_notice(record: dict[str, Any], text: str = "") -> bool:
+    notice_type = _notice_type_value(record)
+    if any(token in notice_type for token in _AWARD_NOTICE_TYPES):
+        return True
+    blob = f"{notice_type} {text}".casefold()
+    return bool(re.search(r"\b(contract award(?: notice)?|award of contract|can-standard)\b", blob))
+
+
+def _is_open_competition(record: dict[str, Any]) -> bool:
+    notice_type = _notice_type_value(record)
+    if any(token in notice_type for token in _AWARD_NOTICE_TYPES):
+        return False
+    if any(token in notice_type for token in _PRIOR_NOTICE_TYPES):
+        return False
+    if any(token in notice_type for token in _OPEN_NOTICE_TYPES):
+        return True
+    if record.get("inbound"):
+        return True
+    # Official contract sources without an award/prior type are open solicitations.
+    provider = str(record.get("provider_id") or "").casefold()
+    if provider not in _CONTRACT_PROVIDERS:
+        return False
+    buyer = str(record.get("buyer_kind") or "").casefold()
+    job_type = str(record.get("job_type") or "").casefold()
+    return buyer == "contract" or job_type == "contract" or not notice_type
+
+
+def _is_prior_information(record: dict[str, Any]) -> bool:
+    notice_type = _notice_type_value(record)
+    return any(token in notice_type for token in _PRIOR_NOTICE_TYPES)
+
+
+def _publication_number(record: dict[str, Any], source_url: str = "") -> str:
+    for raw in (
+        record.get("publication_number"),
+        record.get("publication-number"),
+        source_url,
+        record.get("source_url"),
+        record.get("url"),
+    ):
+        match = _PUB_NUMBER.search(str(raw or ""))
+        if match:
+            return f"{match.group(1)}-{match.group(2)}"
+    return ""
+
+
+def _publication_sort_key(value: str) -> tuple[int, int]:
+    match = _PUB_NUMBER.search(value or "")
+    if not match:
+        return (0, 0)
+    return (int(match.group(2)), int(match.group(1)))
+
+
+def _family_key(record: dict[str, Any]) -> str:
+    company = " ".join(str(record.get("company_name") or "").casefold().split())
+    title = " ".join(str(record.get("title") or "").casefold().split())
+    # Drop leading geography prefixes used by TED titles.
+    title = re.sub(r"^[a-zà-öø-ÿ\s]+\s+[–-]\s+", "", title)
+    title = re.sub(r"\s+", " ", title).strip()
+    return f"{company}|{title}"
+
+
+def _place_text(record: dict[str, Any]) -> str:
+    raw = record.get("place_of_performance") or record.get("place-of-performance") or record.get("geography") or ""
+    if isinstance(raw, list):
+        return " ".join(str(item) for item in raw)
+    return str(raw)
+
+
+def _requires_physical_presence(record: dict[str, Any], text: str) -> bool:
+    if str(record.get("physical_presence_required") or "").strip().lower() in {"true", "yes", "required"}:
+        return True
+    return bool(_PHYSICAL_REQUIRED.search(f"{text} {_place_text(record)}"))
+
+
 def _notice_closed(record: dict[str, Any], text: str, deadline: str | None) -> bool:
+    """True when the notice is awarded, closed, expired, or otherwise not open."""
+    if _is_award_notice(record, text):
+        return True
     status = " ".join(
         str(record.get(key) or "")
         for key in ("status", "notice_status", "opportunity_status", "contract_type", "notice_type")
@@ -261,9 +373,12 @@ def _notice_closed(record: dict[str, Any], text: str, deadline: str | None) -> b
         return True
     if deadline and _deadline_passed(deadline):
         return True
-    year = _publication_year(record, str(record.get("source_url") or record.get("url") or ""))
-    today = datetime.now(timezone.utc).date()
-    if year is not None and year < today.year - 1 and not (deadline and not _deadline_passed(deadline)):
+    if record.get("inbound"):
+        return False
+    # Active public opportunities need an open competition notice and a future deadline.
+    if not (deadline and not _deadline_passed(deadline)):
+        return True
+    if _is_prior_information(record) or not _is_open_competition(record):
         return True
     return False
 
@@ -319,7 +434,7 @@ def _rank_score(
 
 
 def assess_opportunity(record: dict[str, Any], services: list[str]) -> dict[str, Any]:
-    """Contextual fit for one notice. Exact internal product phrases are not required."""
+    """Contextual fit for one notice. Year or service phrasing alone never qualifies."""
     title = str(record.get("title") or "").strip()
     summary = str(record.get("description") or record.get("summary") or "").strip()
     source_url = str(record.get("url") or record.get("source_url") or "").strip()
@@ -329,6 +444,7 @@ def assess_opportunity(record: dict[str, Any], services: list[str]) -> dict[str,
     compensation = _compensation_value(record) or None
     deadline = _deadline_value(record) or None
     official = _official_url(source_url)
+    inbound = bool(record.get("inbound"))
     base = {
         "qualified": False,
         "verification": "rejected",
@@ -343,6 +459,8 @@ def assess_opportunity(record: dict[str, Any], services: list[str]) -> dict[str,
         "capability_fit_score": 0.0,
         "rank_score": 0.0,
         "delivery_feasible": False,
+        "notice_type": _notice_type_value(record)[:80],
+        "publication_number": _publication_number(record, source_url),
     }
     if kind == "employment":
         return {**base, "reason": "employment"}
@@ -353,6 +471,10 @@ def assess_opportunity(record: dict[str, Any], services: list[str]) -> dict[str,
     ]
     if not categories:
         return {**base, "reason": "no_service_fit"}
+    if _is_award_notice(record, text):
+        return {**base, "reason": "awarded", "categories": categories}
+    if record.get("superseded"):
+        return {**base, "reason": "superseded", "categories": categories}
     if _notice_closed(record, text, deadline):
         return {**base, "reason": "expired", "categories": categories}
     if _application_fee(record, text):
@@ -365,22 +487,36 @@ def assess_opportunity(record: dict[str, Any], services: list[str]) -> dict[str,
             "categories": categories,
             "eligible_international": False,
         }
+    physical = _requires_physical_presence(record, text)
+    if physical and not inbound:
+        return {
+            **base,
+            "reason": "physical_presence",
+            "categories": categories,
+            "eligible_international": eligible,
+            "delivery_feasible": False,
+        }
     intent = (
         kind == "contract"
         or bool(_BUYER_INTENT.search(text))
-        or bool(record.get("inbound"))
+        or inbound
     )
     if not intent:
         return {**base, "reason": "no_buyer_intent", "categories": categories}
+    if not inbound and not _is_open_competition(record):
+        return {**base, "reason": "not_open_tender", "categories": categories}
+    fresh_deadline = bool(deadline and not _deadline_passed(deadline))
+    if not inbound and not fresh_deadline:
+        return {**base, "reason": "expired", "categories": categories}
     capability = classify_opportunity_capability({
         "title": title,
         "description": summary,
         "requirements": summary,
         "job_type": record.get("job_type") or record.get("contract_type") or "",
+        "physical_presence_required": "true" if physical else "false",
     })
     classification = str(capability["capability_classification"])
     fit = float(capability.get("capability_fit_score") or 0)
-    inbound = bool(record.get("inbound"))
     if classification == CANNOT_PERFORM or (_CLEARANCE.search(text) and not inbound):
         return {
             **base,
@@ -394,11 +530,11 @@ def assess_opportunity(record: dict[str, Any], services: list[str]) -> dict[str,
     if inbound and classification in {INSUFFICIENT_INFORMATION, NEEDS_OWNER_REVIEW}:
         classification = CAN_PERFORM
         fit = max(fit, 0.8)
-    fresh_deadline = bool(deadline and not _deadline_passed(deadline))
-    year = _publication_year(record, source_url)
-    current_year = datetime.now(timezone.utc).date().year
-    recent_notice = year is None or year >= current_year - 1
-    delivery_feasible = classification in {CAN_PERFORM, NEEDS_OWNER_REVIEW} and eligible
+    delivery_feasible = (
+        classification in {CAN_PERFORM, NEEDS_OWNER_REVIEW}
+        and eligible
+        and not physical
+    )
     rank = _rank_score(
         capability_fit=fit,
         classification=classification,
@@ -409,20 +545,26 @@ def assess_opportunity(record: dict[str, Any], services: list[str]) -> dict[str,
         categories=categories,
         buyer_kind_value=kind,
     )
-    # Verified contracts need an official (or inbound) HTTPS URL, AMICOR delivery
-    # capability, open eligibility, and either a future deadline or a recent notice.
+    # Verified: open tender evidence, future deadline (or inbound), official URL,
+    # AMICOR can perform, and no mandatory physical presence.
     verified = bool(
         source_url.startswith("https://")
         and (official or inbound)
         and classification == CAN_PERFORM
         and delivery_feasible
-        and (fresh_deadline or recent_notice or inbound)
+        and (fresh_deadline or inbound)
+        and (_is_open_competition(record) or inbound)
     )
+    # Potential still requires an open, non-expired tender and delivery feasibility.
+    # Insufficient-information matches are not kept as opportunities.
     potential = bool(
-        source_url.startswith("https://")
+        not verified
+        and source_url.startswith("https://")
         and (official or inbound)
-        and classification in {CAN_PERFORM, NEEDS_OWNER_REVIEW, INSUFFICIENT_INFORMATION}
-        and not verified
+        and classification == NEEDS_OWNER_REVIEW
+        and delivery_feasible
+        and (fresh_deadline or inbound)
+        and (_is_open_competition(record) or inbound)
     )
     if not verified and not potential:
         return {
@@ -462,6 +604,32 @@ def _opportunity_keys(job: dict[str, Any]) -> list[str]:
     return keys
 
 
+def _mark_superseded(jobs: RawJobs) -> set[str]:
+    """Prefer the newest open competition notice in a buyer/title family."""
+    families: dict[str, list[dict[str, Any]]] = {}
+    for job in jobs:
+        families.setdefault(_family_key(job), []).append(job)
+    superseded_urls: set[str] = set()
+    for members in families.values():
+        if len(members) < 2:
+            continue
+        open_members = [job for job in members if _is_open_competition(job) and not _is_award_notice(job)]
+        if not open_members:
+            continue
+        winner = max(
+            open_members,
+            key=lambda job: _publication_sort_key(
+                _publication_number(job, str(job.get("url") or job.get("source_url") or ""))
+            ),
+        )
+        winner_url = str(winner.get("url") or winner.get("source_url") or "").strip().casefold()
+        for job in members:
+            url = str(job.get("url") or job.get("source_url") or "").strip().casefold()
+            if url and url != winner_url:
+                superseded_urls.add(url)
+    return superseded_urls
+
+
 def qualify_public_opportunities(
     jobs: RawJobs,
     services: list[str],
@@ -478,6 +646,7 @@ def qualify_public_opportunities(
     work_duplicates = 0
     seen: set[str] = set()
     known = {str(item).casefold() for item in (work_revenue_keys or set())}
+    superseded_urls = _mark_superseded(jobs)
 
     for job in jobs:
         company = str(job.get("company_name") or "").strip()
@@ -493,7 +662,14 @@ def qualify_public_opportunities(
         if any(key in known for key in keys):
             work_duplicates += 1
             continue
-        decision = assess_opportunity({**job, "source_url": source_url}, services)
+        decision = assess_opportunity(
+            {
+                **job,
+                "source_url": source_url,
+                "superseded": source_url.casefold() in superseded_urls,
+            },
+            services,
+        )
         if decision["reason"] == "employment":
             excluded += 1
             continue
@@ -696,6 +872,10 @@ def _ted_notices(payload: object, limit: int) -> list[dict[str, Any]]:
             url = f"https://ted.europa.eu/en/notice/-/detail/{publication}"
         if not company or not title or not url.startswith("https://"):
             continue
+        deadline = notice.get("deadline-receipt-request")
+        if isinstance(deadline, list):
+            deadline = next((item for item in deadline if str(item).strip()), "")
+        place = notice.get("place-of-performance")
         found.append({
             "company_name": company,
             "title": title,
@@ -707,6 +887,9 @@ def _ted_notices(payload: object, limit: int) -> list[dict[str, Any]]:
             "job_type": "contract",
             "contract_type": "tender",
             "publication_number": publication,
+            "notice_type": str(notice.get("notice-type") or "").strip(),
+            "response_deadline": str(deadline or "").strip(),
+            "place_of_performance": place if isinstance(place, list) else [str(place)] if place else [],
         })
         if len(found) >= limit:
             break
@@ -726,7 +909,16 @@ def ted_notices(query: str, *, limit: int = 10) -> list[dict[str, Any]]:
                 "query": f'notice-title ~ ("{safe}") OR description-proc ~ ("{safe}")',
                 "limit": capped,
                 "scope": "ACTIVE",
-                "fields": ["publication-number", "notice-title", "buyer-name", "description-proc", "links"],
+                "fields": [
+                    "publication-number",
+                    "notice-title",
+                    "buyer-name",
+                    "description-proc",
+                    "links",
+                    "notice-type",
+                    "deadline-receipt-request",
+                    "place-of-performance",
+                ],
             },
             headers={"User-Agent": "AMICOR-Nova/1.0 growth-engine", "Accept": "application/json"},
         )
