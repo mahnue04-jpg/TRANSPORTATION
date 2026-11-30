@@ -403,8 +403,10 @@ async def lifespan(app: FastAPI):
 
     # Optional Nova Growth Agent mock delivery worker / retention scheduler (default-off).
     try:
+        from app.core.nova.growth_agent.engine_schedule import start_runtime_engine_schedule
         from app.core.nova.growth_agent.flags import (
             background_worker_enabled,
+            engine_schedule_enabled,
             retention_schedule_enabled,
         )
         from app.core.nova.growth_agent.retention_schedule import (
@@ -423,15 +425,20 @@ async def lifespan(app: FastAPI):
                 "Nova Growth Agent retention scheduler started "
                 "(dry-run unless RETENTION_DELETE_ENABLED)."
             )
+        if engine_schedule_enabled():
+            start_runtime_engine_schedule(SessionLocal, poll_seconds=900.0)
+            logger.info("Nova Growth engine schedule started (live email remains off).")
     except Exception as ga_worker_exc:
         logger.error("Nova Growth Agent background start skipped: %s", ga_worker_exc)
 
     yield  # ── APPLICATION RUNNING ──────────────────────────────────────────
 
     try:
+        from app.core.nova.growth_agent.engine_schedule import stop_runtime_engine_schedule
         from app.core.nova.growth_agent.retention_schedule import stop_runtime_scheduler
         from app.core.nova.growth_agent.worker import stop_runtime_worker
 
+        stop_runtime_engine_schedule(timeout=5.0)
         stop_runtime_scheduler(timeout=5.0)
         stop_runtime_worker(timeout=5.0)
     except Exception as ga_worker_stop_exc:

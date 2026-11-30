@@ -16,13 +16,11 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import inspect
 from sqlalchemy.orm import Session
 
+from app.core.nova.growth_agent.engine_schedule import run_due
+from app.core.nova.growth_agent.engine_sources import PermittedResearch, ReplyMailbox
 from app.core.nova.growth_agent.errors import GrowthAgentError
-from app.core.nova.growth_agent.flags import (
-    REAL_CALENDAR_WRITE,
-    REAL_EMAIL_SEND,
-    REAL_SMS_SEND,
-    engine_schedule_enabled,
-)
+from app.core.nova.growth_agent.flags import REAL_CALENDAR_WRITE, REAL_EMAIL_SEND, REAL_SMS_SEND
+from app.core.nova.growth_agent.providers.mock_email import MockEmailAdapter
 from app.core.nova.growth_agent.models import (
     GaContact,
     GaConversation,
@@ -133,10 +131,21 @@ def _classify_reply(text: str) -> str:
 
 
 class GrowthEngine:
-    def __init__(self, db: Session, directory: WorkRevenueDirectory | None = None) -> None:
+    def __init__(
+        self,
+        db: Session,
+        directory: WorkRevenueDirectory | None = None,
+        source: PermittedResearch | None = None,
+        mailbox: ReplyMailbox | None = None,
+        mailer: MockEmailAdapter | None = None,
+    ) -> None:
         self.db = db
         self.svc = GrowthAgentService(db)
         self.directory = directory or WorkRevenueDirectory(db)
+        self.source = source or PermittedResearch()
+        self.mailbox = mailbox or ReplyMailbox()
+        self.mailer = mailer or MockEmailAdapter()
+        self._research_meta: dict[str, Any] = {}
 
     def require_storage(self) -> None:
         if not engine_tables_ready(self.db):
@@ -247,28 +256,11 @@ class GrowthEngine:
         return self.public_settings(row)
 
     def scheduled_tick(self, org_id: str, *, now: datetime, actor_user_id: str | None) -> dict[str, Any]:
-        if not engine_schedule_enabled():
-            return {
-                "status": "schedule_disabled",
-                "messages_sent": 0,
-                "cost_usd": 0,
-                "live_send": False,
-                "charge": False,
-            }
-        return self.run(org_id, now=now, records=[], replies=[], actor_user_id=actor_user_id)
+        return run_due(self, org_id, now=now, actor_user_id=actor_user_id)
 
-    def run(
-        self,
-        org_id: str,
-        *,
-        now: datetime,
-        records: list[dict[str, Any]] | None,
-        replies: list[dict[str, Any]] | None,
-        actor_user_id: str | None,
-    ) -> dict[str, Any]:
-        settings = self.settings_for(org_id)
-        moment = _aware(now)
-        window = self._window_key(org_id, moment)
+    def durable(self, org_id: str, window: str, moment: datetime, worker) -> dict[str, Any]:
+        self.require_storage()
+        moment = _aware(moment)
         run, action = self._claim(org_id, window, moment)
         if action == "replay":
             stored = dict(run.result_json or {})
@@ -286,16 +278,15 @@ class GrowthEngine:
         if action == "exhausted":
             return {**dict(run.result_json or {}), "status": "exhausted", "duplicate": True}
         try:
-            report = self._execute(
-                org_id,
-                settings,
-                moment,
-                list(records or []),
-                list(replies or []),
-                actor_user_id,
-            )
+            report = worker()
+            if not isinstance(report, dict):
+                report = {"status": "completed"}
             report["window"] = window
             report["attempt"] = run.attempt_number
+            report.setdefault("messages_sent", 0)
+            report.setdefault("live_send", False)
+            report.setdefault("cost_usd", 0)
+            report.setdefault("charge", False)
             run.status = "paused" if report.get("paused") else "completed"
             run.result_json = report
             run.error_code = ""
@@ -312,6 +303,39 @@ class GrowthEngine:
             if isinstance(exc, GrowthAgentError):
                 raise
             raise GrowthAgentError("ENGINE_RUN_FAILED", "Business development run failed", http_status=500) from exc
+
+    def run(
+        self,
+        org_id: str,
+        *,
+        now: datetime,
+        records: list[dict[str, Any]] | None,
+        replies: list[dict[str, Any]] | None,
+        actor_user_id: str | None,
+        window_key: str | None = None,
+    ) -> dict[str, Any]:
+        settings = self.settings_for(org_id)
+        moment = _aware(now)
+        window = window_key or self._window_key(org_id, moment)
+        supplied = records
+
+        def worker() -> dict[str, Any]:
+            if not supplied:
+                incoming, meta = self.source.discover(settings)
+            else:
+                incoming = list(supplied)
+                meta = {
+                    "provider": "owner_supplied",
+                    "status": "manual",
+                    "fetched": len(incoming),
+                    "matched": len(incoming),
+                }
+            self._research_meta = meta
+            report = self._execute(org_id, settings, moment, incoming, list(replies or []), actor_user_id)
+            report["research"] = meta
+            return report
+
+        return self.durable(org_id, window, moment, worker)
 
     def record_reply(
         self,
@@ -433,6 +457,7 @@ class GrowthEngine:
             "work_revenue": {"checked": 0, "duplicates": 0, "unavailable": 0},
             "next_actions": [],
             "duplicate": False,
+            "research": dict(self._research_meta),
         }
         if settings.emergency_paused:
             report["status"] = "paused"
@@ -947,6 +972,15 @@ class GrowthEngine:
                 .filter_by(organization_id=org_id, id=prospect_id)
                 .one_or_none()
             )
+        email = str(reply.get("email") or "").strip().lower()
+        if email:
+            by_email = (
+                self.db.query(GaEngineProspect)
+                .filter_by(organization_id=org_id, email=email)
+                .one_or_none()
+            )
+            if by_email is not None:
+                return by_email
         company = str(reply.get("company_name") or "").strip()
         if not company:
             return None
@@ -955,6 +989,21 @@ class GrowthEngine:
             .filter_by(organization_id=org_id, company_name=company)
             .one_or_none()
         )
+
+    def collect_replies(self, org_id: str, *, now: datetime, actor_user_id: str | None) -> dict[str, Any]:
+        from app.core.nova.growth_agent.engine_mail import collect_replies
+
+        return collect_replies(self, org_id, now=now, actor_user_id=actor_user_id)
+
+    def dispatch_ready(self, org_id: str, *, now: datetime, actor_user_id: str | None) -> dict[str, Any]:
+        from app.core.nova.growth_agent.engine_mail import dispatch_ready
+
+        return dispatch_ready(self, org_id, now=now, actor_user_id=actor_user_id)
+
+    def daily_report(self, org_id: str, discovery: dict[str, Any]) -> dict[str, Any]:
+        from app.core.nova.growth_agent.engine_mail import daily_report
+
+        return daily_report(org_id, discovery)
 
     def _window_key(self, org_id: str, moment: datetime) -> str:
         profile = self.svc._profile(org_id)
