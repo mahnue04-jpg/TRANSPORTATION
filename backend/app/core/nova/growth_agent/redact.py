@@ -41,6 +41,25 @@ def redact_mapping(data: dict[str, Any] | None) -> dict[str, Any]:
         "access_token",
         "refresh_token",
     }
+    # Structural identifiers must stay intact — hex UUIDs can false-match phone patterns.
+    structural_ids = {
+        "id",
+        "approval_id",
+        "prospect_id",
+        "opportunity_id",
+        "task_id",
+        "correlation_id",
+        "fingerprint",
+        "key",
+        "scope",
+        "entity_id",
+        "organization_id",
+        "owner_user_id",
+        "actor_user_id",
+        "user_id",
+        "contact_id",
+        "handoff_ref",
+    }
     for key, value in data.items():
         lowered = str(key).lower()
         if lowered in sensitive or "secret" in lowered or "token" in lowered:
@@ -48,7 +67,10 @@ def redact_mapping(data: dict[str, Any] | None) -> dict[str, Any]:
         elif isinstance(value, dict):
             out[key] = redact_mapping(value)
         elif isinstance(value, str):
-            out[key] = redact_text(value)
+            if lowered in structural_ids or lowered.endswith("_id"):
+                out[key] = value
+            else:
+                out[key] = redact_text(value)
         else:
             out[key] = value
     return out

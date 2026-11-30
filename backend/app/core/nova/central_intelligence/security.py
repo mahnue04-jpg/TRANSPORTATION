@@ -1,29 +1,41 @@
-"""Genuine server-side executive owner authorization for Central Intelligence.
+"""Genuine server-side AMICOR executive owner authorization for Central Intelligence.
 
-Identity proof comes from authenticated JWT UserContext (role + tenant).
-Client-supplied flags and fixed authorization headers are never treated as
-proof of owner identity. Durable approvals live in GaAuditEvent storage.
+Identity proof requires authenticated JWT UserContext whose email matches the
+persistent executive owner allowlist — not merely a generic admin/support role.
+Durable approvals are purpose-bound; consumption is atomic via GaIdempotencyKey.
 """
 
 from __future__ import annotations
 
+import os
 from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
 
 from fastapi import HTTPException
 from sqlalchemy import inspect
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import ROLE_ADMIN, ROLE_SUPER_ADMIN_SUPPORT, UserContext
 from app.core.nova.central_intelligence.flags import central_intelligence_enabled
-from app.core.nova.growth_agent.models import GaAuditEvent, GaEngineSettings
+from app.core.nova.growth_agent.models import GaAuditEvent, GaEngineSettings, GaIdempotencyKey
 from app.core.nova.growth_agent.service import GrowthAgentService, _id
 
 OWNER_ROLES = frozenset({ROLE_ADMIN, ROLE_SUPER_ADMIN_SUPPORT})
 APPROVAL_ACTION = "central_intelligence.owner_approval_granted"
 APPROVAL_CONSUMED_ACTION = "central_intelligence.owner_approval_consumed"
 DENIED_ACTION = "central_intelligence.authorization_denied"
+APPROVAL_CONSUME_SCOPE = "ci_approval_consume"
+OPS_FULFILL_SCOPE = "ci_ops_fulfill"
+DEFAULT_EXECUTIVE_EMAILS = ("admin@amicor.local",)
+
+
+def authorized_executive_emails() -> set[str]:
+    """Persistent authorized AMICOR executive owner identities."""
+    raw = (os.getenv("NOVA_CI_EXECUTIVE_OWNER_EMAILS") or ",".join(DEFAULT_EXECUTIVE_EMAILS)).strip()
+    emails = {part.strip().lower() for part in raw.split(",") if part.strip()}
+    return emails or set(DEFAULT_EXECUTIVE_EMAILS)
 
 
 def assert_ci_enabled() -> None:
@@ -32,13 +44,27 @@ def assert_ci_enabled() -> None:
 
 
 def assert_executive_owner(user: UserContext) -> UserContext:
-    """Server-side executive owner gate. JWT identity only — no client headers."""
+    """Server-side AMICOR executive owner gate.
+
+    Requires JWT identity, privileged role, tenant, and email membership in the
+    persistent executive owner allowlist. Generic admin/support roles alone fail.
+    """
     assert_ci_enabled()
     role = (user.role or "").strip()
     if role not in OWNER_ROLES:
         raise HTTPException(status_code=403, detail="Central Intelligence executive owner role required")
     if not user.user_id or not user.organization_id:
         raise HTTPException(status_code=403, detail="Central Intelligence tenant and owner identity required")
+    email = (user.email or "").strip().lower()
+    if email not in authorized_executive_emails():
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "AMICOR executive owner identity required. "
+                "Authenticated role alone is insufficient; email must match "
+                "NOVA_CI_EXECUTIVE_OWNER_EMAILS."
+            ),
+        )
     return user
 
 
@@ -51,9 +77,45 @@ def assert_same_tenant(user: UserContext, organization_id: str) -> None:
         raise HTTPException(status_code=403, detail="Cross-tenant Central Intelligence access denied")
 
 
-def emergency_paused(db: Session, organization_id: str) -> bool:
-    if not inspect(db.get_bind()).has_table("nova_ga_engine_settings"):
+def _has_table(db: Session, name: str) -> bool:
+    try:
+        return inspect(db.get_bind()).has_table(name)
+    except Exception:
         return False
+
+
+def _audit_available(db: Session) -> bool:
+    return _has_table(db, "nova_ga_audit_events")
+
+
+def _settings_available(db: Session) -> bool:
+    return _has_table(db, "nova_ga_engine_settings")
+
+
+def _idempotency_available(db: Session) -> bool:
+    return _has_table(db, "nova_ga_idempotency_keys")
+
+
+def assert_security_storage_ready(db: Session) -> None:
+    """Mutations fail closed when required security storage is unavailable."""
+    missing = []
+    if not _audit_available(db):
+        missing.append("nova_ga_audit_events")
+    if not _settings_available(db):
+        missing.append("nova_ga_engine_settings")
+    if not _idempotency_available(db):
+        missing.append("nova_ga_idempotency_keys")
+    if missing:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Central Intelligence security storage unavailable: {', '.join(missing)}",
+        )
+
+
+def emergency_paused(db: Session, organization_id: str) -> bool:
+    """Fail closed: missing settings storage is treated as paused."""
+    if not _settings_available(db):
+        return True
     row = (
         db.query(GaEngineSettings)
         .filter_by(organization_id=organization_id)
@@ -63,12 +125,13 @@ def emergency_paused(db: Session, organization_id: str) -> bool:
 
 
 def assert_not_paused(db: Session, organization_id: str) -> None:
+    if not _settings_available(db):
+        raise HTTPException(
+            status_code=503,
+            detail="Emergency control storage unavailable; mutations fail closed",
+        )
     if emergency_paused(db, organization_id):
         raise HTTPException(status_code=423, detail="Emergency pause is active for this tenant")
-
-
-def _audit_available(db: Session) -> bool:
-    return inspect(db.get_bind()).has_table("nova_ga_audit_events")
 
 
 def grant_owner_approval(
@@ -80,20 +143,20 @@ def grant_owner_approval(
     purpose: str = "synthetic_fulfillment",
     summary: str | None = None,
 ) -> dict[str, Any]:
-    """Create a durable owner approval bound to JWT actor + tenant + prospect."""
+    """Create a durable purpose-bound owner approval bound to executive JWT identity."""
     assert_executive_owner(actor)
     assert_same_tenant(actor, organization_id)
+    assert_security_storage_ready(db)
     assert_not_paused(db, organization_id)
-    if not _audit_available(db):
-        raise HTTPException(status_code=503, detail="Approval storage unavailable")
     if not prospect_id or len(prospect_id) < 8:
         raise HTTPException(status_code=422, detail="prospect_id required")
+    purpose_norm = (purpose or "synthetic_fulfillment").strip() or "synthetic_fulfillment"
 
     approval_id = f"ciapr-{uuid4().hex[:20]}"
     payload = {
         "approval_id": approval_id,
         "prospect_id": prospect_id,
-        "purpose": purpose,
+        "purpose": purpose_norm,
         "owner_user_id": actor.user_id,
         "owner_email": actor.email,
         "owner_role": actor.role,
@@ -102,6 +165,7 @@ def grant_owner_approval(
         "consumed": False,
         "client_flag_ignored": True,
         "fixed_header_not_identity": True,
+        "executive_identity_verified": True,
         "charge": False,
         "live_email": False,
         "is_synthetic": True,
@@ -113,7 +177,7 @@ def grant_owner_approval(
         entity_type=f"ci_owner_approval:{prospect_id}",
         entity_id=approval_id,
         actor_user_id=actor.user_id,
-        summary=summary or f"Executive owner approved synthetic fulfillment for {prospect_id}",
+        summary=summary or f"Executive owner approved {purpose_norm} for {prospect_id}",
         payload=payload,
     )
     db.commit()
@@ -122,8 +186,10 @@ def grant_owner_approval(
         "status": "granted",
         "approval_id": approval_id,
         "prospect_id": prospect_id,
+        "purpose": purpose_norm,
         "organization_id": organization_id,
         "owner_user_id": actor.user_id,
+        "owner_email": actor.email,
         "durable": True,
         "charge": False,
         "live_email": False,
@@ -138,15 +204,22 @@ def _payload(row: GaAuditEvent) -> dict[str, Any]:
 
 
 def _prospect_from_row(row: GaAuditEvent, data: dict[str, Any]) -> str | None:
-    if data.get("prospect_id"):
-        return str(data["prospect_id"])
+    # Prefer unredacted entity_type binding over payload strings that may have
+    # been pattern-redacted (hex IDs can false-match phone regexes).
     entity_type = row.entity_type or ""
     if entity_type.startswith("ci_owner_approval:"):
-        return entity_type.split(":", 1)[1]
+        bound = entity_type.split(":", 1)[1].strip()
+        if bound and "[REDACTED" not in bound:
+            return bound
+    prospect = data.get("prospect_id")
+    if prospect and "[REDACTED" not in str(prospect):
+        return str(prospect)
     summary = row.summary or ""
     marker = " for "
     if marker in summary:
-        return summary.rsplit(marker, 1)[-1].strip() or None
+        tail = summary.rsplit(marker, 1)[-1].strip()
+        if tail and "[REDACTED" not in tail:
+            return tail
     return None
 
 
@@ -167,6 +240,14 @@ def list_owner_approvals(db: Session, organization_id: str, *, limit: int = 40) 
         .limit(200)
         .all()
     }
+    if _idempotency_available(db):
+        for row in (
+            db.query(GaIdempotencyKey)
+            .filter_by(organization_id=organization_id, scope=APPROVAL_CONSUME_SCOPE)
+            .limit(200)
+            .all()
+        ):
+            consumed_ids.add(row.key)
     out: list[dict[str, Any]] = []
     for row in rows:
         data = _payload(row)
@@ -192,7 +273,9 @@ def find_valid_approval(
     organization_id: str,
     prospect_id: str,
     actor_user_id: str,
+    purpose: str = "synthetic_fulfillment",
 ) -> dict[str, Any] | None:
+    purpose_norm = (purpose or "synthetic_fulfillment").strip() or "synthetic_fulfillment"
     for item in list_owner_approvals(db, organization_id, limit=80):
         if item.get("consumed"):
             continue
@@ -200,35 +283,132 @@ def find_valid_approval(
             continue
         if item.get("owner_user_id") != actor_user_id:
             continue
+        if (item.get("purpose") or "synthetic_fulfillment") != purpose_norm:
+            continue
         return item
     return None
 
 
-def consume_approval(
+def _claim_idempotency(
+    db: Session,
+    *,
+    organization_id: str,
+    scope: str,
+    key: str,
+    response: dict[str, Any],
+) -> dict[str, Any]:
+    """Atomically claim a unique idempotency key. Raises 409 on replay conflict."""
+    assert_security_storage_ready(db)
+    existing = (
+        db.query(GaIdempotencyKey)
+        .filter_by(organization_id=organization_id, scope=scope, key=key)
+        .one_or_none()
+    )
+    if existing is not None:
+        return {"claimed": False, "replay": True, "response": dict(existing.response_json or {})}
+    try:
+        with db.begin_nested():
+            db.add(
+                GaIdempotencyKey(
+                    id=_id(),
+                    organization_id=organization_id,
+                    scope=scope,
+                    key=key,
+                    response_json=response,
+                )
+            )
+            db.flush()
+        return {"claimed": True, "replay": False, "response": response}
+    except IntegrityError:
+        existing = (
+            db.query(GaIdempotencyKey)
+            .filter_by(organization_id=organization_id, scope=scope, key=key)
+            .one_or_none()
+        )
+        return {
+            "claimed": False,
+            "replay": True,
+            "response": dict((existing.response_json if existing else {}) or {}),
+        }
+
+
+def consume_approval_atomic(
     db: Session,
     *,
     organization_id: str,
     approval: dict[str, Any],
     actor_user_id: str,
-    result_status: str,
-) -> None:
-    if not _audit_available(db):
-        return
+    purpose: str,
+    result_status: str = "reserved",
+) -> dict[str, Any]:
+    """Purpose-bound, replay-resistant, concurrency-safe approval consumption."""
+    assert_security_storage_ready(db)
+    approval_id = str(approval.get("approval_id") or "")
+    if not approval_id:
+        raise HTTPException(status_code=403, detail="Approval identifier missing")
+    purpose_norm = (purpose or "synthetic_fulfillment").strip() or "synthetic_fulfillment"
+    if (approval.get("purpose") or "synthetic_fulfillment") != purpose_norm:
+        raise HTTPException(status_code=403, detail="Approval purpose mismatch")
+
+    claim = _claim_idempotency(
+        db,
+        organization_id=organization_id,
+        scope=APPROVAL_CONSUME_SCOPE,
+        key=approval_id,
+        response={
+            "approval_id": approval_id,
+            "prospect_id": approval.get("prospect_id"),
+            "purpose": purpose_norm,
+            "consumed_by": actor_user_id,
+            "result_status": result_status,
+        },
+    )
+    if claim["replay"]:
+        raise HTTPException(
+            status_code=409,
+            detail="Approval already consumed (replay or concurrent use blocked)",
+        )
+
     GrowthAgentService(db).audit(
         organization_id,
         action=APPROVAL_CONSUMED_ACTION,
-        entity_type="ci_owner_approval",
-        entity_id=str(approval.get("approval_id") or _id()),
+        entity_type=f"ci_owner_approval:{approval.get('prospect_id')}",
+        entity_id=approval_id,
         actor_user_id=actor_user_id,
         summary=f"Consumed owner approval ({result_status})",
         payload={
-            "approval_id": approval.get("approval_id"),
+            "approval_id": approval_id,
             "prospect_id": approval.get("prospect_id"),
+            "purpose": purpose_norm,
             "result_status": result_status,
             "consumed": True,
+            "atomic": True,
             "charge": False,
         },
     )
+    db.commit()
+    return {"status": "consumed", "approval_id": approval_id, "purpose": purpose_norm, "atomic": True}
+
+
+def claim_ops_fulfillment_lock(
+    db: Session,
+    *,
+    organization_id: str,
+    opportunity_id: str,
+    prospect_id: str,
+) -> dict[str, Any]:
+    """Concurrency-safe lock preventing duplicate Ops task creation for one opportunity."""
+    claim = _claim_idempotency(
+        db,
+        organization_id=organization_id,
+        scope=OPS_FULFILL_SCOPE,
+        key=opportunity_id,
+        response={"opportunity_id": opportunity_id, "prospect_id": prospect_id, "status": "creating"},
+    )
+    if claim["replay"]:
+        return {"acquired": False, "opportunity_id": opportunity_id, "existing": claim["response"]}
+    db.commit()
+    return {"acquired": True, "opportunity_id": opportunity_id}
 
 
 def record_denial(
@@ -258,21 +438,25 @@ def authorize_mutation(
     user: UserContext,
     organization_id: str,
     prospect_id: str,
+    purpose: str = "synthetic_fulfillment",
     client_owner_approved: bool | None = None,
 ) -> dict[str, Any]:
-    """Authorize a mutating CI action using JWT owner + durable approval only.
+    """Authorize and atomically consume a durable executive approval.
 
     ``client_owner_approved`` is ignored as identity proof.
     """
-    _ = client_owner_approved  # never trusted
+    _ = client_owner_approved
     assert_executive_owner(user)
     assert_same_tenant(user, organization_id)
+    assert_security_storage_ready(db)
     assert_not_paused(db, organization_id)
+    purpose_norm = (purpose or "synthetic_fulfillment").strip() or "synthetic_fulfillment"
     approval = find_valid_approval(
         db,
         organization_id=organization_id,
         prospect_id=prospect_id,
         actor_user_id=user.user_id,
+        purpose=purpose_norm,
     )
     if approval is None:
         record_denial(
@@ -280,32 +464,69 @@ def authorize_mutation(
             organization_id=organization_id,
             actor_user_id=user.user_id,
             reason="durable_owner_approval_required",
-            detail={"prospect_id": prospect_id},
+            detail={"prospect_id": prospect_id, "purpose": purpose_norm},
         )
         db.commit()
         raise HTTPException(
             status_code=403,
             detail=(
-                "Durable executive owner approval required. "
+                "Durable AMICOR executive owner approval required. "
                 "Create an approval via POST /api/nova/central-intelligence/approvals "
-                "while authenticated as the AMICOR owner. Client flags are not identity proof."
+                "while authenticated as the authorized executive owner. "
+                "Client flags are not identity proof."
             ),
         )
+    consume_approval_atomic(
+        db,
+        organization_id=organization_id,
+        approval=approval,
+        actor_user_id=user.user_id,
+        purpose=purpose_norm,
+        result_status="authorized_for_fulfillment",
+    )
     return approval
 
 
+# Backward-compatible alias used by older call sites/tests.
+def consume_approval(
+    db: Session,
+    *,
+    organization_id: str,
+    approval: dict[str, Any],
+    actor_user_id: str,
+    result_status: str,
+) -> None:
+    consume_approval_atomic(
+        db,
+        organization_id=organization_id,
+        approval=approval,
+        actor_user_id=actor_user_id,
+        purpose=str(approval.get("purpose") or "synthetic_fulfillment"),
+        result_status=result_status,
+    )
+
+
 def security_snapshot(db: Session, organization_id: str, *, actor_user_id: str | None) -> dict[str, Any]:
+    storage = {
+        "audit": _audit_available(db),
+        "settings": _settings_available(db),
+        "idempotency": _idempotency_available(db),
+    }
     return {
         "emergency_paused": emergency_paused(db, organization_id),
+        "fail_closed_when_security_storage_unavailable": True,
+        "security_storage": storage,
         "live_email": False,
         "real_email_send": False,
         "real_stripe_charges": False,
         "tenant_isolation": True,
         "dashboard_read_only": True,
-        "identity_proof": "server_side_jwt_owner_role_and_organization",
+        "identity_proof": "persistent_executive_owner_email_plus_jwt_role_and_organization",
+        "executive_owner_emails_configured": sorted(authorized_executive_emails()),
         "client_approval_flag_trusted": False,
         "fixed_authorization_header_trusted": False,
         "durable_approvals": True,
+        "approval_consumption": "atomic_purpose_bound_replay_resistant",
         "owner_roles": sorted(OWNER_ROLES),
         "actor_user_id_present": bool(actor_user_id),
         "pending_or_granted_approvals": list_owner_approvals(db, organization_id, limit=20),

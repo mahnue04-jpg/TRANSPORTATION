@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import ROLE_ADMIN, ROLE_SUPERVISOR, UserContext
 from app.core.nova.central_intelligence.flags import synthetic_fulfillment_enabled
+from app.core.nova.central_intelligence.security import claim_ops_fulfillment_lock
 from app.core.nova.growth_agent.engine import GrowthEngine, WorkRevenueDirectory
 from app.core.nova.growth_agent.engine_central_intelligence import (
     prepare_coordination,
@@ -239,7 +240,16 @@ def connect_owner_approved_fulfillment(
     existing = find_existing_ops_task(
         db, organization_id=organization_id, opportunity_id=opportunity_id
     )
-    if existing is not None:
+    lock = claim_ops_fulfillment_lock(
+        db,
+        organization_id=organization_id,
+        opportunity_id=opportunity_id,
+        prospect_id=prospect.id,
+    )
+    if existing is not None or not lock.get("acquired"):
+        recovered = existing or find_existing_ops_task(
+            db, organization_id=organization_id, opportunity_id=opportunity_id
+        )
         engine.svc.audit(
             organization_id,
             action="central_intelligence.fulfillment_restart_recovered",
@@ -249,10 +259,11 @@ def connect_owner_approved_fulfillment(
             summary="Duplicate Ops task prevented; recovered existing synthetic fulfillment",
             payload={
                 "opportunity_id": opportunity_id,
-                "task_id": existing.task_id,
-                "correlation_id": existing.correlation_id,
+                "task_id": getattr(recovered, "task_id", None) if recovered else None,
+                "correlation_id": getattr(recovered, "correlation_id", None) if recovered else None,
                 "duplicate_ops_prevented": True,
                 "restart_recovered": True,
+                "concurrency_lock": lock,
                 "is_synthetic": True,
                 "charge": False,
             },
@@ -269,17 +280,25 @@ def connect_owner_approved_fulfillment(
             "duplicate_prevented": True,
             "duplicate_ops_prevented": True,
             "restart_recovered": True,
+            "concurrency_safe": True,
             "handoff_ref": prepared.get("handoff_ref"),
-            "correlation_id": existing.correlation_id,
-            "operations_connected": True,
+            "correlation_id": getattr(recovered, "correlation_id", None) if recovered else None,
+            "operations_connected": bool(recovered),
             "operations_task_created": False,
-            "task_id": existing.task_id,
+            "task_id": getattr(recovered, "task_id", None) if recovered else None,
             "delivery_status": {
-                "task_id": existing.task_id,
-                "accepted": True,
+                "task_id": getattr(recovered, "task_id", None) if recovered else None,
+                "accepted": bool(recovered),
                 "restart_recovered": True,
                 "advisory_only": True,
                 "execution_disabled": True,
+            },
+            "deliverable_evidence": {
+                "artifact_type": "synthetic_ops_recovery_packet",
+                "opportunity_id": opportunity_id,
+                "task_id": getattr(recovered, "task_id", None) if recovered else None,
+                "is_synthetic": True,
+                "actual_customer_delivery": False,
             },
             "revenue_reconciliation": revenue_reconciliation(is_synthetic=True),
             "operations_agent": "nova_operations_agent",
@@ -421,6 +440,32 @@ def connect_owner_approved_fulfillment(
         "advisory_only": True,
         "execution_disabled": True,
     }
+    deliverable_evidence = {
+        "artifact_type": "synthetic_ops_closure_packet",
+        "opportunity_id": opportunity_id,
+        "prospect_id": prospect.id,
+        "task_id": task_id,
+        "correlation_id": correlation_id,
+        "handoff_stages": [stage.get("stage") for stage in handoff_stages],
+        "quality_review": {
+            "dual_approval_satisfied": bool(closure.get("dual_approval_satisfied")),
+            "first_approval_event_id": delivery_approvals.get("first_approval_event_id"),
+            "closure_approval_event_id": delivery_approvals.get("closure_approval_event_id"),
+        },
+        "customer_delivery": {
+            "mode": "advisory_synthetic_only",
+            "actual_customer_delivery": False,
+            "external_communications": False,
+        },
+        "test_deliverable": {
+            "title": title,
+            "description_contains_shared_id": opportunity_id in description,
+            "is_synthetic": True,
+        },
+        "is_synthetic": True,
+        "charge": False,
+        "live_email": False,
+    }
     revenue = revenue_reconciliation(is_synthetic=True)
 
     proposals = (
@@ -445,6 +490,7 @@ def connect_owner_approved_fulfillment(
             "task_id": task_id,
             "correlation_id": correlation_id,
             "delivery_status": delivery_status,
+            "deliverable_evidence": deliverable_evidence,
             "revenue": revenue,
             "is_synthetic": True,
             "charge": False,
@@ -462,12 +508,15 @@ def connect_owner_approved_fulfillment(
         "shared_opportunity_id": opportunity_id,
         "work_revenue": wr,
         "duplicate_prevented": False,
+        "duplicate_ops_prevented": False,
+        "concurrency_safe": True,
         "handoff_ref": prepared.get("handoff_ref"),
         "correlation_id": correlation_id,
         "operations_connected": True,
         "operations_task_created": True,
         "task_id": task_id,
         "delivery_status": delivery_status,
+        "deliverable_evidence": deliverable_evidence,
         "revenue_reconciliation": revenue,
         "operations_agent": "nova_operations_agent",
         "surfaces": ["growth_engine", "work_revenue", "operations_agent"],

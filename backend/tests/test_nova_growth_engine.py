@@ -342,6 +342,11 @@ def test_schedule_stays_off_and_failed_run_recovers(db, monkeypatch):
     assert recovered["messages_sent"] == 0
     assert failed.attempt_number == 2
 
+    stale_engine = GrowthEngine(db)
+    # Window key follows the profile timezone, so pin lease age to that clock
+    # (not wall-clock utcnow) to keep stale recovery deterministic.
+    pinned = datetime(2026, 11, 30, 18, 0, tzinfo=timezone.utc)
+    stale_updated = (pinned - timedelta(hours=2)).replace(tzinfo=None)
     stale = GaEngineRun(
         id="stale-run",
         organization_id="org-stale",
@@ -350,17 +355,14 @@ def test_schedule_stays_off_and_failed_run_recovers(db, monkeypatch):
         attempt_number=1,
         max_attempts=3,
         result_json={},
-        updated_at=datetime.utcnow() - timedelta(hours=2),
+        updated_at=stale_updated,
     )
     _activate(db, "org-stale")
     GrowthEngine(db).save_settings("org-stale", {"preset": "amicor"})
     db.add(stale)
     db.commit()
-    stale_engine = GrowthEngine(db)
-    # Window key follows the profile timezone, so pin the stored key to that clock.
-    pinned = datetime(2026, 11, 30, 18, 0, tzinfo=timezone.utc)
     stale.window_key = stale_engine._window_key("org-stale", pinned)
-    stale.updated_at = datetime.utcnow() - timedelta(hours=2)
+    stale.updated_at = stale_updated
     db.commit()
     resumed = stale_engine.run("org-stale", now=pinned, records=[], replies=[], actor_user_id="owner-1")
     assert resumed["status"] == "reported"

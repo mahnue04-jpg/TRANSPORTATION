@@ -385,4 +385,9 @@ def test_activation_package_lists_identity_and_no_migration():
     assert report["ok"] is False
     assert report["identity"]["client_flag_trusted"] is False
     assert report["migration_plan"]["required"] is False
-    assert any("durable POST /approvals" in item for item in report["exact_production_activation_requirements"])
+    assert any(
+        "durable approvals" in item.lower() or "NOVA_CI_EXECUTIVE_OWNER_EMAILS" in item
+        for item in report["exact_production_activation_requirements"]
+    )
+    assert report["identity"]["generic_admin_or_support_insufficient"] is True
+    assert report["synthetic_fulfillment_must_stay_disabled_initially"] is True

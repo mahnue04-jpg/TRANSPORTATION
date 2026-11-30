@@ -31,7 +31,6 @@ from app.core.nova.central_intelligence.reports import executive_report
 from app.core.nova.central_intelligence.revenue import financial_intelligence
 from app.core.nova.central_intelligence.security import (
     authorize_mutation,
-    consume_approval,
     grant_owner_approval,
     list_owner_approvals,
     security_snapshot,
@@ -361,6 +360,7 @@ class CentralIntelligenceService:
             user=actor,
             organization_id=organization_id,
             prospect_id=prospect_id,
+            purpose="synthetic_fulfillment",
             client_owner_approved=client_owner_approved,
         )
         result = connect_owner_approved_fulfillment(
@@ -370,19 +370,12 @@ class CentralIntelligenceService:
             actor_user_id=actor.user_id,
             owner_approved=True,
         )
-        if result.get("status") in {"connected", "restart_recovered"}:
-            consume_approval(
-                self.db,
-                organization_id=organization_id,
-                approval=approval,
-                actor_user_id=actor.user_id,
-                result_status=str(result.get("status")),
-            )
-            self.db.commit()
         result["authorization"] = {
             "approval_id": approval.get("approval_id"),
-            "identity": "server_side_jwt",
+            "purpose": approval.get("purpose") or "synthetic_fulfillment",
+            "identity": "persistent_executive_owner_email_plus_jwt",
             "client_flag_trusted": False,
+            "approval_consumed_atomically": True,
         }
         return result
 
