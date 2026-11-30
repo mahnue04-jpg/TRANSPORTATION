@@ -12,6 +12,7 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 
 # threading retained for in-process booking mutex (DB unique constraint is source of truth).
 
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -187,6 +188,11 @@ class GrowthAgentService:
 
     def _org_query(self, model, org_id: str):
         return self.db.query(model).filter(model.organization_id == org_id)
+
+    def _count_rows(self, model, *criteria) -> int:
+        """Count by primary key so a locked production table can omit later columns."""
+        value = self.db.query(func.count(model.id)).filter(*criteria).scalar()
+        return int(value or 0)
 
     # ── setup wizard / profile ───────────────────────────────────────────────
 
@@ -1470,25 +1476,25 @@ class GrowthAgentService:
         )
         from app.core.nova.growth_agent.worker import get_runtime_worker
 
-        pending = (
-            self._org_query(GaDeliveryAttempt, org_id)
-            .filter(GaDeliveryAttempt.status.in_(["queued", "retrying", "running"]))
-            .count()
+        pending = self._count_rows(
+            GaDeliveryAttempt,
+            GaDeliveryAttempt.organization_id == org_id,
+            GaDeliveryAttempt.status.in_(["queued", "retrying", "running"]),
         )
-        failed = (
-            self._org_query(GaDeliveryAttempt, org_id)
-            .filter(GaDeliveryAttempt.status == "failed")
-            .count()
+        failed = self._count_rows(
+            GaDeliveryAttempt,
+            GaDeliveryAttempt.organization_id == org_id,
+            GaDeliveryAttempt.status == "failed",
         )
-        sent_mock = (
-            self._org_query(GaDeliveryAttempt, org_id)
-            .filter(GaDeliveryAttempt.status == "sent_mock")
-            .count()
+        sent_mock = self._count_rows(
+            GaDeliveryAttempt,
+            GaDeliveryAttempt.organization_id == org_id,
+            GaDeliveryAttempt.status == "sent_mock",
         )
-        suppressed = (
-            self._org_query(GaDeliveryAttempt, org_id)
-            .filter(GaDeliveryAttempt.status == "suppressed")
-            .count()
+        suppressed = self._count_rows(
+            GaDeliveryAttempt,
+            GaDeliveryAttempt.organization_id == org_id,
+            GaDeliveryAttempt.status == "suppressed",
         )
         heartbeats = (
             self.db.query(GaWorkerHeartbeat)
@@ -1920,9 +1926,18 @@ class GrowthAgentService:
             )
             .count()
         )
-        deliveries = self._org_query(GaDeliveryAttempt, org_id).filter(GaDeliveryAttempt.created_at >= since).all()
-        success = sum(1 for d in deliveries if d.status == "sent_mock")
-        failed = sum(1 for d in deliveries if d.status in {"failed", "suppressed"})
+        success = self._count_rows(
+            GaDeliveryAttempt,
+            GaDeliveryAttempt.organization_id == org_id,
+            GaDeliveryAttempt.created_at >= since,
+            GaDeliveryAttempt.status == "sent_mock",
+        )
+        failed = self._count_rows(
+            GaDeliveryAttempt,
+            GaDeliveryAttempt.organization_id == org_id,
+            GaDeliveryAttempt.created_at >= since,
+            GaDeliveryAttempt.status.in_(["failed", "suppressed"]),
+        )
         usage = self._org_query(GaUsageEvent, org_id).filter(GaUsageEvent.created_at >= since).all()
         cost = sum(float(u.unit_cost_usd) * float(u.quantity) for u in usage)
         return {
@@ -1941,15 +1956,15 @@ class GrowthAgentService:
 
     def health(self, org_id: str) -> dict[str, Any]:
         profile = self._profile(org_id)
-        failed = (
-            self._org_query(GaDeliveryAttempt, org_id)
-            .filter(GaDeliveryAttempt.status.in_(["failed", "retrying"]))
-            .count()
+        failed = self._count_rows(
+            GaDeliveryAttempt,
+            GaDeliveryAttempt.organization_id == org_id,
+            GaDeliveryAttempt.status.in_(["failed", "retrying"]),
         )
-        queued = (
-            self._org_query(GaDeliveryAttempt, org_id)
-            .filter(GaDeliveryAttempt.status.in_(["queued", "retrying"]))
-            .count()
+        queued = self._count_rows(
+            GaDeliveryAttempt,
+            GaDeliveryAttempt.organization_id == org_id,
+            GaDeliveryAttempt.status.in_(["queued", "retrying"]),
         )
         return {
             "status": "ok" if profile and not profile.agent_disabled else "disabled_or_unconfigured",

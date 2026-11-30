@@ -20,6 +20,7 @@ from app.core.nova.growth_agent.live_release import live_price_creation_allowed
 from app.core.nova.growth_agent.models import GaCustomerSubscription, GaWebsiteInquiry
 from app.core.nova.growth_agent.schema_ensure import ensure_growth_agent_schema
 from app.core.nova.growth_agent.supervised_billing import test_checkout_allowed as checkout_is_allowed
+from app.core.nova.growth_agent.website_inquiries import inquiry_kind
 from app.db.models import User as UserModel
 from app.db.session import SessionLocal
 from app.helpers import uuid4
@@ -224,6 +225,7 @@ def test_website_intake_requires_consent_and_rejects_duplicates(monkeypatch):
     assert match[0]["company"] == "North Works"
     assert match[0]["consent"] is True
     assert match[0]["is_synthetic"] is False
+    assert match[0]["inquiry_kind"] == "customer"
     assert "Please review supervised intake" in match[0]["message"]
 
 
@@ -355,3 +357,10 @@ def test_live_release_stays_closed_in_production(monkeypatch):
     ]
     assert body["migration"] == "20261129_nova_ga_commercial"
     assert len(body["activation_steps"]) == 12
+
+
+def test_verification_inquiries_stay_distinct_from_customer_inquiries():
+    assert inquiry_kind(email="ada@northworks.example", is_synthetic=False) == "customer"
+    assert inquiry_kind(email="owner@amicor.local", is_synthetic=True) == "verification"
+    assert inquiry_kind(email="check@example.com", is_synthetic=False) == "verification"
+    assert inquiry_kind(email="check@example.invalid", is_synthetic=False) == "verification"

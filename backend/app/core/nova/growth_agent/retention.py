@@ -10,6 +10,7 @@ import os
 from datetime import datetime, timedelta
 from typing import Any
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.nova.growth_agent.errors import GrowthAgentError
@@ -112,16 +113,21 @@ def preview_retention(
     }
 
     del_cut = _cutoff(days["delivery_attempts"])
-    del_q = db.query(GaDeliveryAttempt).filter(
-        GaDeliveryAttempt.organization_id == org,
-        GaDeliveryAttempt.created_at < del_cut,
-        GaDeliveryAttempt.status.in_(["sent_mock", "failed", "suppressed"]),
+    delivery_count = int(
+        db.query(func.count(GaDeliveryAttempt.id))
+        .filter(
+            GaDeliveryAttempt.organization_id == org,
+            GaDeliveryAttempt.created_at < del_cut,
+            GaDeliveryAttempt.status.in_(["sent_mock", "failed", "suppressed"]),
+        )
+        .scalar()
+        or 0
     )
     categories["delivery_attempts"] = {
         "retention_days": days["delivery_attempts"],
-        "eligible_count": del_q.count(),
+        "eligible_count": delivery_count,
         "batch_limit": limit,
-        "would_delete": min(del_q.count(), limit),
+        "would_delete": min(delivery_count, limit),
     }
 
     usage_cut = _cutoff(days["usage_events"])

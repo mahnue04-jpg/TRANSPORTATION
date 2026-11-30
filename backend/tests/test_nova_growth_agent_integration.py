@@ -709,3 +709,22 @@ def test_growth_checkout_uses_current_stripe_client(monkeypatch):
     assert calls["retrieve"][0] == "cs_test_growth"
     assert calls["cancel"] == "sub_test_growth"
     assert calls["key_class"] == "test"
+
+
+def test_analytics_and_diagnostics_ignore_unmigrated_delivery_columns(db):
+    svc = GrowthAgentService(db)
+    org = "org-schema-lock"
+    _activate(svc, org)
+    db.commit()
+    db.connection().exec_driver_sql("DROP INDEX IF EXISTS ix_nova_ga_delivery_claim")
+    for column in ("available_at", "lease_expires_at", "claimed_at", "claimed_by", "max_attempts"):
+        db.connection().exec_driver_sql(f"ALTER TABLE nova_ga_delivery_attempts DROP COLUMN {column}")
+    db.commit()
+    metrics = svc.analytics(org, days=30)
+    assert metrics["delivery_success"] == 0
+    assert metrics["delivery_failure_or_suppressed"] == 0
+    assert metrics["billed"] is False
+    diag = svc.diagnostics(org)
+    assert diag["jobs"]["pending_queued_retrying_running"] == 0
+    assert diag["jobs"]["sent_mock"] == 0
+    assert diag["retention_preview"]["categories"]["delivery_attempts"]["eligible_count"] == 0

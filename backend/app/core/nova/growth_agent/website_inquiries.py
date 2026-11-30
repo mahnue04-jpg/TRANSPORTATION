@@ -32,6 +32,21 @@ from app.core.nova.growth_agent.tenant import require_growth_owner, resolve_org
 
 router = APIRouter(tags=["nova-growth-agent"])
 
+# Reserved domains used by launch checks. A normal customer address is not in this set.
+_VERIFICATION_EMAIL_DOMAINS = frozenset({"example.com", "example.invalid", "example.org"})
+
+
+def inquiry_kind(*, email: str, is_synthetic: bool) -> str:
+    """Separate launch-verification inquiries from consented customer inquiries."""
+    if is_synthetic:
+        return "verification"
+    domain = ""
+    if isinstance(email, str) and "@" in email:
+        domain = email.rsplit("@", 1)[-1].strip().lower()
+    if domain in _VERIFICATION_EMAIL_DOMAINS:
+        return "verification"
+    return "customer"
+
 # Deliberately disconnected until a tenant-scoped, server-side KV adapter
 # has passed isolated staging acceptance. The dependency is replaceable in
 # tests; no public input can select a data source.
@@ -68,6 +83,7 @@ def _local_inquiries(db: Session | None, organization_id: str) -> list[dict[str,
             "message": row.message or "",
             "consent": row.consent is True,
             "is_synthetic": row.is_synthetic is True,
+            "inquiry_kind": inquiry_kind(email=row.email or "", is_synthetic=row.is_synthetic is True),
             "status": row.status,
         }
         for row in rows
@@ -126,6 +142,8 @@ def website_inquiries(
         seen.add(source_key)
         # Explicit projection: never return adapter secrets, raw response,
         # webhook metadata, or arbitrary user-supplied fields.
+        email = str(row.get("email", ""))[:254]
+        synthetic = row.get("is_synthetic") is True
         output.append({
             "source_system": "cloudflare_amicor_leads",
             "source_key": source_key,
@@ -133,11 +151,12 @@ def website_inquiries(
             "received_at": str(row.get("received_at", ""))[:40],
             "name": str(row.get("name", ""))[:120],
             "company": str(row.get("company", ""))[:160],
-            "email": str(row.get("email", ""))[:254],
+            "email": email,
             "product": str(row.get("product", ""))[:80],
             "message": str(row.get("message", ""))[:2000],
             "consent": row.get("consent") is True,
-            "is_synthetic": row.get("is_synthetic") is True,
+            "is_synthetic": synthetic,
+            "inquiry_kind": inquiry_kind(email=email, is_synthetic=synthetic),
             "status": "needs_review",
         })
     for local in _local_inquiries(db, organization):

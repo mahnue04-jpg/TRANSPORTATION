@@ -48,7 +48,7 @@
     if (!state.token) throw new Error("No access token returned");
     localStorage.setItem("amicor_growth_token", state.token);
     sessionMeta.textContent = `Signed in as ${email}`;
-    setBanner("Signed in. Growth Agent APIs require NOVA_GROWTH_AGENT_ENABLED=true.", "ok");
+    setBanner("Signed in. Owner administration is open and does not require a subscription.", "ok");
     await refreshAll();
   }
 
@@ -56,7 +56,7 @@
     state.token = "";
     localStorage.removeItem("amicor_growth_token");
     sessionMeta.textContent = "Signed out.";
-    setBanner("Sign in required. Website inquiries and owner controls stay on this page.", "warn");
+    setBanner("Sign in required. Owner administration does not require a subscription.", "warn");
     $("metrics").innerHTML = `<div class="hint">Sign in to load metrics. Live delivery remains off.</div>`;
     $("inbox").textContent = "Sign in to load conversations.";
     $("inbox").className = "empty";
@@ -254,13 +254,15 @@
         return;
       }
       box.className = "";
-      box.innerHTML = `<table class="table"><thead><tr><th>Inquiry</th><th>Consent</th><th></th></tr></thead><tbody>${rows
+      box.innerHTML = `<table class="table"><thead><tr><th>Inquiry</th><th>Kind</th><th>Consent</th><th></th></tr></thead><tbody>${rows
         .map((row) => {
           const allowed = row.consent === true && (
             row.is_synthetic ? data.synthetic_handoff_enabled === true : data.customer_handoff_enabled === true
           );
+          const kind = row.inquiry_kind === "verification" ? "Verification" : "Customer inquiry";
           return `<tr>
             <td>${escapeHtml(row.name || row.source_key)}${row.email ? " · " + escapeHtml(row.email) : ""}${row.product ? " · " + escapeHtml(row.product) : ""}</td>
+            <td>${escapeHtml(kind)}</td>
             <td>${row.consent === true ? "Recorded" : "Missing"}</td>
             <td><button type="button" class="secondary" data-inquiry="${escapeHtml(row.source_key)}" ${allowed ? "" : "disabled"}>Approve</button></td>
           </tr>`;
@@ -387,27 +389,31 @@
       body: JSON.stringify({ session_id: checkoutParams.get("session_id") }),
     }).then(() => refreshWorkspace()).catch((err) => setBanner(err.message, "warn"));
   }
-  $("prepare-checkout").addEventListener("click", async () => {
-    try {
-      const checkout = await api("/api/nova/growth-agent/customer/checkout", { method: "POST", body: "{}" });
-      if (checkout.url) {
-        window.location.assign(checkout.url);
-        return;
+  if ($("prepare-checkout")) {
+    $("prepare-checkout").addEventListener("click", async () => {
+      try {
+        const checkout = await api("/api/nova/growth-agent/customer/checkout", { method: "POST", body: "{}" });
+        if (checkout.url) {
+          window.location.assign(checkout.url);
+          return;
+        }
+        setBanner("Checkout is unavailable in this environment.", "warn");
+        await refreshWorkspace();
+      } catch (err) {
+        setBanner(err.message, "warn");
       }
-      setBanner("Checkout is unavailable in this environment.", "warn");
-      await refreshWorkspace();
-    } catch (err) {
-      setBanner(err.message, "warn");
-    }
-  });
-  $("cancel-subscription").addEventListener("click", async () => {
-    try {
-      await api("/api/nova/growth-agent/customer/subscription/cancel", { method: "POST", body: "{}" });
-      await refreshWorkspace();
-    } catch (err) {
-      setBanner(err.message, "warn");
-    }
-  });
+    });
+  }
+  if ($("cancel-subscription")) {
+    $("cancel-subscription").addEventListener("click", async () => {
+      try {
+        await api("/api/nova/growth-agent/customer/subscription/cancel", { method: "POST", body: "{}" });
+        await refreshWorkspace();
+      } catch (err) {
+        setBanner(err.message, "warn");
+      }
+    });
+  }
   $("refresh-leads").addEventListener("click", refreshLeads);
   $("lead-search").addEventListener("change", refreshLeads);
 
@@ -708,7 +714,7 @@
     });
   } else {
     setBanner(
-      "Sign in required. Website inquiries and owner controls stay on this page.",
+      "Sign in required. Owner administration does not require a subscription.",
       "warn"
     );
   }
