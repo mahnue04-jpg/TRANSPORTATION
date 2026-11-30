@@ -266,7 +266,25 @@ def test_discovery_cycle_fixture_mode_safe():
             }
         ],
         persist_audit=True,
+        allow_simulated_fallback=False,
     )
     assert result["live_fetch_executed"] is False
+    assert result["simulated_fallback_used"] is False
     assert result["auto_submit"] is False
     assert result["evaluation"]["rejected"] >= 1
+
+
+def test_discovery_cycle_empty_stays_zero_without_fallback():
+    db = _db()
+    org = "org-ci-disc-empty"
+    _seed(db, org)
+    result = run_work_revenue_discovery_cycle(
+        db,
+        org,
+        candidates=[],
+        persist_audit=False,
+        allow_simulated_fallback=False,
+    )
+    assert result["source_mode"] == "zero_genuine_results"
+    assert result["simulated_fallback_used"] is False
+    assert result["evaluation"]["evaluated"] == 0

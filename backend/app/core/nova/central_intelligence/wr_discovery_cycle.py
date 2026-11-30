@@ -25,6 +25,10 @@ from app.core.nova.work_revenue.qualifier import qualify_opportunity
 _FEE = re.compile(r"\b(application fee|pay to apply|bidding fee|submission fee)\b", re.I)
 _EXPIRED = re.compile(r"\b(expired|closed|deadline passed|no longer accepting)\b", re.I)
 _AWARDED = re.compile(r"\b(awarded|award notice|contract award|vendor selected)\b", re.I)
+_EMPLOYMENT = re.compile(
+    r"\b(full[- ]time employee|w-?2 employee|permanent staff|benefits package|salary employee)\b",
+    re.I,
+)
 
 PRIORITY_CAPABILITIES = (
     "software development",
@@ -52,6 +56,27 @@ def _blob(item: dict[str, Any]) -> str:
     )
 
 
+def _deadline_passed(item: dict[str, Any]) -> bool:
+    """Use application/closing dates only — never publication dates."""
+    closing = item.get("application_deadline") or item.get("closes_at") or item.get("deadline")
+    publication = item.get("publication_date") or item.get("published_at")
+    if closing is None:
+        return False
+    if publication is not None and str(closing) == str(publication):
+        # Publication date was incorrectly reused as a deadline — ignore.
+        return False
+    raw = str(closing).strip()
+    if not raw:
+        return False
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed < datetime.now(timezone.utc)
+
+
 def _reject_reason(item: dict[str, Any]) -> str | None:
     text = _blob(item)
     if _FEE.search(text):
@@ -60,8 +85,13 @@ def _reject_reason(item: dict[str, Any]) -> str | None:
         return "awarded"
     if _EXPIRED.search(text) or str(item.get("status") or "").lower() in {"expired", "closed", "awarded"}:
         return "expired_or_closed"
+    if _deadline_passed(item):
+        return "expired_or_closed"
     if item.get("duplicate") is True:
         return "duplicate_listing"
+    buyer_kind = str(item.get("buyer_kind") or "").lower()
+    if buyer_kind == "employment" or (_EMPLOYMENT.search(text) and buyer_kind != "contract"):
+        return "ordinary_employment_not_paid_contract"
     return None
 
 
@@ -102,6 +132,7 @@ def evaluate_candidates(
         if fp in seen:
             reason = "duplicate_listing"
             row = {
+                "opportunity_key": fp,
                 "company_or_organization": company,
                 "opportunity_title": title,
                 "source": item.get("source") or item.get("source_name") or "discovery",
@@ -109,6 +140,9 @@ def evaluate_candidates(
                 "decision": "rejected",
                 "reason": reason,
                 "qualification_score": None,
+                "buyer_kind": item.get("buyer_kind"),
+                "publication_date": item.get("publication_date"),
+                "application_deadline": item.get("application_deadline"),
                 "recommended_next_action": "Skip duplicate",
                 "auto_submit": False,
             }
@@ -120,6 +154,7 @@ def evaluate_candidates(
         hard = _reject_reason(item)
         if hard:
             row = {
+                "opportunity_key": fp,
                 "company_or_organization": company,
                 "opportunity_title": title,
                 "source": item.get("source") or item.get("source_name") or "discovery",
@@ -127,6 +162,9 @@ def evaluate_candidates(
                 "decision": "rejected",
                 "reason": hard,
                 "qualification_score": None,
+                "buyer_kind": item.get("buyer_kind"),
+                "publication_date": item.get("publication_date"),
+                "application_deadline": item.get("application_deadline"),
                 "recommended_next_action": "No application — rejected by policy",
                 "auto_submit": False,
             }
@@ -170,18 +208,29 @@ def evaluate_candidates(
             or outcome
             or decision
         )
+        closing = item.get("application_deadline") or item.get("closes_at") or item.get("deadline")
         row = {
+            "opportunity_key": fp,
             "company_or_organization": company,
             "opportunity_title": title,
             "source": item.get("source") or item.get("source_name") or "discovery",
             "source_url": source_url or None,
             "service_requirements": (item.get("description") or item.get("summary") or title)[:300],
             "compensation": item.get("compensation_amount"),
-            "deadline": item.get("deadline") or item.get("closes_at"),
+            "deadline": closing,
+            "application_deadline": closing,
+            "publication_date": item.get("publication_date"),
+            "deadline_available": closing is not None,
             "decision": decision,
             "reason": reason,
             "qualification_score": score,
             "capability_match": "matched" if can_perform else "insufficient_or_blocked",
+            "buyer_kind": item.get("buyer_kind") or "unspecified",
+            "eligibility": (
+                "Contractor-eligible pending owner review"
+                if decision == "qualified"
+                else ("Not eligible" if decision == "rejected" else "Eligibility incomplete")
+            ),
             "recommended_next_action": (
                 "Owner review — do not auto-submit"
                 if decision == "qualified"
@@ -222,12 +271,12 @@ def run_work_revenue_discovery_cycle(
     candidates: list[dict[str, Any]] | None = None,
     actor_user_id: str | None = None,
     persist_audit: bool = True,
+    allow_simulated_fallback: bool = False,
 ) -> dict[str, Any]:
     """Run one discovery evaluation cycle.
 
-    When candidates are omitted, uses simulated fixtures only (safe default).
-    Live provider fetch remains gated by live_discovery_enabled and is not
-    forced on here — CI reports readiness and evaluates provided/fixture rows.
+    Live discovery must pass real candidates. Simulated fixtures are never used
+    unless allow_simulated_fallback is explicitly True for isolated tests.
     """
     diagnostics = discovery_diagnostics()
     try:
@@ -241,14 +290,18 @@ def run_work_revenue_discovery_cycle(
 
     source_mode = "provided_candidates"
     rows = list(candidates or [])
-    if not rows:
+    simulated_fallback_used = False
+    if not rows and allow_simulated_fallback:
         source_mode = "simulated_fixtures"
+        simulated_fallback_used = True
         try:
             from app.core.nova.work_revenue.fixtures import simulated_opportunities
 
             rows = list(simulated_opportunities() or [])
         except Exception:
             rows = []
+    elif not rows:
+        source_mode = "zero_genuine_results"
 
     # Annotate geography intent for reporting.
     for row in rows:
@@ -268,6 +321,7 @@ def run_work_revenue_discovery_cycle(
         "source_mode": source_mode,
         "live_discovery_enabled": live_discovery_enabled(),
         "live_fetch_executed": False,
+        "simulated_fallback_used": simulated_fallback_used,
         "priority_capabilities": list(PRIORITY_CAPABILITIES),
         "capability_plan": {
             "primary_families": list(PRIMARY_REVENUE_FAMILIES),
@@ -290,7 +344,11 @@ def run_work_revenue_discovery_cycle(
             f"{evaluation['pending_review']} pending review. "
             "No applications were submitted."
             if evaluation["evaluated"]
-            else "No candidate records were available to evaluate in this cycle."
+            else (
+                "Zero genuine candidate records were available. No simulated fixtures were substituted."
+                if not simulated_fallback_used
+                else "No candidate records were available to evaluate in this cycle."
+            )
         ),
     }
 

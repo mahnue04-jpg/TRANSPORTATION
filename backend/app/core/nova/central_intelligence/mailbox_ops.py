@@ -333,12 +333,19 @@ def business_mailbox_status(*, probe: bool = False) -> dict[str, Any]:
         "healthcare_separation": True,
     }
 
+    provider_ready = bool(smtp_host and smtp_from and smtp_user)
+    address_confirmed = bool(dedicated_business and not healthcare_overlap_risk)
     return {
         "mailbox_kind": "dedicated_business_smtp" if dedicated_business else "not_configured",
         "provider": "existing_amicor_smtp" if dedicated_business else "none",
+        "provider_ready": provider_ready,
+        "dedicated_business_address_confirmed": address_confirmed,
         "address_masked": _mask_address(smtp_from),
         "smtp_host_set": bool(smtp_host),
         "smtp_user_set": bool(smtp_user),
+        "smtp_from_set": bool(smtp_from),
+        "credentials_exposed": False,
+        "message_sent": False,
         "healthcare_gmail_overlap_risk": healthcare_overlap_risk,
         "using_healthcare_gmail_as_business": bool(healthcare_overlap_risk and dedicated_business),
         "configured": dedicated_business,
@@ -360,13 +367,21 @@ def business_mailbox_status(*, probe: bool = False) -> dict[str, Any]:
         "probe_performed": bool(probe),
         "verified_at_utc": datetime.now(timezone.utc).isoformat(),
         "executive_summary": (
-            "Dedicated AMICOR SMTP mailbox credentials are present, but live send and inbox "
-            "monitoring stay off until the owner sets authorization flags and confirms the "
-            "address is not the healthcare Gmail account."
+            (
+                f"Dedicated AMICOR business mailbox {_mask_address(smtp_from)} is configured on the "
+                "existing SMTP provider. Credentials were not exposed and no message was sent. "
+                "Live send and inbox monitoring stay off until authorization flags are set."
+                if address_confirmed
+                else (
+                    f"SMTP mailbox {_mask_address(smtp_from)} is present but may overlap healthcare Gmail. "
+                    "Owner confirmation of the dedicated AMICOR business address is still required. "
+                    "No credentials exposed; no message sent."
+                )
+            )
             if dedicated_business
             else "No dedicated AMICOR business SMTP mailbox is configured in this environment. "
             "Do not connect an unapproved mailbox. Activation requires MARKETING_SMTP_* plus "
-            "NOVA_GROWTH_AUTHORIZED_EMAIL / NOVA_GROWTH_AUTHORIZED_INBOX."
+            "NOVA_GROWTH_AUTHORIZED_EMAIL / NOVA_GROWTH_AUTHORIZED_INBOX. No message was sent."
         ),
         "charge": False,
     }

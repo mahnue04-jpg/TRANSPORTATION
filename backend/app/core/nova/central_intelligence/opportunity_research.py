@@ -10,7 +10,7 @@ from sqlalchemy import inspect
 from sqlalchemy.orm import Session
 
 from app.core.nova.growth_agent.engine_central_intelligence import shared_opportunity_id
-from app.core.nova.growth_agent.models import GaEngineProspect
+from app.core.nova.growth_agent.models import GaAuditEvent, GaEngineProspect
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -60,6 +60,54 @@ def opportunity_research_history(
     """Record and display evaluated opportunities from persisted evidence."""
     rows: list[dict[str, Any]] = []
     seen: set[str] = set()
+
+    # Durable evaluated opportunities from independent WR discovery cycles.
+    if _has(db, "nova_ga_audit_events"):
+        for audit in (
+            db.query(GaAuditEvent)
+            .filter(
+                GaAuditEvent.organization_id == organization_id,
+                GaAuditEvent.action == "ci.work_revenue.evaluated_opportunity",
+            )
+            .order_by(GaAuditEvent.created_at.desc())
+            .limit(limit)
+            .all()
+        ):
+            payload = dict(audit.payload_redacted_json or {})
+            key = str(payload.get("opportunity_key") or audit.entity_id or "")
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            decision = str(payload.get("filter_status") or payload.get("decision") or "pending_review")
+            bucket = _filter_bucket(decision)
+            rows.append(
+                {
+                    "opportunity_key": key,
+                    "source_system": "work_revenue_discovery",
+                    "cycle_id": payload.get("cycle_id"),
+                    "company_or_organization": payload.get("company_or_organization") or "Unknown",
+                    "opportunity_title": payload.get("opportunity_title") or "Untitled",
+                    "source": payload.get("source") or "Live discovery",
+                    "source_url": payload.get("source_url"),
+                    "source_url_available": bool(payload.get("source_url")),
+                    "service_requirements": payload.get("service_requirements") or payload.get("opportunity_title"),
+                    "compensation": payload.get("compensation"),
+                    "compensation_available": bool(payload.get("compensation_available")),
+                    "deadline": payload.get("application_deadline") or payload.get("deadline"),
+                    "publication_date": payload.get("publication_date"),
+                    "deadline_available": bool(payload.get("deadline_available")),
+                    "eligibility": payload.get("eligibility") or "Evaluated",
+                    "capability_match": payload.get("eligibility") or decision,
+                    "qualification_score": payload.get("qualification_score"),
+                    "qualification_or_rejection_reason": payload.get("qualification_or_rejection_reason") or decision,
+                    "recommended_next_action": payload.get("recommended_next_action") or "Monitor",
+                    "filter_status": bucket,
+                    "buyer_kind": payload.get("buyer_kind"),
+                    "record_kind": payload.get("record_kind") or "actual",
+                    "is_synthetic": bool(payload.get("is_synthetic")),
+                    "evaluated_at": _iso(audit.created_at),
+                }
+            )
 
     if _has(db, "nova_ga_engine_prospects"):
         for prospect in (

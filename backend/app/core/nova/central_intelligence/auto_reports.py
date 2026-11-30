@@ -60,6 +60,9 @@ def _persist_report(db: Session, organization_id: str, *, kind: str, summary: st
                     "summary": summary[:500],
                     "counts": payload.get("counts"),
                     "generated_at_local": payload.get("generated_at_local"),
+                    "cycle_id": payload.get("cycle_id"),
+                    "period_key": payload.get("period_key"),
+                    "sources_contacted": payload.get("sources_contacted") or [],
                 },
             )
         )
@@ -73,10 +76,9 @@ def _persist_report(db: Session, organization_id: str, *, kind: str, summary: st
         return None
 
 
-def _already_persisted_today(db: Session, organization_id: str, kind: str) -> bool:
+def _already_persisted_period(db: Session, organization_id: str, kind: str, period_key: str) -> bool:
     if not _has(db, "nova_ga_audit_events"):
         return False
-    local_day = datetime.now(_zone()).date().isoformat()
     rows = (
         db.query(GaAuditEvent)
         .filter(
@@ -84,19 +86,13 @@ def _already_persisted_today(db: Session, organization_id: str, kind: str) -> bo
             GaAuditEvent.action == f"ci.auto_report.{kind}",
         )
         .order_by(GaAuditEvent.created_at.desc())
-        .limit(5)
+        .limit(8)
         .all()
     )
     for row in rows:
         payload = row.payload_redacted_json or {}
-        if local_day in str(payload.get("generated_at_local") or ""):
+        if payload.get("period_key") == period_key:
             return True
-        if row.created_at:
-            created = row.created_at
-            if created.tzinfo is None:
-                created = created.replace(tzinfo=timezone.utc)
-            if created.astimezone(_zone()).date().isoformat() == local_day:
-                return True
     return False
 
 
@@ -105,13 +101,22 @@ def build_automatic_reports(
     organization_id: str,
     *,
     persist: bool = True,
+    cycle_id: str | None = None,
+    sources_contacted: list[str] | None = None,
+    discovery_summary: str | None = None,
+    evaluation: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    from app.core.nova.central_intelligence.background_ops import report_period_keys
+
     activity = agent_activity_dashboards(db, organization_id)
     research = opportunity_research_history(db, organization_id, limit=100)
     mailbox = business_mailbox_status(probe=False)
     by_id = activity.get("by_id") or {}
     growth = by_id.get("growth_engine") or {}
     wr = by_id.get("work_revenue") or {}
+    periods = report_period_keys()
+    contacted = list(sources_contacted or [])
+    eval_block = evaluation or {}
 
     runs: list[GaEngineRun] = []
     if _has(db, "nova_ga_engine_runs"):
@@ -124,20 +129,23 @@ def build_automatic_reports(
         )
 
     filters = research.get("filters") or {}
-    qualified = int(filters.get("qualified") or 0)
-    rejected = int(filters.get("rejected") or 0)
-    pending = int(filters.get("pending_review") or 0)
+    # Prefer this cycle's evaluation when provided so reports bind to exact execution evidence.
+    qualified = int(eval_block.get("qualified") if eval_block else filters.get("qualified") or 0)
+    rejected = int(eval_block.get("rejected") if eval_block else filters.get("rejected") or 0)
+    pending = int(eval_block.get("pending_review") if eval_block else filters.get("pending_review") or 0)
     expired = int(filters.get("expired") or 0)
-    evaluated = int(research.get("total_evaluated") or 0)
+    evaluated = int(eval_block.get("evaluated") if eval_block else research.get("total_evaluated") or 0)
 
     rejection_reasons: dict[str, int] = {}
-    for item in research.get("items") or []:
-        if item.get("filter_status") != "rejected":
+    for item in (eval_block.get("items") or research.get("items") or []):
+        status = item.get("decision") or item.get("filter_status")
+        if status != "rejected":
             continue
-        reason = str(item.get("qualification_or_rejection_reason") or "unspecified")[:80]
+        reason = str(item.get("reason") or item.get("qualification_or_rejection_reason") or "unspecified")[:80]
         rejection_reasons[reason] = rejection_reasons.get(reason, 0) + 1
 
     searched = {
+        "sources_contacted": contacted or (wr.get("sources_actually_contacted") or []),
         "growth_sources": growth.get("sources_researched") or [],
         "work_revenue_sources": wr.get("sources_researched") or [],
         "records_evaluated": evaluated,
@@ -145,29 +153,38 @@ def build_automatic_reports(
         "rejected": rejected,
         "pending_review": pending,
         "expired": expired,
+        "cycle_id": cycle_id,
     }
 
     zero_qualify_explanation = (
-        "No opportunities qualified in this period. "
-        f"The agents still searched the configured sources and evaluated {evaluated} record(s). "
-        + (
-            "Leading rejection reasons: "
-            + "; ".join(f"{k} ({v})" for k, v in list(rejection_reasons.items())[:5])
-            + "."
-            if rejection_reasons
-            else "No rejection detail was recorded because the research history is empty."
+        discovery_summary
+        or (
+            "No opportunities qualified in this reporting period. "
+            f"Sources contacted: {', '.join(contacted) or 'none recorded'}. "
+            f"Evaluated {evaluated} genuine record(s). "
+            + (
+                "Leading rejection reasons: "
+                + "; ".join(f"{k} ({v})" for k, v in list(rejection_reasons.items())[:5])
+                + "."
+                if rejection_reasons
+                else "No simulated fixtures were substituted for empty results."
+            )
         )
     )
 
     daily = {
         "kind": "daily_activity",
         "title": "Daily activity report",
+        "period_key": periods["daily"],
+        "cycle_id": cycle_id,
+        "sources_contacted": contacted,
         "generated_at_local": _local_label(),
         "summary": (
             zero_qualify_explanation
             if qualified == 0
             else (
-                f"{qualified} qualified opportunit{'y' if qualified == 1 else 'ies'} from {evaluated} evaluated records. "
+                f"Cycle {cycle_id or 'n/a'}: {qualified} qualified from {evaluated} evaluated. "
+                f"Sources contacted: {', '.join(contacted) or 'none'}. "
                 f"{rejected} rejected; {pending} pending review."
             )
         ),
@@ -183,11 +200,15 @@ def build_automatic_reports(
     weekly = {
         "kind": "weekly_performance",
         "title": "Weekly performance summary",
+        "period_key": periods["weekly"],
+        "cycle_id": cycle_id,
+        "sources_contacted": contacted,
         "generated_at_local": _local_label(),
         "summary": (
+            f"Period {periods['weekly']}. "
             f"Growth windows recorded: {growth.get('results_obtained', {}).get('execution_windows_recorded', 0)}. "
-            f"Work & Revenue opportunities persisted: {wr.get('results_obtained', {}).get('opportunities_persisted', 0)}. "
-            f"Qualified in research history: {qualified}."
+            f"Qualified in research history: {qualified}. "
+            f"Sources contacted this cycle: {', '.join(contacted) or 'none'}."
         ),
         "counts": {
             "growth_windows": growth.get("results_obtained", {}).get("execution_windows_recorded", 0),
@@ -196,6 +217,7 @@ def build_automatic_reports(
             "wr_opportunities": wr.get("results_obtained", {}).get("opportunities_persisted", 0),
             "qualified": qualified,
             "rejected": rejected,
+            "cycle_id": cycle_id,
         },
         "origin": "persisted_agent_activity",
     }
@@ -203,8 +225,11 @@ def build_automatic_reports(
     monthly = {
         "kind": "monthly_performance",
         "title": "Monthly performance summary",
+        "period_key": periods["monthly"],
+        "cycle_id": cycle_id,
+        "sources_contacted": contacted,
         "generated_at_local": _local_label(),
-        "summary": weekly["summary"],
+        "summary": weekly["summary"].replace(periods["weekly"], periods["monthly"], 1),
         "counts": weekly["counts"],
         "origin": "persisted_agent_activity",
     }
@@ -230,6 +255,9 @@ def build_automatic_reports(
     opportunity_report = {
         "kind": "opportunity_discovery",
         "title": "Opportunity discovery report",
+        "period_key": periods["daily"],
+        "cycle_id": cycle_id,
+        "sources_contacted": contacted,
         "generated_at_local": _local_label(),
         "summary": daily["summary"],
         "searched": searched,
@@ -289,7 +317,11 @@ def build_automatic_reports(
             ("email_activity", email_report),
             ("failures", failure_report),
         ):
-            if _already_persisted_today(db, organization_id, key):
+            period_key = str(report.get("period_key") or periods.get(key) or periods["daily"])
+            if key in {"email_activity", "failures"}:
+                period_key = periods["daily"]
+            report["period_key"] = period_key
+            if _already_persisted_period(db, organization_id, key, period_key):
                 continue
             rid = _persist_report(
                 db,
