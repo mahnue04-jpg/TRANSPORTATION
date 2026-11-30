@@ -83,6 +83,13 @@ BACKGROUND_WORKER_ENABLED = False
 
 
 def live_flags() -> dict[str, bool]:
+    from app.core.nova.growth_agent.authorized_mail import (
+        authorized_email_configured,
+        authorized_inbox_configured,
+        mailbox_connection_status,
+    )
+
+    mailbox = mailbox_connection_status()
     return {
         "GROWTH_AGENT_ENABLED": growth_agent_enabled(),
         "DEMO_MODE": demo_mode_enabled(),
@@ -103,4 +110,10 @@ def live_flags() -> dict[str, bool]:
         "MOCK_TRANSPORT_ONLY": True,
         "CONSENT_REQUIRED_FOR_MARKETING": True,
         "TRANSACTIONAL_SEPARATE_FROM_MARKETING": True,
+        "AUTHORIZED_MAILBOX_CONFIGURED": bool(mailbox.get("configured")),
+        "AUTHORIZED_EMAIL_SEND": authorized_email_configured(),
+        "AUTHORIZED_INBOX": authorized_inbox_configured(),
+        "REPLY_MONITORING_PREPARED": authorized_inbox_configured(),
+        "CENTRAL_INTELLIGENCE_PREPARED": True,
+        "ENTERPRISE_593_DEFERRED": True,
     }

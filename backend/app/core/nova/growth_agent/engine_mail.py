@@ -183,3 +183,25 @@ def daily_report(org_id: str, discovery: dict[str, Any]) -> dict[str, Any]:
     report["charge"] = False
     report["status"] = "reported"
     return report
+
+
+def prepare_reply_and_delivery(engine, org_id: str) -> dict[str, Any]:
+    """Prepared automatic reply monitoring and compliant delivery. Send stays off."""
+    from app.core.nova.growth_agent.authorized_mail import (
+        compliant_delivery_prep,
+        reply_monitoring_status,
+    )
+
+    settings = engine.settings_for(org_id)
+    return {
+        "status": "prepared",
+        "organization_id": org_id,
+        "emergency_paused": bool(settings.emergency_paused),
+        "monitoring_control": bool((settings.controls_json or {}).get("monitoring")),
+        "outreach_control": bool((settings.controls_json or {}).get("outreach")),
+        "reply_monitoring": reply_monitoring_status(),
+        "compliant_delivery": compliant_delivery_prep(),
+        "live_send": False,
+        "messages_sent": 0,
+        "charge": False,
+    }

@@ -19,6 +19,7 @@ from app.core.nova.growth_agent.schemas import (
     ConsentIn,
     LeadUpdateIn,
     CheckoutConfirmIn,
+    EngineFulfillmentIn,
     EngineReplyIn,
     EngineRunIn,
     EngineSettingsIn,
@@ -880,6 +881,65 @@ def engine_tick(
             _org(user, None),
             now=_engine_now(None),
             actor_user_id=user.user_id,
+        )
+    except GrowthAgentError as exc:
+        _handle(exc)
+        raise
+
+
+@router.get("/engine/mailbox")
+def engine_mailbox(
+    probe: bool = Query(False),
+    user: UserContext = Depends(require_growth_owner),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Verify the existing AMICOR business mailbox. Never sends mail."""
+    from app.core.nova.growth_agent.engine import GrowthEngine
+
+    _ = (user, db)  # owner gate + storage session
+    return GrowthEngine(db).mailbox_status(probe=probe)
+
+
+@router.get("/engine/delivery-prep")
+def engine_delivery_prep(
+    user: UserContext = Depends(require_growth_owner),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Prepared reply monitoring and compliant delivery. Live send stays off."""
+    from app.core.nova.growth_agent.engine import GrowthEngine
+
+    _ = user
+    return GrowthEngine(db).delivery_prep()
+
+
+@router.get("/engine/coordination")
+def engine_coordination(
+    user: UserContext = Depends(require_growth_owner),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Prepared Central Intelligence coordination layer (issue #542). #593 deferred."""
+    from app.core.nova.growth_agent.engine import GrowthEngine
+
+    _ = (user, db)
+    return GrowthEngine(db).central_intelligence_status()
+
+
+@router.post("/engine/operations-fulfillment")
+def engine_operations_fulfillment(
+    body: EngineFulfillmentIn,
+    user: UserContext = Depends(require_growth_owner),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Connect owner-approved opportunities to Nova Operations Agent (prep only)."""
+    from app.core.nova.growth_agent.engine import GrowthEngine
+
+    try:
+        return GrowthEngine(db).prepare_operations_fulfillment(
+            _org(user, None),
+            prospect_id=body.prospect_id,
+            now=_engine_now(body.now),
+            actor_user_id=user.user_id,
+            owner_approved=body.owner_approved,
         )
     except GrowthAgentError as exc:
         _handle(exc)

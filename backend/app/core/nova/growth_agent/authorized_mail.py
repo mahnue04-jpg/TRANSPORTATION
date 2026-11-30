@@ -47,6 +47,108 @@ def mailbox_connection_status() -> dict[str, bool]:
     }
 
 
+def mailbox_readiness(*, probe: bool = False) -> dict[str, Any]:
+    """Connect/verify the existing AMICOR business mailbox without sending mail.
+
+    Live send stays disabled until NOVA_GROWTH_AUTHORIZED_EMAIL is set and an
+    owner authorizes delivery. Probe only opens SMTP for EHLO/login/quit.
+    """
+    host = (os.getenv("MARKETING_SMTP_HOST") or "").strip()
+    mail_from = (os.getenv("MARKETING_SMTP_FROM") or "").strip()
+    user = (os.getenv("MARKETING_SMTP_USER") or "").strip()
+    password = os.getenv("MARKETING_SMTP_PASSWORD") or ""
+    try:
+        port = int((os.getenv("MARKETING_SMTP_PORT") or "587").strip())
+    except ValueError:
+        port = 587
+    use_tls = (os.getenv("MARKETING_SMTP_USE_TLS") or "1").strip().lower() in _TRUE
+    configured = bool(host and mail_from)
+    authorized_send = authorized_email_configured()
+    inbox_ok = authorized_inbox_configured()
+    result: dict[str, Any] = {
+        "mailbox": "amicor_business",
+        "configured": configured,
+        "authorized_send": authorized_send,
+        "authorized_inbox": inbox_ok,
+        "smtp_host_set": bool(host),
+        "smtp_from_set": bool(mail_from),
+        "smtp_user_set": bool(user),
+        "smtp_port": port,
+        "live_send_enabled": False,
+        "probed": False,
+        "connected": False,
+        "authenticated": False,
+        "sent": False,
+        "reply_monitoring_ready": inbox_ok,
+        "compliant_delivery_prepared": configured,
+        "charge": False,
+        "error": None,
+    }
+    if not probe or not configured:
+        return result
+    try:
+        if use_tls:
+            context = ssl.create_default_context()
+            with smtplib.SMTP(host, port, timeout=20) as smtp:
+                smtp.ehlo()
+                smtp.starttls(context=context)
+                smtp.ehlo()
+                result["connected"] = True
+                if user:
+                    smtp.login(user, password)
+                    result["authenticated"] = True
+        else:
+            with smtplib.SMTP(host, port, timeout=20) as smtp:
+                smtp.ehlo()
+                result["connected"] = True
+                if user:
+                    smtp.login(user, password)
+                    result["authenticated"] = True
+        result["probed"] = True
+    except Exception as exc:
+        result["probed"] = True
+        result["connected"] = False
+        result["authenticated"] = False
+        result["error"] = type(exc).__name__[:40]
+    result["sent"] = False
+    result["live_send_enabled"] = False
+    return result
+
+
+def reply_monitoring_status() -> dict[str, Any]:
+    """Prepared automatic reply monitoring path. Does not fetch or send."""
+    inbox = authorized_inbox_configured()
+    return {
+        "status": "prepared" if inbox else "awaiting_inbox_authorization",
+        "authorized_inbox": inbox,
+        "live_send": False,
+        "messages_sent": 0,
+        "charge": False,
+        "monitoring_channels": ["email"],
+        "consent_gated": True,
+    }
+
+
+def compliant_delivery_prep() -> dict[str, Any]:
+    """Prepared compliant outbound path. Live send remains off until authorized."""
+    mailbox = mailbox_readiness(probe=False)
+    return {
+        "status": "prepared",
+        "live_send": False,
+        "live_send_enabled": False,
+        "authorized_send": mailbox["authorized_send"],
+        "configured": mailbox["configured"],
+        "consent_required": True,
+        "quiet_hours_enforced": True,
+        "suppression_enforced": True,
+        "daily_cap_enforced": True,
+        "marketing_separated_from_transactional": True,
+        "sent": False,
+        "charge": False,
+        "mailbox": mailbox,
+    }
+
+
 class AuthorizedAmicorMailer:
     """Existing AMICOR SMTP account. Refuses mail that lacks recorded consent."""
 

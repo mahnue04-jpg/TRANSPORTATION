@@ -22,6 +22,14 @@ from app.core.nova.growth_agent.authorized_mail import (
     AuthorizedInbox,
     authorized_email_configured,
     authorized_inbox_configured,
+    compliant_delivery_prep,
+    mailbox_readiness,
+    reply_monitoring_status,
+)
+from app.core.nova.growth_agent.engine_central_intelligence import (
+    coordination_status,
+    prepare_coordination,
+    shared_opportunity_id,
 )
 from app.core.nova.growth_agent.engine_sources import (
     AMICOR_SERVICE_CATALOG,
@@ -91,31 +99,92 @@ def engine_tables_ready(db: Session) -> bool:
 
 
 class WorkRevenueDirectory:
-    """Read-only duplicate check against Nova Work & Revenue on this database."""
+    """Read-only duplicate check against Nova Work & Revenue on this database.
+
+    Shared opportunity identifiers use the Work & Revenue fingerprint so Growth
+    and Work & Revenue never contact the same buyer twice.
+    """
 
     def __init__(self, db: Session) -> None:
         self.db = db
 
-    def lookup(self, *, organization_id: str, company: str, title: str, source_url: str) -> str:
-        if not inspect(self.db.get_bind()).has_table("nova_work_opportunities"):
-            return "unavailable"
-        fingerprint = opportunity_fingerprint(
+    def shared_id(
+        self,
+        *,
+        organization_id: str,
+        company: str,
+        title: str,
+        source_url: str,
+    ) -> str:
+        return shared_opportunity_id(
             organization_id=organization_id,
             company_name=company,
             opportunity_title=title,
             source_url=source_url,
         )
+
+    def lookup_detail(
+        self,
+        *,
+        organization_id: str,
+        company: str,
+        title: str,
+        source_url: str,
+    ) -> dict[str, Any]:
+        fingerprint = self.shared_id(
+            organization_id=organization_id,
+            company=company,
+            title=title,
+            source_url=source_url,
+        )
+        detail: dict[str, Any] = {
+            "result": "unavailable",
+            "fingerprint": fingerprint,
+            "opportunity_id": None,
+            "shared_opportunity_id": fingerprint,
+        }
+        if not inspect(self.db.get_bind()).has_table("nova_work_opportunities"):
+            return detail
         from app.core.nova.work_revenue.models import NovaWorkOpportunity
 
         row = (
-            self.db.query(NovaWorkOpportunity.opportunity_id)
+            self.db.query(NovaWorkOpportunity.opportunity_id, NovaWorkOpportunity.fingerprint)
             .filter(
                 NovaWorkOpportunity.organization_id == organization_id,
                 NovaWorkOpportunity.fingerprint == fingerprint,
             )
             .first()
         )
-        return "duplicate" if row is not None else "clear"
+        if row is not None:
+            detail["result"] = "duplicate"
+            detail["opportunity_id"] = row.opportunity_id
+            detail["shared_opportunity_id"] = row.fingerprint or fingerprint
+        else:
+            detail["result"] = "clear"
+        return detail
+
+    def lookup(self, *, organization_id: str, company: str, title: str, source_url: str) -> str:
+        return str(
+            self.lookup_detail(
+                organization_id=organization_id,
+                company=company,
+                title=title,
+                source_url=source_url,
+            )["result"]
+        )
+
+    def known_fingerprints(self, organization_id: str) -> set[str]:
+        """Fingerprints already present in Work & Revenue for discovery skip."""
+        if not inspect(self.db.get_bind()).has_table("nova_work_opportunities"):
+            return set()
+        from app.core.nova.work_revenue.models import NovaWorkOpportunity
+
+        rows = (
+            self.db.query(NovaWorkOpportunity.fingerprint)
+            .filter(NovaWorkOpportunity.organization_id == organization_id)
+            .all()
+        )
+        return {str(row[0]) for row in rows if row and row[0]}
 
 
 def _aware(value: datetime) -> datetime:
@@ -284,6 +353,20 @@ class GrowthEngine:
     def durable(self, org_id: str, window: str, moment: datetime, worker) -> dict[str, Any]:
         self.require_storage()
         moment = _aware(moment)
+        settings = self.settings_for(org_id)
+        if settings.emergency_paused:
+            # Skip claim so a paused org does not burn the durable window.
+            return {
+                "status": "paused",
+                "paused": True,
+                "window": window,
+                "messages_sent": 0,
+                "cost_usd": 0,
+                "live_send": False,
+                "charge": False,
+                "claimed": False,
+                "duplicate": False,
+            }
         run, action = self._claim(org_id, window, moment)
         if action == "replay":
             stored = dict(run.result_json or {})
@@ -301,6 +384,26 @@ class GrowthEngine:
         if action == "exhausted":
             return {**dict(run.result_json or {}), "status": "exhausted", "duplicate": True}
         try:
+            # Reload pause after claim in case the owner paused mid-queue.
+            settings = self.settings_for(org_id)
+            if settings.emergency_paused:
+                report = {
+                    "status": "paused",
+                    "paused": True,
+                    "window": window,
+                    "attempt": run.attempt_number,
+                    "messages_sent": 0,
+                    "live_send": False,
+                    "cost_usd": 0,
+                    "charge": False,
+                }
+                # Mark failed (not completed) so resume can reclaim this window.
+                run.status = "failed"
+                run.result_json = report
+                run.error_code = "emergency_paused"
+                run.updated_at = _now()
+                self.db.commit()
+                return report
             report = worker()
             if not isinstance(report, dict):
                 report = {"status": "completed"}
@@ -340,11 +443,43 @@ class GrowthEngine:
         settings = self.settings_for(org_id)
         moment = _aware(now)
         window = window_key or self._window_key(org_id, moment)
+        if settings.emergency_paused:
+            return {
+                "status": "paused",
+                "paused": True,
+                "organization_id": org_id,
+                "discoveries": 0,
+                "qualified": 0,
+                "messages_sent": 0,
+                "cost_usd": 0,
+                "live_send": False,
+                "charge": False,
+                "claimed": False,
+                "next_actions": ["Emergency pause is on. Clear it before the next cycle."],
+            }
         supplied = records
 
         def worker() -> dict[str, Any]:
+            current = self.settings_for(org_id)
+            if current.emergency_paused:
+                return {
+                    "status": "paused",
+                    "paused": True,
+                    "organization_id": org_id,
+                    "discoveries": 0,
+                    "qualified": 0,
+                    "messages_sent": 0,
+                    "cost_usd": 0,
+                    "live_send": False,
+                    "charge": False,
+                    "research": {"provider": "skipped", "status": "paused", "fetched": 0, "matched": 0},
+                }
             if not supplied:
-                incoming, meta = self.source.discover(settings)
+                # Seed discovery skip list from Work & Revenue fingerprints.
+                known = getattr(self.directory, "known_fingerprints", None)
+                if callable(known):
+                    setattr(current, "_work_revenue_fingerprints", known(org_id))
+                incoming, meta = self.source.discover(current)
             else:
                 incoming = list(supplied)
                 meta = {
@@ -354,7 +489,7 @@ class GrowthEngine:
                     "matched": len(incoming),
                 }
             self._research_meta = meta
-            report = self._execute(org_id, settings, moment, incoming, list(replies or []), actor_user_id)
+            report = self._execute(org_id, current, moment, incoming, list(replies or []), actor_user_id)
             report["research"] = meta
             return report
 
@@ -540,7 +675,10 @@ class GrowthEngine:
                 report["replies"] += 1
                 report["appointments"] += int(applied.get("appointment_created") is True)
                 report["proposals"] += int(applied.get("proposal_created") is True)
-                report["handoffs"] += int(applied.get("handoff_status") == "scope_requested")
+                report["handoffs"] += int(
+                    applied.get("handoff_status")
+                    in {"scope_requested", "operations_fulfillment_prepared"}
+                )
         qualified = report["qualified"]
         report["conversion"] = round(report["appointments"] / qualified, 4) if qualified else 0
         if controls["daily_report"]:
@@ -619,15 +757,38 @@ class GrowthEngine:
             report["discoveries"] += 1
             return None
         report["work_revenue"]["checked"] += 1
-        work = self.directory.lookup(
-            organization_id=org_id,
-            company=company,
-            title=title,
-            source_url=source_url,
-        )
+        detail_fn = getattr(self.directory, "lookup_detail", None)
+        if callable(detail_fn):
+            work_detail = detail_fn(
+                organization_id=org_id,
+                company=company,
+                title=title,
+                source_url=source_url,
+            )
+        else:
+            work = self.directory.lookup(
+                organization_id=org_id,
+                company=company,
+                title=title,
+                source_url=source_url,
+            )
+            work_detail = {
+                "result": work,
+                "fingerprint": fingerprint,
+                "opportunity_id": None,
+                "shared_opportunity_id": fingerprint,
+            }
+        work = str(work_detail.get("result") or "unavailable")
         if work == "duplicate":
             report["work_revenue"]["duplicates"] += 1
             report["duplicates"] += 1
+            report.setdefault("work_revenue_ids", []).append(
+                {
+                    "fingerprint": work_detail.get("fingerprint") or fingerprint,
+                    "opportunity_id": work_detail.get("opportunity_id"),
+                    "shared_opportunity_id": work_detail.get("shared_opportunity_id") or fingerprint,
+                }
+            )
             return None
         if work == "unavailable":
             report["work_revenue"]["unavailable"] += 1
@@ -635,6 +796,8 @@ class GrowthEngine:
         report["discoveries"] += 1
         clean = {
             "fingerprint": fingerprint,
+            "shared_opportunity_id": work_detail.get("shared_opportunity_id") or fingerprint,
+            "work_opportunity_id": work_detail.get("opportunity_id"),
             "company_name": company[:200],
             "title": title[:200],
             "source_url": source_url[:500],
@@ -977,14 +1140,87 @@ class GrowthEngine:
             )
         except GrowthAgentError:
             return "consent_required"
+        from app.core.nova.growth_agent.engine_operations import prepare_fulfillment
+
+        fulfillment = prepare_fulfillment(
+            self,
+            org_id,
+            prospect_id=prospect.id,
+            now=_now(),
+            actor_user_id=actor_user_id,
+            owner_approved=True,
+        )
+        coordination = prepare_coordination(
+            organization_id=org_id,
+            prospect_id=prospect.id,
+            company_name=prospect.company_name,
+            opportunity_title=prospect.title,
+            source_url=prospect.source_url or "",
+            stage="owner_approved_fulfillment_ready",
+        )
+        self.svc.audit(
+            org_id,
+            action="engine.central_intelligence.prepared",
+            entity_type="engine_prospect",
+            entity_id=prospect.id,
+            actor_user_id=actor_user_id,
+            summary="Central Intelligence coordination prepared for Operations",
+            payload={
+                "opportunity_id": coordination["opportunity_id"],
+                "fingerprint": coordination["fingerprint"],
+                "correlation_id": coordination["correlation_id"],
+                "handoff_ref": fulfillment.get("handoff_ref"),
+                "operations_connected": fulfillment.get("operations_connected"),
+                "live_email": False,
+                "charge": False,
+                "enterprise_issue_593": "deferred",
+            },
+        )
         proposal = (
             self.db.query(GaEngineProposal)
             .filter_by(organization_id=org_id, prospect_id=prospect.id)
             .one_or_none()
         )
         if proposal is not None:
-            proposal.handoff_status = "scope_requested" if scope.get("charge") is False else "blocked"
+            if fulfillment.get("status") == "prepared" and scope.get("charge") is False:
+                proposal.handoff_status = "operations_fulfillment_prepared"
+            else:
+                proposal.handoff_status = "scope_requested" if scope.get("charge") is False else "blocked"
+        if fulfillment.get("status") == "prepared" and scope.get("charge") is False:
+            return "operations_fulfillment_prepared"
         return "scope_requested" if scope.get("charge") is False else "blocked"
+
+    def mailbox_status(self, *, probe: bool = False) -> dict[str, Any]:
+        return mailbox_readiness(probe=probe)
+
+    def delivery_prep(self) -> dict[str, Any]:
+        prep = compliant_delivery_prep()
+        prep["reply_monitoring"] = reply_monitoring_status()
+        prep["coordination"] = coordination_status()
+        return prep
+
+    def prepare_operations_fulfillment(
+        self,
+        org_id: str,
+        *,
+        prospect_id: str,
+        now: datetime,
+        actor_user_id: str | None,
+        owner_approved: bool = True,
+    ) -> dict[str, Any]:
+        from app.core.nova.growth_agent.engine_operations import prepare_fulfillment
+
+        return prepare_fulfillment(
+            self,
+            org_id,
+            prospect_id=prospect_id,
+            now=now,
+            actor_user_id=actor_user_id,
+            owner_approved=owner_approved,
+        )
+
+    def central_intelligence_status(self) -> dict[str, Any]:
+        return coordination_status()
 
     def _inbound_records(self, org_id: str) -> list[dict[str, Any]]:
         from app.core.nova.growth_agent.models import GaWebsiteInquiry

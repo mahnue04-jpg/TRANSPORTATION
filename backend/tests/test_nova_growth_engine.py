@@ -35,12 +35,60 @@ class Directory:
     def __init__(self, blocked: set[str] | None = None) -> None:
         self.blocked = blocked or set()
         self.calls = 0
+        self.ids: dict[str, str] = {}
+
+    def shared_id(self, *, organization_id: str, company: str, title: str, source_url: str) -> str:
+        from app.core.nova.work_revenue.providers import opportunity_fingerprint
+
+        return opportunity_fingerprint(
+            organization_id=organization_id,
+            company_name=company,
+            opportunity_title=title,
+            source_url=source_url,
+        )
+
+    def lookup_detail(self, *, organization_id: str, company: str, title: str, source_url: str) -> dict:
+        self.calls += 1
+        fingerprint = self.shared_id(
+            organization_id=organization_id,
+            company=company,
+            title=title,
+            source_url=source_url,
+        )
+        if company in self.blocked:
+            return {
+                "result": "duplicate",
+                "fingerprint": fingerprint,
+                "opportunity_id": self.ids.get(company, f"NWO-{company}"),
+                "shared_opportunity_id": fingerprint,
+            }
+        return {
+            "result": "clear",
+            "fingerprint": fingerprint,
+            "opportunity_id": None,
+            "shared_opportunity_id": fingerprint,
+        }
 
     def lookup(self, *, organization_id: str, company: str, title: str, source_url: str) -> str:
-        self.calls += 1
-        if company in self.blocked:
-            return "duplicate"
-        return "clear"
+        return str(
+            self.lookup_detail(
+                organization_id=organization_id,
+                company=company,
+                title=title,
+                source_url=source_url,
+            )["result"]
+        )
+
+    def known_fingerprints(self, organization_id: str) -> set[str]:
+        return {
+            self.shared_id(
+                organization_id=organization_id,
+                company=company,
+                title="",
+                source_url="",
+            )
+            for company in self.blocked
+        }
 
 
 @pytest.fixture()
@@ -152,7 +200,7 @@ def test_complete_cycle_qualifies_without_sending_or_spending(db):
     )
     assert reply["appointment_created"] is True
     assert reply["proposal_created"] is True
-    assert reply["handoff_status"] == "scope_requested"
+    assert reply["handoff_status"] == "operations_fulfillment_prepared"
     assert reply["messages_sent"] == 0
     assert reply["charge"] is False
     proposal = db.query(GaEngineProposal).filter_by(prospect_id=prospect.id).one()

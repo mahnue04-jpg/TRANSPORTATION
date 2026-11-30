@@ -1069,3 +1069,237 @@ def test_engine_migration_is_additive_and_production_locked(monkeypatch):
             ), {"name": name}).scalar() == name
     with pytest.raises(RuntimeError, match="downgrade is disabled"):
         module.downgrade()
+
+
+def test_emergency_pause_blocks_schedule_queue_and_durable_claims(db, monkeypatch):
+    monkeypatch.setenv("NOVA_GROWTH_AGENT_ENABLED", "true")
+    monkeypatch.setenv("NOVA_GROWTH_ENGINE_SCHEDULE_ENABLED", "true")
+    monkeypatch.delenv("NOVA_V3_LIVE_DISCOVERY_ENABLED", raising=False)
+    engine = _engine(db, "org-pause-all")
+    engine.set_pause("org-pause-all", paused=True, actor_user_id="owner-1")
+
+    direct = engine.run("org-pause-all", now=DAY, records=None, replies=[], actor_user_id="owner-1")
+    assert direct["status"] == "paused"
+    assert direct["claimed"] is False
+    assert direct["messages_sent"] == 0
+    assert db.query(GaEngineRun).filter_by(organization_id="org-pause-all").count() == 0
+
+    tick = engine.scheduled_tick("org-pause-all", now=DAY, actor_user_id="owner-1")
+    assert tick["status"] == "paused"
+    assert tick["claimed"] is False
+    assert tick["discover"]["status"] == "paused"
+    assert tick["monitor"]["status"] == "paused"
+    assert tick["follow_up"]["status"] == "paused"
+    assert db.query(GaEngineRun).filter_by(organization_id="org-pause-all").count() == 0
+
+    durable = engine.durable(
+        "org-pause-all",
+        "monitor:pause-check",
+        DAY,
+        lambda: {"status": "should_not_run"},
+    )
+    assert durable["status"] == "paused"
+    assert durable["claimed"] is False
+    assert db.query(GaEngineRun).filter_by(window_key="monitor:pause-check").count() == 0
+
+    loop = EngineScheduleLoop(lambda: db).run_once(now=DAY)
+    assert loop["organizations"] == 0
+    assert loop["skipped"] >= 1
+    assert db.query(GaEngineProspect).filter_by(organization_id="org-pause-all").count() == 0
+
+    engine.set_pause("org-pause-all", paused=False, actor_user_id="owner-1")
+    resumed = engine.run("org-pause-all", now=DAY, records=None, replies=[], actor_user_id="owner-1")
+    assert resumed["status"] in {"reported", "completed_without_report_publish"}
+    assert resumed.get("paused") is not True
+
+
+def test_mailbox_readiness_and_compliant_delivery_prep_never_send(db, monkeypatch):
+    from app.core.nova.growth_agent.authorized_mail import (
+        compliant_delivery_prep,
+        mailbox_readiness,
+        reply_monitoring_status,
+    )
+    from app.core.nova.growth_agent.engine_mail import prepare_reply_and_delivery
+
+    opened: list[str] = []
+
+    def _refuse_smtp(*args, **kwargs):
+        opened.append("smtp")
+        raise AssertionError("readiness must not open SMTP unless probe requested")
+
+    monkeypatch.delenv("NOVA_GROWTH_AUTHORIZED_EMAIL", raising=False)
+    monkeypatch.delenv("NOVA_GROWTH_AUTHORIZED_INBOX", raising=False)
+    monkeypatch.setenv("MARKETING_SMTP_HOST", "smtp.amicor.example")
+    monkeypatch.setenv("MARKETING_SMTP_FROM", "business@amicor.example")
+    monkeypatch.setenv("MARKETING_SMTP_USER", "business@amicor.example")
+    monkeypatch.setattr("app.core.nova.growth_agent.authorized_mail.smtplib.SMTP", _refuse_smtp)
+
+    ready = mailbox_readiness(probe=False)
+    assert ready["configured"] is True
+    assert ready["authorized_send"] is False
+    assert ready["live_send_enabled"] is False
+    assert ready["sent"] is False
+    assert ready["probed"] is False
+    assert opened == []
+
+    class _Smtp:
+        def __init__(self, *args, **kwargs):
+            opened.append("connected")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def ehlo(self):
+            return True
+
+        def starttls(self, context=None):
+            return True
+
+        def login(self, user, password):
+            opened.append("login")
+
+        def send_message(self, message):
+            raise AssertionError("probe must never send")
+
+    monkeypatch.setattr("app.core.nova.growth_agent.authorized_mail.smtplib.SMTP", _Smtp)
+    probed = mailbox_readiness(probe=True)
+    assert probed["probed"] is True
+    assert probed["connected"] is True
+    assert probed["authenticated"] is True
+    assert probed["sent"] is False
+    assert probed["live_send_enabled"] is False
+    assert "login" in opened
+
+    delivery = compliant_delivery_prep()
+    assert delivery["live_send"] is False
+    assert delivery["consent_required"] is True
+    assert delivery["sent"] is False
+
+    replies = reply_monitoring_status()
+    assert replies["live_send"] is False
+    assert replies["messages_sent"] == 0
+
+    engine = _engine(db, "org-mail-prep")
+    prepared = prepare_reply_and_delivery(engine, "org-mail-prep")
+    assert prepared["status"] == "prepared"
+    assert prepared["live_send"] is False
+    assert prepared["compliant_delivery"]["live_send_enabled"] is False
+
+    flags = live_flags()
+    assert flags["REAL_EMAIL_SEND"] is False
+    assert flags["ENGINE_LIVE_OUTREACH"] is False
+    assert flags["ENTERPRISE_593_DEFERRED"] is True
+    assert flags["CENTRAL_INTELLIGENCE_PREPARED"] is True
+
+
+def test_work_revenue_shared_ids_and_duplicate_prevention(db):
+    from app.core.nova.growth_agent.engine_central_intelligence import shared_opportunity_id
+
+    blocked = Directory(blocked={"Harbor Clinics"})
+    blocked.ids["Harbor Clinics"] = "NWO-harbor-1"
+    engine = _engine(db, "org-wr-shared", directory=blocked)
+    report = engine.run("org-wr-shared", now=DAY, records=None, replies=[], actor_user_id="owner-1")
+    assert report["work_revenue"]["duplicates"] >= 1
+    assert report["duplicates"] >= 1
+    harbor = db.query(GaEngineProspect).filter_by(
+        organization_id="org-wr-shared", company_name="Harbor Clinics"
+    ).one_or_none()
+    assert harbor is None
+    shared = shared_opportunity_id(
+        organization_id="org-wr-shared",
+        company_name="Harbor Clinics",
+        opportunity_title="CRM support solicitation",
+        source_url="https://osp.admin.mn.gov/notice/harbor-clinics",
+    )
+    ids = report.get("work_revenue_ids") or []
+    assert any(item.get("shared_opportunity_id") == shared for item in ids)
+    assert any(item.get("opportunity_id") == "NWO-harbor-1" for item in ids)
+
+
+def test_operations_fulfillment_and_central_intelligence_prep(db):
+    from app.core.nova.growth_agent.engine_central_intelligence import coordination_status
+    from app.core.nova.growth_agent.models import GaEngineProposal
+
+    engine = _engine(db, "org-ops-ci")
+    engine.run("org-ops-ci", now=DAY, records=None, replies=[], actor_user_id="owner-1")
+    prospect = (
+        db.query(GaEngineProspect)
+        .filter_by(organization_id="org-ops-ci", company_name="Harbor Clinics")
+        .one()
+    )
+    GrowthAgentService(db).record_consent(
+        "org-ops-ci",
+        contact_id=prospect.contact_id,
+        channel="email",
+        purpose="marketing",
+        status="opted_in",
+        collection_source="owner_recorded_test_consent",
+        actor_user_id="owner-1",
+    )
+    # Seed a proposal so fulfillment can mark handoff status.
+    proposal = GaEngineProposal(
+        id="prop-ops-ci-1",
+        organization_id="org-ops-ci",
+        prospect_id=prospect.id,
+        summary="Draft consultation proposal",
+        status="owner_approval_required",
+        price_approved=False,
+        charge=False,
+        handoff_status="not_requested",
+    )
+    db.add(proposal)
+    db.commit()
+
+    denied = engine.prepare_operations_fulfillment(
+        "org-ops-ci",
+        prospect_id=prospect.id,
+        now=DAY,
+        actor_user_id="owner-1",
+        owner_approved=False,
+    )
+    assert denied["status"] == "owner_approval_required"
+    assert denied["operations_connected"] is False
+    assert denied["live_email"] is False
+
+    prepared = engine.prepare_operations_fulfillment(
+        "org-ops-ci",
+        prospect_id=prospect.id,
+        now=DAY,
+        actor_user_id="owner-1",
+        owner_approved=True,
+    )
+    assert prepared["status"] == "prepared"
+    assert prepared["operations_connected"] is True
+    assert prepared["operations_agent"] == "nova_operations_agent"
+    assert prepared["opportunity_id"] == prospect.fingerprint
+    assert prepared["live_email"] is False
+    assert prepared["charge"] is False
+    assert prepared["enterprise_issue_593"] == "deferred"
+    db.refresh(prospect)
+    db.refresh(proposal)
+    assert prospect.status == "operations_prepared"
+    assert proposal.handoff_status == "operations_fulfillment_prepared"
+
+    engine.set_pause("org-ops-ci", paused=True, actor_user_id="owner-1")
+    paused = engine.prepare_operations_fulfillment(
+        "org-ops-ci",
+        prospect_id=prospect.id,
+        now=DAY,
+        actor_user_id="owner-1",
+        owner_approved=True,
+    )
+    assert paused["status"] == "paused"
+
+    ci = coordination_status()
+    assert ci["prepared"] is True
+    assert ci["issue"] == "542"
+    assert ci["enterprise_issue_593"] == "deferred"
+    assert "growth_engine" in ci["surfaces"]
+    assert "operations_agent" in ci["surfaces"]
+    assert engine.central_intelligence_status()["prepared"] is True
+    delivery = engine.delivery_prep()
+    assert delivery["live_send"] is False
+    assert delivery["coordination"]["issue"] == "542"

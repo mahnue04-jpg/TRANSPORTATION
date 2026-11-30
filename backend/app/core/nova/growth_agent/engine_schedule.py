@@ -36,6 +36,23 @@ def schedule_windows(moment: datetime, timezone_name: str) -> dict[str, str]:
     }
 
 
+def _paused_schedule_result(windows: dict[str, str] | None = None) -> dict[str, Any]:
+    return {
+        "status": "paused",
+        "paused": True,
+        "windows": windows or {},
+        "discover": {"status": "paused", "paused": True, "messages_sent": 0, "live_send": False, "charge": False},
+        "monitor": {"status": "paused", "paused": True, "replies": 0, "messages_sent": 0, "live_send": False, "charge": False},
+        "follow_up": {"status": "paused", "paused": True, "dispatched": 0, "messages_sent": 0, "live_send": False, "charge": False},
+        "report": {"status": "paused", "paused": True, "messages_sent": 0, "live_send": False, "charge": False},
+        "messages_sent": 0,
+        "cost_usd": 0,
+        "live_send": False,
+        "charge": False,
+        "claimed": False,
+    }
+
+
 def run_due(engine, org_id: str, *, now: datetime, actor_user_id: str | None) -> dict[str, Any]:
     """One claim per window: daily discovery, two-hour replies, two-hour follow-up, daily report."""
     if not engine_schedule_enabled():
@@ -46,9 +63,13 @@ def run_due(engine, org_id: str, *, now: datetime, actor_user_id: str | None) ->
             "live_send": False,
             "charge": False,
         }
+    settings = engine.settings_for(org_id)
     profile = engine.svc._profile(org_id)
     timezone_name = profile.timezone if profile is not None else "America/Chicago"
     windows = schedule_windows(now, timezone_name)
+    if settings.emergency_paused:
+        # Do not claim durable windows while paused so resume can still run them.
+        return _paused_schedule_result(windows)
     discovery = engine.run(
         org_id,
         now=now,
@@ -117,9 +138,13 @@ class EngineScheduleLoop:
         processed = 0
         skipped = 0
         try:
-            org_ids = [row[0] for row in db.query(GaEngineSettings.organization_id).all()]
+            rows = db.query(GaEngineSettings).all()
             engine = GrowthEngine(db)
-            for org_id in org_ids:
+            for row in rows:
+                org_id = row.organization_id
+                if row.emergency_paused:
+                    skipped += 1
+                    continue
                 try:
                     engine.scheduled_tick(org_id, now=moment, actor_user_id="engine-schedule")
                     processed += 1

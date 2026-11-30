@@ -138,3 +138,9 @@ class EngineReplyIn(BaseModel):
     prospect_id: str = Field(min_length=8, max_length=64)
     text: str = Field(min_length=1, max_length=500)
     now: str | None = None
+
+
+class EngineFulfillmentIn(BaseModel):
+    prospect_id: str = Field(min_length=8, max_length=64)
+    owner_approved: bool = True
+    now: str | None = None
