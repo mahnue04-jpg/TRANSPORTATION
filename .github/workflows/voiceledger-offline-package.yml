@@ -1,0 +1,25 @@
+name: VoiceLedger offline evaluation package
+on:
+  pull_request:
+    branches: [feature/voiceledger-staging-v15-done-speaking-20261119]
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.head_ref == 'release/voiceledger-offline-package-20261130'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build and verify evaluation archive
+        run: python scripts/build_voiceledger_evaluation_package.py --output "${{ runner.temp }}/VoiceLedger-Evaluation.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VoiceLedger-standalone-evaluation
+          path: ${{ runner.temp }}/VoiceLedger-Evaluation.zip
+          retention-days: 7
