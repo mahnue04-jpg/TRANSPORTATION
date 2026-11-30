@@ -1,0 +1,6 @@
+"""Nova Central Intelligence Master Workspace (issue #542)."""
+
+from app.core.nova.central_intelligence.flags import central_intelligence_enabled
+from app.core.nova.central_intelligence.service import CentralIntelligenceService
+
+__all__ = ["CentralIntelligenceService", "central_intelligence_enabled"]

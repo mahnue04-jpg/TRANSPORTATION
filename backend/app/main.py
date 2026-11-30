@@ -98,6 +98,7 @@ from app.core.nova.creative_studio.router import router as nova_creative_router 
 from app.core.nova.creative_studio.router import webhook_router as nova_creative_webhook_router  # type: ignore
 from app.core.nova.creative_studio.casting_router_draft import router as nova_casting_router  # type: ignore
 from app.core.nova.growth_agent.router import router as nova_growth_agent_router  # type: ignore
+from app.core.nova.central_intelligence.router import router as nova_central_intelligence_router  # type: ignore
 from app.core.nova.signup.isolation import NovaCustomerProductGuardMiddleware  # type: ignore
 from app.core.nova.command_center_router import router as command_center_router  # type: ignore
 from app.core.nova.operational_health_router import router as health_router  # type: ignore
@@ -583,6 +584,7 @@ app.include_router(nova_creative_router)
 app.include_router(nova_creative_webhook_router)
 app.include_router(nova_casting_router)
 app.include_router(nova_growth_agent_router)
+app.include_router(nova_central_intelligence_router)
 
 # ── Health ISF module router ───────────────────────────────────────────────────
 try:
@@ -4175,6 +4177,16 @@ def serve_nova_growth_owner() -> Response:
     if os.path.isfile(page):
         return FileResponse(page, media_type="text/html")
     return JSONResponse({"error": "Nova Growth owner page not found"}, status_code=404)
+
+
+@app.get("/nova/central-intelligence")
+@app.get("/nova/central-intelligence/")
+def serve_nova_central_intelligence() -> Response:
+    """Nova Central Intelligence Master Workspace (issue #542). Independent of Delivery."""
+    page = os.path.join(_static_dir, "nova-central-intelligence", "index.html")
+    if os.path.isfile(page):
+        return FileResponse(page, media_type="text/html")
+    return JSONResponse({"error": "Nova Central Intelligence page not found"}, status_code=404)
 
 
 @app.get("/nova/voice")

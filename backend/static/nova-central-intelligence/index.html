@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Nova Central Intelligence — Master Workspace</title>
+  <link rel="icon" href="/static/branding/favicon.ico" sizes="any" />
+  <link rel="stylesheet" href="/static/nova-central-intelligence/master.css" />
+</head>
+<body>
+  <aside class="side" aria-label="Master Workspace navigation">
+    <p class="brand-kicker">AMICOR Nova</p>
+    <h1 class="brand-title">Central Intelligence</h1>
+    <p class="brand-sub">Master Workspace · issue #542</p>
+    <nav class="nav" id="section-nav">
+      <button type="button" data-section="overview" aria-current="true">Executive overview</button>
+      <button type="button" data-section="agents">Agent activity and controls</button>
+      <button type="button" data-section="customers">Customers and opportunities</button>
+      <button type="button" data-section="contracts">Contracts and deliveries</button>
+      <button type="button" data-section="finance">Financial intelligence</button>
+      <button type="button" data-section="products">Product management</button>
+      <button type="button" data-section="approvals">Approval center</button>
+      <button type="button" data-section="security">Security and emergency</button>
+      <button type="button" data-section="assistant">Conversational Nova</button>
+    </nav>
+    <div class="side-links">
+      <a href="/nova/growth/owner">Growth (independent)</a>
+      <a href="/nova/work">Work &amp; Revenue</a>
+      <a href="/nova">Nova Home</a>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <div>
+        <h1>Nova Central Intelligence — Master Workspace</h1>
+        <p>Coordinates Growth, Work &amp; Revenue, and Operations with shared opportunity IDs, owner approvals, and auditable synthetic fulfillment. Live email and customer charges stay off.</p>
+      </div>
+      <div class="badges" id="status-badges">
+        <span class="badge">Loading…</span>
+      </div>
+    </div>
+
+    <div id="banner" role="status">Sign in as the Growth owner to load tenant-scoped workspace state.</div>
+
+    <section class="panel span-12" aria-label="Owner sign-in">
+      <h2>Owner session</h2>
+      <p class="hint">Admin tenant required. Simulated records are labeled separately from actual production activity.</p>
+      <form class="login" id="login-form">
+        <label>Email<input id="login-email" type="email" autocomplete="username" required value="admin@amicor.local" /></label>
+        <label>Password<input id="login-password" type="password" autocomplete="current-password" required /></label>
+        <div class="actions">
+          <button class="primary" type="submit">Sign in</button>
+          <button class="secondary" type="button" id="refresh-btn">Refresh workspace</button>
+          <button class="secondary" type="button" id="sign-out">Sign out</button>
+        </div>
+      </form>
+    </section>
+
+    <div class="grid" id="workspace-root">
+      <section class="panel section active span-12" id="section-overview" data-section-panel="overview">
+        <h2>Executive overview</h2>
+        <p class="hint">Cross-agent posture for this tenant. No autonomous execution.</p>
+        <div class="metrics" id="overview-metrics"></div>
+      </section>
+
+      <section class="panel section span-12" id="section-agents" data-section-panel="agents">
+        <h2>Agent activity and controls</h2>
+        <p class="hint">Each product remains independently usable.</p>
+        <pre class="mono" id="agents-json"></pre>
+      </section>
+
+      <section class="panel section span-12" id="section-customers" data-section-panel="customers">
+        <h2>Customers and opportunities</h2>
+        <p class="hint">Shared opportunity identifiers are the Work &amp; Revenue fingerprints.</p>
+        <div style="overflow:auto">
+          <table>
+            <thead>
+              <tr>
+                <th>Kind</th>
+                <th>Company</th>
+                <th>Opportunity</th>
+                <th>Status</th>
+                <th>Shared ID</th>
+              </tr>
+            </thead>
+            <tbody id="opportunities-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel section span-12" id="section-contracts" data-section-panel="contracts">
+        <h2>Contracts and deliveries</h2>
+        <p class="hint">Proposal and handoff tracking. Delivery acceptance is advisory until owner-approved synthetic connect.</p>
+        <div style="overflow:auto">
+          <table>
+            <thead>
+              <tr>
+                <th>Proposal</th>
+                <th>Handoff</th>
+                <th>Price approved</th>
+                <th>Charge</th>
+              </tr>
+            </thead>
+            <tbody id="contracts-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel section span-12" id="section-finance" data-section-panel="finance">
+        <h2>Financial intelligence</h2>
+        <p class="hint">Synthetic fulfillment reconciles at $0. Stripe live stays off.</p>
+        <div class="metrics" id="finance-metrics"></div>
+      </section>
+
+      <section class="panel section span-12" id="section-products" data-section-panel="products">
+        <h2>Product management</h2>
+        <p class="hint">Independent entry points and coordination surfaces.</p>
+        <pre class="mono" id="products-json"></pre>
+      </section>
+
+      <section class="panel section span-12" id="section-approvals" data-section-panel="approvals">
+        <h2>Approval center</h2>
+        <p class="hint">Explicit owner approval required before Operations fulfillment connect.</p>
+        <div id="approvals-list"></div>
+        <div class="actions" style="margin-top:0.75rem">
+          <label class="hint">Prospect ID
+            <input id="fulfill-prospect" class="mono" style="display:block;min-width:18rem;margin-top:0.25rem" placeholder="synthetic prospect id" />
+          </label>
+          <button class="primary" type="button" id="connect-fulfillment">Connect owner-approved fulfillment</button>
+        </div>
+        <pre class="mono" id="fulfillment-out" style="margin-top:0.75rem"></pre>
+      </section>
+
+      <section class="panel section span-12" id="section-security" data-section-panel="security">
+        <h2>Security and emergency controls</h2>
+        <p class="hint">Pause, tenant isolation, and hard-off live transports.</p>
+        <pre class="mono" id="security-json"></pre>
+      </section>
+
+      <section class="panel section span-12" id="section-assistant" data-section-panel="assistant">
+        <h2>Conversational Nova assistant</h2>
+        <p class="hint">Workspace-state answers only. No paid model calls.</p>
+        <form class="assistant" id="assistant-form">
+          <label>Ask Nova
+            <textarea id="assistant-input" rows="3" maxlength="2000" placeholder="Ask about pause, approvals, shared IDs, or revenue"></textarea>
+          </label>
+          <div class="actions">
+            <button class="primary" type="submit">Ask Nova</button>
+          </div>
+        </form>
+        <div id="assistant-out" aria-live="polite">Nova is ready after sign-in.</div>
+      </section>
+    </div>
+  </main>
+  <script src="/static/nova-central-intelligence/master.js"></script>
+</body>
+</html>
