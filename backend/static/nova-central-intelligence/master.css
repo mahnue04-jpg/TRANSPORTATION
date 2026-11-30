@@ -335,6 +335,165 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .health-item .state-ok { color: var(--ok); }
 .health-item .state-off { color: var(--warn); }
 
+.session-card {
+  display: grid;
+  gap: 0.35rem;
+  margin-bottom: 0.85rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-elev);
+  font-size: 0.9rem;
+}
+.session-card .muted { color: var(--muted); font-size: 0.8rem; }
+
+.card-list {
+  display: grid;
+  gap: 0.65rem;
+}
+.card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-elev);
+  padding: 0.8rem 0.9rem;
+}
+.card h3 {
+  margin: 0 0 0.25rem;
+  font-size: 0.95rem;
+  font-family: var(--font-display);
+}
+.card p { margin: 0.2rem 0; color: var(--muted); font-size: 0.85rem; }
+.card .meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.45rem;
+}
+
+.pipeline {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 0.45rem;
+  margin-bottom: 0.75rem;
+}
+.pipe-stage {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  padding: 0.65rem 0.55rem;
+  text-align: center;
+}
+.pipe-stage .count {
+  font-size: 1.35rem;
+  font-family: var(--font-display);
+}
+.pipe-stage .label {
+  color: var(--muted);
+  font-size: 0.72rem;
+  margin-top: 0.2rem;
+}
+
+.chart-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.65rem;
+  margin-top: 0.75rem;
+}
+.bar-chart {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  padding: 0.7rem;
+}
+.bar-chart h3 {
+  margin: 0 0 0.55rem;
+  font-size: 0.85rem;
+}
+.bar {
+  display: grid;
+  grid-template-columns: 7rem 1fr auto;
+  gap: 0.4rem;
+  align-items: center;
+  margin-bottom: 0.35rem;
+  font-size: 0.75rem;
+}
+.bar .track {
+  height: 0.55rem;
+  background: rgba(39, 49, 66, 0.9);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.bar .fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent-2), var(--ok));
+  border-radius: 999px;
+}
+
+.list-stack { display: grid; gap: 0.45rem; }
+.list-stack li, .plain-list {
+  margin: 0;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.88rem;
+  list-style: none;
+}
+.empty-state {
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  padding: 1rem;
+  color: var(--muted);
+  background: rgba(18, 24, 33, 0.6);
+  font-size: 0.9rem;
+}
+.unavailable { color: var(--warn); }
+.zero { color: var(--text); }
+
+.product-groups { display: grid; gap: 1rem; }
+.product-groups h3 {
+  margin: 0 0 0.45rem;
+  font-size: 0.9rem;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.diagnostics {
+  margin-top: 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.55rem 0.7rem;
+  background: var(--bg);
+}
+.diagnostics summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.diagnostics pre {
+  margin: 0.65rem 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--muted);
+}
+
+.settings-grid {
+  display: grid;
+  gap: 0.65rem;
+}
+.settings-group {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.75rem;
+  background: var(--bg-elev);
+}
+.settings-group h3 {
+  margin: 0 0 0.45rem;
+  font-size: 0.9rem;
+}
+
 @media (max-width: 880px) {
   body { grid-template-columns: 1fr; }
   .side {
@@ -346,4 +505,5 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   .panel { padding: 0.85rem; }
   table { font-size: 0.78rem; }
   .login { grid-template-columns: 1fr; }
+  .bar { grid-template-columns: 5.5rem 1fr auto; }
 }

@@ -130,18 +130,37 @@ class CentralIntelligenceService:
                 )
             )
 
+        prospect_by_id = {p.id: p for p in prospects}
         customers = [
             {
                 "id": p.id,
                 "company_name": p.company_name,
                 "title": p.title,
+                "service_requirement": p.title,
                 "status": p.status,
+                "qualification_status": p.status,
                 "score": p.score,
+                "fit_reason": p.fit_reason,
+                "location": p.location,
+                "deadline": None,
+                "deadline_available": False,
+                "compensation": None,
+                "compensation_available": False,
+                "next_step": (
+                    "Owner approval required before proposal pricing"
+                    if p.status in {"qualified", "owner_approval_required"}
+                    else (
+                        "Continue qualification review"
+                        if p.status in {"discovered", "researching"}
+                        else "Monitor progress"
+                    )
+                ),
                 "record_kind": "simulated" if p.is_synthetic else "actual",
                 "is_synthetic": p.is_synthetic,
                 "opportunity_id": p.fingerprint,
                 "work_result": p.work_result,
                 "source_url": p.source_url,
+                "source_name": p.source_name,
             }
             for p in prospects
         ]
@@ -149,10 +168,27 @@ class CentralIntelligenceService:
             {
                 "proposal_id": row.id,
                 "prospect_id": row.prospect_id,
+                "company_name": (
+                    prospect_by_id[row.prospect_id].company_name
+                    if row.prospect_id in prospect_by_id
+                    else None
+                ),
+                "summary": row.summary,
                 "status": row.status,
                 "handoff_status": row.handoff_status,
                 "price_approved": row.price_approved,
+                "amount_usd": None,
+                "amount_available": False,
+                "deadline": None,
+                "deadline_available": False,
+                "signed": False,
+                "owner_decision_required": row.status == "owner_approval_required" or not row.price_approved,
                 "charge": row.charge,
+                "record_kind": (
+                    "simulated"
+                    if row.prospect_id in prospect_by_id and prospect_by_id[row.prospect_id].is_synthetic
+                    else "actual"
+                ),
                 "created_at": _iso(row.created_at),
             }
             for row in proposals
@@ -180,13 +216,44 @@ class CentralIntelligenceService:
             ],
         }
 
+        insights: list[str] = []
+        alerts: list[str] = []
+        next_actions: list[str] = []
+        if emergency_paused:
+            alerts.append("Emergency pause is active for Growth on this account.")
+            next_actions.append("Review Security & Emergency before resuming Growth activity.")
+        if pending_approvals:
+            insights.append(f"{len(pending_approvals)} proposal decision(s) need owner attention.")
+            next_actions.append("Open Approval Center and clear pending decisions.")
+        if not customers:
+            insights.append("No customer opportunities are recorded for this account yet.")
+        else:
+            insights.append(
+                f"{len(customers)} opportunity record(s) are visible "
+                f"({len(synthetic)} simulated / {len(production_like)} actual)."
+            )
+        insights.append(
+            f"{health.get('verified_online_count', 0)} agent service(s) currently online; "
+            "idle services are not treated as degraded."
+        )
+        if (finance.get("period_summaries") or {}).get("available") is False:
+            insights.append("Period revenue rollups are unavailable and are not shown as zero.")
+        next_actions.append("Keep live email and customer charges disabled until separately authorized.")
         master_intelligence = {
             "summary": (
                 f"{health.get('verified_online_count', 0)} agents online; "
                 f"{len(customers)} opportunities; "
                 f"{len(pending_approvals)} proposal approvals pending; "
-                f"real ${finance['real']['authorized_total_usd']} / synthetic ${finance['synthetic']['actual_charge_usd']}"
+                f"authorized revenue ${finance['real']['authorized_total_usd']} "
+                f"(simulation lane ${finance['synthetic']['actual_charge_usd']})"
             ),
+            "executive_summary": (
+                "Central Intelligence is coordinating Growth, Work & Revenue, and Operations "
+                "in private read-only mode. Live customer messaging and charges remain off."
+            ),
+            "insights": insights,
+            "alerts": alerts,
+            "recommended_next_actions": next_actions,
             "signals": {
                 "emergency_paused": emergency_paused,
                 "pipeline_available": lifecycle.get("available"),

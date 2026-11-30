@@ -28,36 +28,37 @@ INTEGRATION_CONTRACT_FIELDS = (
 )
 
 # connection: connected | partially_connected | preview | development | future | frozen
+# audience: commercial | internal | preview | future | frozen
 _PRODUCTS: list[dict[str, Any]] = [
-    {"id": "nova_central_intelligence", "name": "Nova Central Intelligence", "family": "nova", "path": "/nova/central-intelligence", "connection": "partially_connected", "status": "prepared", "issue": "542"},
-    {"id": "nova_operations", "name": "Nova Operations Agent", "family": "nova", "path": "/nova/anonymous-operations", "connection": "connected", "status": "live_capable", "note": "Advisory orchestration; execution supervised"},
-    {"id": "nova_growth", "name": "Nova Growth Agent", "family": "nova", "path": "/nova/growth/owner", "customer_path": "/nova/growth", "connection": "connected", "status": "live_capable"},
-    {"id": "nova_work_revenue", "name": "Nova Work & Revenue", "family": "nova", "path": "/nova/work", "connection": "connected", "status": "live_capable"},
-    {"id": "nova_creative", "name": "Nova Creative Studio", "family": "nova", "path": "/nova/creative", "connection": "connected", "status": "live_capable"},
-    {"id": "nova_casting", "name": "Nova Casting & Auditions", "family": "nova", "path": "/nova/creative", "connection": "preview", "status": "preview", "note": "Creative surface hosts casting workflows; not claimed fully operational as standalone"},
-    {"id": "ask_nova", "name": "Ask Nova", "family": "nova", "path": "/nova/today#ask-nova", "connection": "connected", "status": "live_capable"},
-    {"id": "nova_today", "name": "Nova Today", "family": "nova", "path": "/nova/today", "connection": "connected", "status": "live_capable"},
-    {"id": "nova_snap", "name": "Nova Snap", "family": "nova", "path": "/nova/workspace", "connection": "development", "status": "development", "note": "Workspace-adjacent; not claimed operational as standalone product"},
-    {"id": "voiceledger_pro", "name": "VoiceLedger Pro", "family": "nova", "path": "/nova/voice", "connection": "partially_connected", "status": "live_capable"},
-    {"id": "cfss_budget_copilot", "name": "CFSS Budget Co-Pilot", "family": "health", "path": "/health-isf", "connection": "preview", "status": "preview", "note": "Health-adjacent capability; not claimed as independent operational product"},
-    {"id": "lifesaver_ai_care_cloud", "name": "Lifesaver AI Care Cloud", "family": "health", "path": "/health-isf", "connection": "future", "status": "future"},
-    {"id": "amicor_health", "name": "AMICOR Health", "family": "health", "path": "/health-isf", "connection": "frozen", "status": "production_frozen_surface", "note": "Hostname amicor-health-isf preserved"},
-    {"id": "amicor_delivery", "name": "AMICOR Delivery", "family": "delivery", "path": "/ops-shell", "connection": "frozen", "status": "production_freeze", "note": "Delivery freeze; Driver 001 protected"},
-    {"id": "amicor_farm", "name": "AMICOR Farm", "family": "amicor", "path": "/nova", "connection": "future", "status": "future"},
-    {"id": "nova_home_hub", "name": "Nova Home Hub", "family": "nova", "path": "/nova", "connection": "connected", "status": "live_capable"},
-    {"id": "amicor_nova_smart_glasses", "name": "AMICOR Nova Smart Glasses", "family": "hardware", "path": "/nova", "connection": "future", "status": "future"},
-    {"id": "nova_workspace", "name": "Nova Workspace", "family": "nova", "path": "/nova/workspace", "connection": "connected", "status": "live_capable"},
-    {"id": "nova_synapse", "name": "Nova Synapse", "family": "nova", "path": "/nova/synapse", "connection": "connected", "status": "live_capable"},
-    {"id": "nova_communications", "name": "Nova Communications", "family": "nova", "path": "/nova/communications", "connection": "connected", "status": "live_capable"},
-    {"id": "nova_government", "name": "Nova Government", "family": "nova", "path": "/nova/government", "connection": "connected", "status": "live_capable"},
-    {"id": "nova_business", "name": "Nova Business", "family": "nova", "path": "/nova/business", "connection": "connected", "status": "live_capable"},
-    {"id": "nova_marketplace", "name": "Nova Marketplace", "family": "nova", "path": "/nova/marketplace", "connection": "connected", "status": "live_capable"},
-    {"id": "nova_accounting", "name": "Nova Accounting", "family": "nova", "path": "/nova/accounting", "connection": "connected", "status": "live_capable"},
-    {"id": "nova_payments", "name": "Nova Payments Readiness", "family": "nova", "path": "/nova/payments/readiness", "connection": "connected", "status": "live_capable"},
-    {"id": "nova_freight", "name": "Nova Freight", "family": "nova", "path": "/nova/freight", "connection": "connected", "status": "live_capable"},
-    {"id": "nova_signup", "name": "Nova Signup / Early Access", "family": "nova", "path": "/nova/signup", "connection": "connected", "status": "live_capable"},
-    {"id": "nova_master_demo", "name": "Nova Master Demo", "family": "nova", "path": "/nova/master-demo", "connection": "preview", "status": "preview"},
-    {"id": "nova_v3_lab", "name": "Nova V3 Lab", "family": "nova", "path": "/nova/v3-lab", "connection": "development", "status": "development"},
+    {"id": "nova_central_intelligence", "name": "Nova Central Intelligence", "family": "nova", "audience": "commercial", "path": "/nova/central-intelligence", "connection": "partially_connected", "status": "prepared", "description": "Executive Master Workspace coordinating Growth, Work & Revenue, and Operations."},
+    {"id": "nova_operations", "name": "Nova Operations Agent", "family": "nova", "audience": "commercial", "path": "/nova/anonymous-operations", "connection": "connected", "status": "live_capable", "description": "Operations orchestration for assigned work and delivery follow-through.", "note": "Advisory orchestration; execution supervised"},
+    {"id": "nova_growth", "name": "Nova Growth Agent", "family": "nova", "audience": "commercial", "path": "/nova/growth/owner", "customer_path": "/nova/growth", "connection": "connected", "status": "live_capable", "description": "Business development, qualification, and owner-supervised growth workflow."},
+    {"id": "nova_work_revenue", "name": "Nova Work & Revenue", "family": "nova", "audience": "commercial", "path": "/nova/work", "connection": "connected", "status": "live_capable", "description": "Opportunity tracking and revenue workflow with duplicate prevention."},
+    {"id": "nova_creative", "name": "Nova Creative Studio", "family": "nova", "audience": "commercial", "path": "/nova/creative", "connection": "connected", "status": "live_capable", "description": "Creative production workspace for AMICOR content and casting surfaces."},
+    {"id": "nova_casting", "name": "Nova Casting & Auditions", "family": "nova", "audience": "preview", "path": "/nova/creative", "connection": "preview", "status": "preview", "description": "Casting and audition workflows hosted inside Creative Studio.", "note": "Not claimed fully operational as a standalone product"},
+    {"id": "ask_nova", "name": "Ask Nova", "family": "nova", "audience": "commercial", "path": "/nova/today#ask-nova", "connection": "connected", "status": "live_capable", "description": "Conversational assistant entry inside Nova Today."},
+    {"id": "nova_today", "name": "Nova Today", "family": "nova", "audience": "commercial", "path": "/nova/today", "connection": "connected", "status": "live_capable", "description": "Daily operating view for AMICOR Nova priorities."},
+    {"id": "nova_snap", "name": "Nova Snap", "family": "nova", "audience": "internal", "path": "/nova/workspace", "connection": "development", "status": "development", "description": "Internal workspace-adjacent capture surface under development.", "note": "Not claimed operational as a standalone product"},
+    {"id": "voiceledger_pro", "name": "VoiceLedger Pro", "family": "nova", "audience": "commercial", "path": "/nova/voice", "connection": "partially_connected", "status": "live_capable", "description": "Voice and ledger workflows for AMICOR Nova."},
+    {"id": "cfss_budget_copilot", "name": "CFSS Budget Co-Pilot", "family": "health", "audience": "preview", "path": "/health-isf", "connection": "preview", "status": "preview", "description": "Health-adjacent budget assistance capability.", "note": "Not claimed as an independent operational product"},
+    {"id": "lifesaver_ai_care_cloud", "name": "Lifesaver AI Care Cloud", "family": "health", "audience": "future", "path": "/health-isf", "connection": "future", "status": "future", "description": "Future care-cloud concept linked to AMICOR Health."},
+    {"id": "amicor_health", "name": "AMICOR Health", "family": "health", "audience": "frozen", "path": "/health-isf", "connection": "frozen", "status": "production_frozen_surface", "description": "Production Health ISF service. Hostname and records are preserved.", "note": "Hostname amicor-health-isf preserved"},
+    {"id": "amicor_delivery", "name": "AMICOR Delivery", "family": "delivery", "audience": "frozen", "path": "/ops-shell", "connection": "frozen", "status": "production_freeze", "description": "Production Delivery operations surface under freeze controls.", "note": "Delivery freeze; Driver 001 protected"},
+    {"id": "amicor_farm", "name": "AMICOR Farm", "family": "amicor", "audience": "future", "path": "/nova", "connection": "future", "status": "future", "description": "Future AMICOR Farm product concept."},
+    {"id": "nova_home_hub", "name": "Nova Home", "family": "nova", "audience": "commercial", "path": "/nova", "connection": "connected", "status": "live_capable", "description": "Primary Nova home hub for product navigation."},
+    {"id": "amicor_nova_smart_glasses", "name": "AMICOR Nova Smart Glasses", "family": "hardware", "audience": "future", "path": "/nova", "connection": "future", "status": "future", "description": "Future hardware concept. Not an operational software product."},
+    {"id": "nova_workspace", "name": "Nova Workspace", "family": "nova", "audience": "commercial", "path": "/nova/workspace", "connection": "connected", "status": "live_capable", "description": "Shared Nova workspace surface for day-to-day coordination."},
+    {"id": "nova_synapse", "name": "Nova Synapse", "family": "nova", "audience": "commercial", "path": "/nova/synapse", "connection": "connected", "status": "live_capable", "description": "Meeting and realtime collaboration surface."},
+    {"id": "nova_communications", "name": "Nova Communications", "family": "nova", "audience": "commercial", "path": "/nova/communications", "connection": "connected", "status": "live_capable", "description": "Communications center for Nova messaging workflows."},
+    {"id": "nova_government", "name": "Nova Government", "family": "nova", "audience": "commercial", "path": "/nova/government", "connection": "connected", "status": "live_capable", "description": "Government opportunity and compliance-oriented Nova surface."},
+    {"id": "nova_business", "name": "Nova Business", "family": "nova", "audience": "commercial", "path": "/nova/business", "connection": "connected", "status": "live_capable", "description": "Business operations surface inside Nova."},
+    {"id": "nova_marketplace", "name": "Nova Marketplace", "family": "nova", "audience": "commercial", "path": "/nova/marketplace", "connection": "connected", "status": "live_capable", "description": "Marketplace listings and related commercial workflows."},
+    {"id": "nova_accounting", "name": "Nova Accounting", "family": "nova", "audience": "commercial", "path": "/nova/accounting", "connection": "connected", "status": "live_capable", "description": "Accounting readiness and financial operations surface."},
+    {"id": "nova_payments", "name": "Nova Payments Readiness", "family": "nova", "audience": "commercial", "path": "/nova/payments/readiness", "connection": "connected", "status": "live_capable", "description": "Payments readiness checks without initiating unauthorized charges."},
+    {"id": "nova_freight", "name": "Nova Freight", "family": "nova", "audience": "commercial", "path": "/nova/freight", "connection": "connected", "status": "live_capable", "description": "Freight operations surface linked to AMICOR logistics work."},
+    {"id": "nova_signup", "name": "Nova Signup / Early Access", "family": "nova", "audience": "commercial", "path": "/nova/signup", "connection": "connected", "status": "live_capable", "description": "Customer signup and early-access onboarding."},
+    {"id": "nova_master_demo", "name": "Nova Master Demo", "family": "nova", "audience": "preview", "path": "/nova/master-demo", "connection": "preview", "status": "preview", "description": "Demonstration application for presentations. Not a production customer product."},
+    {"id": "nova_v3_lab", "name": "Nova V3 Lab", "family": "nova", "audience": "internal", "path": "/nova/v3-lab", "connection": "development", "status": "development", "description": "Internal development laboratory for Nova V3 experiments. Not a commercial product."},
 ]
 
 _RUNTIME_FUTURE: list[dict[str, Any]] = []
@@ -87,8 +88,30 @@ def product_integration_contract(product: dict[str, Any]) -> dict[str, Any]:
 def _enrich(product: dict[str, Any]) -> dict[str, Any]:
     row = deepcopy(product)
     row.setdefault("connection", row.get("status") or "future")
+    connection = str(row.get("connection") or "future")
+    if "audience" not in row:
+        if connection == "frozen":
+            row["audience"] = "frozen"
+        elif connection in {"future"}:
+            row["audience"] = "future"
+        elif connection in {"preview", "development"}:
+            row["audience"] = "preview" if connection == "preview" else "internal"
+        else:
+            row["audience"] = "commercial"
+    row.setdefault(
+        "description",
+        row.get("note") or f"{row.get('name')} — AMICOR product surface.",
+    )
     row["integration_contract"] = product_integration_contract(row)
     row["independent_usable"] = True
+    row["connection_label"] = {
+        "connected": "Connected",
+        "partially_connected": "Partially connected",
+        "preview": "Preview",
+        "development": "Internal development",
+        "future": "Future",
+        "frozen": "Production freeze",
+    }.get(connection, connection.replace("_", " ").title())
     return row
 
 

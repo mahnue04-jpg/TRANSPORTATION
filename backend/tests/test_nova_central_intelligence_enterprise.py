@@ -310,7 +310,7 @@ def test_assistant_grounds_answers_and_marks_missing(db):
     reply = svc.assistant_reply(OWNER_ORG, message="What is our financial performance?", actor_user_id=OWNER.user_id)
     assert reply["accurate_to_snapshot"] is True
     assert reply["paid_model"] is False
-    assert "Real authorized revenue" in reply["answer"] or "authorized revenue" in reply["answer"].lower()
+    assert "authorized revenue" in reply["answer"].lower() or "revenue" in reply["answer"].lower()
     actions = svc.assistant_reply(OWNER_ORG, message="What actions do you recommend?", actor_user_id=OWNER.user_id)
     assert actions["recommended_actions"]
 

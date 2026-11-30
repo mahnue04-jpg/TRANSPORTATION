@@ -5,12 +5,11 @@ from __future__ import annotations
 from typing import Any
 
 
-def _missing(label: str, value: Any) -> str | None:
-    if value is None or value == "unavailable" or value is False:
-        return label
-    if isinstance(value, dict) and value.get("available") is False:
-        return label
-    return None
+def _money(value: Any) -> str:
+    try:
+        return f"${float(value):,.2f}"
+    except Exception:
+        return "unavailable"
 
 
 def assistant_answer(snapshot: dict[str, Any], message: str) -> dict[str, Any]:
@@ -24,6 +23,8 @@ def assistant_answer(snapshot: dict[str, Any], message: str) -> dict[str, Any]:
     growth = snapshot.get("growth_readiness") or {}
     security = snapshot.get("security_and_emergency") or {}
     master = snapshot.get("master_intelligence") or {}
+    customers = snapshot.get("customers_and_opportunities") or []
+    contracts = snapshot.get("contracts_and_proposals") or snapshot.get("contracts_and_deliveries") or []
     sources: list[str] = ["workspace_snapshot"]
     missing: list[str] = []
     recommendations: list[str] = []
@@ -33,149 +34,163 @@ def assistant_answer(snapshot: dict[str, Any], message: str) -> dict[str, Any]:
             if label and label not in missing:
                 missing.append(label)
 
-    # Collect known gaps
     for item in finance.get("unavailable") or []:
-        add_missing(f"finance:{item}")
+        add_missing(str(item))
     if (finance.get("period_summaries") or {}).get("available") is False:
-        add_missing("period_revenue_rollups")
+        add_missing("period revenue summaries")
     if (finance.get("estimates") or {}).get("available") is False:
-        add_missing("financial_estimates")
+        add_missing("financial estimates")
     if not lifecycle.get("available"):
-        add_missing("opportunity_lifecycle_storage")
+        add_missing("full opportunity lifecycle history")
+
+    agents = health.get("agents") or []
+    agent_lines = []
+    for agent in agents:
+        name = agent.get("display_name") or agent.get("id")
+        state = agent.get("state") or "unknown"
+        summary = agent.get("executive_summary") or ""
+        agent_lines.append(f"{name}: {state}" + (f" — {summary}" if summary else ""))
 
     answer: str
-    if any(k in text for k in ("performance", "business", "kpi", "overview")):
+    if any(k in text for k in ("performance", "business", "kpi", "overview", "how are we")):
         answer = (
-            f"Business snapshot for tenant {snapshot.get('organization_id')}: "
-            f"{overview.get('growth_prospects', 0)} prospects "
-            f"({overview.get('synthetic_prospects', 0)} simulated / {overview.get('actual_prospects', 0)} actual), "
-            f"{overview.get('pending_approvals', 0)} pending approvals, "
-            f"real authorized revenue ${overview.get('real_authorized_revenue_usd', 0)}, "
-            f"synthetic ${overview.get('synthetic_revenue_usd', 0)}. "
-            f"Emergency pause is {'ON' if overview.get('emergency_paused') else 'OFF'}."
+            f"Business overview: {overview.get('growth_prospects', 0)} opportunities on file "
+            f"({overview.get('actual_prospects', 0)} actual, {overview.get('synthetic_prospects', 0)} simulated). "
+            f"Pending approvals: {overview.get('pending_approvals', 0)}. "
+            f"Authorized revenue on record: {_money(overview.get('real_authorized_revenue_usd', 0))}. "
+            f"Simulation lane remains {_money(overview.get('synthetic_revenue_usd', 0))} and is not customer billing. "
+            f"Emergency pause is {'active' if overview.get('emergency_paused') else 'off'}."
         )
         sources += ["executive_overview", "financial_intelligence"]
         if overview.get("pending_approvals"):
-            recommendations.append("Review Approval center for owner decisions")
-    elif any(k in text for k in ("agent", "health", "online", "verified", "degraded", "offline")):
-        states = health.get("state_counts") or {}
+            recommendations.append("Review the Approval Center for decisions waiting on you")
+    elif any(k in text for k in ("agent", "health", "online", "verified", "degraded", "offline", "status")):
         answer = (
-            f"Agent health states: {states}. "
-            f"Online: {', '.join(health.get('verified_online') or []) or 'none'}. "
-            f"Not online: {', '.join(health.get('not_verified') or []) or 'none'}. "
-            "Status is evidence-based; nothing is assumed online."
+            "Agent status uses verified service evidence only — idle is not treated as unhealthy. "
+            + (" ".join(agent_lines) if agent_lines else "No agent evidence is available yet.")
         )
         sources += ["agent_activity.health"]
-    elif any(k in text for k in ("customer", "relationship", "prospect", "opportunit", "pipeline", "shared", "fingerprint")):
-        counts = lifecycle.get("pipeline_counts") or {}
+    elif any(k in text for k in ("customer", "relationship", "prospect", "opportunit", "pipeline")):
+        if not customers:
+            answer = (
+                "There are no genuine customer opportunities recorded for this account yet. "
+                "That is an empty pipeline, not a system failure."
+            )
+        else:
+            names = ", ".join(
+                f"{c.get('company_name')} ({c.get('qualification_status') or c.get('status')})"
+                for c in customers[:5]
+            )
+            answer = (
+                f"There are {len(customers)} opportunity records. "
+                f"Recent examples: {names}. "
+                "Internal fingerprints stay hidden in the executive view."
+            )
+        sources += ["customers_and_opportunities", "sales_pipeline"]
+    elif any(k in text for k in ("contract", "proposal", "handoff", "signed")):
+        unsigned = [c for c in contracts if not c.get("signed")]
         answer = (
-            f"Opportunity lifecycle available={lifecycle.get('available')}. "
-            f"Pipeline counts: {counts}. "
-            f"Shared opportunity IDs are Work & Revenue fingerprints reused across Growth and Operations."
-        )
-        sources += ["opportunity_lifecycle", "customers_and_opportunities"]
-    elif any(k in text for k in ("contract", "proposal", "handoff")):
-        contracts = snapshot.get("contracts_and_proposals") or snapshot.get("contracts_and_deliveries") or []
-        answer = (
-            f"There are {len(contracts)} proposal/contract rows in the tenant snapshot. "
-            "Contracts are never auto-approved by Central Intelligence."
+            f"There are {len(contracts)} proposal or contract records. "
+            f"{len(unsigned)} are not signed contracts. "
+            "Central Intelligence never auto-signs agreements."
         )
         sources += ["contracts_and_proposals"]
     elif any(k in text for k in ("approv", "decision", "pending")):
         pending = (snapshot.get("approval_center") or {}).get("pending") or []
         durable = (snapshot.get("approval_center") or {}).get("durable_owner_approvals") or []
         answer = (
-            f"Pending proposal approvals: {len(pending)}. "
-            f"Durable executive owner approvals on file: {len(durable)}. "
-            "Mutations require JWT owner identity plus a durable approval record — not a client flag."
+            f"You have {len(pending)} proposal decision(s) waiting and "
+            f"{len(durable)} durable executive approval record(s) on file. "
+            "Sensitive actions still require your authenticated executive identity plus a durable approval."
         )
         sources += ["approval_center"]
-        if pending or durable:
-            recommendations.append("Process pending approvals before fulfillment connect")
-    elif any(k in text for k in ("revenue", "financial", "payment", "invoice", "stripe", "charge")):
+        if pending:
+            recommendations.append("Clear pending proposal decisions in Approval Center")
+    elif any(k in text for k in ("revenue", "financial", "payment", "invoice", "stripe", "charge", "money")):
         real = finance.get("real") or {}
         synth = finance.get("synthetic") or {}
         pending = finance.get("pending") or {}
         answer = (
-            f"Real authorized revenue: ${real.get('authorized_total_usd', 0)}. "
-            f"Pending (unconfirmed WR): ${pending.get('total_usd', 0)}. "
-            f"Synthetic lane: ${synth.get('actual_charge_usd', 0)} "
-            f"(customer_charged={synth.get('customer_charged')}). "
-            "Lanes stay separated; Stripe is not modified by CI."
+            f"Authorized actual revenue on record is {_money(real.get('authorized_total_usd', 0))}. "
+            f"Pending unconfirmed Work & Revenue is {_money(pending.get('total_usd', 0))}. "
+            f"The simulation lane shows {_money(synth.get('actual_charge_usd', 0))} and does not bill customers. "
+            "Missing financial rollups are identified as unavailable — not presented as zero."
         )
         sources += ["financial_intelligence"]
-    elif any(k in text for k in ("deliver", "deadline", "operations", "ops")):
-        ops = ((snapshot.get("operations_and_deliveries") or {}).get("summary")
-               or (snapshot.get("agent_activity") or {}).get("operations") or {})
+    elif any(k in text for k in ("deliver", "deadline", "operations", "ops", "fulfill")):
+        ops = (snapshot.get("operations_and_deliveries") or {}).get("summary") or {}
         answer = (
-            f"Operations delivery view: {ops}. "
-            "Synthetic fulfillment is advisory with execution disabled. "
-            "Delivery deadlines beyond available Ops task metadata are marked unavailable."
+            "Operations commercial readiness is tracked separately from autonomous execution. "
+            f"Assigned delivery items visible here: {ops.get('assigned_from_lifecycle', 0)}. "
+            "Autonomous execution remains disabled, and production synthetic fulfillment stays off until separately authorized."
         )
         sources += ["operations_and_deliveries"]
-        add_missing("delivery_deadlines")
-    elif any(k in text for k in ("product", "registry", "readiness")):
+        add_missing("delivery deadlines beyond available Operations records")
+    elif any(k in text for k in ("product", "registry", "catalog")):
         answer = (
-            f"Product registry lists {registry.get('count')} products. "
-            f"Connection matrix: {registry.get('by_connection')}. "
-            "Unfinished products are not claimed operational."
+            f"The product registry lists {registry.get('count', 0)} AMICOR surfaces. "
+            "Commercial, internal, preview, and future items are separated. "
+            "Incomplete products are not claimed as operational."
         )
         sources += ["product_management.registry"]
     elif any(k in text for k in ("security", "pause", "emergency", "alert", "unauthorized")):
         answer = (
-            f"Emergency pause={'ON' if security.get('emergency_paused') else 'OFF'}. "
-            f"Identity proof={security.get('identity_proof')}. "
-            f"Live email={security.get('live_email')}, Stripe charges={security.get('real_stripe_charges')}. "
-            "Cross-tenant access and unauthorized communications/payments/contracts are blocked."
+            f"Emergency pause is {'active' if security.get('emergency_paused') else 'off'}. "
+            "Live email and real customer charges remain blocked. "
+            "Cross-tenant access and unauthorized communications, payments, and contracts are denied."
         )
         sources += ["security_and_emergency"]
         if security.get("emergency_paused"):
-            recommendations.append("Resume Growth engine only after owner verification")
-    elif any(k in text for k in ("growth", "mailbox", "catalog", "tender", "discovery")):
-        catalog = (growth.get("commercial_service_catalog") or {})
+            recommendations.append("Confirm why Growth is paused before resuming")
+    elif any(k in text for k in ("growth", "mailbox", "tender", "discovery")):
+        catalog = growth.get("commercial_service_catalog") or {}
         answer = (
-            f"Growth catalog services: {catalog.get('count')}. "
-            f"Daily cap configured={((growth.get('schedules') or {}).get('daily_cap_configured'))} "
-            f"(max {((growth.get('schedules') or {}).get('daily_cap_max'))}). "
-            f"Live email disabled. Mailbox readiness available={((growth.get('mailbox') or {}).get('available'))}."
+            f"Growth is configured against {catalog.get('count', 0)} commercial service categories. "
+            "Live outbound email remains disabled until separately authorized. "
+            "Mailbox readiness can be checked without sending."
         )
         sources += ["growth_readiness"]
-    elif any(k in text for k in ("report", "analytic", "fail", "completed")):
+    elif any(k in text for k in ("report", "analytic", "week", "month", "daily")):
+        completed = (reports.get("completed_work") or {}).get("count")
+        failures = (reports.get("failures") or {}).get("count")
+        pending_decisions = (reports.get("pending_decisions") or {}).get("count")
         answer = (
-            f"Executive report generated_at={reports.get('generated_at_utc')}. "
-            f"Completed runs={(reports.get('completed_work') or {}).get('count')}, "
-            f"failures={(reports.get('failures') or {}).get('count')}, "
-            f"pending decisions={(reports.get('pending_decisions') or {}).get('count')}."
+            f"Latest executive report time: {reports.get('generated_at_utc') or 'unavailable'}. "
+            f"Completed Growth runs on record: {completed if completed is not None else 'unavailable'}. "
+            f"Problems recorded: {failures if failures is not None else 'unavailable'}. "
+            f"Pending decisions: {pending_decisions if pending_decisions is not None else 'unavailable'}."
         )
         sources += ["executive_report"]
     elif any(k in text for k in ("recommend", "action", "next", "should")):
         if overview.get("pending_approvals"):
             recommendations.append("Clear pending proposal approvals")
         if security.get("emergency_paused"):
-            recommendations.append("Investigate emergency pause before resuming agents")
-        if not (health.get("verified_online") or []):
-            recommendations.append("Verify agent storage/flags — no agents currently online")
+            recommendations.append("Investigate the emergency pause before resuming Growth")
+        if not customers:
+            recommendations.append("Expect an empty opportunity list until Growth produces qualified work")
         recommendations.append("Keep live email and Stripe live flags off until separately authorized")
-        answer = "Recommended executive actions: " + "; ".join(recommendations)
+        answer = "Recommended next actions: " + "; ".join(recommendations) + "."
         sources += ["executive_overview", "security_and_emergency", "approval_center"]
-    elif any(k in text for k in ("master intelligence", "intelligence", "summary")):
+    elif any(k in text for k in ("master intelligence", "intelligence", "summary", "insight")):
+        insights = master.get("insights") or []
+        alerts = master.get("alerts") or []
         answer = (
-            f"Master Intelligence summary: {master.get('summary') or 'unavailable'}. "
-            f"Signals={master.get('signals')}."
+            (master.get("executive_summary") or master.get("summary") or "No Master Intelligence summary is available.")
+            + ((" Insights: " + " ".join(insights)) if insights else "")
+            + ((" Alerts: " + " ".join(alerts)) if alerts else "")
         )
         sources += ["master_intelligence"]
     else:
         answer = (
-            "Nova Master Intelligence can answer business performance, agent health, customers, "
-            "contracts, opportunities, approvals, finance, deliveries, products, security, growth readiness, "
-            "and recommended actions — grounded only in workspace records. "
-            f"Verified online agents: {', '.join(overview.get('agents_verified_online') or []) or 'none'}."
+            "I can explain business status, agent activity, revenue, opportunities, contracts, "
+            "approvals, deliveries, products, and security using only your workspace records. "
+            "Ask about a specific topic for a focused answer."
         )
-        sources += ["executive_overview", "assistant"]
-        recommendations.append("Ask a specific topic such as approvals, revenue, or agent health")
+        sources += ["assistant"]
+        recommendations.append("Try asking about revenue, agents, opportunities, or pending approvals")
 
     if missing:
-        answer += " Missing/unavailable: " + ", ".join(missing) + "."
+        answer += " Unavailable information: " + ", ".join(missing) + "."
 
     return {
         "status": "answered",

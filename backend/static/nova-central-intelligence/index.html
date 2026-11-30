@@ -11,7 +11,7 @@
   <aside class="side" aria-label="Master Workspace navigation">
     <p class="brand-kicker">AMICOR Nova</p>
     <h1 class="brand-title">Central Intelligence</h1>
-    <p class="brand-sub">Master Workspace · issue #542</p>
+    <p class="brand-sub">Master Workspace</p>
     <nav class="nav" id="section-nav">
       <button type="button" data-section="overview" aria-current="true">Executive overview</button>
       <button type="button" data-section="master">Master Intelligence</button>
@@ -29,9 +29,10 @@
       <button type="button" data-section="settings">System settings</button>
     </nav>
     <div class="side-links">
-      <a href="/nova/growth/owner">Growth (independent)</a>
+      <a href="/nova/growth/owner">Growth</a>
       <a href="/nova/work">Work &amp; Revenue</a>
-      <a href="/nova">Nova Home</a>
+      <a href="/nova/anonymous-operations">Operations</a>
+      <a href="/nova" id="nova-home-link">Nova Home</a>
     </div>
   </aside>
 
@@ -39,137 +40,129 @@
     <div class="mobile-nav" aria-label="Mobile section navigation">
       <div class="nav-scroll" id="mobile-section-nav"></div>
     </div>
+
     <div class="topbar">
       <div>
-        <h1>Nova Central Intelligence — Master Workspace</h1>
-        <p>Coordinates Growth, Work &amp; Revenue, and Operations with shared opportunity IDs, durable owner approvals, and auditable synthetic fulfillment. Dashboard is read-only. Live email and customer charges stay off.</p>
+        <h1>Nova Central Intelligence</h1>
+        <p>Private executive workspace for Growth, Work &amp; Revenue, and Operations. Read-only. Live email and customer charges stay off.</p>
       </div>
-      <div class="badges" id="status-badges"><span class="badge">Loading…</span></div>
+      <div class="badges" id="status-badges"><span class="badge">Sign in required</span></div>
     </div>
 
-    <div id="banner" role="status">Sign in as the AMICOR owner to load tenant-scoped, read-only workspace state.</div>
+    <div id="banner" role="status">Sign in with your AMICOR executive account to open the Master Workspace.</div>
 
-    <section class="panel span-12" aria-label="Owner sign-in">
-      <h2>Owner session</h2>
-      <p class="hint">Executive JWT identity required. Client approval flags are not identity proof. Simulated records are labeled separately from actual activity.</p>
-      <form class="login" id="login-form">
-        <label>Email<input id="login-email" type="email" autocomplete="username" required value="admin@amicor.local" /></label>
-        <label>Password<input id="login-password" type="password" autocomplete="current-password" required /></label>
+    <section class="panel span-12" id="session-panel" aria-label="Executive session">
+      <div id="signed-out-session">
+        <h2>Sign in</h2>
+        <p class="hint">Use your authorized AMICOR executive account. Passwords are never displayed or logged by this workspace.</p>
+        <form class="login" id="login-form">
+          <label>Email<input id="login-email" type="email" autocomplete="username" required value="admin@amicor.local" /></label>
+          <label>Password<input id="login-password" type="password" autocomplete="current-password" required /></label>
+          <div class="actions">
+            <button class="primary" type="submit">Sign in</button>
+          </div>
+        </form>
+      </div>
+      <div id="signed-in-session" hidden>
+        <h2>Executive session</h2>
+        <div class="session-card" id="session-card"></div>
         <div class="actions">
-          <button class="primary" type="submit">Sign in</button>
           <button class="secondary" type="button" id="refresh-btn">Refresh workspace</button>
           <button class="secondary" type="button" id="sign-out">Sign out</button>
         </div>
-      </form>
+      </div>
     </section>
 
-    <div class="grid" id="workspace-root">
+    <div class="grid" id="workspace-root" hidden>
       <section class="panel section active span-12" id="section-overview" data-section-panel="overview">
         <h2>Executive overview</h2>
-        <p class="hint">Verified service health only. Unavailable values stay unavailable. No fabricated counts.</p>
+        <p class="hint">Business posture from authorized workspace records. Zero means no activity; unavailable means the data source is not present.</p>
         <div class="metrics" id="overview-metrics"></div>
+        <div class="chart-row" id="overview-charts"></div>
       </section>
 
       <section class="panel section span-12" id="section-master" data-section-panel="master">
         <h2>Master Intelligence</h2>
-        <p class="hint">Cross-agent signals grounded in workspace evidence.</p>
-        <pre class="mono" id="master-json"></pre>
+        <p class="hint">Executive summary, insights, alerts, and recommended next actions.</p>
+        <div id="master-content"></div>
       </section>
 
       <section class="panel section span-12" id="section-agents" data-section-panel="agents">
         <h2>Agent activity and controls</h2>
-        <p class="hint">States: online, degraded, offline, disabled, unverified. Evidence-based only.</p>
+        <p class="hint">Service availability is evidence-based. Idle is not treated as unhealthy. Integration permissions are shown separately.</p>
         <div class="health-list" id="health-list"></div>
-        <pre class="mono" id="agents-json" style="margin-top:0.75rem"></pre>
       </section>
 
       <section class="panel section span-12" id="section-customers" data-section-panel="customers">
         <h2>Customers and opportunities</h2>
-        <p class="hint">Shared opportunity identifiers are Work &amp; Revenue fingerprints.</p>
-        <div style="overflow:auto">
-          <table>
-            <thead><tr><th>Kind</th><th>Company</th><th>Opportunity</th><th>Status</th><th>Shared ID</th></tr></thead>
-            <tbody id="opportunities-body"></tbody>
-          </table>
-        </div>
+        <p class="hint">Company, service need, qualification, and next step. Technical identifiers stay in diagnostics.</p>
+        <div id="customers-content"></div>
       </section>
 
       <section class="panel section span-12" id="section-pipeline" data-section-panel="pipeline">
         <h2>Sales pipeline</h2>
-        <p class="hint">Discovery through revenue reconciliation across Growth, Work &amp; Revenue, and Operations.</p>
+        <p class="hint">Discovery through delivery. Empty stages mean no work in that step yet.</p>
+        <div class="pipeline" id="pipeline-visual"></div>
         <div class="metrics" id="pipeline-metrics"></div>
-        <pre class="mono" id="pipeline-json" style="margin-top:0.75rem"></pre>
       </section>
 
       <section class="panel section span-12" id="section-contracts" data-section-panel="contracts">
         <h2>Contracts and proposals</h2>
-        <p class="hint">Never auto-approved. Charge flags remain off unless independently authorized elsewhere.</p>
-        <div style="overflow:auto">
-          <table>
-            <thead><tr><th>Proposal</th><th>Handoff</th><th>Price approved</th><th>Charge</th></tr></thead>
-            <tbody id="contracts-body"></tbody>
-          </table>
-        </div>
+        <p class="hint">Genuine proposals and contracts. Unsigned work is never presented as signed.</p>
+        <div id="contracts-content"></div>
       </section>
 
       <section class="panel section span-12" id="section-operations" data-section-panel="operations">
         <h2>Operations and deliveries</h2>
-        <p class="hint">Synthetic advisory path with restart-safe shared opportunity IDs. Execution disabled.</p>
-        <pre class="mono" id="operations-json"></pre>
+        <p class="hint">Service delivery status and assigned work. Test fulfillment details stay in diagnostics.</p>
+        <div id="operations-content"></div>
       </section>
 
       <section class="panel section span-12" id="section-finance" data-section-panel="finance">
         <h2>Financial intelligence</h2>
-        <p class="hint">Actual, pending, estimates, and synthetic lanes stay separated. Read-only. Stripe untouched.</p>
+        <p class="hint">Actual revenue is separated from simulations. Unavailable figures are labeled, never forced to zero.</p>
         <div class="two-col" id="finance-lanes"></div>
-        <div class="metrics" id="finance-metrics" style="margin-top:0.75rem"></div>
-        <pre class="mono" id="finance-json" style="margin-top:0.75rem"></pre>
+        <div class="metrics" id="finance-metrics"></div>
       </section>
 
       <section class="panel section span-12" id="section-products" data-section-panel="products">
         <h2>Product management</h2>
-        <p class="hint">Full AMICOR registry with connection matrix. Unfinished products are not claimed operational.</p>
-        <div style="overflow:auto">
-          <table>
-            <thead><tr><th>Product</th><th>Family</th><th>Connection</th><th>Path</th></tr></thead>
-            <tbody id="products-body"></tbody>
-          </table>
-        </div>
-        <pre class="mono" id="products-json" style="margin-top:0.75rem"></pre>
+        <p class="hint">Official AMICOR names, descriptions, and connection status. Incomplete products are not claimed operational.</p>
+        <div id="products-content"></div>
       </section>
 
       <section class="panel section span-12" id="section-approvals" data-section-panel="approvals">
         <h2>Approval center</h2>
-        <p class="hint">Durable server-side owner approvals bound to JWT identity. Client flags are not proof.</p>
+        <p class="hint">Pending owner decisions in business language. Production remains read-only while fulfillment is disabled.</p>
         <div id="approvals-list"></div>
-        <div class="actions" style="margin-top:0.75rem">
-          <label class="hint">Prospect ID
-            <input id="fulfill-prospect" class="mono" style="display:block;min-width:18rem;margin-top:0.25rem" placeholder="synthetic prospect id" />
-          </label>
-          <button class="secondary" type="button" id="grant-approval">Grant durable owner approval</button>
-          <button class="primary" type="button" id="connect-fulfillment">Connect authorized fulfillment</button>
-        </div>
-        <pre class="mono" id="fulfillment-out" style="margin-top:0.75rem"></pre>
       </section>
 
       <section class="panel section span-12" id="section-security" data-section-panel="security">
         <h2>Security and emergency controls</h2>
-        <p class="hint">Pause, tenant isolation, least privilege, blocked unauthorized external actions.</p>
-        <pre class="mono" id="security-json"></pre>
+        <p class="hint">Active protections, communication restrictions, and emergency pause status.</p>
+        <div id="security-content"></div>
+        <details class="diagnostics">
+          <summary>Protected technical diagnostics</summary>
+          <pre class="mono" id="security-diagnostics"></pre>
+        </details>
       </section>
 
       <section class="panel section span-12" id="section-reports" data-section-panel="reports">
         <h2>Reports and analytics</h2>
-        <p class="hint">Executive report with timestamps and supporting evidence.</p>
-        <pre class="mono" id="reports-json"></pre>
+        <p class="hint">Business reporting from authoritative workspace evidence.</p>
+        <div id="reports-content"></div>
+        <details class="diagnostics">
+          <summary>Technical evidence</summary>
+          <pre class="mono" id="reports-diagnostics"></pre>
+        </details>
       </section>
 
       <section class="panel section span-12" id="section-assistant" data-section-panel="assistant">
-        <h2>Conversational Nova assistant</h2>
-        <p class="hint">Master Intelligence answers grounded in workspace records. No paid model calls. Read-only.</p>
+        <h2>Conversational Nova</h2>
+        <p class="hint">Clear business answers grounded in your workspace. No paid model providers.</p>
         <form class="assistant" id="assistant-form">
           <label>Ask Nova
-            <textarea id="assistant-input" rows="3" maxlength="2000" placeholder="Ask about performance, approvals, revenue, products, or security"></textarea>
+            <textarea id="assistant-input" rows="3" maxlength="2000" placeholder="Ask about revenue, agents, opportunities, approvals, or next actions"></textarea>
           </label>
           <div class="actions"><button class="primary" type="submit">Ask Nova</button></div>
         </form>
@@ -178,8 +171,12 @@
 
       <section class="panel section span-12" id="section-settings" data-section-panel="settings">
         <h2>System settings</h2>
-        <p class="hint">Flags and safety posture. Live transports remain off.</p>
-        <pre class="mono" id="settings-json"></pre>
+        <p class="hint">Understandable configuration summaries. Credentials and infrastructure details stay protected.</p>
+        <div id="settings-content"></div>
+        <details class="diagnostics">
+          <summary>Protected technical diagnostics</summary>
+          <pre class="mono" id="settings-diagnostics"></pre>
+        </details>
       </section>
     </div>
   </main>

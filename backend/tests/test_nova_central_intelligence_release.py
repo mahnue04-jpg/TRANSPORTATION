@@ -228,7 +228,8 @@ def test_verified_health_not_assumed_online(db):
     assert health["assumed_online"] is False
     growth = next(item for item in health["agents"] if item["id"] == "growth_engine")
     assert growth["verified"] is True
-    assert growth["state"] in {"online", "degraded"}
+    assert growth["state"] == "online"
+    assert growth.get("activity_level") in {"idle", "active", "ready"}
     assert set(health["states"]) >= {"online", "degraded", "offline", "disabled", "unverified"}
 
 
@@ -366,7 +367,7 @@ def test_assistant_reports_workspace_facts(db):
     reply = svc.assistant_reply(org, message="How many products are registered?", actor_user_id="owner-1")
     assert str(snap["product_management"]["registry"]["count"]) in reply["answer"]
     money = svc.assistant_reply(org, message="What is the real revenue summary?", actor_user_id="owner-1")
-    assert "Real authorized revenue" in money["answer"]
+    assert "authorized" in money["answer"].lower() and "revenue" in money["answer"].lower()
     assert money["accurate_to_snapshot"] is True
 
 
