@@ -61,7 +61,7 @@ def dispatch_ready(engine, org_id: str, *, now: datetime, actor_user_id: str | N
         "live_send": False,
         "cost_usd": 0,
         "charge": False,
-        "provider": "mock_email",
+        "provider": getattr(engine.mailer, "name", "mock_email"),
     }
     if settings.emergency_paused or not (settings.controls_json or {}).get("outreach"):
         result["status"] = "paused" if settings.emergency_paused else "outreach_off"
@@ -77,7 +77,7 @@ def dispatch_ready(engine, org_id: str, *, now: datetime, actor_user_id: str | N
         engine.db.query(GaEngineOutreach)
         .filter(
             GaEngineOutreach.organization_id == org_id,
-            GaEngineOutreach.status == "sent_mock",
+            GaEngineOutreach.status.in_(("sent_mock", "sent_authorized")),
             GaEngineOutreach.created_at >= day_start_utc,
         )
         .count()
@@ -135,15 +135,19 @@ def dispatch_ready(engine, org_id: str, *, now: datetime, actor_user_id: str | N
                 "subject": f"AMICOR — {prospect.company_name}"[:120],
                 "body": row.body,
                 "to": prospect.email,
-                "live": False,
+                "marketing_consent": True,
                 "organization_id": org_id,
             },
         )
         row.attempt_number = int(row.attempt_number or 0) + 1
-        if delivery.status == "sent_mock" and not delivery.error_code:
-            row.status = "sent_mock"
+        authorized = delivery.provider == "amicor_smtp" and delivery.status == "sent"
+        if delivery.status in {"sent_mock", "sent"} and not delivery.error_code:
+            row.status = "sent_authorized" if authorized else "sent_mock"
+            row.messages_sent = authorized
             already += 1
             result["dispatched"] += 1
+            if authorized:
+                result["messages_sent"] += 1
         else:
             row.status = (delivery.error_code or delivery.status or "suppressed")[:40]
             result["deferred"] += 1
@@ -153,8 +157,14 @@ def dispatch_ready(engine, org_id: str, *, now: datetime, actor_user_id: str | N
         entity_type="engine_outreach",
         actor_user_id=actor_user_id,
         summary="Outreach drafts reviewed",
-        payload={"dispatched": result["dispatched"], "messages_sent": 0, "live_send": False, "cost_usd": 0},
+        payload={
+            "dispatched": result["dispatched"],
+            "messages_sent": result["messages_sent"],
+            "live_send": result["messages_sent"] > 0,
+            "cost_usd": 0,
+        },
     )
+    result["live_send"] = result["messages_sent"] > 0
     engine.db.commit()
     return result
 

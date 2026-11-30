@@ -289,10 +289,23 @@ async def lifespan(app: FastAPI):
             raise RuntimeError(f"Isolated Growth {label} bootstrap denied: " + reason)
         logger.warning(
             "Isolated Growth %s startup: skipping platform schema/seed/bootstrap "
-            "and background workers; request handlers remain subject to normal auth.",
+            "and unrelated background workers; request handlers remain subject to normal auth.",
             label,
         )
+        # The authorized Growth scheduler is the only background loop this launcher starts.
+        from app.core.nova.growth_agent.flags import engine_schedule_enabled
+
+        if engine_schedule_enabled():
+            from app.core.nova.growth_agent.engine_schedule import start_runtime_engine_schedule
+            from app.db.session import SessionLocal
+
+            start_runtime_engine_schedule(SessionLocal, poll_seconds=900.0)
+            logger.info("Isolated Growth launcher started the authorized engine scheduler.")
         yield
+        if engine_schedule_enabled():
+            from app.core.nova.growth_agent.engine_schedule import stop_runtime_engine_schedule
+
+            stop_runtime_engine_schedule(timeout=5.0)
         return
 
     app_startup.register_shutdown_handlers()

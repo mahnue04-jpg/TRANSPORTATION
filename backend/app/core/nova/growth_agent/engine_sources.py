@@ -22,6 +22,29 @@ def _country(location: str) -> str:
     return "INTL"
 
 
+_CONTRACT_PROVIDERS = {"sam_gov", "mn_osp"}
+_EMPLOYMENT_PROVIDERS = {"remotive", "remoteok", "jobicy"}
+_CONTRACT_TEXT = ("rfp", "solicitation", "request for proposal", "contract opportunity", "vendor opportunity")
+_BUYER_RANK = {"contract": 0, "unspecified": 1, "employment": 2}
+
+
+def buyer_kind(job: dict[str, Any]) -> str:
+    """Contract and solicitation notices outrank ordinary employment listings."""
+    provider = str(job.get("provider_id") or "").strip().lower()
+    job_type = str(job.get("job_type") or "").strip().lower()
+    contract_type = str(job.get("contract_type") or "").strip().lower()
+    blob = " ".join(
+        str(job.get(key) or "")
+        for key in ("title", "description", "summary", "contract_type")
+    ).lower()
+    contract_text = any(token in contract_type or token in blob for token in _CONTRACT_TEXT)
+    if provider in _CONTRACT_PROVIDERS or job_type == "contract" or contract_text:
+        return "contract"
+    if provider in _EMPLOYMENT_PROVIDERS or job_type in {"job", "full_time", "employment"}:
+        return "employment"
+    return "unspecified"
+
+
 def buyers_from_public_jobs(jobs: RawJobs, services: list[str]) -> list[dict[str, Any]]:
     """Keep cited business listings that match the owner's service catalog."""
     catalog = [item.strip().lower() for item in services if str(item).strip()]
@@ -37,6 +60,7 @@ def buyers_from_public_jobs(jobs: RawJobs, services: list[str]) -> list[dict[str
         if catalog and not any(service in haystack for service in catalog):
             continue
         email = str(job.get("email") or "").strip().lower()
+        kind = buyer_kind(job)
         found.append({
             "company_name": company[:200],
             "title": title[:200],
@@ -47,7 +71,10 @@ def buyers_from_public_jobs(jobs: RawJobs, services: list[str]) -> list[dict[str
             "summary": summary[:500],
             "email": email[:254],
             "inbound": False,
+            "buyer_kind": kind,
+            "provider_id": str(job.get("provider_id") or "")[:40],
         })
+    found.sort(key=lambda item: (_BUYER_RANK[str(item["buyer_kind"])], str(item["company_name"]).casefold()))
     return found
 
 
@@ -87,7 +114,12 @@ class PermittedResearch:
                     continue
                 permitted.append(meta.provider_id)
             try:
-                payload = search_multi_source_jobs(query, limit=20, provider_ids=permitted)
+                payload = search_multi_source_jobs(
+                    query,
+                    limit=20,
+                    provider_ids=permitted,
+                    include_simulated=False,
+                )
                 jobs = list(payload.get("jobs") or [])
                 status = "live"
                 providers = list(payload.get("providers_queried") or permitted)

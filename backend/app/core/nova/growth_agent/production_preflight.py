@@ -59,6 +59,13 @@ def validate(environment: dict[str, str]) -> tuple[bool, str]:
     ):
         if not _disabled(environment, name):
             return False, "Unsafe Growth runtime flag enabled"
+    schedule = environment.get("NOVA_GROWTH_ENGINE_SCHEDULE_ENABLED", "").strip().lower()
+    if schedule in {"1", "true", "yes", "on"}:
+        surface = environment.get("NOVA_GROWTH_AGENT_ENABLED", "").strip().lower()
+        if surface not in {"1", "true", "yes", "on"}:
+            return False, "Authorized Growth scheduler requires the Growth surface flag"
+    elif schedule not in {"", "false", "0", "no", "off"}:
+        return False, "Growth scheduler flag is invalid"
     if environment.get("NOVA_GROWTH_LIVE_PRICE_ID", "").strip() != _LIVE_PRICE:
         return False, "Approved live price required"
     live_key = environment.get("STRIPE_GROWTH_LIVE_SECRET_KEY", "").strip()

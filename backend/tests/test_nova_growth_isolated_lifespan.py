@@ -73,6 +73,58 @@ def test_isolated_lifespan_denies_production(monkeypatch):
         asyncio.run(run())
 
 
+def test_isolated_production_launcher_starts_only_the_growth_scheduler(monkeypatch):
+    env = {
+        "NOVA_GA_ISOLATED_SKIP_DB_BOOTSTRAP": "true",
+        "APP_ENV": "production",
+        "AMICOR_ENVIRONMENT": "production",
+        "ENVIRONMENT": "production",
+        "RENDER_GIT_COMMIT": "c" * 40,
+        "NOVA_GA_APPROVED_PRODUCTION_SHA": "c" * 40,
+        "DATABASE_URL": "postgresql://user:secret@dpg-d8uvfcugvqtc73bkgj10-a/amicor",
+        "NOVA_GROWTH_AGENT_ENABLED": "true",
+        "NOVA_GROWTH_ENGINE_SCHEDULE_ENABLED": "true",
+        "NOVA_GROWTH_AGENT_BACKGROUND_WORKER": "false",
+        "NOVA_GROWTH_AGENT_RETENTION_SCHEDULE_ENABLED": "false",
+        "NOVA_GROWTH_AGENT_RETENTION_DELETE_ENABLED": "false",
+        "NOVA_GROWTH_AGENT_DEMO_MODE": "false",
+        "NOVA_STRIPE_LIVE_ENABLED": "false",
+        "NOVA_GROWTH_PRODUCTION_SCHEMA_APPROVED": "false",
+        "NOVA_GROWTH_LIVE_PRICE_ID": "price_1UhF8rBCDlIbm4gm9w6RN9JJ",
+    }
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    started = {"scheduler": 0, "worker": 0}
+
+    def start_scheduler(*args, **kwargs):
+        started["scheduler"] += 1
+
+    def start_worker(*args, **kwargs):
+        started["worker"] += 1
+
+    monkeypatch.setattr(
+        "app.core.nova.growth_agent.engine_schedule.start_runtime_engine_schedule",
+        start_scheduler,
+    )
+    monkeypatch.setattr(
+        "app.core.nova.growth_agent.engine_schedule.stop_runtime_engine_schedule",
+        lambda timeout=5.0: None,
+    )
+    monkeypatch.setattr(
+        "app.core.nova.growth_agent.worker.start_runtime_worker",
+        start_worker,
+    )
+    monkeypatch.setattr(main_module, "init_db", _boom)
+    monkeypatch.setattr(main_module.app_startup, "register_shutdown_handlers", _boom)
+
+    async def run():
+        async with main_module.lifespan(main_module.app):
+            assert started["scheduler"] == 1
+            assert started["worker"] == 0
+
+    asyncio.run(run())
+
+
 def test_isolated_lifespan_denies_worker_on(monkeypatch):
     env = _safe_env()
     env["NOVA_GROWTH_AGENT_BACKGROUND_WORKER"] = "true"

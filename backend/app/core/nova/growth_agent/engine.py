@@ -17,6 +17,12 @@ from sqlalchemy import inspect
 from sqlalchemy.orm import Session
 
 from app.core.nova.growth_agent.engine_schedule import run_due
+from app.core.nova.growth_agent.authorized_mail import (
+    AuthorizedAmicorMailer,
+    AuthorizedInbox,
+    authorized_email_configured,
+    authorized_inbox_configured,
+)
 from app.core.nova.growth_agent.engine_sources import PermittedResearch, ReplyMailbox
 from app.core.nova.growth_agent.errors import GrowthAgentError
 from app.core.nova.growth_agent.flags import REAL_CALENDAR_WRITE, REAL_EMAIL_SEND, REAL_SMS_SEND
@@ -143,8 +149,18 @@ class GrowthEngine:
         self.svc = GrowthAgentService(db)
         self.directory = directory or WorkRevenueDirectory(db)
         self.source = source or PermittedResearch()
-        self.mailbox = mailbox or ReplyMailbox()
-        self.mailer = mailer or MockEmailAdapter()
+        if mailbox is not None:
+            self.mailbox = mailbox
+        elif authorized_inbox_configured():
+            self.mailbox = AuthorizedInbox(db)
+        else:
+            self.mailbox = ReplyMailbox()
+        if mailer is not None:
+            self.mailer = mailer
+        elif authorized_email_configured():
+            self.mailer = AuthorizedAmicorMailer()
+        else:
+            self.mailer = MockEmailAdapter()
         self._research_meta: dict[str, Any] = {}
 
     def require_storage(self) -> None:
@@ -235,6 +251,8 @@ class GrowthEngine:
         row.spending_limit_usd = spend
         row.external_actions_enabled = bool(payload.get("external_actions_enabled", row.external_actions_enabled))
         row.controls_json = controls
+        if "suppression" in payload:
+            row.suppression_json = [str(item).strip() for item in payload.get("suppression") or [] if str(item).strip()][:50]
         row.updated_at = _now()
         self.db.commit()
         return self.public_settings(row)
@@ -441,6 +459,7 @@ class GrowthEngine:
             "duplicates": 0,
             "disqualified": 0,
             "capped": 0,
+            "suppressed": 0,
             "replies": 0,
             "appointments": 0,
             "proposals": 0,
@@ -479,7 +498,15 @@ class GrowthEngine:
                     continue
                 score, reason, clean = prepared
                 scored.append((score, reason, clean))
-            scored.sort(key=lambda item: item[0], reverse=True)
+            scored.sort(
+                key=lambda item: (
+                    {"contract": 0, "unspecified": 1, "employment": 2}.get(
+                        str(item[2].get("buyer_kind") or "unspecified"),
+                        1,
+                    ),
+                    -item[0],
+                )
+            )
             qualified_budget = int(settings.daily_cap)
             for score, reason, clean in scored:
                 qualified = self._store_prospect(
@@ -564,8 +591,7 @@ class GrowthEngine:
             opportunity_title=title,
             source_url=source_url,
         )
-        suppressed = {str(item).casefold() for item in (settings.suppression_json or [])}
-        if fingerprint in seen or company.casefold() in suppressed:
+        if fingerprint in seen:
             report["duplicates"] += 1
             return None
         seen.add(fingerprint)
@@ -576,6 +602,11 @@ class GrowthEngine:
         )
         if existing is not None:
             report["duplicates"] += 1
+            return None
+        suppressed = {str(item).casefold() for item in (settings.suppression_json or [])}
+        if company.casefold() in suppressed:
+            report["suppressed"] += 1
+            report["discoveries"] += 1
             return None
         report["work_revenue"]["checked"] += 1
         work = self.directory.lookup(
@@ -603,6 +634,7 @@ class GrowthEngine:
             "summary": str(record.get("summary") or "")[:500],
             "email": str(record.get("email") or "").strip().lower()[:254],
             "inbound": bool(record.get("inbound")),
+            "buyer_kind": str(record.get("buyer_kind") or "unspecified")[:20],
             "marketing_consent": record.get("marketing_consent") is True,
             "work_result": work,
         }
@@ -621,6 +653,10 @@ class GrowthEngine:
             if country not in allowed:
                 return 0, "outside_geography"
         score = 60 + min(hits, 3) * 10
+        if record.get("buyer_kind") == "contract":
+            score += 15
+        elif record.get("buyer_kind") == "employment":
+            score -= 15
         if record.get("inbound"):
             score += 10
         return min(score, 100), "service_fit"

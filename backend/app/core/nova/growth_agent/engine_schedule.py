@@ -82,9 +82,9 @@ def run_due(engine, org_id: str, *, now: datetime, actor_user_id: str | None) ->
         "monitor": monitor,
         "follow_up": follow,
         "report": report,
-        "messages_sent": 0,
+        "messages_sent": int((follow or {}).get("messages_sent") or 0),
         "cost_usd": 0,
-        "live_send": False,
+        "live_send": bool((follow or {}).get("live_send")),
         "charge": False,
     }
 

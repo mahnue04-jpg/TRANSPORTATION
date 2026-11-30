@@ -89,6 +89,25 @@ def test_public_sales_open_live_checkout_without_entitling_unpaid(monkeypatch):
     assert authenticated_live_checkout_allowed() is False
 
 
+def test_preflight_allows_the_growth_scheduler_without_other_workers():
+    environment = _env()
+    environment["NOVA_GROWTH_AGENT_ENABLED"] = "true"
+    environment["NOVA_GROWTH_ENGINE_SCHEDULE_ENABLED"] = "true"
+    ok, detail = validate(environment)
+    assert ok is True, detail
+    unsafe = dict(environment)
+    unsafe["NOVA_GROWTH_AGENT_BACKGROUND_WORKER"] = "true"
+    assert validate(unsafe)[0] is False
+
+
+def test_preflight_rejects_scheduler_without_the_growth_surface():
+    environment = _env()
+    environment["NOVA_GROWTH_ENGINE_SCHEDULE_ENABLED"] = "true"
+    ok, detail = validate(environment)
+    assert ok is False
+    assert detail == "Authorized Growth scheduler requires the Growth surface flag"
+
+
 def test_wrong_price_is_rejected():
     env = _env()
     env["NOVA_GROWTH_LIVE_PRICE_ID"] = "price_other"

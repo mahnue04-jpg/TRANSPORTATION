@@ -18,9 +18,11 @@ from sqlalchemy.pool import StaticPool
 
 os.environ["NOVA_GROWTH_AGENT_ENABLED"] = "true"
 
+from app.core.nova.growth_agent.authorized_mail import AuthorizedInbox, _owner_mailbox_replies
 from app.core.nova.growth_agent.engine import GrowthEngine
 from app.core.nova.growth_agent.engine_schedule import EngineScheduleLoop, start_runtime_engine_schedule
-from app.core.nova.growth_agent.engine_sources import PermittedResearch, ReplyMailbox
+from app.core.nova.growth_agent.engine_sources import PermittedResearch, ReplyMailbox, buyers_from_public_jobs
+from app.core.nova.growth_agent.errors import GrowthAgentError
 from app.core.nova.growth_agent.flags import REAL_EMAIL_SEND, live_flags
 from app.core.nova.growth_agent.models import GaEngineOutreach, GaEngineProspect, GaEngineRun
 from app.core.nova.growth_agent.schema_ensure import ensure_growth_agent_schema
@@ -91,6 +93,193 @@ def _engine(db, org: str, jobs=None, mailbox=None, directory=None) -> GrowthEngi
     )
     engine.save_settings(org, {"preset": "amicor", "approved_channels": ["email"]})
     return engine
+
+
+def test_public_contract_notices_rank_ahead_of_employment_listings():
+    jobs = [
+        {
+            "title": "Supervised intake coordinator",
+            "company_name": "Remote Hire",
+            "description": "Needs supervised intake.",
+            "url": "https://remotive.com/remote-jobs/remote-hire",
+            "provider_id": "remotive",
+            "job_type": "job",
+            "candidate_required_location": "USA",
+        },
+        {
+            "title": "Supervised intake solicitation",
+            "company_name": "County Procurement",
+            "description": "Request for proposal for supervised intake services.",
+            "url": "https://osp.admin.mn.gov/notice/county-procurement",
+            "provider_id": "mn_osp",
+            "candidate_required_location": "USA",
+        },
+    ]
+    rows = buyers_from_public_jobs(jobs, ["supervised intake"])
+    assert [row["company_name"] for row in rows] == ["County Procurement", "Remote Hire"]
+    assert rows[0]["buyer_kind"] == "contract"
+    assert rows[1]["buyer_kind"] == "employment"
+
+
+def test_daily_cap_keeps_the_contract_buyer_when_only_one_slot_remains(db):
+    engine = _engine(db, "org-rank")
+    engine.save_settings("org-rank", {"daily_cap": 1})
+    records = [
+        {
+            "company_name": "Remote Hire",
+            "title": "Supervised intake coordinator",
+            "source_url": "https://remotive.com/remote-jobs/remote-hire",
+            "summary": "Needs supervised intake.",
+            "country": "US",
+            "email": "jobs@remote.example",
+            "buyer_kind": "employment",
+        },
+        {
+            "company_name": "County Procurement",
+            "title": "Supervised intake solicitation",
+            "source_url": "https://osp.admin.mn.gov/notice/county-procurement",
+            "summary": "Request for proposal for supervised intake.",
+            "country": "US",
+            "email": "bids@county.example",
+            "buyer_kind": "contract",
+        },
+    ]
+    report = engine.run("org-rank", now=DAY, records=records, replies=[], actor_user_id="owner-1")
+    assert report["qualified"] == 1
+    assert report["capped"] == 1
+    kept = db.query(GaEngineProspect).filter_by(status="qualified").one()
+    assert kept.company_name == "County Procurement"
+
+
+def test_authorized_amicor_mail_sends_only_after_consent(db, monkeypatch):
+    monkeypatch.setenv("NOVA_GROWTH_AUTHORIZED_EMAIL", "true")
+    monkeypatch.setenv("MARKETING_SMTP_HOST", "smtp.example.test")
+    monkeypatch.setenv("MARKETING_SMTP_FROM", "AMICOR <growth@amicor.example>")
+    sent: list[str] = []
+
+    class _Smtp:
+        def __init__(self, host, port, timeout=20):
+            assert host == "smtp.example.test"
+            assert port == 587
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def ehlo(self):
+            return None
+
+        def starttls(self, context=None):
+            return None
+
+        def login(self, user, password):
+            return None
+
+        def send_message(self, message):
+            sent.append(str(message["To"]))
+
+    monkeypatch.setattr("app.core.nova.growth_agent.authorized_mail.smtplib.SMTP", _Smtp)
+    engine = _engine(db, "org-auth")
+    engine.run("org-auth", now=DAY, records=None, replies=[], actor_user_id="owner-1")
+    held = engine.dispatch_ready("org-auth", now=DAY, actor_user_id="owner-1")
+    assert held["dispatched"] == 0
+    assert sent == []
+    harbor = db.query(GaEngineProspect).filter_by(company_name="Harbor Clinics").one()
+    GrowthAgentService(db).record_consent(
+        "org-auth",
+        contact_id=harbor.contact_id,
+        channel="email",
+        purpose="marketing",
+        status="opted_in",
+        collection_source="owner_recorded_test_consent",
+        actor_user_id="owner-1",
+    )
+    sent_report = engine.dispatch_ready("org-auth", now=DAY, actor_user_id="owner-1")
+    assert sent_report["dispatched"] == 1
+    assert sent_report["messages_sent"] == 1
+    assert sent_report["live_send"] is True
+    assert sent_report["cost_usd"] == 0
+    assert sent_report["provider"] == "amicor_smtp"
+    assert sent == ["ops@harborclinics.example"]
+    draft = db.query(GaEngineOutreach).filter_by(prospect_id=harbor.id).one()
+    assert draft.status == "sent_authorized"
+    assert draft.messages_sent is True
+    assert REAL_EMAIL_SEND is False
+    assert live_flags()["ENGINE_LIVE_OUTREACH"] is False
+
+
+def test_authorized_inbox_reads_only_the_owner_mailbox(monkeypatch):
+    seen: list[str] = []
+
+    def fetch(account, limit=12):
+        seen.append(account.user_id)
+        return [{"from": "Buyer <buyer@example.com>", "subject": "Yes, send the proposal"}]
+
+    monkeypatch.setattr("app.core.nova.today.mailbox.fetch_provider_messages", fetch)
+
+    class _Query:
+        def __init__(self, model):
+            self.model = model
+            self.kwargs: dict = {}
+
+        def filter_by(self, **kwargs):
+            self.kwargs = kwargs
+            return self
+
+        def one_or_none(self):
+            name = self.model.__name__
+            if name == "GaBusinessProfile" and self.kwargs.get("organization_id") == "org-owner":
+                return SimpleNamespace(owner_user_id="owner-1")
+            if name == "IntegrationAccount" and self.kwargs == {"user_id": "owner-1", "service": "email"}:
+                return SimpleNamespace(user_id="owner-1", provider="gmail")
+            return None
+
+    class _Db:
+        def query(self, model):
+            return _Query(model)
+
+    monkeypatch.setenv("NOVA_GROWTH_AUTHORIZED_INBOX", "true")
+    mailbox = AuthorizedInbox(_Db())
+    own = mailbox.poll("org-owner")
+    other = mailbox.poll("org-other")
+    assert seen == ["owner-1"]
+    assert own[0]["email"] == "buyer@example.com"
+    assert own[0]["organization_id"] == "org-owner"
+    assert other == []
+    assert _owner_mailbox_replies(_Db(), "org-other") == []
+
+
+def test_restart_reclaims_a_stale_running_window(db):
+    engine = _engine(db, "org-restart")
+    with pytest.raises(GrowthAgentError):
+        engine.durable(
+            "org-restart",
+            "monitor:stale",
+            DAY,
+            lambda: (_ for _ in ()).throw(RuntimeError("worker stopped")),
+        )
+    stale_at = (DAY - timedelta(minutes=16)).replace(tzinfo=None)
+    db.execute(
+        sa.update(GaEngineRun)
+        .where(GaEngineRun.window_key == "monitor:stale")
+        .values(status="running", updated_at=stale_at, attempt_number=1)
+    )
+    db.commit()
+    recovered = engine.durable("org-restart", "monitor:stale", DAY, lambda: {"status": "recovered"})
+    assert recovered["status"] == "recovered"
+    assert recovered["attempt"] == 2
+
+
+def test_suppression_blocks_a_named_company(db):
+    engine = _engine(db, "org-suppress")
+    engine.save_settings("org-suppress", {"suppression": ["Harbor Clinics"]})
+    report = engine.run("org-suppress", now=DAY, records=None, replies=[], actor_user_id="owner-1")
+    assert report["suppressed"] == 1
+    assert report["qualified"] == 1
+    assert db.query(GaEngineProspect).filter_by(company_name="Harbor Clinics").count() == 0
+    assert db.query(GaEngineOutreach).count() == 1
 
 
 def test_scheduled_discovery_finds_buyers_without_manual_records(db):
