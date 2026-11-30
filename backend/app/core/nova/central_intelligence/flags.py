@@ -21,3 +21,16 @@ def synthetic_fulfillment_enabled() -> bool:
     if not central_intelligence_enabled():
         return False
     return _env("NOVA_CI_SYNTHETIC_FULFILLMENT_ENABLED") or _env("NOVA_GROWTH_AGENT_DEMO_MODE")
+
+
+def owner_authorization_header_required() -> bool:
+    """Mutating CI endpoints require explicit AMICOR owner authorization header."""
+    if not central_intelligence_enabled():
+        return True
+    # Default on. Set NOVA_CI_OWNER_HEADER_REQUIRED=false only for tightly scoped local demos.
+    raw = str(os.getenv("NOVA_CI_OWNER_HEADER_REQUIRED") or "true").strip().lower()
+    return raw not in {"0", "false", "no", "off"}
+
+
+OWNER_AUTHORIZATION_HEADER = "X-Amicor-Ci-Owner-Authorization"
+OWNER_AUTHORIZATION_VALUE = "owner-approved"

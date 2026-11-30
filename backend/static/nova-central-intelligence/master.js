@@ -12,15 +12,17 @@
     return localStorage.getItem(tokenKey) || "";
   }
 
-  function authHeaders() {
+  function authHeaders(extra) {
     const t = token();
-    return t ? { Authorization: `Bearer ${t}`, "Content-Type": "application/json" } : { "Content-Type": "application/json" };
+    const headers = { "Content-Type": "application/json", ...(extra || {}) };
+    if (t) headers.Authorization = `Bearer ${t}`;
+    return headers;
   }
 
-  async function api(method, path, body) {
+  async function api(method, path, body, extraHeaders) {
     const res = await fetch(path, {
       method,
-      headers: authHeaders(),
+      headers: authHeaders(extraHeaders),
       body: body ? JSON.stringify(body) : undefined,
     });
     const text = await res.text();
@@ -37,31 +39,101 @@
     return `<div class="metric"><div class="label">${label}</div><div class="value">${value}</div></div>`;
   }
 
+  function escapeHtml(value) {
+    return String(value)
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;");
+  }
+
+  function wireNav(container) {
+    container.querySelectorAll("button[data-section]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("button[data-section]").forEach((b) => b.setAttribute("aria-current", "false"));
+        document.querySelectorAll(`button[data-section="${btn.getAttribute("data-section")}"]`)
+          .forEach((b) => b.setAttribute("aria-current", "true"));
+        const id = btn.getAttribute("data-section");
+        document.querySelectorAll("[data-section-panel]").forEach((panel) => {
+          panel.classList.toggle("active", panel.getAttribute("data-section-panel") === id);
+        });
+      });
+    });
+  }
+
+  function buildMobileNav() {
+    const mobile = $("mobile-section-nav");
+    const source = document.querySelectorAll("#section-nav button");
+    mobile.innerHTML = Array.from(source).map((btn) => (
+      `<button type="button" data-section="${btn.getAttribute("data-section")}" ${btn.getAttribute("aria-current") === "true" ? 'aria-current="true"' : ""}>${btn.textContent}</button>`
+    )).join("");
+    wireNav($("section-nav"));
+    wireNav(mobile);
+  }
+
   function renderWorkspace(data) {
     const o = data.executive_overview || {};
     $("overview-metrics").innerHTML = [
-      metric("Agents", (o.agents_online || []).length),
+      metric("Verified online", o.agents_verified_online_count ?? 0),
       metric("Prospects", o.growth_prospects ?? 0),
       metric("Simulated", o.synthetic_prospects ?? 0),
       metric("Actual", o.actual_prospects ?? 0),
       metric("WR opportunities", o.work_revenue_opportunities ?? 0),
       metric("Pending approvals", o.pending_approvals ?? 0),
       metric("Emergency pause", o.emergency_paused ? "ON" : "OFF"),
-      metric("Ops ready", o.ops_tables_ready ? "Yes" : "No"),
+      metric("Real revenue $", o.real_authorized_revenue_usd ?? 0),
+      metric("Synthetic $", o.synthetic_revenue_usd ?? 0),
+      metric("Dashboard", data.dashboard_mode || "read_only"),
     ].join("");
+
+    const agents = (((data.agent_activity || {}).health || {}).agents) || [];
+    $("health-list").innerHTML = agents.map((agent) => `
+      <div class="health-item">
+        <div>
+          <strong>${escapeHtml(agent.id)}</strong>
+          <div class="hint">${escapeHtml(agent.status || "")}</div>
+        </div>
+        <div class="${agent.verified ? "state-ok" : "state-off"}">${agent.verified ? "verified" : "not verified"}</div>
+      </div>`).join("") || `<p class="hint">No health data.</p>`;
 
     $("agents-json").textContent = JSON.stringify(data.agent_activity || {}, null, 2);
-    $("products-json").textContent = JSON.stringify(data.product_management || {}, null, 2);
-    $("security-json").textContent = JSON.stringify(data.security_and_emergency || {}, null, 2);
 
-    const fin = data.financial_intelligence || {};
+    const finance = data.financial_intelligence || {};
+    const real = finance.real || {};
+    const synth = finance.synthetic || {};
+    $("finance-lanes").innerHTML = `
+      <div class="lane">
+        <h3>Real (authorized read-only)</h3>
+        <div class="metrics">
+          ${metric("Authorized total", `$${real.authorized_total_usd ?? 0}`)}
+          ${metric("Growth paid live", `$${(real.growth_subscriptions || {}).livemode_paid_usd ?? 0}`)}
+          ${metric("WR confirmed", `$${(real.work_revenue_entries || {}).owner_confirmed_usd ?? 0}`)}
+        </div>
+      </div>
+      <div class="lane">
+        <h3>Synthetic (isolated)</h3>
+        <div class="metrics">
+          ${metric("Expected", `$${synth.expected_charge_usd ?? 0}`)}
+          ${metric("Actual", `$${synth.actual_charge_usd ?? 0}`)}
+          ${metric("Customer charged", synth.customer_charged ? "Yes" : "No")}
+        </div>
+      </div>`;
     $("finance-metrics").innerHTML = [
-      metric("Expected charge", `$${fin.expected_charge_usd ?? 0}`),
-      metric("Actual charge", `$${fin.actual_charge_usd ?? 0}`),
-      metric("Reconciled", fin.reconciled ? "Yes" : "No"),
-      metric("Customer charged", fin.customer_charged ? "Yes" : "No"),
-      metric("Stripe live", fin.stripe_live ? "ON" : "OFF"),
+      metric("Lanes separated", finance.lanes_separated ? "Yes" : "No"),
+      metric("Stripe live", finance.stripe_live_enabled ? "ON" : "OFF"),
+      metric("Open proposals", finance.open_proposals ?? 0),
     ].join("");
+
+    const products = (((data.product_management || {}).registry || {}).products) || [];
+    $("products-body").innerHTML = products.map((p) => `
+      <tr>
+        <td>${escapeHtml(p.name || p.id)}</td>
+        <td>${escapeHtml(p.family || "")}</td>
+        <td>${escapeHtml(p.status || "")}</td>
+        <td class="mono">${escapeHtml(p.path || "")}</td>
+      </tr>`).join("") || `<tr><td colspan="4">No products registered.</td></tr>`;
+    $("products-json").textContent = JSON.stringify((data.product_management || {}).registry || {}, null, 2);
+    $("security-json").textContent = JSON.stringify(data.security_and_emergency || {}, null, 2);
 
     const rows = (data.customers_and_opportunities || []).map((row) => `
       <tr>
@@ -87,48 +159,32 @@
       ? `<ul>${pending.map((p) => `<li class="mono">${escapeHtml(p.kind)} · ${escapeHtml(p.id)} · prospect ${escapeHtml(p.prospect_id)} · ${escapeHtml(p.handoff_status)}</li>`).join("")}</ul>`
       : `<p class="hint">No pending approvals.</p>`;
 
-    const badges = $("status-badges");
-    badges.innerHTML = [
+    $("status-badges").innerHTML = [
       `<span class="badge on">Issue #542</span>`,
       `<span class="badge">#593 deferred</span>`,
+      `<span class="badge on">Read-only dashboard</span>`,
       `<span class="badge ${o.emergency_paused ? "danger" : "on"}">Pause ${o.emergency_paused ? "ON" : "OFF"}</span>`,
+      `<span class="badge on">Verified agents ${o.agents_verified_online_count ?? 0}</span>`,
       `<span class="badge on">Live email OFF</span>`,
       `<span class="badge on">Charges OFF</span>`,
     ].join("");
   }
 
-  function escapeHtml(value) {
-    return String(value)
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;")
-      .replaceAll('"', "&quot;");
-  }
-
   async function refresh() {
     if (!token()) {
-      setBanner("Sign in as the Growth owner to load tenant-scoped workspace state.", "warn");
+      setBanner("Sign in as the AMICOR owner to load tenant-scoped, read-only workspace state.", "warn");
       return;
     }
     try {
       const data = await api("GET", "/api/nova/central-intelligence/workspace");
       renderWorkspace(data);
-      setBanner(`Workspace loaded for ${data.organization_id}. Simulated and actual records are labeled.`, "ok");
+      setBanner(`Read-only workspace loaded for ${data.organization_id}. Simulated and actual records are labeled.`, "ok");
     } catch (err) {
       setBanner(err.message || String(err), "err");
     }
   }
 
-  document.querySelectorAll("#section-nav button").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll("#section-nav button").forEach((b) => b.setAttribute("aria-current", "false"));
-      btn.setAttribute("aria-current", "true");
-      const id = btn.getAttribute("data-section");
-      document.querySelectorAll("[data-section-panel]").forEach((panel) => {
-        panel.classList.toggle("active", panel.getAttribute("data-section-panel") === id);
-      });
-    });
-  });
+  buildMobileNav();
 
   $("login-form").addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -166,13 +222,24 @@
       setBanner("Enter a synthetic prospect id first.", "warn");
       return;
     }
+    if (!$("owner-auth-confirm").checked) {
+      setBanner("Confirm explicit AMICOR owner authorization before connecting fulfillment.", "warn");
+      return;
+    }
     try {
-      const result = await api("POST", "/api/nova/central-intelligence/fulfillment/connect", {
-        prospect_id: prospectId,
-        owner_approved: true,
-      });
+      const result = await api(
+        "POST",
+        "/api/nova/central-intelligence/fulfillment/connect",
+        { prospect_id: prospectId, owner_approved: true },
+        { "X-Amicor-Ci-Owner-Authorization": "owner-approved" },
+      );
       $("fulfillment-out").textContent = JSON.stringify(result, null, 2);
-      setBanner(result.status === "connected" ? "Synthetic fulfillment connected." : `Status: ${result.status}`, result.status === "connected" ? "ok" : "warn");
+      setBanner(
+        result.status === "connected" || result.status === "restart_recovered"
+          ? `Fulfillment ${result.status}.`
+          : `Status: ${result.status}`,
+        (result.status === "connected" || result.status === "restart_recovered") ? "ok" : "warn",
+      );
       await refresh();
     } catch (err) {
       setBanner(err.message || String(err), "err");
@@ -184,7 +251,7 @@
     try {
       const message = $("assistant-input").value.trim();
       const result = await api("POST", "/api/nova/central-intelligence/assistant", { message });
-      $("assistant-out").textContent = `${result.answer}\n\nTrust: ${result.trust_label} · paid_model=${result.paid_model}`;
+      $("assistant-out").textContent = `${result.answer}\n\nSources: ${(result.sources || []).join(", ")}\nTrust: ${result.trust_label}`;
     } catch (err) {
       $("assistant-out").textContent = err.message || String(err);
     }

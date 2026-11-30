@@ -31,17 +31,20 @@
   </aside>
 
   <main class="main">
+    <div class="mobile-nav" aria-label="Mobile section navigation">
+      <div class="nav-scroll" id="mobile-section-nav"></div>
+    </div>
     <div class="topbar">
       <div>
         <h1>Nova Central Intelligence — Master Workspace</h1>
-        <p>Coordinates Growth, Work &amp; Revenue, and Operations with shared opportunity IDs, owner approvals, and auditable synthetic fulfillment. Live email and customer charges stay off.</p>
+        <p>Coordinates Growth, Work &amp; Revenue, and Operations with shared opportunity IDs, owner approvals, and auditable synthetic fulfillment. Dashboard is read-only. Live email and customer charges stay off.</p>
       </div>
       <div class="badges" id="status-badges">
         <span class="badge">Loading…</span>
       </div>
     </div>
 
-    <div id="banner" role="status">Sign in as the Growth owner to load tenant-scoped workspace state.</div>
+    <div id="banner" role="status">Sign in as the AMICOR owner to load tenant-scoped, read-only workspace state.</div>
 
     <section class="panel span-12" aria-label="Owner sign-in">
       <h2>Owner session</h2>
@@ -60,14 +63,15 @@
     <div class="grid" id="workspace-root">
       <section class="panel section active span-12" id="section-overview" data-section-panel="overview">
         <h2>Executive overview</h2>
-        <p class="hint">Cross-agent posture for this tenant. No autonomous execution.</p>
+        <p class="hint">Verified service health only. No assumed online agents. No autonomous execution.</p>
         <div class="metrics" id="overview-metrics"></div>
       </section>
 
       <section class="panel section span-12" id="section-agents" data-section-panel="agents">
         <h2>Agent activity and controls</h2>
-        <p class="hint">Each product remains independently usable.</p>
-        <pre class="mono" id="agents-json"></pre>
+        <p class="hint">Each product remains independently usable. Status comes from verified tables, flags, and recent activity.</p>
+        <div class="health-list" id="health-list"></div>
+        <pre class="mono" id="agents-json" style="margin-top:0.75rem"></pre>
       </section>
 
       <section class="panel section span-12" id="section-customers" data-section-panel="customers">
@@ -109,14 +113,23 @@
 
       <section class="panel section span-12" id="section-finance" data-section-panel="finance">
         <h2>Financial intelligence</h2>
-        <p class="hint">Synthetic fulfillment reconciles at $0. Stripe live stays off.</p>
-        <div class="metrics" id="finance-metrics"></div>
+        <p class="hint">Authorized real revenue summaries stay completely separate from synthetic $0 reconciliation. Read-only.</p>
+        <div class="two-col" id="finance-lanes"></div>
+        <div class="metrics" id="finance-metrics" style="margin-top:0.75rem"></div>
       </section>
 
       <section class="panel section span-12" id="section-products" data-section-panel="products">
         <h2>Product management</h2>
-        <p class="hint">Independent entry points and coordination surfaces.</p>
-        <pre class="mono" id="products-json"></pre>
+        <p class="hint">Full AMICOR product registry with future-product support. Products remain independently usable.</p>
+        <div style="overflow:auto">
+          <table>
+            <thead>
+              <tr><th>Product</th><th>Family</th><th>Status</th><th>Path</th></tr>
+            </thead>
+            <tbody id="products-body"></tbody>
+          </table>
+        </div>
+        <pre class="mono" id="products-json" style="margin-top:0.75rem"></pre>
       </section>
 
       <section class="panel section span-12" id="section-approvals" data-section-panel="approvals">
@@ -127,6 +140,7 @@
           <label class="hint">Prospect ID
             <input id="fulfill-prospect" class="mono" style="display:block;min-width:18rem;margin-top:0.25rem" placeholder="synthetic prospect id" />
           </label>
+          <label class="hint"><input id="owner-auth-confirm" type="checkbox" /> Explicit AMICOR owner authorization</label>
           <button class="primary" type="button" id="connect-fulfillment">Connect owner-approved fulfillment</button>
         </div>
         <pre class="mono" id="fulfillment-out" style="margin-top:0.75rem"></pre>

@@ -64,6 +64,66 @@ def revenue_reconciliation(*, is_synthetic: bool) -> dict[str, Any]:
     }
 
 
+def find_existing_ops_task(
+    db: Session,
+    *,
+    organization_id: str,
+    opportunity_id: str,
+) -> Any | None:
+    """Restart-safe lookup of an existing synthetic Ops task for a shared opportunity ID."""
+    if not ops_tables_ready(db):
+        return None
+    from app.db.models import OperationsTask
+
+    marker = f"shared_opportunity_id={opportunity_id}"
+    rows = (
+        db.query(OperationsTask)
+        .filter(OperationsTask.organization_id == organization_id)
+        .order_by(OperationsTask.created_at.desc())
+        .limit(200)
+        .all()
+    )
+    for row in rows:
+        if marker in (row.description or ""):
+            return row
+    return None
+
+
+def persistent_opportunity_state(
+    db: Session,
+    *,
+    organization_id: str,
+    company_name: str,
+    opportunity_title: str,
+    source_url: str,
+) -> dict[str, Any]:
+    """Verify shared opportunity IDs persist across Growth prospect + WR fingerprint."""
+    opportunity_id = shared_opportunity_id(
+        organization_id=organization_id,
+        company_name=company_name,
+        opportunity_title=opportunity_title,
+        source_url=source_url,
+    )
+    prospect = None
+    if inspect(db.get_bind()).has_table("nova_ga_engine_prospects"):
+        prospect = (
+            db.query(GaEngineProspect)
+            .filter_by(organization_id=organization_id, fingerprint=opportunity_id)
+            .one_or_none()
+        )
+    existing_task = find_existing_ops_task(
+        db, organization_id=organization_id, opportunity_id=opportunity_id
+    )
+    return {
+        "opportunity_id": opportunity_id,
+        "fingerprint": opportunity_id,
+        "prospect_id": prospect.id if prospect else None,
+        "prospect_fingerprint_matches": bool(prospect and prospect.fingerprint == opportunity_id),
+        "ops_task_id": existing_task.task_id if existing_task else None,
+        "restart_recoverable": bool(prospect is not None or existing_task is not None),
+    }
+
+
 def connect_owner_approved_fulfillment(
     db: Session,
     *,
@@ -174,6 +234,62 @@ def connect_owner_approved_fulfillment(
             "is_synthetic": True,
             "charge": False,
             "live_email": False,
+        }
+
+    existing = find_existing_ops_task(
+        db, organization_id=organization_id, opportunity_id=opportunity_id
+    )
+    if existing is not None:
+        engine.svc.audit(
+            organization_id,
+            action="central_intelligence.fulfillment_restart_recovered",
+            entity_type="engine_prospect",
+            entity_id=prospect.id,
+            actor_user_id=actor_user_id,
+            summary="Duplicate Ops task prevented; recovered existing synthetic fulfillment",
+            payload={
+                "opportunity_id": opportunity_id,
+                "task_id": existing.task_id,
+                "correlation_id": existing.correlation_id,
+                "duplicate_ops_prevented": True,
+                "restart_recovered": True,
+                "is_synthetic": True,
+                "charge": False,
+            },
+        )
+        db.commit()
+        return {
+            "status": "restart_recovered",
+            "issue": "542",
+            "prospect_id": prospect.id,
+            "opportunity_id": opportunity_id,
+            "fingerprint": opportunity_id,
+            "shared_opportunity_id": opportunity_id,
+            "work_revenue": wr,
+            "duplicate_prevented": True,
+            "duplicate_ops_prevented": True,
+            "restart_recovered": True,
+            "handoff_ref": prepared.get("handoff_ref"),
+            "correlation_id": existing.correlation_id,
+            "operations_connected": True,
+            "operations_task_created": False,
+            "task_id": existing.task_id,
+            "delivery_status": {
+                "task_id": existing.task_id,
+                "accepted": True,
+                "restart_recovered": True,
+                "advisory_only": True,
+                "execution_disabled": True,
+            },
+            "revenue_reconciliation": revenue_reconciliation(is_synthetic=True),
+            "operations_agent": "nova_operations_agent",
+            "surfaces": ["growth_engine", "work_revenue", "operations_agent"],
+            "is_synthetic": True,
+            "autonomous_execution": False,
+            "live_email": False,
+            "messages_sent": False,
+            "charge": False,
+            "enterprise_issue_593": "deferred",
         }
 
     coordination = prepare_coordination(

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -15,7 +15,12 @@ from app.auth import (
     get_current_user_context,
     require_any_role,
 )
-from app.core.nova.central_intelligence.flags import central_intelligence_enabled
+from app.core.nova.central_intelligence.flags import (
+    OWNER_AUTHORIZATION_HEADER,
+    OWNER_AUTHORIZATION_VALUE,
+    central_intelligence_enabled,
+    owner_authorization_header_required,
+)
 from app.core.nova.central_intelligence.service import CentralIntelligenceService
 from app.core.nova.growth_agent.engine_central_intelligence import coordination_status
 from app.core.nova.growth_agent.tenant import resolve_org
@@ -50,6 +55,24 @@ def require_ci_owner(
     return user
 
 
+def require_explicit_owner_authorization(
+    request: Request,
+    x_amicor_ci_owner_authorization: str | None = Header(default=None, alias=OWNER_AUTHORIZATION_HEADER),
+) -> None:
+    """Mutating endpoints require explicit AMICOR owner authorization header."""
+    if not owner_authorization_header_required():
+        return
+    value = (x_amicor_ci_owner_authorization or request.headers.get(OWNER_AUTHORIZATION_HEADER) or "").strip()
+    if value != OWNER_AUTHORIZATION_VALUE:
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "Explicit AMICOR owner authorization required "
+                f"via {OWNER_AUTHORIZATION_HEADER}: {OWNER_AUTHORIZATION_VALUE}"
+            ),
+        )
+
+
 def _org(user: UserContext) -> str:
     return resolve_org(user, None)
 
@@ -63,6 +86,7 @@ def ci_status(
         **coordination_status(),
         "enabled": True,
         "workspace": "/nova/central-intelligence",
+        "dashboard_mode": "read_only",
         "charge": False,
         "live_email": False,
     }
@@ -73,23 +97,33 @@ def ci_workspace(
     user: UserContext = Depends(require_ci_owner),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    return CentralIntelligenceService(db).workspace_snapshot(
+    """Read-only tenant-scoped Master Workspace snapshot."""
+    snapshot = CentralIntelligenceService(db).workspace_snapshot(
         _org(user),
         actor_user_id=user.user_id,
     )
+    snapshot["dashboard_mode"] = "read_only"
+    snapshot["request_tenant"] = user.organization_id
+    return snapshot
 
 
 @router.post("/fulfillment/connect")
 def ci_connect_fulfillment(
     body: ConnectFulfillmentIn,
+    request: Request,
     user: UserContext = Depends(require_ci_owner),
     db: Session = Depends(get_db),
+    _owner_auth: None = Depends(require_explicit_owner_authorization),
 ) -> dict[str, Any]:
+    """Authorized synthetic fulfillment mutation. Not part of the read-only dashboard."""
+    _ = request
+    if not body.owner_approved:
+        raise HTTPException(status_code=403, detail="owner_approved must be true")
     return CentralIntelligenceService(db).connect_fulfillment(
         _org(user),
         prospect_id=body.prospect_id,
         actor_user_id=user.user_id,
-        owner_approved=body.owner_approved,
+        owner_approved=True,
     )
 
 
@@ -99,6 +133,7 @@ def ci_assistant(
     user: UserContext = Depends(require_ci_owner),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    """Conversational guide over the read-only workspace snapshot. No paid model."""
     return CentralIntelligenceService(db).assistant_reply(
         _org(user),
         message=body.message,

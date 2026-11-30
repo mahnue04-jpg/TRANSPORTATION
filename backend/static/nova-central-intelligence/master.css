@@ -279,12 +279,71 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.78rem; }
 
+.nav-scroll {
+  display: flex;
+  gap: 0.4rem;
+  overflow-x: auto;
+  padding-bottom: 0.25rem;
+  margin: 0 0 0.85rem;
+}
+.nav-scroll button {
+  flex: 0 0 auto;
+  border: 1px solid var(--line);
+  background: var(--bg-elev);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 0.45rem 0.75rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.nav-scroll button[aria-current="true"] {
+  color: var(--text);
+  border-color: rgba(61, 139, 253, 0.55);
+}
+.mobile-nav { display: none; }
+.two-col {
+  display: grid;
+  gap: 0.75rem;
+}
+@media (min-width: 900px) {
+  .two-col { grid-template-columns: 1fr 1fr; }
+}
+.lane {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.75rem;
+  background: var(--bg-elev);
+}
+.lane h3 {
+  margin: 0 0 0.45rem;
+  font-size: 0.9rem;
+}
+.health-list {
+  display: grid;
+  gap: 0.45rem;
+}
+.health-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.55rem 0.7rem;
+  background: var(--bg);
+  font-size: 0.85rem;
+}
+.health-item .state-ok { color: var(--ok); }
+.health-item .state-off { color: var(--warn); }
+
 @media (max-width: 880px) {
   body { grid-template-columns: 1fr; }
   .side {
-    position: relative;
-    height: auto;
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
+    display: none;
   }
+  .mobile-nav { display: block; }
+  .main { padding: 1rem 0.85rem 2rem; }
+  .topbar h1 { font-size: 1.25rem; }
+  .panel { padding: 0.85rem; }
+  table { font-size: 0.78rem; }
+  .login { grid-template-columns: 1fr; }
 }
