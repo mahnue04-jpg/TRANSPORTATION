@@ -19,8 +19,8 @@ os.environ["NOVA_GROWTH_AGENT_ENABLED"] = "true"
 os.environ.setdefault("TESTING", "true")
 
 from app.auth import UserContext
-from app.core.nova.central_intelligence.flags import OWNER_AUTHORIZATION_HEADER, OWNER_AUTHORIZATION_VALUE
 from app.core.nova.central_intelligence.fulfillment import connect_owner_approved_fulfillment
+from app.core.nova.central_intelligence.security import grant_owner_approval
 from app.core.nova.central_intelligence.health import verify_agent_health
 from app.core.nova.central_intelligence.product_registry import (
     list_products,
@@ -168,14 +168,19 @@ def test_dashboard_desktop_and_mobile_design_contract():
     assert "Nova Central Intelligence — Master Workspace" in html
     for label in (
         "Executive overview",
+        "Master Intelligence",
         "Agent activity and controls",
         "Customers and opportunities",
-        "Contracts and deliveries",
+        "Sales pipeline",
+        "Contracts and proposals",
+        "Operations and deliveries",
         "Financial intelligence",
         "Product management",
         "Approval center",
         "Security and emergency",
+        "Reports and analytics",
         "Conversational Nova",
+        "System settings",
     ):
         assert label in html
     assert "mobile-nav" in html
@@ -193,11 +198,13 @@ def test_product_registry_covers_existing_and_future_products():
         "nova_growth",
         "nova_work_revenue",
         "nova_operations",
-        "amicor_health_isf",
+        "amicor_health",
         "amicor_delivery",
         "nova_freight",
         "nova_marketplace",
         "nova_accounting",
+        "ask_nova",
+        "nova_creative",
     }:
         assert required in ids
     future = register_future_product(
@@ -221,7 +228,8 @@ def test_verified_health_not_assumed_online(db):
     assert health["assumed_online"] is False
     growth = next(item for item in health["agents"] if item["id"] == "growth_engine")
     assert growth["verified"] is True
-    assert "growth_engine" in health["verified_online"]
+    assert growth["state"] in {"online", "degraded"}
+    assert set(health["states"]) >= {"online", "degraded", "offline", "disabled", "unverified"}
 
 
 def test_real_and_synthetic_revenue_lanes_separated(db):
@@ -309,20 +317,27 @@ def test_browser_page_and_security_gates(client: TestClient, db):
     assert body["agent_activity"]["health"]["assumed_online"] is False
     assert body["request_tenant"] == OWNER_ORG
 
-    missing_header = client.post(
+    # Client owner_approved flag alone is not identity proof — durable approval required.
+    missing_approval = client.post(
         "/api/nova/central-intelligence/fulfillment/connect",
         json={"prospect_id": "prospect-missing-1", "owner_approved": True},
     )
-    assert missing_header.status_code == 403
+    assert missing_approval.status_code == 403
 
-    with_header = client.post(
-        "/api/nova/central-intelligence/fulfillment/connect",
-        headers={OWNER_AUTHORIZATION_HEADER: OWNER_AUTHORIZATION_VALUE},
-        json={"prospect_id": "prospect-missing-1", "owner_approved": True},
+    granted = grant_owner_approval(
+        db,
+        organization_id=OWNER_ORG,
+        actor=OWNER_USER,
+        prospect_id="prospect-missing-1",
     )
-    # Owner header accepted; missing prospect fails closed without creating Ops work.
-    assert with_header.status_code == 200
-    assert with_header.json()["status"] == "prospect_missing"
+    assert granted["status"] == "granted"
+    with_approval = client.post(
+        "/api/nova/central-intelligence/fulfillment/connect",
+        json={"prospect_id": "prospect-missing-1", "owner_approved": False},
+    )
+    # Durable approval accepted; missing prospect fails closed without creating Ops work.
+    assert with_approval.status_code == 200
+    assert with_approval.json()["status"] == "prospect_missing"
     assert db.query(db_models.OperationsTask).filter_by(organization_id=OWNER_ORG).count() == 0
 
     assistant = client.post(

@@ -23,14 +23,14 @@ def synthetic_fulfillment_enabled() -> bool:
     return _env("NOVA_CI_SYNTHETIC_FULFILLMENT_ENABLED") or _env("NOVA_GROWTH_AGENT_DEMO_MODE")
 
 
-def owner_authorization_header_required() -> bool:
-    """Mutating CI endpoints require explicit AMICOR owner authorization header."""
-    if not central_intelligence_enabled():
-        return True
-    # Default on. Set NOVA_CI_OWNER_HEADER_REQUIRED=false only for tightly scoped local demos.
-    raw = str(os.getenv("NOVA_CI_OWNER_HEADER_REQUIRED") or "true").strip().lower()
-    return raw not in {"0", "false", "no", "off"}
-
-
+# Legacy constants retained for dashboard messaging only. Not identity proof.
 OWNER_AUTHORIZATION_HEADER = "X-Amicor-Ci-Owner-Authorization"
 OWNER_AUTHORIZATION_VALUE = "owner-approved"
+
+
+def owner_authorization_header_required() -> bool:
+    """Deprecated: fixed headers are never identity proof.
+
+    Kept for backward-compatible docs/tests; mutations authorize via JWT + durable approval.
+    """
+    return False

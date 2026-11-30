@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -15,12 +15,8 @@ from app.auth import (
     get_current_user_context,
     require_any_role,
 )
-from app.core.nova.central_intelligence.flags import (
-    OWNER_AUTHORIZATION_HEADER,
-    OWNER_AUTHORIZATION_VALUE,
-    central_intelligence_enabled,
-    owner_authorization_header_required,
-)
+from app.core.nova.central_intelligence.flags import central_intelligence_enabled
+from app.core.nova.central_intelligence.security import assert_executive_owner
 from app.core.nova.central_intelligence.service import CentralIntelligenceService
 from app.core.nova.growth_agent.engine_central_intelligence import coordination_status
 from app.core.nova.growth_agent.tenant import resolve_org
@@ -34,7 +30,13 @@ router = APIRouter(
 
 class ConnectFulfillmentIn(BaseModel):
     prospect_id: str = Field(min_length=8, max_length=64)
+    # Deprecated client hint — never treated as identity proof.
     owner_approved: bool = False
+
+
+class OwnerApprovalIn(BaseModel):
+    prospect_id: str = Field(min_length=8, max_length=64)
+    purpose: str = Field(default="synthetic_fulfillment", max_length=80)
 
 
 class AssistantIn(BaseModel):
@@ -45,32 +47,8 @@ def require_ci_owner(
     user: UserContext = Depends(get_current_user_context),
     _role_gate=Depends(require_any_role(ROLE_ADMIN, ROLE_SUPER_ADMIN_SUPPORT)),
 ) -> UserContext:
-    """Owner gate for Central Intelligence. Independent of Growth surface flag."""
-    if not central_intelligence_enabled():
-        raise HTTPException(status_code=404, detail="Central Intelligence is disabled")
-    if user.role not in {ROLE_ADMIN, ROLE_SUPER_ADMIN_SUPPORT}:
-        raise HTTPException(status_code=403, detail="Central Intelligence owner role required")
-    if not user.user_id or not user.organization_id:
-        raise HTTPException(status_code=403, detail="Central Intelligence tenant and owner required")
-    return user
-
-
-def require_explicit_owner_authorization(
-    request: Request,
-    x_amicor_ci_owner_authorization: str | None = Header(default=None, alias=OWNER_AUTHORIZATION_HEADER),
-) -> None:
-    """Mutating endpoints require explicit AMICOR owner authorization header."""
-    if not owner_authorization_header_required():
-        return
-    value = (x_amicor_ci_owner_authorization or request.headers.get(OWNER_AUTHORIZATION_HEADER) or "").strip()
-    if value != OWNER_AUTHORIZATION_VALUE:
-        raise HTTPException(
-            status_code=403,
-            detail=(
-                "Explicit AMICOR owner authorization required "
-                f"via {OWNER_AUTHORIZATION_HEADER}: {OWNER_AUTHORIZATION_VALUE}"
-            ),
-        )
+    """Server-side executive owner gate. JWT identity only."""
+    return assert_executive_owner(user)
 
 
 def _org(user: UserContext) -> str:
@@ -84,9 +62,12 @@ def ci_status(
     _ = user
     return {
         **coordination_status(),
-        "enabled": True,
+        "enabled": central_intelligence_enabled(),
         "workspace": "/nova/central-intelligence",
         "dashboard_mode": "read_only",
+        "identity_proof": "server_side_jwt_owner_role_and_organization",
+        "client_approval_flag_trusted": False,
+        "fixed_authorization_header_trusted": False,
         "charge": False,
         "live_email": False,
     }
@@ -107,23 +88,38 @@ def ci_workspace(
     return snapshot
 
 
+@router.post("/approvals")
+def ci_grant_approval(
+    body: OwnerApprovalIn,
+    user: UserContext = Depends(require_ci_owner),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Create a durable executive owner approval bound to JWT identity + tenant."""
+    return CentralIntelligenceService(db).grant_approval(
+        _org(user),
+        actor=user,
+        prospect_id=body.prospect_id,
+        purpose=body.purpose,
+    )
+
+
 @router.post("/fulfillment/connect")
 def ci_connect_fulfillment(
     body: ConnectFulfillmentIn,
-    request: Request,
     user: UserContext = Depends(require_ci_owner),
     db: Session = Depends(get_db),
-    _owner_auth: None = Depends(require_explicit_owner_authorization),
 ) -> dict[str, Any]:
-    """Authorized synthetic fulfillment mutation. Not part of the read-only dashboard."""
-    _ = request
-    if not body.owner_approved:
-        raise HTTPException(status_code=403, detail="owner_approved must be true")
+    """Authorized synthetic fulfillment mutation.
+
+    Requires authenticated executive owner JWT and a durable approval record.
+    The client ``owner_approved`` flag is ignored as identity proof.
+    """
+    _ = body.owner_approved
     return CentralIntelligenceService(db).connect_fulfillment(
         _org(user),
         prospect_id=body.prospect_id,
-        actor_user_id=user.user_id,
-        owner_approved=True,
+        actor=user,
+        client_owner_approved=body.owner_approved,
     )
 
 
@@ -133,7 +129,7 @@ def ci_assistant(
     user: UserContext = Depends(require_ci_owner),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Conversational guide over the read-only workspace snapshot. No paid model."""
+    """Master Intelligence assistant over the read-only workspace snapshot."""
     return CentralIntelligenceService(db).assistant_reply(
         _org(user),
         message=body.message,

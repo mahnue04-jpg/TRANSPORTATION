@@ -8,6 +8,8 @@ from typing import Any
 from sqlalchemy import inspect
 from sqlalchemy.orm import Session
 
+from app.auth import UserContext
+from app.core.nova.central_intelligence.assistant import assistant_answer
 from app.core.nova.central_intelligence.flags import (
     central_intelligence_enabled,
     synthetic_fulfillment_enabled,
@@ -18,17 +20,26 @@ from app.core.nova.central_intelligence.fulfillment import (
     persistent_opportunity_state,
     rehearsal_synthetic_record,
 )
+from app.core.nova.central_intelligence.growth_readiness import growth_business_development_readiness
 from app.core.nova.central_intelligence.health import verify_agent_health
-from app.core.nova.central_intelligence.product_registry import product_registry_snapshot
+from app.core.nova.central_intelligence.lifecycle import build_lifecycle, sales_pipeline
+from app.core.nova.central_intelligence.product_registry import (
+    product_connection_matrix,
+    product_registry_snapshot,
+)
+from app.core.nova.central_intelligence.reports import executive_report
 from app.core.nova.central_intelligence.revenue import financial_intelligence
+from app.core.nova.central_intelligence.security import (
+    authorize_mutation,
+    consume_approval,
+    grant_owner_approval,
+    list_owner_approvals,
+    security_snapshot,
+)
 from app.core.nova.growth_agent.engine import GrowthEngine
 from app.core.nova.growth_agent.engine_central_intelligence import coordination_status
 from app.core.nova.growth_agent.flags import live_flags as growth_live_flags
-from app.core.nova.growth_agent.models import (
-    GaAuditEvent,
-    GaEngineProposal,
-    GaEngineProspect,
-)
+from app.core.nova.growth_agent.models import GaAuditEvent, GaEngineProposal, GaEngineProspect
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -98,9 +109,15 @@ class CentralIntelligenceService:
 
         health = verify_agent_health(self.db, organization_id)
         finance = financial_intelligence(self.db, organization_id, proposals=proposals)
-        registry = product_registry_snapshot()
+        registry = product_registry_snapshot(db=self.db, organization_id=organization_id)
         foundation = coordination_status()
         rehearsal = rehearsal_synthetic_record(organization_id=organization_id)
+        lifecycle = build_lifecycle(self.db, organization_id)
+        pipeline = sales_pipeline(lifecycle)
+        report = executive_report(self.db, organization_id)
+        growth = growth_business_development_readiness(self.db, organization_id)
+        security = security_snapshot(self.db, organization_id, actor_user_id=actor_user_id)
+        durable_approvals = list_owner_approvals(self.db, organization_id, limit=30)
 
         persistence = []
         for prospect in prospects[:8]:
@@ -114,9 +131,91 @@ class CentralIntelligenceService:
                 )
             )
 
+        customers = [
+            {
+                "id": p.id,
+                "company_name": p.company_name,
+                "title": p.title,
+                "status": p.status,
+                "score": p.score,
+                "record_kind": "simulated" if p.is_synthetic else "actual",
+                "is_synthetic": p.is_synthetic,
+                "opportunity_id": p.fingerprint,
+                "work_result": p.work_result,
+                "source_url": p.source_url,
+            }
+            for p in prospects
+        ]
+        contracts = [
+            {
+                "proposal_id": row.id,
+                "prospect_id": row.prospect_id,
+                "status": row.status,
+                "handoff_status": row.handoff_status,
+                "price_approved": row.price_approved,
+                "charge": row.charge,
+                "created_at": _iso(row.created_at),
+            }
+            for row in proposals
+        ]
+        ops_deliveries = {
+            "summary": {
+                "tables_ready": ops_tables_ready(self.db),
+                "synthetic_fulfillment_enabled": synthetic_fulfillment_enabled(),
+                "advisory_only": True,
+                "execution_disabled": True,
+                "assigned_from_lifecycle": sum(
+                    1 for row in (lifecycle.get("opportunities") or [])
+                    if row.get("ops_task_id")
+                ),
+            },
+            "items": [
+                {
+                    "opportunity_id": row.get("opportunity_id"),
+                    "ops_task_id": row.get("ops_task_id"),
+                    "stage": row.get("stage"),
+                    "is_synthetic": row.get("is_synthetic"),
+                }
+                for row in (lifecycle.get("opportunities") or [])
+                if row.get("ops_task_id")
+            ],
+        }
+
+        master_intelligence = {
+            "summary": (
+                f"{health.get('verified_online_count', 0)} agents online; "
+                f"{len(customers)} opportunities; "
+                f"{len(pending_approvals)} proposal approvals pending; "
+                f"real ${finance['real']['authorized_total_usd']} / synthetic ${finance['synthetic']['actual_charge_usd']}"
+            ),
+            "signals": {
+                "emergency_paused": emergency_paused,
+                "pipeline_available": lifecycle.get("available"),
+                "finance_lanes_separated": finance.get("lanes_separated"),
+                "growth_catalog_count": (growth.get("commercial_service_catalog") or {}).get("count"),
+            },
+            "fabricated": False,
+        }
+
+        system_settings = {
+            "central_intelligence_enabled": central_intelligence_enabled(),
+            "synthetic_fulfillment_enabled": synthetic_fulfillment_enabled(),
+            "dashboard_mode": "read_only",
+            "identity_proof": "server_side_jwt_owner_role_and_organization",
+            "client_approval_flag_trusted": False,
+            "fixed_authorization_header_trusted": False,
+            "live_email": False,
+            "charge": False,
+            "enterprise_issue_593": "deferred",
+            "growth_controls": dict(settings.controls_json or {}) if settings else {},
+            "daily_cap": getattr(settings, "daily_cap", None) if settings else None,
+            "spending_limit_usd": float(getattr(settings, "spending_limit_usd", 0) or 0) if settings else 0,
+        }
+
         return {
             "title": "Nova Central Intelligence — Master Workspace",
             "issue": "542",
+            "related_issue": "592",
             "enterprise_issue_593": "deferred",
             "organization_id": organization_id,
             "generated_at_utc": datetime.now(timezone.utc).isoformat(),
@@ -137,6 +236,7 @@ class CentralIntelligenceService:
                 "agents_verified_online": health["verified_online"],
                 "agents_verified_online_count": health["verified_online_count"],
                 "agents_not_verified": health["not_verified"],
+                "agent_state_counts": health.get("state_counts"),
                 "assumed_online": False,
                 "emergency_paused": emergency_paused,
                 "growth_prospects": len(prospects),
@@ -148,7 +248,7 @@ class CentralIntelligenceService:
                         for item in health["agents"]
                         if item["id"] == "work_revenue"
                     ),
-                    0,
+                    "unavailable",
                 ),
                 "pending_approvals": len(pending_approvals),
                 "ops_tables_ready": ops_tables_ready(self.db),
@@ -158,6 +258,7 @@ class CentralIntelligenceService:
                 "real_authorized_revenue_usd": finance["real"]["authorized_total_usd"],
                 "synthetic_revenue_usd": finance["synthetic"]["actual_charge_usd"],
             },
+            "master_intelligence": master_intelligence,
             "agent_activity": {
                 "health": health,
                 "growth": {
@@ -165,9 +266,7 @@ class CentralIntelligenceService:
                     "schedule_enabled": growth_live_flags().get("ENGINE_SCHEDULE_ENABLED"),
                     "outreach_live": False,
                 },
-                "work_revenue": {
-                    "duplicate_prevention": "fingerprint_shared_opportunity_id",
-                },
+                "work_revenue": {"duplicate_prevention": "fingerprint_shared_opportunity_id"},
                 "operations": {
                     "tables_ready": ops_tables_ready(self.db),
                     "synthetic_fulfillment_enabled": synthetic_fulfillment_enabled(),
@@ -175,38 +274,18 @@ class CentralIntelligenceService:
                     "execution_disabled": True,
                 },
             },
-            "customers_and_opportunities": [
-                {
-                    "id": p.id,
-                    "company_name": p.company_name,
-                    "title": p.title,
-                    "status": p.status,
-                    "score": p.score,
-                    "record_kind": "simulated" if p.is_synthetic else "actual",
-                    "is_synthetic": p.is_synthetic,
-                    "opportunity_id": p.fingerprint,
-                    "work_result": p.work_result,
-                    "source_url": p.source_url,
-                }
-                for p in prospects
-            ],
+            "customers_and_opportunities": customers,
+            "sales_pipeline": pipeline,
+            "opportunity_lifecycle": lifecycle,
             "shared_opportunity_persistence": persistence,
-            "contracts_and_deliveries": [
-                {
-                    "proposal_id": row.id,
-                    "prospect_id": row.prospect_id,
-                    "status": row.status,
-                    "handoff_status": row.handoff_status,
-                    "price_approved": row.price_approved,
-                    "charge": row.charge,
-                    "created_at": _iso(row.created_at),
-                }
-                for row in proposals
-            ],
+            "contracts_and_proposals": contracts,
+            "contracts_and_deliveries": contracts,
+            "operations_and_deliveries": ops_deliveries,
             "financial_intelligence": finance,
             "product_management": {
                 "foundation": foundation,
                 "registry": registry,
+                "connection_matrix": product_connection_matrix(self.db),
                 "independent_entry_points": {
                     item["id"]: item.get("path")
                     for item in registry["products"]
@@ -215,26 +294,25 @@ class CentralIntelligenceService:
             },
             "approval_center": {
                 "pending": pending_approvals,
+                "durable_owner_approvals": durable_approvals,
                 "requires_owner": True,
-                "requires_owner_authorization_header": True,
+                "requires_durable_server_side_approval": True,
+                "client_flag_trusted": False,
+                "fixed_header_trusted": False,
                 "synthetic_fulfillment_gate": synthetic_fulfillment_enabled(),
                 "dashboard_mutations": False,
             },
-            "security_and_emergency": {
-                "emergency_paused": emergency_paused,
-                "live_email": False,
-                "real_email_send": False,
-                "real_stripe_charges": False,
-                "tenant_isolation": True,
-                "dashboard_read_only": True,
-                "actor_user_id_present": bool(actor_user_id),
-                "owner_authorization_required_for_mutations": True,
-            },
+            "security_and_emergency": security,
+            "reports_and_analytics": report,
+            "executive_report": report,
+            "growth_readiness": growth,
+            "system_settings": system_settings,
             "assistant": {
                 "name": "Nova",
-                "mode": "conversational_workspace_guide",
+                "mode": "master_intelligence",
                 "paid_model": False,
-                "hint": "Ask about verified health, approvals, shared IDs, real vs synthetic revenue, or products.",
+                "read_only": True,
+                "hint": "Ask about performance, health, customers, contracts, approvals, finance, products, security, or recommended actions.",
             },
             "rehearsal_template": rehearsal,
             "recent_audits": [
@@ -248,27 +326,65 @@ class CentralIntelligenceService:
                 for row in audits
                 if "central_intelligence" in (row.action or "")
                 or "operations_fulfillment" in (row.action or "")
-                or row.action.startswith("engine.")
+                or (row.action or "").startswith("engine.")
             ][:12],
             "charge": False,
             "live_email": False,
         }
+
+    def grant_approval(
+        self,
+        organization_id: str,
+        *,
+        actor: UserContext,
+        prospect_id: str,
+        purpose: str = "synthetic_fulfillment",
+    ) -> dict[str, Any]:
+        return grant_owner_approval(
+            self.db,
+            organization_id=organization_id,
+            actor=actor,
+            prospect_id=prospect_id,
+            purpose=purpose,
+        )
 
     def connect_fulfillment(
         self,
         organization_id: str,
         *,
         prospect_id: str,
-        actor_user_id: str,
-        owner_approved: bool,
+        actor: UserContext,
+        client_owner_approved: bool | None = None,
     ) -> dict[str, Any]:
-        return connect_owner_approved_fulfillment(
+        approval = authorize_mutation(
+            self.db,
+            user=actor,
+            organization_id=organization_id,
+            prospect_id=prospect_id,
+            client_owner_approved=client_owner_approved,
+        )
+        result = connect_owner_approved_fulfillment(
             self.db,
             organization_id=organization_id,
             prospect_id=prospect_id,
-            actor_user_id=actor_user_id,
-            owner_approved=owner_approved,
+            actor_user_id=actor.user_id,
+            owner_approved=True,
         )
+        if result.get("status") in {"connected", "restart_recovered"}:
+            consume_approval(
+                self.db,
+                organization_id=organization_id,
+                approval=approval,
+                actor_user_id=actor.user_id,
+                result_status=str(result.get("status")),
+            )
+            self.db.commit()
+        result["authorization"] = {
+            "approval_id": approval.get("approval_id"),
+            "identity": "server_side_jwt",
+            "client_flag_trusted": False,
+        }
+        return result
 
     def assistant_reply(
         self,
@@ -278,89 +394,4 @@ class CentralIntelligenceService:
         actor_user_id: str | None,
     ) -> dict[str, Any]:
         snapshot = self.workspace_snapshot(organization_id, actor_user_id=actor_user_id)
-        text = (message or "").strip().lower()
-        overview = snapshot["executive_overview"]
-        health = snapshot["agent_activity"]["health"]
-        finance = snapshot["financial_intelligence"]
-        registry = snapshot["product_management"]["registry"]
-        sources: list[str] = ["workspace_snapshot"]
-
-        if "pause" in text or "emergency" in text:
-            answer = (
-                f"Emergency pause is {'ON' if overview['emergency_paused'] else 'OFF'} "
-                f"for tenant {organization_id}. Live email and Stripe charges remain off."
-            )
-            sources += ["security_and_emergency", "executive_overview.emergency_paused"]
-        elif "health" in text or "online" in text or "verified" in text:
-            answer = (
-                f"Verified online agents: {', '.join(health['verified_online']) or 'none'}. "
-                f"Not verified: {', '.join(health['not_verified']) or 'none'}. "
-                "Master Workspace never assumes an agent is online."
-            )
-            sources += ["agent_activity.health"]
-        elif "approv" in text:
-            answer = (
-                f"Approval center has {overview['pending_approvals']} pending item(s). "
-                "Mutations require explicit AMICOR owner authorization; the dashboard itself is read-only."
-            )
-            sources += ["approval_center"]
-        elif "opportunit" in text or "shared" in text or "fingerprint" in text:
-            persisted = snapshot.get("shared_opportunity_persistence") or []
-            matching = sum(1 for item in persisted if item.get("prospect_fingerprint_matches"))
-            answer = (
-                "Shared opportunity identifiers use the Work & Revenue fingerprint and persist on Growth prospects. "
-                f"In this tenant snapshot, {matching} of {len(persisted)} sampled prospects match their shared ID."
-            )
-            sources += ["shared_opportunity_persistence"]
-        elif "product" in text or "registry" in text:
-            answer = (
-                f"Product registry lists {registry['count']} AMICOR products across families "
-                f"{', '.join(sorted(registry['by_family']))}. Future products can register without migrations."
-            )
-            sources += ["product_management.registry"]
-        elif "revenue" in text or "charge" in text or "stripe" in text or "financial" in text:
-            real = finance["real"]
-            synth = finance["synthetic"]
-            answer = (
-                f"Real authorized revenue (read-only): ${real['authorized_total_usd']}. "
-                f"Synthetic fulfillment revenue: ${synth['actual_charge_usd']} "
-                f"(reconciled={synth['reconciled']}, customer_charged={synth['customer_charged']}). "
-                "Lanes stay completely separate."
-            )
-            sources += ["financial_intelligence.real", "financial_intelligence.synthetic"]
-        elif "synthetic" in text or "simulat" in text:
-            answer = (
-                f"There are {overview['synthetic_prospects']} simulated and "
-                f"{overview['actual_prospects']} actual opportunity rows visible. "
-                "Labels keep production activity distinct from rehearsals."
-            )
-            sources += ["executive_overview"]
-        elif "read-only" in text or "readonly" in text or "dashboard" in text:
-            answer = (
-                "The Master Workspace dashboard is read-only. "
-                "Fulfillment connect is a separate authorized mutation with owner JWT plus owner authorization header."
-            )
-            sources += ["dashboard_mode", "security_and_emergency"]
-        else:
-            answer = (
-                "Nova Central Intelligence coordinates Growth, Work & Revenue, and Operations. "
-                f"Verified online: {', '.join(overview['agents_verified_online']) or 'none'}. "
-                f"Products registered: {registry['count']}. "
-                "Ask about health, approvals, shared IDs, revenue lanes, products, or pause."
-            )
-            sources += ["executive_overview", "product_management.registry"]
-
-        return {
-            "status": "answered",
-            "assistant": "Nova",
-            "organization_id": organization_id,
-            "message": message,
-            "answer": answer,
-            "sources": sources,
-            "trust_label": "WORKSPACE_STATE",
-            "paid_model": False,
-            "charge": False,
-            "live_email": False,
-            "is_synthetic_context": True,
-            "accurate_to_snapshot": True,
-        }
+        return assistant_answer(snapshot, message)

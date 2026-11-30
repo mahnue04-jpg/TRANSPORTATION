@@ -19,10 +19,10 @@
     return headers;
   }
 
-  async function api(method, path, body, extraHeaders) {
+  async function api(method, path, body) {
     const res = await fetch(path, {
       method,
-      headers: authHeaders(extraHeaders),
+      headers: authHeaders(),
       body: body ? JSON.stringify(body) : undefined,
     });
     const text = await res.text();
@@ -36,7 +36,8 @@
   }
 
   function metric(label, value) {
-    return `<div class="metric"><div class="label">${label}</div><div class="value">${value}</div></div>`;
+    const display = value === null || value === undefined || value === "" ? "unavailable" : value;
+    return `<div class="metric"><div class="label">${label}</div><div class="value">${display}</div></div>`;
   }
 
   function escapeHtml(value) {
@@ -78,7 +79,7 @@
       metric("Prospects", o.growth_prospects ?? 0),
       metric("Simulated", o.synthetic_prospects ?? 0),
       metric("Actual", o.actual_prospects ?? 0),
-      metric("WR opportunities", o.work_revenue_opportunities ?? 0),
+      metric("WR opportunities", o.work_revenue_opportunities ?? "unavailable"),
       metric("Pending approvals", o.pending_approvals ?? 0),
       metric("Emergency pause", o.emergency_paused ? "ON" : "OFF"),
       metric("Real revenue $", o.real_authorized_revenue_usd ?? 0),
@@ -86,24 +87,26 @@
       metric("Dashboard", data.dashboard_mode || "read_only"),
     ].join("");
 
+    $("master-json").textContent = JSON.stringify(data.master_intelligence || {}, null, 2);
+
     const agents = (((data.agent_activity || {}).health || {}).agents) || [];
     $("health-list").innerHTML = agents.map((agent) => `
       <div class="health-item">
         <div>
           <strong>${escapeHtml(agent.id)}</strong>
-          <div class="hint">${escapeHtml(agent.status || "")}</div>
+          <div class="hint">${escapeHtml(agent.state || agent.status || "")}</div>
         </div>
-        <div class="${agent.verified ? "state-ok" : "state-off"}">${agent.verified ? "verified" : "not verified"}</div>
+        <div class="${agent.state === "online" ? "state-ok" : "state-off"}">${escapeHtml(agent.state || (agent.verified ? "verified" : "not verified"))}</div>
       </div>`).join("") || `<p class="hint">No health data.</p>`;
-
     $("agents-json").textContent = JSON.stringify(data.agent_activity || {}, null, 2);
 
     const finance = data.financial_intelligence || {};
     const real = finance.real || {};
     const synth = finance.synthetic || {};
+    const pending = finance.pending || {};
     $("finance-lanes").innerHTML = `
       <div class="lane">
-        <h3>Real (authorized read-only)</h3>
+        <h3>Actual (authorized read-only)</h3>
         <div class="metrics">
           ${metric("Authorized total", `$${real.authorized_total_usd ?? 0}`)}
           ${metric("Growth paid live", `$${(real.growth_subscriptions || {}).livemode_paid_usd ?? 0}`)}
@@ -111,10 +114,10 @@
         </div>
       </div>
       <div class="lane">
-        <h3>Synthetic (isolated)</h3>
+        <h3>Pending / Synthetic</h3>
         <div class="metrics">
-          ${metric("Expected", `$${synth.expected_charge_usd ?? 0}`)}
-          ${metric("Actual", `$${synth.actual_charge_usd ?? 0}`)}
+          ${metric("Pending WR", `$${pending.total_usd ?? 0}`)}
+          ${metric("Synthetic $", `$${synth.actual_charge_usd ?? 0}`)}
           ${metric("Customer charged", synth.customer_charged ? "Yes" : "No")}
         </div>
       </div>`;
@@ -122,18 +125,32 @@
       metric("Lanes separated", finance.lanes_separated ? "Yes" : "No"),
       metric("Stripe live", finance.stripe_live_enabled ? "ON" : "OFF"),
       metric("Open proposals", finance.open_proposals ?? 0),
+      metric("Period rollups", ((finance.period_summaries || {}).available) ? "Yes" : "unavailable"),
     ].join("");
+    $("finance-json").textContent = JSON.stringify(finance, null, 2);
 
     const products = (((data.product_management || {}).registry || {}).products) || [];
     $("products-body").innerHTML = products.map((p) => `
       <tr>
         <td>${escapeHtml(p.name || p.id)}</td>
         <td>${escapeHtml(p.family || "")}</td>
-        <td>${escapeHtml(p.status || "")}</td>
+        <td>${escapeHtml(p.connection || p.status || "")}</td>
         <td class="mono">${escapeHtml(p.path || "")}</td>
       </tr>`).join("") || `<tr><td colspan="4">No products registered.</td></tr>`;
-    $("products-json").textContent = JSON.stringify((data.product_management || {}).registry || {}, null, 2);
+    $("products-json").textContent = JSON.stringify({
+      registry: (data.product_management || {}).registry || {},
+      connection_matrix: (data.product_management || {}).connection_matrix || [],
+    }, null, 2);
+
     $("security-json").textContent = JSON.stringify(data.security_and_emergency || {}, null, 2);
+    $("operations-json").textContent = JSON.stringify(data.operations_and_deliveries || {}, null, 2);
+    $("reports-json").textContent = JSON.stringify(data.reports_and_analytics || {}, null, 2);
+    $("settings-json").textContent = JSON.stringify(data.system_settings || {}, null, 2);
+
+    const pipeline = data.sales_pipeline || {};
+    $("pipeline-metrics").innerHTML = (pipeline.funnel || []).map((row) => metric(row.stage, row.count)).join("")
+      || metric("Pipeline", pipeline.available ? "empty" : "unavailable");
+    $("pipeline-json").textContent = JSON.stringify(data.opportunity_lifecycle || pipeline, null, 2);
 
     const rows = (data.customers_and_opportunities || []).map((row) => `
       <tr>
@@ -145,7 +162,7 @@
       </tr>`).join("") || `<tr><td colspan="5">No opportunities in this tenant yet.</td></tr>`;
     $("opportunities-body").innerHTML = rows;
 
-    const contracts = (data.contracts_and_deliveries || []).map((row) => `
+    const contracts = (data.contracts_and_proposals || data.contracts_and_deliveries || []).map((row) => `
       <tr>
         <td class="mono">${escapeHtml(row.proposal_id || "")}</td>
         <td>${escapeHtml(row.handoff_status || "")}</td>
@@ -154,17 +171,22 @@
       </tr>`).join("") || `<tr><td colspan="4">No contracts yet.</td></tr>`;
     $("contracts-body").innerHTML = contracts;
 
-    const pending = ((data.approval_center || {}).pending || []);
-    $("approvals-list").innerHTML = pending.length
-      ? `<ul>${pending.map((p) => `<li class="mono">${escapeHtml(p.kind)} · ${escapeHtml(p.id)} · prospect ${escapeHtml(p.prospect_id)} · ${escapeHtml(p.handoff_status)}</li>`).join("")}</ul>`
-      : `<p class="hint">No pending approvals.</p>`;
+    const approvalCenter = data.approval_center || {};
+    const pendingApprovals = approvalCenter.pending || [];
+    const durable = approvalCenter.durable_owner_approvals || [];
+    $("approvals-list").innerHTML = `
+      <p class="hint">Proposal approvals: ${pendingApprovals.length}. Durable owner approvals: ${durable.length}.</p>
+      ${pendingApprovals.length ? `<ul>${pendingApprovals.map((p) => `<li class="mono">${escapeHtml(p.kind)} · ${escapeHtml(p.id)} · prospect ${escapeHtml(p.prospect_id)}</li>`).join("")}</ul>` : ""}
+      ${durable.length ? `<ul>${durable.map((p) => `<li class="mono">${escapeHtml(p.approval_id)} · ${escapeHtml(p.status)} · prospect ${escapeHtml(p.prospect_id)}</li>`).join("")}</ul>` : `<p class="hint">No durable owner approvals yet.</p>`}
+    `;
 
     $("status-badges").innerHTML = [
       `<span class="badge on">Issue #542</span>`,
       `<span class="badge">#593 deferred</span>`,
       `<span class="badge on">Read-only dashboard</span>`,
       `<span class="badge ${o.emergency_paused ? "danger" : "on"}">Pause ${o.emergency_paused ? "ON" : "OFF"}</span>`,
-      `<span class="badge on">Verified agents ${o.agents_verified_online_count ?? 0}</span>`,
+      `<span class="badge on">Online agents ${o.agents_verified_online_count ?? 0}</span>`,
+      `<span class="badge on">JWT owner identity</span>`,
       `<span class="badge on">Live email OFF</span>`,
       `<span class="badge on">Charges OFF</span>`,
     ].join("");
@@ -216,14 +238,29 @@
   });
   $("refresh-btn").addEventListener("click", refresh);
 
-  $("connect-fulfillment").addEventListener("click", async () => {
+  $("grant-approval").addEventListener("click", async () => {
     const prospectId = $("fulfill-prospect").value.trim();
     if (!prospectId) {
       setBanner("Enter a synthetic prospect id first.", "warn");
       return;
     }
-    if (!$("owner-auth-confirm").checked) {
-      setBanner("Confirm explicit AMICOR owner authorization before connecting fulfillment.", "warn");
+    try {
+      const result = await api("POST", "/api/nova/central-intelligence/approvals", {
+        prospect_id: prospectId,
+        purpose: "synthetic_fulfillment",
+      });
+      $("fulfillment-out").textContent = JSON.stringify(result, null, 2);
+      setBanner(`Durable owner approval granted: ${result.approval_id}`, "ok");
+      await refresh();
+    } catch (err) {
+      setBanner(err.message || String(err), "err");
+    }
+  });
+
+  $("connect-fulfillment").addEventListener("click", async () => {
+    const prospectId = $("fulfill-prospect").value.trim();
+    if (!prospectId) {
+      setBanner("Enter a synthetic prospect id first.", "warn");
       return;
     }
     try {
@@ -231,7 +268,6 @@
         "POST",
         "/api/nova/central-intelligence/fulfillment/connect",
         { prospect_id: prospectId, owner_approved: true },
-        { "X-Amicor-Ci-Owner-Authorization": "owner-approved" },
       );
       $("fulfillment-out").textContent = JSON.stringify(result, null, 2);
       setBanner(
@@ -251,7 +287,8 @@
     try {
       const message = $("assistant-input").value.trim();
       const result = await api("POST", "/api/nova/central-intelligence/assistant", { message });
-      $("assistant-out").textContent = `${result.answer}\n\nSources: ${(result.sources || []).join(", ")}\nTrust: ${result.trust_label}`;
+      const missing = (result.missing_information || []).join(", ") || "none";
+      $("assistant-out").textContent = `${result.answer}\n\nSources: ${(result.sources || []).join(", ")}\nMissing: ${missing}\nTrust: ${result.trust_label}`;
     } catch (err) {
       $("assistant-out").textContent = err.message || String(err);
     }
