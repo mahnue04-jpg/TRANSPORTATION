@@ -23,7 +23,16 @@ from app.core.nova.growth_agent.engine_release import ACTIVATION, ENGINE_TABLES,
 from app.core.nova.growth_agent.providers.base import DeliveryResult
 from app.core.nova.growth_agent.engine import GrowthEngine
 from app.core.nova.growth_agent.engine_schedule import EngineScheduleLoop, start_runtime_engine_schedule
-from app.core.nova.growth_agent.engine_sources import PermittedResearch, ReplyMailbox, buyers_from_public_jobs
+from app.core.nova.growth_agent.engine_sources import (
+    PermittedResearch,
+    ReplyMailbox,
+    _matching_terms,
+    _ted_notices,
+    _uk_notices,
+    assess_opportunity,
+    buyers_from_public_jobs,
+    service_queries,
+)
 from app.core.nova.growth_agent.errors import GrowthAgentError
 from app.core.nova.growth_agent.flags import REAL_EMAIL_SEND, live_flags
 from app.core.nova.growth_agent.models import GaEngineOutreach, GaEngineProspect, GaEngineRun
@@ -40,20 +49,22 @@ QUIET = datetime(2026, 12, 1, 4, 30, tzinfo=timezone.utc)
 def _jobs():
     return [
         {
-            "title": "Supervised intake coordinator",
+            "title": "CRM support solicitation",
             "company_name": "Harbor Clinics",
-            "description": "Clinics need supervised intake across sites.",
+            "description": "Request for proposal for CRM support across clinic sites.",
             "url": "https://remotive.com/remote-jobs/harbor-clinics",
             "candidate_required_location": "USA",
             "email": "ops@harborclinics.example",
+            "job_type": "contract",
         },
         {
-            "title": "Business development coordination",
+            "title": "Software development services",
             "company_name": "Lisbon Works",
-            "description": "International team needs business development coordination.",
+            "description": "Request for proposal for software development services.",
             "url": "https://remotive.com/remote-jobs/lisbon-works",
             "candidate_required_location": "Portugal",
             "email": "ops@lisbonworks.example",
+            "job_type": "contract",
         },
         {
             "title": "Pastry chef",
@@ -63,11 +74,12 @@ def _jobs():
             "candidate_required_location": "France",
         },
         {
-            "title": "Supervised intake records",
+            "title": "CRM support records",
             "company_name": "Secret Co",
-            "description": "SSN 123-45-6789 on file for supervised intake.",
+            "description": "SSN 123-45-6789 on file for CRM support.",
             "url": "https://remotive.com/remote-jobs/secret-co",
             "candidate_required_location": "USA",
+            "job_type": "contract",
         },
     ]
 
@@ -100,24 +112,24 @@ def _engine(db, org: str, jobs=None, mailbox=None, directory=None) -> GrowthEngi
 def test_public_contract_notices_rank_ahead_of_employment_listings():
     jobs = [
         {
-            "title": "Supervised intake coordinator",
+            "title": "CRM support coordinator",
             "company_name": "Remote Hire",
-            "description": "Contract opportunity for supervised intake.",
+            "description": "Contract opportunity for CRM support.",
             "url": "https://remotive.com/remote-jobs/remote-hire",
             "provider_id": "remotive",
             "job_type": "contract",
             "candidate_required_location": "USA",
         },
         {
-            "title": "Supervised intake solicitation",
+            "title": "CRM support solicitation",
             "company_name": "County Procurement",
-            "description": "Request for proposal for supervised intake services.",
+            "description": "Request for proposal for CRM support services.",
             "url": "https://osp.admin.mn.gov/notice/county-procurement",
             "provider_id": "mn_osp",
             "candidate_required_location": "USA",
         },
     ]
-    rows = buyers_from_public_jobs(jobs, ["supervised intake"])
+    rows = buyers_from_public_jobs(jobs, ["crm support"])
     assert [row["company_name"] for row in rows] == ["County Procurement"]
     assert rows[0]["buyer_kind"] == "contract"
     assert buyers_from_public_jobs.employment_excluded == 1
@@ -129,21 +141,23 @@ def test_daily_cap_keeps_the_contract_buyer_when_only_one_slot_remains(db):
     records = [
         {
             "company_name": "Remote Hire",
-            "title": "Supervised intake coordinator",
+            "title": "CRM support coordinator",
             "source_url": "https://remotive.com/remote-jobs/remote-hire",
-            "summary": "Needs supervised intake.",
+            "summary": "Needs CRM support.",
             "country": "US",
             "email": "jobs@remote.example",
             "buyer_kind": "employment",
+            "provider_id": "remotive",
         },
         {
             "company_name": "County Procurement",
-            "title": "Supervised intake solicitation",
+            "title": "CRM support solicitation",
             "source_url": "https://osp.admin.mn.gov/notice/county-procurement",
-            "summary": "Request for proposal for supervised intake.",
+            "summary": "Request for proposal for CRM support.",
             "country": "US",
             "email": "bids@county.example",
             "buyer_kind": "contract",
+            "provider_id": "mn_osp",
         },
     ]
     report = engine.run("org-rank", now=DAY, records=records, replies=[], actor_user_id="owner-1")
@@ -309,12 +323,13 @@ def test_scheduled_discovery_finds_buyers_without_manual_records(db):
 def test_daily_cap_holds_for_independent_discovery(db):
     jobs = [
         {
-            "title": "Supervised intake coordinator",
+            "title": "CRM support solicitation",
             "company_name": f"Clinic {index}",
-            "description": "Needs supervised intake.",
+            "description": "Request for proposal for CRM support.",
             "url": f"https://remotive.com/remote-jobs/clinic-{index}",
             "candidate_required_location": "Worldwide",
             "email": f"ops@clinic{index}.example",
+            "job_type": "contract",
         }
         for index in range(21)
     ]
@@ -403,28 +418,29 @@ def test_live_research_uses_existing_free_sources(monkeypatch):
     captured: dict = {}
 
     def fake(query, *, limit=10, provider_ids=None, include_simulated=False):
-        captured["query"] = query
+        captured.setdefault("queries", []).append(query)
         captured["provider_ids"] = list(provider_ids or [])
         captured["include_simulated"] = include_simulated
         return {
             "jobs": [
                 {
-                    "title": "Supervised intake lead",
+                    "title": "CRM support lead",
                     "company_name": "North Clinic",
-                    "description": "National clinics need supervised intake.",
+                    "description": "National clinics need CRM support.",
                     "source_url": "https://remoteok.com/jobs/north-clinic",
                     "geography": "United States",
                     "source_attribution": "RemoteOK",
                     "provider_id": "remoteok",
                 },
                 {
-                    "title": "Supervised intake solicitation",
+                    "title": "CRM support solicitation",
                     "company_name": "County Procurement",
-                    "description": "Request for proposal for supervised intake.",
+                    "description": "Request for proposal for CRM support.",
                     "source_url": "https://osp.admin.mn.gov/notice/county",
                     "geography": "United States",
                     "source_attribution": "Minnesota OSP",
                     "provider_id": "mn_osp",
+                    "job_type": "contract",
                 },
             ],
             "providers_queried": list(provider_ids or []),
@@ -433,18 +449,105 @@ def test_live_research_uses_existing_free_sources(monkeypatch):
     import app.core.nova.v3.multi_source_discovery as discovery
 
     monkeypatch.setattr(discovery, "search_multi_source_jobs", fake)
-    rows, meta = PermittedResearch().discover(SimpleNamespace(services_json=["supervised intake"]))
+    monkeypatch.setattr(
+        "app.core.nova.growth_agent.engine_sources.uk_contract_notices",
+        lambda query, limit=10: [],
+    )
+    monkeypatch.setattr(
+        "app.core.nova.growth_agent.engine_sources.ted_notices",
+        lambda query, limit=10: [],
+    )
+    monkeypatch.setattr(
+        "app.core.nova.growth_agent.engine_sources.world_bank_notices",
+        lambda query, limit=10: [],
+    )
+    rows, meta = PermittedResearch().discover(SimpleNamespace(services_json=["crm support"]))
     assert meta["status"] == "live"
     assert meta["provider"] == "permitted_public"
-    assert "remotive" in captured["provider_ids"]
-    assert "remoteok" in captured["provider_ids"]
-    assert "jobicy" in captured["provider_ids"]
+    assert meta["queries"] == ["CRM support services"]
+    assert captured["provider_ids"] == ["mn_osp"]
+    assert "remotive" not in captured["provider_ids"]
     assert captured["include_simulated"] is False
     assert [row["company_name"] for row in rows] == ["County Procurement"]
     assert rows[0]["country"] == "US"
     assert rows[0]["buyer_kind"] == "contract"
     assert meta["employment_excluded"] == 1
     assert "@" not in rows[0]["email"]
+
+
+def test_each_service_is_searched_separately(monkeypatch):
+    monkeypatch.setenv("NOVA_V3_LIVE_DISCOVERY_ENABLED", "true")
+    captured: list[str] = []
+
+    def fake(query, *, limit=10, provider_ids=None, include_simulated=False):
+        captured.append(query)
+        return {"jobs": [], "providers_queried": list(provider_ids or [])}
+
+    import app.core.nova.v3.multi_source_discovery as discovery
+
+    monkeypatch.setattr(discovery, "search_multi_source_jobs", fake)
+    for name in ("uk_contract_notices", "ted_notices", "world_bank_notices"):
+        monkeypatch.setattr(
+            f"app.core.nova.growth_agent.engine_sources.{name}",
+            lambda query, limit=10: [],
+        )
+    rows, meta = PermittedResearch().discover(SimpleNamespace(services_json=[
+        "crm support",
+        "software development",
+        "crm support",
+    ]))
+    assert rows == []
+    assert meta["queries"] == ["CRM support services", "software development services"]
+    assert captured == meta["queries"]
+    assert service_queries(["crm support", "software development", "crm support"]) == meta["queries"]
+
+
+def test_official_tender_parsers_keep_buyers_and_drop_blank_notices():
+    uk = _uk_notices({
+        "releases": [
+            {
+                "id": "notice-1",
+                "buyer": {"name": "NHS Trust"},
+                "tender": {
+                    "id": "notice-1",
+                    "title": "CRM support services",
+                    "description": "Request for proposal for CRM support.",
+                },
+                "uri": "https://www.contractsfinder.service.gov.uk/Notice/notice-1",
+            },
+            {"buyer": {}, "tender": {"title": "Missing buyer"}},
+        ]
+    }, 10)
+    assert [row["company_name"] for row in uk] == ["NHS Trust"]
+    ted = _ted_notices({
+        "notices": [
+            {
+                "publication-number": "123-2026",
+                "notice-title": {"eng": "Software development services"},
+                "buyer-name": {"eng": "Lisbon Authority"},
+                "description-proc": {"eng": "Request for proposal for software development."},
+            },
+            {"notice-title": {"eng": "Blank buyer"}},
+        ]
+    }, 10)
+    assert ted[0]["source_url"].startswith("https://ted.europa.eu/")
+    assert ted[0]["company_name"] == "Lisbon Authority"
+    kept = _matching_terms(
+        [
+            {"title": "CRM support services", "description": "Exact category"},
+            {"title": "Cloud backup", "description": "Unrelated"},
+        ],
+        "CRM support services",
+    )
+    assert [row["title"] for row in kept] == ["CRM support services"]
+    decision = assess_opportunity({
+        "title": "CRM support solicitation",
+        "summary": "Request for proposal for CRM support.",
+        "provider_id": "mn_osp",
+        "job_type": "contract",
+    }, ["crm support"])
+    assert decision["qualified"] is True
+    assert decision["categories"] == ["crm support"]
 
 
 def test_automatic_schedule_stays_off_until_enabled(db, monkeypatch):

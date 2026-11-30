@@ -23,7 +23,12 @@ from app.core.nova.growth_agent.authorized_mail import (
     authorized_email_configured,
     authorized_inbox_configured,
 )
-from app.core.nova.growth_agent.engine_sources import PermittedResearch, ReplyMailbox
+from app.core.nova.growth_agent.engine_sources import (
+    AMICOR_SERVICE_CATALOG,
+    PermittedResearch,
+    ReplyMailbox,
+    assess_opportunity,
+)
 from app.core.nova.growth_agent.errors import GrowthAgentError
 from app.core.nova.growth_agent.flags import REAL_CALENDAR_WRITE, REAL_EMAIL_SEND, REAL_SMS_SEND
 from app.core.nova.growth_agent.providers.mock_email import MockEmailAdapter
@@ -68,8 +73,8 @@ SENSITIVE = re.compile(
 CHANNELS = {"email", "sms"}
 AMICOR_PILOT = {
     "pilot": "amicor",
-    "services": ["supervised intake", "business development coordination"],
-    "ideal_customers": ["organizations seeking supervised business intake"],
+    "services": [item["category"] for item in AMICOR_SERVICE_CATALOG],
+    "ideal_customers": ["organizations seeking contractors for software, research, data, and customer operations"],
     "geography": {"scope": "worldwide"},
     "daily_cap": DAILY_CAP_MAX,
     "approved_channels": [],
@@ -646,22 +651,19 @@ class GrowthEngine:
         return score, reason, clean
 
     def _score(self, settings: GaEngineSettings, record: dict[str, Any]) -> tuple[int, str]:
-        text = f"{record.get('title') or ''} {record.get('summary') or ''}".lower()
-        services = [str(item).strip().lower() for item in (settings.services_json or []) if str(item).strip()]
-        hits = sum(1 for service in services if service and service in text)
-        if not hits:
-            return 0, "no_service_fit"
+        services = [str(item).strip() for item in (settings.services_json or []) if str(item).strip()]
+        decision = assess_opportunity(record, services)
+        if not decision["qualified"]:
+            return 0, str(decision["reason"])
         geography = settings.geography_json or {}
         if geography.get("scope") != "worldwide":
             country = str(record.get("country") or "")
             allowed = {str(item) for item in geography.get("countries") or []}
             if country not in allowed:
                 return 0, "outside_geography"
-        score = 60 + min(hits, 3) * 10
-        if record.get("buyer_kind") == "contract":
+        score = 60 + min(len(decision["categories"]), 3) * 10
+        if decision["buyer_kind"] == "contract":
             score += 15
-        elif record.get("buyer_kind") == "employment":
-            score -= 15
         if record.get("inbound"):
             score += 10
         return min(score, 100), "service_fit"
@@ -993,12 +995,13 @@ class GrowthEngine:
                 continue
             if not row.company:
                 continue
+            product = " ".join(str(row.product or "crm support").split()) or "crm support"
             found.append({
                 "company_name": row.company,
-                "title": row.product or "supervised intake",
+                "title": product[:200],
                 "source_url": "https://getamicor.com/growth-agent/",
                 "source_name": "customer inquiry",
-                "summary": "Customer inquiry requested supervised intake",
+                "summary": f"Customer inquiry requested {product}"[:500],
                 "email": row.email or "",
                 "country": "US",
                 "inbound": True,

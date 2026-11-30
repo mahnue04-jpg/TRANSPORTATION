@@ -77,10 +77,10 @@ def _buyer(name: str, **extra) -> dict:
     slug = name.lower().replace(" ", "-")
     record = {
         "company_name": name,
-        "title": "Supervised intake coordination",
+        "title": "CRM support services",
         "source_url": f"https://example.org/{slug}",
         "source_name": "permitted public listing",
-        "summary": "Organization needs supervised intake",
+        "summary": "Request for proposal for CRM support and customer relationship management.",
         "country": "US",
         "email": f"ops@{slug}.example",
     }
@@ -321,8 +321,8 @@ def test_customer_inquiry_is_reused_and_verification_is_not(db):
         name="North Works",
         email="ada@northworks.example",
         company="North Works",
-        product="supervised intake",
-        message="Please review supervised intake.",
+        product="crm support",
+        message="Please review CRM support.",
         source="getamicor.com",
         consent=True,
         is_synthetic=False,
@@ -335,7 +335,7 @@ def test_customer_inquiry_is_reused_and_verification_is_not(db):
         name="Growth Launch Check",
         email="check@example.com",
         company="Example Check",
-        product="supervised intake",
+        product="crm support",
         message="verification",
         source="getamicor.com",
         consent=True,
