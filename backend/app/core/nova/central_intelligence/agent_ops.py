@@ -74,6 +74,28 @@ def _next_window_local(window_key: str | None) -> str | None:
     return f"{title} window {rest or window_key} (America/Chicago)"
 
 
+def _as_human_readable(*parts: Any) -> list[str]:
+    """Normalize schedule labels to a list[str] for every agent dashboard.
+
+    Accepts strings, lists/tuples, or None so Growth / Work & Revenue / Operations
+    share one schema and older string payloads can be coerced safely.
+    """
+    out: list[str] = []
+    for part in parts:
+        if part is None:
+            continue
+        if isinstance(part, (list, tuple)):
+            for item in part:
+                text = str(item).strip() if item is not None else ""
+                if text and text not in out:
+                    out.append(text)
+            continue
+        text = str(part).strip()
+        if text and text not in out:
+            out.append(text)
+    return out
+
+
 def _has(db: Session, table: str) -> bool:
     try:
         return inspect(db.get_bind()).has_table(table)
@@ -274,12 +296,12 @@ def _growth_activity(db: Session, organization_id: str, health_agent: dict[str, 
             "monitor_window": windows.get("monitor"),
             "follow_up_window": windows.get("follow_up"),
             "report_window": windows.get("report"),
-            "human_readable": [
+            "human_readable": _as_human_readable(
                 _next_window_local(windows.get("discover")),
                 _next_window_local(windows.get("monitor")),
                 _next_window_local(windows.get("follow_up")),
                 _next_window_local(windows.get("report")),
-            ],
+            ),
             "timezone": "America/Chicago",
             "schedule_enabled": schedule_on,
             "note": "Two-hour monitor/follow-up windows and daily discovery/report. Independent of browser sessions when schedule flag is on.",
@@ -464,8 +486,10 @@ def _wr_activity(db: Session, organization_id: str, health_agent: dict[str, Any]
         "next_scheduled_execution": {
             "mode": "independent_background_with_growth_schedule" if live_on else "prepare_only_until_live_flag",
             "window_key": last_cycle.get("window_key"),
-            "human_readable": _next_window_local(last_cycle.get("window_key"))
-            or "Next Work & Revenue discovery rides the Growth schedule loop (America/Chicago)",
+            "human_readable": _as_human_readable(
+                _next_window_local(last_cycle.get("window_key"))
+                or "Next Work & Revenue discovery rides the Growth schedule loop (America/Chicago)"
+            ),
             "next_job": next_job,
             "timezone": "America/Chicago",
             "schedule_note": "Background discovery/report ticks ride the Growth schedule loop and do not require an open browser.",
@@ -538,6 +562,9 @@ def _ops_activity(db: Session, organization_id: str, health_agent: dict[str, Any
         "next_scheduled_execution": {
             "autonomous_execution": False,
             "synthetic_fulfillment_enabled": synthetic_fulfillment_enabled(),
+            "human_readable": _as_human_readable(
+                "No autonomous external actions. Owner-approved fulfillment remains gated."
+            ),
             "note": "No autonomous external actions. Owner-approved fulfillment remains gated.",
         },
         "execution_duration": "n/a — autonomous execution disabled",

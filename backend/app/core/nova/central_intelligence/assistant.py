@@ -31,7 +31,8 @@ def assistant_answer(snapshot: dict[str, Any], message: str) -> dict[str, Any]:
     missing: list[str] = []
     recommendations: list[str] = []
     text_raw = (message or "").strip()
-    if not text_raw:
+    welcome_tokens = {"", "hi", "hello", "hey", "welcome", "good morning", "good afternoon", "good evening"}
+    if text_raw.lower() in welcome_tokens:
         return {
             "status": "answered",
             "assistant": "Nova",

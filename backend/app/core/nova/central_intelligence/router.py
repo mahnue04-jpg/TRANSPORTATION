@@ -40,7 +40,8 @@ class OwnerApprovalIn(BaseModel):
 
 
 class AssistantIn(BaseModel):
-    message: str = Field(min_length=1, max_length=2000)
+    # Empty message is the authenticated welcome prompt for Conversational Nova.
+    message: str = Field(default="", max_length=2000)
 
 
 def require_ci_owner(

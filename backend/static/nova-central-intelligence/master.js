@@ -119,6 +119,14 @@
     return headers;
   }
 
+  class AuthError extends Error {
+    constructor(message) {
+      super(message || "Unauthorized");
+      this.name = "AuthError";
+      this.isAuthError = true;
+    }
+  }
+
   async function api(method, path, body) {
     const res = await fetch(path, {
       method,
@@ -129,14 +137,54 @@
     let data = {};
     try { data = text ? JSON.parse(text) : {}; } catch { data = { detail: text }; }
     if (res.status === 401 || res.status === 403) {
-      handleUnauthorized(data.detail || res.statusText);
-      throw new Error(typeof data.detail === "string" ? data.detail : "Unauthorized");
+      const detail = typeof data.detail === "string" ? data.detail : "Unauthorized";
+      throw new AuthError(detail);
     }
     if (!res.ok) {
       const detail = data.detail || data.message || res.statusText;
       throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
     }
     return data;
+  }
+
+  function asStringList(value) {
+    if (value == null || value === "") return [];
+    if (Array.isArray(value)) {
+      return value
+        .map((item) => (item == null ? "" : String(item).trim()))
+        .filter(Boolean);
+    }
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      return trimmed ? [trimmed] : [];
+    }
+    const text = String(value).trim();
+    return text ? [text] : [];
+  }
+
+  function formatScheduleHumanReadable(next) {
+    const schedule = next && typeof next === "object" ? next : {};
+    const fromList = asStringList(schedule.human_readable);
+    if (fromList.length) return fromList.join(" · ");
+    for (const key of ["discover_window", "mode", "schedule_note", "note"]) {
+      const fallback = asStringList(schedule[key]);
+      if (fallback.length) return fallback.join(" · ");
+    }
+    return "See diagnostics";
+  }
+
+  function runSection(name, fn) {
+    try {
+      fn();
+      return null;
+    } catch (err) {
+      console.error(`Master Workspace section failed: ${name}`, err);
+      return err;
+    }
+  }
+
+  function sectionFailureHtml(name, err) {
+    return `<div class="empty-state">Unable to render ${escapeHtml(name)}. ${escapeHtml(err && err.message ? err.message : "Unexpected rendering error.")}</div>`;
   }
 
   function clearWorkspaceDom() {
@@ -238,8 +286,18 @@
     const synth = finance.synthetic || {};
     const pending = finance.pending || {};
     const periodAvailable = ((finance.period_summaries || {}).available) === true;
+    const sectionErrors = [];
+
+    const markFail = (name, err, targetIds) => {
+      sectionErrors.push(name);
+      (targetIds || []).forEach((id) => {
+        const node = $(id);
+        if (node) node.innerHTML = sectionFailureHtml(name, err);
+      });
+    };
 
     const researchTotals = ((data.opportunity_research_history || {}).authoritative_totals) || {};
+    let overviewErr = runSection("overview", () => {
     $("overview-metrics").innerHTML = [
       metric("Authorized revenue", money(real.authorized_total_usd ?? o.real_authorized_revenue_usd)),
       metric("Last-cycle evaluations", displayValue(o.raw_evaluations_last_cycle ?? researchTotals.raw_evaluations_last_cycle)),
@@ -263,8 +321,11 @@
         { label: "Offline", value: (health.state_counts || {}).offline || 0 },
       ]),
     ].join("");
+    });
+    if (overviewErr) markFail("overview", overviewErr, ["overview-metrics", "overview-charts"]);
 
     const master = data.master_intelligence || {};
+    let masterErr = runSection("master", () => {
     $("master-content").innerHTML = `
       <div class="card"><h3>Executive summary</h3><p>${escapeHtml(master.executive_summary || master.summary || "No summary available.")}</p></div>
       <div class="two-col" style="margin-top:0.75rem">
@@ -285,8 +346,11 @@
           : emptyState("No recommended actions right now.")
       }</div>
     `;
+    });
+    if (masterErr) markFail("master", masterErr, ["master-content"]);
 
     const agents = health.agents || [];
+    let agentsErr = runSection("agents", () => {
     $("health-list").innerHTML = agents.map((agent) => {
       const state = agent.state || "unverified";
       const stateClass = state === "online" ? "state-ok" : "state-off";
@@ -311,14 +375,7 @@
           <p><strong>Current assignment:</strong> ${escapeHtml(detail.current_assignment || "Unavailable")}</p>
           <p><strong>Current task:</strong> ${escapeHtml(detail.current_task || "Unavailable")}</p>
           <p><strong>Last execution:</strong> ${escapeHtml(detail.last_execution_at_chicago || chicagoTime(detail.last_execution_at) || "No execution recorded yet")}</p>
-          <p><strong>Next schedule:</strong> ${escapeHtml(
-            ((next.human_readable || []).filter(Boolean).join(" · "))
-            || next.human_readable
-            || next.discover_window
-            || next.mode
-            || next.note
-            || "See diagnostics"
-          )}</p>
+          <p><strong>Next schedule:</strong> ${escapeHtml(formatScheduleHumanReadable(next))}</p>
           <p><strong>Completed execution runs:</strong> ${displayValue(detail.completed_assignments)} · <strong>Failed/interrupted:</strong> ${displayValue(detail.failed_or_interrupted_assignments)} · <strong>Skipped runs:</strong> ${displayValue(detail.skipped_assignments)}</p>
           ${detail.qualified_opportunities != null ? `<p><strong>Qualified opportunities (separate):</strong> ${displayValue(detail.qualified_opportunities)} · <strong>Rejected listings (separate):</strong> ${displayValue(detail.rejected_listings)}</p>` : ""}
           <p><strong>Sources contacted:</strong> ${escapeHtml((detail.sources_actually_contacted || detail.sources_researched || []).join(", ") || detail.sources_note || "None recorded")}</p>
@@ -337,7 +394,10 @@
       renderAgentDetail(dashboards.operations_agent || (data.agent_activity || {}).operations?.detail),
     ].join("") || emptyState("Agent activity dashboards are unavailable.");
     $("agent-scheduling-diagnostics").textContent = JSON.stringify((data.agent_activity || {}).scheduling_reliability || {}, null, 2);
+    });
+    if (agentsErr) markFail("agents", agentsErr, ["health-list", "agent-dashboards"]);
 
+    let customersErr = runSection("customers", () => {
     const customers = data.customers_and_opportunities || [];
     $("customers-content").innerHTML = customers.length
       ? `<div class="card-list">${customers.map((row) => `
@@ -351,7 +411,10 @@
             <div class="meta"><span class="tag ${row.is_synthetic ? "sim" : "actual"}">${escapeHtml(row.record_kind || (row.is_synthetic ? "simulated" : "actual"))}</span></div>
           </article>`).join("")}</div>`
       : emptyState("There are no genuine customer opportunities recorded for this account yet. This is an empty pipeline, not a system failure.");
+    });
+    if (customersErr) markFail("customers", customersErr, ["customers-content"]);
 
+    let researchErr = runSection("opportunity-research", () => {
     const research = data.opportunity_research_history || {};
     const filters = research.filters || {};
     const totals = research.authoritative_totals || {};
@@ -426,7 +489,10 @@
       live_email: false,
       external_send: false,
     }, null, 2);
+    });
+    if (researchErr) markFail("opportunity-research", researchErr, ["opportunity-research", "mailbox-diagnostics"]);
 
+    let pipelineErr = runSection("pipeline", () => {
     const funnel = ((data.sales_pipeline || {}).commercial_review || {}).funnel
       || (data.sales_pipeline || {}).funnel
       || [];
@@ -441,7 +507,10 @@
       metric("Implies customers", (data.sales_pipeline || {}).implies_customer_acquisition ? "Yes" : "No"),
       metric("Implies awards", (data.sales_pipeline || {}).implies_contract_award ? "Yes" : "No"),
     ].join("");
+    });
+    if (pipelineErr) markFail("pipeline", pipelineErr, ["pipeline-visual", "pipeline-metrics"]);
 
+    let contractsErr = runSection("contracts", () => {
     const contracts = data.contracts_and_proposals || data.contracts_and_deliveries || [];
     const actualContracts = contracts.filter((c) => c.record_kind !== "simulated");
     const simulatedContracts = contracts.filter((c) => c.record_kind === "simulated");
@@ -463,7 +532,10 @@
           ${simulatedContracts.map(renderContract).join("") || emptyState("No simulated contracts.")}
         </div>`
       : emptyState("No contracts or proposals are recorded yet. Nothing here is signed.");
+    });
+    if (contractsErr) markFail("contracts", contractsErr, ["contracts-content"]);
 
+    let operationsErr = runSection("operations", () => {
     const ops = data.operations_and_deliveries || {};
     const opsSummary = ops.summary || {};
     const opsItems = ops.items || [];
@@ -487,7 +559,10 @@
         <p class="hint">Synthetic fulfillment flag: ${opsSummary.synthetic_fulfillment_enabled ? "on" : "off"}. Advisory only: ${opsSummary.advisory_only ? "yes" : "no"}.</p>
       </details>
     `;
+    });
+    if (operationsErr) markFail("operations", operationsErr, ["operations-content"]);
 
+    let financeErr = runSection("finance", () => {
     $("finance-lanes").innerHTML = `
       <div class="lane">
         <h3>Actual financial activity</h3>
@@ -515,7 +590,10 @@
       metric("Open proposals", displayValue(finance.open_proposals || pending.open_proposals || 0)),
       metric("Stripe live charges", finance.stripe_live_enabled ? "On" : "Off"),
     ].join("");
+    });
+    if (financeErr) markFail("finance", financeErr, ["finance-lanes", "finance-metrics"]);
 
+    let productsErr = runSection("products", () => {
     const products = ((((data.product_management || {}).registry) || {}).products) || [];
     const groups = {
       commercial: "Commercial products",
@@ -542,7 +620,10 @@
           <p>${p.path ? `<a href="${escapeHtml(p.path)}">Open ${escapeHtml(p.name || "product")}</a>` : "No public link"}</p>
         </article>`).join("")}</div>` : emptyState("No products in this category.")}</div>`;
     }).join("")}</div>`;
+    });
+    if (productsErr) markFail("products", productsErr, ["products-content"]);
 
+    let approvalsErr = runSection("approvals", () => {
     const approvalCenter = data.approval_center || {};
     const pendingApprovals = approvalCenter.pending || [];
     const durable = approvalCenter.durable_owner_approvals || [];
@@ -559,7 +640,10 @@
         <p class="hint">Production remains read-only. Synthetic fulfillment controls stay disabled and are not shown here.</p>
       </div>
     `;
+    });
+    if (approvalsErr) markFail("approvals", approvalsErr, ["approvals-list"]);
 
+    let securityErr = runSection("security", () => {
     const security = data.security_and_emergency || {};
     $("security-content").innerHTML = `
       <div class="metrics">
@@ -585,7 +669,10 @@
       security_storage: security.security_storage,
       fail_closed_when_security_storage_unavailable: security.fail_closed_when_security_storage_unavailable,
     }, null, 2);
+    });
+    if (securityErr) markFail("security", securityErr, ["security-content"]);
 
+    let reportsErr = runSection("reports", () => {
     const report = data.reports_and_analytics || data.executive_report || {};
     const auto = data.automatic_reports || report.automatic_reports || {};
     const autoReports = auto.reports || {};
@@ -644,7 +731,10 @@
         individual_executions: (autoReports.individual_executions || []).slice(0, 5),
       },
     }, null, 2);
+    });
+    if (reportsErr) markFail("reports", reportsErr, ["reports-content"]);
 
+    let settingsErr = runSection("settings", () => {
     const settings = data.system_settings || {};
     $("settings-content").innerHTML = `
       <div class="settings-grid">
@@ -680,6 +770,8 @@
       mailbox_flags: settings.mailbox,
       schedules: settings.schedules,
     }, null, 2);
+    });
+    if (settingsErr) markFail("settings", settingsErr, ["settings-content"]);
 
     $("status-badges").innerHTML = [
       `<span class="badge on">Private read-only</span>`,
@@ -689,10 +781,30 @@
       `<span class="badge on">Charges off</span>`,
     ].join("");
 
-    if ($("assistant-out") && token()) {
+    if ($("assistant-out") && token() && !$("assistant-out").textContent) {
+      $("assistant-out").textContent = "Loading Conversational Nova welcome...";
+    }
+    return sectionErrors;
+  }
+
+  async function loadAssistantWelcome() {
+    if (!token() || !$("assistant-out")) return;
+    try {
+      const result = await api("POST", "/api/nova/central-intelligence/assistant", { message: "" });
+      const missing = (result.missing_information || []).join(", ");
+      const actions = (result.recommended_actions || []).join("; ");
+      $("assistant-out").textContent = [
+        result.answer,
+        actions ? `Next actions: ${actions}` : "",
+        missing ? `Unavailable: ${missing}` : "",
+      ].filter(Boolean).join("\n\n");
+      if ($("assistant-input")) $("assistant-input").value = "";
+    } catch (err) {
+      if (err && err.isAuthError) throw err;
       $("assistant-out").textContent = (
-        "Signed in. Ask about research totals, verified eligible contracts, agent schedules, pending Work & Revenue amounts, or mailbox activation readiness."
+        "Welcome. You are signed in to the Master Workspace. Ask about research totals, agents, revenue, reports, or mailbox readiness."
       );
+      console.error("Conversational Nova welcome failed", err);
     }
   }
 
@@ -767,13 +879,43 @@
         organization_id: data.organization_id || claims.organization_id,
         exp: claims.exp,
       });
-      renderWorkspace(data);
-      setBanner("Master Workspace loaded. Sensitive records stay on this private executive session.", "ok");
+      try {
+        const sectionErrors = renderWorkspace(data) || [];
+        if (sectionErrors.length) {
+          setBanner(`Workspace loaded with section issues: ${sectionErrors.join(", ")}. Other sections remain available.`, "warn");
+        } else {
+          setBanner("Master Workspace loaded. Sensitive records stay on this private executive session.", "ok");
+        }
+      } catch (renderErr) {
+        // Keep the authenticated executive session visible; do not treat render faults as sign-in failures.
+        setBanner(`Workspace rendering issue: ${renderErr.message || renderErr}`, "err");
+        console.error("Master Workspace rendering issue", renderErr);
+      }
+      try {
+        await loadAssistantWelcome();
+      } catch (welcomeErr) {
+        if (welcomeErr && welcomeErr.isAuthError) throw welcomeErr;
+        console.error("Welcome load failed", welcomeErr);
+      }
       history.replaceState({}, "", "/nova/central-intelligence");
     } catch (err) {
-      if (!String(err.message || "").toLowerCase().includes("unauthorized")) {
-        setBanner(err.message || String(err), "err");
+      if (err && err.isAuthError) {
+        handleUnauthorized(err.message);
+        return;
       }
+      // Authenticated session remains; show a load/render error only.
+      if (token()) {
+        const claims = parseJwt(token()) || {};
+        showSignedIn({
+          email: claims.email || claims.sub || "Executive account",
+          role: claims.role || "admin",
+          organization_id: claims.organization_id,
+          exp: claims.exp,
+        });
+        setBanner(err.message || String(err), "err");
+        return;
+      }
+      setBanner(err.message || String(err), "err");
     }
   }
 
@@ -830,7 +972,12 @@
         actions ? `Next actions: ${actions}` : "",
         missing ? `Unavailable: ${missing}` : "",
       ].filter(Boolean).join("\n\n");
+      $("assistant-input").value = "";
     } catch (err) {
+      if (err && err.isAuthError) {
+        handleUnauthorized(err.message);
+        return;
+      }
       $("assistant-out").textContent = err.message || String(err);
     }
   });
