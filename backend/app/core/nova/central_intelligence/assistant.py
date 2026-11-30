@@ -142,25 +142,42 @@ def assistant_answer(snapshot: dict[str, Any], message: str) -> dict[str, Any]:
         sources += ["security_and_emergency"]
         if security.get("emergency_paused"):
             recommendations.append("Confirm why Growth is paused before resuming")
-    elif any(k in text for k in ("growth", "mailbox", "tender", "discovery")):
-        catalog = growth.get("commercial_service_catalog") or {}
+    elif any(k in text for k in ("mailbox", "email", "inbox", "correspondence")):
+        mailbox = snapshot.get("mailbox_operations") or {}
         answer = (
-            f"Growth is configured against {catalog.get('count', 0)} commercial service categories. "
-            "Live outbound email remains disabled until separately authorized. "
-            "Mailbox readiness can be checked without sending."
+            (mailbox.get("executive_summary") or "Mailbox readiness is unavailable.")
+            + " External email is not sent from this workspace until the owner authorizes it."
         )
-        sources += ["growth_readiness"]
+        sources += ["mailbox_operations"]
+        missing += ["live mailbox traffic"] if not mailbox.get("authorized_inbox") else []
+    elif any(k in text for k in ("growth", "tender", "discovery", "work & revenue", "work and revenue")):
+        catalog = growth.get("commercial_service_catalog") or {}
+        dash = ((snapshot.get("agent_activity") or {}).get("dashboards") or {}).get("by_id") or {}
+        growth_detail = dash.get("growth_engine") or {}
+        wr_detail = dash.get("work_revenue") or {}
+        answer = (
+            f"Growth status: {growth_detail.get('operational_status') or 'unavailable'} — "
+            f"{growth_detail.get('current_task') or 'no current task recorded'}. "
+            f"Work & Revenue status: {wr_detail.get('operational_status') or 'unavailable'} — "
+            f"{wr_detail.get('current_task') or 'no current task recorded'}. "
+            f"Growth is configured against {catalog.get('count', 0)} commercial service categories. "
+            "Automatic applications and live outbound email stay off."
+        )
+        sources += ["agent_activity.dashboards", "growth_readiness"]
     elif any(k in text for k in ("report", "analytic", "week", "month", "daily")):
         completed = (reports.get("completed_work") or {}).get("count")
         failures = (reports.get("failures") or {}).get("count")
         pending_decisions = (reports.get("pending_decisions") or {}).get("count")
+        auto = snapshot.get("automatic_reports") or reports.get("automatic_reports") or {}
+        daily = ((auto.get("reports") or {}).get("daily") or {})
         answer = (
             f"Latest executive report time: {reports.get('generated_at_utc') or 'unavailable'}. "
             f"Completed Growth runs on record: {completed if completed is not None else 'unavailable'}. "
             f"Problems recorded: {failures if failures is not None else 'unavailable'}. "
-            f"Pending decisions: {pending_decisions if pending_decisions is not None else 'unavailable'}."
+            f"Pending decisions: {pending_decisions if pending_decisions is not None else 'unavailable'}. "
+            + (f" Daily agent report: {daily.get('summary')}" if daily.get("summary") else "")
         )
-        sources += ["executive_report"]
+        sources += ["executive_report", "automatic_reports"]
     elif any(k in text for k in ("recommend", "action", "next", "should")):
         if overview.get("pending_approvals"):
             recommendations.append("Clear pending proposal approvals")

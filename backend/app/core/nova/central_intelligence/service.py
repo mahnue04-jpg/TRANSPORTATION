@@ -9,7 +9,9 @@ from sqlalchemy import inspect
 from sqlalchemy.orm import Session
 
 from app.auth import UserContext
+from app.core.nova.central_intelligence.agent_ops import agent_activity_dashboards
 from app.core.nova.central_intelligence.assistant import assistant_answer
+from app.core.nova.central_intelligence.auto_reports import build_automatic_reports
 from app.core.nova.central_intelligence.flags import (
     central_intelligence_enabled,
     synthetic_fulfillment_enabled,
@@ -23,6 +25,8 @@ from app.core.nova.central_intelligence.fulfillment import (
 from app.core.nova.central_intelligence.growth_readiness import growth_business_development_readiness
 from app.core.nova.central_intelligence.health import verify_agent_health
 from app.core.nova.central_intelligence.lifecycle import build_lifecycle, sales_pipeline
+from app.core.nova.central_intelligence.mailbox_ops import business_mailbox_status
+from app.core.nova.central_intelligence.opportunity_research import opportunity_research_history
 from app.core.nova.central_intelligence.product_registry import (
     product_connection_matrix,
     product_registry_snapshot,
@@ -35,6 +39,7 @@ from app.core.nova.central_intelligence.security import (
     list_owner_approvals,
     security_snapshot,
 )
+from app.core.nova.central_intelligence.wr_discovery_cycle import run_work_revenue_discovery_cycle
 from app.core.nova.growth_agent.engine import GrowthEngine
 from app.core.nova.growth_agent.engine_central_intelligence import coordination_status
 from app.core.nova.growth_agent.flags import live_flags as growth_live_flags
@@ -117,6 +122,18 @@ class CentralIntelligenceService:
         growth = growth_business_development_readiness(self.db, organization_id)
         security = security_snapshot(self.db, organization_id, actor_user_id=actor_user_id)
         durable_approvals = list_owner_approvals(self.db, organization_id, limit=30)
+        agent_dashboards = agent_activity_dashboards(self.db, organization_id)
+        opportunity_research = opportunity_research_history(self.db, organization_id)
+        mailbox = business_mailbox_status(probe=False)
+        automatic_reports = build_automatic_reports(self.db, organization_id, persist=True)
+        # Evaluate discovery against fixtures/candidates without live fetch or auto-submit.
+        wr_discovery = run_work_revenue_discovery_cycle(
+            self.db,
+            organization_id,
+            candidates=None,
+            actor_user_id=actor_user_id,
+            persist_audit=False,
+        )
 
         persistence = []
         for prospect in prospects[:8]:
@@ -276,6 +293,17 @@ class CentralIntelligenceService:
             "growth_controls": dict(settings.controls_json or {}) if settings else {},
             "daily_cap": getattr(settings, "daily_cap", None) if settings else None,
             "spending_limit_usd": float(getattr(settings, "spending_limit_usd", 0) or 0) if settings else 0,
+            "mailbox": {
+                "configured": mailbox.get("configured"),
+                "authorized_send": mailbox.get("authorized_send"),
+                "authorized_inbox": mailbox.get("authorized_inbox"),
+                "healthcare_gmail_overlap_risk": mailbox.get("healthcare_gmail_overlap_risk"),
+            },
+            "schedules": {
+                "growth_schedule_enabled": growth_live_flags().get("ENGINE_SCHEDULE_ENABLED"),
+                "two_hour_monitor_and_follow_up": True,
+                "browser_independent": True,
+            },
         }
 
         return {
@@ -327,19 +355,29 @@ class CentralIntelligenceService:
             "master_intelligence": master_intelligence,
             "agent_activity": {
                 "health": health,
+                "dashboards": agent_dashboards,
                 "growth": {
                     "controls": dict(settings.controls_json or {}) if settings else {},
                     "schedule_enabled": growth_live_flags().get("ENGINE_SCHEDULE_ENABLED"),
                     "outreach_live": False,
+                    "detail": (agent_dashboards.get("by_id") or {}).get("growth_engine"),
                 },
-                "work_revenue": {"duplicate_prevention": "fingerprint_shared_opportunity_id"},
+                "work_revenue": {
+                    "duplicate_prevention": "fingerprint_shared_opportunity_id",
+                    "discovery_cycle": wr_discovery,
+                    "detail": (agent_dashboards.get("by_id") or {}).get("work_revenue"),
+                },
                 "operations": {
                     "tables_ready": ops_tables_ready(self.db),
                     "synthetic_fulfillment_enabled": synthetic_fulfillment_enabled(),
                     "advisory_only": True,
                     "execution_disabled": True,
+                    "detail": (agent_dashboards.get("by_id") or {}).get("operations_agent"),
                 },
+                "scheduling_reliability": agent_dashboards.get("scheduling_reliability"),
             },
+            "opportunity_research_history": opportunity_research,
+            "mailbox_operations": mailbox,
             "customers_and_opportunities": customers,
             "sales_pipeline": pipeline,
             "opportunity_lifecycle": lifecycle,
@@ -369,8 +407,13 @@ class CentralIntelligenceService:
                 "dashboard_mutations": False,
             },
             "security_and_emergency": security,
-            "reports_and_analytics": report,
+            "reports_and_analytics": {
+                **report,
+                "automatic_reports": automatic_reports,
+                "business_language": True,
+            },
             "executive_report": report,
+            "automatic_reports": automatic_reports,
             "growth_readiness": growth,
             "system_settings": system_settings,
             "assistant": {

@@ -89,14 +89,24 @@
 
       <section class="panel section span-12" id="section-agents" data-section-panel="agents">
         <h2>Agent activity and controls</h2>
-        <p class="hint">Service availability is evidence-based. Idle is not treated as unhealthy. Integration permissions are shown separately.</p>
+        <p class="hint">Open each agent for assignment, schedule, execution evidence, and required owner actions. Idle is not unhealthy. Database readiness alone is not proof of active work.</p>
         <div class="health-list" id="health-list"></div>
+        <div id="agent-dashboards" class="agent-dashboards"></div>
+        <details class="diagnostics">
+          <summary>Scheduling reliability diagnostics</summary>
+          <pre class="mono" id="agent-scheduling-diagnostics"></pre>
+        </details>
       </section>
 
       <section class="panel section span-12" id="section-customers" data-section-panel="customers">
         <h2>Customers and opportunities</h2>
-        <p class="hint">Company, service need, qualification, and next step. Technical identifiers stay in diagnostics.</p>
+        <p class="hint">Company, service need, qualification, and next step. Research history includes qualified, rejected, pending, and expired evaluations.</p>
         <div id="customers-content"></div>
+        <div id="opportunity-research" style="margin-top:0.75rem"></div>
+        <details class="diagnostics">
+          <summary>Mailbox readiness (no external send)</summary>
+          <pre class="mono" id="mailbox-diagnostics"></pre>
+        </details>
       </section>
 
       <section class="panel section span-12" id="section-pipeline" data-section-panel="pipeline">

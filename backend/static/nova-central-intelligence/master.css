@@ -479,6 +479,31 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   color: var(--muted);
 }
 
+.agent-dashboards {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 0.85rem;
+}
+.agent-detail {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.55rem 0.75rem;
+  background: var(--bg-elev);
+}
+.agent-detail > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text);
+  list-style: none;
+}
+.agent-detail > summary::-webkit-details-marker { display: none; }
+.agent-detail .card {
+  margin-top: 0.65rem;
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+
 .settings-grid {
   display: grid;
   gap: 0.65rem;

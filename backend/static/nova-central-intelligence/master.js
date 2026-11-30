@@ -137,7 +137,9 @@
     sessionMeta = null;
     [
       "overview-metrics", "overview-charts", "master-content", "health-list",
-      "customers-content", "pipeline-visual", "pipeline-metrics", "contracts-content",
+      "agent-dashboards", "agent-scheduling-diagnostics",
+      "customers-content", "opportunity-research", "mailbox-diagnostics",
+      "pipeline-visual", "pipeline-metrics", "contracts-content",
       "operations-content", "finance-lanes", "finance-metrics", "products-content",
       "approvals-list", "security-content", "security-diagnostics", "reports-content",
       "reports-diagnostics", "assistant-out", "settings-content", "settings-diagnostics",
@@ -280,6 +282,36 @@
       </div>`;
     }).join("") || emptyState("No agent health evidence is available.");
 
+    const dashboards = (((data.agent_activity || {}).dashboards) || {}).by_id || {};
+    const renderAgentDetail = (detail) => {
+      if (!detail) return "";
+      const next = detail.next_scheduled_execution || {};
+      const windows = (detail.execution_windows || []).slice(0, 8);
+      return `<details class="agent-detail" open>
+        <summary>${escapeHtml(detail.display_name || detail.agent_id)} — ${escapeHtml(detail.operational_status || "unknown")}</summary>
+        <div class="card">
+          <p><strong>Current assignment:</strong> ${escapeHtml(detail.current_assignment || "Unavailable")}</p>
+          <p><strong>Current task:</strong> ${escapeHtml(detail.current_task || "Unavailable")}</p>
+          <p><strong>Last execution:</strong> ${detail.last_execution_at ? escapeHtml(new Date(detail.last_execution_at).toLocaleString()) : "No execution recorded yet"}</p>
+          <p><strong>Next schedule:</strong> ${escapeHtml(next.discover_window || next.mode || next.note || "See diagnostics")}</p>
+          <p><strong>Completed:</strong> ${displayValue(detail.completed_assignments)} · <strong>Failed/interrupted:</strong> ${displayValue(detail.failed_or_interrupted_assignments)} · <strong>Skipped:</strong> ${displayValue(detail.skipped_assignments)}</p>
+          <p><strong>Sources researched:</strong> ${escapeHtml((detail.sources_researched || []).join(", ") || "None recorded")}</p>
+          <p><strong>Required owner actions:</strong></p>
+          ${(detail.required_owner_actions || []).length
+            ? `<ul class="plain-list list-stack">${(detail.required_owner_actions || []).map((a) => `<li>${escapeHtml(a)}</li>`).join("")}</ul>`
+            : emptyState("No owner action required right now.")}
+          ${windows.length ? `<p class="hint">Recent execution windows</p><ul class="plain-list list-stack">${windows.map((w) => `<li>${escapeHtml(w.window_key || "window")}: ${escapeHtml(w.classified || w.status || "unknown")}</li>`).join("")}</ul>` : ""}
+          ${(detail.pending_tasks || []).length ? `<p class="hint">Pending tasks</p><ul class="plain-list list-stack">${(detail.pending_tasks || []).map((t) => `<li>${escapeHtml(t)}</li>`).join("")}</ul>` : ""}
+        </div>
+      </details>`;
+    };
+    $("agent-dashboards").innerHTML = [
+      renderAgentDetail(dashboards.growth_engine || (data.agent_activity || {}).growth?.detail),
+      renderAgentDetail(dashboards.work_revenue || (data.agent_activity || {}).work_revenue?.detail),
+      renderAgentDetail(dashboards.operations_agent || (data.agent_activity || {}).operations?.detail),
+    ].join("") || emptyState("Agent activity dashboards are unavailable.");
+    $("agent-scheduling-diagnostics").textContent = JSON.stringify((data.agent_activity || {}).scheduling_reliability || {}, null, 2);
+
     const customers = data.customers_and_opportunities || [];
     $("customers-content").innerHTML = customers.length
       ? `<div class="card-list">${customers.map((row) => `
@@ -293,6 +325,43 @@
             <div class="meta"><span class="tag ${row.is_synthetic ? "sim" : "actual"}">${escapeHtml(row.record_kind || (row.is_synthetic ? "simulated" : "actual"))}</span></div>
           </article>`).join("")}</div>`
       : emptyState("There are no genuine customer opportunities recorded for this account yet. This is an empty pipeline, not a system failure.");
+
+    const research = data.opportunity_research_history || {};
+    const filters = research.filters || {};
+    $("opportunity-research").innerHTML = `
+      <div class="card">
+        <h3>Opportunity research history</h3>
+        <p>${research.empty_explanation ? escapeHtml(research.empty_explanation) : `Evaluated ${displayValue(research.total_evaluated)} opportunities (duplicates across Growth and Work &amp; Revenue removed).`}</p>
+        <div class="metrics">
+          ${metric("Qualified", displayValue(filters.qualified))}
+          ${metric("Rejected", displayValue(filters.rejected))}
+          ${metric("Pending review", displayValue(filters.pending_review))}
+          ${metric("Expired", displayValue(filters.expired))}
+        </div>
+        <div class="card-list" style="margin-top:0.75rem">
+          ${((research.items || []).slice(0, 12)).map((row) => `
+            <article class="card">
+              <h3>${escapeHtml(row.company_or_organization || "Organization")}</h3>
+              <p>${escapeHtml(row.opportunity_title || "Untitled")}</p>
+              <p>Source: ${escapeHtml(row.source || "Unavailable")} · Status: ${escapeHtml(row.filter_status || "pending_review")}</p>
+              <p>Match: ${escapeHtml(row.capability_match || "recorded")} · Score: ${displayValue(row.qualification_score)}</p>
+              <p>Compensation: ${row.compensation_available ? money(row.compensation) : "Unavailable"}</p>
+              <p>Deadline: ${row.deadline_available ? escapeHtml(row.deadline) : "Unavailable"}</p>
+              <p>Reason: ${escapeHtml(row.qualification_or_rejection_reason || "Evaluated")}</p>
+              <p>Next: ${escapeHtml(row.recommended_next_action || "Monitor")}</p>
+            </article>`).join("") || emptyState("No evaluated opportunities yet.")}
+        </div>
+      </div>`;
+    $("mailbox-diagnostics").textContent = JSON.stringify({
+      executive_summary: (data.mailbox_operations || {}).executive_summary,
+      configured: (data.mailbox_operations || {}).configured,
+      authorized_send: (data.mailbox_operations || {}).authorized_send,
+      authorized_inbox: (data.mailbox_operations || {}).authorized_inbox,
+      healthcare_gmail_overlap_risk: (data.mailbox_operations || {}).healthcare_gmail_overlap_risk,
+      authorization_required_for_activation: (data.mailbox_operations || {}).authorization_required_for_activation,
+      live_email: false,
+      external_send: false,
+    }, null, 2);
 
     const counts = {};
     ((data.sales_pipeline || {}).funnel || []).forEach((row) => { counts[row.stage] = row.count; });
@@ -446,7 +515,17 @@
     }, null, 2);
 
     const report = data.reports_and_analytics || data.executive_report || {};
+    const auto = data.automatic_reports || report.automatic_reports || {};
+    const autoReports = auto.reports || {};
     const generated = report.generated_at_utc ? new Date(report.generated_at_utc) : null;
+    const autoCard = (key, fallbackTitle) => {
+      const item = autoReports[key] || {};
+      return `<article class="card">
+        <h3>${escapeHtml(item.title || fallbackTitle)}</h3>
+        <p>${escapeHtml(item.generated_at_local || auto.generated_at_local || "Local time unavailable")}</p>
+        <p>${escapeHtml(item.summary || "No summary available.")}</p>
+      </article>`;
+    };
     $("reports-content").innerHTML = `
       <div class="card">
         <h3>Latest business report</h3>
@@ -457,13 +536,34 @@
         <p>Problems recorded: ${displayValue(((report.failures || {}).count))}</p>
         <p>Recommended actions: ${escapeHtml(((report.recommended_actions || master.recommended_next_actions || [])[0]) || "Keep live messaging and charges disabled.")}</p>
       </div>
+      <div class="card-list" style="margin-top:0.75rem">
+        ${autoCard("daily", "Daily activity report")}
+        ${autoCard("weekly", "Weekly performance summary")}
+        ${autoCard("monthly", "Monthly performance summary")}
+        ${autoCard("opportunity_discovery", "Opportunity discovery report")}
+        ${autoCard("email_activity", "Email activity report")}
+        ${autoCard("failures", "Failure and interruption report")}
+      </div>
       <div class="metrics" style="margin-top:0.75rem">
-        ${metric("Daily rollup", periodAvailable ? "Available" : `<span class="unavailable">Unavailable</span>`)}
-        ${metric("Weekly rollup", periodAvailable ? "Available" : `<span class="unavailable">Unavailable</span>`)}
-        ${metric("Monthly rollup", periodAvailable ? "Available" : `<span class="unavailable">Unavailable</span>`)}
+        ${metric("Daily rollup", autoReports.daily ? "Available" : (periodAvailable ? "Available" : `<span class="unavailable">Unavailable</span>`))}
+        ${metric("Weekly rollup", autoReports.weekly ? "Available" : (periodAvailable ? "Available" : `<span class="unavailable">Unavailable</span>`))}
+        ${metric("Monthly rollup", autoReports.monthly ? "Available" : (periodAvailable ? "Available" : `<span class="unavailable">Unavailable</span>`))}
+        ${metric("Agent-origin reports", auto.origin === "actual_agent_activity" ? "Yes" : "Unavailable")}
       </div>
     `;
-    $("reports-diagnostics").textContent = JSON.stringify(report, null, 2);
+    $("reports-diagnostics").textContent = JSON.stringify({
+      executive_report: {
+        completed_work: report.completed_work,
+        failures: report.failures,
+        pending_decisions: report.pending_decisions,
+      },
+      automatic_reports: {
+        generated_at_local: auto.generated_at_local,
+        persisted_report_ids: auto.persisted_report_ids,
+        recent_persisted: auto.recent_persisted,
+        individual_executions: (autoReports.individual_executions || []).slice(0, 5),
+      },
+    }, null, 2);
 
     const settings = data.system_settings || {};
     $("settings-content").innerHTML = `
@@ -484,12 +584,21 @@
           <p>Daily cap: ${displayValue(settings.daily_cap)}</p>
           <p>Spending limit: ${money(settings.spending_limit_usd)}</p>
         </div>
+        <div class="settings-group">
+          <h3>Mailbox and schedules</h3>
+          <p>Business mailbox configured: ${(settings.mailbox || {}).configured ? "Yes" : "No"}</p>
+          <p>Inbox authorized: ${(settings.mailbox || {}).authorized_inbox ? "Yes" : "No"}</p>
+          <p>Growth schedule enabled: ${(settings.schedules || {}).growth_schedule_enabled ? "Yes" : "No"}</p>
+          <p>Browser-independent schedules: ${(settings.schedules || {}).browser_independent ? "Yes" : "Unavailable"}</p>
+        </div>
       </div>
     `;
     $("settings-diagnostics").textContent = JSON.stringify({
       growth_controls: settings.growth_controls,
       client_approval_flag_trusted: settings.client_approval_flag_trusted,
       fixed_authorization_header_trusted: settings.fixed_authorization_header_trusted,
+      mailbox_flags: settings.mailbox,
+      schedules: settings.schedules,
     }, null, 2);
 
     $("status-badges").innerHTML = [
