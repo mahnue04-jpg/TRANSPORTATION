@@ -1,0 +1,34 @@
+import { chromium } from "playwright";
+import { AxeBuilder } from "@axe-core/playwright";
+import assert from "node:assert/strict";
+const browser=await chromium.launch({headless:true});
+const failures=[];
+try {
+ for(const width of [320,390,768,1280]){
+  const context=await browser.newContext({viewport:{width,height:900}});
+  try {
+   const page=await context.newPage();
+   await page.goto("http://127.0.0.1:8765/");
+   const count=()=>page.evaluate(()=>JSON.parse(localStorage.getItem("voiceledger-pro-local-v1")).transactions.length);
+   assert.equal(await count(),0,"Fresh ledger must be empty");
+   await page.locator("#voiceTranscript").fill("income 250 from Acme for delivery");
+   assert.equal(await count(),0,"Typing must not save");
+   await page.locator("#parseVoiceBtn").click();
+   await page.locator("#quickSaveVoice").waitFor({state:"visible"});
+   assert.equal(await count(),0,"Review must not save");
+   await page.locator("#quickSaveVoice").click();
+   assert.equal(await count(),1,"Explicit save creates one entry");
+   await page.reload();
+   assert.equal(await count(),1,"Entry persists after reload");
+   for(const section of ["voice","dashboard","ledger","mileage","invoices","taxes","settings"]){
+    await page.locator('button.tab[data-page="'+section+'"]').click();
+    const result=await new AxeBuilder({page}).withTags(["wcag2a","wcag2aa","wcag21a","wcag21aa"]).analyze();
+    const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1);
+    const violations=result.violations.map(v=>({id:v.id,impact:v.impact,targets:v.nodes.map(n=>n.target)}));
+    console.log(JSON.stringify({width,section,overflow,violations}));
+    if(overflow||violations.length) failures.push({width,section,overflow,violations});
+   }
+  } finally {await context.close();}
+ }
+} finally {await browser.close();}
+assert.equal(failures.length,0,"Responsive/accessibility findings: "+JSON.stringify(failures));
