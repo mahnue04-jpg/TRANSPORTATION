@@ -26,7 +26,11 @@ _FEE = re.compile(r"\b(application fee|pay to apply|bidding fee|submission fee)\
 _EXPIRED = re.compile(r"\b(expired|closed|deadline passed|no longer accepting)\b", re.I)
 _AWARDED = re.compile(r"\b(awarded|award notice|contract award|vendor selected)\b", re.I)
 _EMPLOYMENT = re.compile(
-    r"\b(full[- ]time employee|w-?2 employee|permanent staff|benefits package|salary employee)\b",
+    r"\b("
+    r"full[- ]time(?:\s+employee)?|part[- ]time(?:\s+employee)?|w-?2(?:\s+employee)?|"
+    r"permanent staff|permanent hire|benefits package|salary employee|staff position|"
+    r"job opening|now hiring|employee role"
+    r")\b",
     re.I,
 )
 
@@ -40,6 +44,7 @@ PRIORITY_CAPABILITIES = (
     "crm implementation",
     "digital services",
 )
+DAILY_QUALIFIED_CAP = 20
 
 
 def _blob(item: dict[str, Any]) -> str:
@@ -248,15 +253,31 @@ def evaluate_candidates(
         evaluated.append(row)
 
     qualified_sorted = sorted(qualified, key=_compensation_sort_key)
+    # Enforce the approved daily prospect cap without discarding rejected research history.
+    capped_qualified = qualified_sorted[:DAILY_QUALIFIED_CAP]
+    overflow = qualified_sorted[DAILY_QUALIFIED_CAP:]
+    for row in overflow:
+        row["decision"] = "pending_review"
+        row["reason"] = (row.get("reason") or "") + "; daily_qualified_cap_deferred"
+        row["recommended_next_action"] = "Deferred past daily cap of 20 — owner may review later"
+        pending.append(row)
+        # Keep evaluated row decision aligned.
+        for item in evaluated:
+            if item.get("opportunity_key") == row.get("opportunity_key"):
+                item["decision"] = "pending_review"
+                item["reason"] = row["reason"]
+                break
     return {
         "evaluated": len(evaluated),
-        "qualified": len(qualified_sorted),
+        "qualified": len(capped_qualified),
         "rejected": len(rejected),
         "pending_review": len(pending),
         "items": evaluated,
-        "qualified_items": qualified_sorted,
+        "qualified_items": capped_qualified,
         "rejected_items": rejected,
         "pending_items": pending,
+        "daily_qualified_cap": DAILY_QUALIFIED_CAP,
+        "qualified_over_cap_deferred": len(overflow),
         "compensation_order": "low_to_high",
         "auto_submit": False,
         "applications_submitted": 0,

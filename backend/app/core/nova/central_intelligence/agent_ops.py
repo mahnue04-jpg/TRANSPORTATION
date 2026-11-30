@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import inspect
 from sqlalchemy.orm import Session
@@ -29,12 +30,48 @@ from app.core.nova.growth_agent.models import (
 from app.core.nova.work_revenue.flags import discovery_diagnostics, live_discovery_enabled
 
 
+def _zone() -> ZoneInfo:
+    try:
+        return ZoneInfo("America/Chicago")
+    except Exception:
+        return ZoneInfo("UTC")
+
+
 def _iso(value: datetime | None) -> str | None:
     if value is None:
         return None
     if value.tzinfo is None:
         return value.replace(tzinfo=timezone.utc).isoformat()
     return value.astimezone(timezone.utc).isoformat()
+
+
+def _chicago(value: datetime | None) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return value
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(_zone()).strftime("%Y-%m-%d %I:%M %p %Z")
+
+
+def _next_window_local(window_key: str | None) -> str | None:
+    """Translate durable window keys into a human-readable America/Chicago schedule label."""
+    if not window_key:
+        return None
+    kind, _, rest = str(window_key).partition(":")
+    labels = {
+        "discover": "Daily discovery",
+        "monitor": "Two-hour correspondence monitoring",
+        "follow": "Two-hour follow-up preparation",
+        "report": "Daily activity report",
+        "wr-discover": "Work & Revenue discovery",
+    }
+    title = labels.get(kind, kind.replace("_", " ").title())
+    return f"{title} window {rest or window_key} (America/Chicago)"
 
 
 def _has(db: Session, table: str) -> bool:
@@ -82,6 +119,9 @@ def _operational_status(
     if activity_level == "active":
         return "working"
     if schedule_on and last_execution is None:
+        return "scheduled"
+    if schedule_on and activity_level in {"idle", "ready"}:
+        # Waiting for the next durable window is scheduled work, not a failure.
         return "scheduled"
     if activity_level in {"idle", "ready"}:
         return "idle" if last_execution else "online"
@@ -139,7 +179,10 @@ def _growth_activity(db: Session, organization_id: str, health_agent: dict[str, 
                 "error_code": run.error_code or None,
                 "attempt_number": run.attempt_number,
                 "created_at": _iso(run.created_at),
+                "created_at_chicago": _chicago(run.created_at),
                 "updated_at": _iso(run.updated_at),
+                "updated_at_chicago": _chicago(run.updated_at),
+                "assignment_label": _next_window_local(run.window_key),
                 "duration_hint": (
                     "completed_window"
                     if kind == "completed"
@@ -148,6 +191,12 @@ def _growth_activity(db: Session, organization_id: str, health_agent: dict[str, 
                 "result_summary": {
                     "keys": sorted((run.result_json or {}).keys())[:12],
                     "messages_sent": (run.result_json or {}).get("messages_sent", 0),
+                    "qualified": (run.result_json or {}).get("evaluation", {}).get("qualified")
+                    if isinstance((run.result_json or {}).get("evaluation"), dict)
+                    else None,
+                    "rejected": (run.result_json or {}).get("evaluation", {}).get("rejected")
+                    if isinstance((run.result_json or {}).get("evaluation"), dict)
+                    else None,
                 },
             }
         )
@@ -175,7 +224,12 @@ def _growth_activity(db: Session, organization_id: str, health_agent: dict[str, 
     elif not schedule_on:
         current_task = "Scheduler flag off — automatic ticks are not running"
     elif last_run and _classify_run_status(last_run.status, last_run.error_code) == "running":
-        current_task = f"Executing window {last_run.window_key}"
+        current_task = f"Executing {_next_window_local(last_run.window_key) or last_run.window_key}"
+    elif operational == "scheduled":
+        current_task = (
+            f"Scheduled — next windows: discovery {windows.get('discover')}, "
+            f"monitor {windows.get('monitor')} (America/Chicago)"
+        )
     elif operational == "idle":
         current_task = "Idle — last windows recorded; waiting for next due window"
 
@@ -214,11 +268,18 @@ def _growth_activity(db: Session, organization_id: str, health_agent: dict[str, 
         "service_state": health_agent.get("state"),
         "current_task": current_task,
         "last_execution_at": _iso(last_run.created_at if last_run else None),
+        "last_execution_at_chicago": _chicago(last_run.created_at if last_run else None),
         "next_scheduled_execution": {
             "discover_window": windows.get("discover"),
             "monitor_window": windows.get("monitor"),
             "follow_up_window": windows.get("follow_up"),
             "report_window": windows.get("report"),
+            "human_readable": [
+                _next_window_local(windows.get("discover")),
+                _next_window_local(windows.get("monitor")),
+                _next_window_local(windows.get("follow_up")),
+                _next_window_local(windows.get("report")),
+            ],
             "timezone": "America/Chicago",
             "schedule_enabled": schedule_on,
             "note": "Two-hour monitor/follow-up windows and daily discovery/report. Independent of browser sessions when schedule flag is on.",
@@ -227,25 +288,23 @@ def _growth_activity(db: Session, organization_id: str, health_agent: dict[str, 
         "completed_assignments": completed,
         "failed_or_interrupted_assignments": failed + interrupted,
         "skipped_assignments": skipped,
+        "rejected_listings_are_not_skipped_assignments": True,
         "pending_tasks": [
             "Daily discovery under the 20 qualified-prospect cap",
             "Two-hour correspondence monitoring (mailbox authorization required)",
             "Two-hour follow-up preparation (no live send until authorized)",
             "Daily activity report",
         ],
-        "sources_researched": [
-            "Minnesota OSP",
-            "SAM.gov",
-            "UK Contracts Finder",
-            "TED Europa",
-            "World Bank",
-            "Permitted public listing feeds",
-        ],
+        "sources_researched": [],
+        "sources_actually_contacted": [],
+        "sources_note": "Growth execution windows record durable claims; contacted research sources appear on Work & Revenue discovery evidence.",
         "results_obtained": {
             "execution_windows_recorded": len(runs),
+            "completed_execution_runs": completed,
             "prospects_persisted": prospects,
             "daily_cap": int(settings.daily_cap) if settings else 20,
             "live_outreach": False,
+            "qualified_opportunities_are_separate_from_execution_runs": True,
         },
         "required_owner_actions": owner_actions,
         "execution_windows": classified,
@@ -388,48 +447,62 @@ def _wr_activity(db: Session, organization_id: str, health_agent: dict[str, Any]
     owner_actions.append("Review qualified opportunities before any application — automatic submit stays off.")
 
     contacted = list(((last_cycle.get("searched") or {}).get("sources_contacted") or []))
-    sources = contacted or [
-        discovery.get("discovery_provider_label") or "Remotive",
-        "Minnesota OSP / SAM.gov when configured",
-        "RemoteOK / Jobicy permitted public feeds",
-    ]
+    evaluation = last_cycle.get("evaluation") or {}
+    cycle_qualified = int(evaluation.get("qualified") or 0)
+    cycle_rejected = int(evaluation.get("rejected") or 0)
+    cycle_evaluated = int(evaluation.get("evaluated") or 0)
 
     return {
         "agent_id": "work_revenue",
         "display_name": "Work & Revenue",
         "current_assignment": "Automatic contract discovery and qualification (no auto-submit)",
-        "operational_status": operational,
+        "operational_status": operational if live_on else "scheduled",
         "service_state": health_agent.get("state"),
         "current_task": current_task,
         "last_execution_at": last_cycle.get("generated_at_utc") or _iso(last_discovered),
+        "last_execution_at_chicago": _chicago(last_cycle.get("generated_at_utc") or last_discovered),
         "next_scheduled_execution": {
             "mode": "independent_background_with_growth_schedule" if live_on else "prepare_only_until_live_flag",
+            "window_key": last_cycle.get("window_key"),
+            "human_readable": _next_window_local(last_cycle.get("window_key"))
+            or "Next Work & Revenue discovery rides the Growth schedule loop (America/Chicago)",
             "next_job": next_job,
+            "timezone": "America/Chicago",
             "schedule_note": "Background discovery/report ticks ride the Growth schedule loop and do not require an open browser.",
             "live_discovery_enabled": live_on,
         },
         "execution_duration": "Per discovery evaluation batch",
-        "completed_assignments": int((last_cycle.get("evaluation") or {}).get("qualified") or qualified or 0),
+        "completed_assignments": 1 if last_cycle.get("available") and last_cycle.get("live_fetch_executed") else 0,
         "failed_or_interrupted_assignments": 0,
-        "skipped_assignments": int((last_cycle.get("evaluation") or {}).get("rejected") or rejected or 0),
+        "skipped_assignments": 0,
+        "rejected_listings": cycle_rejected or rejected,
+        "qualified_opportunities": cycle_qualified or qualified,
+        "rejected_listings_are_not_skipped_assignments": True,
         "pending_tasks": [
             "Search Minnesota, nationwide, and international permitted sources",
-            "Reject expired, awarded, fee-gated, duplicate, and unmet-qualification listings",
+            "Reject expired, awarded, fee-gated, duplicate, employment-only, and unmet-qualification listings",
             "Record compensation, source links, deadlines, and fit scores",
             "Never auto-submit applications or accept contracts",
         ],
-        "sources_researched": sources,
+        "sources_researched": contacted,
         "sources_actually_contacted": contacted,
+        "sources_note": (
+            "Only sources contacted in the latest discovery cycle are listed. "
+            "Configured-but-unused providers are omitted."
+            if contacted
+            else "No live discovery sources have been contacted yet for this account."
+        ),
         "results_obtained": {
             "opportunities_persisted": opportunities,
             "recent_72h": recent,
             "scheduler_jobs_recorded": scheduler_jobs,
-            "last_cycle_evaluated": (last_cycle.get("evaluation") or {}).get("evaluated"),
-            "last_cycle_qualified": (last_cycle.get("evaluation") or {}).get("qualified"),
-            "last_cycle_rejected": (last_cycle.get("evaluation") or {}).get("rejected"),
+            "last_cycle_evaluated": cycle_evaluated or evaluation.get("evaluated"),
+            "last_cycle_qualified": cycle_qualified or evaluation.get("qualified"),
+            "last_cycle_rejected": cycle_rejected or evaluation.get("rejected"),
             "auto_submit": False,
             "discovery_diagnostics": discovery,
             "last_discovery_available": bool(last_cycle.get("available")),
+            "execution_runs_separate_from_qualified_and_rejected": True,
         },
         "required_owner_actions": owner_actions,
         "database_ready_is_not_active_execution": True,

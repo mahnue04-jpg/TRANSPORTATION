@@ -361,6 +361,29 @@ def business_mailbox_status(*, probe: bool = False) -> dict[str, Any]:
             "activation_requires_inbox_authorization": True,
         },
         "authorization_required_for_activation": authorization_required,
+        "activation_preparation": {
+            "provider": "existing_amicor_smtp" if dedicated_business else "not_configured",
+            "verified_address_masked": _mask_address(smtp_from),
+            "healthcare_separation": not healthcare_overlap_risk,
+            "credentials_still_required": [
+                name
+                for name, present in (
+                    ("MARKETING_SMTP_HOST", bool(smtp_host)),
+                    ("MARKETING_SMTP_FROM", bool(smtp_from)),
+                    ("MARKETING_SMTP_USER", bool(smtp_user)),
+                    ("MARKETING_SMTP_PASSWORD (existing secret; never exposed here)", bool(_env("MARKETING_SMTP_PASSWORD"))),
+                )
+                if not present
+            ],
+            "owner_authorization_still_required": [
+                item
+                for item in authorization_required
+                if not item.get("currently_set")
+            ],
+            "live_sending_disabled_until_authorized": True,
+            "automatic_replies_disabled_until_authorized": True,
+            "do_not_access_healthcare_correspondence": True,
+        },
         "live_email": False,
         "external_send_enabled": False,
         "external_send": False,

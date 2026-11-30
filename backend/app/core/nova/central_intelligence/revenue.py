@@ -204,18 +204,60 @@ def real_revenue_summary(db: Session, organization_id: str) -> dict[str, Any]:
 
 def pending_and_estimates(db: Session, organization_id: str, *, proposals: list[Any]) -> dict[str, Any]:
     pending_usd = 0.0
+    entries: list[dict[str, Any]] = []
     if _has(db, "nova_work_revenue_entries"):
         from app.core.nova.work_revenue.models import NovaWorkRevenueEntry
 
         for row in db.query(NovaWorkRevenueEntry).filter_by(organization_id=organization_id).all():
-            if not row.owner_confirmed:
-                pending_usd += float(row.amount or 0)
+            if row.owner_confirmed:
+                continue
+            amount = float(row.amount or 0)
+            pending_usd += amount
+            entries.append(
+                {
+                    "source": "nova_work_revenue_entries",
+                    "transaction_type": getattr(row, "entry_type", None)
+                    or getattr(row, "kind", None)
+                    or getattr(row, "revenue_type", None)
+                    or "work_revenue_entry",
+                    "status": "unconfirmed_owner_pending",
+                    "amount_usd": round(amount, 2),
+                    "owner_confirmed": False,
+                    "is_synthetic": bool(getattr(row, "is_synthetic", False)),
+                    "record_kind": "synthetic" if getattr(row, "is_synthetic", False) else "actual",
+                    "label": getattr(row, "description", None)
+                    or getattr(row, "title", None)
+                    or getattr(row, "source", None)
+                    or "Work & Revenue unconfirmed entry",
+                }
+            )
+    genuine_pending = round(
+        sum(item["amount_usd"] for item in entries if not item.get("is_synthetic")),
+        2,
+    )
+    synthetic_pending = round(
+        sum(item["amount_usd"] for item in entries if item.get("is_synthetic")),
+        2,
+    )
     return {
         "lane": "pending",
         "total_usd": round(pending_usd, 2),
+        "genuine_pending_usd": genuine_pending,
+        "synthetic_pending_usd": synthetic_pending,
+        "estimate_usd": "unavailable",
         "open_proposals": len(proposals),
         "estimates_usd": "unavailable",
         "included_in_actual_totals": False,
+        "source": "Work & Revenue unconfirmed entries (owner_confirmed=false)",
+        "transaction_type": "unconfirmed_work_revenue",
+        "status": "pending_owner_confirmation",
+        "entries": entries[:20],
+        "entry_count": len(entries),
+        "note": (
+            "Pending amount is the sum of Work & Revenue ledger entries that exist but have not been "
+            "owner-confirmed. It is not Stripe charged revenue, not an outstanding customer invoice, "
+            "and not included in authorized totals."
+        ),
     }
 
 

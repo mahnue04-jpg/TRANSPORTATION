@@ -29,7 +29,10 @@ from app.core.nova.central_intelligence.growth_readiness import growth_business_
 from app.core.nova.central_intelligence.health import verify_agent_health
 from app.core.nova.central_intelligence.lifecycle import build_lifecycle, sales_pipeline
 from app.core.nova.central_intelligence.mailbox_ops import business_mailbox_status
-from app.core.nova.central_intelligence.opportunity_research import opportunity_research_history
+from app.core.nova.central_intelligence.opportunity_research import (
+    commercial_review_pipeline,
+    opportunity_research_history,
+)
 from app.core.nova.central_intelligence.product_registry import (
     product_connection_matrix,
     product_registry_snapshot,
@@ -61,7 +64,17 @@ class CentralIntelligenceService:
         self.db = db
         self.engine = GrowthEngine(db)
 
-    def workspace_snapshot(self, organization_id: str, *, actor_user_id: str | None) -> dict[str, Any]:
+    def workspace_snapshot(
+        self,
+        organization_id: str,
+        *,
+        actor_user_id: str | None,
+        research_status: str | None = None,
+        research_search: str | None = None,
+        research_sort: str = "qualified_first",
+        research_page: int = 1,
+        research_page_size: int = 20,
+    ) -> dict[str, Any]:
         settings = None
         emergency_paused = False
         try:
@@ -125,7 +138,16 @@ class CentralIntelligenceService:
         security = security_snapshot(self.db, organization_id, actor_user_id=actor_user_id)
         durable_approvals = list_owner_approvals(self.db, organization_id, limit=30)
         agent_dashboards = agent_activity_dashboards(self.db, organization_id)
-        opportunity_research = opportunity_research_history(self.db, organization_id)
+        opportunity_research = opportunity_research_history(
+            self.db,
+            organization_id,
+            status_filter=research_status if research_status and research_status != "all" else None,
+            search=research_search,
+            sort=research_sort or "qualified_first",
+            page=max(1, int(research_page or 1)),
+            page_size=max(1, min(int(research_page_size or 20), 100)),
+        )
+        review_pipeline = commercial_review_pipeline(opportunity_research)
         mailbox = business_mailbox_status(probe=False)
         # Read-only retrieval — dashboard open must not run discovery or create reports.
         automatic_reports = load_automatic_reports(self.db, organization_id)
@@ -238,11 +260,20 @@ class CentralIntelligenceService:
         if pending_approvals:
             insights.append(f"{len(pending_approvals)} proposal decision(s) need owner attention.")
             next_actions.append("Open Approval Center and clear pending decisions.")
+        auth_totals = opportunity_research.get("authoritative_totals") or {}
+        insights.append(
+            f"Latest discovery cycle evaluated {auth_totals.get('raw_evaluations_last_cycle') or 0} listings "
+            f"({auth_totals.get('raw_qualified_last_cycle') or 0} qualified / "
+            f"{auth_totals.get('raw_rejected_last_cycle') or 0} rejected). "
+            f"Unique research history holds {auth_totals.get('unique_opportunities') or 0} opportunities "
+            f"with {auth_totals.get('verified_eligible_contracts') or 0} verified eligible contracts "
+            f"(daily cap {auth_totals.get('daily_qualified_cap') or 20})."
+        )
         if not customers:
-            insights.append("No customer opportunities are recorded for this account yet.")
+            insights.append("No actual paying customers are recorded yet — research candidates are not customers.")
         else:
             insights.append(
-                f"{len(customers)} opportunity record(s) are visible "
+                f"{len(customers)} Growth prospect record(s) are visible "
                 f"({len(synthetic)} simulated / {len(production_like)} actual)."
             )
         insights.append(
@@ -262,7 +293,9 @@ class CentralIntelligenceService:
             ),
             "executive_summary": (
                 "Central Intelligence is coordinating Growth, Work & Revenue, and Operations "
-                "in private read-only mode. Live customer messaging and charges remain off."
+                "in private read-only mode. Research totals separate raw evaluations, unique "
+                "opportunities, verified eligible contracts, and actual customers. "
+                "Live customer messaging and charges remain off."
             ),
             "insights": insights,
             "alerts": alerts,
@@ -332,7 +365,15 @@ class CentralIntelligenceService:
                 "growth_prospects": len(prospects),
                 "synthetic_prospects": len(synthetic),
                 "actual_prospects": len(production_like),
-                "work_revenue_opportunities": next(
+                "raw_evaluations_last_cycle": auth_totals.get("raw_evaluations_last_cycle"),
+                "unique_opportunities": auth_totals.get("unique_opportunities"),
+                "qualified_opportunities": auth_totals.get("unique_qualified"),
+                "verified_eligible_contracts": auth_totals.get("verified_eligible_contracts"),
+                "rejected_opportunities": auth_totals.get("unique_rejected"),
+                "actual_customers": auth_totals.get("actual_customers") or 0,
+                "work_revenue_opportunities": auth_totals.get("unique_opportunities")
+                if auth_totals.get("unique_opportunities") is not None
+                else next(
                     (
                         item.get("opportunity_count")
                         for item in health["agents"]
@@ -347,6 +388,7 @@ class CentralIntelligenceService:
                 "spending_limit_usd": float(getattr(settings, "spending_limit_usd", 0) or 0) if settings else 0,
                 "real_authorized_revenue_usd": finance["real"]["authorized_total_usd"],
                 "synthetic_revenue_usd": finance["synthetic"]["actual_charge_usd"],
+                "pending_unconfirmed_usd": (finance.get("pending") or {}).get("total_usd"),
             },
             "master_intelligence": master_intelligence,
             "agent_activity": {
@@ -375,7 +417,14 @@ class CentralIntelligenceService:
             "opportunity_research_history": opportunity_research,
             "mailbox_operations": mailbox,
             "customers_and_opportunities": customers,
-            "sales_pipeline": pipeline,
+            "sales_pipeline": {
+                **pipeline,
+                "commercial_review": review_pipeline,
+                "funnel": review_pipeline.get("funnel") or pipeline.get("funnel"),
+                "active_opportunities": review_pipeline.get("active_review_opportunities", 0),
+                "implies_customer_acquisition": False,
+                "implies_contract_award": False,
+            },
             "opportunity_lifecycle": lifecycle,
             "shared_opportunity_persistence": persistence,
             "contracts_and_proposals": contracts,

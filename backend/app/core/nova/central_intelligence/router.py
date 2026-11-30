@@ -77,11 +77,21 @@ def ci_status(
 def ci_workspace(
     user: UserContext = Depends(require_ci_owner),
     db: Session = Depends(get_db),
+    research_status: str | None = None,
+    research_search: str | None = None,
+    research_sort: str = "qualified_first",
+    research_page: int = 1,
+    research_page_size: int = 20,
 ) -> dict[str, Any]:
     """Read-only tenant-scoped Master Workspace snapshot."""
     snapshot = CentralIntelligenceService(db).workspace_snapshot(
         _org(user),
         actor_user_id=user.user_id,
+        research_status=research_status,
+        research_search=research_search,
+        research_sort=research_sort,
+        research_page=research_page,
+        research_page_size=research_page_size,
     )
     snapshot["dashboard_mode"] = "read_only"
     snapshot["request_tenant"] = user.organization_id

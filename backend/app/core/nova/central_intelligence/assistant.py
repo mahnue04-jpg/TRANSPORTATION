@@ -25,9 +25,40 @@ def assistant_answer(snapshot: dict[str, Any], message: str) -> dict[str, Any]:
     master = snapshot.get("master_intelligence") or {}
     customers = snapshot.get("customers_and_opportunities") or []
     contracts = snapshot.get("contracts_and_proposals") or snapshot.get("contracts_and_deliveries") or []
+    research = snapshot.get("opportunity_research_history") or {}
+    auth_totals = research.get("authoritative_totals") or {}
     sources: list[str] = ["workspace_snapshot"]
     missing: list[str] = []
     recommendations: list[str] = []
+    text_raw = (message or "").strip()
+    if not text_raw:
+        return {
+            "status": "answered",
+            "assistant": "Nova",
+            "organization_id": snapshot.get("organization_id"),
+            "message": message,
+            "answer": (
+                "Welcome. You are signed in to the Master Workspace. "
+                f"Latest research: {auth_totals.get('raw_evaluations_last_cycle') or 0} listings evaluated in the "
+                f"last cycle; {auth_totals.get('unique_opportunities') or 0} unique opportunities on file; "
+                f"{auth_totals.get('verified_eligible_contracts') or 0} verified eligible contracts awaiting owner review. "
+                "Ask about opportunities, agents, revenue, reports, or mailbox readiness."
+            ),
+            "sources": ["opportunity_research_history", "executive_overview"],
+            "missing_information": [],
+            "recommended_actions": [
+                "Review verified eligible contracts in Opportunity research history",
+                "Keep live email and automatic applications disabled",
+            ],
+            "trust_label": "WORKSPACE_STATE",
+            "paid_model": False,
+            "read_only": True,
+            "charge": False,
+            "live_email": False,
+            "is_synthetic_context": False,
+            "accurate_to_snapshot": True,
+            "welcome": True,
+        }
 
     def add_missing(*labels: str) -> None:
         for label in labels:
@@ -54,14 +85,17 @@ def assistant_answer(snapshot: dict[str, Any], message: str) -> dict[str, Any]:
     answer: str
     if any(k in text for k in ("performance", "business", "kpi", "overview", "how are we")):
         answer = (
-            f"Business overview: {overview.get('growth_prospects', 0)} opportunities on file "
-            f"({overview.get('actual_prospects', 0)} actual, {overview.get('synthetic_prospects', 0)} simulated). "
+            f"Business overview: last cycle evaluated {overview.get('raw_evaluations_last_cycle') or auth_totals.get('raw_evaluations_last_cycle') or 0} listings; "
+            f"{overview.get('unique_opportunities') or auth_totals.get('unique_opportunities') or 0} unique opportunities; "
+            f"{overview.get('verified_eligible_contracts') or auth_totals.get('verified_eligible_contracts') or 0} verified eligible contracts; "
+            f"{overview.get('actual_customers') or 0} actual customers. "
             f"Pending approvals: {overview.get('pending_approvals', 0)}. "
             f"Authorized revenue on record: {_money(overview.get('real_authorized_revenue_usd', 0))}. "
+            f"Pending unconfirmed Work & Revenue: {_money(overview.get('pending_unconfirmed_usd') or (finance.get('pending') or {}).get('total_usd') or 0)}. "
             f"Simulation lane remains {_money(overview.get('synthetic_revenue_usd', 0))} and is not customer billing. "
             f"Emergency pause is {'active' if overview.get('emergency_paused') else 'off'}."
         )
-        sources += ["executive_overview", "financial_intelligence"]
+        sources += ["executive_overview", "financial_intelligence", "opportunity_research_history"]
         if overview.get("pending_approvals"):
             recommendations.append("Review the Approval Center for decisions waiting on you")
     elif any(k in text for k in ("agent", "health", "online", "verified", "degraded", "offline", "status")):
@@ -70,23 +104,26 @@ def assistant_answer(snapshot: dict[str, Any], message: str) -> dict[str, Any]:
             + (" ".join(agent_lines) if agent_lines else "No agent evidence is available yet.")
         )
         sources += ["agent_activity.health"]
-    elif any(k in text for k in ("customer", "relationship", "prospect", "opportunit", "pipeline")):
-        if not customers:
-            answer = (
-                "There are no genuine customer opportunities recorded for this account yet. "
-                "That is an empty pipeline, not a system failure."
-            )
-        else:
-            names = ", ".join(
-                f"{c.get('company_name')} ({c.get('qualification_status') or c.get('status')})"
-                for c in customers[:5]
-            )
-            answer = (
-                f"There are {len(customers)} opportunity records. "
-                f"Recent examples: {names}. "
-                "Internal fingerprints stay hidden in the executive view."
-            )
-        sources += ["customers_and_opportunities", "sales_pipeline"]
+    elif any(k in text for k in ("customer", "relationship", "prospect", "opportunit", "pipeline", "qualified", "rejected")):
+        filters = research.get("filters") or {}
+        eligible = research.get("verified_eligible_items") or []
+        names = ", ".join(
+            f"{row.get('company_or_organization')} ({row.get('opportunity_title')})"
+            for row in eligible[:5]
+        )
+        answer = (
+            f"Research history: {auth_totals.get('unique_opportunities') or research.get('total_evaluated') or 0} unique opportunities "
+            f"({filters.get('qualified') or 0} qualified, {filters.get('rejected') or 0} rejected, "
+            f"{filters.get('pending_review') or 0} pending, {filters.get('expired') or 0} expired). "
+            f"Last cycle raw evaluations: {auth_totals.get('raw_evaluations_last_cycle') or 'unavailable'}. "
+            f"Verified eligible contracts within the daily cap: {auth_totals.get('verified_eligible_contracts') or 0}"
+            + (f" — examples: {names}." if names else ".")
+            + f" Actual customers: {auth_totals.get('actual_customers') or 0}. "
+            "Qualified research candidates are for owner review and are not customers or awarded contracts."
+        )
+        sources += ["opportunity_research_history", "sales_pipeline", "customers_and_opportunities"]
+        if eligible:
+            recommendations.append("Inspect verified eligible contracts and official source links before any application")
     elif any(k in text for k in ("contract", "proposal", "handoff", "signed")):
         unsigned = [c for c in contracts if not c.get("signed")]
         answer = (
@@ -223,6 +260,6 @@ def assistant_answer(snapshot: dict[str, Any], message: str) -> dict[str, Any]:
         "read_only": True,
         "charge": False,
         "live_email": False,
-        "is_synthetic_context": True,
+        "is_synthetic_context": False,
         "accurate_to_snapshot": True,
     }

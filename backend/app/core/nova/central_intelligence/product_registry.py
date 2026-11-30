@@ -105,13 +105,37 @@ def _enrich(product: dict[str, Any]) -> dict[str, Any]:
     row["integration_contract"] = product_integration_contract(row)
     row["independent_usable"] = True
     row["connection_label"] = {
-        "connected": "Connected",
-        "partially_connected": "Partially connected",
-        "preview": "Preview",
+        "connected": "Available surface",
+        "partially_connected": "Partially integrated",
+        "preview": "Preview only",
         "development": "Internal development",
-        "future": "Future",
+        "future": "Future concept",
         "frozen": "Production freeze",
     }.get(connection, connection.replace("_", " ").title())
+    # Distinguish catalog availability from proven commercial operation in CI.
+    row["availability"] = connection
+    row["integration_completeness"] = {
+        "connected": "integrated",
+        "partially_connected": "partial",
+        "preview": "preview",
+        "development": "development",
+        "future": "not_built",
+        "frozen": "frozen_production",
+    }.get(connection, "unknown")
+    row["active_commercial_operation"] = False
+    if connection in {"connected", "partially_connected"} and row.get("id") in {
+        "nova_central_intelligence",
+        "nova_growth",
+        "nova_work_revenue",
+    }:
+        row["active_commercial_operation"] = True
+        row["commercial_operation_note"] = "Active in the supervised Nova commercial workflow"
+    elif connection == "frozen":
+        row["commercial_operation_note"] = "Protected production surface — not operated from Central Intelligence"
+    elif connection in {"preview", "development", "future"}:
+        row["commercial_operation_note"] = "Not an active commercial operation claim"
+    else:
+        row["commercial_operation_note"] = "Surface may exist; active commercial operation is not claimed here"
     return row
 
 
