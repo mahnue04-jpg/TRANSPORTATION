@@ -576,52 +576,83 @@ def test_scheduler_restart_keeps_the_window_quiet_hours_and_cap(db, monkeypatch)
     assert quiet["messages_sent"] == 0
 
 
+def _seed_existing(connection) -> None:
+    connection.execute(sa.text("CREATE TABLE alembic_version (version_num VARCHAR(64) NOT NULL)"))
+    connection.execute(sa.text(
+        "INSERT INTO alembic_version (version_num) VALUES ('20260918_nova_v3_live_infrastructure')"
+    ))
+    connection.execute(sa.text("CREATE TABLE nova_ops_subscriptions (id TEXT PRIMARY KEY, status TEXT)"))
+    connection.execute(sa.text(
+        "INSERT INTO nova_ops_subscriptions (id, status) VALUES ('ops-1', 'live')"
+    ))
+    connection.commit()
+
+
 def test_standalone_sql_preserves_alembic_history_and_existing_rows(monkeypatch):
-    assert SQL_PATH.is_file()
+    from app.core.nova.growth_agent.engine_release import parse_guards
+
+    sql = SQL_PATH.read_text(encoding="utf-8")
+    guards = parse_guards(sql)
+    assert guards["database"] == "amicor"
+    assert guards["reject_database"] == "nova_ga_490_dispos"
+    assert guards["host"] == "dpg-d8uvfcugvqtc73bkgj10-a"
+    assert guards["reject_host"] == "dpg-dbqv7mmtlv9c73d7tnb0-a"
+    assert guards["stamp"] == "20260918_nova_v3_live_infrastructure"
+    assert "BEGIN;" in sql and sql.rstrip().endswith("COMMIT;")
     assert ACTIVATION["alembic_stamp"] == "unchanged"
     assert "NOVA_STRIPE_LIVE_ENABLED" in ACTIVATION["required_false"]
     assert ACTIVATION["migration"] == "20261130_nova_ga_engine.sql"
+    identity = {
+        "database_name": guards["database"],
+        "database_host": guards["host"],
+    }
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.delenv("NOVA_GROWTH_PRODUCTION_SCHEMA_APPROVED", raising=False)
     locked = sa.create_engine("sqlite://")
-    with locked.begin() as connection:
-        connection.execute(sa.text("CREATE TABLE alembic_version (version_num VARCHAR(64) NOT NULL)"))
-        connection.execute(sa.text(
-            "INSERT INTO alembic_version (version_num) VALUES ('20260918_nova_v3_live_infrastructure')"
-        ))
-        connection.execute(sa.text("CREATE TABLE nova_ops_subscriptions (id TEXT PRIMARY KEY, status TEXT)"))
-        connection.execute(sa.text(
-            "INSERT INTO nova_ops_subscriptions (id, status) VALUES ('ops-1', 'live')"
-        ))
+    with locked.connect() as connection:
+        _seed_existing(connection)
         with pytest.raises(RuntimeError, match="owner approval required"):
-            apply_standalone_sql(connection)
-        assert connection.execute(sa.text("SELECT version_num FROM alembic_version")).scalar() == (
-            "20260918_nova_v3_live_infrastructure"
-        )
+            apply_standalone_sql(connection, **identity)
+        assert connection.execute(sa.text("SELECT version_num FROM alembic_version")).scalar() == guards["stamp"]
         assert connection.execute(sa.text("SELECT status FROM nova_ops_subscriptions WHERE id='ops-1'")).scalar() == "live"
 
     monkeypatch.setenv("NOVA_GROWTH_PRODUCTION_SCHEMA_APPROVED", "true")
+    refused = sa.create_engine("sqlite://")
+    with refused.connect() as connection:
+        _seed_existing(connection)
+        with pytest.raises(RuntimeError, match="database host is not production"):
+            apply_standalone_sql(connection, database_name=guards["database"], database_host=guards["reject_host"])
+        with pytest.raises(RuntimeError, match="database identity is not production amicor"):
+            apply_standalone_sql(connection, database_name=guards["reject_database"], database_host=guards["host"])
+        connection.execute(sa.text("UPDATE alembic_version SET version_num = 'other-stamp'"))
+        connection.commit()
+        with pytest.raises(RuntimeError, match="Alembic stamp is not"):
+            apply_standalone_sql(connection, **identity)
+        connection.execute(sa.text(
+            "UPDATE alembic_version SET version_num = '20260918_nova_v3_live_infrastructure'"
+        ))
+        connection.commit()
+        with pytest.raises(RuntimeError, match="aborted before commit"):
+            apply_standalone_sql(connection, stop_before="nova_ga_engine_runs", **identity)
+        assert connection.execute(sa.text(
+            "SELECT name FROM sqlite_master WHERE name='nova_ga_engine_settings'"
+        )).scalar() is None
+        assert connection.execute(sa.text("SELECT status FROM nova_ops_subscriptions WHERE id='ops-1'")).scalar() == "live"
+        assert connection.execute(sa.text("SELECT version_num FROM alembic_version")).scalar() == guards["stamp"]
+
     approved = sa.create_engine("sqlite://")
-    with approved.begin() as connection:
-        connection.execute(sa.text("CREATE TABLE alembic_version (version_num VARCHAR(64) NOT NULL)"))
-        connection.execute(sa.text(
-            "INSERT INTO alembic_version (version_num) VALUES ('20260918_nova_v3_live_infrastructure')"
-        ))
-        connection.execute(sa.text("CREATE TABLE nova_ops_subscriptions (id TEXT PRIMARY KEY, status TEXT)"))
-        connection.execute(sa.text(
-            "INSERT INTO nova_ops_subscriptions (id, status) VALUES ('ops-1', 'live')"
-        ))
-        apply_standalone_sql(connection)
+    with approved.connect() as connection:
+        _seed_existing(connection)
+        apply_standalone_sql(connection, **identity)
         connection.execute(sa.text(
             "INSERT INTO nova_ga_engine_settings ("
             "id, organization_id, services_json, ideal_customers_json, geography_json, "
             "approved_channels_json, quiet_hours_json, controls_json, suppression_json, created_at, updated_at"
             ") VALUES ('s1', 'org-1', '[]', '[]', '{}', '[]', '{}', '{}', '[]', '2026-11-30', '2026-11-30')"
         ))
-        apply_standalone_sql(connection)
-        assert connection.execute(sa.text("SELECT version_num FROM alembic_version")).scalar() == (
-            "20260918_nova_v3_live_infrastructure"
-        )
+        connection.commit()
+        apply_standalone_sql(connection, **identity)
+        assert connection.execute(sa.text("SELECT version_num FROM alembic_version")).scalar() == guards["stamp"]
         assert connection.execute(sa.text("SELECT status FROM nova_ops_subscriptions WHERE id='ops-1'")).scalar() == "live"
         assert connection.execute(sa.text("SELECT id FROM nova_ga_engine_settings")).scalar() == "s1"
         for name in ENGINE_TABLES:

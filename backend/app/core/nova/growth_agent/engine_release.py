@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
+
+import sqlalchemy as sa
 
 SQL_PATH = (
     Path(__file__).resolve().parents[4]
@@ -61,34 +64,147 @@ def _production_locked() -> bool:
     return False
 
 
-def _statements(sql: str) -> list[str]:
-    lines = []
+_GUARD = re.compile(r"DO\s+\$guard\$.*?\$guard\$", re.DOTALL)
+_HOST = re.compile(r"^-- require host ([a-z0-9-]+)$", re.MULTILINE)
+_REJECT_HOST = re.compile(r"^-- reject host ([a-z0-9-]+)$", re.MULTILINE)
+_DATABASE = re.compile(r"current_database\(\) IS DISTINCT FROM '([a-z0-9_]+)'")
+_REJECT_DATABASE = re.compile(r"current_database\(\) = '([a-z0-9_]+)'")
+_STAMP = re.compile(r"version_num = '([0-9]{8}_[a-z0-9_]+)'")
+
+
+def parse_guards(sql: str) -> dict[str, str]:
+    """Read the safeguards from the SQL file. Callers do not supply their own."""
+    host = _HOST.search(sql)
+    reject_host = _REJECT_HOST.search(sql)
+    database = _DATABASE.search(sql)
+    reject_database = _REJECT_DATABASE.search(sql)
+    stamp = _STAMP.search(sql)
+    guards = list(_GUARD.finditer(sql))
+    if not all((host, reject_host, database, reject_database, stamp)) or len(guards) != 2:
+        raise RuntimeError("Standalone Growth SQL is missing a safeguard")
+    if not sql.lstrip().startswith("--") or "\nBEGIN;" not in sql or not sql.rstrip().endswith("COMMIT;"):
+        raise RuntimeError("Standalone Growth SQL is missing an explicit transaction")
+    return {
+        "host": host.group(1),
+        "reject_host": reject_host.group(1),
+        "database": database.group(1),
+        "reject_database": reject_database.group(1),
+        "stamp": stamp.group(1),
+    }
+
+
+def _source_without_comments(sql: str) -> str:
+    kept = []
     for line in sql.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("--"):
+        if line.strip().startswith("--"):
             continue
-        lines.append(line)
-    body = "\n".join(lines)
-    return [part.strip() for part in body.split(";") if part.strip()]
+        kept.append(line)
+    return "\n".join(kept)
 
 
-def apply_standalone_sql(connection) -> list[str]:
-    """Create only the engine tables. Leave alembic_version and other rows alone."""
+def _sections(sql: str) -> tuple[list[str], list[str]]:
+    source = _source_without_comments(sql)
+    guards = [match.group(0).strip() for match in _GUARD.finditer(source)]
+    remainder = _GUARD.sub("", source)
+    statements = []
+    for part in remainder.split(";"):
+        statement = part.strip()
+        if statement and statement not in {"BEGIN", "COMMIT"}:
+            statements.append(statement)
+    return guards, statements
+
+
+def _reject_unexpected(statement: str) -> str:
+    lowered = " ".join(statement.lower().split())
+    if any(token in lowered for token in ("insert ", "update ", "delete ", "drop ", "alter ", "truncate ", "nova_ops_", "stripe")):
+        raise RuntimeError("Standalone Growth SQL contains a forbidden statement")
+    if lowered.startswith("do $guard$"):
+        if "alembic_version" not in lowered or "current_database()" not in lowered:
+            raise RuntimeError("Standalone Growth SQL contains an unexpected statement")
+        return "guard"
+    allowed = lowered.startswith("create table if not exists nova_ga_engine_") or lowered.startswith(
+        "create index if not exists ix_nova_ga_engine_"
+    )
+    if not allowed:
+        raise RuntimeError("Standalone Growth SQL contains an unexpected statement")
+    return statement.split()[5]
+
+
+def _stamp(connection) -> str | None:
+    return connection.execute(sa.text("SELECT version_num FROM alembic_version")).scalar()
+
+
+def _end_read(connection) -> None:
+    if connection.in_transaction():
+        connection.rollback()
+
+
+def apply_standalone_sql(connection, *, database_name: str, database_host: str, stop_before: str | None = None) -> list[str]:
+    """Create only the engine tables inside one transaction.
+
+    Refuses the wrong host, the wrong database, or an unexpected Alembic stamp
+    before any new table is created. A later failure rolls the transaction back.
+    """
     if _production_locked() and os.getenv("NOVA_GROWTH_PRODUCTION_SCHEMA_APPROVED") != "true":
         raise RuntimeError(
             "Growth engine schema migration blocked in production: owner approval required"
         )
     sql = SQL_PATH.read_text(encoding="utf-8")
-    applied: list[str] = []
-    for statement in _statements(sql):
-        lowered = " ".join(statement.lower().split())
-        if any(token in lowered for token in ("alembic_version", "drop ", "alter ", "nova_ops_", "stripe")):
-            raise RuntimeError("Standalone Growth SQL contains a forbidden statement")
-        allowed = lowered.startswith("create table if not exists nova_ga_engine_") or lowered.startswith(
-            "create index if not exists ix_nova_ga_engine_"
+    guards = parse_guards(sql)
+    if database_host != guards["host"] or database_host == guards["reject_host"]:
+        raise RuntimeError("Growth engine migration refused: database host is not production")
+    if database_name != guards["database"] or database_name == guards["reject_database"]:
+        raise RuntimeError("Growth engine migration refused: database identity is not production amicor")
+    stamp = _stamp(connection)
+    _end_read(connection)
+    if stamp != guards["stamp"]:
+        raise RuntimeError(
+            "Growth engine migration refused: Alembic stamp is not 20260918_nova_v3_live_infrastructure"
         )
-        if not allowed:
-            raise RuntimeError("Standalone Growth SQL contains an unexpected statement")
-        connection.exec_driver_sql(statement)
-        applied.append(statement.split()[5] if lowered.startswith("create index") else statement.split()[5])
+    guard_sql, statements = _sections(sql)
+    if len(guard_sql) != 2:
+        raise RuntimeError("Standalone Growth SQL is missing a safeguard")
+    for statement in guard_sql + statements:
+        _reject_unexpected(statement)
+    present_before = set(sa.inspect(connection).get_table_names())
+    _end_read(connection)
+    applied: list[str] = []
+    dialect = connection.dialect.name
+    try:
+        with connection.begin():
+            if dialect == "postgresql":
+                connection.exec_driver_sql(guard_sql[0])
+            for statement in statements:
+                name = _reject_unexpected(statement)
+                if stop_before and stop_before in statement:
+                    raise RuntimeError("Growth engine migration aborted before commit")
+                connection.exec_driver_sql(statement)
+                applied.append(name)
+            if _stamp(connection) != guards["stamp"]:
+                raise RuntimeError("Growth engine migration aborted: Alembic stamp changed during apply")
+            if dialect == "postgresql":
+                connection.exec_driver_sql(guard_sql[1])
+    except Exception:
+        if connection.in_transaction():
+            connection.rollback()
+        _remove_tables_created_by_failed_attempt(connection, present_before)
+        raise
     return applied
+
+
+def _remove_tables_created_by_failed_attempt(connection, present_before: set[str]) -> None:
+    """Undo empty engine tables if the database committed DDL before the failure.
+
+    PostgreSQL rolls the transaction back, so this finds nothing to remove.
+    A table that already existed, or one that has rows, is left in place.
+    """
+    present_after = set(sa.inspect(connection).get_table_names())
+    for name in ENGINE_TABLES:
+        if name in present_before or name not in present_after:
+            continue
+        occupied = connection.execute(sa.text(f"SELECT COUNT(*) FROM {name}")).scalar()
+        if occupied:
+            raise RuntimeError("Growth engine migration refused to remove an occupied table")
+        connection.exec_driver_sql(f"DROP TABLE {name}")
+    if connection.in_transaction():
+        connection.commit()
