@@ -31,8 +31,10 @@ from app.core.nova.growth_agent.engine_sources import (
     _uk_notices,
     assess_opportunity,
     buyers_from_public_jobs,
+    qualify_public_opportunities,
     service_queries,
 )
+from app.core.nova.growth_agent.engine_release import rehearse_cutover
 from app.core.nova.growth_agent.errors import GrowthAgentError
 from app.core.nova.growth_agent.flags import REAL_EMAIL_SEND, live_flags
 from app.core.nova.growth_agent.models import GaEngineOutreach, GaEngineProspect, GaEngineRun
@@ -51,20 +53,33 @@ def _jobs():
         {
             "title": "CRM support solicitation",
             "company_name": "Harbor Clinics",
-            "description": "Request for proposal for CRM support across clinic sites.",
-            "url": "https://remotive.com/remote-jobs/harbor-clinics",
+            "description": (
+                "Request for proposal for CRM support and customer-support operations "
+                "including email drafts, reporting, and website updates across clinic sites."
+            ),
+            "url": "https://osp.admin.mn.gov/notice/harbor-clinics",
+            "source_attribution": "Minnesota OSP",
+            "provider_id": "mn_osp",
             "candidate_required_location": "USA",
             "email": "ops@harborclinics.example",
             "job_type": "contract",
+            "response_deadline": "2027-06-01",
         },
         {
             "title": "Software development services",
             "company_name": "Lisbon Works",
-            "description": "Request for proposal for software development services.",
-            "url": "https://remotive.com/remote-jobs/lisbon-works",
+            "description": (
+                "Request for proposal for software development services with web support, "
+                "reporting, and document preparation."
+            ),
+            "url": "https://projects.worldbank.org/en/projects-operations/procurement-detail/OPTEST001",
+            "source_attribution": "World Bank",
+            "provider_id": "world_bank",
             "candidate_required_location": "Portugal",
             "email": "ops@lisbonworks.example",
             "job_type": "contract",
+            "response_deadline": "2027-07-01",
+            "compensation_text": "250000 USD",
         },
         {
             "title": "Pastry chef",
@@ -76,10 +91,12 @@ def _jobs():
         {
             "title": "CRM support records",
             "company_name": "Secret Co",
-            "description": "SSN 123-45-6789 on file for CRM support.",
-            "url": "https://remotive.com/remote-jobs/secret-co",
+            "description": "SSN 123-45-6789 on file for CRM support and customer-support operations.",
+            "url": "https://osp.admin.mn.gov/notice/secret-co",
+            "provider_id": "mn_osp",
             "candidate_required_location": "USA",
             "job_type": "contract",
+            "response_deadline": "2027-08-01",
         },
     ]
 
@@ -123,15 +140,20 @@ def test_public_contract_notices_rank_ahead_of_employment_listings():
         {
             "title": "CRM support solicitation",
             "company_name": "County Procurement",
-            "description": "Request for proposal for CRM support services.",
+            "description": (
+                "Request for proposal for CRM support services with customer-support "
+                "operations, email drafts, and reporting."
+            ),
             "url": "https://osp.admin.mn.gov/notice/county-procurement",
             "provider_id": "mn_osp",
             "candidate_required_location": "USA",
+            "response_deadline": "2027-05-01",
         },
     ]
     rows = buyers_from_public_jobs(jobs, ["crm support"])
     assert [row["company_name"] for row in rows] == ["County Procurement"]
     assert rows[0]["buyer_kind"] == "contract"
+    assert rows[0]["verification"] == "verified"
     assert buyers_from_public_jobs.employment_excluded == 1
 
 
@@ -153,11 +175,15 @@ def test_daily_cap_keeps_the_contract_buyer_when_only_one_slot_remains(db):
             "company_name": "County Procurement",
             "title": "CRM support solicitation",
             "source_url": "https://osp.admin.mn.gov/notice/county-procurement",
-            "summary": "Request for proposal for CRM support.",
+            "summary": (
+                "Request for proposal for CRM support with customer-support operations, "
+                "email drafts, and reporting."
+            ),
             "country": "US",
             "email": "bids@county.example",
             "buyer_kind": "contract",
             "provider_id": "mn_osp",
+            "response_deadline": "2027-05-01",
         },
     ]
     report = engine.run("org-rank", now=DAY, records=records, replies=[], actor_user_id="owner-1")
@@ -314,10 +340,11 @@ def test_scheduled_discovery_finds_buyers_without_manual_records(db):
     assert report["live_send"] is False
     harbor = db.query(GaEngineProspect).filter_by(company_name="Harbor Clinics").one()
     assert harbor.country == "US"
-    assert harbor.source_url.startswith("https://remotive.com/")
+    assert harbor.source_url.startswith("https://osp.admin.mn.gov/")
     lisbon = db.query(GaEngineProspect).filter_by(company_name="Lisbon Works").one()
     assert lisbon.country == "INTL"
     assert lisbon.status == "qualified"
+    assert lisbon.source_url.startswith("https://projects.worldbank.org/")
 
 
 def test_daily_cap_holds_for_independent_discovery(db):
@@ -325,18 +352,24 @@ def test_daily_cap_holds_for_independent_discovery(db):
         {
             "title": "CRM support solicitation",
             "company_name": f"Clinic {index}",
-            "description": "Request for proposal for CRM support.",
-            "url": f"https://remotive.com/remote-jobs/clinic-{index}",
+            "description": (
+                "Request for proposal for CRM support with customer-support operations, "
+                "email drafts, and reporting."
+            ),
+            "url": f"https://osp.admin.mn.gov/notice/clinic-{index}",
+            "provider_id": "mn_osp",
             "candidate_required_location": "Worldwide",
             "email": f"ops@clinic{index}.example",
             "job_type": "contract",
+            "response_deadline": "2027-09-01",
         }
         for index in range(21)
     ]
     engine = _engine(db, "org-cap", jobs=jobs)
     report = engine.run("org-cap", now=DAY, records=[], replies=[], actor_user_id="owner-1")
     assert report["qualified"] == 20
-    assert report["capped"] == 1
+    assert report["research"]["capped"] == 1
+    assert report["research"]["daily_cap"] == 20
     assert report["messages_sent"] == 0
 
 
@@ -435,12 +468,16 @@ def test_live_research_uses_existing_free_sources(monkeypatch):
                 {
                     "title": "CRM support solicitation",
                     "company_name": "County Procurement",
-                    "description": "Request for proposal for CRM support.",
+                    "description": (
+                        "Request for proposal for CRM support with customer-support "
+                        "operations, email drafts, and reporting."
+                    ),
                     "source_url": "https://osp.admin.mn.gov/notice/county",
                     "geography": "United States",
                     "source_attribution": "Minnesota OSP",
                     "provider_id": "mn_osp",
                     "job_type": "contract",
+                    "response_deadline": "2027-05-01",
                 },
             ],
             "providers_queried": list(provider_ids or []),
@@ -542,12 +579,107 @@ def test_official_tender_parsers_keep_buyers_and_drop_blank_notices():
     assert [row["title"] for row in kept] == ["CRM support services"]
     decision = assess_opportunity({
         "title": "CRM support solicitation",
-        "summary": "Request for proposal for CRM support.",
+        "summary": (
+            "Request for proposal for CRM support with customer-support operations, "
+            "email drafts, and reporting."
+        ),
+        "source_url": "https://osp.admin.mn.gov/notice/county",
         "provider_id": "mn_osp",
         "job_type": "contract",
+        "response_deadline": "2027-05-01",
     }, ["crm support"])
     assert decision["qualified"] is True
+    assert decision["verification"] == "verified"
     assert decision["categories"] == ["crm support"]
+
+
+def test_qualification_rejects_closed_dedupes_and_ranks_by_fit():
+    jobs = [
+        {
+            "title": "CRM support award notice",
+            "company_name": "Closed Buyer",
+            "description": "Awarded contract for CRM support and customer-support operations.",
+            "url": "https://osp.admin.mn.gov/notice/closed",
+            "provider_id": "mn_osp",
+            "job_type": "contract",
+            "notice_status": "awarded",
+        },
+        {
+            "title": "CRM support solicitation",
+            "company_name": "Alpha Buyer",
+            "description": (
+                "Request for proposal for CRM support with customer-support operations, "
+                "email drafts, and reporting."
+            ),
+            "url": "https://osp.admin.mn.gov/notice/alpha",
+            "provider_id": "mn_osp",
+            "job_type": "contract",
+            "response_deadline": "2027-04-01",
+            "compensation_text": "5000 USD",
+        },
+        {
+            "title": "CRM support solicitation",
+            "company_name": "Alpha Buyer",
+            "description": (
+                "Request for proposal for CRM support with customer-support operations, "
+                "email drafts, and reporting."
+            ),
+            "url": "https://osp.admin.mn.gov/notice/alpha-duplicate",
+            "provider_id": "mn_osp",
+            "job_type": "contract",
+            "response_deadline": "2027-04-01",
+        },
+        {
+            "title": "CRM support solicitation",
+            "company_name": "Beta Buyer",
+            "description": (
+                "Request for proposal for CRM support with customer-support operations, "
+                "email drafts, reporting, and website updates."
+            ),
+            "url": "https://osp.admin.mn.gov/notice/beta",
+            "provider_id": "mn_osp",
+            "job_type": "contract",
+            "response_deadline": "2027-03-01",
+            "compensation_text": "500000 USD",
+        },
+        {
+            "title": "Old TED CRM support",
+            "company_name": "Legacy Buyer",
+            "description": "CRM support and customer-support operations for an old award.",
+            "url": "https://ted.europa.eu/en/notice/-/detail/100-2020",
+            "provider_id": "ted",
+            "job_type": "contract",
+            "publication_number": "100-2020",
+        },
+    ]
+    result = qualify_public_opportunities(jobs, ["crm support"], daily_cap=20)
+    assert result["rejected"].get("expired", 0) >= 2
+    assert result["duplicates"] == 1
+    assert [row["company_name"] for row in result["qualified"]] == ["Beta Buyer", "Alpha Buyer"]
+    assert result["qualified"][0]["rank_score"] >= result["qualified"][1]["rank_score"]
+    assert all(row["verification"] == "verified" for row in result["qualified"])
+
+
+def test_cutover_rehearsal_keeps_mail_off_and_migration_unchanged():
+    result = rehearse_cutover({
+        "RENDER_GIT_COMMIT": "0ae3d3716729fec4129457e7884c18a695be5f46",
+        "NOVA_GA_APPROVED_PRODUCTION_SHA": "0ae3d3716729fec4129457e7884c18a695be5f46",
+        "APP_ENV": "production",
+        "AMICOR_ENVIRONMENT": "production",
+        "ENVIRONMENT": "production",
+        "DATABASE_URL": "postgresql://u:p@dpg-d8uvfcugvqtc73bkgj10-a/amicor",
+        "NOVA_STRIPE_LIVE_ENABLED": "false",
+        "NOVA_GROWTH_CUSTOMER_SALES_ENABLED": "true",
+        "NOVA_GROWTH_ENGINE_SCHEDULE_ENABLED": "true",
+        "NOVA_GROWTH_AGENT_ENABLED": "true",
+        "NOVA_GA_ISOLATED_SKIP_DB_BOOTSTRAP": "true",
+        "NOVA_GROWTH_LIVE_PRICE_ID": "price_1UhF8rBCDlIbm4gm9w6RN9JJ",
+        "STRIPE_SECRET_KEY": "sk_test_x",
+        "STRIPE_GROWTH_LIVE_SECRET_KEY": "rk_live_x",
+    })
+    assert result["ok"] is True
+    assert result["live_email_disabled"] is True
+    assert result["alembic_stamp"] == "unchanged"
 
 
 def test_automatic_schedule_stays_off_until_enabled(db, monkeypatch):

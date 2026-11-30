@@ -78,11 +78,17 @@ def _buyer(name: str, **extra) -> dict:
     record = {
         "company_name": name,
         "title": "CRM support services",
-        "source_url": f"https://example.org/{slug}",
-        "source_name": "permitted public listing",
-        "summary": "Request for proposal for CRM support and customer relationship management.",
+        "source_url": f"https://osp.admin.mn.gov/notice/{slug}",
+        "source_name": "Minnesota OSP",
+        "summary": (
+            "Request for proposal for CRM support and customer relationship management "
+            "with customer-support operations, email drafts, and reporting."
+        ),
         "country": "US",
         "email": f"ops@{slug}.example",
+        "buyer_kind": "contract",
+        "provider_id": "mn_osp",
+        "response_deadline": "2027-12-01",
     }
     record.update(extra)
     return record

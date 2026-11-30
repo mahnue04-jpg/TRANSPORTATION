@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 import sqlalchemy as sa
@@ -56,6 +57,40 @@ ACTIVATION = {
     "migration": str(SQL_PATH.name),
     "alembic_stamp": "unchanged",
 }
+
+
+def rehearse_cutover(environment: dict[str, str] | None = None) -> dict[str, Any]:
+    """Read-only cutover rehearsal. Does not deploy, migrate, or send mail."""
+    from app.core.nova.growth_agent.production_preflight import validate
+
+    env = {str(key): str(value) for key, value in (environment or os.environ).items()}
+    ok, message = validate(env)
+    missing_true = [
+        name for name in ACTIVATION["required_true"]
+        if env.get(name, "").strip().lower() not in {"1", "true", "yes", "on"}
+    ]
+    bad_false = [
+        name for name in ACTIVATION["required_false"]
+        if env.get(name, "").strip().lower() not in {"", "false", "0", "no", "off"}
+    ]
+    pin_mismatches = [
+        name for name, expected in ACTIVATION["pins"].items()
+        if env.get(name, "").strip() != expected
+    ]
+    mailbox_ready = all(env.get(name, "").strip() for name in ACTIVATION["mailbox_before_any_send"])
+    return {
+        "ok": ok and not missing_true and not bad_false and not pin_mismatches,
+        "preflight": message,
+        "missing_true": missing_true,
+        "unsafe_false": bad_false,
+        "pin_mismatches": pin_mismatches,
+        "mailbox_ready_for_send": mailbox_ready,
+        "live_email_disabled": not mailbox_ready,
+        "migration": ACTIVATION["migration"],
+        "alembic_stamp": ACTIVATION["alembic_stamp"],
+        "approved_sha": env.get("NOVA_GA_APPROVED_PRODUCTION_SHA", ""),
+        "render_commit": env.get("RENDER_GIT_COMMIT", ""),
+    }
 
 
 def _production_locked() -> bool:

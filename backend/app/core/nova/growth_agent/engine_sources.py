@@ -9,9 +9,13 @@ from __future__ import annotations
 import re
 from datetime import date, datetime, timezone
 from typing import Any, Callable
+from urllib.parse import urlsplit
 
 from app.core.nova.work_revenue.capability_classification import (
+    CAN_PERFORM,
     CANNOT_PERFORM,
+    INSUFFICIENT_INFORMATION,
+    NEEDS_OWNER_REVIEW,
     classify_opportunity_capability,
 )
 from app.core.nova.work_revenue.flags import v3_live_discovery_env_enabled
@@ -19,6 +23,17 @@ from app.core.nova.work_revenue.flags import v3_live_discovery_env_enabled
 
 RawJobs = list[dict[str, Any]]
 Fetcher = Callable[[str, int], RawJobs]
+DAILY_CAP_DEFAULT = 20
+_OFFICIAL_HOSTS = {
+    "osp.admin.mn.gov",
+    "sam.gov",
+    "www.sam.gov",
+    "api.sam.gov",
+    "contractsfinder.service.gov.uk",
+    "www.contractsfinder.service.gov.uk",
+    "ted.europa.eu",
+    "projects.worldbank.org",
+}
 
 
 def _country(location: str) -> str:
@@ -33,6 +48,13 @@ _EMPLOYMENT_PROVIDERS = {"remotive", "remoteok", "jobicy"}
 _CONTRACT_SOURCE_IDS = ("mn_osp", "sam_gov")
 _CONTRACT_TEXT = ("rfp", "solicitation", "request for proposal", "contract opportunity", "vendor opportunity")
 _BUYER_RANK = {"contract": 0, "unspecified": 1, "employment": 2}
+_CLOSED_IN_TEXT = re.compile(
+    r"\b(expired|closed|awarded|cancelled|canceled|archived|withdrawn|"
+    r"contract award(?: notice)?|award notice|tender closed)\b",
+    re.I,
+)
+_TED_YEAR = re.compile(r"(?:/|-)\b(20\d{2})\b")
+_MONEY = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(usd|eur|gbp|\$|€|£)?", re.I)
 # Commercial categories grounded in the public AMICOR catalog, shipped software,
 # and the Work & Revenue capability registry. Each category is searched alone.
 AMICOR_SERVICE_CATALOG: tuple[dict[str, Any], ...] = (
@@ -202,22 +224,125 @@ def _application_fee(record: dict[str, Any], text: str) -> bool:
     return False
 
 
+def _official_url(source_url: str) -> bool:
+    try:
+        host = (urlsplit(source_url).hostname or "").casefold()
+    except ValueError:
+        return False
+    return host in _OFFICIAL_HOSTS
+
+
+def _publication_year(record: dict[str, Any], source_url: str = "") -> int | None:
+    for raw in (
+        record.get("publication_year"),
+        record.get("publication-number"),
+        record.get("publication_number"),
+        source_url,
+        record.get("source_url"),
+        record.get("url"),
+    ):
+        text = str(raw or "")
+        match = _TED_YEAR.search(text)
+        if match:
+            year = int(match.group(1))
+            if 2000 <= year <= 2100:
+                return year
+    return None
+
+
+def _notice_closed(record: dict[str, Any], text: str, deadline: str | None) -> bool:
+    status = " ".join(
+        str(record.get(key) or "")
+        for key in ("status", "notice_status", "opportunity_status", "contract_type", "notice_type")
+    ).casefold()
+    if any(word in status for word in _CLOSED_STATUS):
+        return True
+    if _CLOSED_IN_TEXT.search(text):
+        return True
+    if deadline and _deadline_passed(deadline):
+        return True
+    year = _publication_year(record, str(record.get("source_url") or record.get("url") or ""))
+    today = datetime.now(timezone.utc).date()
+    if year is not None and year < today.year - 1 and not (deadline and not _deadline_passed(deadline)):
+        return True
+    return False
+
+
+def _revenue_score(compensation: str | None) -> float:
+    if not compensation:
+        return 0.0
+    match = _MONEY.search(compensation.replace(",", ""))
+    if not match:
+        return 4.0
+    try:
+        amount = float(match.group(1))
+    except ValueError:
+        return 4.0
+    if amount >= 1_000_000:
+        return 15.0
+    if amount >= 100_000:
+        return 12.0
+    if amount >= 10_000:
+        return 9.0
+    if amount > 0:
+        return 6.0
+    return 4.0
+
+
+def _rank_score(
+    *,
+    capability_fit: float,
+    classification: str,
+    official: bool,
+    eligible: bool,
+    deadline: str | None,
+    compensation: str | None,
+    categories: list[str],
+    buyer_kind_value: str,
+) -> float:
+    score = capability_fit * 40.0
+    if classification == CAN_PERFORM:
+        score += 18.0
+    elif classification == NEEDS_OWNER_REVIEW:
+        score += 8.0
+    if official:
+        score += 15.0
+    if eligible:
+        score += 12.0
+    if deadline and not _deadline_passed(deadline):
+        score += 10.0
+    score += _revenue_score(compensation)
+    score += min(len(categories), 3) * 3.0
+    if buyer_kind_value == "contract":
+        score += 5.0
+    return round(score, 2)
+
+
 def assess_opportunity(record: dict[str, Any], services: list[str]) -> dict[str, Any]:
     """Contextual fit for one notice. Exact internal product phrases are not required."""
     title = str(record.get("title") or "").strip()
     summary = str(record.get("description") or record.get("summary") or "").strip()
+    source_url = str(record.get("url") or record.get("source_url") or "").strip()
     text = f"{title} {summary}"
     folded = text.casefold()
     kind = buyer_kind(record)
     compensation = _compensation_value(record) or None
     deadline = _deadline_value(record) or None
+    official = _official_url(source_url)
     base = {
         "qualified": False,
+        "verification": "rejected",
         "categories": [],
         "service_requirements": (summary or title)[:300],
         "compensation": compensation,
         "deadline": deadline,
         "buyer_kind": kind,
+        "official_url": official,
+        "eligible_international": True,
+        "capability_classification": INSUFFICIENT_INFORMATION,
+        "capability_fit_score": 0.0,
+        "rank_score": 0.0,
+        "delivery_feasible": False,
     }
     if kind == "employment":
         return {**base, "reason": "employment"}
@@ -228,16 +353,18 @@ def assess_opportunity(record: dict[str, Any], services: list[str]) -> dict[str,
     ]
     if not categories:
         return {**base, "reason": "no_service_fit"}
-    status = " ".join(
-        str(record.get(key) or "")
-        for key in ("status", "notice_status", "opportunity_status")
-    ).casefold()
-    if any(word in status for word in _CLOSED_STATUS) or _deadline_passed(deadline or ""):
+    if _notice_closed(record, text, deadline):
         return {**base, "reason": "expired", "categories": categories}
     if _application_fee(record, text):
         return {**base, "reason": "application_fee", "categories": categories}
-    if _INELIGIBLE.search(text):
-        return {**base, "reason": "ineligible", "categories": categories}
+    eligible = not bool(_INELIGIBLE.search(text))
+    if not eligible:
+        return {
+            **base,
+            "reason": "ineligible",
+            "categories": categories,
+            "eligible_international": False,
+        }
     intent = (
         kind == "contract"
         or bool(_BUYER_INTENT.search(text))
@@ -251,34 +378,131 @@ def assess_opportunity(record: dict[str, Any], services: list[str]) -> dict[str,
         "requirements": summary,
         "job_type": record.get("job_type") or record.get("contract_type") or "",
     })
-    if capability["capability_classification"] == CANNOT_PERFORM or _CLEARANCE.search(summary):
-        return {**base, "reason": "beyond_capability", "categories": categories}
+    classification = str(capability["capability_classification"])
+    fit = float(capability.get("capability_fit_score") or 0)
+    inbound = bool(record.get("inbound"))
+    if classification == CANNOT_PERFORM or (_CLEARANCE.search(text) and not inbound):
+        return {
+            **base,
+            "reason": "beyond_capability",
+            "categories": categories,
+            "capability_classification": classification,
+            "capability_fit_score": fit,
+            "eligible_international": eligible,
+        }
+    # Inbound customer requests already named an AMICOR catalog service.
+    if inbound and classification in {INSUFFICIENT_INFORMATION, NEEDS_OWNER_REVIEW}:
+        classification = CAN_PERFORM
+        fit = max(fit, 0.8)
+    fresh_deadline = bool(deadline and not _deadline_passed(deadline))
+    year = _publication_year(record, source_url)
+    current_year = datetime.now(timezone.utc).date().year
+    recent_notice = year is None or year >= current_year - 1
+    delivery_feasible = classification in {CAN_PERFORM, NEEDS_OWNER_REVIEW} and eligible
+    rank = _rank_score(
+        capability_fit=fit,
+        classification=classification,
+        official=official or inbound,
+        eligible=eligible,
+        deadline=deadline,
+        compensation=compensation,
+        categories=categories,
+        buyer_kind_value=kind,
+    )
+    # Verified contracts need an official (or inbound) HTTPS URL, AMICOR delivery
+    # capability, open eligibility, and either a future deadline or a recent notice.
+    verified = bool(
+        source_url.startswith("https://")
+        and (official or inbound)
+        and classification == CAN_PERFORM
+        and delivery_feasible
+        and (fresh_deadline or recent_notice or inbound)
+    )
+    potential = bool(
+        source_url.startswith("https://")
+        and (official or inbound)
+        and classification in {CAN_PERFORM, NEEDS_OWNER_REVIEW, INSUFFICIENT_INFORMATION}
+        and not verified
+    )
+    if not verified and not potential:
+        return {
+            **base,
+            "reason": "unverified",
+            "categories": categories,
+            "capability_classification": classification,
+            "capability_fit_score": fit,
+            "eligible_international": eligible,
+            "rank_score": rank,
+            "delivery_feasible": delivery_feasible,
+        }
     return {
         **base,
-        "qualified": True,
-        "reason": "service_fit",
+        "qualified": verified,
+        "verification": "verified" if verified else "potential",
+        "reason": "service_fit" if verified else "potential_match",
         "categories": categories,
+        "capability_classification": classification,
+        "capability_fit_score": fit,
+        "eligible_international": eligible,
+        "rank_score": rank,
+        "delivery_feasible": delivery_feasible,
+        "official_url": official,
     }
 
 
-def buyers_from_public_jobs(jobs: RawJobs, services: list[str]) -> list[dict[str, Any]]:
-    """Keep active buyer notices that fit a searched AMICOR service category."""
-    found: list[dict[str, Any]] = []
+def _opportunity_keys(job: dict[str, Any]) -> list[str]:
+    url = str(job.get("url") or job.get("source_url") or "").strip().casefold().rstrip("/")
+    company = " ".join(str(job.get("company_name") or "").casefold().split())
+    title = " ".join(str(job.get("title") or "").casefold().split())
+    keys = []
+    if url:
+        keys.append(f"url:{url}")
+    if company and title:
+        keys.append(f"buyer:{company}|{title}")
+    return keys
+
+
+def qualify_public_opportunities(
+    jobs: RawJobs,
+    services: list[str],
+    *,
+    daily_cap: int = DAILY_CAP_DEFAULT,
+    work_revenue_keys: set[str] | None = None,
+) -> dict[str, Any]:
+    """Deduplicate, verify, rank, then apply the daily cap."""
+    verified: list[dict[str, Any]] = []
+    potential: list[dict[str, Any]] = []
+    rejected: dict[str, int] = {}
     excluded = 0
+    duplicates = 0
+    work_duplicates = 0
+    seen: set[str] = set()
+    known = {str(item).casefold() for item in (work_revenue_keys or set())}
+
     for job in jobs:
         company = str(job.get("company_name") or "").strip()
         title = str(job.get("title") or "").strip()
         source_url = str(job.get("url") or job.get("source_url") or "").strip()
         if not company or not title or not source_url.startswith("https://"):
+            rejected["incomplete"] = rejected.get("incomplete", 0) + 1
             continue
-        decision = assess_opportunity(job, services)
+        keys = _opportunity_keys(job)
+        if any(key in seen for key in keys):
+            duplicates += 1
+            continue
+        if any(key in known for key in keys):
+            work_duplicates += 1
+            continue
+        decision = assess_opportunity({**job, "source_url": source_url}, services)
         if decision["reason"] == "employment":
             excluded += 1
             continue
-        if not decision["qualified"]:
+        if decision["verification"] == "rejected":
+            rejected[str(decision["reason"])] = rejected.get(str(decision["reason"]), 0) + 1
             continue
-        email = str(job.get("email") or "").strip().lower()
-        found.append({
+        for key in keys:
+            seen.add(key)
+        row = {
             "company_name": company[:200],
             "title": title[:200],
             "source_url": source_url[:500],
@@ -286,18 +510,71 @@ def buyers_from_public_jobs(jobs: RawJobs, services: list[str]) -> list[dict[str
             "location": str(job.get("candidate_required_location") or job.get("geography") or "")[:120],
             "country": _country(str(job.get("candidate_required_location") or job.get("geography") or "")),
             "summary": decision["service_requirements"][:500],
-            "email": email[:254],
-            "inbound": False,
+            "email": str(job.get("email") or "").strip().lower()[:254],
+            "inbound": bool(job.get("inbound")),
             "buyer_kind": decision["buyer_kind"],
             "provider_id": str(job.get("provider_id") or "")[:40],
             "service_categories": decision["categories"],
             "service_requirements": decision["service_requirements"],
             "compensation": decision["compensation"],
             "deadline": decision["deadline"],
-        })
-    found.sort(key=lambda item: (_BUYER_RANK.get(str(item["buyer_kind"]), 1), str(item["company_name"]).casefold()))
-    buyers_from_public_jobs.employment_excluded = excluded  # type: ignore[attr-defined]
-    return found
+            "verification": decision["verification"],
+            "rank_score": decision["rank_score"],
+            "capability_classification": decision["capability_classification"],
+            "capability_fit_score": decision["capability_fit_score"],
+            "eligible_international": decision["eligible_international"],
+            "delivery_feasible": decision["delivery_feasible"],
+            "official_url": decision["official_url"],
+        }
+        if decision["verification"] == "verified":
+            verified.append(row)
+        else:
+            potential.append(row)
+
+    def _sort_key(item: dict[str, Any]) -> tuple:
+        return (
+            -float(item.get("rank_score") or 0),
+            -float(item.get("capability_fit_score") or 0),
+            _BUYER_RANK.get(str(item.get("buyer_kind") or "unspecified"), 1),
+            0 if item.get("deadline") else 1,
+        )
+
+    verified.sort(key=_sort_key)
+    potential.sort(key=_sort_key)
+    cap = max(0, min(DAILY_CAP_DEFAULT, int(daily_cap)))
+    qualified = verified[:cap]
+    remaining = max(0, cap - len(qualified))
+    # Cap is for verified actionable contracts. Potential stays uncapped in reporting.
+    return {
+        "qualified": qualified,
+        "potential": potential,
+        "rejected": rejected,
+        "employment_excluded": excluded,
+        "duplicates": duplicates,
+        "work_revenue_duplicates": work_duplicates,
+        "capped": max(0, len(verified) - len(qualified)),
+        "daily_cap": cap,
+        "remaining_slots": remaining,
+    }
+
+
+def buyers_from_public_jobs(
+    jobs: RawJobs,
+    services: list[str],
+    *,
+    daily_cap: int = DAILY_CAP_DEFAULT,
+    work_revenue_keys: set[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Return verified, ranked opportunities after dedupe. Cap applies last."""
+    result = qualify_public_opportunities(
+        jobs,
+        services,
+        daily_cap=daily_cap,
+        work_revenue_keys=work_revenue_keys,
+    )
+    buyers_from_public_jobs.employment_excluded = int(result["employment_excluded"])  # type: ignore[attr-defined]
+    buyers_from_public_jobs.last_result = result  # type: ignore[attr-defined]
+    return list(result["qualified"])
 
 
 def _https(value: object) -> str:
@@ -429,6 +706,7 @@ def _ted_notices(payload: object, limit: int) -> list[dict[str, Any]]:
             "geography": "European Union",
             "job_type": "contract",
             "contract_type": "tender",
+            "publication_number": publication,
         })
         if len(found) >= limit:
             break
@@ -535,30 +813,52 @@ class PermittedResearch:
         else:
             jobs, providers, unavailable = self._live_jobs(queries)
             status = "live" if jobs or providers else "source_unavailable"
-        matched = buyers_from_public_jobs(jobs, services)
+        cap = int(getattr(settings, "daily_cap", DAILY_CAP_DEFAULT) or DAILY_CAP_DEFAULT)
+        work_keys = set(getattr(settings, "work_revenue_keys", None) or [])
+        pipeline = qualify_public_opportunities(
+            jobs,
+            services,
+            daily_cap=cap,
+            work_revenue_keys=work_keys,
+        )
+        matched = list(pipeline["qualified"])
+        buyers_from_public_jobs.employment_excluded = int(pipeline["employment_excluded"])  # type: ignore[attr-defined]
+        buyers_from_public_jobs.last_result = pipeline  # type: ignore[attr-defined]
+
+        def _row(row: dict[str, Any]) -> dict[str, Any]:
+            return {
+                "buyer": row["company_name"],
+                "company_name": row["company_name"],
+                "title": row["title"],
+                "service_requirements": row.get("service_requirements") or row["summary"],
+                "service_categories": row.get("service_categories") or [],
+                "compensation": row.get("compensation"),
+                "deadline": row.get("deadline"),
+                "source_url": row["source_url"],
+                "source_name": row["source_name"],
+                "country": row["country"],
+                "buyer_kind": row["buyer_kind"],
+                "verification": row.get("verification"),
+                "rank_score": row.get("rank_score"),
+                "capability_classification": row.get("capability_classification"),
+                "eligible_international": row.get("eligible_international"),
+                "delivery_feasible": row.get("delivery_feasible"),
+            }
+
         report = {
             "provider": "remotive" if status == "fixture" else "permitted_public",
             "status": status,
             "queries": queries,
             "fetched": len(jobs),
             "matched": len(matched),
-            "employment_excluded": int(getattr(buyers_from_public_jobs, "employment_excluded", 0)),
-            "opportunities": [
-                {
-                    "buyer": row["company_name"],
-                    "company_name": row["company_name"],
-                    "title": row["title"],
-                    "service_requirements": row.get("service_requirements") or row["summary"],
-                    "service_categories": row.get("service_categories") or [],
-                    "compensation": row.get("compensation"),
-                    "deadline": row.get("deadline"),
-                    "source_url": row["source_url"],
-                    "source_name": row["source_name"],
-                    "country": row["country"],
-                    "buyer_kind": row["buyer_kind"],
-                }
-                for row in matched
-            ],
+            "employment_excluded": int(pipeline["employment_excluded"]),
+            "duplicates": int(pipeline["duplicates"]),
+            "work_revenue_duplicates": int(pipeline["work_revenue_duplicates"]),
+            "rejected": dict(pipeline["rejected"]),
+            "capped": int(pipeline["capped"]),
+            "daily_cap": int(pipeline["daily_cap"]),
+            "opportunities": [_row(row) for row in matched],
+            "potential": [_row(row) for row in pipeline["potential"][:40]],
         }
         if status != "fixture":
             report["providers"] = providers

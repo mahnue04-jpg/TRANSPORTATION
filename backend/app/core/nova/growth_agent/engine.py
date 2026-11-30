@@ -661,11 +661,17 @@ class GrowthEngine:
             allowed = {str(item) for item in geography.get("countries") or []}
             if country not in allowed:
                 return 0, "outside_geography"
-        score = 60 + min(len(decision["categories"]), 3) * 10
-        if decision["buyer_kind"] == "contract":
-            score += 15
-        if record.get("inbound"):
-            score += 10
+        rank = float(decision.get("rank_score") or 0)
+        if rank > 0:
+            score = min(100, max(50, int(round(rank))))
+        else:
+            score = 60 + min(len(decision["categories"]), 3) * 10
+            if decision["buyer_kind"] == "contract":
+                score += 15
+            if record.get("inbound"):
+                score += 10
+        if decision.get("verification") == "potential":
+            return min(score, 49), "potential_match"
         return min(score, 100), "service_fit"
 
     def _store_prospect(
