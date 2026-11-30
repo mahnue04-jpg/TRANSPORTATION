@@ -5,6 +5,13 @@
   const banner = $("banner");
   let workspaceCache = null;
   let sessionMeta = null;
+  let researchQuery = {
+    status: "all",
+    search: "",
+    sort: "qualified_first",
+    page: 1,
+    page_size: 20,
+  };
 
   function setBanner(text, kind) {
     banner.textContent = text;
@@ -203,15 +210,24 @@
   }
 
   const PIPELINE_LABELS = [
-    ["discovery", "Discovery"],
-    ["qualification", "Qualification"],
-    ["customer_relationship", "Customer relationship"],
-    ["proposal", "Proposal"],
-    ["approval", "Approval"],
-    ["payment", "Payment"],
-    ["fulfillment", "Fulfillment"],
-    ["delivery", "Delivery"],
+    ["discovery", "Discovered / evaluated"],
+    ["qualification", "Qualified candidates"],
+    ["owner_review", "Owner review (eligible)"],
+    ["pending_review", "Pending research review"],
+    ["research_rejected", "Rejected listings"],
+    ["expired", "Expired / closed"],
+    ["customer_relationship", "Actual customers"],
+    ["proposal", "Proposals"],
   ];
+
+  function chicagoTime(value) {
+    if (!value) return "Unavailable";
+    try {
+      return new Date(value).toLocaleString("en-US", { timeZone: "America/Chicago" }) + " CT";
+    } catch (_err) {
+      return String(value);
+    }
+  }
 
   function renderWorkspace(data) {
     workspaceCache = data;
@@ -223,21 +239,23 @@
     const pending = finance.pending || {};
     const periodAvailable = ((finance.period_summaries || {}).available) === true;
 
+    const researchTotals = ((data.opportunity_research_history || {}).authoritative_totals) || {};
     $("overview-metrics").innerHTML = [
       metric("Authorized revenue", money(real.authorized_total_usd ?? o.real_authorized_revenue_usd)),
-      metric("Qualified opportunities", displayValue(o.growth_prospects ?? 0)),
-      metric("Active proposals", displayValue((data.contracts_and_proposals || []).length)),
+      metric("Last-cycle evaluations", displayValue(o.raw_evaluations_last_cycle ?? researchTotals.raw_evaluations_last_cycle)),
+      metric("Unique opportunities", displayValue(o.unique_opportunities ?? researchTotals.unique_opportunities)),
+      metric("Verified eligible contracts", displayValue(o.verified_eligible_contracts ?? researchTotals.verified_eligible_contracts)),
+      metric("Actual customers", displayValue(o.actual_customers ?? researchTotals.actual_customers ?? 0)),
       metric("Pending approvals", displayValue(o.pending_approvals ?? 0)),
-      metric("Customer deliveries", displayValue((((data.operations_and_deliveries || {}).summary) || {}).assigned_from_lifecycle ?? 0)),
       metric("Agents online", displayValue(o.agents_verified_online_count ?? 0)),
-      metric("Simulation lane", money(synth.actual_charge_usd ?? o.synthetic_revenue_usd)),
       metric("Emergency pause", o.emergency_paused ? `<span class="unavailable">Active</span>` : "Off"),
     ].join("");
 
     $("overview-charts").innerHTML = [
-      barChart("Opportunity mix", [
-        { label: "Actual", value: o.actual_prospects || 0 },
-        { label: "Simulated", value: o.synthetic_prospects || 0 },
+      barChart("Research outcomes", [
+        { label: "Qualified", value: o.qualified_opportunities || researchTotals.unique_qualified || 0 },
+        { label: "Rejected", value: o.rejected_opportunities || researchTotals.unique_rejected || 0 },
+        { label: "Eligible cap", value: o.verified_eligible_contracts || researchTotals.verified_eligible_contracts || 0 },
       ]),
       barChart("Agent posture", [
         { label: "Online", value: (health.state_counts || {}).online || 0 },
@@ -292,15 +310,23 @@
         <div class="card">
           <p><strong>Current assignment:</strong> ${escapeHtml(detail.current_assignment || "Unavailable")}</p>
           <p><strong>Current task:</strong> ${escapeHtml(detail.current_task || "Unavailable")}</p>
-          <p><strong>Last execution:</strong> ${detail.last_execution_at ? escapeHtml(new Date(detail.last_execution_at).toLocaleString()) : "No execution recorded yet"}</p>
-          <p><strong>Next schedule:</strong> ${escapeHtml(next.discover_window || next.mode || next.note || "See diagnostics")}</p>
-          <p><strong>Completed:</strong> ${displayValue(detail.completed_assignments)} · <strong>Failed/interrupted:</strong> ${displayValue(detail.failed_or_interrupted_assignments)} · <strong>Skipped:</strong> ${displayValue(detail.skipped_assignments)}</p>
-          <p><strong>Sources researched:</strong> ${escapeHtml((detail.sources_researched || []).join(", ") || "None recorded")}</p>
+          <p><strong>Last execution:</strong> ${escapeHtml(detail.last_execution_at_chicago || chicagoTime(detail.last_execution_at) || "No execution recorded yet")}</p>
+          <p><strong>Next schedule:</strong> ${escapeHtml(
+            ((next.human_readable || []).filter(Boolean).join(" · "))
+            || next.human_readable
+            || next.discover_window
+            || next.mode
+            || next.note
+            || "See diagnostics"
+          )}</p>
+          <p><strong>Completed execution runs:</strong> ${displayValue(detail.completed_assignments)} · <strong>Failed/interrupted:</strong> ${displayValue(detail.failed_or_interrupted_assignments)} · <strong>Skipped runs:</strong> ${displayValue(detail.skipped_assignments)}</p>
+          ${detail.qualified_opportunities != null ? `<p><strong>Qualified opportunities (separate):</strong> ${displayValue(detail.qualified_opportunities)} · <strong>Rejected listings (separate):</strong> ${displayValue(detail.rejected_listings)}</p>` : ""}
+          <p><strong>Sources contacted:</strong> ${escapeHtml((detail.sources_actually_contacted || detail.sources_researched || []).join(", ") || detail.sources_note || "None recorded")}</p>
           <p><strong>Required owner actions:</strong></p>
           ${(detail.required_owner_actions || []).length
             ? `<ul class="plain-list list-stack">${(detail.required_owner_actions || []).map((a) => `<li>${escapeHtml(a)}</li>`).join("")}</ul>`
             : emptyState("No owner action required right now.")}
-          ${windows.length ? `<p class="hint">Recent execution windows</p><ul class="plain-list list-stack">${windows.map((w) => `<li>${escapeHtml(w.window_key || "window")}: ${escapeHtml(w.classified || w.status || "unknown")}</li>`).join("")}</ul>` : ""}
+          ${windows.length ? `<p class="hint">Recent execution windows</p><ul class="plain-list list-stack">${windows.map((w) => `<li>${escapeHtml(w.assignment_label || w.window_key || "window")}: ${escapeHtml(w.classified || w.status || "unknown")} · ${escapeHtml(w.created_at_chicago || chicagoTime(w.created_at) || "")}</li>`).join("")}</ul>` : ""}
           ${(detail.pending_tasks || []).length ? `<p class="hint">Pending tasks</p><ul class="plain-list list-stack">${(detail.pending_tasks || []).map((t) => `<li>${escapeHtml(t)}</li>`).join("")}</ul>` : ""}
         </div>
       </details>`;
@@ -328,33 +354,71 @@
 
     const research = data.opportunity_research_history || {};
     const filters = research.filters || {};
+    const totals = research.authoritative_totals || {};
+    const pagination = research.pagination || {};
+    const lastCycle = research.last_cycle_raw || {};
     $("opportunity-research").innerHTML = `
       <div class="card">
         <h3>Opportunity research history</h3>
-        <p>${research.empty_explanation ? escapeHtml(research.empty_explanation) : `Evaluated ${displayValue(research.total_evaluated)} opportunities (duplicates across Growth and Work &amp; Revenue removed).`}</p>
+        <p>${research.empty_explanation ? escapeHtml(research.empty_explanation) : escapeHtml(
+          `Raw last-cycle evaluations: ${displayValue(totals.raw_evaluations_last_cycle ?? lastCycle.evaluated)} `
+          + `(${displayValue(totals.raw_qualified_last_cycle ?? lastCycle.qualified)} qualified / `
+          + `${displayValue(totals.raw_rejected_last_cycle ?? lastCycle.rejected)} rejected). `
+          + `Unique opportunities after dedupe: ${displayValue(totals.unique_opportunities ?? research.total_evaluated)}. `
+          + `Verified eligible contracts (cap ${displayValue(totals.daily_qualified_cap || 20)}): ${displayValue(totals.verified_eligible_contracts)}. `
+          + `Actual customers: ${displayValue(totals.actual_customers || 0)}.`
+        )}</p>
         <div class="metrics">
           ${metric("Qualified", displayValue(filters.qualified))}
           ${metric("Rejected", displayValue(filters.rejected))}
           ${metric("Pending review", displayValue(filters.pending_review))}
           ${metric("Expired", displayValue(filters.expired))}
         </div>
-        <div class="card-list" style="margin-top:0.75rem">
-          ${((research.items || []).slice(0, 12)).map((row) => `
+        <div class="research-controls" id="research-controls">
+          <label>Search <input type="search" id="research-search" placeholder="Company, title, source" value="${escapeHtml(research.search || "")}" /></label>
+          <label>Filter
+            <select id="research-filter">
+              ${["all","qualified","rejected","pending_review","expired"].map((key) => `<option value="${key}" ${(research.active_filter || "all") === key ? "selected" : ""}>${key.replace("_", " ")}</option>`).join("")}
+            </select>
+          </label>
+          <label>Sort
+            <select id="research-sort">
+              <option value="qualified_first" ${(research.sort || "qualified_first") === "qualified_first" ? "selected" : ""}>Qualified first</option>
+              <option value="score" ${research.sort === "score" ? "selected" : ""}>Fit score</option>
+              <option value="newest" ${research.sort === "newest" ? "selected" : ""}>Newest</option>
+              <option value="compensation" ${research.sort === "compensation" ? "selected" : ""}>Compensation</option>
+            </select>
+          </label>
+          <button type="button" class="secondary" id="research-apply">Apply</button>
+        </div>
+        <div class="card-list" style="margin-top:0.75rem" id="research-items">
+          ${((research.items || [])).map((row) => `
             <article class="card">
               <h3>${escapeHtml(row.company_or_organization || "Organization")}</h3>
               <p>${escapeHtml(row.opportunity_title || "Untitled")}</p>
-              <p>Source: ${escapeHtml(row.source || "Unavailable")} · Status: ${escapeHtml(row.filter_status || "pending_review")}</p>
-              <p>Match: ${escapeHtml(row.capability_match || "recorded")} · Score: ${displayValue(row.qualification_score)}</p>
+              <p>Source: ${escapeHtml(row.source || "Unavailable")} · Status: ${escapeHtml(row.filter_status || "pending_review")}${row.verified_eligible_contract ? " · Verified eligible" : ""}</p>
+              <p>Buyer: ${escapeHtml(row.buyer_kind || "unspecified")} · Eligibility: ${escapeHtml(row.eligibility || "Evaluated")} · Score: ${displayValue(row.qualification_score)}</p>
               <p>Compensation: ${row.compensation_available ? money(row.compensation) : "Unavailable"}</p>
-              <p>Deadline: ${row.deadline_available ? escapeHtml(row.deadline) : "Unavailable"}</p>
+              <p>Deadline: ${row.deadline_available ? escapeHtml(row.deadline) : "Unavailable"}${row.publication_date ? ` · Published: ${escapeHtml(row.publication_date)}` : ""}</p>
+              <p>Official link: ${row.source_url_available && row.source_url ? `<a href="${escapeHtml(row.source_url)}" target="_blank" rel="noopener noreferrer">Open source</a>` : "Unavailable"}</p>
               <p>Reason: ${escapeHtml(row.qualification_or_rejection_reason || "Evaluated")}</p>
               <p>Next: ${escapeHtml(row.recommended_next_action || "Monitor")}</p>
+              <p class="hint">${escapeHtml(row.evaluated_at_chicago || chicagoTime(row.evaluated_at) || "")}</p>
             </article>`).join("") || emptyState("No evaluated opportunities yet.")}
         </div>
+        <p class="hint">Page ${displayValue(pagination.page || 1)} of ${displayValue(pagination.total_pages || 1)} · Showing ${displayValue(research.returned)} of ${displayValue(pagination.total_matching ?? research.total_matching ?? research.total_evaluated)}</p>
+        <div class="research-pager">
+          <button type="button" class="secondary" id="research-prev" ${(pagination.page || 1) <= 1 ? "disabled" : ""}>Previous</button>
+          <button type="button" class="secondary" id="research-next" ${(pagination.page || 1) >= (pagination.total_pages || 1) ? "disabled" : ""}>Next</button>
+        </div>
       </div>`;
+    bindResearchControls(data);
     $("mailbox-diagnostics").textContent = JSON.stringify({
       executive_summary: (data.mailbox_operations || {}).executive_summary,
       configured: (data.mailbox_operations || {}).configured,
+      provider_ready: (data.mailbox_operations || {}).provider_ready,
+      address_masked: (data.mailbox_operations || {}).address_masked,
+      activation_preparation: (data.mailbox_operations || {}).activation_preparation,
       authorized_send: (data.mailbox_operations || {}).authorized_send,
       authorized_inbox: (data.mailbox_operations || {}).authorized_inbox,
       healthcare_gmail_overlap_risk: (data.mailbox_operations || {}).healthcare_gmail_overlap_risk,
@@ -363,16 +427,20 @@
       external_send: false,
     }, null, 2);
 
+    const funnel = ((data.sales_pipeline || {}).commercial_review || {}).funnel
+      || (data.sales_pipeline || {}).funnel
+      || [];
     const counts = {};
-    ((data.sales_pipeline || {}).funnel || []).forEach((row) => { counts[row.stage] = row.count; });
-    const lifecycleCounts = ((data.opportunity_lifecycle || {}).pipeline_counts) || {};
+    funnel.forEach((row) => { counts[row.stage] = row.count; });
     $("pipeline-visual").innerHTML = PIPELINE_LABELS.map(([key, label]) => {
-      const count = counts[key] ?? lifecycleCounts[key] ?? 0;
+      const count = counts[key] ?? 0;
       return `<div class="pipe-stage"><div class="count">${escapeHtml(count)}</div><div class="label">${escapeHtml(label)}</div></div>`;
     }).join("");
-    $("pipeline-metrics").innerHTML = ((data.sales_pipeline || {}).available === false)
-      ? emptyState("Pipeline storage is unavailable for this account.")
-      : metric("Pipeline records", displayValue(customers.length));
+    $("pipeline-metrics").innerHTML = [
+      metric("Owner-review candidates", displayValue(((data.sales_pipeline || {}).active_opportunities) || counts.owner_review || 0)),
+      metric("Implies customers", (data.sales_pipeline || {}).implies_customer_acquisition ? "Yes" : "No"),
+      metric("Implies awards", (data.sales_pipeline || {}).implies_contract_award ? "Yes" : "No"),
+    ].join("");
 
     const contracts = data.contracts_and_proposals || data.contracts_and_deliveries || [];
     const actualContracts = contracts.filter((c) => c.record_kind !== "simulated");
@@ -433,16 +501,18 @@
       <div class="lane">
         <h3>Pending and simulation</h3>
         <div class="metrics">
-          ${metric("Pending payments", money(pending.total_usd))}
-          ${metric("Outstanding invoices", periodAvailable ? money(((finance.period_summaries || {}).outstanding_invoices_usd)) : money(null, false))}
+          ${metric("Pending unconfirmed WR", money(pending.total_usd))}
+          ${metric("Genuine pending", money(pending.genuine_pending_usd))}
+          ${metric("Synthetic pending", money(pending.synthetic_pending_usd))}
           ${metric("Simulation lane", money(synth.actual_charge_usd))}
-          ${metric("Customer charged in simulation", synth.customer_charged ? "Yes" : "No")}
         </div>
+        <p class="hint">${escapeHtml(pending.note || "Pending is Work & Revenue unconfirmed ledger activity, not Stripe charged revenue.")}</p>
+        <p class="hint">Source: ${escapeHtml(pending.source || "unavailable")} · Type: ${escapeHtml(pending.transaction_type || "unavailable")} · Status: ${escapeHtml(pending.status || "unavailable")}</p>
       </div>`;
     $("finance-metrics").innerHTML = [
       metric("Period summaries", periodAvailable ? "Available" : `<span class="unavailable">Unavailable</span>`),
-      metric("Expenses", periodAvailable ? money(((finance.period_summaries || {}).expenses_usd)) : money(null, false)),
-      metric("Product revenue detail", ((finance.product_revenue || {}).available) ? money((finance.product_revenue || {}).total_usd) : money(null, false)),
+      metric("Outstanding invoices", money(null, false)),
+      metric("Open proposals", displayValue(finance.open_proposals || pending.open_proposals || 0)),
       metric("Stripe live charges", finance.stripe_live_enabled ? "On" : "Off"),
     ].join("");
 
@@ -463,11 +533,13 @@
       const rows = byAudience[key] || [];
       return `<div><h3>${escapeHtml(title)}</h3>${rows.length ? `<div class="card-list">${rows.map((p) => `
         <article class="card">
-          <h3>${escapeHtml(p.name || p.id)}</h3>
+          <h3>${escapeHtml(p.name || "AMICOR product")}</h3>
           <p>${escapeHtml(p.description || p.note || "AMICOR product surface")}</p>
-          <p>Connection: ${escapeHtml(p.connection_label || p.connection || "unknown")}</p>
-          <p>${(p.integration_contract || {}).capabilities?.operational_claim ? "Operational claim: yes" : "Operational claim: no"}</p>
-          <p>${p.path ? `<a href="${escapeHtml(p.path)}">${escapeHtml(p.path)}</a>` : "No public link"}</p>
+          <p>Availability: ${escapeHtml(p.connection_label || p.connection || "unknown")}</p>
+          <p>Integration: ${escapeHtml(p.integration_completeness || "unknown")}</p>
+          <p>Active commercial operation: ${p.active_commercial_operation ? "Yes" : "No"}</p>
+          <p class="hint">${escapeHtml(p.commercial_operation_note || "")}</p>
+          <p>${p.path ? `<a href="${escapeHtml(p.path)}">Open ${escapeHtml(p.name || "product")}</a>` : "No public link"}</p>
         </article>`).join("")}</div>` : emptyState("No products in this category.")}</div>`;
     }).join("")}</div>`;
 
@@ -528,17 +600,19 @@
       }
       return `<article class="card">
         <h3>${escapeHtml(item.title || fallbackTitle)}</h3>
-        <p>${escapeHtml(item.generated_at_local || auto.generated_at_local || "Local time unavailable")}</p>
+        <p>Period: ${escapeHtml(item.period_key || "Unavailable")} · ${escapeHtml(item.generated_at_local || auto.generated_at_local || "Local time unavailable")}</p>
+        <p>Sources contacted: ${escapeHtml((item.sources_contacted || []).join(", ") || "None recorded")}</p>
         <p>${escapeHtml(item.summary || "No summary available.")}</p>
       </article>`;
     };
     $("reports-content").innerHTML = `
       <div class="card">
         <h3>Latest business report</h3>
-        <p>Generated: ${generated ? `${generated.toLocaleString()} (${Intl.DateTimeFormat().resolvedOptions().timeZone})` : "Unavailable"}</p>
-        <p>Completed work: ${displayValue(((report.completed_work || {}).count))}</p>
-        <p>Customer / opportunity activity: ${displayValue((data.customers_and_opportunities || []).length)}</p>
-        <p>Financial activity: authorized ${money(real.authorized_total_usd)} · pending ${money(pending.total_usd)}</p>
+        <p>Generated: ${generated ? chicagoTime(generated.toISOString()) : "Unavailable"}</p>
+        <p>Completed Growth runs: ${displayValue(((report.completed_work || {}).count))}</p>
+        <p>Unique opportunities: ${displayValue((((data.opportunity_research_history || {}).authoritative_totals) || {}).unique_opportunities)}</p>
+        <p>Qualified / rejected: ${displayValue((((data.opportunity_research_history || {}).filters) || {}).qualified)} / ${displayValue((((data.opportunity_research_history || {}).filters) || {}).rejected)}</p>
+        <p>Financial activity: authorized ${money(real.authorized_total_usd)} · pending unconfirmed ${money(pending.total_usd)}</p>
         <p>Problems recorded: ${displayValue(((report.failures || {}).count))}</p>
         <p>Recommended actions: ${escapeHtml(((report.recommended_actions || master.recommended_next_actions || [])[0]) || "Keep live messaging and charges disabled.")}</p>
       </div>
@@ -614,6 +688,37 @@
       `<span class="badge on">Live email off</span>`,
       `<span class="badge on">Charges off</span>`,
     ].join("");
+
+    if ($("assistant-out") && token()) {
+      $("assistant-out").textContent = (
+        "Signed in. Ask about research totals, verified eligible contracts, agent schedules, pending Work & Revenue amounts, or mailbox activation readiness."
+      );
+    }
+  }
+
+  function bindResearchControls(data) {
+    const research = (data && data.opportunity_research_history) || {};
+    const pagination = research.pagination || {};
+    researchQuery = {
+      status: research.active_filter || researchQuery.status || "all",
+      search: research.search || "",
+      sort: research.sort || "qualified_first",
+      page: pagination.page || 1,
+      page_size: pagination.page_size || 20,
+    };
+    const apply = async (page) => {
+      researchQuery = {
+        status: ($("research-filter") && $("research-filter").value) || "all",
+        search: ($("research-search") && $("research-search").value.trim()) || "",
+        sort: ($("research-sort") && $("research-sort").value) || "qualified_first",
+        page: page || 1,
+        page_size: researchQuery.page_size || 20,
+      };
+      await refresh();
+    };
+    if ($("research-apply")) $("research-apply").onclick = () => apply(1);
+    if ($("research-prev")) $("research-prev").onclick = () => apply(Math.max(1, (pagination.page || 1) - 1));
+    if ($("research-next")) $("research-next").onclick = () => apply((pagination.page || 1) + 1);
   }
 
   function wireNav(container) {
@@ -647,7 +752,14 @@
       return;
     }
     try {
-      const data = await api("GET", "/api/nova/central-intelligence/workspace");
+      const params = new URLSearchParams({
+        research_status: researchQuery.status || "all",
+        research_search: researchQuery.search || "",
+        research_sort: researchQuery.sort || "qualified_first",
+        research_page: String(researchQuery.page || 1),
+        research_page_size: String(researchQuery.page_size || 20),
+      });
+      const data = await api("GET", `/api/nova/central-intelligence/workspace?${params.toString()}`);
       const claims = parseJwt(token()) || {};
       showSignedIn({
         email: claims.email || claims.sub || "Executive account",

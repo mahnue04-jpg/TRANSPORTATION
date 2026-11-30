@@ -301,6 +301,37 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   border-color: rgba(61, 139, 253, 0.55);
 }
 .mobile-nav { display: none; }
+.research-controls {
+  display: grid;
+  gap: 0.65rem;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  margin-top: 0.85rem;
+  align-items: end;
+}
+.research-controls label {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.82rem;
+  color: var(--muted, #9db0c7);
+}
+.research-controls input,
+.research-controls select {
+  width: 100%;
+  border: 1px solid rgba(157, 176, 199, 0.28);
+  background: rgba(8, 18, 32, 0.72);
+  color: inherit;
+  border-radius: 8px;
+  padding: 0.55rem 0.65rem;
+}
+.research-pager {
+  display: flex;
+  gap: 0.6rem;
+  margin-top: 0.75rem;
+}
+.pipe-stage .label {
+  font-size: 0.72rem;
+  line-height: 1.25;
+}
 .two-col {
   display: grid;
   gap: 0.75rem;
