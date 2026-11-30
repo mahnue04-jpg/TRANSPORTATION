@@ -147,6 +147,22 @@ class EngineScheduleLoop:
                     continue
                 try:
                     engine.scheduled_tick(org_id, now=moment, actor_user_id="engine-schedule")
+                    # Independent CI discovery + durable reports (no browser session).
+                    try:
+                        from app.core.nova.central_intelligence.background_ops import (
+                            run_organization_background_tick,
+                        )
+
+                        run_organization_background_tick(
+                            db,
+                            org_id,
+                            actor_user_id="engine-schedule",
+                        )
+                    except Exception:
+                        logger.exception(
+                            "CI background discovery/report tick failed org=%s",
+                            org_id,
+                        )
                     processed += 1
                 except GrowthAgentError:
                     skipped += 1
@@ -158,6 +174,7 @@ class EngineScheduleLoop:
                 "live_send": False,
                 "cost_usd": 0,
                 "charge": False,
+                "browser_required": False,
             }
         except (OperationalError, ProgrammingError):
             db.rollback()

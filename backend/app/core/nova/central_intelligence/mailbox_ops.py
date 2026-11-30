@@ -159,22 +159,52 @@ def classify_correspondence(message: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def process_synthetic_mailbox(messages: list[dict[str, Any]]) -> dict[str, Any]:
-    """Run the mailbox pipeline on isolated synthetic messages only."""
-    seen_threads: set[str] = set()
+def message_identity(message: dict[str, Any]) -> str:
+    """Stable message-level identity for duplicate prevention across restarts."""
+    message_id = str(message.get("message_id") or message.get("id") or "").strip().lower()
+    if message_id:
+        return hashlib.sha256(f"mid:{message_id}".encode("utf-8")).hexdigest()[:40]
+    # Fallback only when providers omit Message-ID — include body hash so new
+    # legitimate replies in the same thread are not discarded.
+    subject = re.sub(r"^(re|fw|fwd):\s*", "", str(message.get("subject") or "").strip().lower())
+    sender = str(message.get("from") or message.get("sender") or "").strip().lower()
+    body = str(message.get("body") or message.get("text") or "").strip().lower()[:500]
+    raw = f"fallback|{subject}|{sender}|{body}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:40]
+
+
+def process_synthetic_mailbox(
+    messages: list[dict[str, Any]],
+    *,
+    seen_message_ids: set[str] | None = None,
+) -> dict[str, Any]:
+    """Run the mailbox pipeline on isolated synthetic messages only.
+
+    Duplicate prevention is message-level. New legitimate replies inside an
+    existing thread are kept; only exact message identities are skipped.
+    """
+    seen = set(seen_message_ids or ())
     classified: list[dict[str, Any]] = []
     duplicates = 0
+    threads_seen: set[str] = set()
     for raw in messages:
         item = dict(raw)
         item.setdefault("is_synthetic", True)
         result = classify_correspondence(item)
-        if result["thread_key"] in seen_threads:
+        mid = message_identity(item)
+        result["message_identity"] = mid
+        result["thread_continued"] = result["thread_key"] in threads_seen
+        threads_seen.add(result["thread_key"])
+        if mid in seen:
             duplicates += 1
-            result["duplicate_of_thread"] = True
-            result["recommended_next_action"] = "skip_duplicate_reply"
+            result["duplicate_message"] = True
+            result["recommended_next_action"] = "skip_duplicate_message"
         else:
-            seen_threads.add(result["thread_key"])
-            result["duplicate_of_thread"] = False
+            seen.add(mid)
+            result["duplicate_message"] = False
+            # Thread membership alone never discards a new reply.
+            if result["thread_continued"] and result["recommended_next_action"] == "monitor":
+                result["recommended_next_action"] = "continue_thread_review"
         classified.append(result)
 
     by_lane: dict[str, int] = {}
@@ -185,12 +215,66 @@ def process_synthetic_mailbox(messages: list[dict[str, Any]]) -> dict[str, Any]:
         "mode": "synthetic_isolated",
         "evaluated": len(classified),
         "duplicates_prevented": duplicates,
+        "duplicate_prevention": "message_level_persistent",
+        "thread_tracking": True,
+        "new_replies_in_existing_threads_kept": True,
+        "seen_message_ids": sorted(seen),
         "by_lane": by_lane,
         "messages": classified,
         "external_send": False,
         "live_email": False,
         "charge": False,
     }
+
+
+def persist_mailbox_message_identities(
+    db,
+    organization_id: str,
+    message_ids: list[str],
+) -> dict[str, Any]:
+    """Persist message identities so duplicates survive process restarts."""
+    from uuid import uuid4
+
+    from app.core.nova.growth_agent.models import GaIdempotencyKey
+
+    stored = 0
+    skipped = 0
+    for mid in message_ids:
+        existing = (
+            db.query(GaIdempotencyKey)
+            .filter_by(organization_id=organization_id, scope="ci_mailbox_message", key=mid[:128])
+            .one_or_none()
+        )
+        if existing is not None:
+            skipped += 1
+            continue
+        db.add(
+            GaIdempotencyKey(
+                id=str(uuid4()),
+                organization_id=organization_id,
+                scope="ci_mailbox_message",
+                key=mid[:128],
+                response_json={"stored": True, "live_email": False},
+            )
+        )
+        stored += 1
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        return {"stored": 0, "skipped": skipped, "error": "persist_failed"}
+    return {"stored": stored, "skipped": skipped, "live_email": False}
+
+
+def load_mailbox_message_identities(db, organization_id: str) -> set[str]:
+    from app.core.nova.growth_agent.models import GaIdempotencyKey
+
+    rows = (
+        db.query(GaIdempotencyKey)
+        .filter_by(organization_id=organization_id, scope="ci_mailbox_message")
+        .all()
+    )
+    return {str(row.key) for row in rows}
 
 
 def business_mailbox_status(*, probe: bool = False) -> dict[str, Any]:

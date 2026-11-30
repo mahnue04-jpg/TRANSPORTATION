@@ -276,6 +276,13 @@ def authorized_mailbox_hint() -> bool:
 def _wr_activity(db: Session, organization_id: str, health_agent: dict[str, Any]) -> dict[str, Any]:
     discovery = discovery_diagnostics()
     live_on = live_discovery_enabled()
+    last_cycle: dict[str, Any] = {}
+    try:
+        from app.core.nova.central_intelligence.background_ops import load_last_discovery_cycle
+
+        last_cycle = load_last_discovery_cycle(db, organization_id)
+    except Exception:
+        last_cycle = {}
     table = _has(db, "nova_work_opportunities")
     jobs_table = _has(db, "nova_work_scheduler_jobs")
     opportunities = 0
@@ -370,13 +377,22 @@ def _wr_activity(db: Session, organization_id: str, health_agent: dict[str, Any]
         current_task = "Work & Revenue storage unavailable"
     elif not live_on:
         current_task = "Discovery flag off — evaluation pipeline ready; live fetch stays gated"
+    elif last_cycle.get("live_fetch_executed"):
+        current_task = last_cycle.get("executive_summary") or "Last live discovery cycle recorded"
     elif recent == 0:
-        current_task = "Idle — waiting for next discovery evaluation"
+        current_task = "Idle — waiting for next independent discovery evaluation"
 
     owner_actions = []
     if not live_on:
         owner_actions.append("Set NOVA_V3_LIVE_DISCOVERY_ENABLED only when owner-authorized for read-only discovery.")
     owner_actions.append("Review qualified opportunities before any application — automatic submit stays off.")
+
+    contacted = list(((last_cycle.get("searched") or {}).get("sources_contacted") or []))
+    sources = contacted or [
+        discovery.get("discovery_provider_label") or "Remotive",
+        "Minnesota OSP / SAM.gov when configured",
+        "RemoteOK / Jobicy permitted public feeds",
+    ]
 
     return {
         "agent_id": "work_revenue",
@@ -385,34 +401,35 @@ def _wr_activity(db: Session, organization_id: str, health_agent: dict[str, Any]
         "operational_status": operational,
         "service_state": health_agent.get("state"),
         "current_task": current_task,
-        "last_execution_at": _iso(last_discovered),
+        "last_execution_at": last_cycle.get("generated_at_utc") or _iso(last_discovered),
         "next_scheduled_execution": {
-            "mode": "prepare_only_scheduler" if not live_on else "live_discovery_gated",
+            "mode": "independent_background_with_growth_schedule" if live_on else "prepare_only_until_live_flag",
             "next_job": next_job,
-            "schedule_note": "Scheduler jobs are durable and do not require an open browser.",
+            "schedule_note": "Background discovery/report ticks ride the Growth schedule loop and do not require an open browser.",
             "live_discovery_enabled": live_on,
         },
         "execution_duration": "Per discovery evaluation batch",
-        "completed_assignments": qualified,
+        "completed_assignments": int((last_cycle.get("evaluation") or {}).get("qualified") or qualified or 0),
         "failed_or_interrupted_assignments": 0,
-        "skipped_assignments": rejected,
+        "skipped_assignments": int((last_cycle.get("evaluation") or {}).get("rejected") or rejected or 0),
         "pending_tasks": [
             "Search Minnesota, nationwide, and international permitted sources",
             "Reject expired, awarded, fee-gated, duplicate, and unmet-qualification listings",
             "Record compensation, source links, deadlines, and fit scores",
             "Never auto-submit applications or accept contracts",
         ],
-        "sources_researched": [
-            discovery.get("discovery_provider_label") or "Remotive",
-            "Minnesota / nationwide / international capability-first queries",
-            "SAM.gov and public contract feeds when Growth/shared discovery is active",
-        ],
+        "sources_researched": sources,
+        "sources_actually_contacted": contacted,
         "results_obtained": {
             "opportunities_persisted": opportunities,
             "recent_72h": recent,
             "scheduler_jobs_recorded": scheduler_jobs,
+            "last_cycle_evaluated": (last_cycle.get("evaluation") or {}).get("evaluated"),
+            "last_cycle_qualified": (last_cycle.get("evaluation") or {}).get("qualified"),
+            "last_cycle_rejected": (last_cycle.get("evaluation") or {}).get("rejected"),
             "auto_submit": False,
             "discovery_diagnostics": discovery,
+            "last_discovery_available": bool(last_cycle.get("available")),
         },
         "required_owner_actions": owner_actions,
         "database_ready_is_not_active_execution": True,

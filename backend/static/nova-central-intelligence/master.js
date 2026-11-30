@@ -520,6 +520,12 @@
     const generated = report.generated_at_utc ? new Date(report.generated_at_utc) : null;
     const autoCard = (key, fallbackTitle) => {
       const item = autoReports[key] || {};
+      if (!item.summary && auto.retrieved_only) {
+        return `<article class="card">
+          <h3>${escapeHtml(fallbackTitle)}</h3>
+          <p>${escapeHtml(auto.empty_explanation || "No background report has been persisted yet for this period.")}</p>
+        </article>`;
+      }
       return `<article class="card">
         <h3>${escapeHtml(item.title || fallbackTitle)}</h3>
         <p>${escapeHtml(item.generated_at_local || auto.generated_at_local || "Local time unavailable")}</p>

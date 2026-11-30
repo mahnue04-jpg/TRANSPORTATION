@@ -6,10 +6,10 @@ import os
 from pathlib import Path
 
 os.environ["NOVA_CENTRAL_INTELLIGENCE_ENABLED"] = "true"
-os.environ["NOVA_CI_SYNTHETIC_FULFILLMENT_ENABLED"] = "false"
 os.environ["NOVA_CI_EXECUTIVE_OWNER_EMAILS"] = "admin@amicor.local"
 os.environ["NOVA_GROWTH_AGENT_ENABLED"] = "true"
 os.environ.setdefault("TESTING", "true")
+# Do not force SYNTHETIC_FULFILLMENT off at import time — that pollutes sibling suites.
 
 from app.core.nova.central_intelligence.assistant import assistant_answer
 from app.core.nova.central_intelligence.health import verify_agent_health

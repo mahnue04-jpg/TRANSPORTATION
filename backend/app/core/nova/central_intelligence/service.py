@@ -11,7 +11,10 @@ from sqlalchemy.orm import Session
 from app.auth import UserContext
 from app.core.nova.central_intelligence.agent_ops import agent_activity_dashboards
 from app.core.nova.central_intelligence.assistant import assistant_answer
-from app.core.nova.central_intelligence.auto_reports import build_automatic_reports
+from app.core.nova.central_intelligence.background_ops import (
+    load_automatic_reports,
+    load_last_discovery_cycle,
+)
 from app.core.nova.central_intelligence.flags import (
     central_intelligence_enabled,
     synthetic_fulfillment_enabled,
@@ -39,7 +42,6 @@ from app.core.nova.central_intelligence.security import (
     list_owner_approvals,
     security_snapshot,
 )
-from app.core.nova.central_intelligence.wr_discovery_cycle import run_work_revenue_discovery_cycle
 from app.core.nova.growth_agent.engine import GrowthEngine
 from app.core.nova.growth_agent.engine_central_intelligence import coordination_status
 from app.core.nova.growth_agent.flags import live_flags as growth_live_flags
@@ -125,15 +127,9 @@ class CentralIntelligenceService:
         agent_dashboards = agent_activity_dashboards(self.db, organization_id)
         opportunity_research = opportunity_research_history(self.db, organization_id)
         mailbox = business_mailbox_status(probe=False)
-        automatic_reports = build_automatic_reports(self.db, organization_id, persist=True)
-        # Evaluate discovery against fixtures/candidates without live fetch or auto-submit.
-        wr_discovery = run_work_revenue_discovery_cycle(
-            self.db,
-            organization_id,
-            candidates=None,
-            actor_user_id=actor_user_id,
-            persist_audit=False,
-        )
+        # Read-only retrieval — dashboard open must not run discovery or create reports.
+        automatic_reports = load_automatic_reports(self.db, organization_id)
+        wr_discovery = load_last_discovery_cycle(self.db, organization_id)
 
         persistence = []
         for prospect in prospects[:8]:

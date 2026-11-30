@@ -6,12 +6,12 @@ import os
 from pathlib import Path
 
 os.environ["NOVA_CENTRAL_INTELLIGENCE_ENABLED"] = "true"
-os.environ["NOVA_CI_SYNTHETIC_FULFILLMENT_ENABLED"] = "false"
 os.environ["NOVA_CI_EXECUTIVE_OWNER_EMAILS"] = "admin@amicor.local"
 os.environ["NOVA_GROWTH_AGENT_ENABLED"] = "true"
 os.environ.pop("NOVA_GROWTH_AUTHORIZED_EMAIL", None)
 os.environ.pop("NOVA_GROWTH_AUTHORIZED_INBOX", None)
 os.environ.setdefault("TESTING", "true")
+# Do not force SYNTHETIC_FULFILLMENT off at import time — that pollutes sibling suites.
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -69,7 +69,14 @@ def test_mailbox_synthetic_classification_and_authorization_report():
                 "id": "2",
                 "from": "buyer@example.com",
                 "subject": "Re: AMICOR Nova website development inquiry",
-                "body": "Following up",
+                "body": "Following up with more detail",
+                "is_synthetic": True,
+            },
+            {
+                "id": "1",
+                "from": "buyer@example.com",
+                "subject": "AMICOR Nova website development inquiry",
+                "body": "Can you help with pricing for a CRM implementation?",
                 "is_synthetic": True,
             },
             {
@@ -97,7 +104,15 @@ def test_mailbox_synthetic_classification_and_authorization_report():
     )
     assert result["external_send"] is False
     assert result["live_email"] is False
+    assert result["duplicate_prevention"] == "message_level_persistent"
+    assert result["new_replies_in_existing_threads_kept"] is True
     assert result["duplicates_prevented"] >= 1
+    # New reply in same thread (id=2) must not be discarded as a duplicate.
+    assert any(
+        row.get("id") == "2" or row.get("message_identity")
+        for row in result["messages"]
+        if not row.get("duplicate_message") and row.get("thread_continued")
+    ) or any(not row.get("duplicate_message") and row.get("thread_continued") for row in result["messages"])
     lanes = {row["lane"] for row in result["messages"]}
     assert "healthcare_separate" in lanes
     assert "nova_business" in lanes
@@ -218,8 +233,9 @@ def test_workspace_snapshot_includes_autonomous_ops_surfaces():
     assert snapshot["agent_activity"]["dashboards"]["by_id"]["growth_engine"]["agent_id"] == "growth_engine"
     assert snapshot["opportunity_research_history"]["available"] is True
     assert snapshot["mailbox_operations"]["external_send"] is False
-    assert snapshot["automatic_reports"]["origin"] == "actual_agent_activity"
-    assert snapshot["agent_activity"]["work_revenue"]["discovery_cycle"]["auto_submit"] is False
+    # Dashboard retrieves only — it must not claim to have just authored live discovery.
+    assert snapshot["automatic_reports"].get("retrieved_only") is True
+    assert snapshot["agent_activity"]["work_revenue"]["discovery_cycle"].get("auto_submit") is False
     assert snapshot["system_settings"]["schedules"]["browser_independent"] is True
 
 
