@@ -129,6 +129,13 @@
 </select>
 <div class="actions"><button id="budgetAssistantAsk" type="button">Explain estimate</button></div>
 <p id="budgetAssistantAnswer" role="status" aria-live="polite">Select a topic to explain your current calculation.</p>
+<div id="cfssLocalizedPanel">
+<p class="help">Experimental translated budget figures follow the speech language selected below. Fictional estimates only; not authorization or official FMS records. The English safety warnings above remain applicable.</p>
+<label for="cfssLocalizedTopic" id="cfssLocalizedLabel">Budget topic</label>
+<select id="cfssLocalizedTopic"><option value="0">Entered budget</option><option value="1">Remaining entered budget</option><option value="2">Estimated monthly cost</option><option value="3">Projected total spending</option><option value="4">Estimated budget difference</option><option value="5">Estimated future costs</option></select>
+<div class="actions"><button type="button" id="cfssLocalizedCalculate">Calculate answer</button><button type="button" class="secondary" id="cfssLocalizedRead">Read answer aloud</button></div>
+<p id="cfssLocalizedAnswer" role="status" aria-live="polite"></p>
+</div>
 </section>
 <div class="actions">
 <button id="download" type="button">Export scenario CSV</button>
