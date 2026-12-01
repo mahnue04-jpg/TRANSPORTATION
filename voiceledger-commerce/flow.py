@@ -270,6 +270,10 @@ class Commerce:
                 db.rollback()
                 return "duplicate_event"
             db.execute("INSERT INTO webhook_events VALUES (?,?,?)", (event["id"], event_type, timestamp))
+            current = db.execute("SELECT state FROM orders WHERE session_id=?", (session_id,)).fetchone()
+            if not current or current["state"] not in ("pending", "paid"):
+                db.commit()
+                return "blocked_order"
             already = db.execute("SELECT 1 FROM entitlements WHERE session_id=?", (session_id,)).fetchone()
             if not already:
                 db.execute("UPDATE orders SET state='paid',paid_at=? WHERE session_id=?",
@@ -296,7 +300,7 @@ class Commerce:
         token_hash = hashlib.sha256(token.encode()).hexdigest()
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT * FROM entitlements WHERE token_hash=?", (token_hash,)).fetchone()
+            row = db.execute("SELECT e.* FROM entitlements e JOIN orders o ON o.session_id=e.session_id WHERE e.token_hash=? AND o.state='paid'", (token_hash,)).fetchone()
             if not row or row["expires_at"] <= int(time.time()) or row["download_count"] >= self.settings.max_downloads:
                 db.rollback()
                 raise CheckoutError("Delivery access expired or unavailable.")
