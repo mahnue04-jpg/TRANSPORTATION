@@ -8,9 +8,56 @@ try {
   const context=await browser.newContext({viewport:{width,height:900}});
   try {
    const page=await context.newPage();
+
+   await page.addInitScript(()=>{
+    window.__speechEvidence={spoken:[],starts:0,cancels:0};
+    class MockRecognition{
+     constructor(){window.__speechEvidence.session=this;}
+     start(){window.__speechEvidence.starts++;this.onstart();}
+     stop(){this.onend();}
+     abort(){this.onend();}
+    }
+    Object.defineProperty(window,"SpeechRecognition",{configurable:true,value:MockRecognition});
+    Object.defineProperty(window,"speechSynthesis",{configurable:true,value:{cancel(){window.__speechEvidence.cancels++;},getVoices(){return [{lang:"en-US",localService:true},{lang:"es-ES",localService:true},{lang:"so-SO",localService:false}];},speak(u){window.__speechEvidence.spoken.push({text:u.text,lang:u.lang,local:u.voice.localService});u.onend();}}});
+    Object.defineProperty(window,"SpeechSynthesisUtterance",{configurable:true,value:class{constructor(text){this.text=text;}}});
+   });
    await page.goto("http://127.0.0.1:8765/");
    const count=()=>page.evaluate(()=>JSON.parse(localStorage.getItem("voiceledger-pro-local-v1")).transactions.length);
    assert.equal(await count(),0,"Fresh ledger must be empty");
+
+   const locales=["en-US","so-SO","ar-SA","fr-FR","es-ES","pt-BR","zh-CN","de-DE","hi-IN","ja-JP","it-IT","ru-RU","el-GR","ko-KR","tr-TR"];
+   assert.deepEqual(await page.locator("#voiceLanguageSelect option").evaluateAll(options=>options.map(o=>o.value)),locales);
+   for(const locale of locales){
+    await page.locator("#voiceLanguageSelect").selectOption(locale);
+    assert.equal(await page.evaluate(()=>window.__speechEvidence.session.lang),locale);
+    assert.equal(await page.locator("#voiceTranscript").getAttribute("lang"),locale);
+    assert.equal(await page.locator("#voiceTranscript").getAttribute("dir"),locale==="ar-SA"?"rtl":"ltr");
+   }
+   await page.locator("#voiceLanguageSelect").selectOption("es-ES");
+   await page.locator("#voiceBtn").click();
+   assert.equal(await page.evaluate(()=>window.__speechEvidence.starts),1);
+   await page.evaluate(()=>window.__speechEvidence.session.onresult({results:[[{transcript:"Ingreso 250 por servicios"}]]}));
+   assert.equal(await page.locator("#voiceTranscript").inputValue(),"Ingreso 250 por servicios");
+   assert.equal(await count(),0,"Speech alone must not write ledger");
+   await page.locator("#voiceLanguageSelect").selectOption("fr-FR");
+   assert.equal(await page.locator("#voiceLanguageSelect").inputValue(),"es-ES","Language cannot change during capture");
+   await page.locator("#doneSpeakingBtn").click();
+   assert.match(await page.locator("#voicePreview").innerText(),/Financial interpretation for this speech language is not yet verified/);
+   assert.equal(await page.locator("#quickSaveVoice").count(),0);
+   assert.equal(await count(),0);
+   await page.locator("#voiceLanguageRead").click();
+   assert.deepEqual(await page.evaluate(()=>window.__speechEvidence.spoken),[{text:"Ingreso 250 por servicios",lang:"es-ES",local:true}]);
+   await page.locator("#clearVoiceBtn").click();
+   await page.locator("#voiceLanguageSelect").selectOption("so-SO");
+   await page.locator("#voiceTranscript").fill("Tijaabo");
+   await page.locator("#voiceLanguageRead").click();
+   assert.match(await page.locator("#voiceLanguageStatus").innerText(),/No local voice/);
+   assert.equal(await page.evaluate(()=>window.__speechEvidence.spoken.length),1);
+   await page.locator("#clearVoiceBtn").click();
+   await page.locator("#voiceLanguageSelect").selectOption("en-US");
+   assert.equal(await count(),0);
+   console.log("VoiceLedger multilingual safeguards passed at "+width);
+
    await page.locator("#voiceTranscript").fill("income 250 from Acme for delivery");
    assert.equal(await count(),0,"Typing must not save");
    await page.locator("#parseVoiceBtn").click();
