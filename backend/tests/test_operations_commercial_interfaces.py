@@ -228,7 +228,8 @@ def test_duplicate_payment_and_cancellation_do_not_grant_access(monkeypatch):
     monkeypatch.setenv("NOVA_OPERATIONS_CUSTOMER_SALES_ENABLED", "true")
     monkeypatch.setenv("NOVA_OPERATIONS_REVENUE_RECORDING_LIVE_ENABLED", "true")
     database = RevenueDb()
-    payload = {"amount_total": 9900, "currency": "usd", "customer": "cus_a"}
+    payload = {"amount_total": 9900, "currency": "usd", "customer": "cus_a",
+               "payment_status": "paid"}
     assert record_operations_revenue_event(
         database, event_id="evt_once", event_type="checkout.session.completed",
         lead_id="lead-a", plan="launch_99", obj=payload,
