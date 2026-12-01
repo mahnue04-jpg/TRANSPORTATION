@@ -18,11 +18,16 @@ from .operations_commercial_mode import resolve_operations_mode
 
 REVENUE_EVENT_TYPES = frozenset({
     "checkout.session.completed",
+    "checkout.session.async_payment_succeeded",
     "invoice.paid",
     "charge.refunded",
     "charge.dispute.created",
     "refund.created",
     "refund.updated",
+})
+_CHECKOUT_SUCCESS = frozenset({
+    "checkout.session.completed",
+    "checkout.session.async_payment_succeeded",
 })
 
 
@@ -70,8 +75,26 @@ def record_operations_revenue_event(
         return False
 
     plan_amount = int(AGENT_PLANS[plan]["amount_cents"])
+    if event_type in _CHECKOUT_SUCCESS:
+        # The caller holds the exact lead row lock. Each lead has one durable
+        # Checkout session, even if both successful event types are delivered.
+        # Preserve any historical completed-event row without a data migration.
+        if (obj.get("payment_status") != "paid"
+                or obj.get("currency") != "usd"
+                or type(obj.get("amount_total")) is not int
+                or obj["amount_total"] != plan_amount
+                or (amount_cents is not None and amount_cents != plan_amount)):
+            return False
+        prior_success = db.query(NovaBillingRevenueEvent).filter(
+            NovaBillingRevenueEvent.tenant_id == lead_id,
+            NovaBillingRevenueEvent.event_type.in_(
+                tuple(f"operations.{plan}.{kind}" for kind in sorted(_CHECKOUT_SUCCESS))
+            ),
+        ).first()
+        if prior_success is not None:
+            return False
     if amount_cents is None:
-        if event_type in {"checkout.session.completed"}:
+        if event_type in _CHECKOUT_SUCCESS:
             amount_cents = obj.get("amount_total")
         elif event_type == "invoice.paid":
             amount_cents = obj.get("amount_paid")
@@ -85,13 +108,28 @@ def record_operations_revenue_event(
         cents = plan_amount
     if event_type in {"charge.refunded", "charge.dispute.created", "refund.created", "refund.updated"}:
         cents = -abs(cents)
-    elif cents != plan_amount and event_type in {"checkout.session.completed", "invoice.paid"}:
+    elif cents != plan_amount and (event_type in _CHECKOUT_SUCCESS or event_type == "invoice.paid"):
         # Never record a mismatched paid amount as Operations revenue.
         return False
 
     customer_id = _id(obj.get("customer"))
     subscription_id = _id(obj.get("subscription"))
     invoice_id = _id(obj.get("invoice") if event_type != "invoice.paid" else obj.get("id"))
+    if event_type == "invoice.paid":
+        # Stripe can emit more than one Event for the same invoice. Caller
+        # holds the matched lead row lock across this query and insert.
+        if not invoice_id or not subscription_id:
+            return False
+        already_recorded = (
+            db.query(NovaBillingRevenueEvent)
+            .filter(
+                NovaBillingRevenueEvent.tenant_id == lead_id,
+                NovaBillingRevenueEvent.event_type == f"operations.{plan}.invoice.paid",
+                NovaBillingRevenueEvent.stripe_invoice_id == invoice_id,
+            ).first()
+        )
+        if already_recorded is not None:
+            return False
     charge_id = _id(obj.get("charge") or (obj.get("id") if "charge" in event_type else None))
     currency = str(obj.get("currency") or "usd").lower() or "usd"
 

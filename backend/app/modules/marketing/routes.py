@@ -36,6 +36,9 @@ from app.modules.marketing.starter_entitlement_policy import transition_entitlem
 from app.modules.marketing.starter_payment_intent import verified_starter_payment_intent
 from app.modules.marketing.starter_reversal import REVERSALS, reversal_evidence
 from app.modules.marketing.subscription_checkout_verification import (
+    SUBSCRIPTION_PLANS,
+    renewal_invoice_binding,
+    renewal_invoice_matches,
     subscription_checkout_outcome,
     subscription_id_from_object,
 )
@@ -443,6 +446,45 @@ async def nova_agent_stripe_webhook(
         db.commit()
         return {"ok": True, "handled": True, "result": "starter_entitlement_blocked", "mode": mode}
 
+    if event_type == "invoice.paid":
+        # Checkout owns first-payment confirmation. Renewal events do not
+        # create orders, elevate lead status, or reactivate revoked access.
+        binding = renewal_invoice_binding(obj)
+        if binding is None:
+            return {"ok": True, "handled": False, "result": "not_verified_renewal"}
+        mode = _subscription_webhook_mode()
+        expected_live = mode == "live"
+        if (mode is None or event.get("livemode") is not expected_live
+                or agent_checkout_mode() != ("live" if expected_live else "test")):
+            return {"ok": True, "handled": False, "result": "subscription_confirmation_gated"}
+        subscription, customer = binding
+        matches = (
+            db.query(MarketingWebsiteLead)
+            .filter(
+                MarketingWebsiteLead.lead_type == "anonymous_operations",
+                MarketingWebsiteLead.service_plan.in_(SUBSCRIPTION_PLANS),
+                MarketingWebsiteLead.stripe_subscription_id == subscription,
+                MarketingWebsiteLead.stripe_customer_id == customer,
+            ).with_for_update().populate_existing().limit(2).all()
+        )
+        if len(matches) != 1 or not matches[0].stripe_checkout_session_id:
+            db.rollback()
+            return {"ok": True, "handled": False, "result": "renewal_order_unbound"}
+        lead = matches[0]
+        if not renewal_invoice_matches(lead.service_plan, obj, expected_livemode=expected_live):
+            db.rollback()
+            return {"ok": True, "handled": False, "result": "renewal_invoice_mismatch"}
+        # Persist the canonical subscription reference, even on newer Stripe
+        # invoice versions where it is not a top-level property.
+        written = record_operations_revenue_event(
+            db, event_id=str(event.get("id") or ""), event_type=event_type,
+            lead_id=lead.id, plan=lead.service_plan, obj={**obj, "subscription": subscription},
+            amount_cents=obj["amount_paid"],
+        )
+        db.commit()
+        return {"ok": True, "handled": True, "result": "renewal_processed",
+                "revenue_recorded": written}
+
     metadata = obj.get("metadata") if isinstance(obj.get("metadata"), dict) else {}
     if str(metadata.get("nova_product") or "") != AGENT_PRODUCT:
         return {"ok": True, "handled": False, "result": "unrelated"}
@@ -508,10 +550,9 @@ async def nova_agent_stripe_webhook(
         )
         if outcome == "paid":
             subscription = subscription_id_from_object(obj)
-            if subscription:
-                lead.stripe_subscription_id = subscription
-            elif not lead.stripe_subscription_id:
+            if not subscription or (lead.stripe_subscription_id and lead.stripe_subscription_id != subscription):
                 return {"ok": True, "handled": False, "result": "subscription_id_unverified"}
+            lead.stripe_subscription_id = subscription
             lead.payment_status = "paid"
             lead.status = "qualified"
             record_operations_revenue_event(

@@ -270,13 +270,15 @@ def test_customer_registration_reaches_all_four_packages_while_sales_stay_closed
         assert record_operations_revenue_event(
             ledger, event_id=f"evt_{plan}", event_type="checkout.session.completed",
             lead_id=f"lead-{plan}", plan=plan,
-            obj={"amount_total": amount, "currency": "usd", "customer": "cus_synthetic"},
+            obj={"amount_total": amount, "currency": "usd", "customer": "cus_synthetic",
+                 "payment_status": "paid"},
         ) is True
         assert ledger.rows[0].amount_cents == amount
         assert record_operations_revenue_event(
             ledger, event_id=f"evt_{plan}", event_type="checkout.session.completed",
             lead_id=f"lead-{plan}", plan=plan,
-            obj={"amount_total": amount, "currency": "usd", "customer": "cus_synthetic"},
+            obj={"amount_total": amount, "currency": "usd", "customer": "cus_synthetic",
+                 "payment_status": "paid"},
         ) is False
 
     from app.core.nova.work_revenue import operations_customer_delivery as delivery
