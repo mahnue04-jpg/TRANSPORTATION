@@ -291,6 +291,28 @@ el("restoreFile").addEventListener("change",async function(){
  }
  mountEncryptedPlan();
 
+
+function professionalPlanReport(){
+ if(!current)return;
+ var v=current.v,r=current.r,rec=r.fmsReconciliation;
+ var lines=["AMICOR NOVA | CFSS BUDGET CO-PILOT","FICTIONAL EVALUATION — PLANNING ESTIMATE ONLY","Prepared locally: "+new Date().toISOString(),"","EXECUTIVE SUMMARY",
+ "Entered budget: "+money(v.budget),"Reported spending: "+money(v.spent),"Unspent before future estimates: "+money(r.remaining),"Projected future spending: "+money(r.future),"Projected period-end spending: "+money(r.projected),"Projected budget difference: "+money(r.variance),"",
+ "FORECAST ASSUMPTIONS","Plan months: "+v.months+"; elapsed: "+v.elapsed+"; remaining: "+r.monthsLeft,"Weekly worker-hours: "+v.hours,"Hourly wage: "+money(v.wage),"Employer costs: "+v.burden+"%","Other monthly costs: "+money(v.other),"One-time costs (timing unspecified): "+money(v.onetime),"Monthly recurring estimate: "+money(r.monthly),"Method: 52 weeks / 12 months; constant wage and schedule.","",
+ "MONTHLY PLANNING OUTLOOK","Month | Reported monthly cost or projected recurring cost | Illustrative balance"];
+ var cumulative=v.spent;
+ for(var i=1;i<=v.months;i++){
+  if(i<=v.elapsed){var reported=v.fmsMonths[i-1];lines.push(i+" | Reported: "+(reported===null||reported===undefined?"Unknown":money(reported))+" | Not estimated from incomplete history");}
+  else{cumulative+=r.monthly;lines.push(i+" | Forecast: "+money(r.monthly)+" | "+money(v.budget-cumulative));}
+ }
+ lines.push("Monthly balances exclude the separate one-time costs because their dates are unknown.","Final projected difference including one-time costs: "+money(r.variance),"","FMS RECONCILIATION",el("fmsReconcile").textContent,"","ALTERNATIVE SCENARIO");
+ if(r.alternative)lines.push("Monthly estimate: "+money(r.alternative.monthly),"Period-end estimate: "+money(r.alternative.projected),"Difference from baseline: "+money(r.alternative.difference),"Remaining budget estimate: "+money(r.alternative.variance));
+ else lines.push("No alternative scenario entered.");
+ lines.push("","REVIEW FLAGS",el("interpretation").textContent,"","PROFESSIONAL REVIEW CHECKLIST","Verify entered authorization and FMS statements.","Verify wage floors, overtime obligations, employer costs and separately authorized fees.","Verify approved service schedule and purchases with the consultation services and FMS providers.","No approval, eligibility decision, payroll or service authorization is issued by this report.","Independent program review pending. Fictional figures only.");
+ fileDownload("cfss-fictional-planning-review.txt",lines.join("\n"),"text/plain;charset=utf-8");
+}
+var professionalReportButton=el("professionalPlanReport");
+if(professionalReportButton)professionalReportButton.addEventListener("click",professionalPlanReport);
+
 el("download").addEventListener("click",function(){
  if(!current)return;
  var v=current.v,r=current.r;
