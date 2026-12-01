@@ -61,6 +61,12 @@ def wr_discovery_window_key(moment: datetime | None = None) -> str:
     return f"wr-discover:{local.date().isoformat()}"
 
 
+def product_health_window_key(moment: datetime | None = None) -> str:
+    """Daily durable window for safe product health probes (rides existing schedule loop)."""
+    local = _aware(moment or datetime.now(timezone.utc)).astimezone(_zone())
+    return f"prod-health:{local.date().isoformat()}"
+
+
 def report_period_keys(moment: datetime | None = None) -> dict[str, str]:
     local = _aware(moment or datetime.now(timezone.utc)).astimezone(_zone())
     iso_year, iso_week, _ = local.isocalendar()
@@ -717,6 +723,84 @@ def load_automatic_reports(db: Session, organization_id: str) -> dict[str, Any]:
     }
 
 
+def run_product_health_tick(
+    db: Session,
+    organization_id: str,
+    *,
+    actor_user_id: str | None = "ci-background",
+) -> dict[str, Any]:
+    """Once-per-day safe product health probes on the existing background schedule.
+
+    Never mutates product data, publishes, sends mail, or charges.
+    """
+    moment = datetime.now(timezone.utc)
+    window_key = product_health_window_key(moment)
+    run, action = _claim_wr_window(db, organization_id, window_key, moment)
+    if action == "paused":
+        return {"status": "paused", "window_key": window_key, "mutating_actions": False, "charge": False}
+    if action == "busy":
+        return {
+            "status": "busy",
+            "window_key": window_key,
+            "duplicate_prevention": True,
+            "mutating_actions": False,
+            "charge": False,
+        }
+    if action == "exhausted":
+        return {"status": "exhausted", "window_key": window_key, "mutating_actions": False, "charge": False}
+    if action == "replay" and run is not None:
+        payload = dict(run.result_json or {})
+        payload["status"] = "replay"
+        payload["duplicate"] = True
+        payload["window_key"] = window_key
+        return payload
+
+    try:
+        from app.core.nova.central_intelligence.product_probes import run_product_health_probes
+
+        summary = run_product_health_probes(db=db, organization_id=organization_id)
+    except Exception as exc:
+        if run is not None:
+            run.status = "failed"
+            run.error_code = type(exc).__name__
+            db.commit()
+        return {
+            "status": "failed",
+            "window_key": window_key,
+            "error": type(exc).__name__,
+            "mutating_actions": False,
+            "charge": False,
+            "live_email": False,
+            "publish": False,
+        }
+
+    result = {
+        "status": "completed",
+        "window_key": window_key,
+        "organization_id": organization_id,
+        "actor_user_id": actor_user_id,
+        "generated_at_utc": summary.get("generated_at_utc") or _iso(),
+        "probed_count": summary.get("probed_count"),
+        "verified_operational": summary.get("verified_operational"),
+        "partially_verified": summary.get("partially_verified"),
+        "unverified": summary.get("unverified"),
+        "protected": summary.get("protected"),
+        "not_built": summary.get("not_built"),
+        "service_version": summary.get("service_version"),
+        "mutating_actions": False,
+        "charge": False,
+        "live_email": False,
+        "publish": False,
+        "registry_alone_insufficient": True,
+    }
+    if run is not None:
+        run.status = "completed"
+        run.result_json = result
+        run.error_code = ""
+        db.commit()
+    return result
+
+
 def run_organization_background_tick(
     db: Session,
     organization_id: str,
@@ -743,6 +827,11 @@ def run_organization_background_tick(
         organization_id,
         actor_user_id=actor_user_id,
     )
+    product_health = run_product_health_tick(
+        db,
+        organization_id,
+        actor_user_id=actor_user_id,
+    )
     return {
         "organization_id": organization_id,
         "discovery": {
@@ -761,6 +850,16 @@ def run_organization_background_tick(
             "duplicate": marketing.get("duplicate"),
             "publish": False,
             "next_scheduled_operation": marketing.get("next_scheduled_operation"),
+        },
+        "product_health": {
+            "window_key": product_health.get("window_key"),
+            "status": product_health.get("status"),
+            "duplicate": product_health.get("duplicate"),
+            "verified_operational": product_health.get("verified_operational"),
+            "partially_verified": product_health.get("partially_verified"),
+            "unverified": product_health.get("unverified"),
+            "mutating_actions": False,
+            "charge": False,
         },
         "reports_persisted": list((reports.get("persisted_report_ids") or {}).keys()),
         "generated_at_utc": _iso(),

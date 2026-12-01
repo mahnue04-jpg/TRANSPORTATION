@@ -149,3 +149,52 @@ def test_workspace_exposes_product_intelligence(client: TestClient):
     assert "mrr_target_progress" in overview or "commercial_dashboard" in overview
     # No secret-like fields
     assert "ya29." not in res.text
+
+
+def test_ops_payment_fulfillment_not_not_applicable(db):
+    intel = product_management_intelligence(db=db, organization_id=OWNER_ORG)
+    dash = intel["executive_commercial_dashboard"]
+    assert dash.get("safe_functional_probes_executed") is True
+    assert "distinction" in dash
+    ops = next(p for p in dash["products"] if p["id"] == "nova_operations")
+    payment = ops["payment_and_fulfillment_readiness"]
+    assert payment["status"] == "supervised_fulfillment_gated"
+    assert payment["status"] != "not_applicable"
+    assert payment.get("live_charges") is False
+    assert ops["last_verification_timestamp"]
+    assert "product_probes" in str(ops.get("evidence_references") or [])
+    # Future/preview/protected classifications preserved.
+    future = next(p for p in dash["products"] if p["id"] == "lifesaver_ai_care_cloud")
+    assert (future.get("functional_health") or {}).get("status") == "not_built"
+    protected = next(p for p in dash["products"] if p["id"] == "amicor_health")
+    assert (protected.get("functional_health") or {}).get("status") == "protected_production"
+    preview = next(p for p in dash["products"] if p["id"] == "nova_master_demo")
+    assert preview.get("connection") == "preview"
+    assert preview.get("active_commercial_operation") is False
+
+
+def test_product_health_tick_uses_existing_schedule(db):
+    from app.core.nova.central_intelligence.background_ops import (
+        product_health_window_key,
+        run_product_health_tick,
+    )
+    from app.core.nova.growth_agent.models import GaEngineSettings
+    from uuid import uuid4
+
+    db.add(
+        GaEngineSettings(
+            id=str(uuid4()),
+            organization_id=OWNER_ORG,
+            emergency_paused=False,
+        )
+    )
+    db.commit()
+    first = run_product_health_tick(db, OWNER_ORG, actor_user_id="test")
+    assert first["status"] == "completed"
+    assert first["window_key"] == product_health_window_key()
+    assert first.get("mutating_actions") is False
+    assert first.get("charge") is False
+    assert first.get("probed_count", 0) >= 29
+    replay = run_product_health_tick(db, OWNER_ORG, actor_user_id="test")
+    assert replay["status"] == "replay"
+    assert replay.get("duplicate") is True

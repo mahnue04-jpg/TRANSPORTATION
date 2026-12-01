@@ -44,7 +44,7 @@ _CAPABILITY_MATRIX: dict[str, dict[str, Any]] = {
         },
         "supervised_execution": True,
         "autonomous_execution": False,
-        "payment_fulfillment": "not_applicable",
+        "payment_fulfillment": "supervised_fulfillment_gated",
     },
     "nova_work_revenue": {
         "strategic_capabilities": {
@@ -144,7 +144,23 @@ def _classify_commercial_operation(product: dict[str, Any], *, evidence: dict[st
     }
 
 
-def _functional_health(product: dict[str, Any], *, db: Session | None, organization_id: str | None) -> dict[str, Any]:
+def _functional_health(
+    product: dict[str, Any],
+    *,
+    db: Session | None,
+    organization_id: str | None,
+    probe: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Functional health from safe probes when available — never registry/DB alone as proof."""
+    if probe and isinstance(probe.get("functional_health"), dict):
+        health = dict(probe["functional_health"])
+        health.setdefault("assumed_online", False)
+        refs = list(health.get("evidence_refs") or [])
+        if "product_probes" not in refs:
+            refs.append("product_probes")
+        health["evidence_refs"] = refs
+        return health
+
     pid = str(product.get("id") or "")
     connection = str(product.get("connection") or "")
     if connection == "frozen":
@@ -158,35 +174,15 @@ def _functional_health(product: dict[str, Any], *, db: Session | None, organizat
     if connection in {"preview", "development"}:
         return {"status": "not_production_ready", "detail": connection, "assumed_online": False}
 
-    # CI-specific live evidence when org context is available.
-    if pid == "nova_central_intelligence" and db is not None and organization_id:
-        return {
-            "status": "partially_verified",
-            "detail": "Master Workspace API and marketing modules present; Google connectors require owner consent for full verification",
-            "assumed_online": False,
-            "evidence_refs": ["workspace_snapshot", "marketing_acquisition"],
-        }
-    if pid in {"nova_growth", "nova_work_revenue", "nova_operations"} and db is not None:
-        return {
-            "status": "partially_verified",
-            "detail": "Agent surfaces registered in CI agent activity; live outreach/send remain gated",
-            "assumed_online": False,
-            "evidence_refs": ["agent_activity", "scheduling_reliability"],
-        }
-    if connection == "connected":
+    # Without an executed probe, do not upgrade registry connection into operational proof.
+    if connection in {"connected", "partially_connected"}:
         return {
             "status": "unverified",
-            "detail": "Catalog marks connected; live functional probe not executed in this audit",
+            "detail": "Registry/catalog entry alone is insufficient — safe functional probe not attached to this audit",
             "assumed_online": False,
-            "evidence_refs": ["product_registry_connection"],
+            "evidence_refs": ["product_registry_connection_insufficient"],
         }
-    if connection == "partially_connected":
-        return {
-            "status": "partially_verified",
-            "detail": "Partial integration claimed in registry; not all capabilities verified live",
-            "assumed_online": False,
-            "evidence_refs": ["product_registry_connection"],
-        }
+    _ = (db, organization_id, pid)
     return {"status": "unknown", "detail": "No functional evidence", "assumed_online": False}
 
 
@@ -219,19 +215,39 @@ def _ci_integration(product: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _payment_fulfillment(product: dict[str, Any]) -> dict[str, Any]:
+def _payment_fulfillment(product: dict[str, Any], *, probe: dict[str, Any] | None = None) -> dict[str, Any]:
+    if probe and isinstance(probe.get("payment_and_fulfillment_readiness"), dict):
+        return dict(probe["payment_and_fulfillment_readiness"])
     pid = str(product.get("id") or "")
+    if pid == "nova_operations":
+        return {
+            "status": "supervised_fulfillment_gated",
+            "detail": (
+                "Operations Agent supports supervised fulfillment/workflow surfaces; "
+                "live customer charges and unsupervised fulfillment remain off"
+            ),
+            "live_charges": False,
+            "synthetic_fulfillment_gated": True,
+            "execution_from_ci": "supervised_only",
+        }
     if pid in {"nova_payments", "nova_signup", "nova_marketplace"}:
         return {
             "status": "readiness_surface",
             "detail": "Payments/signup surfaces exist; unauthorized charges remain disabled",
             "stripe_live_charges": False,
+            "live_charges": False,
         }
     if pid in _PROTECTED_PRODUCTION:
         return {"status": "not_applicable", "detail": "Protected production billing isolated from CI"}
     caps = _CAPABILITY_MATRIX.get(pid) or {}
     if caps.get("payment_fulfillment") == "not_applicable":
         return {"status": "not_applicable", "detail": "Not a payment product"}
+    if caps.get("payment_fulfillment") == "supervised_fulfillment_gated":
+        return {
+            "status": "supervised_fulfillment_gated",
+            "detail": "Supervised fulfillment only; unauthorized charges disabled",
+            "live_charges": False,
+        }
     return {"status": "unknown", "detail": "No payment/fulfillment evidence in CI audit"}
 
 
@@ -287,12 +303,19 @@ def audit_product(
     *,
     db: Session | None = None,
     organization_id: str | None = None,
+    probe: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    verified_at = _utc_now()
-    functional = _functional_health(product, db=db, organization_id=organization_id)
+    verified_at = (probe or {}).get("last_verification_timestamp") or _utc_now()
+    functional = _functional_health(product, db=db, organization_id=organization_id, probe=probe)
     accessibility = _customer_accessibility(product)
     ci_integration = _ci_integration(product)
-    payment = _payment_fulfillment(product)
+    if probe and probe.get("authorized_integration_status"):
+        ci_integration = {
+            **ci_integration,
+            "probe_status": probe.get("authorized_integration_status"),
+            "note": "Probe-based integration status; registry presence alone is insufficient",
+        }
+    payment = _payment_fulfillment(product, probe=probe)
     activity, revenue = _activity_and_revenue(db, organization_id, product)
     commercial = _classify_commercial_operation(
         product,
@@ -319,39 +342,57 @@ def audit_product(
     elif product.get("connection") == "future":
         next_action = "No build work implied — catalog only"
 
+    deploy = (probe or {}).get("production_deployment_and_version") or {
+        "status": "unknown" if product.get("connection") not in {"frozen"} else "protected_production",
+        "version": None,
+        "commit_sha": None,
+        "note": "Per-product deploy SHA not attributed in CI registry; Growth/CI host commit is service-level",
+    }
+
+    supervised = caps.get("supervised_execution", "unknown")
+    if probe and "supervised_operation" in probe:
+        supervised = probe.get("supervised_operation") if supervised == "unknown" else supervised
+    autonomous = caps.get("autonomous_execution", "unknown")
+    if probe and "autonomous_execution" in probe and autonomous == "unknown":
+        autonomous = probe.get("autonomous_execution")
+
+    evidence_refs = [
+        "product_registry",
+        *list(functional.get("evidence_refs") or []),
+        *list(commercial.get("evidence") or []),
+        *list((probe or {}).get("evidence_references") or []),
+    ]
+
     return {
         "id": product.get("id"),
         "name": product.get("name"),
         "family": product.get("family"),
         "development_status": product.get("status") or "unknown",
-        "production_deployment_and_version": {
-            "status": "unknown" if product.get("connection") not in {"frozen"} else "protected_production",
-            "version": None,
-            "note": "Per-product deploy SHA not attributed in CI registry; Growth/CI host commit is service-level",
-        },
+        "production_deployment_and_version": deploy,
         "functional_health": functional,
         "customer_accessibility": accessibility,
         "central_intelligence_integration": ci_integration,
         "commercial_availability": {
             "audience": product.get("audience"),
             "availability": product.get("availability") or product.get("connection"),
+            "commercial_listing": product.get("audience") == "commercial",
+            "supervised_operation": bool(supervised) if supervised is not True and supervised is not False else supervised,
+            "autonomous_execution": autonomous,
+            "verified_revenue_claim": bool((probe or {}).get("verified_revenue_claim")) if probe else False,
             **commercial,
         },
         "payment_and_fulfillment_readiness": payment,
-        "supervised_execution": caps.get("supervised_execution", "unknown"),
-        "autonomous_execution": caps.get("autonomous_execution", "unknown"),
+        "supervised_execution": supervised,
+        "autonomous_execution": autonomous,
         "strategic_capabilities": caps.get("strategic_capabilities") or {"status": "not_applicable"},
         "actual_customer_activity": activity,
         "verified_revenue": revenue,
         "outstanding_blockers": blockers,
         "last_verification_timestamp": verified_at,
-        "evidence_references": [
-            "product_registry",
-            *list(functional.get("evidence_refs") or []),
-            *list(commercial.get("evidence") or []),
-        ],
+        "evidence_references": evidence_refs,
         "recommended_next_action": next_action,
-        "working_product_access_link": product.get("path") or None,
+        "working_product_access_link": (probe or {}).get("working_product_access_link") or product.get("path") or None,
+        "access_path_verified": (probe or {}).get("access_path_verified"),
         "connection": product.get("connection"),
         "connection_label": product.get("connection_label"),
         "description": product.get("description"),
@@ -362,15 +403,33 @@ def audit_product(
         "audience": product.get("audience"),
         "integration_completeness": product.get("integration_completeness"),
         "status": product.get("status"),
+        "probe_status": (probe or {}).get("probe_status"),
     }
 
 
-def commercial_capability_assessment(*, db: Session | None = None, organization_id: str | None = None) -> dict[str, Any]:
+def _probe_map(*, db: Session | None = None, organization_id: str | None = None) -> dict[str, dict[str, Any]]:
+    """Run safe functional probes once and index by product id."""
+    try:
+        from app.core.nova.central_intelligence.product_probes import run_product_health_probes
+
+        summary = run_product_health_probes(db=db, organization_id=organization_id)
+        return {str(p.get("id")): p for p in (summary.get("products") or []) if p.get("id")}
+    except Exception:
+        return {}
+
+
+def commercial_capability_assessment(
+    *,
+    db: Session | None = None,
+    organization_id: str | None = None,
+    probes: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     products = {p["id"]: p for p in list_products(include_future=True, db=db)}
+    probe_index = probes if probes is not None else _probe_map(db=db, organization_id=organization_id)
     out: dict[str, Any] = {"generated_at_utc": _utc_now(), "products": {}}
     for key in ("nova_growth", "nova_operations", "nova_work_revenue", "nova_central_intelligence"):
         base = products.get(key) or {"id": key, "name": key, "connection": "unknown"}
-        audited = audit_product(base, db=db, organization_id=organization_id)
+        audited = audit_product(base, db=db, organization_id=organization_id, probe=probe_index.get(key))
         caps = audited.get("strategic_capabilities") or {}
         present = []
         missing = []
@@ -402,9 +461,11 @@ def executive_commercial_dashboard(
     organization_id: str | None = None,
     authorized_revenue_usd: float | None = None,
     genuine_customers: int | None = None,
+    probes: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
+    probe_index = probes if probes is not None else _probe_map(db=db, organization_id=organization_id)
     audited = [
-        audit_product(p, db=db, organization_id=organization_id)
+        audit_product(p, db=db, organization_id=organization_id, probe=probe_index.get(str(p.get("id"))))
         for p in list_products(include_future=True, db=db)
     ]
     def count(pred) -> int:
@@ -426,6 +487,10 @@ def executive_commercial_dashboard(
     requiring_attention = count(lambda p: bool(p.get("outstanding_blockers")))
     preview_dev = count(lambda p: p.get("connection") in {"preview", "development"})
     protected = count(lambda p: p.get("id") in _PROTECTED_PRODUCTION or p.get("connection") == "frozen")
+    with_revenue = count(
+        lambda p: isinstance((p.get("verified_revenue") or {}).get("verified_revenue_usd"), (int, float))
+        and float((p.get("verified_revenue") or {}).get("verified_revenue_usd") or 0) > 0
+    )
 
     revenue = authorized_revenue_usd
     if revenue is None and db is not None and organization_id:
@@ -473,9 +538,16 @@ def executive_commercial_dashboard(
         "active_commercial_operation_products": active_commercial,
         "supervised_products": supervised,
         "autonomous_products": autonomous,
+        "products_with_verified_revenue": with_revenue,
         "products_requiring_attention": requiring_attention,
         "preview_and_development_products": preview_dev,
         "protected_production_products": protected,
+        "distinction": {
+            "commercial_availability": "Catalog/audience listing for customer-facing products",
+            "supervised_operation": "Human-gated execution permitted from CI/agent surfaces",
+            "autonomous_execution": "Browser-independent schedules with owner gates",
+            "actual_revenue": "Authorized/verified revenue only — never synthetic or assumed",
+        },
         "genuine_customer_counts": {
             "status": "partial" if customers is not None else "unknown",
             "actual_customers": customers,
@@ -491,12 +563,15 @@ def executive_commercial_dashboard(
             "current_approved_pricing_preserved": True,
             "proposed_new_service_pricing_requires_separate_acceptance": True,
         },
+        "safe_functional_probes_executed": bool(probe_index),
         "products": audited,
         "evidence_policy": [
             "Do not claim completion from static labels alone",
             "Website path accessibility is not functional readiness",
+            "Registry/database availability is not operational functionality",
             "Mock/synthetic transactions are never verified revenue",
             "HTTP 200 alone is not commercial availability",
+            "Distinguish commercial availability, supervised operation, autonomous execution, and actual revenue",
         ],
     }
 
@@ -507,12 +582,18 @@ def product_management_intelligence(
     organization_id: str | None = None,
     authorized_revenue_usd: float | None = None,
 ) -> dict[str, Any]:
+    probes = _probe_map(db=db, organization_id=organization_id)
     dashboard = executive_commercial_dashboard(
         db=db,
         organization_id=organization_id,
         authorized_revenue_usd=authorized_revenue_usd,
+        probes=probes,
     )
-    assessment = commercial_capability_assessment(db=db, organization_id=organization_id)
+    assessment = commercial_capability_assessment(
+        db=db,
+        organization_id=organization_id,
+        probes=probes,
+    )
     return {
         "title": "Product management intelligence",
         "hardcoded_commercial_allowlist_removed": True,
@@ -521,7 +602,10 @@ def product_management_intelligence(
         "registry_products": dashboard["products"],
         "monitoring": {
             "uses_existing_ci_schedules": True,
+            "product_health_in_background_tick": True,
             "new_infrastructure": False,
             "read_only_for_protected_products": True,
+            "mutating_actions": False,
+            "charge": False,
         },
     }

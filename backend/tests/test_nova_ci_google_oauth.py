@@ -376,3 +376,160 @@ def test_expired_state_rejected(db):
     state = goauth._sign_state(payload)
     result = goauth.complete_google_oauth_callback(db, code="x", state=state)
     assert result["ok"] is False
+
+
+def test_concurrent_callback_blocked_by_atomic_lease(db):
+    """Second concurrent callback cannot exchange the same authorization code."""
+    import json
+
+    started = goauth.start_google_oauth(
+        db,
+        organization_id=OWNER_ORG,
+        user_id=OWNER_USER.user_id,
+        connectors=["gmail", "drive"],
+    )
+    assert started["ok"] is True
+    pending = (
+        db.query(IntegrationAccount)
+        .filter(IntegrationAccount.service == "ci_google_oauth_pending")
+        .first()
+    )
+    meta = json.loads(pending.meta_json)
+    state = meta["oauth_state"]
+    nonce = meta["oauth_nonce"]
+    code = "same-auth-code"
+    code_fp = goauth._code_fingerprint(code)
+    state_fp = goauth._state_fingerprint(state)
+
+    claimed, early, verifier = goauth._claim_exchange_lease_atomic(
+        db,
+        user_id=OWNER_USER.user_id,
+        organization_id=OWNER_ORG,
+        state=state,
+        nonce=nonce,
+        code_fp=code_fp,
+        state_fp=state_fp,
+    )
+    assert early is None
+    assert verifier
+    assert claimed is not None
+    lease_meta = json.loads(claimed.meta_json)
+    assert lease_meta.get("exchange_in_progress") is True
+    assert code_fp in (lease_meta.get("claimed_code_fps") or [])
+    assert lease_meta.get("atomic_lease") is True
+
+    # Concurrent callback while lease is active must not exchange the same code.
+    second = goauth.complete_google_oauth_callback(db, code=code, state=state)
+    assert second["ok"] is False
+    assert second["error"] == "exchange_in_progress"
+    assert (second.get("diagnostic") or {}).get("atomic_lease") is True
+
+    # After lease expiry, the same claimed code still cannot be re-exchanged.
+    lease_meta["exchange_lease_until_utc"] = (datetime.now(timezone.utc) - timedelta(seconds=5)).isoformat()
+    claimed.meta_json = json.dumps(lease_meta)
+    db.commit()
+    third = goauth.complete_google_oauth_callback(db, code=code, state=state)
+    assert third["ok"] is False
+    assert third["error"] == "authorization_code_already_claimed"
+
+
+def test_idempotent_success_requires_stored_credentials(db, monkeypatch):
+    import json
+
+    started = goauth.start_google_oauth(
+        db,
+        organization_id=OWNER_ORG,
+        user_id=OWNER_USER.user_id,
+        connectors=["gmail"],
+    )
+    assert started["ok"] is True
+    pending = (
+        db.query(IntegrationAccount)
+        .filter(IntegrationAccount.service == "ci_google_oauth_pending")
+        .first()
+    )
+    meta = json.loads(pending.meta_json)
+    state = meta["oauth_state"]
+    code = "cred-required-code"
+    code_fp = goauth._code_fingerprint(code)
+    state_fp = goauth._state_fingerprint(state)
+    meta["completed"] = True
+    meta["consumed"] = True
+    meta["completed_code_fp"] = code_fp
+    meta["completed_state_fp"] = state_fp
+    meta["oauth_state"] = None
+    pending.meta_json = json.dumps(meta)
+    db.commit()
+
+    # Fingerprints match but no org-bound credentials → must not report success.
+    denied = goauth.complete_google_oauth_callback(db, code=code, state=state)
+    assert denied["ok"] is False
+    assert denied["error"] == "completed_without_stored_credentials"
+
+    # Store credentials, then same fingerprints succeed idempotently.
+    goauth._upsert_account(
+        db,
+        user_id=OWNER_USER.user_id,
+        service="ci_google",
+        provider="google",
+        account_email="stored@amicor.example",
+        access_token="ya29.stored",
+        refresh_token="1//stored-refresh",
+        token_expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+        scopes="https://www.googleapis.com/auth/gmail.readonly",
+        meta={"organization_id": OWNER_ORG, "connectors": ["gmail"]},
+    )
+    ok = goauth.complete_google_oauth_callback(db, code=code, state=state)
+    assert ok["ok"] is True
+    assert ok.get("idempotent") is True
+    assert ok.get("refresh_token_stored") is True
+    assert "1//stored-refresh" not in str(ok)
+
+
+def test_failed_exchange_then_same_code_cannot_reclaim(db, monkeypatch):
+    import json
+
+    started = goauth.start_google_oauth(
+        db,
+        organization_id=OWNER_ORG,
+        user_id=OWNER_USER.user_id,
+        connectors=["gmail"],
+    )
+    pending = (
+        db.query(IntegrationAccount)
+        .filter(IntegrationAccount.service == "ci_google_oauth_pending")
+        .first()
+    )
+    state = json.loads(pending.meta_json)["oauth_state"]
+    monkeypatch.setattr(
+        goauth,
+        "_exchange_code",
+        lambda **kwargs: {"ok": False, "error": "token_exchange_http_400", "detail": "invalid_grant"},
+    )
+    failed = goauth.complete_google_oauth_callback(db, code="spent-code", state=state)
+    assert failed["ok"] is False
+
+    # Same code cannot be exchanged again — claim fingerprint retained after failure.
+    meta = json.loads(pending.meta_json)
+    spent_fp = goauth._code_fingerprint("spent-code")
+    assert spent_fp in (meta.get("claimed_code_fps") or []) or meta.get("exchange_attempt_code_fp") == spent_fp
+    assert meta.get("consumed_reason") == "exchange_failed_code_spent"
+
+    # Fresh authorization recovers a new PKCE session.
+    restarted = goauth.start_google_oauth(
+        db,
+        organization_id=OWNER_ORG,
+        user_id=OWNER_USER.user_id,
+        connectors=["gmail"],
+    )
+    assert restarted["ok"] is True
+    pending2 = (
+        db.query(IntegrationAccount)
+        .filter(IntegrationAccount.service == "ci_google_oauth_pending")
+        .first()
+    )
+    meta2 = json.loads(pending2.meta_json)
+    assert meta2.get("consumed") is False
+    assert meta2.get("code_verifier")
+    assert meta2.get("atomic_lease") is True
+    assert meta2.get("claimed_code_fps") == []
