@@ -139,6 +139,20 @@
 </div>
 </section>
 </div>
+<section class="panel" id="cfssReceiptPanel" aria-labelledby="cfssReceiptTitle">
+<h2 id="cfssReceiptTitle">Fictional receipt comparison worksheet</h2>
+<p class="help">Paste invented receipt text only. Do not enter real participant information, merchant records or medical details. Review every extracted amount. This session-only worksheet does not change reported spending, authorize purchases or replace FMS reconciliation. Receipt entries are not included in plan exports.</p>
+<label for="cfssReceiptText">Fictional receipt text</label>
+<textarea id="cfssReceiptText" rows="4" maxlength="4000" placeholder="SUBTOTAL 20.00&#10;TAX 1.25&#10;TOTAL 21.25"></textarea>
+<div class="actions"><button type="button" id="cfssReceiptExtract">Find receipt total</button></div>
+<div class="fieldgrid">
+<div><label for="cfssReceiptDate">Fictional receipt date</label><input type="date" id="cfssReceiptDate"></div>
+<div><label for="cfssReceiptAmount">Reviewed amount ($)</label><input type="number" id="cfssReceiptAmount" min="0.01" max="1000000" step="0.01"></div>
+</div>
+<div class="actions"><button type="button" id="cfssReceiptAdd">Add reviewed receipt</button></div>
+<p id="cfssReceiptStatus" class="summary" role="status" aria-live="polite">No fictional receipts added.</p>
+<ul id="cfssReceiptList" aria-label="Fictional receipt entries"></ul>
+</section>
 <section class="panel" id="fictionalProfiles" aria-labelledby="fictionalProfilesTitle">
 <h2 id="fictionalProfilesTitle">Separate fictional planning profiles</h2>
 <p class="help">Evaluate up to ten independent fictional budgets during this session. Do not enter participant names, identifiers or actual care records. Refreshing the page clears all profiles. Export each calculated plan separately if you need to retain it.</p>
