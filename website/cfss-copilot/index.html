@@ -139,6 +139,14 @@
 </div>
 </section>
 </div>
+<section class="panel" id="fictionalProfiles" aria-labelledby="fictionalProfilesTitle">
+<h2 id="fictionalProfilesTitle">Separate fictional planning profiles</h2>
+<p class="help">Evaluate up to ten independent fictional budgets during this session. Do not enter participant names, identifiers or actual care records. Refreshing the page clears all profiles. Export each calculated plan separately if you need to retain it.</p>
+<label for="fictionalProfileSelect">Planning profile</label>
+<select id="fictionalProfileSelect"><option value="1">Fictional profile 1</option></select>
+<div class="actions"><button type="button" id="fictionalProfileCreate">Create fictional profile</button><button type="button" id="fictionalProfileSwitch" class="secondary">Switch profile</button></div>
+<p id="fictionalProfileStatus" class="summary" role="status" aria-live="polite">Fictional profile 1 is active.</p>
+</section>
 <section class="panel" id="encryptedPlanPanel" aria-labelledby="encryptedPlanTitle">
 <h2 id="encryptedPlanTitle">Password-protected plan backup</h2>
 <p class="help">Fictional evaluation data only. Encrypt a calculated plan on this device. Requires HTTPS or localhost. Ordinary JSON exports are not encrypted. Forgotten passwords cannot be recovered.</p>
