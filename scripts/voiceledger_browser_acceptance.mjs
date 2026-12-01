@@ -140,6 +140,47 @@ try {
    await page.locator("#businessProfileSwitch").click();
    assert.match(await ask("What is my income?"),/Recorded income: \$250\.00/);
    console.log("Business profile isolation passed at "+width);
+   await page.locator("#forecastRun").click();
+   assert.match(await page.locator("#forecastResult").innerText(),/Insufficient history/);
+   await page.locator('button.tab[data-page="taxes"]').click();
+   const reportPromise=page.waitForEvent("download");
+   await page.locator("#accountantReport").click();
+   const reportFile=await reportPromise;
+   const reportChunks=[];for await(const chunk of await reportFile.createReadStream())reportChunks.push(chunk);
+   const report=Buffer.concat(reportChunks).toString("utf8");
+   assert.match(report,/Recorded income: \$250\.00/);
+   assert.match(report,/Recorded cash expenses: \$21\.25/);
+   assert.match(report,/Net recorded cash: \$228\.75/);
+   assert.match(report,/EXPENSE CATEGORIES/);
+   assert.match(report,/MONTHLY ACTIVITY/);
+   assert.match(report,/Active business profile only/);
+   assert(!report.includes("$95.00"),"Other business income must not leak into report");
+   assert.equal(await count(),2);
+   // Seed synthetic history using the app's own validated record structure.
+   const beforeForecast=await page.evaluate(()=>localStorage.getItem("voiceledger-pro-local-v1"));
+   await page.evaluate(()=>{
+    const key="voiceledger-pro-local-v1",s=JSON.parse(localStorage.getItem(key));
+    const income=s.transactions.find(x=>x.kind==="income"),expense=s.transactions.find(x=>x.kind==="expense"),now=new Date();
+    for(let i=1;i<=3;i++){
+     const d=new Date(now.getFullYear(),now.getMonth()-i,10);
+     const date=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-10";
+     s.transactions.push({...income,id:"forecast-income-"+i,date,amount:1000,demo:false},{...expense,id:"forecast-expense-"+i,date,amount:1500,demo:false});
+    }
+    localStorage.setItem(key,JSON.stringify(s));
+   });
+   await page.reload();
+   await page.locator("#forecastOpening").fill("1000");
+   await page.locator("#forecastMonths").selectOption("3");
+   await page.locator("#forecastRun").click();
+   const forecast=await page.locator("#forecastResult").innerText();
+   assert.match(forecast,/income \$1,000\.00/);
+   assert.match(forecast,/expenses \$1,500\.00/);
+   assert.match(forecast,/cash shortfall of \$500\.00/);
+   await page.evaluate(s=>localStorage.setItem("voiceledger-pro-local-v1",s),beforeForecast);
+   await page.reload();
+   assert.equal(await count(),2);
+   console.log("Accountant report and forecast acceptance passed at "+width);
+
 
 
 
