@@ -62,6 +62,48 @@ try {
    assert.match(duplicateWarning,/same date and amount/);
    assert.equal(await count(),2,"Duplicate warning cancellation preserves records");
    console.log("Receipt review acceptance passed at "+width);
+   const original=await page.evaluate(()=>localStorage.getItem("voiceledger-pro-local-v1"));
+   const password="Synthetic-Test-Backup-2026";
+   await page.locator("#encryptedBackupPassword").fill(password);
+   const downloadPromise=page.waitForEvent("download");
+   await page.locator("#encryptedBackupSave").click();
+   const downloaded=await downloadPromise;
+   const stream=await downloaded.createReadStream();
+   const chunks=[];for await(const chunk of stream)chunks.push(chunk);
+   const encoded=Buffer.concat(chunks).toString("utf8");
+   const envelope=JSON.parse(encoded);
+   assert.equal(envelope.format,"voiceledger-encrypted-v1");
+   assert.match(envelope.salt,/^[a-f0-9]{32}$/);
+   assert.match(envelope.iv,/^[a-f0-9]{24}$/);
+   assert(!encoded.includes("Synthetic office store"),"Export must not expose merchant");
+   assert(!encoded.includes(password),"Export must not expose password");
+   const open=async(pass,contents)=>{
+    await page.locator("#encryptedBackupPassword").fill(pass);
+    await page.locator("#encryptedBackupFile").setInputFiles({name:"test.json",mimeType:"application/json",buffer:Buffer.from(contents)});
+    await page.waitForFunction(()=>!document.getElementById("encryptedBackupOpen").disabled);
+    return await page.locator("#encryptedBackupStatus").innerText();
+   };
+   assert.match(await open("Wrong-password-2026",encoded),/operation failed/i);
+   assert.equal(await page.evaluate(()=>localStorage.getItem("voiceledger-pro-local-v1")),original);
+   const changed={...envelope,ciphertext:(envelope.ciphertext[0]==="a"?"b":"a")+envelope.ciphertext.slice(1)};
+   assert.match(await open(password,JSON.stringify(changed)),/operation failed/i);
+   assert.equal(await page.evaluate(()=>localStorage.getItem("voiceledger-pro-local-v1")),original);
+   page.once("dialog",dialog=>dialog.dismiss());
+   assert.match(await open(password,encoded),/not restored/i);
+   assert.equal(await page.evaluate(()=>localStorage.getItem("voiceledger-pro-local-v1")),original);
+   await page.locator("#receiptMerchant").fill("Post-backup synthetic merchant");
+   await page.locator("#receiptDate").fill(date);
+   await page.locator("#receiptAmount").fill("10.00");
+   page.once("dialog",dialog=>dialog.accept());
+   await page.locator("#receiptDraftForm button[type=submit]").click();
+   await page.locator("#txSubmit").click();
+   assert.equal(await count(),3);
+   page.once("dialog",dialog=>dialog.accept());
+   assert.match(await open(password,encoded),/restored/i);
+   assert.equal(await count(),2,"Correct password restores encrypted snapshot");
+   assert.equal(await page.locator("#encryptedBackupPassword").inputValue(),"");
+   console.log("Encrypted VoiceLedger backup acceptance passed at "+width);
+
 
 
    for(const section of ["voice","dashboard","ledger","mileage","invoices","taxes","settings"]){
