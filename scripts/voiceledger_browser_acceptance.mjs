@@ -110,6 +110,31 @@ try {
    assert.equal(await page.evaluate(()=>localStorage.getItem("voiceledger-pro-local-v1")),ledgerBefore);
    console.log("Localized financial totals passed at "+width);
 
+   if(width===320){
+    for(const locale of allLocales.filter(x=>x!=="en-US")){
+     await page.locator("#voiceLanguageSelect").selectOption(locale);
+     const questions=(await page.locator("#localizedQuestionExamples").textContent()).split(" • ");
+     assert.equal(questions.length,6);
+     for(let i=0;i<6;i++){
+      await localizedTopics.selectOption(String(i));
+      await page.locator("#localizedFinancialAnswerBtn").click();
+      const expected=await page.locator("#localizedFinancialAnswer").textContent();
+      await page.locator("#localInsightsQuestion").fill(questions[i]);
+      await page.locator("#localInsightsForm button[type=submit]").click();
+      assert.equal(await page.locator("#localInsightsAnswer").textContent(),expected);
+      assert.equal(await localizedTopics.inputValue(),String(i));
+     }
+     await page.locator("#localInsightsQuestion").fill(questions[0]+" 99999");
+     await page.locator("#localInsightsForm button[type=submit]").click();
+     assert.match(await page.locator("#localInsightsAnswer").textContent(),/Question not recognized/);
+     assert.equal(await page.locator("#localizedFinancialAnswer").textContent(),"");
+    }
+    await page.locator("#voiceLanguageSelect").selectOption("en-US");
+    assert.equal(await page.evaluate(()=>localStorage.getItem("voiceledger-pro-local-v1")),ledgerBefore);
+    console.log("VoiceLedger multilingual question routing and rejection passed");
+   }
+
+
    assert.match(await ask("What is my income?"), /Recorded income: \$250\.00/);
    assert.match(await ask("What is my net cash?"), /\$250\.00/);
    assert.match(await ask("What are my expenses?"), /\$0\.00/);
