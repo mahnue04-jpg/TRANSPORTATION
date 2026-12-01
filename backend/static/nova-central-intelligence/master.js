@@ -745,10 +745,37 @@
           <p>OAuth app: ${escapeHtml(((gc.oauth_app_credentials || []).join(", ")) || "GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET")}</p>
           <p>Org binding: <code>${escapeHtml(gc.org_binding_env || "NOVA_CI_GOOGLE_BOUND_ORG_ID")}</code></p>
           <p>Business mailbox: <code>${escapeHtml(((gc.business_mailbox_env || []).join(" / ")) || "NOVA_GROWTH_AUTHORIZED_EMAIL")}</code></p>
+          <p>Authorized redirect URI: <code>${escapeHtml(gc.authorized_redirect_uri || ((mkt.google_oauth || {}).authorized_redirect_uri) || "https://nova-growth-validation-490.onrender.com/api/ecosystem/oauth/callback")}</code></p>
           <p>Maps: disabled</p>
           <ol>${gcSteps || "<li>Authorize business Google account with minimum scopes.</li>"}</ol>
           <p>Verify: <code>${escapeHtml(gc.verify_with || "POST /api/nova/central-intelligence/marketing-acquisition/sync")}</code></p>
         </article>
+      </div>`;
+      })()}
+      ${(() => {
+        const go = mkt.google_oauth || {};
+        const st = go.status || {};
+        const pub = go.publishing || {};
+        const creds = go.credential_presence || {};
+        const connected = !!(st.connected);
+        return `
+      <div class="card" id="google-oauth-controls">
+        <h3>Connect Google account</h3>
+        <p>Minimum read-only scopes for Gmail, Drive, Calendar, Analytics, and Search Console. No send, publish, write, or Maps.</p>
+        <p>Status: <strong>${connected ? "authorized / connected" : "not connected"}</strong>
+          · Client ID present: ${creds.GOOGLE_CLIENT_ID ? "yes" : "no"}
+          · Client secret present: ${creds.GOOGLE_CLIENT_SECRET ? "yes" : "no"}
+          · Org bind present: ${creds.NOVA_CI_GOOGLE_BOUND_ORG_ID ? "yes" : "no"}</p>
+        <p>Google publishing mode: <strong>${escapeHtml(pub.publishing_status || "testing")}</strong>
+          · Permanent autonomous operation: ${pub.permanent_autonomous_operation ? "yes" : "no (Testing refresh tokens expire in ~7 days)"}</p>
+        <p class="hint">${escapeHtml(pub.refresh_token_lifetime || "")}</p>
+        <p>Redirect URI registered in Google Cloud must be exactly:<br/><code>${escapeHtml(go.authorized_redirect_uri || "https://nova-growth-validation-490.onrender.com/api/ecosystem/oauth/callback")}</code></p>
+        <div style="display:flex;gap:0.75rem;flex-wrap:wrap;margin-top:0.75rem">
+          <button type="button" class="btn" id="btn-google-connect">${connected ? "Re-authorize Google" : "Connect Google account"}</button>
+          <button type="button" class="btn" id="btn-google-disconnect" ${connected ? "" : "disabled"}>Disconnect Google</button>
+          <button type="button" class="btn" id="btn-google-sync">Verify with marketing sync</button>
+        </div>
+        <p class="hint" id="google-oauth-msg" style="margin-top:0.75rem"></p>
       </div>`;
       })()}
       <h3 style="margin-top:1rem">Connected social accounts</h3>
@@ -786,6 +813,55 @@
         <ul>${ownerActions || "<li>No owner actions queued.</li>"}</ul>
         <p class="hint">Operating costs introduced by this release: $0. Paid connectors stay off until approved.</p>
       </div>`;
+      const oauthMsg = $("google-oauth-msg");
+      const setOAuthMsg = (text) => { if (oauthMsg) oauthMsg.textContent = text || ""; };
+      const connectBtn = $("btn-google-connect");
+      if (connectBtn) {
+        connectBtn.addEventListener("click", async () => {
+          try {
+            setOAuthMsg("Starting Google authorization…");
+            const started = await api("POST", "/api/nova/central-intelligence/google-oauth/start", {
+              connectors: ["gmail", "drive", "calendar", "ga4", "search_console"],
+            });
+            if (!started.ok) {
+              setOAuthMsg(started.error || "Google OAuth could not start. Confirm client credentials on Render.");
+              return;
+            }
+            if (started.authorization_url) {
+              setOAuthMsg("Redirecting to Google…");
+              window.location.assign(started.authorization_url);
+              return;
+            }
+            setOAuthMsg("Authorization URL missing.");
+          } catch (err) {
+            setOAuthMsg(err && err.message ? err.message : "Connect Google failed.");
+          }
+        });
+      }
+      const disconnectBtn = $("btn-google-disconnect");
+      if (disconnectBtn) {
+        disconnectBtn.addEventListener("click", async () => {
+          try {
+            setOAuthMsg("Disconnecting Google…");
+            const res = await api("POST", "/api/nova/central-intelligence/google-oauth/disconnect", {});
+            setOAuthMsg(res.ok ? `Disconnected (${res.revoked_records || 0} record(s) cleared). Refresh workspace.` : (res.error || "Disconnect failed."));
+          } catch (err) {
+            setOAuthMsg(err && err.message ? err.message : "Disconnect failed.");
+          }
+        });
+      }
+      const syncBtn = $("btn-google-sync");
+      if (syncBtn) {
+        syncBtn.addEventListener("click", async () => {
+          try {
+            setOAuthMsg("Running marketing sync…");
+            const res = await api("POST", "/api/nova/central-intelligence/marketing-acquisition/sync", {});
+            setOAuthMsg(`Sync ${res.sync_status || res.status || "done"}. Live email/charge/publish remain off.`);
+          } catch (err) {
+            setOAuthMsg(err && err.message ? err.message : "Sync failed.");
+          }
+        });
+      }
     });
     if (marketingErr) markFail("marketing", marketingErr, ["marketing-content"]);
 

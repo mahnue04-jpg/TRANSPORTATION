@@ -47,9 +47,14 @@ def owner_connection_controls(*, connection_setup: dict[str, Any] | None = None)
         "google": {
             "service": "Google ecosystem",
             "oauth_app_credentials": list(google.get("required_env_oauth_app") or []),
+            "credential_presence": google.get("credential_presence") or {},
+            "authorized_redirect_uri": google.get("authorized_redirect_uri"),
+            "connect_endpoint": google.get("connect_endpoint")
+            or "POST /api/nova/central-intelligence/google-oauth/start",
             "per_service_credentials": google.get("required_env_per_service") or {},
             "scopes_by_connector": google.get("scopes_by_connector") or {},
             "authorization_instructions": list(google.get("owner_steps") or []),
+            "publishing": google.get("publishing") or {},
             "maps_enabled": False,
             "org_binding_env": "NOVA_CI_GOOGLE_BOUND_ORG_ID",
             "business_mailbox_env": ["NOVA_GROWTH_AUTHORIZED_EMAIL", "NOVA_GROWTH_AUTHORIZED_INBOX"],
@@ -59,6 +64,8 @@ def owner_connection_controls(*, connection_setup: dict[str, Any] | None = None)
         "secure_rules": list(setup.get("secure_setup_rules") or [])
         + [
             "Never paste tokens into the Master Workspace UI",
-            "After setting Render env vars, run marketing sync and confirm connection_state=successfully_connected",
+            "Use Connect Google account for PKCE + signed-state authorization",
+            "After connecting, run marketing sync and confirm connection_state=successfully_connected",
+            "Testing mode refresh tokens expire in ~7 days — Production publishing is required for permanent autonomy",
         ],
     }

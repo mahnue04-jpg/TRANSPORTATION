@@ -208,6 +208,73 @@ def ci_marketing_sync(
     return result
 
 
+class GoogleOAuthStartIn(BaseModel):
+    connectors: list[str] = Field(
+        default_factory=lambda: ["gmail", "drive", "calendar", "ga4", "search_console"]
+    )
+
+
+@router.post("/google-oauth/start")
+def ci_google_oauth_start(
+    body: GoogleOAuthStartIn,
+    user: UserContext = Depends(require_ci_owner),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Begin read-only Google OAuth for the executive organization."""
+    from app.core.nova.central_intelligence.marketing_acquisition.google_oauth import (
+        start_google_oauth,
+    )
+
+    return start_google_oauth(
+        db,
+        organization_id=_org(user),
+        user_id=user.user_id,
+        connectors=list(body.connectors or []),
+    )
+
+
+@router.get("/google-oauth/status")
+def ci_google_oauth_status(
+    user: UserContext = Depends(require_ci_owner),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Connection status without exposing tokens."""
+    from app.core.nova.central_intelligence.marketing_acquisition.google_oauth import (
+        google_oauth_status,
+        owner_oauth_controls_payload,
+    )
+
+    org = _org(user)
+    status = google_oauth_status(db, organization_id=org, user_id=user.user_id)
+    controls = owner_oauth_controls_payload(db, organization_id=org, user_id=user.user_id)
+    return {
+        **status,
+        "controls": {
+            "authorized_redirect_uri": controls.get("authorized_redirect_uri"),
+            "start_endpoint": controls.get("start_endpoint"),
+            "disconnect_endpoint": controls.get("disconnect_endpoint"),
+            "publishing": controls.get("publishing"),
+            "security": controls.get("security"),
+        },
+        "live_email": False,
+        "charge": False,
+        "maps_enabled": False,
+    }
+
+
+@router.post("/google-oauth/disconnect")
+def ci_google_oauth_disconnect(
+    user: UserContext = Depends(require_ci_owner),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Revoke and clear org-bound Google OAuth tokens for this owner."""
+    from app.core.nova.central_intelligence.marketing_acquisition.google_oauth import (
+        revoke_google_oauth,
+    )
+
+    return revoke_google_oauth(db, organization_id=_org(user), user_id=user.user_id)
+
+
 @router.post("/contract-execution/demonstrations/{demo_id}/run")
 def ci_run_contract_demo(
     demo_id: str,

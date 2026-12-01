@@ -533,6 +533,66 @@ def _outlook_inbox(access_token: str, limit: int) -> list[dict[str, Any]]:
     return items # type: ignore
 
 
+@router.get("/ecosystem/oauth/callback")
+def ecosystem_oauth_callback(
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
+):
+    """Google OAuth redirect target for Central Intelligence (read-only).
+
+    Validates signed state + PKCE, stores org-bound tokens, never echoes secrets.
+    """
+    from fastapi.responses import HTMLResponse
+
+    from app.core.nova.central_intelligence.marketing_acquisition.google_oauth import (
+        complete_google_oauth_callback,
+        exact_authorized_redirect_uri,
+    )
+
+    with SessionLocal() as db:
+        result = complete_google_oauth_callback(
+            db,
+            code=code,
+            state=state,
+            error=error,
+        )
+    ok = bool(result.get("ok"))
+    title = "Google account connected" if ok else "Google authorization incomplete"
+    detail = (
+        "Tokens were stored for your organization. Return to Master Workspace and run Marketing sync."
+        if ok
+        else str(result.get("detail") or result.get("error") or "Authorization failed")
+    )
+    # Never include tokens in HTML.
+    safe = {
+        "ok": ok,
+        "error": result.get("error"),
+        "connectors": result.get("connectors"),
+        "account_email_present": result.get("account_email_present"),
+        "authorized_redirect_uri": exact_authorized_redirect_uri(),
+        "workspace": "/nova/central-intelligence",
+        "next_step": result.get("next_step"),
+        "publishing": result.get("publishing"),
+    }
+    html = f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>{title}</title>
+<style>
+body{{font-family:Georgia,serif;background:#101418;color:#e8eee9;margin:0;padding:2rem}}
+.card{{max-width:40rem;margin:2rem auto;padding:1.5rem;border:1px solid #2c3a33;border-radius:12px;background:#182018}}
+a{{color:#9ad7b0}} .ok{{color:#8fdf9f}} .bad{{color:#f0a0a0}} code{{color:#c9d7cc}}
+</style></head><body>
+<div class="card">
+<h1 class="{'ok' if ok else 'bad'}">{title}</h1>
+<p>{detail}</p>
+<p>Redirect URI: <code>{exact_authorized_redirect_uri()}</code></p>
+<p><a href="/nova/central-intelligence">Open Master Workspace</a></p>
+<script>window.__novaGoogleOAuth={_json_dumps(safe)};</script>
+</div></body></html>"""
+    return HTMLResponse(content=html, status_code=200 if ok else 400)
+
+
 @router.post("/email/connect")
 def email_connect(req: EmailConnectRequest): # type: ignore
     user_id = _ensure_user_id(req.user_id)

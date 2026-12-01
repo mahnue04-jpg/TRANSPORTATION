@@ -23,6 +23,9 @@ from app.core.nova.central_intelligence.marketing_acquisition.schedules import (
     next_marketing_window_label,
     run_marketing_sync_tick as _run_tick,
 )
+from app.core.nova.central_intelligence.marketing_acquisition.google_oauth import (
+    owner_oauth_controls_payload,
+)
 from app.core.nova.central_intelligence.marketing_acquisition.owner_controls import (
     owner_connection_controls,
 )
@@ -240,6 +243,11 @@ def marketing_acquisition_snapshot(
         "connection_setup": connectors.get("connection_setup"),
         "owner_connection_controls": owner_connection_controls(
             connection_setup=connectors.get("connection_setup")
+        ),
+        "google_oauth": owner_oauth_controls_payload(
+            db,
+            organization_id=organization_id,
+            user_id=actor_user_id,
         ),
         "maps_enabled": False,
         "last_successful_synchronization": last_sync,
