@@ -116,6 +116,20 @@
 </tbody></table>
 </div>
 <div class="summary" id="interpretation"></div>
+<section class="summary" aria-labelledby="budgetAssistantTitle">
+<h3 id="budgetAssistantTitle">Ask your budget assistant</h3>
+<p>Local, rule-based explanations of your fictional planning scenario. No information is sent to an AI service.</p>
+<label for="budgetAssistantTopic">What would you like to understand?</label>
+<select id="budgetAssistantTopic">
+<option value="outlook">Projected budget outlook</option>
+<option value="cost">Monthly and future costs</option>
+<option value="comparison">Alternative schedule comparison</option>
+<option value="reconcile">FMS reconciliation</option>
+<option value="hours">Illustrative weekly hours</option>
+</select>
+<div class="actions"><button id="budgetAssistantAsk" type="button">Explain estimate</button></div>
+<p id="budgetAssistantAnswer" role="status" aria-live="polite">Select a topic to explain your current calculation.</p>
+</section>
 <div class="actions">
 <button id="download" type="button">Export scenario CSV</button>
 <button id="savePlan" type="button" class="secondary">Save plan (JSON)</button>
