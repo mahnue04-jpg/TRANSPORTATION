@@ -846,8 +846,9 @@ add(
     <section class="section">
       <div class="wrap">
         <h2>Cookies and analytics</h2>
-        <p>Optional Google Analytics 4 (measurement ID G-2NBTZCC6Q1, property 520890166, stream AMICOR NOVA) may run after you accept analytics cookies. Consent is stored locally in the browser. Advertising storage stays denied. Analytics is used for aggregated public-site usage only.</p>
-        <p>We do not intentionally send Early Access form answers, email addresses, phone numbers, passwords, payment details, medical records, diagnoses, or other sensitive health information to Google Analytics. Campaign labels such as bounded <code>utm_source</code> values may be retained for lead routing on this device; query values that look like emails or secrets are stripped from Analytics page URLs.</p>
+        <p>Optional Google Analytics 4 (measurement ID G-2NBTZCC6Q1, property 520890166, stream AMICOR NOVA) may run only after you affirmatively accept analytics cookies. Consent is stored locally in the browser. Advertising storage stays denied. Analytics is used for aggregated public-site usage only.</p>
+        <p>You can decline analytics, and you can withdraw previously granted analytics consent at any time with the on-site <strong>Analytics preferences</strong> control. Declining or withdrawing keeps analytics storage denied.</p>
+        <p>We do not intentionally send Early Access form answers, email addresses, phone numbers, passwords, payment details, medical records, diagnoses, or other sensitive health information to Google Analytics. Campaign labels such as bounded <code>utm_source</code> values may be retained for lead routing on this device; query values that look like emails or secrets are stripped from Analytics page URLs and referrers.</p>
         <p>Essential site functions may still use local menu or form-fallback storage when analytics is declined.</p>
         <h2>Questions</h2>
         <p>Use the <a href="/early-access/">Early Access form</a>, the <a href="/contact/">Contact</a> page, or <a href="mailto:info@getamicor.com">info@getamicor.com</a>. A form success message means AMICOR stored the business inquiry.</p>

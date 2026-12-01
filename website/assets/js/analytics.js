@@ -1,6 +1,8 @@
 /**
  * Consent-aware Google Analytics 4 loader for the AMICOR public website.
  * - Single destination: AMICOR_SITE.gaMeasurementId (G-2NBTZCC6Q1)
+ * - Affirmative consent required before analytics collection
+ * - Decline and later withdrawal both keep analytics_storage denied
  * - Does not load GTM while the published container points at a different property
  * - Does not send form fields, emails, health data, or credentials to Analytics
  */
@@ -9,6 +11,7 @@
   var measurementId = String(config.gaMeasurementId || "").trim();
   var storageKey = "amicor-analytics-consent";
   var loaded = false;
+  var pageViewSent = false;
 
   if (!measurementId || !/^G-[A-Z0-9]+$/i.test(measurementId)) {
     return;
@@ -49,30 +52,44 @@
     }
   }
 
-  /** Strip query values that look like email/tokens before any page_location use. */
-  function sanitizedPageLocation() {
+  function scrubUrlString(raw) {
     try {
-      var url = new URL(window.location.href);
+      var url = new URL(raw, window.location.origin);
       url.hash = "";
-      var blocked = /email|token|password|secret|auth|session|phone|ssn|dob|mrn|diagnosis/i;
+      var blocked = /email|token|password|secret|auth|session|phone|ssn|dob|mrn|diagnosis|credential|patient|health|hipaa/i;
       Array.from(url.searchParams.keys()).forEach(function (key) {
         var value = url.searchParams.get(key) || "";
         if (blocked.test(key) || /@/.test(value) || value.length > 120) {
           url.searchParams.delete(key);
         }
       });
-      return url.toString();
+      return url.origin + url.pathname + (url.search || "");
     } catch (err) {
-      return window.location.origin + window.location.pathname;
+      return "";
+    }
+  }
+
+  /** Strip query values that look like email/tokens before any page_location use. */
+  function sanitizedPageLocation() {
+    return scrubUrlString(window.location.href) || window.location.origin + window.location.pathname;
+  }
+
+  function sanitizedReferrer() {
+    if (!document.referrer) return "";
+    return scrubUrlString(document.referrer);
+  }
+
+  function ensureGtagQueue() {
+    window.dataLayer = window.dataLayer || [];
+    if (typeof window.gtag !== "function") {
+      window.gtag = function gtag() {
+        window.dataLayer.push(arguments);
+      };
     }
   }
 
   function ensureConsentDefaults(analyticsGranted) {
-    window.dataLayer = window.dataLayer || [];
-    function gtag() {
-      window.dataLayer.push(arguments);
-    }
-    window.gtag = window.gtag || gtag;
+    ensureGtagQueue();
     // Consent Mode v2 defaults — ads remain denied; analytics follows visitor choice.
     window.gtag("consent", "default", {
       ad_storage: "denied",
@@ -85,10 +102,14 @@
     });
   }
 
-  function loadGtag(analyticsGranted) {
+  function measurementScriptPresent() {
+    return !!document.querySelector('script[data-amicor-analytics="' + measurementId + '"]');
+  }
+
+  function loadGtag() {
     if (loaded) return;
     loaded = true;
-    ensureConsentDefaults(analyticsGranted);
+    ensureGtagQueue();
 
     window.gtag("js", new Date());
     window.gtag(
@@ -96,46 +117,87 @@
       measurementId,
       Object.assign(
         {
-          send_page_view: true,
+          // First page_view is sent explicitly once after consent to avoid duplicates.
+          send_page_view: false,
           anonymize_ip: true,
           allow_google_signals: false,
           allow_ad_personalization_signals: false,
           page_location: sanitizedPageLocation(),
+          page_referrer: sanitizedReferrer(),
           page_title: document.title || undefined
         },
         debugEnabled() ? { debug_mode: true } : {}
       )
     );
 
-    var script = document.createElement("script");
-    script.async = true;
-    script.src = "https://www.googletagmanager.com/gtag/js?id=" + encodeURIComponent(measurementId);
-    script.setAttribute("data-amicor-analytics", measurementId);
-    document.head.appendChild(script);
+    if (!measurementScriptPresent()) {
+      var script = document.createElement("script");
+      script.async = true;
+      script.src = "https://www.googletagmanager.com/gtag/js?id=" + encodeURIComponent(measurementId);
+      script.setAttribute("data-amicor-analytics", measurementId);
+      document.head.appendChild(script);
+    }
   }
 
-  function updateConsent(analyticsGranted) {
-    if (typeof window.gtag !== "function") {
-      ensureConsentDefaults(analyticsGranted);
-    }
+  function sendPageViewOnce() {
+    if (pageViewSent || readConsent() !== "granted") return;
+    ensureGtagQueue();
+    window.gtag("event", "page_view", {
+      page_location: sanitizedPageLocation(),
+      page_referrer: sanitizedReferrer(),
+      page_title: document.title || undefined,
+      send_to: measurementId
+    });
+    pageViewSent = true;
+  }
+
+  function denyAnalytics() {
+    ensureGtagQueue();
     window.gtag("consent", "update", {
-      analytics_storage: analyticsGranted ? "granted" : "denied",
+      analytics_storage: "denied",
       ad_storage: "denied",
       ad_user_data: "denied",
       ad_personalization: "denied"
     });
-    if (analyticsGranted) {
-      loadGtag(true);
-      // Explicit page_view only if gtag already loaded without one (config send_page_view handles first).
-    }
+  }
+
+  function grantAnalytics() {
+    ensureGtagQueue();
+    window.gtag("consent", "update", {
+      analytics_storage: "granted",
+      ad_storage: "denied",
+      ad_user_data: "denied",
+      ad_personalization: "denied"
+    });
+    loadGtag();
+    sendPageViewOnce();
   }
 
   function hideBanner(banner) {
     if (banner && banner.parentNode) banner.parentNode.removeChild(banner);
   }
 
-  function showBanner() {
-    if (document.getElementById("amicor-analytics-consent")) return;
+  function ensurePreferencesControl() {
+    if (document.getElementById("amicor-analytics-preferences")) return;
+    var btn = document.createElement("button");
+    btn.id = "amicor-analytics-preferences";
+    btn.type = "button";
+    btn.className = "analytics-preferences";
+    btn.textContent = "Analytics preferences";
+    btn.setAttribute("aria-label", "Open analytics cookie preferences");
+    btn.addEventListener("click", function () {
+      showBanner(true);
+    });
+    document.body.appendChild(btn);
+  }
+
+  function showBanner(forceManage) {
+    if (document.getElementById("amicor-analytics-consent") && !forceManage) return;
+    var existing = document.getElementById("amicor-analytics-consent");
+    if (existing) hideBanner(existing);
+
+    var consent = readConsent();
+    var managing = forceManage || consent === "granted" || consent === "denied";
     var banner = document.createElement("div");
     banner.id = "amicor-analytics-consent";
     banner.className = "analytics-consent";
@@ -146,28 +208,38 @@
       '<div class="analytics-consent-inner">' +
       "<p>AMICOR uses optional Google Analytics to understand public website usage. " +
       "We do not send form answers, health information, passwords, or payment details to Analytics. " +
+      (managing
+        ? "You can accept analytics or withdraw consent at any time. "
+        : "") +
       '<a href="/privacy/">Privacy Policy</a></p>' +
       '<div class="analytics-consent-actions">' +
-      '<button type="button" class="btn btn-ghost" data-analytics-decline>Essential only</button>' +
+      '<button type="button" class="btn btn-ghost" data-analytics-decline>' +
+      (consent === "granted" ? "Withdraw analytics consent" : "Essential only") +
+      "</button>" +
       '<button type="button" class="btn btn-primary" data-analytics-accept>Accept analytics</button>' +
       "</div></div>";
     document.body.appendChild(banner);
+
     banner.querySelector("[data-analytics-accept]").addEventListener("click", function () {
       writeConsent("granted");
-      updateConsent(true);
+      grantAnalytics();
       hideBanner(banner);
+      ensurePreferencesControl();
     });
     banner.querySelector("[data-analytics-decline]").addEventListener("click", function () {
       writeConsent("denied");
-      updateConsent(false);
+      denyAnalytics();
       hideBanner(banner);
+      ensurePreferencesControl();
     });
   }
 
   function boot() {
+    ensurePreferencesControl();
     var consent = readConsent();
     if (consent === "granted") {
-      loadGtag(true);
+      ensureConsentDefaults(true);
+      grantAnalytics();
       return;
     }
     if (consent === "denied") {
@@ -175,8 +247,34 @@
       return;
     }
     ensureConsentDefaults(false);
-    showBanner();
+    showBanner(false);
   }
+
+  // Public hook for privacy-page / tests — withdraw without waiting for UI.
+  window.AMICOR_ANALYTICS = {
+    measurementId: measurementId,
+    getConsent: readConsent,
+    accept: function () {
+      writeConsent("granted");
+      grantAnalytics();
+      ensurePreferencesControl();
+    },
+    decline: function () {
+      writeConsent("denied");
+      denyAnalytics();
+      ensurePreferencesControl();
+    },
+    withdraw: function () {
+      writeConsent("denied");
+      denyAnalytics();
+      ensurePreferencesControl();
+    },
+    openPreferences: function () {
+      showBanner(true);
+    },
+    sanitizedPageLocation: sanitizedPageLocation,
+    sanitizedReferrer: sanitizedReferrer
+  };
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", boot);

@@ -29,8 +29,12 @@ def main() -> None:
         failures.append("GTM container must stay disabled until republished to G-2NBTZCC6Q1 only")
     if 'gtmContainerId: ""' not in config:
         failures.append("site-config.js must keep gtmContainerId empty to prevent duplicate tags")
-    if "Consent Mode" not in analytics and "consent" not in analytics:
-        failures.append("analytics.js missing consent handling")
+    if "consent" not in analytics or "Withdraw analytics consent" not in analytics:
+        failures.append("analytics.js missing consent/withdrawal handling")
+    if "amicor-analytics-preferences" not in analytics:
+        failures.append("analytics.js missing persistent preferences control for withdrawal")
+    if "send_page_view: false" not in analytics or "pageViewSent" not in analytics:
+        failures.append("analytics.js must send a single explicit page_view after consent")
     if "www.googletagmanager.com" not in headers or "google-analytics.com" not in headers:
         failures.append("_headers CSP must allow Google Analytics / Tag Manager hosts")
     if "script-src 'self'" not in headers:
