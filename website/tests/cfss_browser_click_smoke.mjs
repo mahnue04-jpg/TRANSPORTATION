@@ -37,12 +37,13 @@ const resultHeading=node("resultTitle");
 resultHeading.focus=function(){this.focused=true;};
 resultHeading.scrollIntoView=function(){this.scrolled=true;};
 const form=node("budgetForm");
+form.insertBefore=function(child){return child;};
 form.requestSubmit=function(){this.listeners.submit({preventDefault(){}});};
 form.reset=function(){for(const f of nodes.values()){if(typeof f.value==="string")f.value="";}};
 let lastBlob=null, downloadClicks=0, pickerClicks=0;
 node("restoreFile").click=function(){pickerClicks++;};
 const context={
- document:{getElementById:node,body:{appendChild(){}},createElement:()=>({click(){downloadClicks++;},remove(){}})},
+ document:{getElementById:node,body:{appendChild(){}},createElement:()=>({value:"",listeners:{},appendChild(child){return child;},setAttribute(){},addEventListener(type,fn){this.listeners[type]=fn;},click(){downloadClicks++;},remove(){}})},
  window:{print(){}}, console,Intl,Number,Math,String,Array,Object,Date,Error,JSON,
  setTimeout:()=>{},Blob:class {constructor(parts,opts){this.parts=parts;this.type=opts?.type;lastBlob=this;}},
  URL:{createObjectURL:()=> "blob:offline-smoke-test",revokeObjectURL(){}}
