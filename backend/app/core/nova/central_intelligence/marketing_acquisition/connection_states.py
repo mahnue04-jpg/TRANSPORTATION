@@ -15,17 +15,37 @@ CANONICAL_STATES = (
 
 
 def normalize_connection_state(row: dict[str, Any] | None) -> str:
-    """Map adapter/status fields onto the five canonical UI states."""
+    """Map adapter/status fields onto the five canonical UI states.
+
+    successfully_connected requires evidence of a successful authorized API retrieval.
+    Credential presence alone is never enough.
+    """
     data = row or {}
     status = str(data.get("connection_state") or data.get("status") or "").lower()
     failure = data.get("failure") or {}
     failure_code = str(failure.get("code") or "").lower() if isinstance(failure, dict) else ""
+    retrieval_ok = bool(
+        data.get("last_successful_sync_utc")
+        or data.get("retrieval_succeeded") is True
+        or (
+            data.get("operational") is True
+            and status
+            in {
+                "connected_readonly",
+                "connected_via_metricool_readonly",
+                "successfully_connected",
+                "permitted_public_research_via_existing_discovery",
+            }
+        )
+    )
 
-    if data.get("operational") is True or status in {
+    if status == "permitted_public_research_via_existing_discovery" and data.get("operational") is True:
+        return "successfully_connected"
+
+    if retrieval_ok and data.get("operational") is True and status in {
         "connected_readonly",
         "connected_via_metricool_readonly",
         "successfully_connected",
-        "permitted_public_research_via_existing_discovery",
     }:
         return "successfully_connected"
 

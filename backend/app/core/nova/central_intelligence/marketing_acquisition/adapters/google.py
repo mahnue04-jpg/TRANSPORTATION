@@ -233,6 +233,7 @@ def _drive(access_token: str | None, *, organization_id: str | None) -> dict[str
     row["status"] = "connected_readonly"
     row["hosted_runtime_ready"] = True
     row["operational"] = True
+    row["retrieval_succeeded"] = True
     row["last_successful_sync_utc"] = datetime.now(timezone.utc).isoformat()
     return row
 
@@ -313,6 +314,7 @@ def _ga4(access_token: str | None, *, organization_id: str | None) -> dict[str, 
     row["status"] = "connected_readonly"
     row["hosted_runtime_ready"] = True
     row["operational"] = True
+    row["retrieval_succeeded"] = True
     row["last_successful_sync_utc"] = datetime.now(timezone.utc).isoformat()
     return row
 
@@ -383,6 +385,7 @@ def _gsc(access_token: str | None, *, organization_id: str | None) -> dict[str, 
     row["status"] = "connected_readonly"
     row["hosted_runtime_ready"] = True
     row["operational"] = True
+    row["retrieval_succeeded"] = True
     row["last_successful_sync_utc"] = datetime.now(timezone.utc).isoformat()
     return row
 
@@ -437,6 +440,7 @@ def _gbp(access_token: str | None, *, organization_id: str | None) -> dict[str, 
     row["status"] = "connected_readonly"
     row["hosted_runtime_ready"] = True
     row["operational"] = True
+    row["retrieval_succeeded"] = True
     row["last_successful_sync_utc"] = datetime.now(timezone.utc).isoformat()
     return row
 
@@ -624,6 +628,7 @@ def _calendar_fetch(row: dict[str, Any], token: str, *, account_email: str | Non
     row["status"] = "connected_readonly"
     row["hosted_runtime_ready"] = True
     row["operational"] = True
+    row["retrieval_succeeded"] = True
     row["last_successful_sync_utc"] = datetime.now(timezone.utc).isoformat()
     return row
 
@@ -712,6 +717,7 @@ def _gmail(
             organization_id=str(organization_id or ""),
             access_token=token,
             account_email=email or None,
+            authorized_inbox=authorized or None,
             historical=True,
             limit=20,
         )
@@ -719,16 +725,35 @@ def _gmail(
         row["status"] = "api_failed"
         row["failure"] = {"code": "gmail_correspondence_failed", "detail": type(exc).__name__}
         return row
+    if not correspondence.get("authorized"):
+        row["status"] = "blocked_cross_account"
+        row["failure"] = {
+            "code": (correspondence.get("authorization") or {}).get("code") or "mailbox_not_authorized",
+            "detail": "Business mailbox authorization failed",
+        }
+        row["correspondence"] = correspondence
+        return row
+    if correspondence.get("retrieval_succeeded") is not True:
+        row["status"] = "api_failed"
+        row["failure"] = {"code": "correspondence_retrieval_incomplete"}
+        row["correspondence"] = correspondence
+        return row
     row["records"] = correspondence.get("messages") or []
     row["threads"] = correspondence.get("threads") or []
     row["correspondence"] = {
         "message_count": correspondence.get("message_count"),
         "historical_import": correspondence.get("historical_import"),
+        "historical_import_verified": correspondence.get("historical_import_verified"),
         "attachments_supported": correspondence.get("attachments_supported"),
+        "attachment_access": correspondence.get("attachment_access"),
+        "complete_message_retrieval": correspondence.get("complete_message_retrieval"),
         "correspondence_to_opportunity_linking": correspondence.get("correspondence_to_opportunity_linking"),
         "personal_healthcare_separation": correspondence.get("personal_healthcare_separation"),
+        "organization_isolation": correspondence.get("organization_isolation"),
+        "authorization": correspondence.get("authorization"),
     }
     row["account_email"] = email or None
+    row["retrieval_succeeded"] = True
     row["status"] = "connected_readonly"
     row["hosted_runtime_ready"] = True
     row["operational"] = True

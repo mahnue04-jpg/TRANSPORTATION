@@ -23,6 +23,9 @@ from app.core.nova.central_intelligence.marketing_acquisition.schedules import (
     next_marketing_window_label,
     run_marketing_sync_tick as _run_tick,
 )
+from app.core.nova.central_intelligence.marketing_acquisition.owner_controls import (
+    owner_connection_controls,
+)
 from app.core.nova.central_intelligence.marketing_acquisition.serialize import json_safe_marketing_payload
 from app.core.nova.growth_agent.models import GaEngineProspect, GaEngineRun
 
@@ -235,6 +238,9 @@ def marketing_acquisition_snapshot(
         },
         "metricool": connectors.get("metricool"),
         "connection_setup": connectors.get("connection_setup"),
+        "owner_connection_controls": owner_connection_controls(
+            connection_setup=connectors.get("connection_setup")
+        ),
         "maps_enabled": False,
         "last_successful_synchronization": last_sync,
         "next_scheduled_operation": (last_sync or {}).get("result", {}).get("next_scheduled_operation")

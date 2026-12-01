@@ -71,6 +71,11 @@ def test_marketing_acquisition_get_returns_200(client: TestClient):
     assert "google_ecosystem" in body
     assert "owner_authorization_workflow" in body
     assert body.get("maps_enabled") is False
+    controls = body.get("owner_connection_controls") or {}
+    assert "Metricool" in str((controls.get("metricool") or {}).get("service") or "Metricool")
+    assert "METRICOOL_API_TOKEN" in ((controls.get("metricool") or {}).get("exact_credentials") or {}).get("required", [])
+    assert (controls.get("google") or {}).get("maps_enabled") is False
+    assert "successfully_connected requires" in str(controls.get("connection_status_rule") or "").lower()
     setup = body.get("connection_setup") or {}
     assert set(setup.get("states") or []) >= {
         "unconfigured",

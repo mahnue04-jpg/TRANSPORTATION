@@ -300,6 +300,7 @@ def retrieve_metricool(*, attempt_live: bool = True) -> dict[str, Any]:
     base["blog_id_used"] = selected_blog
     base["hosted_runtime_ready"] = True
     base["operational"] = True
+    base["retrieval_succeeded"] = True
     base["status"] = "connected_readonly"
     base["last_successful_sync_utc"] = datetime.now(timezone.utc).isoformat()
     base["failure"] = None

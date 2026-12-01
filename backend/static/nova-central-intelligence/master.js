@@ -719,9 +719,38 @@
       <h3 style="margin-top:1rem">Secure connection setup</h3>
       <div class="card">
         <p>States: unconfigured · authorized · successfully connected · failed · expired</p>
+        <p class="hint">${escapeHtml(((mkt.owner_connection_controls || {}).connection_status_rule) || "successfully_connected requires authorized API retrieval.")}</p>
         <ul>${setupRules || "<li>Store secrets only in Render env or org-bound integrations.</li>"}</ul>
       </div>
       <div class="card-list">${setupBoard || emptyState("Connection setup board unavailable.")}</div>
+      ${(() => {
+        const controls = mkt.owner_connection_controls || {};
+        const mc = controls.metricool || {};
+        const gc = controls.google || {};
+        const mcCreds = ((mc.exact_credentials || {}).required || []).map((c) => `<code>${escapeHtml(c)}</code>`).join(", ");
+        const mcSteps = (mc.authorization_instructions || []).map((s) => `<li>${escapeHtml(s)}</li>`).join("");
+        const gcSteps = (gc.authorization_instructions || []).map((s) => `<li>${escapeHtml(s)}</li>`).join("");
+        return `
+      <div class="card-list">
+        <article class="card">
+          <h3>Metricool owner controls</h3>
+          <p>Required credentials: ${mcCreds || "METRICOOL_API_TOKEN, METRICOOL_USER_ID"}</p>
+          <p>Auth header: <code>${escapeHtml((mc.exact_credentials || {}).auth_header || "X-Mc-Auth")}</code></p>
+          <p>${escapeHtml(mc.subscription_limitation || "")}</p>
+          <ol>${mcSteps || "<li>Configure Metricool Advanced/Custom API credentials in Render.</li>"}</ol>
+          <p>Verify: <code>${escapeHtml(mc.verify_with || "POST /api/nova/central-intelligence/marketing-acquisition/sync")}</code></p>
+        </article>
+        <article class="card">
+          <h3>Google owner controls</h3>
+          <p>OAuth app: ${escapeHtml(((gc.oauth_app_credentials || []).join(", ")) || "GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET")}</p>
+          <p>Org binding: <code>${escapeHtml(gc.org_binding_env || "NOVA_CI_GOOGLE_BOUND_ORG_ID")}</code></p>
+          <p>Business mailbox: <code>${escapeHtml(((gc.business_mailbox_env || []).join(" / ")) || "NOVA_GROWTH_AUTHORIZED_EMAIL")}</code></p>
+          <p>Maps: disabled</p>
+          <ol>${gcSteps || "<li>Authorize business Google account with minimum scopes.</li>"}</ol>
+          <p>Verify: <code>${escapeHtml(gc.verify_with || "POST /api/nova/central-intelligence/marketing-acquisition/sync")}</code></p>
+        </article>
+      </div>`;
+      })()}
       <h3 style="margin-top:1rem">Connected social accounts</h3>
       <div class="card-list">${socialCards || emptyState("No social connectors are hosted-ready. Content preparation remains available in Creative Studio.")}</div>
       <h3 style="margin-top:1rem">Google business ecosystem</h3>

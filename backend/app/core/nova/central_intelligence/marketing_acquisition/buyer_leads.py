@@ -1,14 +1,16 @@
 """Bridge verified research matches into Growth engine prospects (buyer leads).
 
 Missing qualification evidence stays unverified — never default to the 8.5 threshold.
-Synthetic and unsupported records are never promoted to genuine qualified leads.
+Synthetic records are never converted into genuine prospects.
 """
 
 from __future__ import annotations
 
+import math
 import re
 from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import urlparse
 from uuid import uuid4
 
 from sqlalchemy.orm import Session
@@ -17,17 +19,37 @@ from app.core.nova.central_intelligence.contract_execution.scoring import QUALIF
 from app.core.nova.growth_agent.models import GaEngineProspect
 from app.core.nova.work_revenue.providers import opportunity_fingerprint
 
-_OFFICIAL_HOST_HINTS = (
+# Hostname suffixes / exact hosts for official procurement provenance.
+_OFFICIAL_HOST_SUFFIXES = (
     ".gov",
     ".gov.uk",
     ".mil",
+    ".europa.eu",
+)
+_OFFICIAL_HOSTS = {
     "sam.gov",
+    "www.sam.gov",
     "osp.admin.mn.gov",
     "ted.europa.eu",
     "find-tender.service.gov.uk",
-)
+    "www.find-tender.service.gov.uk",
+}
+_TRUSTED_SOURCE_PROVENANCE = {
+    "mn_osp": {"hosts": {"osp.admin.mn.gov"}, "requires_https": True},
+    "sam_gov": {"hosts": {"sam.gov", "www.sam.gov"}, "requires_https": True},
+    "ted": {"hosts": {"ted.europa.eu"}, "requires_https": True},
+    "uk_find_a_tender": {
+        "hosts": {"find-tender.service.gov.uk", "www.find-tender.service.gov.uk"},
+        "requires_https": True,
+    },
+    "official_procurement": {"hosts": set(), "requires_https": True},
+}
 _FEE_HINT = re.compile(
     r"\b(application fee|submission fee|bid bond required|pay to apply|processing fee)\b",
+    re.I,
+)
+_NO_FEE_HINT = re.compile(
+    r"\b(no application fee|application fee:?\s*(none|\$0|0)|free to (apply|submit)|no fee to (apply|submit))\b",
     re.I,
 )
 _EMPLOYMENT_HINT = re.compile(
@@ -37,7 +59,7 @@ _EMPLOYMENT_HINT = re.compile(
 
 
 def _parse_contract_score(row: dict[str, Any]) -> float | None:
-    """Return 0–10 contract score only when evidence exists. No threshold fallback."""
+    """Return finite 0–10 contract score only. No threshold fallback; no silent rescaling."""
     raw = row.get("qualification_score")
     if raw is None or raw == "":
         return None
@@ -45,23 +67,56 @@ def _parse_contract_score(row: dict[str, Any]) -> float | None:
         value = float(raw)
     except (TypeError, ValueError):
         return None
-    if value != value:  # NaN
+    if not math.isfinite(value):
         return None
-    if value > 10:
-        value = value / 10.0
-    if value < 0:
+    # Reject out-of-range scores — do not map 0–100 onto 0–10 automatically.
+    if value < 0 or value > 10:
         return None
     return value
 
 
-def _has_official_source(row: dict[str, Any]) -> bool:
-    url = str(row.get("official_url") or row.get("source_url") or "").strip().lower()
-    if not url.startswith("http://") and not url.startswith("https://"):
-        return False
-    if any(hint in url for hint in _OFFICIAL_HOST_HINTS):
+def _parsed_hostname(url: str) -> str | None:
+    try:
+        parsed = urlparse(url.strip())
+    except Exception:
+        return None
+    if parsed.scheme not in {"http", "https"}:
+        return None
+    host = (parsed.hostname or "").lower().rstrip(".")
+    return host or None
+
+
+def _host_is_official(host: str) -> bool:
+    if host in _OFFICIAL_HOSTS:
         return True
-    source = str(row.get("source") or row.get("provider") or "").lower()
-    return source in {"mn_osp", "sam_gov", "ted", "uk_find_a_tender", "official_procurement"}
+    return any(host.endswith(suffix) for suffix in _OFFICIAL_HOST_SUFFIXES)
+
+
+def _has_official_source(row: dict[str, Any]) -> tuple[bool, str]:
+    url = str(row.get("official_url") or row.get("source_url") or "").strip()
+    host = _parsed_hostname(url)
+    if not host:
+        return False, "official_url_unparseable"
+    source = str(row.get("source") or row.get("provider") or "").lower().strip()
+    provenance = _TRUSTED_SOURCE_PROVENANCE.get(source)
+    if provenance is not None:
+        allowed = provenance.get("hosts") or set()
+        if allowed and host not in allowed and not any(host.endswith("." + h) for h in allowed):
+            # Trusted provider label must match hostname provenance.
+            if not _host_is_official(host):
+                return False, "source_host_provenance_mismatch"
+        if provenance.get("requires_https") and not url.lower().startswith("https://"):
+            return False, "official_source_requires_https"
+        if _host_is_official(host) or (allowed and (host in allowed or any(host.endswith("." + h) for h in allowed))):
+            return True, "trusted_source_provenance"
+        if source == "official_procurement" and _host_is_official(host):
+            return True, "official_procurement_host"
+        return False, "source_provenance_incomplete"
+    if not _host_is_official(host):
+        return False, "hostname_not_official"
+    if not url.lower().startswith("https://"):
+        return False, "official_source_requires_https"
+    return True, "official_hostname"
 
 
 def _deadline_ok(row: dict[str, Any]) -> tuple[bool, str]:
@@ -71,33 +126,34 @@ def _deadline_ok(row: dict[str, Any]) -> tuple[bool, str]:
         or row.get("deadline")
         or row.get("closing_date")
     )
-    available = row.get("deadline_available")
-    if deadline:
-        text = str(deadline).strip()
-        if text.lower() in {"none", "null", "n/a", "unknown"}:
-            return False, "deadline_unusable"
-        # Reject clearly past deadlines when ISO-like.
-        try:
-            parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
-            if parsed.tzinfo is None:
-                parsed = parsed.replace(tzinfo=timezone.utc)
-            if parsed < datetime.now(timezone.utc):
-                return False, "deadline_expired"
-        except ValueError:
-            pass
-        return True, "deadline_present"
-    if available is False:
-        # Explicitly recorded as unavailable — still acceptable for bridge if other gates pass,
-        # but not treated as verified closing evidence.
-        return False, "deadline_unavailable"
-    return False, "deadline_missing"
+    if deadline is None or deadline == "":
+        return False, "deadline_missing"
+    text = str(deadline).strip()
+    if text.lower() in {"none", "null", "n/a", "unknown"}:
+        return False, "deadline_unusable"
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return False, "deadline_unparseable"
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    if parsed < datetime.now(timezone.utc):
+        return False, "deadline_expired"
+    return True, "deadline_parseable_future"
 
 
-def _fee_blocked(row: dict[str, Any]) -> bool:
-    if row.get("application_fee") not in (None, "", 0, 0.0, False):
-        return True
+def _no_fee_evidence(row: dict[str, Any]) -> tuple[bool, str, bool]:
+    """Require explicit verified no-fee evidence. Unknown ⇒ unverified."""
     if row.get("has_application_fee") is True:
-        return True
+        return False, "has_application_fee_true", False
+    fee_val = row.get("application_fee")
+    if fee_val not in (None, "", False, 0, 0.0):
+        try:
+            if float(fee_val) > 0:
+                return False, "application_fee_positive", False
+        except (TypeError, ValueError):
+            return False, "application_fee_unverified", True
+
     blob = " ".join(
         str(row.get(k) or "")
         for k in (
@@ -106,9 +162,27 @@ def _fee_blocked(row: dict[str, Any]) -> bool:
             "rationale",
             "service_requirements",
             "opportunity_title",
+            "fee_status",
+            "application_fee_status",
         )
     )
-    return bool(_FEE_HINT.search(blob))
+    if _FEE_HINT.search(blob):
+        return False, "fee_language_detected", False
+
+    # Affirmative no-fee evidence required.
+    if row.get("no_application_fee") is True:
+        return True, "no_application_fee_flag", False
+    if row.get("has_application_fee") is False:
+        return True, "has_application_fee_false", False
+    if fee_val in (0, 0.0, False) and row.get("application_fee_verified") is True:
+        return True, "zero_fee_verified", False
+    if str(row.get("fee_status") or "").lower() in {"none", "no_fee", "waived", "not_required"}:
+        return True, "fee_status_none", False
+    if _NO_FEE_HINT.search(blob):
+        return True, "no_fee_language", False
+    if fee_val in (0, 0.0) and row.get("application_fee_verified") is not True:
+        return False, "zero_fee_unverified", True
+    return False, "no_fee_evidence_missing", True
 
 
 def _buyer_requirements_present(row: dict[str, Any]) -> bool:
@@ -118,68 +192,76 @@ def _buyer_requirements_present(row: dict[str, Any]) -> bool:
             return True
         if isinstance(value, str) and value.strip():
             return True
-    # Procurement notices often carry requirements in rationale / summary when structured field absent.
-    rationale = str(row.get("rationale") or row.get("summary") or "").strip()
-    return len(rationale) >= 40
+    return False
 
 
 def _mandatory_eligibility_ok(row: dict[str, Any]) -> tuple[bool, str]:
+    """Require affirmative eligibility evidence — absence of disqualification is insufficient."""
     if row.get("is_synthetic") is True:
         return False, "synthetic_record"
-    if str(row.get("filter_status") or "").lower() not in {"", "qualified"}:
-        # verified_eligible_items should already be qualified; reject other statuses.
-        if str(row.get("filter_status") or "").lower() != "qualified":
-            return False, "not_filter_qualified"
+    if row.get("verified_eligible_contract") is not True:
+        return False, "verified_eligible_contract_not_affirmative"
+    if str(row.get("filter_status") or "").lower() != "qualified":
+        return False, "filter_status_not_qualified"
     buyer = str(row.get("buyer_kind") or "").lower()
-    if buyer == "employment":
-        return False, "employment_buyer"
+    if buyer != "contract":
+        return False, "buyer_kind_not_contract"
+    # Optional explicit mandatory flag when present must be true.
+    if "mandatory_eligibility_met" in row and row.get("mandatory_eligibility_met") is not True:
+        return False, "mandatory_eligibility_met_not_true"
+    if "eligibility_verified" in row and row.get("eligibility_verified") is not True:
+        return False, "eligibility_verified_not_true"
     text = " ".join(
         str(row.get(k) or "")
         for k in ("opportunity_title", "service_requirements", "qualification_or_rejection_reason", "summary")
     )
-    if _EMPLOYMENT_HINT.search(text) and buyer != "contract":
+    if _EMPLOYMENT_HINT.search(text):
         return False, "employment_signal"
     reason = str(row.get("qualification_or_rejection_reason") or "").lower()
     if "ordinary_employment" in reason or "application_fee" in reason:
         return False, "disqualifying_reason"
-    if row.get("verified_eligible_contract") is False:
-        return False, "not_verified_eligible"
-    return True, "eligible"
+    return True, "affirmative_eligible"
 
 
 def evaluate_buyer_lead_qualification(row: dict[str, Any]) -> dict[str, Any]:
-    """Return structured qualification decision. Missing score ⇒ unverified (not defaulted)."""
+    """Return structured qualification decision. Missing evidence ⇒ unverified/not qualified."""
     score = _parse_contract_score(row)
+    official_ok, official_code = _has_official_source(row)
+    deadline_ok, deadline_code = _deadline_ok(row)
+    no_fee_ok, no_fee_code, fee_unverified = _no_fee_evidence(row)
+    elig_ok, elig_code = _mandatory_eligibility_ok(row)
+    requirements_ok = _buyer_requirements_present(row)
+
     checks: dict[str, Any] = {
         "qualification_score": score,
-        "score_evidence": "present" if score is not None else "missing_or_invalid",
-        "official_source": _has_official_source(row),
-        "deadline": None,
-        "no_application_fee": not _fee_blocked(row),
-        "buyer_requirements": _buyer_requirements_present(row),
-        "mandatory_eligibility": None,
+        "score_evidence": "present" if score is not None else "missing_invalid_or_out_of_range",
+        "official_source": {"ok": official_ok, "code": official_code},
+        "deadline": {"ok": deadline_ok, "code": deadline_code},
+        "no_application_fee": {"ok": no_fee_ok, "code": no_fee_code, "unverified": fee_unverified},
+        "buyer_requirements": requirements_ok,
+        "mandatory_eligibility": {"ok": elig_ok, "code": elig_code},
         "not_synthetic": row.get("is_synthetic") is not True,
         "meets_threshold": False,
     }
-    deadline_ok, deadline_code = _deadline_ok(row)
-    checks["deadline"] = {"ok": deadline_ok, "code": deadline_code}
-    elig_ok, elig_code = _mandatory_eligibility_ok(row)
-    checks["mandatory_eligibility"] = {"ok": elig_ok, "code": elig_code}
 
     blockers: list[str] = []
+    unverified_reasons: list[str] = []
     if score is None:
-        blockers.append("missing_qualification_score")
+        blockers.append("missing_invalid_or_out_of_range_qualification_score")
+        unverified_reasons.append("qualification_score")
     elif score < float(QUALIFICATION_THRESHOLD):
         blockers.append(f"below_threshold_{QUALIFICATION_THRESHOLD}")
     else:
         checks["meets_threshold"] = True
-    if not checks["official_source"]:
-        blockers.append("official_source_unverified")
+    if not official_ok:
+        blockers.append(f"official_source:{official_code}")
     if not deadline_ok:
         blockers.append(f"deadline:{deadline_code}")
-    if not checks["no_application_fee"]:
-        blockers.append("application_fee_or_pay_to_apply")
-    if not checks["buyer_requirements"]:
+    if not no_fee_ok:
+        blockers.append(f"fee:{no_fee_code}")
+        if fee_unverified:
+            unverified_reasons.append("application_fee")
+    if not requirements_ok:
         blockers.append("buyer_requirements_missing")
     if not elig_ok:
         blockers.append(f"eligibility:{elig_code}")
@@ -189,7 +271,8 @@ def evaluate_buyer_lead_qualification(row: dict[str, Any]) -> dict[str, Any]:
     qualified = not blockers
     return {
         "qualified": qualified,
-        "unverified": score is None,
+        "unverified": bool(unverified_reasons),
+        "unverified_reasons": unverified_reasons,
         "contract_score": score,
         "growth_score": None if score is None else max(0, min(100, int(round(score * 10)))),
         "checks": checks,
@@ -212,6 +295,7 @@ def persist_buyer_leads_from_research(
     updated = 0
     skipped = 0
     unverified = 0
+    synthetic_isolated = 0
     rejected: list[dict[str, Any]] = []
     leads: list[dict[str, Any]] = []
 
@@ -232,7 +316,14 @@ def persist_buyer_leads_from_research(
         if decision.get("unverified"):
             unverified += 1
             skipped += 1
-            rejected.append({"fingerprint": fingerprint, "company": company, "blockers": decision["blockers"]})
+            rejected.append(
+                {
+                    "fingerprint": fingerprint,
+                    "company": company,
+                    "blockers": decision["blockers"],
+                    "unverified_reasons": decision.get("unverified_reasons"),
+                }
+            )
             continue
         if not decision.get("qualified"):
             skipped += 1
@@ -245,10 +336,22 @@ def persist_buyer_leads_from_research(
             .filter_by(organization_id=organization_id, fingerprint=fingerprint)
             .one_or_none()
         )
-        # Never upgrade a synthetic row into a genuine lead without full qualification
-        # (already passed) — clear synthetic only when checks succeed.
         summary = str(row.get("rationale") or row.get("summary") or row.get("qualification_or_rejection_reason") or "")[:500]
         source_name = str(row.get("source") or row.get("provider") or "research_history")[:120]
+
+        # Preserve synthetic isolation — never convert synthetic → genuine.
+        if existing is not None and existing.is_synthetic is True:
+            synthetic_isolated += 1
+            skipped += 1
+            rejected.append(
+                {
+                    "fingerprint": fingerprint,
+                    "company": company,
+                    "blockers": ["existing_synthetic_isolated"],
+                }
+            )
+            continue
+
         if existing is None:
             prospect = GaEngineProspect(
                 id=str(uuid4()),
@@ -284,13 +387,7 @@ def persist_buyer_leads_from_research(
                 }
             )
         else:
-            if existing.is_synthetic and not decision["qualified"]:
-                skipped += 1
-                continue
             changed = False
-            if existing.is_synthetic:
-                existing.is_synthetic = False
-                changed = True
             if existing.status in {"discovered", "disqualified", "capped"}:
                 existing.status = "qualified"
                 changed = True
@@ -303,6 +400,11 @@ def persist_buyer_leads_from_research(
             if source_url and (not existing.source_url or existing.source_url.startswith("research://")):
                 existing.source_url = source_url
                 changed = True
+            # Guard: never flip synthetic flag on update path.
+            if existing.is_synthetic:
+                synthetic_isolated += 1
+                skipped += 1
+                continue
             if changed:
                 existing.updated_at = datetime.now(timezone.utc)
                 updated += 1
@@ -344,11 +446,13 @@ def persist_buyer_leads_from_research(
         "buyer_leads_updated": updated,
         "skipped": skipped,
         "unverified_missing_score": unverified,
+        "synthetic_records_isolated": synthetic_isolated,
         "rejected_sample": rejected[:15],
         "growth_engine_prospects_genuine": genuine,
         "growth_engine_prospects_synthetic": synthetic,
         "minimum_contract_qualification_threshold": QUALIFICATION_THRESHOLD,
         "score_fallback_forbidden": True,
+        "synthetic_conversion_forbidden": True,
         "leads": leads[:20],
         "lane_labels": {
             "research_matches": "Work & Revenue / opportunity research history (not Growth prospects until bridged)",

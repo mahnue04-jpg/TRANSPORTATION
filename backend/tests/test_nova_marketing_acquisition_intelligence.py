@@ -185,6 +185,7 @@ def _eligible_row(**overrides):
         "filter_status": "qualified",
         "verified_eligible_contract": True,
         "is_synthetic": False,
+        "no_application_fee": True,
         "application_deadline": "2027-06-01T00:00:00+00:00",
         "deadline_available": True,
         "service_requirements": "Managed CRM support, reporting, and website operations for clinic network.",
@@ -203,7 +204,7 @@ def test_missing_qualification_score_stays_unverified_no_threshold_fallback():
     assert decision["unverified"] is True
     assert decision["qualified"] is False
     assert decision["contract_score"] is None
-    assert "missing_qualification_score" in decision["blockers"]
+    assert "missing_invalid_or_out_of_range_qualification_score" in decision["blockers"]
     assert decision["minimum_contract_qualification_threshold"] == QUALIFICATION_THRESHOLD
 
 
@@ -253,10 +254,89 @@ def test_synthetic_and_fee_records_are_not_promoted():
     assert synthetic["qualified"] is False
     assert "synthetic_forbidden" in synthetic["blockers"]
     fee = evaluate_buyer_lead_qualification(
-        _eligible_row(qualification_or_rejection_reason="Rejected: application fee required")
+        _eligible_row(qualification_or_rejection_reason="Rejected: application fee required", no_application_fee=False)
     )
     assert fee["qualified"] is False
-    assert "application_fee_or_pay_to_apply" in fee["blockers"]
+    assert any("fee" in b for b in fee["blockers"])
+    # Drop the affirmative flag entirely — unknown fees stay unverified.
+    unknown_fee = evaluate_buyer_lead_qualification(
+        {k: v for k, v in _eligible_row().items() if k != "no_application_fee"}
+    )
+    assert unknown_fee["qualified"] is False
+    assert unknown_fee["unverified"] is True
+    assert "application_fee" in unknown_fee["unverified_reasons"]
+
+
+def test_deadline_score_source_and_eligibility_gates():
+    from app.core.nova.central_intelligence.marketing_acquisition.buyer_leads import (
+        evaluate_buyer_lead_qualification,
+    )
+
+    assert evaluate_buyer_lead_qualification(_eligible_row(application_deadline="not-a-date"))["qualified"] is False
+    assert any("deadline_unparseable" in b for b in evaluate_buyer_lead_qualification(
+        _eligible_row(application_deadline="not-a-date")
+    )["blockers"])
+    assert any("deadline_expired" in b for b in evaluate_buyer_lead_qualification(
+        _eligible_row(application_deadline="2020-01-01T00:00:00+00:00")
+    )["blockers"])
+    assert evaluate_buyer_lead_qualification(_eligible_row(qualification_score=float("nan")))["contract_score"] is None
+    assert evaluate_buyer_lead_qualification(_eligible_row(qualification_score=95))["contract_score"] is None
+    assert evaluate_buyer_lead_qualification(
+        _eligible_row(official_url="https://random-blog.example/rfp", source="mn_osp")
+    )["qualified"] is False
+    assert evaluate_buyer_lead_qualification(
+        _eligible_row(verified_eligible_contract=None, filter_status="qualified")
+    )["qualified"] is False
+    ok = evaluate_buyer_lead_qualification(_eligible_row())
+    assert ok["qualified"] is True
+
+
+def test_synthetic_prospect_never_converted_to_genuine():
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import StaticPool
+    from uuid import uuid4
+
+    from app.core.nova.central_intelligence.marketing_acquisition.buyer_leads import (
+        persist_buyer_leads_from_research,
+    )
+    from app.core.nova.growth_agent.models import GaEngineProspect
+    from app.core.nova.growth_agent.schema_ensure import ensure_growth_agent_schema
+    from app.core.nova.work_revenue.providers import opportunity_fingerprint
+
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    ensure_growth_agent_schema(bind=engine)
+    db = sessionmaker(bind=engine)()
+    org = "org-synth-iso"
+    row = _eligible_row()
+    fp = opportunity_fingerprint(
+        organization_id=org,
+        company_name=row["company_or_organization"],
+        opportunity_title=row["opportunity_title"],
+        source_url=row["official_url"],
+    )
+    db.add(
+        GaEngineProspect(
+            id=str(uuid4()),
+            organization_id=org,
+            fingerprint=fp,
+            company_name=row["company_or_organization"],
+            title=row["opportunity_title"],
+            source_url=row["official_url"],
+            source_name="demo",
+            score=50,
+            status="discovered",
+            is_synthetic=True,
+        )
+    )
+    db.commit()
+    result = persist_buyer_leads_from_research(db, org, {"verified_eligible_items": [row]})
+    assert result["buyer_leads_created"] == 0
+    assert result["synthetic_records_isolated"] >= 1
+    assert result["synthetic_conversion_forbidden"] is True
+    existing = db.query(GaEngineProspect).filter_by(organization_id=org, fingerprint=fp).one()
+    assert existing.is_synthetic is True
+    db.close()
 
 
 def test_google_maps_hard_disabled_and_connection_states():
@@ -273,9 +353,41 @@ def test_google_maps_hard_disabled_and_connection_states():
     assert maps["operational"] is not True
     assert maps["failure"]["code"] == "maps_hard_disabled"
     assert normalize_connection_state({"status": "unconfigured"}) == "unconfigured"
-    assert normalize_connection_state({"status": "connected_readonly", "operational": True}) == "successfully_connected"
+    assert normalize_connection_state({
+        "status": "connected_readonly",
+        "operational": True,
+        "retrieval_succeeded": True,
+        "last_successful_sync_utc": "2026-11-30T00:00:00+00:00",
+    }) == "successfully_connected"
+    assert normalize_connection_state({
+        "status": "connected_readonly",
+        "credentials_configured": True,
+        "operational": False,
+    }) != "successfully_connected"
     assert normalize_connection_state({"status": "expired"}) == "expired"
     assert normalize_connection_state({"status": "auth_failed", "failure": {"code": "x"}}) == "failed"
+
+
+def test_mailbox_authorization_requires_authorized_inbox():
+    from app.core.nova.central_intelligence.marketing_acquisition.correspondence import (
+        verify_mailbox_authorization,
+    )
+
+    assert verify_mailbox_authorization(
+        organization_id="org-a",
+        account_email="biz@amicor.example",
+        authorized_inbox="biz@amicor.example",
+    )["authorized"] is True
+    assert verify_mailbox_authorization(
+        organization_id="org-a",
+        account_email="personal@gmail.com",
+        authorized_inbox="biz@amicor.example",
+    )["authorized"] is False
+    assert verify_mailbox_authorization(
+        organization_id="org-a",
+        account_email="biz@amicor.example",
+        authorized_inbox=None,
+    )["authorized"] is False
 
 
 def test_google_env_tokens_refuse_cross_org(monkeypatch):
