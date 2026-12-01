@@ -15,6 +15,7 @@ from app.core.nova.central_intelligence.background_ops import (
     load_automatic_reports,
     load_last_discovery_cycle,
 )
+from app.core.nova.central_intelligence.contract_execution import contract_execution_snapshot
 from app.core.nova.central_intelligence.flags import (
     central_intelligence_enabled,
     synthetic_fulfillment_enabled,
@@ -152,6 +153,19 @@ class CentralIntelligenceService:
         # Read-only retrieval — dashboard open must not run discovery or create reports.
         automatic_reports = load_automatic_reports(self.db, organization_id)
         wr_discovery = load_last_discovery_cycle(self.db, organization_id)
+        try:
+            contract_execution = contract_execution_snapshot(ensure=True)
+        except Exception as exc:
+            contract_execution = {
+                "available": False,
+                "error": type(exc).__name__,
+                "mode": "demonstration_and_preparation_only",
+                "live_tender_submission": False,
+                "contract_acceptance": False,
+                "charge": False,
+                "live_email": False,
+                "candidates": [],
+            }
 
         persistence = []
         for prospect in prospects[:8]:
@@ -282,6 +296,13 @@ class CentralIntelligenceService:
         )
         if (finance.get("period_summaries") or {}).get("available") is False:
             insights.append("Period revenue rollups are unavailable and are not shown as zero.")
+        cex_candidates = contract_execution.get("candidates") or []
+        if cex_candidates:
+            insights.append(
+                f"Contract Execution Intelligence has {len(cex_candidates)} demonstration preparation package(s) "
+                "with downloadable artifacts. Live tender submission stays disabled."
+            )
+            next_actions.append("Review demonstration contract packages under Contracts and Operations before any owner decision.")
         next_actions.append("Keep live email and customer charges disabled until separately authorized.")
         master_intelligence = {
             "summary": (
@@ -295,7 +316,9 @@ class CentralIntelligenceService:
                 "Central Intelligence is coordinating Growth, Work & Revenue, and Operations "
                 "in private read-only mode. Research totals separate raw evaluations, unique "
                 "opportunities, verified eligible contracts, and actual customers. "
-                "Live customer messaging and charges remain off."
+                "Contract Execution Intelligence adds demonstration preparation packages with "
+                "transparent scoring and QA gates. Live customer messaging, charges, and tender "
+                "submissions remain off."
             ),
             "insights": insights,
             "alerts": alerts,
@@ -429,6 +452,7 @@ class CentralIntelligenceService:
             "shared_opportunity_persistence": persistence,
             "contracts_and_proposals": contracts,
             "contracts_and_deliveries": contracts,
+            "contract_execution_intelligence": contract_execution,
             "operations_and_deliveries": ops_deliveries,
             "financial_intelligence": finance,
             "product_management": {

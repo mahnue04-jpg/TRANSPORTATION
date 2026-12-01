@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -14,6 +15,12 @@ from app.auth import (
     UserContext,
     get_current_user_context,
     require_any_role,
+)
+from app.core.nova.central_intelligence.contract_execution import (
+    contract_execution_snapshot,
+    get_artifact_path,
+    list_artifacts,
+    run_demonstration,
 )
 from app.core.nova.central_intelligence.flags import central_intelligence_enabled
 from app.core.nova.central_intelligence.security import assert_executive_owner
@@ -146,3 +153,50 @@ def ci_assistant(
         message=body.message,
         actor_user_id=user.user_id,
     )
+
+
+@router.get("/contract-execution")
+def ci_contract_execution(
+    user: UserContext = Depends(require_ci_owner),
+) -> dict[str, Any]:
+    """Contract preparation/demonstration status. No live tender submission."""
+    _ = user
+    return contract_execution_snapshot(ensure=True)
+
+
+@router.post("/contract-execution/demonstrations/{demo_id}/run")
+def ci_run_contract_demo(
+    demo_id: str,
+    user: UserContext = Depends(require_ci_owner),
+) -> dict[str, Any]:
+    """Regenerate a demonstration package with genuine artifacts (local only)."""
+    _ = user
+    try:
+        result = run_demonstration(demo_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    result["artifacts"] = list_artifacts(demo_id)
+    result["live_tender_submission"] = False
+    result["contract_acceptance"] = False
+    result["charge"] = False
+    result["live_email"] = False
+    return result
+
+
+@router.get("/contract-execution/artifacts/{demo_id}/{filename}")
+def ci_download_contract_artifact(
+    demo_id: str,
+    filename: str,
+    user: UserContext = Depends(require_ci_owner),
+) -> FileResponse:
+    """Download a demonstration artifact. Not a live customer delivery."""
+    _ = user
+    try:
+        path = get_artifact_path(demo_id, filename)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return FileResponse(path, filename=path.name)

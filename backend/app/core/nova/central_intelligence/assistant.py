@@ -125,14 +125,28 @@ def assistant_answer(snapshot: dict[str, Any], message: str) -> dict[str, Any]:
         sources += ["opportunity_research_history", "sales_pipeline", "customers_and_opportunities"]
         if eligible:
             recommendations.append("Inspect verified eligible contracts and official source links before any application")
-    elif any(k in text for k in ("contract", "proposal", "handoff", "signed")):
+    elif any(k in text for k in ("contract", "proposal", "handoff", "signed", "kentucky", "worcester", "editorial", "technology assessment", "execution intelligence")):
         unsigned = [c for c in contracts if not c.get("signed")]
+        cex = snapshot.get("contract_execution_intelligence") or {}
+        candidates = cex.get("candidates") or []
+        demo_lines = []
+        for row in candidates[:4]:
+            demo_lines.append(
+                f"{row.get('title')}: score before {row.get('capability_score_before')} → after {row.get('capability_score_after')}; "
+                f"delivery readiness {row.get('delivery_readiness')}; artifacts {len(row.get('artifacts') or [])}."
+            )
         answer = (
             f"There are {len(contracts)} proposal or contract records. "
             f"{len(unsigned)} are not signed contracts. "
-            "Central Intelligence never auto-signs agreements."
+            "Central Intelligence never auto-signs agreements. "
+            + (
+                "Contract Execution Intelligence demonstration packages: " + " ".join(demo_lines)
+                if demo_lines
+                else "Contract Execution demonstration packages are not loaded yet."
+            )
+            + " Live tender submission and contract acceptance remain disabled. Demonstration samples are not client projects."
         )
-        sources += ["contracts_and_proposals"]
+        sources += ["contracts_and_proposals", "contract_execution_intelligence"]
     elif any(k in text for k in ("approv", "decision", "pending")):
         pending = (snapshot.get("approval_center") or {}).get("pending") or []
         durable = (snapshot.get("approval_center") or {}).get("durable_owner_approvals") or []

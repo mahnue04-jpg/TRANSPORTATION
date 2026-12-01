@@ -514,6 +514,8 @@
     const contracts = data.contracts_and_proposals || data.contracts_and_deliveries || [];
     const actualContracts = contracts.filter((c) => c.record_kind !== "simulated");
     const simulatedContracts = contracts.filter((c) => c.record_kind === "simulated");
+    const cex = data.contract_execution_intelligence || {};
+    const cexCandidates = cex.candidates || [];
     const renderContract = (row) => `
       <article class="card">
         <h3>${escapeHtml(row.company_name || "Customer pending")}</h3>
@@ -524,14 +526,31 @@
         <p>Owner decision required: ${row.owner_decision_required ? "Yes" : "No"}</p>
         <div class="meta"><span class="tag ${row.record_kind === "simulated" ? "sim" : "actual"}">${escapeHtml(row.record_kind || "actual")}</span></div>
       </article>`;
-    $("contracts-content").innerHTML = contracts.length
-      ? `<div class="card-list">
-          <h3 class="hint">Actual proposals and contracts (${actualContracts.length})</h3>
-          ${actualContracts.map(renderContract).join("") || emptyState("No actual contracts yet.")}
-          <h3 class="hint">Simulated records (${simulatedContracts.length})</h3>
-          ${simulatedContracts.map(renderContract).join("") || emptyState("No simulated contracts.")}
-        </div>`
-      : emptyState("No contracts or proposals are recorded yet. Nothing here is signed.");
+    const renderCex = (row) => `
+      <article class="card">
+        <h3>${escapeHtml(row.title || "Contract preparation package")}</h3>
+        <p>Demonstration only — not a client project or historical reference.</p>
+        <p>Capability score (raw components): ${displayValue(row.capability_score_before)} → ${displayValue(row.capability_score_after)} / 10 (threshold 8.5). Effective score while mandatory gates remain unmet: ${displayValue(row.capability_score_after_effective ?? row.capability_score_before_effective)} · Qualified: ${row.qualified ? "Yes" : "No"}</p>
+        <p>Tender status: ${escapeHtml(row.tender_preparation_status || "demonstration_only")}</p>
+        <p>Delivery readiness: ${escapeHtml(row.delivery_readiness || "unavailable")}</p>
+        <p>QA blocking: ${escapeHtml(((row.quality_control || {}).blocking_issues || []).join(", ") || "None listed")}</p>
+        <p>Owner decisions: ${escapeHtml((row.required_owner_decisions || []).join("; ") || "None listed")}</p>
+        <p>Artifacts: ${(row.artifacts || []).length ? (row.artifacts || []).slice(0, 8).map((a) => `<a href="${escapeHtml(a.download_path)}">${escapeHtml(a.name)}</a>`).join(" · ") : "None yet"}</p>
+      </article>`;
+    $("contracts-content").innerHTML = `
+      <div class="card" style="margin-bottom:0.75rem">
+        <h3>Contract Execution Intelligence</h3>
+        <p>${escapeHtml(cex.executive_summary || "Contract preparation and demonstration packages.")}</p>
+        <p class="hint">Live tender submission: off · Contract acceptance: off · Fabricated references: forbidden</p>
+      </div>
+      <div class="card-list">
+        <h3 class="hint">Preparation candidates (${cexCandidates.length})</h3>
+        ${cexCandidates.map(renderCex).join("") || emptyState("No contract preparation packages are available yet.")}
+        <h3 class="hint">Actual proposals and contracts (${actualContracts.length})</h3>
+        ${actualContracts.map(renderContract).join("") || emptyState("No actual contracts yet.")}
+        <h3 class="hint">Simulated records (${simulatedContracts.length})</h3>
+        ${simulatedContracts.map(renderContract).join("") || emptyState("No simulated contracts.")}
+      </div>`;
     });
     if (contractsErr) markFail("contracts", contractsErr, ["contracts-content"]);
 
@@ -539,14 +558,26 @@
     const ops = data.operations_and_deliveries || {};
     const opsSummary = ops.summary || {};
     const opsItems = ops.items || [];
+    const cex = data.contract_execution_intelligence || {};
+    const cexPlans = (cex.candidates || []).map((row) => `
+      <article class="card">
+        <h3>${escapeHtml(row.title || "Execution package")}</h3>
+        <p>Workstreams and QA gates are packaged in the demonstration artifacts.</p>
+        <p>Partner requirements: ${escapeHtml((row.professional_partner_requirements || []).join("; ") || "None listed")}</p>
+        <p>Improvement assignments: ${escapeHtml((row.improvement_assignments || []).slice(0, 3).join("; ") || "None listed")}</p>
+        <div class="meta"><span class="tag sim">demonstration</span></div>
+      </article>`).join("");
     $("operations-content").innerHTML = `
       <div class="metrics">
         ${metric("Assigned work", displayValue(opsSummary.assigned_from_lifecycle ?? opsItems.length))}
         ${metric("Commercial readiness", opsSummary.tables_ready ? "Ready" : `<span class="unavailable">Unavailable</span>`)}
         ${metric("Autonomous execution", opsSummary.execution_disabled === false ? "Enabled" : "Disabled")}
         ${metric("Completed deliverables", displayValue(opsItems.filter((i) => String(i.stage || "").includes("complete") || String(i.stage || "").includes("closed")).length))}
+        ${metric("Contract demos", displayValue((cex.candidates || []).length))}
       </div>
       <div class="card-list" style="margin-top:0.75rem">
+        <h3 class="hint">Contract execution decomposition (demonstration)</h3>
+        ${cexPlans || emptyState("No demonstration execution packages yet.")}
         ${opsItems.length ? opsItems.map((item) => `
           <article class="card">
             <h3>Delivery item</h3>
@@ -556,7 +587,7 @@
           </article>`).join("") : emptyState("No assigned delivery work is visible for this account yet.")}
       </div>
       <details class="diagnostics"><summary>Technical diagnostics</summary>
-        <p class="hint">Synthetic fulfillment flag: ${opsSummary.synthetic_fulfillment_enabled ? "on" : "off"}. Advisory only: ${opsSummary.advisory_only ? "yes" : "no"}.</p>
+        <p class="hint">Synthetic fulfillment flag: ${opsSummary.synthetic_fulfillment_enabled ? "on" : "off"}. Advisory only: ${opsSummary.advisory_only ? "yes" : "no"}. Live tender submission remains off.</p>
       </details>
     `;
     });
