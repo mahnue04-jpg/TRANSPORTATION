@@ -96,6 +96,29 @@ function report(v,r){
  if(r.remaining<0)summary="FMS-reported spending already exceeds the entered authorization by "+money(-r.remaining)+". Review official FMS records and contact the consultation services provider immediately; this estimate cannot authorize additional spending.";
  else if(r.maxHours!==null&&v.hours>r.maxHours&&r.monthsLeft>0)summary+=" The illustrative weekly-hour upper bound at these entered costs is "+r.maxHours+" hours; this is NOT your authorized service-hours limit. Confirm any schedule change with your FMS and consultation services provider.";
  el("interpretation").textContent=summary;
+ // Local planning insights use the exact same calculated scenario; no external AI.
+ var insights=[];
+ if(r.remaining<0)insights.push("Reported spending already exceeds the entered budget by "+money(-r.remaining)+".");
+ if(r.variance<0)insights.push("Projected shortfall: "+money(-r.variance)+". Review the assumptions with your FMS and consultation services provider.");
+ else insights.push("Projected unallocated amount: "+money(r.variance)+". This is not permission to spend.");
+ if(r.monthsLeft>0){
+   insights.push("Estimated recurring monthly cost: "+money(r.monthly)+". One-time purchases are excluded from this monthly figure.");
+   if(r.remaining>=0&&r.monthly>0){
+     var recurringFunds=Math.max(0,r.remaining-v.onetime);
+     var covered=Math.min(r.monthsLeft,Math.floor(recurringFunds/r.monthly));
+     insights.push("At the entered assumptions, the remaining budget after planned one-time purchases covers "+covered+" full recurring-cost months out of "+r.monthsLeft+". Timing of actual expenses may differ.");
+   }
+ }
+ if(r.alternative)insights.push("Alternative scenario changes projected costs by "+money(r.alternative.difference)+". Its projected budget difference is "+money(r.alternative.variance)+".");
+ if(rec.unexpected>0||(!rec.complete&&rec.expected>0))insights.push("FMS reconciliation is incomplete or contains misplaced month entries; verify source reports.");
+ else if(rec.complete&&Math.abs(rec.difference)>0.01)insights.push("FMS totals differ from entered spending by "+money(rec.difference)+"; verify the source figures.");
+ var local=el("localBudgetInsights");
+ if(!local){
+   local=document.createElement("div");local.id="localBudgetInsights";local.className="summary";local.setAttribute("role","status");
+   el("interpretation").insertAdjacentElement("afterend",local);
+ }
+ local.textContent="Budget planning assistant (fictional evaluation): "+insights.join(" ")+" Estimates only; not service or purchase authorization.";
+
  el("status").textContent="Calculated from the values entered in this browser. Nothing was submitted to AMICOR or DHS.";
 }
 form.addEventListener("submit",function(event){
