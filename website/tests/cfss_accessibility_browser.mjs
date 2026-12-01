@@ -36,7 +36,7 @@ try {
   await page.getByRole("button",{name:"Apply weekly schedule to forecast"}).click();
   assert.equal(await page.locator("#hours").inputValue(),"40");
   assert.match(await page.locator("#rMonthly").innerText(),/4,256/);
-  assert.match(await page.locator("#rVariance").innerText(),/-254/);
+  assert.equal((await page.locator("#rVariance").innerText()).trim(),"-$254.00");
   await page.locator("#scheduleDay0").fill("25");
   await page.getByRole("button",{name:"Apply weekly schedule to forecast"}).click();
   assert.equal(await page.locator("#hours").inputValue(),"40","Invalid schedule must not replace prior forecast");
