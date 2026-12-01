@@ -22,6 +22,7 @@ from app.core.nova.central_intelligence.contract_execution import (
     list_artifacts,
     run_demonstration,
 )
+from app.core.nova.central_intelligence.marketing_acquisition import marketing_acquisition_snapshot
 from app.core.nova.central_intelligence.flags import central_intelligence_enabled
 from app.core.nova.central_intelligence.security import assert_executive_owner
 from app.core.nova.central_intelligence.service import CentralIntelligenceService
@@ -162,6 +163,25 @@ def ci_contract_execution(
     """Contract preparation/demonstration status. No live tender submission."""
     _ = user
     return contract_execution_snapshot(ensure=True)
+
+
+@router.get("/marketing-acquisition")
+def ci_marketing_acquisition(
+    user: UserContext = Depends(require_ci_owner),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Marketing connector audit and acquisition intelligence. No publish/send/charge."""
+    org = _org(user)
+    snap = CentralIntelligenceService(db).workspace_snapshot(org)
+    payload = snap.get("marketing_and_customer_acquisition") or marketing_acquisition_snapshot(
+        organization_id=org,
+        db=db,
+    )
+    payload["live_email"] = False
+    payload["charge"] = False
+    payload["auto_submit"] = False
+    payload["external_publishing_enabled"] = False
+    return payload
 
 
 @router.post("/contract-execution/demonstrations/{demo_id}/run")

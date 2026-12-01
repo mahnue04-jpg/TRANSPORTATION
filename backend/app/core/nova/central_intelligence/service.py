@@ -30,6 +30,7 @@ from app.core.nova.central_intelligence.growth_readiness import growth_business_
 from app.core.nova.central_intelligence.health import verify_agent_health
 from app.core.nova.central_intelligence.lifecycle import build_lifecycle, sales_pipeline
 from app.core.nova.central_intelligence.mailbox_ops import business_mailbox_status
+from app.core.nova.central_intelligence.marketing_acquisition import marketing_acquisition_snapshot
 from app.core.nova.central_intelligence.opportunity_research import (
     commercial_review_pipeline,
     opportunity_research_history,
@@ -453,6 +454,13 @@ class CentralIntelligenceService:
             "contracts_and_proposals": contracts,
             "contracts_and_deliveries": contracts,
             "contract_execution_intelligence": contract_execution,
+            "marketing_and_customer_acquisition": marketing_acquisition_snapshot(
+                organization_id=organization_id,
+                opportunity_research=opportunity_research,
+                mailbox_operations=mailbox,
+                growth_prospects=prospects if isinstance(prospects, list) else [],
+                db=self.db,
+            ),
             "operations_and_deliveries": ops_deliveries,
             "financial_intelligence": finance,
             "product_management": {

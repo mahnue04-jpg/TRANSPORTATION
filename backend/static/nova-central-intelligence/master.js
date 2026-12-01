@@ -196,6 +196,7 @@
       "customers-content", "opportunity-research", "mailbox-diagnostics",
       "pipeline-visual", "pipeline-metrics", "contracts-content",
       "operations-content", "finance-lanes", "finance-metrics", "products-content",
+      "marketing-content",
       "approvals-list", "security-content", "security-diagnostics", "reports-content",
       "reports-diagnostics", "assistant-out", "settings-content", "settings-diagnostics",
       "session-card",
@@ -653,6 +654,92 @@
     }).join("")}</div>`;
     });
     if (productsErr) markFail("products", productsErr, ["products-content"]);
+
+    let marketingErr = runSection("marketing", () => {
+    const mkt = data.marketing_and_customer_acquisition || {};
+    const health = mkt.connector_health || {};
+    const social = mkt.connected_social_accounts || [];
+    const google = mkt.google_ecosystem || [];
+    const leads = mkt.qualified_leads || {};
+    const demand = mkt.market_demand_research || {};
+    const calendar = mkt.content_calendars || {};
+    const drive = mkt.google_drive_document_intelligence || {};
+    const campaigns = mkt.campaign_tracking || {};
+    const unavailable = (mkt.unavailable_metrics || []).map((item) => `<li>${escapeHtml(item)}: unavailable</li>`).join("");
+    const socialCards = social.map((row) => `
+      <article class="card">
+        <h3>${escapeHtml(row.platform || "Platform")}</h3>
+        <p>Status: ${escapeHtml(row.status || "unknown")}</p>
+        <p>Credentials configured: ${row.credentials_configured ? "Yes (presence only)" : "No"}</p>
+        <p>Hosted runtime ready: ${row.hosted_runtime_ready ? "Yes" : "No"}</p>
+        <p>Supported: ${escapeHtml((row.supported_actions || []).join(", ") || "none")}</p>
+        <p class="hint">${escapeHtml(row.platform_restrictions || "")}</p>
+      </article>`).join("");
+    const googleCards = google.map((row) => `
+      <article class="card">
+        <h3>${escapeHtml(row.platform || "Google service")}</h3>
+        <p>Status: ${escapeHtml(row.status || "unknown")}</p>
+        <p>Potential charges: ${escapeHtml(row.potential_charges || "none_confirmed")}</p>
+        <p class="hint">${escapeHtml(row.platform_restrictions || "")}</p>
+      </article>`).join("");
+    const leadRows = (leads.qualified_leads || []).slice(0, 8).map((row) => `
+      <article class="card">
+        <h3>${escapeHtml(row.company || "Organization")}</h3>
+        <p>${escapeHtml(row.title || "Opportunity")}</p>
+        <p>Buying signal: ${escapeHtml(row.buying_signal || "n/a")}</p>
+        <p>Contact route: ${escapeHtml(row.contact_route || "official source only")}</p>
+        <p>Auto-submit: off · Fabricated: no</p>
+      </article>`).join("");
+    const upcoming = (mkt.upcoming_campaigns || calendar.items || []).slice(0, 5).map((item) => `
+      <li>${escapeHtml(item.date || "")} · ${escapeHtml(item.platform || "")} · ${escapeHtml(item.status || "prepared_draft_slot")} · publish unauthorized</li>`).join("");
+    const ownerActions = (mkt.required_owner_actions || []).map((item) => `<li>${escapeHtml(item)}</li>`).join("");
+    const failures = (mkt.failures || []).map((item) => `<li>${escapeHtml(item)}</li>`).join("");
+    $("marketing-content").innerHTML = `
+      <div class="card">
+        <h3>Executive summary</h3>
+        <p>${escapeHtml(mkt.executive_summary || "Marketing intelligence unavailable.")}</p>
+        <p>Live tender / publish / email / charges: off · Contract threshold: ${escapeHtml(String(mkt.contract_qualification_threshold || 8.5))}/10</p>
+        <p>Last sync: ${escapeHtml(((mkt.last_successful_synchronization || {}).window_key) || "none yet")}</p>
+        <p>Next scheduled operation: ${escapeHtml(mkt.next_scheduled_operation || "unavailable")}</p>
+        <p>Connector health: audited ${escapeHtml(String(health.audited_count || 0))}, hosted-ready ${escapeHtml(String(health.hosted_runtime_ready_count || 0))}, Metricool ${health.metricool_integrated ? "connected" : "not integrated"}</p>
+      </div>
+      <h3 style="margin-top:1rem">Connected social accounts</h3>
+      <div class="card-list">${socialCards || emptyState("No social connectors are hosted-ready. Content preparation remains available in Creative Studio.")}</div>
+      <h3 style="margin-top:1rem">Google business ecosystem</h3>
+      <div class="card-list">${googleCards || emptyState("Google ecosystem audit unavailable.")}</div>
+      <h3 style="margin-top:1rem">Market demand and qualified leads</h3>
+      <div class="card">
+        <p>Last-cycle evaluations: ${escapeHtml(displayValue(demand.raw_evaluations_last_cycle))}</p>
+        <p>Unique opportunities: ${escapeHtml(displayValue(demand.unique_opportunities))}</p>
+        <p>Verified eligible contracts: ${escapeHtml(displayValue(demand.verified_eligible_contracts))}</p>
+        <p>Actual customers: ${escapeHtml(displayValue(demand.actual_customers || 0))}</p>
+        <p>Qualified leads matched: ${escapeHtml(String(leads.qualified_lead_count || 0))} (deduplicated research evidence only)</p>
+      </div>
+      <div class="card-list">${leadRows || emptyState("No verified eligible leads to display.")}</div>
+      <h3 style="margin-top:1rem">Content calendar and campaigns</h3>
+      <div class="card">
+        <p>Creative Studio: <a href="/nova/creative">Open asset generation</a> · Publishing: ${mkt.authorized_scheduled_publishing ? "authorized" : "blocked"}</p>
+        <ul>${upcoming || "<li>No prepared calendar slots.</li>"}</ul>
+        <p>Published content: ${(mkt.published_content || []).length} · Engagement analysis: ${campaigns.engagement_analysis && campaigns.engagement_analysis.available ? "available" : "unavailable"}</p>
+      </div>
+      <h3 style="margin-top:1rem">Website attribution and revenue by source</h3>
+      <div class="card">
+        <ul>${unavailable || "<li>No unavailable metrics listed.</li>"}</ul>
+        <p class="hint">Unavailable figures are not shown as zero success. Synthetic metrics are never presented as genuine commercial results.</p>
+      </div>
+      <h3 style="margin-top:1rem">Google Drive document intelligence</h3>
+      <div class="card">
+        <p>API connected: ${drive.api_connected ? "Yes" : "No"} · Import enabled: ${drive.import_enabled ? "Yes" : "No"}</p>
+        <p>Categories ready: ${escapeHtml(String(((drive.categories || []).length) || 0))} · Personal/healthcare imports forbidden</p>
+      </div>
+      <h3 style="margin-top:1rem">Failures and required owner actions</h3>
+      <div class="card">
+        <ul>${failures || "<li>No absent-platform failures listed.</li>"}</ul>
+        <ul>${ownerActions || "<li>No owner actions queued.</li>"}</ul>
+        <p class="hint">Operating costs introduced by this release: $0. Paid connectors stay off until approved.</p>
+      </div>`;
+    });
+    if (marketingErr) markFail("marketing", marketingErr, ["marketing-content"]);
 
     let approvalsErr = runSection("approvals", () => {
     const approvalCenter = data.approval_center || {};

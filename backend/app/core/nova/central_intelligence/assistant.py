@@ -202,6 +202,42 @@ def assistant_answer(snapshot: dict[str, Any], message: str) -> dict[str, Any]:
         )
         sources += ["mailbox_operations"]
         missing += ["live mailbox traffic"] if not mailbox.get("authorized_inbox") else []
+    elif any(
+        k in text
+        for k in (
+            "marketing",
+            "social",
+            "metricool",
+            "campaign",
+            "instagram",
+            "facebook",
+            "tiktok",
+            "linkedin",
+            "pinterest",
+            "youtube",
+            "analytics",
+            "search console",
+            "google drive",
+            "customer acquisition",
+            "content calendar",
+        )
+    ):
+        mkt = snapshot.get("marketing_and_customer_acquisition") or {}
+        health = mkt.get("connector_health") or {}
+        leads = mkt.get("qualified_leads") or {}
+        answer = (
+            (mkt.get("executive_summary") or "Marketing and Customer Acquisition intelligence is unavailable.")
+            + f" Connectors audited: {health.get('audited_count') or 0}; "
+            f"hosted-ready: {health.get('hosted_runtime_ready_count') or 0}. "
+            f"Metricool integrated: {'yes' if health.get('metricool_integrated') else 'no'}. "
+            f"Qualified research leads surfaced: {leads.get('qualified_lead_count') or 0}. "
+            "Publishing, live email, and fabricated traffic metrics stay off. "
+            f"Next scheduled marketing sync: {mkt.get('next_scheduled_operation') or 'unavailable'}."
+        )
+        sources += ["marketing_and_customer_acquisition"]
+        for label in mkt.get("unavailable_metrics") or []:
+            add_missing(str(label))
+        recommendations.append("Review Marketing and Customer Acquisition for missing credentials before authorizing publish")
     elif any(k in text for k in ("growth", "tender", "discovery", "work & revenue", "work and revenue")):
         catalog = growth.get("commercial_service_catalog") or {}
         dash = ((snapshot.get("agent_activity") or {}).get("dashboards") or {}).get("by_id") or {}

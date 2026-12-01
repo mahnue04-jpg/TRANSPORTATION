@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.orm import Session
 
 from app.core.nova.central_intelligence.auto_reports import build_automatic_reports
+from app.core.nova.central_intelligence.marketing_acquisition import run_marketing_sync_tick
 from app.core.nova.central_intelligence.wr_discovery_cycle import run_work_revenue_discovery_cycle
 from app.core.nova.growth_agent.models import GaAuditEvent, GaEngineRun, GaEngineSettings
 from app.core.nova.work_revenue.flags import live_discovery_enabled
@@ -737,6 +738,11 @@ def run_organization_background_tick(
         discovery_summary=discovery.get("executive_summary"),
         evaluation=discovery.get("evaluation") or {},
     )
+    marketing = run_marketing_sync_tick(
+        db,
+        organization_id,
+        actor_user_id=actor_user_id,
+    )
     return {
         "organization_id": organization_id,
         "discovery": {
@@ -749,12 +755,20 @@ def run_organization_background_tick(
             "qualified": (discovery.get("evaluation") or {}).get("qualified"),
             "sources_contacted": (discovery.get("searched") or {}).get("sources_contacted"),
         },
+        "marketing_sync": {
+            "window_key": marketing.get("window_key"),
+            "status": marketing.get("status"),
+            "duplicate": marketing.get("duplicate"),
+            "publish": False,
+            "next_scheduled_operation": marketing.get("next_scheduled_operation"),
+        },
         "reports_persisted": list((reports.get("persisted_report_ids") or {}).keys()),
         "generated_at_utc": _iso(),
         "browser_required": False,
         "auto_submit": False,
         "charge": False,
         "live_email": False,
+        "publish": False,
     }
 
 
