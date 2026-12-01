@@ -413,6 +413,11 @@ class CentralIntelligenceService:
                 "real_authorized_revenue_usd": finance["real"]["authorized_total_usd"],
                 "synthetic_revenue_usd": finance["synthetic"]["actual_charge_usd"],
                 "pending_unconfirmed_usd": (finance.get("pending") or {}).get("total_usd"),
+                "commercial_dashboard": (registry.get("intelligence") or {}).get("executive_commercial_dashboard")
+                or {},
+                "mrr_target_progress": ((registry.get("intelligence") or {}).get("executive_commercial_dashboard") or {}).get(
+                    "mrr_target_progress"
+                ),
             },
             "master_intelligence": master_intelligence,
             "agent_activity": {

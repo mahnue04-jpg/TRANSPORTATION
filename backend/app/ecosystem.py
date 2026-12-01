@@ -559,11 +559,18 @@ def ecosystem_oauth_callback(
         )
     ok = bool(result.get("ok"))
     title = "Google account connected" if ok else "Google authorization incomplete"
+    recovery = str(result.get("recovery") or "")
+    recovery_text = {
+        "start_fresh_connect": "Click Connect Google account again in Master Workspace for a fresh authorization (existing Google Cloud credentials are kept).",
+        "wait_then_refresh_workspace": "Wait a few seconds, then refresh Master Workspace.",
+    }.get(recovery, "")
     detail = (
         "Tokens were stored for your organization. Return to Master Workspace and run Marketing sync."
         if ok
         else str(result.get("detail") or result.get("error") or "Authorization failed")
     )
+    if recovery_text and not ok:
+        detail = f"{detail} {recovery_text}"
     # Never include tokens in HTML.
     safe = {
         "ok": ok,

@@ -307,6 +307,7 @@ def start_google_oauth(
         "v": 1,
     }
     state = _sign_state(payload)
+    # Fresh authorization recovery: overwrite any failed/consumed pending session.
     _upsert_account(
         db,
         user_id=user_id,
@@ -326,6 +327,15 @@ def start_google_oauth(
             "connectors": chosen,
             "pending": True,
             "created_at_utc": now.isoformat(),
+            "consumed": False,
+            "completed": False,
+            "exchange_in_progress": False,
+            "exchange_failed": False,
+            "exchange_lease_until_utc": None,
+            "completed_code_fp": None,
+            "last_exchange_error": None,
+            "consumed_reason": None,
+            "recovery_session": True,
         },
     )
     client_id = str(os.getenv("GOOGLE_CLIENT_ID") or "").strip()
@@ -410,6 +420,41 @@ def _fetch_account_email(access_token: str) -> str | None:
         return None
 
 
+def _sanitize_oauth_diagnostic(payload: dict[str, Any]) -> dict[str, Any]:
+    """Return owner-safe diagnostics with secrets stripped."""
+    blocked = {
+        "access_token",
+        "refresh_token",
+        "id_token",
+        "code",
+        "code_verifier",
+        "client_secret",
+        "authorization_url",
+    }
+    out: dict[str, Any] = {}
+    allow_tokenish = {
+        "refresh_token_present",
+        "refresh_token_stored",
+        "token_expires_at_utc",
+        "expired_access_token",
+        "tokens_stored",
+    }
+    for key, value in payload.items():
+        if key in blocked:
+            continue
+        if "token" in key.lower() and key not in allow_tokenish:
+            continue
+        if isinstance(value, dict):
+            out[key] = _sanitize_oauth_diagnostic(value)
+        else:
+            out[key] = value
+    return out
+
+
+def _code_fingerprint(code: str) -> str:
+    return hashlib.sha256(code.encode("utf-8")).hexdigest()[:24]
+
+
 def complete_google_oauth_callback(
     db: Session,
     *,
@@ -417,20 +462,38 @@ def complete_google_oauth_callback(
     state: str | None,
     error: str | None = None,
 ) -> dict[str, Any]:
+    """Complete OAuth with fail-open recovery on exchange errors.
+
+    Root cause corrected: previously ``consumed`` was set *before* token exchange.
+    A failed Google exchange (or a concurrent/prefetch callback) left the pending
+    state burned, so retries returned ``state_already_used`` with no tokens stored.
+    Now consumption happens only after successful org-bound token persistence.
+    """
     if error:
-        return {"ok": False, "error": "provider_denied", "detail": str(error)[:200]}
+        return _sanitize_oauth_diagnostic(
+            {"ok": False, "error": "provider_denied", "detail": str(error)[:200], "recovery": "start_fresh_connect"}
+        )
     if not code or not state:
-        return {"ok": False, "error": "missing_code_or_state"}
+        return _sanitize_oauth_diagnostic(
+            {"ok": False, "error": "missing_code_or_state", "recovery": "start_fresh_connect"}
+        )
     payload = _verify_state(state)
     if not payload:
-        return {"ok": False, "error": "invalid_or_expired_state"}
+        return _sanitize_oauth_diagnostic(
+            {
+                "ok": False,
+                "error": "invalid_or_expired_state",
+                "recovery": "start_fresh_connect",
+                "detail": "State signature invalid or expired. Click Connect Google again.",
+            }
+        )
     user_id = str(payload.get("uid") or "")
     organization_id = str(payload.get("org") or "")
     nonce = str(payload.get("nonce") or "")
     redirect_uri = str(payload.get("redirect_uri") or exact_authorized_redirect_uri())
     connectors = list(payload.get("connectors") or CI_READONLY_CONNECTORS)
     if not user_id or not organization_id or not nonce:
-        return {"ok": False, "error": "incomplete_state"}
+        return _sanitize_oauth_diagnostic({"ok": False, "error": "incomplete_state", "recovery": "start_fresh_connect"})
 
     from app.db.models import IntegrationAccount
 
@@ -445,30 +508,138 @@ def complete_google_oauth_callback(
         .first()
     )
     if not pending:
-        return {"ok": False, "error": "pending_oauth_not_found"}
+        return _sanitize_oauth_diagnostic(
+            {
+                "ok": False,
+                "error": "pending_oauth_not_found",
+                "recovery": "start_fresh_connect",
+                "detail": "No pending authorization found. Start Connect Google again.",
+            }
+        )
     meta = _meta(pending)
-    if str(meta.get("oauth_state") or "") != state:
-        return {"ok": False, "error": "state_mismatch"}
-    if str(meta.get("oauth_nonce") or "") != nonce:
-        return {"ok": False, "error": "nonce_mismatch"}
     if str(meta.get("organization_id") or "") != organization_id:
-        return {"ok": False, "error": "organization_mismatch"}
-    if meta.get("consumed"):
-        return {"ok": False, "error": "state_already_used"}
+        return _sanitize_oauth_diagnostic(
+            {"ok": False, "error": "organization_mismatch", "recovery": "start_fresh_connect"}
+        )
+
+    code_fp = _code_fingerprint(code)
+    state_fp = hashlib.sha256(state.encode("utf-8")).hexdigest()[:24]
+
+    # Idempotent success: concurrent callback after a completed exchange.
+    # oauth_state may already be cleared; match via completed fingerprints.
+    if meta.get("completed") and (
+        meta.get("completed_code_fp") == code_fp or meta.get("completed_state_fp") == state_fp
+    ):
+        existing = _find_ci_account(db, organization_id=organization_id, user_id=user_id)
+        return _sanitize_oauth_diagnostic(
+            {
+                "ok": True,
+                "idempotent": True,
+                "organization_id": organization_id,
+                "account_email_present": bool(getattr(existing, "account_email", None)),
+                "connectors": connectors,
+                "refresh_token_stored": bool(getattr(existing, "refresh_token", None)),
+                "authorized_redirect_uri": redirect_uri,
+                "publishing": google_publishing_mode(),
+                "next_step": "POST /api/nova/central-intelligence/marketing-acquisition/sync",
+                "workspace": "/nova/central-intelligence",
+                "diagnostic": {"reason": "callback_already_completed_for_code"},
+            }
+        )
+
+    # Successful completion already happened under a different code — require fresh start.
+    if meta.get("completed") and meta.get("consumed"):
+        return _sanitize_oauth_diagnostic(
+            {
+                "ok": False,
+                "error": "state_already_used",
+                "recovery": "start_fresh_connect",
+                "detail": "This authorization was already completed. Use Connect Google for a new session.",
+            }
+        )
+
+    if str(meta.get("oauth_state") or "") != state:
+        return _sanitize_oauth_diagnostic({"ok": False, "error": "state_mismatch", "recovery": "start_fresh_connect"})
+    if str(meta.get("oauth_nonce") or "") != nonce:
+        return _sanitize_oauth_diagnostic({"ok": False, "error": "nonce_mismatch", "recovery": "start_fresh_connect"})
+
+    # Concurrent in-progress claim (browser double-fetch / prefetch).
+    lease_until = meta.get("exchange_lease_until_utc")
+    if meta.get("exchange_in_progress") and lease_until:
+        try:
+            lease_dt = datetime.fromisoformat(str(lease_until).replace("Z", "+00:00"))
+            if lease_dt.tzinfo is None:
+                lease_dt = lease_dt.replace(tzinfo=timezone.utc)
+            if lease_dt > datetime.now(timezone.utc):
+                return _sanitize_oauth_diagnostic(
+                    {
+                        "ok": False,
+                        "error": "exchange_in_progress",
+                        "recovery": "wait_then_refresh_workspace",
+                        "detail": "Authorization exchange is already running. Wait a few seconds, then open Master Workspace.",
+                    }
+                )
+        except Exception:
+            pass
+
     code_verifier = str(meta.get("code_verifier") or "")
     if not code_verifier:
-        return {"ok": False, "error": "missing_pkce_verifier"}
+        return _sanitize_oauth_diagnostic(
+            {
+                "ok": False,
+                "error": "missing_pkce_verifier",
+                "recovery": "start_fresh_connect",
+                "detail": "PKCE verifier missing from pending authorization.",
+            }
+        )
 
-    # Mark consumed before exchange to prevent replay.
-    meta["consumed"] = True
-    meta["consumed_at_utc"] = datetime.now(timezone.utc).isoformat()
+    # Soft claim — NOT permanent consumption. Failed exchanges release the claim.
+    now = datetime.now(timezone.utc)
+    meta["exchange_in_progress"] = True
+    meta["exchange_lease_until_utc"] = (now + timedelta(seconds=45)).isoformat()
+    meta["exchange_attempt_code_fp"] = code_fp
+    meta["last_exchange_started_utc"] = now.isoformat()
+    meta.pop("last_exchange_error", None)
     pending.meta_json = json.dumps(meta)
-    pending.updated_at = datetime.now(timezone.utc)
+    pending.updated_at = now
     db.commit()
 
     exchanged = _exchange_code(code=code, redirect_uri=redirect_uri, code_verifier=code_verifier)
     if not exchanged.get("ok"):
-        return {k: v for k, v in exchanged.items() if k not in {"access_token", "refresh_token", "id_token"}}
+        # Release claim so owner can start fresh (authorization codes are one-time at Google).
+        fail_meta = _meta(pending)
+        fail_meta["exchange_in_progress"] = False
+        fail_meta["exchange_lease_until_utc"] = None
+        fail_meta["exchange_failed"] = True
+        fail_meta["last_exchange_error"] = {
+            "error": exchanged.get("error"),
+            "detail": exchanged.get("detail"),
+            "at_utc": datetime.now(timezone.utc).isoformat(),
+            "code_fp": code_fp,
+        }
+        # Invalidate this pending session — Google auth codes cannot be retried.
+        fail_meta["consumed"] = True
+        fail_meta["consumed_reason"] = "exchange_failed_code_spent"
+        fail_meta["oauth_state"] = None
+        fail_meta["code_verifier"] = None
+        pending.meta_json = json.dumps(fail_meta)
+        pending.updated_at = datetime.now(timezone.utc)
+        db.commit()
+        return _sanitize_oauth_diagnostic(
+            {
+                "ok": False,
+                "error": exchanged.get("error") or "token_exchange_failed",
+                "detail": exchanged.get("detail")
+                or "Google token exchange failed. Start Connect Google again for a fresh authorization code.",
+                "recovery": "start_fresh_connect",
+                "diagnostic": {
+                    "root_cause_class": "token_exchange_failed_after_consent",
+                    "pending_invalidated": True,
+                    "tokens_stored": False,
+                },
+                "publishing": google_publishing_mode(),
+            }
+        )
 
     access = exchanged["access_token"]
     refresh = exchanged.get("refresh_token")
@@ -477,12 +648,30 @@ def complete_google_oauth_callback(
     if not refresh and existing and existing.refresh_token:
         refresh = existing.refresh_token
     if not refresh:
-        return {
-            "ok": False,
+        fail_meta = _meta(pending)
+        fail_meta["exchange_in_progress"] = False
+        fail_meta["exchange_failed"] = True
+        fail_meta["consumed"] = True
+        fail_meta["consumed_reason"] = "refresh_token_missing"
+        fail_meta["oauth_state"] = None
+        fail_meta["code_verifier"] = None
+        fail_meta["last_exchange_error"] = {
             "error": "refresh_token_missing",
-            "detail": "Google did not return a refresh_token. Re-authorize with prompt=consent and Testing test-user access.",
-            "publishing": google_publishing_mode(),
+            "at_utc": datetime.now(timezone.utc).isoformat(),
         }
+        pending.meta_json = json.dumps(fail_meta)
+        pending.updated_at = datetime.now(timezone.utc)
+        db.commit()
+        return _sanitize_oauth_diagnostic(
+            {
+                "ok": False,
+                "error": "refresh_token_missing",
+                "detail": "Google did not return a refresh_token. Re-authorize with prompt=consent as a listed Testing test user.",
+                "recovery": "start_fresh_connect",
+                "publishing": google_publishing_mode(),
+                "diagnostic": {"tokens_stored": False},
+            }
+        )
 
     email = _fetch_account_email(access)
     expires_at = datetime.now(timezone.utc) + timedelta(seconds=int(exchanged.get("expires_in") or 3600))
@@ -536,28 +725,44 @@ def complete_google_oauth_callback(
             scopes=scopes,
             meta={**common_meta, "mirrored_from": _SERVICE, "readonly": True, "send_forbidden": True},
         )
-    # Clear pending secrets.
-    meta["code_verifier"] = None
-    meta["oauth_state"] = None
-    meta["completed"] = True
-    pending.meta_json = json.dumps(meta)
+    # Permanent consume only after tokens are stored.
+    done_meta = _meta(pending)
+    done_meta["code_verifier"] = None
+    done_meta["oauth_state"] = None
+    done_meta["completed"] = True
+    done_meta["consumed"] = True
+    done_meta["consumed_reason"] = "exchange_succeeded"
+    done_meta["completed_code_fp"] = code_fp
+    done_meta["completed_state_fp"] = hashlib.sha256(state.encode("utf-8")).hexdigest()[:24]
+    done_meta["exchange_in_progress"] = False
+    done_meta["exchange_failed"] = False
+    done_meta["completed_at_utc"] = datetime.now(timezone.utc).isoformat()
+    pending.meta_json = json.dumps(done_meta)
     pending.access_token = None
     pending.refresh_token = None
+    pending.updated_at = datetime.now(timezone.utc)
     db.commit()
 
-    return {
-        "ok": True,
-        "organization_id": organization_id,
-        "account_email_present": bool(email),
-        "connectors": connectors,
-        "scopes_granted_present": bool(scopes),
-        "refresh_token_stored": True,
-        "integration_id": ci.id,
-        "authorized_redirect_uri": redirect_uri,
-        "publishing": google_publishing_mode(),
-        "next_step": "POST /api/nova/central-intelligence/marketing-acquisition/sync",
-        "workspace": "/nova/central-intelligence",
-    }
+    return _sanitize_oauth_diagnostic(
+        {
+            "ok": True,
+            "organization_id": organization_id,
+            "account_email_present": bool(email),
+            "connectors": connectors,
+            "scopes_granted_present": bool(scopes),
+            "refresh_token_stored": True,
+            "integration_id": ci.id,
+            "authorized_redirect_uri": redirect_uri,
+            "publishing": google_publishing_mode(),
+            "next_step": "POST /api/nova/central-intelligence/marketing-acquisition/sync",
+            "workspace": "/nova/central-intelligence",
+            "diagnostic": {
+                "tokens_stored": True,
+                "mirrored_calendar": "calendar" in connectors,
+                "mirrored_gmail": "gmail" in connectors,
+            },
+        }
+    )
 
 
 def google_oauth_status(db: Session, *, organization_id: str, user_id: str | None = None) -> dict[str, Any]:

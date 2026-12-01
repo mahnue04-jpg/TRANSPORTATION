@@ -122,20 +122,18 @@ def _enrich(product: dict[str, Any]) -> dict[str, Any]:
         "future": "not_built",
         "frozen": "frozen_production",
     }.get(connection, "unknown")
-    row["active_commercial_operation"] = False
-    if connection in {"connected", "partially_connected"} and row.get("id") in {
-        "nova_central_intelligence",
-        "nova_growth",
-        "nova_work_revenue",
-    }:
-        row["active_commercial_operation"] = True
-        row["commercial_operation_note"] = "Active in the supervised Nova commercial workflow"
-    elif connection == "frozen":
-        row["commercial_operation_note"] = "Protected production surface — not operated from Central Intelligence"
-    elif connection in {"preview", "development", "future"}:
-        row["commercial_operation_note"] = "Not an active commercial operation claim"
-    else:
-        row["commercial_operation_note"] = "Surface may exist; active commercial operation is not claimed here"
+    # Evidence-based commercial classification — no hardcoded three-product allowlist.
+    from app.core.nova.central_intelligence.product_intelligence import (
+        _classify_commercial_operation,
+        _functional_health,
+    )
+
+    functional = _functional_health(row, db=None, organization_id=None)
+    commercial = _classify_commercial_operation(row, evidence={"functional_health": functional})
+    row["active_commercial_operation"] = commercial["active_commercial_operation"]
+    row["commercial_operation_note"] = commercial["commercial_operation_note"]
+    row["commercial_operation_class"] = commercial.get("commercial_operation_class")
+    row["commercial_operation_evidence"] = commercial.get("evidence")
     return row
 
 
@@ -243,8 +241,18 @@ def product_registry_snapshot(
     db: Session | None = None,
     organization_id: str | None = None,
 ) -> dict[str, Any]:
-    _ = organization_id
+    from app.core.nova.central_intelligence.product_intelligence import (
+        product_management_intelligence,
+    )
+
     products = list_products(include_future=True, db=db)
+    # Prefer evidence-enriched audits when org context is available.
+    intelligence = product_management_intelligence(db=db, organization_id=organization_id)
+    audited = list((intelligence.get("executive_commercial_dashboard") or {}).get("products") or [])
+    if audited and len(audited) >= len(products):
+        # Preserve registry order using audited rows keyed by id.
+        by_id = {str(p.get("id")): p for p in audited}
+        products = [by_id.get(str(p.get("id")), p) for p in products]
     by_family: dict[str, int] = {}
     by_connection: dict[str, int] = {}
     for item in products:
@@ -263,6 +271,16 @@ def product_registry_snapshot(
         "integration_contract_fields": list(INTEGRATION_CONTRACT_FIELDS),
         "register_api": "register_future_product",
         "operational_claim_policy": "Do not claim unfinished products as operational",
+        "hardcoded_commercial_allowlist_removed": True,
+        "intelligence": {
+            "executive_commercial_dashboard": {
+                k: v
+                for k, v in (intelligence.get("executive_commercial_dashboard") or {}).items()
+                if k != "products"
+            },
+            "commercial_capability_assessment": intelligence.get("commercial_capability_assessment"),
+            "monitoring": intelligence.get("monitoring"),
+        },
     }
 
 

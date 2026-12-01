@@ -626,7 +626,10 @@
     if (financeErr) markFail("finance", financeErr, ["finance-lanes", "finance-metrics"]);
 
     let productsErr = runSection("products", () => {
-    const products = ((((data.product_management || {}).registry) || {}).products) || [];
+    const registry = ((data.product_management || {}).registry) || {};
+    const products = registry.products || [];
+    const dash = ((registry.intelligence || {}).executive_commercial_dashboard) || ((data.executive_overview || {}).commercial_dashboard) || {};
+    const mrr = dash.mrr_target_progress || ((data.executive_overview || {}).mrr_target_progress) || {};
     const groups = {
       commercial: "Commercial products",
       internal: "Internal platform components",
@@ -639,17 +642,36 @@
       const key = p.audience || "commercial";
       (byAudience[key] ||= []).push(p);
     });
-    $("products-content").innerHTML = `<div class="product-groups">${Object.entries(groups).map(([key, title]) => {
+    const dashCards = `
+      <div class="card">
+        <h3>Executive commercial dashboard</h3>
+        <p>Registered products: ${escapeHtml(String(dash.total_registered_products ?? products.length))}</p>
+        <p>Verified operational (incl. protected/partial): ${escapeHtml(String(dash.verified_operational_products ?? "unknown"))}</p>
+        <p>Commercially listed surfaces: ${escapeHtml(String(dash.commercially_available_products ?? "unknown"))}</p>
+        <p>Active commercial operation (evidence-based): ${escapeHtml(String(dash.active_commercial_operation_products ?? "unknown"))}</p>
+        <p>Supervised: ${escapeHtml(String(dash.supervised_products ?? "unknown"))} · Autonomous-capable schedules: ${escapeHtml(String(dash.autonomous_products ?? "unknown"))}</p>
+        <p>Requiring attention: ${escapeHtml(String(dash.products_requiring_attention ?? "unknown"))} · Preview/dev: ${escapeHtml(String(dash.preview_and_development_products ?? "unknown"))} · Protected: ${escapeHtml(String(dash.protected_production_products ?? "unknown"))}</p>
+        <p>Genuine customers: ${escapeHtml(displayValue(((dash.genuine_customer_counts || {}).actual_customers)))}</p>
+        <p>Verified authorized revenue: ${escapeHtml(money((dash.verified_recurring_revenue || {}).authorized_total_usd, (dash.verified_recurring_revenue || {}).authorized_total_usd != null))}</p>
+        <p>$10,000 MRR target progress: ${mrr.progress_ratio == null ? "unavailable" : `${escapeHtml(String(Math.round((mrr.progress_ratio || 0) * 100)))}%`} · Remaining: ${escapeHtml(money(mrr.remaining_usd, mrr.remaining_usd != null))}</p>
+        <p class="hint">${escapeHtml(mrr.note || "The $10,000 figure is a business objective, not earned revenue. Website accessibility is not functional readiness.")}</p>
+      </div>`;
+    $("products-content").innerHTML = `${dashCards}<div class="product-groups">${Object.entries(groups).map(([key, title]) => {
       const rows = byAudience[key] || [];
       return `<div><h3>${escapeHtml(title)}</h3>${rows.length ? `<div class="card-list">${rows.map((p) => `
         <article class="card">
           <h3>${escapeHtml(p.name || "AMICOR product")}</h3>
           <p>${escapeHtml(p.description || p.note || "AMICOR product surface")}</p>
+          <p>Development status: ${escapeHtml(p.development_status || p.status || "unknown")}</p>
+          <p>Functional health: ${escapeHtml(((p.functional_health || {}).status) || "unknown")}</p>
           <p>Availability: ${escapeHtml(p.connection_label || p.connection || "unknown")}</p>
-          <p>Integration: ${escapeHtml(p.integration_completeness || "unknown")}</p>
+          <p>CI integration: ${escapeHtml(((p.central_intelligence_integration || {}).status) || p.integration_completeness || "unknown")}</p>
           <p>Active commercial operation: ${p.active_commercial_operation ? "Yes" : "No"}</p>
           <p class="hint">${escapeHtml(p.commercial_operation_note || "")}</p>
-          <p>${p.path ? `<a href="${escapeHtml(p.path)}">Open ${escapeHtml(p.name || "product")}</a>` : "No public link"}</p>
+          <p>Blockers: ${escapeHtml(((p.outstanding_blockers || []).join("; ")) || "none listed")}</p>
+          <p>Next action: ${escapeHtml(p.recommended_next_action || "n/a")}</p>
+          <p>Verified: ${escapeHtml(p.last_verification_timestamp || "n/a")}</p>
+          <p>${(p.working_product_access_link || p.path) ? `<a href="${escapeHtml(p.working_product_access_link || p.path)}">Open ${escapeHtml(p.name || "product")}</a>` : "No public link"}</p>
         </article>`).join("")}</div>` : emptyState("No products in this category.")}</div>`;
     }).join("")}</div>`;
     });

@@ -231,15 +231,66 @@ def test_start_and_callback_roundtrip(client: TestClient, db, monkeypatch):
     assert refresh == "1//fake-refresh"
     assert goauth.org_bound_refresh_token(db, organization_id=OTHER_ORG) is None
 
-    # Replay rejected.
+    # Idempotent replay of the same completed code succeeds without re-storing secrets in response.
     replay = goauth.complete_google_oauth_callback(db, code="auth-code", state=state)
-    assert replay["ok"] is False
+    assert replay["ok"] is True
+    assert replay.get("idempotent") is True
+    assert "1//fake-refresh" not in str(replay)
 
     # Disconnect clears tokens.
     disconnected = client.post("/api/nova/central-intelligence/google-oauth/disconnect")
     assert disconnected.status_code == 200
     assert disconnected.json()["ok"] is True
     assert goauth.org_bound_refresh_token(db, organization_id=OWNER_ORG, actor_user_id=OWNER_USER.user_id) is None
+
+
+def test_failed_exchange_allows_fresh_start(db, monkeypatch):
+    started = goauth.start_google_oauth(
+        db,
+        organization_id=OWNER_ORG,
+        user_id=OWNER_USER.user_id,
+        connectors=["gmail", "drive"],
+    )
+    assert started["ok"] is True
+    import json
+    from app.db.models import IntegrationAccount
+
+    pending = (
+        db.query(IntegrationAccount)
+        .filter(IntegrationAccount.service == "ci_google_oauth_pending")
+        .first()
+    )
+    state = json.loads(pending.meta_json)["oauth_state"]
+
+    monkeypatch.setattr(
+        goauth,
+        "_exchange_code",
+        lambda **kwargs: {"ok": False, "error": "token_exchange_http_400", "detail": "invalid_grant"},
+    )
+    failed = goauth.complete_google_oauth_callback(db, code="bad-code", state=state)
+    assert failed["ok"] is False
+    assert failed.get("recovery") == "start_fresh_connect"
+    assert failed.get("diagnostic", {}).get("tokens_stored") is False
+    assert "invalid_grant" in str(failed.get("detail") or failed.get("error") or "") or failed.get("error")
+
+    # Fresh start must recover — owner does not recreate Google Cloud credentials.
+    restarted = goauth.start_google_oauth(
+        db,
+        organization_id=OWNER_ORG,
+        user_id=OWNER_USER.user_id,
+        connectors=["gmail", "drive"],
+    )
+    assert restarted["ok"] is True
+    assert restarted.get("authorization_url")
+    pending2 = (
+        db.query(IntegrationAccount)
+        .filter(IntegrationAccount.service == "ci_google_oauth_pending")
+        .first()
+    )
+    meta2 = json.loads(pending2.meta_json)
+    assert meta2.get("consumed") is False
+    assert meta2.get("code_verifier")
+    assert meta2.get("oauth_state") != state
 
 
 def test_callback_http_endpoint_never_leaks_secrets(client: TestClient, db, monkeypatch):
