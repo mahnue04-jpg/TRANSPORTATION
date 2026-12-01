@@ -1,0 +1,147 @@
+{
+  "opportunity_key": "demo-kentucky-legal-aid-tech-assessment",
+  "title": "Kentucky Legal Aid technology assessment (demonstration)",
+  "generated_at_utc": "2026-12-01T00:01:55.211373+00:00",
+  "artifacts": [
+    {
+      "name": "01_technology_software_inventory.md",
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\kentucky_legal_aid\\01_technology_software_inventory.md",
+      "bytes": 685,
+      "created_at_utc": "2026-12-01T00:01:55.154364+00:00"
+    },
+    {
+      "name": "02_business_workflow_assessment.md",
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\kentucky_legal_aid\\02_business_workflow_assessment.md",
+      "bytes": 646,
+      "created_at_utc": "2026-12-01T00:01:55.155243+00:00"
+    },
+    {
+      "name": "03_reporting_process_documentation.md",
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\kentucky_legal_aid\\03_reporting_process_documentation.md",
+      "bytes": 461,
+      "created_at_utc": "2026-12-01T00:01:55.156117+00:00"
+    },
+    {
+      "name": "04_workflow_diagrams.md",
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\kentucky_legal_aid\\04_workflow_diagrams.md",
+      "bytes": 727,
+      "created_at_utc": "2026-12-01T00:01:55.156921+00:00"
+    },
+    {
+      "name": "05_technology_gap_analysis.md",
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\kentucky_legal_aid\\05_technology_gap_analysis.md",
+      "bytes": 502,
+      "created_at_utc": "2026-12-01T00:01:55.157958+00:00"
+    },
+    {
+      "name": "06_documentation_gap_tracking.md",
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\kentucky_legal_aid\\06_documentation_gap_tracking.md",
+      "bytes": 380,
+      "created_at_utc": "2026-12-01T00:01:55.159076+00:00"
+    },
+    {
+      "name": "07_risk_and_issue_register.md",
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\kentucky_legal_aid\\07_risk_and_issue_register.md",
+      "bytes": 565,
+      "created_at_utc": "2026-12-01T00:01:55.160084+00:00"
+    },
+    {
+      "name": "08_technology_improvement_roadmap.md",
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\kentucky_legal_aid\\08_technology_improvement_roadmap.md",
+      "bytes": 448,
+      "created_at_utc": "2026-12-01T00:01:55.161022+00:00"
+    },
+    {
+      "name": "09_implementation_priorities_and_schedule.md",
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\kentucky_legal_aid\\09_implementation_priorities_and_schedule.md",
+      "bytes": 502,
+      "created_at_utc": "2026-12-01T00:01:55.162013+00:00"
+    },
+    {
+      "name": "10_budget_estimation_assumptions.md",
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\kentucky_legal_aid\\10_budget_estimation_assumptions.md",
+      "bytes": 598,
+      "created_at_utc": "2026-12-01T00:01:55.162855+00:00"
+    },
+    {
+      "name": "11_secure_redacted_document_handling.md",
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\kentucky_legal_aid\\11_secure_redacted_document_handling.md",
+      "bytes": 531,
+      "created_at_utc": "2026-12-01T00:01:55.163584+00:00"
+    },
+    {
+      "name": "12_executive_assessment_report.docx",
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\kentucky_legal_aid\\12_executive_assessment_report.docx",
+      "bytes": 37133,
+      "created_at_utc": "2026-12-01T00:01:55.207756+00:00"
+    },
+    {
+      "name": "13_delivery_path_evaluation.md",
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\kentucky_legal_aid\\13_delivery_path_evaluation.md",
+      "bytes": 611,
+      "created_at_utc": "2026-12-01T00:01:55.209360+00:00"
+    }
+  ],
+  "revisions": [
+    {
+      "revision": 1,
+      "note": "Initial demonstration package generated"
+    }
+  ],
+  "quality_assurance": {
+    "independent_verification": true,
+    "checks": {
+      "completeness": {
+        "pass": true,
+        "missing_artifacts": []
+      },
+      "accuracy": {
+        "pass": true,
+        "notes": [
+          "Fictional content cross-checked for internal consistency"
+        ]
+      },
+      "requirement_compliance": {
+        "pass": true,
+        "unresolved": [
+          "Live procurement eligibility",
+          "Historical client references (intentionally not fabricated)"
+        ]
+      },
+      "source_reliability": {
+        "pass": true,
+        "notes": [
+          "Fictional demonstration sources only"
+        ]
+      },
+      "formatting_quality": {
+        "pass": true,
+        "empty_artifacts": []
+      },
+      "confidentiality": {
+        "pass": true,
+        "classification": "demonstration_redacted"
+      },
+      "deadline_readiness": {
+        "pass": true,
+        "notes": []
+      },
+      "human_review_required": true,
+      "human_review_complete": false,
+      "customer_acceptance_criteria_met": false
+    },
+    "blocking_issues": [
+      "human_editorial_or_owner_review_required",
+      "customer_acceptance_criteria_unmet"
+    ],
+    "final_delivery_allowed": false,
+    "simulated_completion_is_not_delivery_proof": true,
+    "note": "Final delivery packaging is blocked while mandatory quality requirements remain unresolved. Demonstration packages are not live customer deliveries."
+  },
+  "handover": {
+    "status": "blocked_pending_qa",
+    "final_customer_delivery": false,
+    "secure_delivery_channel": "local_demonstration_package_only"
+  },
+  "disclaimer": "Demonstration package only. Not a completed client engagement, historical reference, or authorized tender submission."
+}

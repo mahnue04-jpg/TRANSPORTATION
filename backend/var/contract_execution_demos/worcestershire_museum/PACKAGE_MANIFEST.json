@@ -1,0 +1,122 @@
+{
+  "opportunity_key": "demo-worcestershire-soldier-museum-copyedit",
+  "title": "Worcestershire museum editorial demonstration",
+  "generated_at_utc": "2026-12-01T00:01:55.336270+00:00",
+  "artifacts": [
+    {
+      "name": "01_source_draft.docx",
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\worcestershire_museum\\01_source_draft.docx",
+      "bytes": 37116,
+      "created_at_utc": "2026-12-01T00:01:55.246827+00:00"
+    },
+    {
+      "name": "02_marked_up_tracked_changes.docx",
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\worcestershire_museum\\02_marked_up_tracked_changes.docx",
+      "bytes": 37296,
+      "created_at_utc": "2026-12-01T00:01:55.272262+00:00"
+    },
+    {
+      "name": "03_final_clean_copy.docx",
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\worcestershire_museum\\03_final_clean_copy.docx",
+      "bytes": 37045,
+      "created_at_utc": "2026-12-01T00:01:55.296020+00:00"
+    },
+    {
+      "name": "04_editorial_style_sheet.md",
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\worcestershire_museum\\04_editorial_style_sheet.md",
+      "bytes": 576,
+      "created_at_utc": "2026-12-01T00:01:55.296610+00:00"
+    },
+    {
+      "name": "05_wordcount_readability.md",
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\worcestershire_museum\\05_wordcount_readability.md",
+      "bytes": 388,
+      "created_at_utc": "2026-12-01T00:01:55.297298+00:00"
+    },
+    {
+      "name": "06_citation_and_source_tracking.md",
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\worcestershire_museum\\06_citation_and_source_tracking.md",
+      "bytes": 674,
+      "created_at_utc": "2026-12-01T00:01:55.297872+00:00"
+    },
+    {
+      "name": "07_unresolved_factual_questions.md",
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\worcestershire_museum\\07_unresolved_factual_questions.md",
+      "bytes": 529,
+      "created_at_utc": "2026-12-01T00:01:55.298350+00:00"
+    },
+    {
+      "name": "08_editorial_comments_and_revision_history.docx",
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\worcestershire_museum\\08_editorial_comments_and_revision_history.docx",
+      "bytes": 37033,
+      "created_at_utc": "2026-12-01T00:01:55.333259+00:00"
+    },
+    {
+      "name": "09_accessibility_language_notes.md",
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\worcestershire_museum\\09_accessibility_language_notes.md",
+      "bytes": 482,
+      "created_at_utc": "2026-12-01T00:01:55.334508+00:00"
+    }
+  ],
+  "revisions": [
+    {
+      "revision": 1,
+      "note": "Initial tracked-changes demonstration package"
+    }
+  ],
+  "quality_assurance": {
+    "independent_verification": true,
+    "checks": {
+      "completeness": {
+        "pass": true,
+        "missing_artifacts": []
+      },
+      "accuracy": {
+        "pass": true,
+        "notes": []
+      },
+      "requirement_compliance": {
+        "pass": false,
+        "unresolved": [
+          "Human editorial approval",
+          "Official AI-assisted work permission for any live tender"
+        ]
+      },
+      "source_reliability": {
+        "pass": true,
+        "notes": [
+          "Demonstration / fictional sources only"
+        ]
+      },
+      "formatting_quality": {
+        "pass": true,
+        "empty_artifacts": []
+      },
+      "confidentiality": {
+        "pass": true,
+        "classification": "demonstration_redacted"
+      },
+      "deadline_readiness": {
+        "pass": true,
+        "notes": []
+      },
+      "human_review_required": true,
+      "human_review_complete": false,
+      "customer_acceptance_criteria_met": false
+    },
+    "blocking_issues": [
+      "unresolved_requirements",
+      "human_editorial_or_owner_review_required",
+      "customer_acceptance_criteria_unmet"
+    ],
+    "final_delivery_allowed": false,
+    "simulated_completion_is_not_delivery_proof": true,
+    "note": "Final delivery packaging is blocked while mandatory quality requirements remain unresolved. Demonstration packages are not live customer deliveries."
+  },
+  "handover": {
+    "status": "blocked_pending_qa",
+    "final_customer_delivery": false,
+    "secure_delivery_channel": "local_demonstration_package_only"
+  },
+  "disclaimer": "Demonstration package only. Not a completed client engagement, historical reference, or authorized tender submission."
+}

@@ -1,0 +1,747 @@
+{
+  "demo_id": "kentucky_legal_aid",
+  "opportunity_key": "demo-kentucky-legal-aid-tech-assessment",
+  "intake": {
+    "intake_id": "93b66671-d67d-4d8a-a915-9b18fc64d7a7",
+    "opportunity_key": "demo-kentucky-legal-aid-tech-assessment",
+    "title": "Technology Assessment and Technology Improvement Plan",
+    "buyer": "Kentucky Legal Aid (fictional demonstration buyer)",
+    "document_type": "RFP / Statement of Work (demonstration reconstruction)",
+    "source_note": "Demonstration intake only \u2014 not sourced from confidential client files",
+    "generated_at_utc": "2026-12-01T00:01:55.153167+00:00",
+    "is_demonstration": true,
+    "not_a_client_project": true,
+    "not_a_historical_reference": true,
+    "requirements": [
+      {
+        "id": "47939c77-505c-40f3-821a-f24d77ea757c",
+        "kind": "mandatory",
+        "text": "Technology and software inventory",
+        "mandatory": true,
+        "category_split": "technical",
+        "status": "met_in_demo",
+        "evidence": null,
+        "owner_or_partner_required": false
+      },
+      {
+        "id": "7595dc5c-c362-4bd2-a189-4f9c76182054",
+        "kind": "mandatory",
+        "text": "Business workflow assessment",
+        "mandatory": true,
+        "category_split": "technical",
+        "status": "met_in_demo",
+        "evidence": null,
+        "owner_or_partner_required": false
+      },
+      {
+        "id": "ef606ae1-c5e3-4a1c-8049-f87e6260d858",
+        "kind": "mandatory",
+        "text": "Current-state and proposed-state workflow diagrams",
+        "mandatory": true,
+        "category_split": "technical",
+        "status": "met_in_demo",
+        "evidence": null,
+        "owner_or_partner_required": false
+      },
+      {
+        "id": "11a656d4-82f1-475b-8ed4-fc23d63efc8c",
+        "kind": "mandatory",
+        "text": "Technology gap analysis and improvement roadmap",
+        "mandatory": true,
+        "category_split": "technical",
+        "status": "met_in_demo",
+        "evidence": null,
+        "owner_or_partner_required": false
+      },
+      {
+        "id": "eb0e68db-b0bc-4bee-a89d-bc8b4c85f9a8",
+        "kind": "mandatory",
+        "text": "Budget estimation with explicit assumptions",
+        "mandatory": true,
+        "category_split": "technical",
+        "status": "met_in_demo",
+        "evidence": null,
+        "owner_or_partner_required": false
+      },
+      {
+        "id": "2698f5b1-b6c4-4ee1-bd9a-1ff366894a73",
+        "kind": "mandatory",
+        "text": "Executive assessment report",
+        "mandatory": true,
+        "category_split": "technical",
+        "status": "met_in_demo",
+        "evidence": null,
+        "owner_or_partner_required": false
+      },
+      {
+        "id": "d0c96039-d0e9-4a0c-a895-835eaca58796",
+        "kind": "security_confidentiality",
+        "text": "Secure handling of approved redacted documents",
+        "mandatory": true,
+        "category_split": "legal",
+        "status": "demo_only",
+        "evidence": null,
+        "owner_or_partner_required": false
+      },
+      {
+        "id": "e2aacdc5-94bf-4b8e-bf9d-4b3d748f420a",
+        "kind": "procurement_eligibility",
+        "text": "Procurement eligibility for Kentucky legal-aid technology services",
+        "mandatory": true,
+        "category_split": "eligibility",
+        "status": "unmet",
+        "evidence": null,
+        "owner_or_partner_required": false
+      },
+      {
+        "id": "f7211851-de97-4c29-a015-e661dc5781af",
+        "kind": "professional_experience",
+        "text": "Prior comparable legal-aid technology assessment references",
+        "mandatory": true,
+        "category_split": "experience",
+        "status": "unmet",
+        "evidence": null,
+        "owner_or_partner_required": false
+      },
+      {
+        "id": "9eeb4ed9-fa9a-4961-ae6d-73eb5414d7d2",
+        "kind": "owner_or_partner_involvement",
+        "text": "Owner review of executive report; optional prime partnership",
+        "mandatory": false,
+        "category_split": "experience",
+        "status": "required",
+        "evidence": null,
+        "owner_or_partner_required": false
+      }
+    ],
+    "requirement_splits": {
+      "technical_capability": [
+        {
+          "id": "47939c77-505c-40f3-821a-f24d77ea757c",
+          "kind": "mandatory",
+          "text": "Technology and software inventory",
+          "mandatory": true,
+          "category_split": "technical",
+          "status": "met_in_demo",
+          "evidence": null,
+          "owner_or_partner_required": false
+        },
+        {
+          "id": "7595dc5c-c362-4bd2-a189-4f9c76182054",
+          "kind": "mandatory",
+          "text": "Business workflow assessment",
+          "mandatory": true,
+          "category_split": "technical",
+          "status": "met_in_demo",
+          "evidence": null,
+          "owner_or_partner_required": false
+        },
+        {
+          "id": "ef606ae1-c5e3-4a1c-8049-f87e6260d858",
+          "kind": "mandatory",
+          "text": "Current-state and proposed-state workflow diagrams",
+          "mandatory": true,
+          "category_split": "technical",
+          "status": "met_in_demo",
+          "evidence": null,
+          "owner_or_partner_required": false
+        },
+        {
+          "id": "11a656d4-82f1-475b-8ed4-fc23d63efc8c",
+          "kind": "mandatory",
+          "text": "Technology gap analysis and improvement roadmap",
+          "mandatory": true,
+          "category_split": "technical",
+          "status": "met_in_demo",
+          "evidence": null,
+          "owner_or_partner_required": false
+        },
+        {
+          "id": "eb0e68db-b0bc-4bee-a89d-bc8b4c85f9a8",
+          "kind": "mandatory",
+          "text": "Budget estimation with explicit assumptions",
+          "mandatory": true,
+          "category_split": "technical",
+          "status": "met_in_demo",
+          "evidence": null,
+          "owner_or_partner_required": false
+        },
+        {
+          "id": "2698f5b1-b6c4-4ee1-bd9a-1ff366894a73",
+          "kind": "mandatory",
+          "text": "Executive assessment report",
+          "mandatory": true,
+          "category_split": "technical",
+          "status": "met_in_demo",
+          "evidence": null,
+          "owner_or_partner_required": false
+        }
+      ],
+      "legal_eligibility": [
+        {
+          "id": "d0c96039-d0e9-4a0c-a895-835eaca58796",
+          "kind": "security_confidentiality",
+          "text": "Secure handling of approved redacted documents",
+          "mandatory": true,
+          "category_split": "legal",
+          "status": "demo_only",
+          "evidence": null,
+          "owner_or_partner_required": false
+        },
+        {
+          "id": "e2aacdc5-94bf-4b8e-bf9d-4b3d748f420a",
+          "kind": "procurement_eligibility",
+          "text": "Procurement eligibility for Kentucky legal-aid technology services",
+          "mandatory": true,
+          "category_split": "eligibility",
+          "status": "unmet",
+          "evidence": null,
+          "owner_or_partner_required": false
+        }
+      ],
+      "experience_and_references": [
+        {
+          "id": "f7211851-de97-4c29-a015-e661dc5781af",
+          "kind": "professional_experience",
+          "text": "Prior comparable legal-aid technology assessment references",
+          "mandatory": true,
+          "category_split": "experience",
+          "status": "unmet",
+          "evidence": null,
+          "owner_or_partner_required": false
+        },
+        {
+          "id": "9eeb4ed9-fa9a-4961-ae6d-73eb5414d7d2",
+          "kind": "owner_or_partner_involvement",
+          "text": "Owner review of executive report; optional prime partnership",
+          "mandatory": false,
+          "category_split": "experience",
+          "status": "required",
+          "evidence": null,
+          "owner_or_partner_required": false
+        }
+      ],
+      "other": []
+    },
+    "compensation": {
+      "available": true,
+      "label": "Demonstration estimate only",
+      "amount_usd": null
+    },
+    "deadlines": {
+      "available": true,
+      "demo_schedule": "Internal demonstration cycle",
+      "live_tender_deadline": "not_authorized"
+    },
+    "security_and_confidentiality": {
+      "classification": "demonstration_redacted",
+      "live_client_data": false
+    },
+    "required_owner_or_professional_partner_involvement": [
+      "AMICOR owner executive review",
+      "Optional qualified prime contractor for larger procurements"
+    ],
+    "missing_capabilities": [
+      "Procurement eligibility for Kentucky legal-aid technology services",
+      "Prior comparable legal-aid technology assessment references"
+    ],
+    "auto_submit": false,
+    "live_tender_submission": false,
+    "contract_acceptance": false
+  },
+  "execution_plan": {
+    "plan_id": "f83dee16-4e28-45e5-9403-a5703bd3a9d9",
+    "opportunity_key": "demo-kentucky-legal-aid-tech-assessment",
+    "title": "Kentucky Legal Aid technology assessment (demonstration)",
+    "generated_at_utc": "2026-12-01T00:01:55.153237+00:00",
+    "workstreams": [
+      {
+        "id": "ws-discovery",
+        "name": "Discovery and inventory",
+        "assignments": [
+          {
+            "title": "Compile software inventory",
+            "required_inputs": [
+              "fictional_org_profile"
+            ],
+            "deliverable_spec": "Markdown inventory table",
+            "quality_controls": [
+              "completeness",
+              "no_real_secrets"
+            ],
+            "owner_approval_required": false,
+            "status": "completed_in_demo"
+          }
+        ],
+        "milestones": [
+          {
+            "title": "Inventory baseline",
+            "due_label": "Demo day 1",
+            "status": "completed_in_demo"
+          }
+        ]
+      },
+      {
+        "id": "ws-analysis",
+        "name": "Workflow and gap analysis",
+        "assignments": [
+          {
+            "title": "Document current and proposed workflows",
+            "required_inputs": [
+              "inventory"
+            ],
+            "dependencies": [
+              "Compile software inventory"
+            ],
+            "deliverable_spec": "Mermaid diagrams + gap register",
+            "quality_controls": [
+              "accuracy",
+              "formatting"
+            ],
+            "owner_approval_required": false,
+            "status": "completed_in_demo"
+          }
+        ],
+        "milestones": [
+          {
+            "title": "Gap analysis complete",
+            "due_label": "Demo day 2",
+            "status": "completed_in_demo"
+          }
+        ]
+      },
+      {
+        "id": "ws-roadmap",
+        "name": "Roadmap, budget, executive report",
+        "assignments": [
+          {
+            "title": "Produce roadmap, budget assumptions, executive report",
+            "required_inputs": [
+              "gap_analysis"
+            ],
+            "dependencies": [
+              "Document current and proposed workflows"
+            ],
+            "deliverable_spec": "DOCX executive report + budget markdown",
+            "quality_controls": [
+              "human_review",
+              "confidentiality"
+            ],
+            "owner_approval_required": true,
+            "status": "completed_in_demo"
+          }
+        ],
+        "milestones": [
+          {
+            "title": "Owner review package",
+            "due_label": "Demo day 3",
+            "status": "awaiting_owner"
+          }
+        ]
+      }
+    ],
+    "assignments": [
+      {
+        "assignment_id": "8cb0ca8c-06bb-46a6-b6ff-da729c74ed24",
+        "workstream_id": "ws-discovery",
+        "workstream": "Discovery and inventory",
+        "title": "Compile software inventory",
+        "required_inputs": [
+          "fictional_org_profile"
+        ],
+        "dependencies": [],
+        "deliverable_spec": "Markdown inventory table",
+        "quality_controls": [
+          "completeness",
+          "no_real_secrets"
+        ],
+        "owner_approval_required": false,
+        "status": "completed_in_demo"
+      },
+      {
+        "assignment_id": "607a830a-2a74-4449-ac5e-444f8acdd51c",
+        "workstream_id": "ws-analysis",
+        "workstream": "Workflow and gap analysis",
+        "title": "Document current and proposed workflows",
+        "required_inputs": [
+          "inventory"
+        ],
+        "dependencies": [
+          "Compile software inventory"
+        ],
+        "deliverable_spec": "Mermaid diagrams + gap register",
+        "quality_controls": [
+          "accuracy",
+          "formatting"
+        ],
+        "owner_approval_required": false,
+        "status": "completed_in_demo"
+      },
+      {
+        "assignment_id": "135eefc2-78b5-439a-aa6f-4d3431c2dcc9",
+        "workstream_id": "ws-roadmap",
+        "workstream": "Roadmap, budget, executive report",
+        "title": "Produce roadmap, budget assumptions, executive report",
+        "required_inputs": [
+          "gap_analysis"
+        ],
+        "dependencies": [
+          "Document current and proposed workflows"
+        ],
+        "deliverable_spec": "DOCX executive report + budget markdown",
+        "quality_controls": [
+          "human_review",
+          "confidentiality"
+        ],
+        "owner_approval_required": true,
+        "status": "completed_in_demo"
+      }
+    ],
+    "milestones": [
+      {
+        "milestone_id": "7c8b7d3c-894a-4bb3-a9ab-c74c65fd40a1",
+        "workstream_id": "ws-discovery",
+        "title": "Inventory baseline",
+        "due_label": "Demo day 1",
+        "status": "completed_in_demo"
+      },
+      {
+        "milestone_id": "fb4a0e41-587f-4b8d-8077-781b865aa326",
+        "workstream_id": "ws-analysis",
+        "title": "Gap analysis complete",
+        "due_label": "Demo day 2",
+        "status": "completed_in_demo"
+      },
+      {
+        "milestone_id": "934395ef-2d11-44ec-8a4b-fd160732a5b1",
+        "workstream_id": "ws-roadmap",
+        "title": "Owner review package",
+        "due_label": "Demo day 3",
+        "status": "awaiting_owner"
+      }
+    ],
+    "secure_final_delivery": {
+      "enabled": false,
+      "reason": "Owner approval and QA gate required; live customer delivery remains disabled"
+    },
+    "autonomous_external_actions": false,
+    "charge": false,
+    "live_email": false
+  },
+  "package": {
+    "opportunity_key": "demo-kentucky-legal-aid-tech-assessment",
+    "title": "Kentucky Legal Aid technology assessment (demonstration)",
+    "generated_at_utc": "2026-12-01T00:01:55.211373+00:00",
+    "artifacts": [
+      {
+        "name": "01_technology_software_inventory.md",
+        "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\kentucky_legal_aid\\01_technology_software_inventory.md",
+        "bytes": 685,
+        "created_at_utc": "2026-12-01T00:01:55.154364+00:00"
+      },
+      {
+        "name": "02_business_workflow_assessment.md",
+        "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\kentucky_legal_aid\\02_business_workflow_assessment.md",
+        "bytes": 646,
+        "created_at_utc": "2026-12-01T00:01:55.155243+00:00"
+      },
+      {
+        "name": "03_reporting_process_documentation.md",
+        "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\kentucky_legal_aid\\03_reporting_process_documentation.md",
+        "bytes": 461,
+        "created_at_utc": "2026-12-01T00:01:55.156117+00:00"
+      },
+      {
+        "name": "04_workflow_diagrams.md",
+        "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\kentucky_legal_aid\\04_workflow_diagrams.md",
+        "bytes": 727,
+        "created_at_utc": "2026-12-01T00:01:55.156921+00:00"
+      },
+      {
+        "name": "05_technology_gap_analysis.md",
+        "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\kentucky_legal_aid\\05_technology_gap_analysis.md",
+        "bytes": 502,
+        "created_at_utc": "2026-12-01T00:01:55.157958+00:00"
+      },
+      {
+        "name": "06_documentation_gap_tracking.md",
+        "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\kentucky_legal_aid\\06_documentation_gap_tracking.md",
+        "bytes": 380,
+        "created_at_utc": "2026-12-01T00:01:55.159076+00:00"
+      },
+      {
+        "name": "07_risk_and_issue_register.md",
+        "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\kentucky_legal_aid\\07_risk_and_issue_register.md",
+        "bytes": 565,
+        "created_at_utc": "2026-12-01T00:01:55.160084+00:00"
+      },
+      {
+        "name": "08_technology_improvement_roadmap.md",
+        "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\kentucky_legal_aid\\08_technology_improvement_roadmap.md",
+        "bytes": 448,
+        "created_at_utc": "2026-12-01T00:01:55.161022+00:00"
+      },
+      {
+        "name": "09_implementation_priorities_and_schedule.md",
+        "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\kentucky_legal_aid\\09_implementation_priorities_and_schedule.md",
+        "bytes": 502,
+        "created_at_utc": "2026-12-01T00:01:55.162013+00:00"
+      },
+      {
+        "name": "10_budget_estimation_assumptions.md",
+        "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\kentucky_legal_aid\\10_budget_estimation_assumptions.md",
+        "bytes": 598,
+        "created_at_utc": "2026-12-01T00:01:55.162855+00:00"
+      },
+      {
+        "name": "11_secure_redacted_document_handling.md",
+        "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\kentucky_legal_aid\\11_secure_redacted_document_handling.md",
+        "bytes": 531,
+        "created_at_utc": "2026-12-01T00:01:55.163584+00:00"
+      },
+      {
+        "name": "12_executive_assessment_report.docx",
+        "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\kentucky_legal_aid\\12_executive_assessment_report.docx",
+        "bytes": 37133,
+        "created_at_utc": "2026-12-01T00:01:55.207756+00:00"
+      },
+      {
+        "name": "13_delivery_path_evaluation.md",
+        "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\kentucky_legal_aid\\13_delivery_path_evaluation.md",
+        "bytes": 611,
+        "created_at_utc": "2026-12-01T00:01:55.209360+00:00"
+      },
+      {
+        "name": "PACKAGE_MANIFEST.json",
+        "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\kentucky_legal_aid\\PACKAGE_MANIFEST.json",
+        "bytes": 6558,
+        "created_at_utc": "2026-12-01T00:01:55.212160+00:00"
+      }
+    ],
+    "revisions": [
+      {
+        "revision": 1,
+        "note": "Initial demonstration package generated"
+      }
+    ],
+    "quality_assurance": {
+      "independent_verification": true,
+      "checks": {
+        "completeness": {
+          "pass": true,
+          "missing_artifacts": []
+        },
+        "accuracy": {
+          "pass": true,
+          "notes": [
+            "Fictional content cross-checked for internal consistency"
+          ]
+        },
+        "requirement_compliance": {
+          "pass": true,
+          "unresolved": [
+            "Live procurement eligibility",
+            "Historical client references (intentionally not fabricated)"
+          ]
+        },
+        "source_reliability": {
+          "pass": true,
+          "notes": [
+            "Fictional demonstration sources only"
+          ]
+        },
+        "formatting_quality": {
+          "pass": true,
+          "empty_artifacts": []
+        },
+        "confidentiality": {
+          "pass": true,
+          "classification": "demonstration_redacted"
+        },
+        "deadline_readiness": {
+          "pass": true,
+          "notes": []
+        },
+        "human_review_required": true,
+        "human_review_complete": false,
+        "customer_acceptance_criteria_met": false
+      },
+      "blocking_issues": [
+        "human_editorial_or_owner_review_required",
+        "customer_acceptance_criteria_unmet"
+      ],
+      "final_delivery_allowed": false,
+      "simulated_completion_is_not_delivery_proof": true,
+      "note": "Final delivery packaging is blocked while mandatory quality requirements remain unresolved. Demonstration packages are not live customer deliveries."
+    },
+    "handover": {
+      "status": "blocked_pending_qa",
+      "final_customer_delivery": false,
+      "secure_delivery_channel": "local_demonstration_package_only"
+    },
+    "disclaimer": "Demonstration package only. Not a completed client engagement, historical reference, or authorized tender submission."
+  },
+  "scores": {
+    "before": {
+      "score": {
+        "scale": "10_point_transparent",
+        "threshold": 8.5,
+        "components": {
+          "deliverable_capability": {
+            "max": 4,
+            "earned": 2.0
+          },
+          "professional_readiness_evidence": {
+            "max": 2,
+            "earned": 0.5
+          },
+          "procurement_eligibility": {
+            "max": 2,
+            "earned": 1.0
+          },
+          "capacity_and_scheduling": {
+            "max": 2,
+            "earned": 1.0
+          }
+        },
+        "raw_total": 4.5,
+        "effective_total": 0.0,
+        "unmet_mandatory_requirements": [
+          "No verified technology-assessment deliverable package demonstrated yet"
+        ],
+        "mandatory_override_applied": true,
+        "qualified": false,
+        "qualification_rule": "Qualification requires verified component evidence and zero unmet mandatory requirements. A high score never overrides an unmet mandatory requirement.",
+        "evidence": {
+          "phase": "before_demonstration"
+        },
+        "invented_experience": false,
+        "fabricated_references": false
+      },
+      "gap_plan": {
+        "below_threshold": true,
+        "current_score": 0.0,
+        "target_score": 8.5,
+        "technical_capability_gaps": [
+          "Technology and software inventory template",
+          "Current/proposed workflow diagrams",
+          "Gap analysis and improvement roadmap artifacts",
+          "Budget estimation with explicit assumptions"
+        ],
+        "legal_and_eligibility_gaps": [
+          "Procurement eligibility evidence not assembled for a live tender"
+        ],
+        "experience_and_reference_gaps": [
+          "No historical client technology-assessment references claimed or available"
+        ],
+        "capacity_limitations": [
+          "Owner review bandwidth for executive assessment sign-off"
+        ],
+        "required_professional_partners": [
+          "Optional qualified prime-contractor partnership for larger legal-aid procurements"
+        ],
+        "preparation_effort": "3\u20135 demonstration days to produce reusable assessment package",
+        "tender_deadline_feasibility": "Live tender submission remains unauthorized until owner approval",
+        "reassessment_allowed_after_verified_capability_development": true,
+        "actions": [
+          "Close technical gap: Technology and software inventory template",
+          "Close technical gap: Current/proposed workflow diagrams",
+          "Close technical gap: Gap analysis and improvement roadmap artifacts",
+          "Close technical gap: Budget estimation with explicit assumptions",
+          "Resolve eligibility: Procurement eligibility evidence not assembled for a live tender",
+          "Obtain readiness evidence: No historical client technology-assessment references claimed or available",
+          "Address capacity: Owner review bandwidth for executive assessment sign-off",
+          "Engage partner: Optional qualified prime-contractor partnership for larger legal-aid procurements"
+        ]
+      }
+    },
+    "after": {
+      "score": {
+        "scale": "10_point_transparent",
+        "threshold": 8.5,
+        "components": {
+          "deliverable_capability": {
+            "max": 4,
+            "earned": 3.5
+          },
+          "professional_readiness_evidence": {
+            "max": 2,
+            "earned": 1.5
+          },
+          "procurement_eligibility": {
+            "max": 2,
+            "earned": 1.0
+          },
+          "capacity_and_scheduling": {
+            "max": 2,
+            "earned": 1.5
+          }
+        },
+        "raw_total": 7.5,
+        "effective_total": 0.0,
+        "unmet_mandatory_requirements": [
+          "Quality gate still blocking owner-ready packaging",
+          "Live tender / client delivery remains unauthorized without separate owner approval"
+        ],
+        "mandatory_override_applied": true,
+        "qualified": false,
+        "qualification_rule": "Qualification requires verified component evidence and zero unmet mandatory requirements. A high score never overrides an unmet mandatory requirement.",
+        "evidence": {
+          "phase": "after_demonstration",
+          "artifact_count": 14,
+          "qa_final_delivery_allowed": false,
+          "direct_delivery_path": true,
+          "prime_contractor_partnership_path": true
+        },
+        "invented_experience": false,
+        "fabricated_references": false
+      },
+      "gap_plan": {
+        "below_threshold": true,
+        "current_score": 0.0,
+        "target_score": 8.5,
+        "technical_capability_gaps": [
+          "Integrate live redacted-document vault when owner authorizes secure storage"
+        ],
+        "legal_and_eligibility_gaps": [
+          "Assemble jurisdiction-specific procurement forms only when tender is authorized"
+        ],
+        "experience_and_reference_gaps": [
+          "Do not invent client references; use only future verified engagements"
+        ],
+        "capacity_limitations": [
+          "Schedule owner sign-off before any external submission"
+        ],
+        "required_professional_partners": [
+          "Identify named prime partner only if AMICOR bids as subcontractor"
+        ],
+        "preparation_effort": "Demonstration complete; live bid prep still gated",
+        "tender_deadline_feasibility": "Not authorized for submission in this release",
+        "reassessment_allowed_after_verified_capability_development": true,
+        "actions": [
+          "Close technical gap: Integrate live redacted-document vault when owner authorizes secure storage",
+          "Resolve eligibility: Assemble jurisdiction-specific procurement forms only when tender is authorized",
+          "Obtain readiness evidence: Do not invent client references; use only future verified engagements",
+          "Address capacity: Schedule owner sign-off before any external submission",
+          "Engage partner: Identify named prime partner only if AMICOR bids as subcontractor"
+        ]
+      }
+    }
+  },
+  "unsupported_for_live_tender": [
+    "No fabricated historical references",
+    "Procurement packing not authorized",
+    "External submission disabled"
+  ],
+  "owner_actions": [
+    "Review executive assessment DOCX",
+    "Decide direct delivery vs prime partnership posture",
+    "Do not authorize tender submission without separate approval"
+  ],
+  "professional_partner_actions": [
+    "If required, identify a real qualified prime \u2014 do not invent one"
+  ],
+  "charge": false,
+  "live_email": false,
+  "auto_submit": false
+}
