@@ -243,7 +243,44 @@ el("restoreFile").addEventListener("change",async function(){
 });
 
  // Password-protected exported copy; existing plaintext exports are unchanged.
- function mountEncryptedPlan(){
+ 
+ // Fictional session profiles deliberately never persist to browser storage.
+ function mountPlanningProfiles(){
+  var panel=el("fictionalProfiles");
+  if(!panel||!panel.querySelector)return;
+  var profiles=[{id:1,snapshot:null}],active=1,nextId=2;
+  var select=el("fictionalProfileSelect"),status=el("fictionalProfileStatus");
+  function refresh(){
+   select.replaceChildren();
+   profiles.forEach(function(p){var option=document.createElement("option");option.value=String(p.id);option.textContent="Fictional profile "+p.id+(p.id===active?" (active)":"");select.appendChild(option);});
+   select.value=String(active);
+   status.textContent="Active: fictional profile "+active+". Session only; refreshing clears all profiles.";
+  }
+  function switchTo(id){
+   if(id===active)return;
+   var target=profiles.find(function(p){return p.id===id;});
+   if(!target)return;
+   if(!window.confirm("Switch fictional profile? Only the last valid calculated plan is retained; uncalculated edits and schedule drafts are discarded.")){select.value=String(active);return;}
+   var previous=profiles.find(function(p){return p.id===active;});
+   previous.snapshot=current?planSnapshot():null;
+   el("reset").click();
+   el("encryptedPlanPassword").value="";
+   el("encryptedPlanStatus").textContent="No encrypted backup operation started.";
+   active=id;
+   if(target.snapshot)restorePlanData(target.snapshot);
+   refresh();
+  }
+  el("fictionalProfileCreate").addEventListener("click",function(){
+   if(profiles.length>=10){status.textContent="Maximum 10 fictional profiles per session.";return;}
+   var id=nextId++;profiles.push({id:id,snapshot:null});refresh();select.value=String(id);
+   status.textContent="Created empty fictional profile "+id+". Choose Switch profile to open it.";
+  });
+  el("fictionalProfileSwitch").addEventListener("click",function(){switchTo(Number(select.value));});
+  refresh();
+ }
+ mountPlanningProfiles();
+
+function mountEncryptedPlan(){
   var panel=el("encryptedPlanPanel");
   // The panel is static HTML, so the minimal DOM fixture need not emulate it.
   if(!panel||!panel.querySelector)return;
