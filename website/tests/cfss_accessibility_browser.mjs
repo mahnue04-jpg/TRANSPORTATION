@@ -276,6 +276,30 @@ try {
   assert.equal(await page.locator("#rVariance").innerText(),varianceBeforeSpeech);
   console.log("Localized CFSS financial totals passed at "+width);
 
+  if(width===320){
+   const expectedValues=[48000,38500,3242,39128,8872,29628];
+   for(const locale of speechLocales){
+    await page.locator("#cfssSpeechLanguage").selectOption(locale);
+    const questions=(await page.locator("#cfssBudgetQuestionExamples").textContent()).split(" • ");
+    assert.equal(questions.length,6);
+    for(let i=0;i<6;i++){
+     await page.locator("#cfssBudgetQuestion").fill(questions[i]);
+     await page.locator("#cfssBudgetQuestionAsk").click();
+     assert.equal(await localizedTopic.inputValue(),String(i));
+     const amount=await page.evaluate(({locale,value})=>new Intl.NumberFormat(locale,{style:"currency",currency:"USD",currencyDisplay:"code"}).format(value),{locale,value:expectedValues[i]});
+     assert((await page.locator("#cfssLocalizedAnswer").textContent()).includes(amount));
+    }
+    await page.locator("#cfssBudgetQuestion").fill(questions[0]+" 99999");
+    await page.locator("#cfssBudgetQuestionAsk").click();
+    assert.equal(await page.locator("#cfssLocalizedAnswer").textContent(),"");
+    assert.match(await page.locator("#cfssBudgetQuestionStatus").textContent(),/Question not recognized/);
+   }
+   await page.locator("#cfssSpeechLanguage").selectOption("en-US");
+   assert.equal(await page.locator("#rVariance").innerText(),varianceBeforeSpeech);
+   console.log("CFSS multilingual question routing and rejection passed");
+  }
+
+
 
 
 
