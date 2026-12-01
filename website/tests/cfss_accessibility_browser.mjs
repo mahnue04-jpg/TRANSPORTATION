@@ -227,6 +227,56 @@ try {
   await page.locator("#cfssSpeechLanguage").selectOption("en-US");
   console.log("CFSS multilingual safeguards passed at "+width);
 
+  const localizedTopic=page.locator("#cfssLocalizedTopic");
+  const beforeFields=await page.locator("form input").evaluateAll(nodes=>nodes.map(n=>n.value));
+  for(const locale of speechLocales){
+   await page.locator("#cfssSpeechLanguage").selectOption(locale);
+   for(const [topic,value] of [[0,48000],[1,38500],[2,3242],[3,39128],[4,8872],[5,29628]]){
+    await localizedTopic.selectOption(String(topic));
+    await page.locator("#cfssLocalizedCalculate").click();
+    const expected=await page.evaluate(({locale,value})=>new Intl.NumberFormat(locale,{style:"currency",currency:"USD",currencyDisplay:"code"}).format(value),{locale,value});
+    const answer=await page.locator("#cfssLocalizedAnswer").textContent();
+    assert(answer.includes(expected),"Localized CFSS figure mismatch "+locale+" topic "+topic+": "+answer);
+    assert.equal(await page.locator("#cfssLocalizedPanel").getAttribute("lang"),locale);
+    assert.equal(await page.locator("#cfssLocalizedPanel").getAttribute("dir"),locale==="ar-SA"?"rtl":"ltr");
+    assert(answer.length>expected.length+20,"Translated safety context must accompany estimates");
+   }
+  }
+  await page.locator("#cfssSpeechLanguage").selectOption("es-ES");
+  await localizedTopic.selectOption("4");
+  await page.locator("#cfssLocalizedCalculate").click();
+  const localizedSpanish=await page.locator("#cfssLocalizedAnswer").textContent();
+  assert.match(localizedSpanish,/Diferencia presupuestaria estimada/);
+  assert.match(localizedSpanish,/No autoriza servicios ni compras/);
+  await page.locator("#cfssLocalizedRead").click();
+  assert.equal(await page.evaluate(()=>window.__speechEvidence.spoken.at(-1).lang),"es-ES");
+  await page.locator("#cfssSpeechLanguage").selectOption("so-SO");
+  assert.equal(await page.locator("#cfssLocalizedAnswer").textContent(),"");
+  await page.locator("#cfssLocalizedCalculate").click();
+  const answerSpokenCount=await page.evaluate(()=>window.__speechEvidence.spoken.length);
+  await page.locator("#cfssLocalizedRead").click();
+  assert.match(await page.locator("#cfssSpeechStatus").textContent(),/No local voice/);
+  assert.equal(await page.evaluate(()=>window.__speechEvidence.spoken.length),answerSpokenCount);
+  await page.locator("#cfssSpeechLanguage").selectOption("en-US");
+  assert.deepEqual(await page.locator("form input").evaluateAll(nodes=>nodes.map(n=>n.value)),beforeFields);
+  assert.equal(await page.locator("#rVariance").innerText(),varianceBeforeSpeech);
+  await page.locator("#cfssLocalizedCalculate").click();
+  await page.locator("#spent").fill("9501");
+  assert.equal(await page.locator("#cfssLocalizedAnswer").textContent(),"");
+  await page.locator("#spent").fill("9500");
+  await page.locator('button[type="submit"]').click();
+  await page.locator("#cfssLocalizedCalculate").click();
+  await page.locator("#fictionalProfileSelect").selectOption("2");
+  page.once("dialog",dialog=>dialog.accept());
+  await page.locator("#fictionalProfileSwitch").click();
+  assert.equal(await page.locator("#cfssLocalizedAnswer").textContent(),"");
+  await page.locator("#fictionalProfileSelect").selectOption("1");
+  page.once("dialog",dialog=>dialog.accept());
+  await page.locator("#fictionalProfileSwitch").click();
+  assert.equal(await page.locator("#rVariance").innerText(),varianceBeforeSpeech);
+  console.log("Localized CFSS financial totals passed at "+width);
+
+
 
 
   const result=await new AxeBuilder({page}).withTags(["wcag2a","wcag2aa","wcag21a","wcag21aa"]).analyze();
