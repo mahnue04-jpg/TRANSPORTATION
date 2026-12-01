@@ -1,0 +1,269 @@
+{
+  "disclaimer": "FICTIONAL DEMONSTRATION PACKAGE. Not a completed client project, historical AMICOR reference, or authorized tender submission. All organization details, inventories, and figures are invented for capability demonstration.",
+  "tiers": {
+    "simple": {
+      "inventory": {
+        "record_count": 2,
+        "by_category": {
+          "spreadsheet": 1,
+          "collaboration": 1
+        },
+        "unsupported_or_unknown": [],
+        "end_of_life": [],
+        "hosting_mix": {
+          "cloud_saas": 1,
+          "on_prem": 1
+        },
+        "automation_risk_index": 0,
+        "recommendations": [
+          "Prioritize replacement or hardening for unsupported and end-of-life systems",
+          "Consolidate duplicate categories before CRM migration",
+          "Document data flows for every system that stores client personal data"
+        ]
+      },
+      "architecture": {
+        "systems_count": 2,
+        "systems_with_integrations": 1,
+        "single_points_of_failure": [
+          "Intake Spreadsheet"
+        ],
+        "architecture_pattern": "spreadsheet_centric_with_ad_hoc_shares",
+        "findings": [
+          "Authoritative case state is fragmented across tools",
+          "Backup and recovery ownership is unclear for shared folders",
+          "Reporting is batch/manual rather than event-driven"
+        ]
+      },
+      "cyber": [
+        {
+          "id": "CYBER-Intake Spreadsheet",
+          "system": "Intake Spreadsheet",
+          "likelihood": "High",
+          "impact": "High",
+          "issue": "PII with weak access control",
+          "mitigation": "Enforce SSO/MFA and least-privilege roles"
+        }
+      ],
+      "governance": {
+        "pii_systems": [
+          "Intake Spreadsheet",
+          "Email"
+        ],
+        "missing_retention_policy": [
+          "Intake Spreadsheet"
+        ],
+        "confidentiality_classification": "demonstration_redacted",
+        "controls_required": [
+          "Data inventory linked to lawful basis",
+          "Retention and disposal schedule",
+          "Access logging for case records",
+          "Redaction workflow before external sharing"
+        ]
+      }
+    },
+    "medium": {
+      "inventory": {
+        "record_count": 5,
+        "by_category": {
+          "spreadsheet": 1,
+          "collaboration": 1,
+          "file_store": 1,
+          "finance": 1,
+          "web": 1
+        },
+        "unsupported_or_unknown": [
+          "Document Shares"
+        ],
+        "end_of_life": [],
+        "hosting_mix": {
+          "cloud_saas": 3,
+          "on_prem": 2
+        },
+        "automation_risk_index": 15,
+        "recommendations": [
+          "Prioritize replacement or hardening for unsupported and end-of-life systems",
+          "Consolidate duplicate categories before CRM migration",
+          "Document data flows for every system that stores client personal data"
+        ]
+      },
+      "architecture": {
+        "systems_count": 5,
+        "systems_with_integrations": 1,
+        "single_points_of_failure": [
+          "Intake Spreadsheet",
+          "Document Shares"
+        ],
+        "architecture_pattern": "spreadsheet_centric_with_ad_hoc_shares",
+        "findings": [
+          "Authoritative case state is fragmented across tools",
+          "Backup and recovery ownership is unclear for shared folders",
+          "Reporting is batch/manual rather than event-driven"
+        ]
+      },
+      "cyber": [
+        {
+          "id": "CYBER-Intake Spreadsheet",
+          "system": "Intake Spreadsheet",
+          "likelihood": "High",
+          "impact": "High",
+          "issue": "PII with weak access control",
+          "mitigation": "Enforce SSO/MFA and least-privilege roles"
+        },
+        {
+          "id": "CYBER-Document Shares",
+          "system": "Document Shares",
+          "likelihood": "High",
+          "impact": "High",
+          "issue": "PII with weak access control",
+          "mitigation": "Enforce SSO/MFA and least-privilege roles"
+        }
+      ],
+      "governance": {
+        "pii_systems": [
+          "Intake Spreadsheet",
+          "Email",
+          "Document Shares",
+          "QuickBooks Online"
+        ],
+        "missing_retention_policy": [
+          "Intake Spreadsheet",
+          "Document Shares"
+        ],
+        "confidentiality_classification": "demonstration_redacted",
+        "controls_required": [
+          "Data inventory linked to lawful basis",
+          "Retention and disposal schedule",
+          "Access logging for case records",
+          "Redaction workflow before external sharing"
+        ]
+      }
+    },
+    "complex": {
+      "inventory": {
+        "record_count": 8,
+        "by_category": {
+          "spreadsheet": 1,
+          "collaboration": 1,
+          "file_store": 2,
+          "finance": 1,
+          "web": 1,
+          "database": 1,
+          "telephony": 1
+        },
+        "unsupported_or_unknown": [
+          "Document Shares",
+          "Legacy Access DB"
+        ],
+        "end_of_life": [
+          "Legacy Access DB"
+        ],
+        "hosting_mix": {
+          "cloud_saas": 5,
+          "on_prem": 3
+        },
+        "automation_risk_index": 50,
+        "recommendations": [
+          "Prioritize replacement or hardening for unsupported and end-of-life systems",
+          "Consolidate duplicate categories before CRM migration",
+          "Document data flows for every system that stores client personal data"
+        ]
+      },
+      "architecture": {
+        "systems_count": 8,
+        "systems_with_integrations": 4,
+        "single_points_of_failure": [
+          "Intake Spreadsheet",
+          "Document Shares",
+          "Legacy Access DB"
+        ],
+        "architecture_pattern": "spreadsheet_centric_with_ad_hoc_shares",
+        "findings": [
+          "Authoritative case state is fragmented across tools",
+          "Backup and recovery ownership is unclear for shared folders",
+          "Reporting is batch/manual rather than event-driven"
+        ]
+      },
+      "cyber": [
+        {
+          "id": "CYBER-Intake Spreadsheet",
+          "system": "Intake Spreadsheet",
+          "likelihood": "High",
+          "impact": "High",
+          "issue": "PII with weak access control",
+          "mitigation": "Enforce SSO/MFA and least-privilege roles"
+        },
+        {
+          "id": "CYBER-Document Shares",
+          "system": "Document Shares",
+          "likelihood": "High",
+          "impact": "High",
+          "issue": "PII with weak access control",
+          "mitigation": "Enforce SSO/MFA and least-privilege roles"
+        },
+        {
+          "id": "CYBER-Legacy Access DB",
+          "system": "Legacy Access DB",
+          "likelihood": "High",
+          "impact": "High",
+          "issue": "PII with weak access control",
+          "mitigation": "Enforce SSO/MFA and least-privilege roles"
+        },
+        {
+          "id": "EOL-Legacy Access DB",
+          "system": "Legacy Access DB",
+          "likelihood": "Medium",
+          "impact": "High",
+          "issue": "End-of-life platform",
+          "mitigation": "Upgrade or decommission with data migration plan"
+        },
+        {
+          "id": "CYBER-Shared Google Drive",
+          "system": "Shared Google Drive",
+          "likelihood": "High",
+          "impact": "High",
+          "issue": "PII with weak access control",
+          "mitigation": "Enforce SSO/MFA and least-privilege roles"
+        }
+      ],
+      "governance": {
+        "pii_systems": [
+          "Intake Spreadsheet",
+          "Email",
+          "Document Shares",
+          "QuickBooks Online",
+          "Legacy Access DB",
+          "VoIP Softphone",
+          "Shared Google Drive"
+        ],
+        "missing_retention_policy": [
+          "Intake Spreadsheet",
+          "Document Shares",
+          "Legacy Access DB",
+          "VoIP Softphone",
+          "Shared Google Drive"
+        ],
+        "confidentiality_classification": "demonstration_redacted",
+        "controls_required": [
+          "Data inventory linked to lawful basis",
+          "Retention and disposal schedule",
+          "Access logging for case records",
+          "Redaction workflow before external sharing"
+        ]
+      }
+    }
+  },
+  "cost_benefit": {
+    "assumptions": {
+      "users": 25,
+      "crm_per_user_month": 40.0,
+      "advisory_hours": 120,
+      "hourly_rate": 150.0,
+      "illustrative_only": true,
+      "not_a_commercial_offer": true
+    },
+    "year_1_cost_usd": 30000.0,
+    "illustrative_benefit_usd": 45000.0,
+    "net_illustrative_usd": 15000.0,
+    "payback_note": "Illustrative only \u2014 replace with organization-specific productivity baselines before any live quote"
+  }
+}

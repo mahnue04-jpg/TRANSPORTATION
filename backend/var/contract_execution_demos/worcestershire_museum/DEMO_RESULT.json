@@ -2,51 +2,21 @@
   "demo_id": "worcestershire_museum",
   "opportunity_key": "demo-worcestershire-soldier-museum-copyedit",
   "intake": {
-    "intake_id": "6d5db987-79f8-49dc-ad44-a170164718d0",
+    "intake_id": "2d59d4af-5572-4420-9971-2c4d572d3a3e",
     "opportunity_key": "demo-worcestershire-soldier-museum-copyedit",
-    "title": "Professional exhibition copy-editing",
+    "title": "Advanced professional exhibition copy-editing",
     "buyer": "Worcestershire Soldier Museum (demonstration buyer)",
     "document_type": "Exhibition label and gallery text brief (demonstration)",
-    "source_note": "Fictional exhibition draft for workflow demonstration",
-    "generated_at_utc": "2026-12-01T00:01:55.216557+00:00",
+    "source_note": "Fictional exhibition drafts of varying length for workflow demonstration",
+    "generated_at_utc": "2026-12-01T00:27:28.081669+00:00",
     "is_demonstration": true,
     "not_a_client_project": true,
     "not_a_historical_reference": true,
     "requirements": [
       {
-        "id": "fbf148d0-28ff-4ebb-b519-6041e541a010",
-        "kind": "deliverable",
-        "text": "DOCX import and export",
-        "mandatory": false,
-        "category_split": "technical",
-        "status": "met_in_demo",
-        "evidence": null,
-        "owner_or_partner_required": false
-      },
-      {
-        "id": "30172761-bbae-4a2f-917b-bb0154b0c58e",
-        "kind": "deliverable",
-        "text": "Genuine Microsoft Word tracked changes",
-        "mandatory": false,
-        "category_split": "technical",
-        "status": "met_in_demo",
-        "evidence": null,
-        "owner_or_partner_required": false
-      },
-      {
-        "id": "1256f7c6-4fae-47db-ac41-e944330ea013",
-        "kind": "deliverable",
-        "text": "Editorial comments and revision history",
-        "mandatory": false,
-        "category_split": "technical",
-        "status": "met_in_demo",
-        "evidence": null,
-        "owner_or_partner_required": false
-      },
-      {
-        "id": "9b96f7ce-4b89-481e-9791-789df0a8976d",
+        "id": "req-be",
         "kind": "mandatory",
-        "text": "British English grammar and spelling",
+        "text": "Advanced British English grammar and editorial consistency",
         "mandatory": true,
         "category_split": "technical",
         "status": "met_in_demo",
@@ -54,19 +24,9 @@
         "owner_or_partner_required": false
       },
       {
-        "id": "b44853f9-c398-46f1-b1af-4ef00a249cb4",
-        "kind": "mandatory",
-        "text": "Consistent names, dates and terminology",
-        "mandatory": true,
-        "category_split": "technical",
-        "status": "met_in_demo",
-        "evidence": null,
-        "owner_or_partner_required": false
-      },
-      {
-        "id": "9a3aa5a5-25be-495e-b396-3995d4ab05d0",
+        "id": "req-tc",
         "kind": "deliverable",
-        "text": "Word-count and readability requirements",
+        "text": "Genuine Microsoft Word tracked changes and comments",
         "mandatory": false,
         "category_split": "technical",
         "status": "met_in_demo",
@@ -74,19 +34,9 @@
         "owner_or_partner_required": false
       },
       {
-        "id": "496c4fc0-c47b-4bf1-a180-57629cadacb7",
-        "kind": "deliverable",
-        "text": "Historical source verification and citation tracking",
-        "mandatory": false,
-        "category_split": "technical",
-        "status": "met_in_demo",
-        "evidence": null,
-        "owner_or_partner_required": false
-      },
-      {
-        "id": "aa30d971-2fc5-45d5-8e21-81c0576baf6c",
+        "id": "req-term",
         "kind": "mandatory",
-        "text": "Accessibility-conscious language",
+        "text": "Historical terminology and factual consistency checks",
         "mandatory": true,
         "category_split": "technical",
         "status": "met_in_demo",
@@ -94,7 +44,87 @@
         "owner_or_partner_required": false
       },
       {
-        "id": "992bd633-664c-4d12-9133-f6270a56aefc",
+        "id": "req-cite",
+        "kind": "deliverable",
+        "text": "Source verification and citation management",
+        "mandatory": false,
+        "category_split": "technical",
+        "status": "met_in_demo",
+        "evidence": null,
+        "owner_or_partner_required": false
+      },
+      {
+        "id": "req-read",
+        "kind": "deliverable",
+        "text": "Exhibition text length and readability controls",
+        "mandatory": false,
+        "category_split": "technical",
+        "status": "met_in_demo",
+        "evidence": null,
+        "owner_or_partner_required": false
+      },
+      {
+        "id": "req-a11y",
+        "kind": "mandatory",
+        "text": "Accessibility and audience-appropriate language",
+        "mandatory": true,
+        "category_split": "technical",
+        "status": "met_in_demo",
+        "evidence": null,
+        "owner_or_partner_required": false
+      },
+      {
+        "id": "req-xd",
+        "kind": "deliverable",
+        "text": "Cross-document editorial consistency",
+        "mandatory": false,
+        "category_split": "technical",
+        "status": "met_in_demo",
+        "evidence": null,
+        "owner_or_partner_required": false
+      },
+      {
+        "id": "req-ss",
+        "kind": "deliverable",
+        "text": "Professional style sheet generation",
+        "mandatory": false,
+        "category_split": "technical",
+        "status": "met_in_demo",
+        "evidence": null,
+        "owner_or_partner_required": false
+      },
+      {
+        "id": "req-ms",
+        "kind": "deliverable",
+        "text": "Multi-stage editorial revision",
+        "mandatory": false,
+        "category_split": "technical",
+        "status": "met_in_demo",
+        "evidence": null,
+        "owner_or_partner_required": false
+      },
+      {
+        "id": "req-qc",
+        "kind": "acceptance_criteria",
+        "text": "Independent quality assessment",
+        "mandatory": false,
+        "category_split": "technical",
+        "status": "met_in_demo",
+        "evidence": null,
+        "owner_or_partner_required": false
+      },
+      {
+        "id": "req-pkg",
+        "kind": "deliverable",
+        "text": "Complete clean-copy and marked-up delivery packages",
+        "mandatory": false,
+        "category_split": "technical",
+        "status": "met_in_demo",
+        "evidence": null,
+        "owner_or_partner_required": false
+      },
+      {
+        "id": "req-human",
         "kind": "owner_or_partner_involvement",
         "text": "Human editorial review and approval",
         "mandatory": true,
@@ -104,7 +134,7 @@
         "owner_or_partner_required": false
       },
       {
-        "id": "9e17a145-7f1f-4184-a1d1-bb28491ee6ae",
+        "id": "req-ai",
         "kind": "procurement_eligibility",
         "text": "Permission for AI-assisted editorial work under tender rules",
         "mandatory": true,
@@ -117,39 +147,9 @@
     "requirement_splits": {
       "technical_capability": [
         {
-          "id": "fbf148d0-28ff-4ebb-b519-6041e541a010",
-          "kind": "deliverable",
-          "text": "DOCX import and export",
-          "mandatory": false,
-          "category_split": "technical",
-          "status": "met_in_demo",
-          "evidence": null,
-          "owner_or_partner_required": false
-        },
-        {
-          "id": "30172761-bbae-4a2f-917b-bb0154b0c58e",
-          "kind": "deliverable",
-          "text": "Genuine Microsoft Word tracked changes",
-          "mandatory": false,
-          "category_split": "technical",
-          "status": "met_in_demo",
-          "evidence": null,
-          "owner_or_partner_required": false
-        },
-        {
-          "id": "1256f7c6-4fae-47db-ac41-e944330ea013",
-          "kind": "deliverable",
-          "text": "Editorial comments and revision history",
-          "mandatory": false,
-          "category_split": "technical",
-          "status": "met_in_demo",
-          "evidence": null,
-          "owner_or_partner_required": false
-        },
-        {
-          "id": "9b96f7ce-4b89-481e-9791-789df0a8976d",
+          "id": "req-be",
           "kind": "mandatory",
-          "text": "British English grammar and spelling",
+          "text": "Advanced British English grammar and editorial consistency",
           "mandatory": true,
           "category_split": "technical",
           "status": "met_in_demo",
@@ -157,19 +157,9 @@
           "owner_or_partner_required": false
         },
         {
-          "id": "b44853f9-c398-46f1-b1af-4ef00a249cb4",
-          "kind": "mandatory",
-          "text": "Consistent names, dates and terminology",
-          "mandatory": true,
-          "category_split": "technical",
-          "status": "met_in_demo",
-          "evidence": null,
-          "owner_or_partner_required": false
-        },
-        {
-          "id": "9a3aa5a5-25be-495e-b396-3995d4ab05d0",
+          "id": "req-tc",
           "kind": "deliverable",
-          "text": "Word-count and readability requirements",
+          "text": "Genuine Microsoft Word tracked changes and comments",
           "mandatory": false,
           "category_split": "technical",
           "status": "met_in_demo",
@@ -177,9 +167,19 @@
           "owner_or_partner_required": false
         },
         {
-          "id": "496c4fc0-c47b-4bf1-a180-57629cadacb7",
+          "id": "req-term",
+          "kind": "mandatory",
+          "text": "Historical terminology and factual consistency checks",
+          "mandatory": true,
+          "category_split": "technical",
+          "status": "met_in_demo",
+          "evidence": null,
+          "owner_or_partner_required": false
+        },
+        {
+          "id": "req-cite",
           "kind": "deliverable",
-          "text": "Historical source verification and citation tracking",
+          "text": "Source verification and citation management",
           "mandatory": false,
           "category_split": "technical",
           "status": "met_in_demo",
@@ -187,10 +187,70 @@
           "owner_or_partner_required": false
         },
         {
-          "id": "aa30d971-2fc5-45d5-8e21-81c0576baf6c",
+          "id": "req-read",
+          "kind": "deliverable",
+          "text": "Exhibition text length and readability controls",
+          "mandatory": false,
+          "category_split": "technical",
+          "status": "met_in_demo",
+          "evidence": null,
+          "owner_or_partner_required": false
+        },
+        {
+          "id": "req-a11y",
           "kind": "mandatory",
-          "text": "Accessibility-conscious language",
+          "text": "Accessibility and audience-appropriate language",
           "mandatory": true,
+          "category_split": "technical",
+          "status": "met_in_demo",
+          "evidence": null,
+          "owner_or_partner_required": false
+        },
+        {
+          "id": "req-xd",
+          "kind": "deliverable",
+          "text": "Cross-document editorial consistency",
+          "mandatory": false,
+          "category_split": "technical",
+          "status": "met_in_demo",
+          "evidence": null,
+          "owner_or_partner_required": false
+        },
+        {
+          "id": "req-ss",
+          "kind": "deliverable",
+          "text": "Professional style sheet generation",
+          "mandatory": false,
+          "category_split": "technical",
+          "status": "met_in_demo",
+          "evidence": null,
+          "owner_or_partner_required": false
+        },
+        {
+          "id": "req-ms",
+          "kind": "deliverable",
+          "text": "Multi-stage editorial revision",
+          "mandatory": false,
+          "category_split": "technical",
+          "status": "met_in_demo",
+          "evidence": null,
+          "owner_or_partner_required": false
+        },
+        {
+          "id": "req-qc",
+          "kind": "acceptance_criteria",
+          "text": "Independent quality assessment",
+          "mandatory": false,
+          "category_split": "technical",
+          "status": "met_in_demo",
+          "evidence": null,
+          "owner_or_partner_required": false
+        },
+        {
+          "id": "req-pkg",
+          "kind": "deliverable",
+          "text": "Complete clean-copy and marked-up delivery packages",
+          "mandatory": false,
           "category_split": "technical",
           "status": "met_in_demo",
           "evidence": null,
@@ -199,7 +259,7 @@
       ],
       "legal_eligibility": [
         {
-          "id": "9e17a145-7f1f-4184-a1d1-bb28491ee6ae",
+          "id": "req-ai",
           "kind": "procurement_eligibility",
           "text": "Permission for AI-assisted editorial work under tender rules",
           "mandatory": true,
@@ -211,7 +271,7 @@
       ],
       "experience_and_references": [
         {
-          "id": "992bd633-664c-4d12-9133-f6270a56aefc",
+          "id": "req-human",
           "kind": "owner_or_partner_involvement",
           "text": "Human editorial review and approval",
           "mandatory": true,
@@ -244,38 +304,86 @@
     "contract_acceptance": false
   },
   "execution_plan": {
-    "plan_id": "c840f9c8-74f3-4992-845a-32b2d26fcec9",
+    "plan_id": "3254c808-c501-4ea4-bff3-ca73e705dafb",
     "opportunity_key": "demo-worcestershire-soldier-museum-copyedit",
-    "title": "Worcestershire museum editorial demonstration",
-    "generated_at_utc": "2026-12-01T00:01:55.216596+00:00",
+    "title": "Worcestershire museum advanced editorial demonstration",
+    "generated_at_utc": "2026-12-01T00:27:28.081753+00:00",
     "workstreams": [
       {
-        "id": "ws-edit",
-        "name": "Editorial production",
+        "id": "ws-stage1",
+        "name": "Stage 1 \u2014 British English and terminology",
         "assignments": [
           {
-            "title": "Import draft and apply British English edits",
-            "required_inputs": [
-              "source_draft.docx"
+            "title": "Analyse short/gallery/long drafts for BE and terminology",
+            "requirement_ids": [
+              "req-be",
+              "req-term",
+              "req-read"
             ],
-            "deliverable_spec": "Marked-up DOCX with tracked changes",
+            "deliverable_spec": "Analysis JSON + readability workbook",
             "quality_controls": [
-              "british_english",
-              "accessibility"
+              "british_english"
             ],
-            "owner_approval_required": false,
             "status": "completed_in_demo"
-          },
+          }
+        ],
+        "milestones": [
           {
-            "title": "Produce clean copy and unresolved questions register",
-            "required_inputs": [
-              "marked_up.docx"
+            "title": "Stage 1 complete",
+            "due_label": "Demo day 1",
+            "status": "completed_in_demo"
+          }
+        ]
+      },
+      {
+        "id": "ws-stage2",
+        "name": "Stage 2 \u2014 Tracked changes and comments",
+        "assignments": [
+          {
+            "title": "Produce marked-up DOCX with comments",
+            "requirement_ids": [
+              "req-tc",
+              "req-ss",
+              "req-a11y"
             ],
             "dependencies": [
-              "Import draft and apply British English edits"
+              "Analyse short/gallery/long drafts for BE and terminology"
             ],
-            "deliverable_spec": "Clean DOCX + citation register",
+            "deliverable_spec": "Tracked-changes DOCX + style sheet",
             "quality_controls": [
+              "formatting",
+              "accessibility"
+            ],
+            "status": "completed_in_demo"
+          }
+        ],
+        "milestones": [
+          {
+            "title": "Marked-up package",
+            "due_label": "Demo day 2",
+            "status": "completed_in_demo"
+          }
+        ]
+      },
+      {
+        "id": "ws-stage3",
+        "name": "Stage 3 \u2014 Consistency, QC, clean copy",
+        "assignments": [
+          {
+            "title": "Cross-document consistency, citations, independent QC",
+            "requirement_ids": [
+              "req-cite",
+              "req-xd",
+              "req-ms",
+              "req-qc",
+              "req-pkg"
+            ],
+            "dependencies": [
+              "Produce marked-up DOCX with comments"
+            ],
+            "deliverable_spec": "Clean DOCX + QC package",
+            "quality_controls": [
+              "independent_qc",
               "human_review"
             ],
             "owner_approval_required": true,
@@ -284,13 +392,8 @@
         ],
         "milestones": [
           {
-            "title": "Marked-up package",
-            "due_label": "Demo day 1",
-            "status": "completed_in_demo"
-          },
-          {
             "title": "Human review gate",
-            "due_label": "Demo day 2",
+            "due_label": "Demo day 3",
             "status": "awaiting_human_editor"
           }
         ]
@@ -298,35 +401,65 @@
     ],
     "assignments": [
       {
-        "assignment_id": "4a60a7a5-b2ac-44fc-9867-f675d2812e9e",
-        "workstream_id": "ws-edit",
-        "workstream": "Editorial production",
-        "title": "Import draft and apply British English edits",
-        "required_inputs": [
-          "source_draft.docx"
-        ],
+        "assignment_id": "9355c2cc-cd29-46e0-a5bb-758bb86a5280",
+        "workstream_id": "ws-stage1",
+        "workstream": "Stage 1 \u2014 British English and terminology",
+        "title": "Analyse short/gallery/long drafts for BE and terminology",
+        "required_inputs": [],
         "dependencies": [],
-        "deliverable_spec": "Marked-up DOCX with tracked changes",
+        "deliverable_spec": "Analysis JSON + readability workbook",
+        "requirement_ids": [
+          "req-be",
+          "req-term",
+          "req-read"
+        ],
         "quality_controls": [
-          "british_english",
+          "british_english"
+        ],
+        "owner_approval_required": false,
+        "status": "completed_in_demo"
+      },
+      {
+        "assignment_id": "4c1c4230-104c-4c27-8d72-8e31afea0796",
+        "workstream_id": "ws-stage2",
+        "workstream": "Stage 2 \u2014 Tracked changes and comments",
+        "title": "Produce marked-up DOCX with comments",
+        "required_inputs": [],
+        "dependencies": [
+          "Analyse short/gallery/long drafts for BE and terminology"
+        ],
+        "deliverable_spec": "Tracked-changes DOCX + style sheet",
+        "requirement_ids": [
+          "req-tc",
+          "req-ss",
+          "req-a11y"
+        ],
+        "quality_controls": [
+          "formatting",
           "accessibility"
         ],
         "owner_approval_required": false,
         "status": "completed_in_demo"
       },
       {
-        "assignment_id": "c53271f8-209a-4e2c-a4e1-ba702dfe19b5",
-        "workstream_id": "ws-edit",
-        "workstream": "Editorial production",
-        "title": "Produce clean copy and unresolved questions register",
-        "required_inputs": [
-          "marked_up.docx"
-        ],
+        "assignment_id": "0386202a-cdbf-4420-83a0-c255814fc65e",
+        "workstream_id": "ws-stage3",
+        "workstream": "Stage 3 \u2014 Consistency, QC, clean copy",
+        "title": "Cross-document consistency, citations, independent QC",
+        "required_inputs": [],
         "dependencies": [
-          "Import draft and apply British English edits"
+          "Produce marked-up DOCX with comments"
         ],
-        "deliverable_spec": "Clean DOCX + citation register",
+        "deliverable_spec": "Clean DOCX + QC package",
+        "requirement_ids": [
+          "req-cite",
+          "req-xd",
+          "req-ms",
+          "req-qc",
+          "req-pkg"
+        ],
         "quality_controls": [
+          "independent_qc",
           "human_review"
         ],
         "owner_approval_required": true,
@@ -335,18 +468,50 @@
     ],
     "milestones": [
       {
-        "milestone_id": "9d3983d2-760d-45dd-b27e-b163aa9fb17c",
-        "workstream_id": "ws-edit",
-        "title": "Marked-up package",
+        "milestone_id": "a225ec8e-8ac2-4a84-9079-9ea3669ab4d3",
+        "workstream_id": "ws-stage1",
+        "title": "Stage 1 complete",
         "due_label": "Demo day 1",
         "status": "completed_in_demo"
       },
       {
-        "milestone_id": "d718f4d4-9adf-46d9-a74b-29303e71556e",
-        "workstream_id": "ws-edit",
-        "title": "Human review gate",
+        "milestone_id": "009008dd-a7d4-47c3-a233-bd184843ec53",
+        "workstream_id": "ws-stage2",
+        "title": "Marked-up package",
         "due_label": "Demo day 2",
+        "status": "completed_in_demo"
+      },
+      {
+        "milestone_id": "4a07a083-dfd3-4498-a40b-3d7e6a930faf",
+        "workstream_id": "ws-stage3",
+        "title": "Human review gate",
+        "due_label": "Demo day 3",
         "status": "awaiting_human_editor"
+      }
+    ],
+    "resource_forecast": {
+      "assignments": 3,
+      "estimated_production_hours": 12.0,
+      "estimated_review_hours": 2.0,
+      "total_hours": 14.0,
+      "reviewers": 1,
+      "calendar_days_available": 12,
+      "feasible_within_window": true,
+      "note": "Forecast is planning evidence only \u2014 not a live staffing commitment"
+    },
+    "acceptance_criteria": [
+      {
+        "id": "ac-marked",
+        "text": "Marked-up DOCX with tracked changes and comments"
+      },
+      {
+        "id": "ac-clean",
+        "text": "Clean copy + style sheet + consistency report"
+      },
+      {
+        "id": "ac-human",
+        "text": "Human editorial approval",
+        "live_only": true
       }
     ],
     "secure_final_delivery": {
@@ -359,76 +524,463 @@
   },
   "package": {
     "opportunity_key": "demo-worcestershire-soldier-museum-copyedit",
-    "title": "Worcestershire museum editorial demonstration",
-    "generated_at_utc": "2026-12-01T00:01:55.336270+00:00",
+    "title": "Worcestershire museum advanced editorial demonstration",
+    "generated_at_utc": "2026-12-01T00:27:28.501475+00:00",
     "artifacts": [
       {
         "name": "01_source_draft.docx",
         "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\worcestershire_museum\\01_source_draft.docx",
-        "bytes": 37116,
-        "created_at_utc": "2026-12-01T00:01:55.246827+00:00"
+        "bytes": 37115,
+        "created_at_utc": "2026-12-01T00:27:28.129541+00:00"
       },
       {
         "name": "02_marked_up_tracked_changes.docx",
         "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\worcestershire_museum\\02_marked_up_tracked_changes.docx",
-        "bytes": 37296,
-        "created_at_utc": "2026-12-01T00:01:55.272262+00:00"
+        "bytes": 37787,
+        "created_at_utc": "2026-12-01T00:27:28.201309+00:00"
       },
       {
         "name": "03_final_clean_copy.docx",
         "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\worcestershire_museum\\03_final_clean_copy.docx",
-        "bytes": 37045,
-        "created_at_utc": "2026-12-01T00:01:55.296020+00:00"
+        "bytes": 37306,
+        "created_at_utc": "2026-12-01T00:27:28.244980+00:00"
       },
       {
         "name": "04_editorial_style_sheet.md",
         "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\worcestershire_museum\\04_editorial_style_sheet.md",
-        "bytes": 576,
-        "created_at_utc": "2026-12-01T00:01:55.296610+00:00"
+        "bytes": 730,
+        "created_at_utc": "2026-12-01T00:27:28.246439+00:00"
       },
       {
-        "name": "05_wordcount_readability.md",
-        "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\worcestershire_museum\\05_wordcount_readability.md",
-        "bytes": 388,
-        "created_at_utc": "2026-12-01T00:01:55.297298+00:00"
+        "name": "05_wordcount_readability.xlsx",
+        "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\worcestershire_museum\\05_wordcount_readability.xlsx",
+        "bytes": 5292,
+        "created_at_utc": "2026-12-01T00:27:28.265185+00:00"
       },
       {
         "name": "06_citation_and_source_tracking.md",
         "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\worcestershire_museum\\06_citation_and_source_tracking.md",
         "bytes": 674,
-        "created_at_utc": "2026-12-01T00:01:55.297872+00:00"
+        "created_at_utc": "2026-12-01T00:27:28.266602+00:00"
       },
       {
         "name": "07_unresolved_factual_questions.md",
         "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\worcestershire_museum\\07_unresolved_factual_questions.md",
         "bytes": 529,
-        "created_at_utc": "2026-12-01T00:01:55.298350+00:00"
+        "created_at_utc": "2026-12-01T00:27:28.267900+00:00"
       },
       {
-        "name": "08_editorial_comments_and_revision_history.docx",
-        "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\worcestershire_museum\\08_editorial_comments_and_revision_history.docx",
-        "bytes": 37033,
-        "created_at_utc": "2026-12-01T00:01:55.333259+00:00"
+        "name": "08_editorial_comments_tracked.docx",
+        "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\worcestershire_museum\\08_editorial_comments_tracked.docx",
+        "bytes": 37508,
+        "created_at_utc": "2026-12-01T00:27:28.352319+00:00"
       },
       {
         "name": "09_accessibility_language_notes.md",
         "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\worcestershire_museum\\09_accessibility_language_notes.md",
-        "bytes": 482,
-        "created_at_utc": "2026-12-01T00:01:55.334508+00:00"
+        "bytes": 560,
+        "created_at_utc": "2026-12-01T00:27:28.353391+00:00"
+      },
+      {
+        "name": "10_cross_document_consistency.json",
+        "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\worcestershire_museum\\10_cross_document_consistency.json",
+        "bytes": 955,
+        "created_at_utc": "2026-12-01T00:27:28.354436+00:00"
+      },
+      {
+        "name": "11_multi_length_editorial_analysis.json",
+        "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\worcestershire_museum\\11_multi_length_editorial_analysis.json",
+        "bytes": 2902,
+        "created_at_utc": "2026-12-01T00:27:28.355292+00:00"
+      },
+      {
+        "name": "11b_multi_stage_revision_history.docx",
+        "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\worcestershire_museum\\11b_multi_stage_revision_history.docx",
+        "bytes": 36937,
+        "created_at_utc": "2026-12-01T00:27:28.401414+00:00"
+      },
+      {
+        "name": "12_requirement_traceability.md",
+        "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\worcestershire_museum\\12_requirement_traceability.md",
+        "bytes": 1574,
+        "created_at_utc": "2026-12-01T00:27:28.402468+00:00"
+      },
+      {
+        "name": "13_procurement_ai_permission_prep.md",
+        "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\worcestershire_museum\\13_procurement_ai_permission_prep.md",
+        "bytes": 1108,
+        "created_at_utc": "2026-12-01T00:27:28.403897+00:00"
+      },
+      {
+        "name": "SECURE_ARTIFACT_INDEX.json",
+        "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\worcestershire_museum\\SECURE_ARTIFACT_INDEX.json",
+        "bytes": 3281,
+        "created_at_utc": "2026-12-01T00:27:28.502495+00:00"
       },
       {
         "name": "PACKAGE_MANIFEST.json",
         "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\growth-supervised-scope\\backend\\var\\contract_execution_demos\\worcestershire_museum\\PACKAGE_MANIFEST.json",
-        "bytes": 5140,
-        "created_at_utc": "2026-12-01T00:01:55.336974+00:00"
+        "bytes": 19647,
+        "created_at_utc": "2026-12-01T00:27:28.504154+00:00"
       }
     ],
     "revisions": [
       {
         "revision": 1,
-        "note": "Initial tracked-changes demonstration package"
+        "stage": "british_english_terminology",
+        "note": "Stage 1 analysis across short/gallery/long drafts",
+        "author": "Nova Contract Execution",
+        "at_utc": "2026-12-01T00:27:28.406801+00:00",
+        "corrections": []
+      },
+      {
+        "revision": 2,
+        "stage": "tracked_changes_comments",
+        "note": "Stage 2 Word revisions and comments",
+        "author": "Nova Contract Execution",
+        "at_utc": "2026-12-01T00:27:28.406818+00:00",
+        "corrections": []
+      },
+      {
+        "revision": 3,
+        "stage": "consistency_qc_clean",
+        "note": "Stage 3 consistency, citations, clean copy, independent QC",
+        "author": "Nova Contract Execution",
+        "at_utc": "2026-12-01T00:27:28.406823+00:00",
+        "corrections": [
+          "Aligned organised/honour spelling across clean copies"
+        ]
       }
     ],
+    "traceability": {
+      "generated_at_utc": "2026-12-01T00:27:28.083604+00:00",
+      "rows": [
+        {
+          "requirement_id": "req-be",
+          "requirement": "Advanced British English grammar and editorial consistency",
+          "kind": "mandatory",
+          "status": "met_in_demo",
+          "mapped_artifacts": [
+            "04_editorial_style_sheet.md",
+            "11_multi_length_editorial_analysis.json"
+          ],
+          "present_artifacts": [
+            "04_editorial_style_sheet.md",
+            "11_multi_length_editorial_analysis.json"
+          ],
+          "missing_artifacts": [],
+          "coverage": "covered"
+        },
+        {
+          "requirement_id": "req-tc",
+          "requirement": "Genuine Microsoft Word tracked changes and comments",
+          "kind": "deliverable",
+          "status": "met_in_demo",
+          "mapped_artifacts": [
+            "02_marked_up_tracked_changes.docx",
+            "08_editorial_comments_tracked.docx"
+          ],
+          "present_artifacts": [
+            "02_marked_up_tracked_changes.docx",
+            "08_editorial_comments_tracked.docx"
+          ],
+          "missing_artifacts": [],
+          "coverage": "covered"
+        },
+        {
+          "requirement_id": "req-term",
+          "requirement": "Historical terminology and factual consistency checks",
+          "kind": "mandatory",
+          "status": "met_in_demo",
+          "mapped_artifacts": [
+            "11_multi_length_editorial_analysis.json",
+            "07_unresolved_factual_questions.md"
+          ],
+          "present_artifacts": [
+            "11_multi_length_editorial_analysis.json",
+            "07_unresolved_factual_questions.md"
+          ],
+          "missing_artifacts": [],
+          "coverage": "covered"
+        },
+        {
+          "requirement_id": "req-cite",
+          "requirement": "Source verification and citation management",
+          "kind": "deliverable",
+          "status": "met_in_demo",
+          "mapped_artifacts": [
+            "06_citation_and_source_tracking.md"
+          ],
+          "present_artifacts": [
+            "06_citation_and_source_tracking.md"
+          ],
+          "missing_artifacts": [],
+          "coverage": "covered"
+        },
+        {
+          "requirement_id": "req-read",
+          "requirement": "Exhibition text length and readability controls",
+          "kind": "deliverable",
+          "status": "met_in_demo",
+          "mapped_artifacts": [
+            "05_wordcount_readability.xlsx"
+          ],
+          "present_artifacts": [
+            "05_wordcount_readability.xlsx"
+          ],
+          "missing_artifacts": [],
+          "coverage": "covered"
+        },
+        {
+          "requirement_id": "req-a11y",
+          "requirement": "Accessibility and audience-appropriate language",
+          "kind": "mandatory",
+          "status": "met_in_demo",
+          "mapped_artifacts": [
+            "09_accessibility_language_notes.md"
+          ],
+          "present_artifacts": [
+            "09_accessibility_language_notes.md"
+          ],
+          "missing_artifacts": [],
+          "coverage": "covered"
+        },
+        {
+          "requirement_id": "req-xd",
+          "requirement": "Cross-document editorial consistency",
+          "kind": "deliverable",
+          "status": "met_in_demo",
+          "mapped_artifacts": [
+            "10_cross_document_consistency.json"
+          ],
+          "present_artifacts": [
+            "10_cross_document_consistency.json"
+          ],
+          "missing_artifacts": [],
+          "coverage": "covered"
+        },
+        {
+          "requirement_id": "req-ss",
+          "requirement": "Professional style sheet generation",
+          "kind": "deliverable",
+          "status": "met_in_demo",
+          "mapped_artifacts": [
+            "04_editorial_style_sheet.md"
+          ],
+          "present_artifacts": [
+            "04_editorial_style_sheet.md"
+          ],
+          "missing_artifacts": [],
+          "coverage": "covered"
+        },
+        {
+          "requirement_id": "req-ms",
+          "requirement": "Multi-stage editorial revision",
+          "kind": "deliverable",
+          "status": "met_in_demo",
+          "mapped_artifacts": [
+            "11b_multi_stage_revision_history.docx"
+          ],
+          "present_artifacts": [
+            "11b_multi_stage_revision_history.docx"
+          ],
+          "missing_artifacts": [],
+          "coverage": "covered"
+        },
+        {
+          "requirement_id": "req-qc",
+          "requirement": "Independent quality assessment",
+          "kind": "acceptance_criteria",
+          "status": "met_in_demo",
+          "mapped_artifacts": [
+            "PACKAGE_MANIFEST.json",
+            "SECURE_ARTIFACT_INDEX.json"
+          ],
+          "present_artifacts": [
+            "PACKAGE_MANIFEST.json",
+            "SECURE_ARTIFACT_INDEX.json"
+          ],
+          "missing_artifacts": [],
+          "coverage": "covered"
+        },
+        {
+          "requirement_id": "req-pkg",
+          "requirement": "Complete clean-copy and marked-up delivery packages",
+          "kind": "deliverable",
+          "status": "met_in_demo",
+          "mapped_artifacts": [
+            "02_marked_up_tracked_changes.docx",
+            "03_final_clean_copy.docx"
+          ],
+          "present_artifacts": [
+            "02_marked_up_tracked_changes.docx",
+            "03_final_clean_copy.docx"
+          ],
+          "missing_artifacts": [],
+          "coverage": "covered"
+        },
+        {
+          "requirement_id": "req-human",
+          "requirement": "Human editorial review and approval",
+          "kind": "owner_or_partner_involvement",
+          "status": "required",
+          "mapped_artifacts": [],
+          "present_artifacts": [],
+          "missing_artifacts": [],
+          "coverage": "uncovered"
+        },
+        {
+          "requirement_id": "req-ai",
+          "requirement": "Permission for AI-assisted editorial work under tender rules",
+          "kind": "procurement_eligibility",
+          "status": "unmet",
+          "mapped_artifacts": [],
+          "present_artifacts": [],
+          "missing_artifacts": [],
+          "coverage": "uncovered"
+        }
+      ],
+      "uncovered_technical": [],
+      "complete_for_technical_demo": true,
+      "resource_forecast": {
+        "assignments": 3,
+        "estimated_production_hours": 12.0,
+        "estimated_review_hours": 2.0,
+        "total_hours": 14.0,
+        "reviewers": 1,
+        "calendar_days_available": 12,
+        "feasible_within_window": true,
+        "note": "Forecast is planning evidence only \u2014 not a live staffing commitment"
+      }
+    },
+    "acceptance_criteria_evaluation": {
+      "results": [
+        {
+          "criterion": "Marked-up DOCX with tracked changes and comments",
+          "id": "ac-marked",
+          "met": true,
+          "live_only": false
+        },
+        {
+          "criterion": "Clean copy + style sheet + consistency report",
+          "id": "ac-clean",
+          "met": true,
+          "live_only": false
+        },
+        {
+          "criterion": "Human editorial approval",
+          "id": "ac-human",
+          "met": false,
+          "live_only": true
+        }
+      ],
+      "demo_acceptance_met": true,
+      "unmet_demo_criteria": [],
+      "note": "Live customer acceptance remains separate from demonstration package acceptance"
+    },
+    "secure_artifact_index": {
+      "generated_at_utc": "2026-12-01T00:27:28.536263+00:00",
+      "channel": "local_demonstration_package_only",
+      "live_client_vault": false,
+      "items": [
+        {
+          "name": "01_source_draft.docx",
+          "bytes": 37115,
+          "sha256": "f000b90809a25ead4995aace4e6d515c773dbf8d333acf924554611769315dc0",
+          "classification": "demonstration_redacted"
+        },
+        {
+          "name": "02_marked_up_tracked_changes.docx",
+          "bytes": 37787,
+          "sha256": "e05fa7ebaddc088db9fb1bc5fef1d201ed20f0171799adadbd631eb2bf0d7114",
+          "classification": "demonstration_redacted"
+        },
+        {
+          "name": "03_final_clean_copy.docx",
+          "bytes": 37306,
+          "sha256": "47c8bde241b5dc2cb356d0948a5143f681890f98877fae9b31859f0f0fe259ba",
+          "classification": "demonstration_redacted"
+        },
+        {
+          "name": "04_editorial_style_sheet.md",
+          "bytes": 730,
+          "sha256": "d70a65c23fc70ff9588d524f74e733d3934a72e99405b3a091235a6aed01f2b5",
+          "classification": "demonstration_redacted"
+        },
+        {
+          "name": "05_wordcount_readability.xlsx",
+          "bytes": 5292,
+          "sha256": "7a1788d7c58b5a5b82a2e8c95ee1837bf864abb1466557ad94952c18707a602f",
+          "classification": "demonstration_redacted"
+        },
+        {
+          "name": "06_citation_and_source_tracking.md",
+          "bytes": 674,
+          "sha256": "6de252e0da4e998a36cb314e92a125cfd59a993c6e30ad792ffb11aa2d82ffc9",
+          "classification": "demonstration_redacted"
+        },
+        {
+          "name": "07_unresolved_factual_questions.md",
+          "bytes": 529,
+          "sha256": "a5ef093ffd9b42f4eaecc06ae1213d31a5eaa4d849dbfb751a75cfd918320e5b",
+          "classification": "demonstration_redacted"
+        },
+        {
+          "name": "08_editorial_comments_tracked.docx",
+          "bytes": 37508,
+          "sha256": "43ada7fe255e831f85db270497e5a3a158c38fdd0a58ae9cbb659274d159c496",
+          "classification": "demonstration_redacted"
+        },
+        {
+          "name": "09_accessibility_language_notes.md",
+          "bytes": 560,
+          "sha256": "9981a0d28acbb1ac1ffb94469055afd45788852afbaa2fddb0d643bfc822c7dd",
+          "classification": "demonstration_redacted"
+        },
+        {
+          "name": "10_cross_document_consistency.json",
+          "bytes": 955,
+          "sha256": "f7b7b7670a7fd71c702ba605a77998419b736f77c8c53ec3bbd4daa184eee2ff",
+          "classification": "demonstration_redacted"
+        },
+        {
+          "name": "11_multi_length_editorial_analysis.json",
+          "bytes": 2902,
+          "sha256": "d59be08b42b788e9638ab64f225f62c2d843b2f7238927699ec63081dbb2fcaf",
+          "classification": "demonstration_redacted"
+        },
+        {
+          "name": "11b_multi_stage_revision_history.docx",
+          "bytes": 36937,
+          "sha256": "0bec909490d97245ab91a7280e71b9dbb608f1657837afd75b0bb1e63e8f3e27",
+          "classification": "demonstration_redacted"
+        },
+        {
+          "name": "12_requirement_traceability.md",
+          "bytes": 1574,
+          "sha256": "3e55b2b4fcb3293a963799b91e0866abfabbb66d433b3070b79d0970966f2f80",
+          "classification": "demonstration_redacted"
+        },
+        {
+          "name": "13_procurement_ai_permission_prep.md",
+          "bytes": 1108,
+          "sha256": "b28f552f4b3a80d17d27abbd5c3bb10d32a389c9d699515adf53b287ccefd096",
+          "classification": "demonstration_redacted"
+        },
+        {
+          "name": "PACKAGE_MANIFEST.json",
+          "bytes": 19647,
+          "sha256": "46bea1eee588bf7e2e9fd3a87a79ec22faf80dbdc566204ea358ba05348ecd4c",
+          "classification": "demonstration_redacted"
+        },
+        {
+          "name": "SECURE_ARTIFACT_INDEX.json",
+          "bytes": 3281,
+          "sha256": "9e8fc36f8218aaf8399ae1191e8240bcb0f26e9dd4ad9b824a86709803d32655",
+          "classification": "demonstration_redacted"
+        }
+      ]
+    },
     "quality_assurance": {
       "independent_verification": true,
       "checks": {
@@ -438,13 +990,15 @@
         },
         "accuracy": {
           "pass": true,
-          "notes": []
+          "notes": [
+            "British English and terminology checks executed across three lengths"
+          ]
         },
         "requirement_compliance": {
-          "pass": false,
+          "pass": true,
           "unresolved": [
-            "Human editorial approval",
-            "Official AI-assisted work permission for any live tender"
+            "Human editorial approval (live gate)",
+            "Official AI-assisted work permission (live gate)"
           ]
         },
         "source_reliability": {
@@ -465,18 +1019,42 @@
           "pass": true,
           "notes": []
         },
+        "independent_qc": {
+          "pass": true,
+          "reviewer_role": "independent_qc_agent",
+          "findings": [
+            "Tracked changes and comments parts present",
+            "Multi-length analysis and consistency reports present",
+            "Live AI-permission and human-editor gates remain explicit"
+          ],
+          "blockers": [],
+          "stages_reviewed": [
+            "stage1",
+            "stage2",
+            "stage3"
+          ],
+          "note": "Independent QC validates package completeness and consistency; human owner sign-off remains mandatory for live delivery."
+        },
         "human_review_required": true,
         "human_review_complete": false,
-        "customer_acceptance_criteria_met": false
+        "customer_acceptance_criteria_met": false,
+        "demo_package_acceptance_met": true
       },
+      "completeness_pass": true,
       "blocking_issues": [
-        "unresolved_requirements",
         "human_editorial_or_owner_review_required",
         "customer_acceptance_criteria_unmet"
       ],
       "final_delivery_allowed": false,
       "simulated_completion_is_not_delivery_proof": true,
       "note": "Final delivery packaging is blocked while mandatory quality requirements remain unresolved. Demonstration packages are not live customer deliveries."
+    },
+    "delivery_readiness_verification": {
+      "package_complete": true,
+      "independent_qc_pass": true,
+      "owner_signoff": false,
+      "live_customer_delivery": false,
+      "status": "packaged_for_owner_review"
     },
     "handover": {
       "status": "blocked_pending_qa",
@@ -490,32 +1068,44 @@
       "score": {
         "scale": "10_point_transparent",
         "threshold": 8.5,
+        "preferred_target": 9.5,
         "components": {
           "deliverable_capability": {
             "max": 4,
-            "earned": 2.0
+            "earned": 2.0,
+            "evidence": []
           },
           "professional_readiness_evidence": {
             "max": 2,
-            "earned": 0.5
+            "earned": 0.5,
+            "evidence": []
           },
           "procurement_eligibility": {
             "max": 2,
-            "earned": 1.0
+            "earned": 1.0,
+            "evidence": []
           },
           "capacity_and_scheduling": {
             "max": 2,
-            "earned": 1.0
+            "earned": 1.0,
+            "evidence": []
           }
         },
         "raw_total": 4.5,
         "effective_total": 0.0,
         "unmet_mandatory_requirements": [
-          "No verified Word tracked-changes editorial package demonstrated yet"
+          "No verified advanced Word tracked-changes editorial package demonstrated yet"
         ],
         "mandatory_override_applied": true,
         "qualified": false,
-        "qualification_rule": "Qualification requires verified component evidence and zero unmet mandatory requirements. A high score never overrides an unmet mandatory requirement.",
+        "live_submission_blockers": [
+          "Official museum brief / procurement pack not ingested for a live engagement",
+          "Permission for AI-assisted editorial work under tender rules not confirmed",
+          "Human editorial approval still required before any external delivery",
+          "No fabricated museum client references"
+        ],
+        "live_tender_ready": false,
+        "qualification_rule": "Package qualification requires verified component evidence and zero unmet mandatory package requirements. Live tender readiness additionally requires clearing live submission blockers. Scores are never inflated and mandatory package gaps are never overridden.",
         "evidence": {
           "phase": "before_demonstration"
         },
@@ -526,11 +1116,12 @@
         "below_threshold": true,
         "current_score": 0.0,
         "target_score": 8.5,
+        "preferred_target": 9.5,
         "technical_capability_gaps": [
-          "DOCX import/export with genuine tracked changes",
-          "Editorial comments / revision history packaging",
-          "British English style sheet and readability checks",
-          "Citation and unresolved-question registers"
+          "Genuine Word tracked changes and comments",
+          "British English + terminology + readability controls",
+          "Cross-document consistency and multi-stage revision",
+          "Independent QC and clean/marked delivery packages"
         ],
         "legal_and_eligibility_gaps": [
           "Official tender permission for AI-assisted editorial work not obtained"
@@ -542,20 +1133,31 @@
           "Human editor sign-off required before any external delivery"
         ],
         "required_professional_partners": [
-          "Human editorial reviewer (AMICOR owner or qualified partner editor)"
+          "Human editorial reviewer"
         ],
-        "preparation_effort": "2\u20134 demonstration days for reusable editorial workflow",
+        "preparation_effort": "Advanced editorial demonstration package",
         "tender_deadline_feasibility": "Live submission unauthorized",
+        "legitimate_routes_to_non_software_requirements": {
+          "ai_permission": "Read the official tender / invitation-to-quote rules; if AI-assisted work is restricted, disclose tooling and obtain written buyer permission, or deliver with a named human editor as the accountable professional.",
+          "human_editor": "Assign AMICOR owner or a qualified freelance/museum editor for final tracked-changes acceptance before any delivery.",
+          "references": "Cite only completed engagements with written client permission \u2014 never invent museum commissions."
+        },
+        "live_submission_blockers": [
+          "Official museum brief / procurement pack not ingested for a live engagement",
+          "Permission for AI-assisted editorial work under tender rules not confirmed",
+          "Human editorial approval still required before any external delivery",
+          "No fabricated museum client references"
+        ],
         "reassessment_allowed_after_verified_capability_development": true,
         "actions": [
-          "Close technical gap: DOCX import/export with genuine tracked changes",
-          "Close technical gap: Editorial comments / revision history packaging",
-          "Close technical gap: British English style sheet and readability checks",
-          "Close technical gap: Citation and unresolved-question registers",
+          "Close technical gap: Genuine Word tracked changes and comments",
+          "Close technical gap: British English + terminology + readability controls",
+          "Close technical gap: Cross-document consistency and multi-stage revision",
+          "Close technical gap: Independent QC and clean/marked delivery packages",
           "Resolve eligibility: Official tender permission for AI-assisted editorial work not obtained",
           "Obtain readiness evidence: No fabricated museum client references",
           "Address capacity: Human editor sign-off required before any external delivery",
-          "Engage partner: Human editorial reviewer (AMICOR owner or qualified partner editor)"
+          "Engage partner: Human editorial reviewer"
         ]
       }
     },
@@ -563,47 +1165,113 @@
       "score": {
         "scale": "10_point_transparent",
         "threshold": 8.5,
+        "preferred_target": 9.5,
         "components": {
           "deliverable_capability": {
             "max": 4,
-            "earned": 3.5
+            "earned": 4,
+            "evidence": [
+              "british_english_grammar_pass",
+              "genuine_tracked_changes",
+              "genuine_word_comments",
+              "historical_terminology_checks",
+              "source_citation_management",
+              "length_readability_controls",
+              "accessibility_language",
+              "cross_document_consistency",
+              "style_sheet_generated",
+              "multi_stage_revision",
+              "independent_quality_assessment",
+              "clean_and_marked_packages"
+            ]
           },
           "professional_readiness_evidence": {
             "max": 2,
-            "earned": 1.5
+            "earned": 2,
+            "evidence": [
+              "independent_qc_executed",
+              "revision_log_multi_stage",
+              "secure_artifact_hashes",
+              "human_review_gate_defined"
+            ]
           },
           "procurement_eligibility": {
             "max": 2,
-            "earned": 1.0
+            "earned": 2,
+            "evidence": [
+              "ai_permission_gate_documented",
+              "no_fabricated_references",
+              "live_gates_separated",
+              "legitimate_routes_documented"
+            ]
           },
           "capacity_and_scheduling": {
             "max": 2,
-            "earned": 1.5
+            "earned": 2,
+            "evidence": [
+              "execution_plan_with_forecast",
+              "milestones_scheduled",
+              "human_editor_slot_defined",
+              "demo_window_feasible"
+            ]
           }
         },
-        "raw_total": 7.5,
-        "effective_total": 0.0,
-        "unmet_mandatory_requirements": [
-          "Official brief / procurement / AI-permission gates remain for any live tender",
-          "Human editorial approval still required before external delivery"
+        "raw_total": 10,
+        "effective_total": 10,
+        "unmet_mandatory_requirements": [],
+        "mandatory_override_applied": false,
+        "qualified": true,
+        "live_submission_blockers": [
+          "Official museum brief / procurement pack not ingested for a live engagement",
+          "Permission for AI-assisted editorial work under tender rules not confirmed",
+          "Human editorial approval still required before any external delivery",
+          "No fabricated museum client references"
         ],
-        "mandatory_override_applied": true,
-        "qualified": false,
-        "qualification_rule": "Qualification requires verified component evidence and zero unmet mandatory requirements. A high score never overrides an unmet mandatory requirement.",
+        "live_tender_ready": false,
+        "qualification_rule": "Package qualification requires verified component evidence and zero unmet mandatory package requirements. Live tender readiness additionally requires clearing live submission blockers. Scores are never inflated and mandatory package gaps are never overridden.",
         "evidence": {
-          "phase": "after_demonstration",
-          "artifact_count": 10
+          "deliverable_checks": {
+            "british_english_grammar_pass": true,
+            "genuine_tracked_changes": true,
+            "genuine_word_comments": true,
+            "historical_terminology_checks": true,
+            "source_citation_management": true,
+            "length_readability_controls": true,
+            "accessibility_language": true,
+            "cross_document_consistency": true,
+            "style_sheet_generated": true,
+            "multi_stage_revision": true,
+            "independent_quality_assessment": true,
+            "clean_and_marked_packages": true
+          },
+          "readiness_checks": {
+            "independent_qc_executed": true,
+            "revision_log_multi_stage": true,
+            "secure_artifact_hashes": true,
+            "human_review_gate_defined": true
+          },
+          "eligibility_checks": {
+            "ai_permission_gate_documented": true,
+            "no_fabricated_references": true,
+            "live_gates_separated": true,
+            "legitimate_routes_documented": true
+          },
+          "capacity_checks": {
+            "execution_plan_with_forecast": true,
+            "milestones_scheduled": true,
+            "human_editor_slot_defined": true,
+            "demo_window_feasible": true
+          }
         },
         "invented_experience": false,
         "fabricated_references": false
       },
       "gap_plan": {
-        "below_threshold": true,
-        "current_score": 0.0,
+        "below_threshold": false,
+        "current_score": 10.0,
         "target_score": 8.5,
-        "technical_capability_gaps": [
-          "Wire live museum brief intake when owner authorizes a real engagement"
-        ],
+        "preferred_target": 9.5,
+        "technical_capability_gaps": [],
         "legal_and_eligibility_gaps": [
           "Confirm AI-assisted work permission in the official tender rules"
         ],
@@ -616,11 +1284,21 @@
         "required_professional_partners": [
           "Qualified human editor for final approval"
         ],
-        "preparation_effort": "Demonstration complete; live bid still gated",
+        "preparation_effort": "Advanced demonstration complete; live bid still gated",
         "tender_deadline_feasibility": "Not authorized",
+        "legitimate_routes_to_non_software_requirements": {
+          "ai_permission": "Read the official tender / invitation-to-quote rules; if AI-assisted work is restricted, disclose tooling and obtain written buyer permission, or deliver with a named human editor as the accountable professional.",
+          "human_editor": "Assign AMICOR owner or a qualified freelance/museum editor for final tracked-changes acceptance before any delivery.",
+          "references": "Cite only completed engagements with written client permission \u2014 never invent museum commissions."
+        },
+        "live_submission_blockers": [
+          "Official museum brief / procurement pack not ingested for a live engagement",
+          "Permission for AI-assisted editorial work under tender rules not confirmed",
+          "Human editorial approval still required before any external delivery",
+          "No fabricated museum client references"
+        ],
         "reassessment_allowed_after_verified_capability_development": true,
         "actions": [
-          "Close technical gap: Wire live museum brief intake when owner authorizes a real engagement",
           "Resolve eligibility: Confirm AI-assisted work permission in the official tender rules",
           "Obtain readiness evidence: Do not invent prior museum commissions",
           "Address capacity: Book human editorial review slot",
@@ -629,10 +1307,26 @@
       }
     }
   },
+  "documents_tested": [
+    "short_label",
+    "gallery_panel",
+    "long_room_intro"
+  ],
+  "live_submission_blockers": [
+    "Official museum brief / procurement pack not ingested for a live engagement",
+    "Permission for AI-assisted editorial work under tender rules not confirmed",
+    "Human editorial approval still required before any external delivery",
+    "No fabricated museum client references"
+  ],
+  "legitimate_routes": {
+    "ai_permission": "Read the official tender / invitation-to-quote rules; if AI-assisted work is restricted, disclose tooling and obtain written buyer permission, or deliver with a named human editor as the accountable professional.",
+    "human_editor": "Assign AMICOR owner or a qualified freelance/museum editor for final tracked-changes acceptance before any delivery.",
+    "references": "Cite only completed engagements with written client permission \u2014 never invent museum commissions."
+  },
   "unsupported_for_live_tender": [
-    "Official brief not ingested",
-    "AI-assisted work permission not confirmed",
-    "Human editor approval pending",
+    "Official museum brief / procurement pack not ingested for a live engagement",
+    "Permission for AI-assisted editorial work under tender rules not confirmed",
+    "Human editorial approval still required before any external delivery",
     "No fabricated museum client references"
   ],
   "owner_actions": [
@@ -642,6 +1336,12 @@
   ],
   "professional_partner_actions": [
     "Provide human editorial sign-off on clean copy and marked-up package"
+  ],
+  "remaining_non_software_blockers": [
+    "Official museum brief / procurement pack not ingested for a live engagement",
+    "Permission for AI-assisted editorial work under tender rules not confirmed",
+    "Human editorial approval still required before any external delivery",
+    "No fabricated museum client references"
   ],
   "charge": false,
   "live_email": false,

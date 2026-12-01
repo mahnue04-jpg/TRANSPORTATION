@@ -6,4 +6,5 @@ FICTIONAL DEMONSTRATION PACKAGE. Not a completed client project, historical AMIC
 | No CRM | Status opacity | High |
 | Unversioned documents | Audit risk | High |
 | Manual board reporting | Staff burden | Medium |
-| Limited access controls | Confidentiality | High |
+| Weak access on PII stores | Confidentiality | High |
+| Unsupported legacy database | Continuity / cyber | High |

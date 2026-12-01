@@ -116,13 +116,23 @@ def contract_execution_snapshot(*, ensure: bool = True) -> dict[str, Any]:
 
         def _score_view(score: dict | None) -> dict:
             if not isinstance(score, dict):
-                return {"raw_total": None, "effective_total": None, "qualified": False}
+                return {
+                    "raw_total": None,
+                    "effective_total": None,
+                    "qualified": False,
+                    "live_tender_ready": False,
+                    "components": {},
+                }
             return {
                 "raw_total": score.get("raw_total"),
                 "effective_total": score.get("effective_total"),
                 "qualified": bool(score.get("qualified")),
+                "live_tender_ready": bool(score.get("live_tender_ready")),
                 "unmet_mandatory_requirements": score.get("unmet_mandatory_requirements") or [],
+                "live_submission_blockers": score.get("live_submission_blockers") or [],
                 "mandatory_override_applied": bool(score.get("mandatory_override_applied")),
+                "components": score.get("components") or {},
+                "preferred_target": score.get("preferred_target"),
             }
 
         before_view = _score_view(before if isinstance(before, dict) else None)
@@ -142,13 +152,21 @@ def contract_execution_snapshot(*, ensure: bool = True) -> dict[str, Any]:
                 "score_detail_before": before_view,
                 "score_detail_after": after_view,
                 "qualified": after_view.get("qualified") if after else before_view.get("qualified"),
+                "live_tender_ready": after_view.get("live_tender_ready") if after else False,
                 "unmet_mandatory": (after_view.get("unmet_mandatory_requirements") if after else before_view.get("unmet_mandatory_requirements")),
+                "live_submission_blockers": (after_view.get("live_submission_blockers") if after else before_view.get("live_submission_blockers"))
+                or result.get("live_submission_blockers")
+                or [],
+                "category_scores": (after_view.get("components") if after else before_view.get("components")) or {},
                 "improvement_assignments": ((scores.get("after") or scores.get("before") or {}).get("gap_plan") or {}).get("actions")
                 or ((meta["baseline_before"]().get("gap_plan") or {}).get("actions")),
+                "legitimate_routes": result.get("legitimate_routes") or ((scores.get("after") or {}).get("gap_plan") or {}).get("legitimate_routes_to_non_software_requirements") or {},
+                "remaining_non_software_blockers": result.get("remaining_non_software_blockers") or [],
                 "completed_professional_demonstrations": bool(package.get("artifacts")),
                 "quality_control": {
                     "final_delivery_allowed": qa.get("final_delivery_allowed"),
                     "blocking_issues": qa.get("blocking_issues") or [],
+                    "independent_qc": (qa.get("checks") or {}).get("independent_qc") or {},
                 },
                 "tender_preparation_status": "demonstration_only_not_authorized_for_submission",
                 "required_owner_decisions": result.get("owner_actions") or [],
@@ -173,7 +191,9 @@ def contract_execution_snapshot(*, ensure: bool = True) -> dict[str, Any]:
             "procurement_eligibility": 2,
             "capacity_and_scheduling": 2,
             "threshold": 8.5,
+            "preferred_target": 9.5,
             "mandatory_override": True,
+            "live_blockers_separate_from_package_qualification": True,
         },
         "candidates": candidates,
         "demonstrations": {

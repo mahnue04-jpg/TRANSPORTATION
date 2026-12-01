@@ -1,0 +1,103 @@
+{
+  "generated_at_utc": "2026-12-01T00:27:28.536263+00:00",
+  "channel": "local_demonstration_package_only",
+  "live_client_vault": false,
+  "items": [
+    {
+      "name": "01_source_draft.docx",
+      "bytes": 37115,
+      "sha256": "f000b90809a25ead4995aace4e6d515c773dbf8d333acf924554611769315dc0",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "02_marked_up_tracked_changes.docx",
+      "bytes": 37787,
+      "sha256": "e05fa7ebaddc088db9fb1bc5fef1d201ed20f0171799adadbd631eb2bf0d7114",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "03_final_clean_copy.docx",
+      "bytes": 37306,
+      "sha256": "47c8bde241b5dc2cb356d0948a5143f681890f98877fae9b31859f0f0fe259ba",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "04_editorial_style_sheet.md",
+      "bytes": 730,
+      "sha256": "d70a65c23fc70ff9588d524f74e733d3934a72e99405b3a091235a6aed01f2b5",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "05_wordcount_readability.xlsx",
+      "bytes": 5292,
+      "sha256": "7a1788d7c58b5a5b82a2e8c95ee1837bf864abb1466557ad94952c18707a602f",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "06_citation_and_source_tracking.md",
+      "bytes": 674,
+      "sha256": "6de252e0da4e998a36cb314e92a125cfd59a993c6e30ad792ffb11aa2d82ffc9",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "07_unresolved_factual_questions.md",
+      "bytes": 529,
+      "sha256": "a5ef093ffd9b42f4eaecc06ae1213d31a5eaa4d849dbfb751a75cfd918320e5b",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "08_editorial_comments_tracked.docx",
+      "bytes": 37508,
+      "sha256": "43ada7fe255e831f85db270497e5a3a158c38fdd0a58ae9cbb659274d159c496",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "09_accessibility_language_notes.md",
+      "bytes": 560,
+      "sha256": "9981a0d28acbb1ac1ffb94469055afd45788852afbaa2fddb0d643bfc822c7dd",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "10_cross_document_consistency.json",
+      "bytes": 955,
+      "sha256": "f7b7b7670a7fd71c702ba605a77998419b736f77c8c53ec3bbd4daa184eee2ff",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "11_multi_length_editorial_analysis.json",
+      "bytes": 2902,
+      "sha256": "d59be08b42b788e9638ab64f225f62c2d843b2f7238927699ec63081dbb2fcaf",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "11b_multi_stage_revision_history.docx",
+      "bytes": 36937,
+      "sha256": "0bec909490d97245ab91a7280e71b9dbb608f1657837afd75b0bb1e63e8f3e27",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "12_requirement_traceability.md",
+      "bytes": 1574,
+      "sha256": "3e55b2b4fcb3293a963799b91e0866abfabbb66d433b3070b79d0970966f2f80",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "13_procurement_ai_permission_prep.md",
+      "bytes": 1108,
+      "sha256": "b28f552f4b3a80d17d27abbd5c3bb10d32a389c9d699515adf53b287ccefd096",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "PACKAGE_MANIFEST.json",
+      "bytes": 19647,
+      "sha256": "46bea1eee588bf7e2e9fd3a87a79ec22faf80dbdc566204ea358ba05348ecd4c",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "SECURE_ARTIFACT_INDEX.json",
+      "bytes": 3281,
+      "sha256": "9e8fc36f8218aaf8399ae1191e8240bcb0f26e9dd4ad9b824a86709803d32655",
+      "classification": "demonstration_redacted"
+    }
+  ]
+}

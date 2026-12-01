@@ -1,0 +1,107 @@
+{
+  "disclaimer": "FICTIONAL / DEMONSTRATION EDITORIAL SAMPLE. Not a completed client project or museum commission. Actual tender delivery requires the official brief, procurement compliance, and explicit permission for AI-assisted editorial work.",
+  "documents": {
+    "short_label": {
+      "british_english": [],
+      "terminology": [
+        {
+          "found": "woman",
+          "prefer": "women"
+        },
+        {
+          "found": "5th of August 1914",
+          "prefer": "5 August 1914"
+        }
+      ],
+      "readability": {
+        "word_count": 20,
+        "sentence_count": 2,
+        "avg_words_per_sentence": 10.0,
+        "within_limits": true,
+        "flags": []
+      }
+    },
+    "gallery_panel": {
+      "british_english": [
+        {
+          "type": "spelling_variant",
+          "found": "organized",
+          "prefer": "organised",
+          "variety": "British English"
+        },
+        {
+          "type": "spelling_variant",
+          "found": "honor",
+          "prefer": "honour",
+          "variety": "British English"
+        },
+        {
+          "type": "sensational_language",
+          "found": "absolute combat verb",
+          "prefer": "cautious interpretive wording"
+        }
+      ],
+      "terminology": [
+        {
+          "found": "woman",
+          "prefer": "women"
+        },
+        {
+          "found": "5th of August 1914",
+          "prefer": "5 August 1914"
+        },
+        {
+          "found": "conquered",
+          "prefer": "advanced upon / contested (pending sources)"
+        }
+      ],
+      "readability": {
+        "word_count": 82,
+        "sentence_count": 4,
+        "avg_words_per_sentence": 20.5,
+        "within_limits": true,
+        "flags": []
+      }
+    },
+    "long_room_intro": {
+      "british_english": [
+        {
+          "type": "spelling_variant",
+          "found": "organized",
+          "prefer": "organised",
+          "variety": "British English"
+        },
+        {
+          "type": "spelling_variant",
+          "found": "center",
+          "prefer": "centre",
+          "variety": "British English"
+        },
+        {
+          "type": "sensational_language",
+          "found": "absolute combat verb",
+          "prefer": "cautious interpretive wording"
+        }
+      ],
+      "terminology": [
+        {
+          "found": "conquered",
+          "prefer": "advanced upon / contested (pending sources)"
+        }
+      ],
+      "readability": {
+        "word_count": 76,
+        "sentence_count": 4,
+        "avg_words_per_sentence": 19.0,
+        "within_limits": true,
+        "flags": []
+      }
+    }
+  },
+  "glossary": {
+    "woman": "women",
+    "wars": "Wars",
+    "5th of August 1914": "5 August 1914",
+    "conquered": "advanced upon / contested (pending sources)"
+  }
+}

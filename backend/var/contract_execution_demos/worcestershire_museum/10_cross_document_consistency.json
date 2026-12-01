@@ -1,0 +1,40 @@
+{
+  "disclaimer": "FICTIONAL / DEMONSTRATION EDITORIAL SAMPLE. Not a completed client project or museum commission. Actual tender delivery requires the official brief, procurement compliance, and explicit permission for AI-assisted editorial work.",
+  "before": {
+    "required_terms": [
+      "Worcestershire",
+      "Regiment",
+      "August"
+    ],
+    "missing_term_locations": {
+      "Worcestershire": [
+        "short_label",
+        "long_room_intro"
+      ],
+      "August": [
+        "long_room_intro"
+      ]
+    },
+    "consistent": false
+  },
+  "after_clean_copy": {
+    "required_terms": [
+      "Worcestershire",
+      "Regiment",
+      "August",
+      "organised"
+    ],
+    "missing_term_locations": {
+      "Worcestershire": [
+        "short_label"
+      ],
+      "August": [
+        "long_room_intro"
+      ],
+      "organised": [
+        "short_label"
+      ]
+    },
+    "consistent": false
+  }
+}

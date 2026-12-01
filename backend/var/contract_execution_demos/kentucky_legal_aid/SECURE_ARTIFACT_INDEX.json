@@ -1,0 +1,121 @@
+{
+  "generated_at_utc": "2026-12-01T00:27:28.068684+00:00",
+  "channel": "local_demonstration_package_only",
+  "live_client_vault": false,
+  "items": [
+    {
+      "name": "01_technology_software_inventory.md",
+      "bytes": 985,
+      "sha256": "790ee051ea7955f9fd7cb920c348d0a2e80624438fddb01961f6fe0c3197a869",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "01b_technology_inventory.xlsx",
+      "bytes": 6503,
+      "sha256": "60bed72b3da5b955f70910f253f1b10e413759c3f7bc1823b4e97e5d7e22daa5",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "02_business_workflow_assessment.md",
+      "bytes": 756,
+      "sha256": "7ef30d9df36e1dcf665eb005b8ee827a829d82e4ad4fdaf70007a7b17ea39ab4",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "03_reporting_process_documentation.md",
+      "bytes": 461,
+      "sha256": "744cdbeff2b1bea7680507df1dd388f0ae0cfbedad601f4b8b0cd460ab4c8dd2",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "04_workflow_diagrams.md",
+      "bytes": 894,
+      "sha256": "6ce4d746caa51983b5a73dbad9718820e63a7959cff5e5934b26bab81ed328d0",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "05_systems_architecture_assessment.md",
+      "bytes": 667,
+      "sha256": "d816a6ce84521eb4bca1c6941764739862fdabe6c0e1d7efc5e16595c5459f93",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "06_technology_gap_analysis.md",
+      "bytes": 565,
+      "sha256": "8da482d9340e0015ce53fa623ca04895e0065b6aaaab549cff00a7fc4b55b7d3",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "07_cybersecurity_risk_assessment.md",
+      "bytes": 1070,
+      "sha256": "102f838033d593f49ce59c5ccf6dd12c53db8680781917ed261eefaba690c2c6",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "08_technology_improvement_roadmap.md",
+      "bytes": 512,
+      "sha256": "5488b3a206106f40f57a726781a7d5186d93bb69b877013e90d9d2fd341d8c14",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "09_implementation_feasibility_schedule.md",
+      "bytes": 825,
+      "sha256": "75ff13f09e932e67ad1c55e9ae753dd71cbddbb8a2d72e173a1cf5c99c1705dd",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "10_budget_cost_benefit.xlsx",
+      "bytes": 6011,
+      "sha256": "8fc700083416673938fdf29e1c519a930554fdb343d297a8cd1d7e5790a7e267",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "11_data_governance_confidentiality.md",
+      "bytes": 1080,
+      "sha256": "45c84cb4bb99e67561a9f3e3d369c7c0a33abded13a78b3e88f7ca6112711834",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "12_executive_assessment_report.docx",
+      "bytes": 37321,
+      "sha256": "e02fba80952989cbb92620f2ba6c685bf139c3e5ebc1b43f93986610e7393a4b",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "13_delivery_path_evaluation.md",
+      "bytes": 611,
+      "sha256": "1b0d0022473b9d8d4aaf1a1524c729c40982afac609eefa7b86bab149f3d16f8",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "14_multi_complexity_analysis.json",
+      "bytes": 9005,
+      "sha256": "45540a66d260e328a8172a1be2e8e492cc5e624b2cb5ee4b8500b726b022283b",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "15_procurement_eligibility_prep.md",
+      "bytes": 1245,
+      "sha256": "8c424e8bc1ece44e4b344cb26145d2c5435c41cbf947fec5cc236b1a1ffda7f3",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "16_requirement_traceability.md",
+      "bytes": 1651,
+      "sha256": "cad9c2d80140c66c1c702969de112df81e973c3c009b0ae51395519cda04461a",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "PACKAGE_MANIFEST.json",
+      "bytes": 22305,
+      "sha256": "54392720cf2cdb7ec2c070934ab69ded4178289a963111fcf5cc32d1998a0a0a",
+      "classification": "demonstration_redacted"
+    },
+    {
+      "name": "SECURE_ARTIFACT_INDEX.json",
+      "bytes": 3963,
+      "sha256": "a46a8056754a2fdf02908f046422e65483c214192e6d056b2dd46f0463be516e",
+      "classification": "demonstration_redacted"
+    }
+  ]
+}
