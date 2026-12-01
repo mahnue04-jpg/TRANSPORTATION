@@ -155,6 +155,27 @@ try {
    assert.match(report,/MONTHLY ACTIVITY/);
    assert.match(report,/Active business profile only/);
    assert(!report.includes("$95.00"),"Other business income must not leak into report");
+   await page.emulateMedia({media:"print"});
+   await page.evaluate(()=>{
+    window.print=()=>{
+     const sheet=document.getElementById("accountantPrintSheet");
+     window.__printEvidence={text:sheet.innerText,visible:getComputedStyle(sheet).display!=="none",othersHidden:[...document.body.children].filter(x=>x!==sheet).every(x=>getComputedStyle(x).display==="none")};
+    };
+   });
+   // Click via DOM because print media intentionally hides the regular interface only during report generation.
+   await page.locator("#accountantPrint").evaluate(el=>el.click());
+   const printEvidence=await page.evaluate(()=>window.__printEvidence);
+   assert.equal(printEvidence.visible,true);
+   assert.equal(printEvidence.othersHidden,true,"Only the report may print");
+   assert.match(printEvidence.text,/Recorded income: \$250\.00/);
+   assert.match(printEvidence.text,/Net recorded cash: \$228\.75/);
+   assert(!printEvidence.text.includes("$95.00"));
+   assert(!printEvidence.text.includes(password));
+   assert.equal(await page.locator("#accountantPrintSheet").textContent(),"","Clear print data after use");
+   assert.equal(await page.evaluate(()=>document.body.classList.contains("accountant-printing")),false);
+   await page.emulateMedia({media:"screen"});
+   console.log("Isolated accountant print layout passed at "+width);
+
    assert.equal(await count(),2);
    // Seed synthetic history using the app's own validated record structure.
    const beforeForecast=await page.evaluate(()=>localStorage.getItem("voiceledger-pro-local-v1"));
