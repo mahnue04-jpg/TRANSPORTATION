@@ -56,6 +56,7 @@ function collect(){
 }
 function report(v,r){
  current={v:v,r:r};
+ var localizedPanel=el("cfssLocalizedPanel");if(localizedPanel&&localizedPanel.clearLocalizedBudget)localizedPanel.clearLocalizedBudget();
  if(el("budgetAssistantAnswer"))s("budgetAssistantAnswer","Select a topic to explain your current calculation.");
  el("error").textContent="";
  el("results").hidden=false;
@@ -394,6 +395,58 @@ el("restoreFile").addEventListener("change",async function(){
   window.addEventListener("pagehide",clear);
  }
  mountLocalSpeech();
+
+ var budgetLanguageCopy={"en-US":["Budget topic","Calculate answer","Read answer aloud","Entered budget","Remaining entered budget","Estimated monthly cost","Projected total spending","Estimated budget difference (negative means shortfall)","Estimated future costs","Fictional planning estimate only. Not service or purchase authorization. Confirm official figures with your FMS and consultation services provider."],"so-SO":["Mawduuca miisaaniyadda","Xisaabi jawaabta","Kor u akhri jawaabta","Miisaaniyadda la geliyey","Inta ka hartay miisaaniyadda la geliyey","Kharashka bishii ee la qiyaasay","Wadarta kharashka la saadaaliyey","Farqiga miisaaniyadda ee la qiyaasay (tiro taban waa nusqaan)","Kharashaadka mustaqbalka ee la qiyaasay","Qiyaas qorshe oo mala-awaal ah oo keliya. Ma aha oggolaansho adeeg ama iibsi. Xaqiiji tirooyinka rasmiga ah bixiyeyaasha FMS iyo adeegyada la-talinta."],"ar-SA":["موضوع الميزانية","احسب الإجابة","اقرأ الإجابة بصوت عالٍ","الميزانية المدخلة","المتبقي من الميزانية المدخلة","التكلفة الشهرية المقدرة","إجمالي الإنفاق المتوقع","فرق الميزانية المقدر (القيمة السالبة تعني عجزاً)","التكاليف المستقبلية المقدرة","تقدير تخطيط افتراضي فقط. ليس تصريحاً بالخدمات أو المشتريات. تحقق من الأرقام الرسمية مع مقدمي خدمات FMS والاستشارات."],"fr-FR":["Sujet budgétaire","Calculer la réponse","Lire la réponse","Budget saisi","Solde du budget saisi","Coût mensuel estimé","Dépenses totales prévues","Écart budgétaire estimé (négatif : déficit)","Coûts futurs estimés","Estimation de planification fictive uniquement. Aucune autorisation de service ou d'achat. Vérifiez les chiffres officiels auprès de vos prestataires FMS et de consultation."],"es-ES":["Tema presupuestario","Calcular respuesta","Leer respuesta en voz alta","Presupuesto introducido","Saldo del presupuesto introducido","Costo mensual estimado","Gasto total proyectado","Diferencia presupuestaria estimada (negativa: déficit)","Costos futuros estimados","Solo estimación de planificación ficticia. No autoriza servicios ni compras. Confirme las cifras oficiales con sus proveedores de FMS y de consulta."],"pt-BR":["Tema orçamentário","Calcular resposta","Ler resposta em voz alta","Orçamento informado","Saldo do orçamento informado","Custo mensal estimado","Gasto total projetado","Diferença orçamentária estimada (negativa: déficit)","Custos futuros estimados","Apenas estimativa fictícia de planejamento. Não autoriza serviços ou compras. Confirme os valores oficiais com seus prestadores de FMS e de consultoria."],"zh-CN":["预算主题","计算答案","朗读答案","输入的预算","输入预算的剩余金额","预计月度费用","预计总支出","预计预算差额（负值表示短缺）","预计未来费用","仅为虚构的规划估算，不构成服务或购买授权。请向 FMS 和咨询服务提供方核实正式数据。"],"de-DE":["Budgetthema","Antwort berechnen","Antwort vorlesen","Eingegebenes Budget","Verbleibendes eingegebenes Budget","Geschätzte Monatskosten","Voraussichtliche Gesamtausgaben","Geschätzte Budgetdifferenz (negativ: Fehlbetrag)","Geschätzte zukünftige Kosten","Nur fiktive Planungsschätzung. Keine Genehmigung von Leistungen oder Käufen. Offizielle Zahlen mit FMS- und Beratungsanbietern prüfen."],"hi-IN":["बजट विषय","उत्तर की गणना करें","उत्तर सुनें","दर्ज बजट","दर्ज बजट की शेष राशि","अनुमानित मासिक लागत","अनुमानित कुल खर्च","अनुमानित बजट अंतर (ऋणात्मक राशि का अर्थ कमी है)","अनुमानित भविष्य की लागत","केवल काल्पनिक योजना का अनुमान। सेवा या खरीद की अनुमति नहीं। आधिकारिक आंकड़ों की पुष्टि FMS और परामर्श सेवा प्रदाताओं से करें।"],"ja-JP":["予算項目","回答を計算","回答を読み上げる","入力済み予算","入力済み予算の残額","推定月額費用","予測総支出","推定予算差額（負の値は不足）","推定将来費用","架空の計画用試算のみ。サービスや購入の承認ではありません。正式な数値はFMSおよび相談サービス提供者に確認してください。"],"it-IT":["Argomento di bilancio","Calcola risposta","Leggi risposta","Budget inserito","Saldo del budget inserito","Costo mensile stimato","Spesa totale prevista","Differenza di budget stimata (negativa: deficit)","Costi futuri stimati","Solo stima di pianificazione fittizia. Non autorizza servizi o acquisti. Verificare i dati ufficiali con i fornitori FMS e di consulenza."],"ru-RU":["Тема бюджета","Рассчитать ответ","Прочитать ответ вслух","Введённый бюджет","Остаток введённого бюджета","Расчётные ежемесячные расходы","Прогноз общих расходов","Расчётная разница бюджета (отрицательная: дефицит)","Расчётные будущие расходы","Только условная плановая оценка. Не является разрешением на услуги или покупки. Подтвердите официальные данные у поставщиков FMS и консультационных услуг."],"el-GR":["Θέμα προϋπολογισμού","Υπολογισμός απάντησης","Ανάγνωση απάντησης","Εισαχθείς προϋπολογισμός","Υπόλοιπο εισαχθέντος προϋπολογισμού","Εκτιμώμενο μηνιαίο κόστος","Προβλεπόμενη συνολική δαπάνη","Εκτιμώμενη διαφορά προϋπολογισμού (αρνητική: έλλειμμα)","Εκτιμώμενες μελλοντικές δαπάνες","Μόνο υποθετική εκτίμηση σχεδιασμού. Δεν αποτελεί έγκριση υπηρεσιών ή αγορών. Επιβεβαιώστε τα επίσημα στοιχεία με τους παρόχους FMS και συμβουλευτικών υπηρεσιών."],"ko-KR":["예산 주제","답변 계산","답변 읽기","입력한 예산","입력한 예산의 잔액","예상 월간 비용","예상 총지출","예상 예산 차액 (음수는 부족액)","예상 향후 비용","가상 계획 추정치일 뿐입니다. 서비스 또는 구매 승인이 아닙니다. 공식 수치는 FMS 및 상담 서비스 제공자에게 확인하십시오."],"tr-TR":["Bütçe konusu","Yanıtı hesapla","Yanıtı sesli oku","Girilen bütçe","Girilen bütçenin kalanı","Tahmini aylık maliyet","Öngörülen toplam harcama","Tahmini bütçe farkı (negatif değer açık demektir)","Tahmini gelecek maliyetleri","Yalnızca kurgusal planlama tahmini. Hizmet veya satın alma onayı değildir. Resmî rakamları FMS ve danışmanlık hizmeti sağlayıcılarıyla doğrulayın."]};
+
+ function mountLocalizedBudget(){
+  var panel=el("cfssLocalizedPanel");
+  if(!panel||!panel.querySelector)return;
+  var language=el("cfssSpeechLanguage"),topic=el("cfssLocalizedTopic"),answer=el("cfssLocalizedAnswer"),status=el("cfssSpeechStatus"),answerPlan=null,answerLocale=null;
+  function clear(){
+   answer.textContent="";answerPlan=null;answerLocale=null;
+   if(window.speechSynthesis)window.speechSynthesis.cancel();
+  }
+  function refresh(){
+   var locale=language.value,copy=budgetLanguageCopy[locale];
+   if(!copy)return;
+   el("cfssLocalizedLabel").textContent=copy[0];
+   el("cfssLocalizedCalculate").textContent=copy[1];
+   el("cfssLocalizedRead").textContent=copy[2];
+   Array.from(topic.options).forEach(function(o,i){o.textContent=copy[i+3];});
+   panel.lang=locale;panel.dir=locale==="ar-SA"?"rtl":"ltr";
+   clear();
+  }
+  panel.clearLocalizedBudget=clear;
+  language.addEventListener("change",refresh);
+  topic.addEventListener("change",clear);
+  form.addEventListener("input",clear);
+  el("reset").addEventListener("click",clear);
+  el("cfssLocalizedCalculate").addEventListener("click",function(){
+   clear();
+   if(!current)return;
+   var i=Number(topic.value),locale=language.value,copy=budgetLanguageCopy[locale],v=current.v,r=current.r;
+   if(!copy||!Number.isInteger(i)||i<0||i>5)return;
+   var n=[v.budget,r.remaining,r.monthly,r.projected,r.variance,r.future][i];
+   answer.textContent=copy[i+3]+": "+new Intl.NumberFormat(locale,{style:"currency",currency:"USD",currencyDisplay:"code"}).format(n)+". "+copy[9];
+   answerPlan=current;answerLocale=locale;
+  });
+  el("cfssLocalizedRead").addEventListener("click",function(){
+   if(!current||answerPlan!==current||answerLocale!==language.value||!answer.textContent||language.disabled){status.textContent="Calculate the current fictional answer and finish recording before playback.";return;}
+   if(!window.speechSynthesis||!window.SpeechSynthesisUtterance){status.textContent="Local playback unavailable.";return;}
+   var locale=answerLocale,base=locale.split("-")[0].toLowerCase(),voices=window.speechSynthesis.getVoices();
+   var voice=voices.find(function(v){return v.localService===true&&v.lang.toLowerCase()===locale.toLowerCase();})||voices.find(function(v){return v.localService===true&&v.lang.toLowerCase().split("-")[0]===base;});
+   if(!voice){status.textContent="No local voice for the selected answer language. No cloud or English fallback.";return;}
+   window.speechSynthesis.cancel();
+   var u=new SpeechSynthesisUtterance(answer.textContent);u.lang=voice.lang;u.voice=voice;
+   status.textContent="Reading fictional calculated answer using a local voice.";
+   u.onend=function(){status.textContent="Playback finished.";};
+   u.onerror=function(){status.textContent="Local playback stopped or unavailable.";};
+   window.speechSynthesis.speak(u);
+  });
+  refresh();
+ }
+ mountLocalizedBudget();
+
 
 function mountPlanningProfiles(){
   var panel=el("fictionalProfiles");
