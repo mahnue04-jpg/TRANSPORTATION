@@ -245,10 +245,57 @@ el("restoreFile").addEventListener("change",async function(){
  // Password-protected exported copy; existing plaintext exports are unchanged.
  
  // Fictional session profiles deliberately never persist to browser storage.
- function mountPlanningProfiles(){
+ 
+ // Fictional receipt worksheet. No upload, persistent storage, or automatic FMS adjustment.
+ var receiptRows=[];
+ function mountReceiptReview(){
+  var panel=el("cfssReceiptPanel");
+  if(!panel||!panel.querySelector)return;
+  var text=el("cfssReceiptText"),date=el("cfssReceiptDate"),amount=el("cfssReceiptAmount"),status=el("cfssReceiptStatus"),list=el("cfssReceiptList");
+  function renderReceipts(){
+   list.replaceChildren();
+   receiptRows.forEach(function(row,i){
+    var item=document.createElement("li");
+    item.textContent=row.date+" — "+money(row.cents/100)+" — fictional receipt, not FMS verified";
+    var button=document.createElement("button");button.type="button";button.className="secondary";button.textContent="Remove receipt "+(i+1);
+    button.addEventListener("click",function(){if(!window.confirm("Remove this fictional receipt from the comparison worksheet?"))return;receiptRows.splice(i,1);renderReceipts();});
+    item.appendChild(button);list.appendChild(item);
+   });
+   var total=receiptRows.reduce(function(sum,row){return sum+row.cents;},0);
+   status.textContent=receiptRows.length+" fictional receipt(s), comparison total "+money(total/100)+". No budget or FMS figures have been changed.";
+  }
+  el("cfssReceiptExtract").addEventListener("click",function(){
+   var matches=new Set();
+   text.value.split(/\r?\n/).forEach(function(line){
+    var match=line.trim().match(/^(?:GRAND TOTAL|TOTAL PAID|AMOUNT PAID|TOTAL)\s*:?\s*\$?\s*([0-9]+(?:,[0-9]{3})*(?:\.[0-9]{2}))\s*$/i);
+    if(match){var cents=Math.round(Number(match[1].replace(/,/g,""))*100);if(Number.isSafeInteger(cents)&&cents>0&&cents<=100000000)matches.add(cents);}
+   });
+   amount.value="";
+   if(matches.size!==1){status.textContent="No unique explicitly labeled total found. Review the fictional receipt and enter the amount manually.";return;}
+   amount.value=(Array.from(matches)[0]/100).toFixed(2);
+   status.textContent="Possible total extracted. Verify the date and amount before adding to the worksheet.";
+  });
+  el("cfssReceiptAdd").addEventListener("click",function(){
+   var raw=amount.value.trim(),cents=Math.round(Number(raw)*100),day=date.value;
+   var d=new Date(day+"T00:00:00Z");
+   if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(d.getTime())||d.toISOString().slice(0,10)!==day||! /^\d+(?:\.\d{1,2})?$/.test(raw)||!Number.isSafeInteger(cents)||cents<=0||cents>100000000){status.textContent="Enter a valid fictional receipt date and positive amount up to $1,000,000.";return;}
+   if(receiptRows.length>=100){status.textContent="Maximum 100 fictional receipts per profile.";return;}
+   if(receiptRows.some(function(row){return row.date===day&&row.cents===cents;})){
+    status.textContent="Possible duplicate: a receipt with this date and amount already exists. It was not added. Review the worksheet.";return;
+   }
+   if(!window.confirm("Add this fictional receipt to the comparison worksheet only? This does not approve a purchase or change FMS spending."))return;
+   receiptRows.push({date:day,cents:cents});text.value="";date.value="";amount.value="";renderReceipts();
+  });
+  el("reset").addEventListener("click",function(){receiptRows=[];text.value="";date.value="";amount.value="";renderReceipts();});
+  panel.refreshReceipts=function(){text.value="";date.value="";amount.value="";renderReceipts();};
+  renderReceipts();
+ }
+ mountReceiptReview();
+
+function mountPlanningProfiles(){
   var panel=el("fictionalProfiles");
   if(!panel||!panel.querySelector)return;
-  var profiles=[{id:1,snapshot:null}],active=1,nextId=2;
+  var profiles=[{id:1,snapshot:null,receipts:[]}],active=1,nextId=2;
   var select=el("fictionalProfileSelect"),status=el("fictionalProfileStatus");
   function refresh(){
    select.replaceChildren();
@@ -263,16 +310,19 @@ el("restoreFile").addEventListener("change",async function(){
    if(!window.confirm("Switch fictional profile? Only the last valid calculated plan is retained; uncalculated edits and schedule drafts are discarded.")){select.value=String(active);return;}
    var previous=profiles.find(function(p){return p.id===active;});
    previous.snapshot=current?planSnapshot():null;
+   previous.receipts=receiptRows.slice();
    el("reset").click();
    el("encryptedPlanPassword").value="";
    el("encryptedPlanStatus").textContent="No encrypted backup operation started.";
    active=id;
+   receiptRows=(target.receipts||[]).slice();
+   if(el("cfssReceiptPanel")&&el("cfssReceiptPanel").refreshReceipts)el("cfssReceiptPanel").refreshReceipts();
    if(target.snapshot)restorePlanData(target.snapshot);
    refresh();
   }
   el("fictionalProfileCreate").addEventListener("click",function(){
    if(profiles.length>=10){status.textContent="Maximum 10 fictional profiles per session.";return;}
-   var id=nextId++;profiles.push({id:id,snapshot:null});refresh();select.value=String(id);
+   var id=nextId++;profiles.push({id:id,snapshot:null,receipts:[]});refresh();select.value=String(id);
    status.textContent="Created empty fictional profile "+id+". Choose Switch profile to open it.";
   });
   el("fictionalProfileSwitch").addEventListener("click",function(){switchTo(Number(select.value));});
