@@ -31,6 +31,17 @@ try {
   assert.equal(await insights.isVisible(),false,"Stale assistant results must be hidden after edits");
   await page.locator("#example").click();
   assert.match(await insights.innerText(),/Projected unallocated amount: \$8,872\.00/);
+  for(let day=0;day<7;day++)await page.locator("#scheduleDay"+day).fill(day<5?"8":"0");
+  assert.equal(await page.locator("#hours").inputValue(),"30","Draft schedule must not overwrite forecast");
+  await page.getByRole("button",{name:"Apply weekly schedule to forecast"}).click();
+  assert.equal(await page.locator("#hours").inputValue(),"40");
+  assert.match(await page.locator("#rMonthly").innerText(),/4,256/);
+  assert.match(await page.locator("#rVariance").innerText(),/-254/);
+  await page.locator("#scheduleDay0").fill("25");
+  await page.getByRole("button",{name:"Apply weekly schedule to forecast"}).click();
+  assert.equal(await page.locator("#hours").inputValue(),"40","Invalid schedule must not replace prior forecast");
+  await page.locator("#scheduleDay0").fill("8");
+  console.log("Daily schedule simulation passed at "+width);
   const result=await new AxeBuilder({page}).withTags(["wcag2a","wcag2aa","wcag21a","wcag21aa"]).analyze();
   console.log(JSON.stringify({width,violations:result.violations.map(v=>({id:v.id,impact:v.impact,targets:v.nodes.map(n=>n.target)}))}));
   assert.equal(result.violations.length,0,"Automated accessibility violations at "+width);
