@@ -72,6 +72,44 @@ try {
     await page.locator("#localInsightsForm button[type=submit]").click();
     return await page.locator("#localInsightsAnswer").textContent();
    };
+
+   const localizedTopics=page.locator("#localizedFinancialTopic");
+   const allLocales=await page.locator("#voiceLanguageSelect option").evaluateAll(options=>options.map(o=>o.value));
+   const ledgerBefore=await page.evaluate(()=>localStorage.getItem("voiceledger-pro-local-v1"));
+   for(const locale of allLocales){
+    await page.locator("#voiceLanguageSelect").selectOption(locale);
+    for(const [topic,value] of [[0,250],[1,0],[2,250],[4,0],[5,0]]){
+     await localizedTopics.selectOption(String(topic));
+     await page.locator("#localizedFinancialAnswerBtn").click();
+     const answer=await page.locator("#localizedFinancialAnswer").innerText();
+     const formatted=await page.evaluate(({locale,topic,value})=>topic===4?new Intl.NumberFormat(locale,{maximumFractionDigits:2}).format(value):new Intl.NumberFormat(locale,{style:"currency",currency:"USD",currencyDisplay:"code"}).format(value),{locale,topic,value});
+     assert(answer.includes(formatted),"Localized figure mismatch "+locale+" topic "+topic+": "+answer);
+     assert.equal(await page.locator("#localizedFinancialAnswer").getAttribute("lang"),locale);
+     assert.equal(await page.locator("#localizedFinancialAnswer").getAttribute("dir"),locale==="ar-SA"?"rtl":"ltr");
+    }
+    await localizedTopics.selectOption("3");
+    await page.locator("#localizedFinancialAnswerBtn").click();
+    const expectedReserve=await page.evaluate(locale=>{const s=JSON.parse(localStorage.getItem("voiceledger-pro-local-v1"));return new Intl.NumberFormat(locale,{style:"currency",currency:"USD",currencyDisplay:"code"}).format(250*s.reservePct/100);},locale);
+    assert((await page.locator("#localizedFinancialAnswer").innerText()).includes(expectedReserve));
+   }
+   await page.locator("#voiceLanguageSelect").selectOption("es-ES");
+   await localizedTopics.selectOption("0");
+   await page.locator("#localizedFinancialAnswerBtn").click();
+   const spanishAnswer=await page.locator("#localizedFinancialAnswer").innerText();
+   assert.match(spanishAnswer,/Ingresos registrados/);
+   await page.locator("#localizedFinancialRead").click();
+   assert.equal(await page.evaluate(()=>window.__speechEvidence.spoken.at(-1).lang),"es-ES");
+   await page.locator("#voiceLanguageSelect").selectOption("so-SO");
+   assert.equal(await page.locator("#localizedFinancialAnswer").innerText(),"");
+   await page.locator("#localizedFinancialAnswerBtn").click();
+   const spokenBefore=await page.evaluate(()=>window.__speechEvidence.spoken.length);
+   await page.locator("#localizedFinancialRead").click();
+   assert.match(await page.locator("#voiceLanguageStatus").innerText(),/No local voice/);
+   assert.equal(await page.evaluate(()=>window.__speechEvidence.spoken.length),spokenBefore);
+   await page.locator("#voiceLanguageSelect").selectOption("en-US");
+   assert.equal(await page.evaluate(()=>localStorage.getItem("voiceledger-pro-local-v1")),ledgerBefore);
+   console.log("Localized financial totals passed at "+width);
+
    assert.match(await ask("What is my income?"), /Recorded income: \$250\.00/);
    assert.match(await ask("What is my net cash?"), /\$250\.00/);
    assert.match(await ask("What are my expenses?"), /\$0\.00/);
