@@ -139,6 +139,16 @@
 </div>
 </section>
 </div>
+<section class="panel" id="cfssSpeechPanel" aria-labelledby="cfssSpeechTitle">
+<h2 id="cfssSpeechTitle">Multilingual speech practice — experimental</h2>
+<p class="help">Choose an existing AMICOR speech language for fictional practice only. The application remains in English. Voice features do not change budget fields or interpret spoken financial instructions. Only verified on-device speech recognition and local playback voices are permitted by this prototype; no cloud speech fallback. Never enter real participant information. Availability depends on your device.</p>
+<label for="cfssSpeechLanguage">Speech language</label>
+<select id="cfssSpeechLanguage"><option value="en-US">English</option><option value="so-SO">Af-Soomaali</option><option value="ar-SA">العربية</option><option value="fr-FR">Français</option><option value="es-ES">Español</option><option value="pt-BR">Português</option><option value="zh-CN">中文</option><option value="de-DE">Deutsch</option><option value="hi-IN">हिन्दी</option><option value="ja-JP">日本語</option><option value="it-IT">Italiano</option><option value="ru-RU">Русский</option><option value="el-GR">Ελληνικά</option><option value="ko-KR">한국어</option><option value="tr-TR">Türkçe</option></select>
+<label for="cfssSpeechText">Fictional speech transcript or typed practice text</label>
+<textarea id="cfssSpeechText" rows="3" maxlength="2000" lang="en-US" dir="ltr"></textarea>
+<div class="actions"><button type="button" id="cfssSpeechStart">Start local recording</button><button type="button" id="cfssSpeechFinish" class="secondary" disabled>Finish speaking</button><button type="button" id="cfssSpeechRead" class="secondary">Read reviewed text aloud</button><button type="button" id="cfssSpeechStop" class="secondary">Stop playback</button><button type="button" id="cfssSpeechClear" class="secondary">Clear practice text</button></div>
+<p id="cfssSpeechStatus" role="status" aria-live="polite">Select a speech language. If local recognition is unavailable, type fictional practice text manually.</p>
+</section>
 <section class="panel" id="cfssReceiptPanel" aria-labelledby="cfssReceiptTitle">
 <h2 id="cfssReceiptTitle">Fictional receipt comparison worksheet</h2>
 <p class="help">Paste invented receipt text only. Do not enter real participant information, merchant records or medical details. Review every extracted amount. This session-only worksheet does not change reported spending, authorize purchases or replace FMS reconciliation. Receipt entries are not included in plan exports.</p>
