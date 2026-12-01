@@ -112,12 +112,20 @@ try {
 
    if(width===320){
     const beforeReportExport=await page.evaluate(()=>localStorage.getItem("voiceledger-pro-local-v1"));
-    await page.locator('button.tab[data-page="taxes"]').click();
     for(const locale of allLocales){
-     await page.locator("#voiceLanguageSelect").evaluate((node,value)=>{node.value=value;node.dispatchEvent(new Event("change",{bubbles:true}));},locale);
-     const pending=page.waitForEvent("download");
-     await page.locator("#localizedAccountantSummary").click();
-     const exported=await pending;
+     // Isolate downloads by browser context to avoid repeated automatic-download restrictions.
+     const exportContext=await browser.newContext({viewport:{width,height:900},acceptDownloads:true});
+     try{
+     await exportContext.addInitScript(snapshot=>localStorage.setItem("voiceledger-pro-local-v1",snapshot),beforeReportExport);
+     const exportPage=await exportContext.newPage();
+     const errors=[];exportPage.on("pageerror",err=>errors.push(String(err)));
+     await exportPage.goto("http://127.0.0.1:8765/");
+     await exportPage.locator("#voiceLanguageSelect").selectOption(locale);
+     await exportPage.locator('button.tab[data-page="taxes"]').click();
+     console.log("Testing bilingual report download "+locale);
+     const pending=exportPage.waitForEvent("download",{timeout:15000});
+     await exportPage.locator("#localizedAccountantSummary").click();
+     const exported=await pending.catch(async err=>{throw Error(locale+" download failed: "+err.message+"; page errors: "+errors.join("; ")+"; toast: "+await exportPage.locator("#toast").textContent());});
      assert(exported.suggestedFilename().startsWith("voiceledger-bilingual-summary-"+locale+"-"));
      const parts=[];for await(const part of await exported.createReadStream())parts.push(part);
      const content=Buffer.concat(parts).toString("utf8");
@@ -130,6 +138,8 @@ try {
      assert.match(content,/REVIEW CHECKLIST/);
      assert.match(content,/Demo records excluded/);
      assert.match(content,/Store and share securely/);
+     assert.equal(await exportPage.evaluate(()=>localStorage.getItem("voiceledger-pro-local-v1")),beforeReportExport);
+     }finally{await exportContext.close();}
     }
     await page.locator('button.tab[data-page="voice"]').click();
     await page.locator("#voiceLanguageSelect").selectOption("en-US");
