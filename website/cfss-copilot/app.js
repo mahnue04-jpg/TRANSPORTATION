@@ -254,6 +254,37 @@ el("restoreFile").addEventListener("change",async function(){
   var panel=el("cfssReceiptPanel");
   if(!panel||!panel.querySelector)return;
   var text=el("cfssReceiptText"),date=el("cfssReceiptDate"),amount=el("cfssReceiptAmount"),status=el("cfssReceiptStatus"),list=el("cfssReceiptList");
+
+  var photo=el("cfssReceiptPhoto"),scan=el("cfssReceiptPhotoScan"),photoStatus=el("cfssReceiptPhotoStatus"),photoGeneration=0;
+  function clearPhoto(){
+   photoGeneration++;photo.value="";scan.disabled=false;
+   photoStatus.textContent="Select a fictional receipt photograph or enter invented text manually.";
+  }
+  photo.addEventListener("change",function(){
+   photoGeneration++;scan.disabled=false;photoStatus.textContent="Photograph selected. Recognition has not started.";
+  });
+  scan.addEventListener("click",async function(){
+   if(typeof window.TextDetector!=="function"||typeof window.createImageBitmap!=="function"){
+    photoStatus.textContent="Photo recognition is unavailable in this browser. Use invented receipt text or manual entry.";return;
+   }
+   var f=photo.files&&photo.files[0];
+   if(!f||!["image/jpeg","image/png"].includes(f.type)||f.size>8*1024*1024){photoStatus.textContent="Choose a fictional JPEG or PNG receipt up to 8 MB.";return;}
+   var generation=++photoGeneration,bitmap;
+   scan.disabled=true;photoStatus.textContent="Recognizing fictional receipt using the browser text detector…";
+   try{
+    bitmap=await createImageBitmap(f);
+    if(bitmap.width*bitmap.height>24000000)throw Error("Image dimensions too large");
+    var blocks=await new window.TextDetector().detect(bitmap);
+    if(generation!==photoGeneration)return;
+    var recognized=blocks.map(function(b){return String(b.rawValue||"");}).join("\n").trim();
+    if(!recognized||recognized.length>4000){photoStatus.textContent="No usable text found. Enter invented receipt details manually.";return;}
+    if(text.value&&!window.confirm("Replace the existing fictional receipt text?")){photoStatus.textContent="Recognition canceled; previous text retained.";return;}
+    text.value=recognized;amount.value="";
+    photoStatus.textContent="Review the extracted text, then find the labeled total. No receipt or budget change has been recorded.";
+   }catch(err){if(generation===photoGeneration)photoStatus.textContent="Recognition failed. Try a smaller clear fictional receipt or enter text manually.";}
+   finally{if(bitmap)bitmap.close();if(generation===photoGeneration){scan.disabled=false;photo.value="";}}
+  });
+
   function renderReceipts(){
    list.replaceChildren();
    receiptRows.forEach(function(row,i){
@@ -286,10 +317,10 @@ el("restoreFile").addEventListener("change",async function(){
     status.textContent="Possible duplicate: a receipt with this date and amount already exists. It was not added. Review the worksheet.";return;
    }
    if(!window.confirm("Add this fictional receipt to the comparison worksheet only? This does not approve a purchase or change FMS spending."))return;
-   receiptRows.push({date:day,cents:cents});text.value="";date.value="";amount.value="";renderReceipts();
+   receiptRows.push({date:day,cents:cents});clearPhoto();text.value="";date.value="";amount.value="";renderReceipts();
   });
-  el("reset").addEventListener("click",function(){receiptRows=[];text.value="";date.value="";amount.value="";renderReceipts();});
-  panel.refreshReceipts=function(){text.value="";date.value="";amount.value="";renderReceipts();};
+  el("reset").addEventListener("click",function(){receiptRows=[];clearPhoto();text.value="";date.value="";amount.value="";renderReceipts();});
+  panel.refreshReceipts=function(){clearPhoto();text.value="";date.value="";amount.value="";renderReceipts();};
   renderReceipts();
  }
  mountReceiptReview();
