@@ -203,19 +203,18 @@ function fileDownload(filename,contents,contentType){
  setTimeout(function(){URL.revokeObjectURL(url);},1000);
 }
 var fields=["budget","months","elapsed","spent","wage","hours","burden","other","onetime","altWage","altHours"];
-el("savePlan").addEventListener("click",function(){
- if(!current)return;
+function planSnapshot(){
+ if(!current)throw Error("Calculate a fictional plan first.");
  var data={kind:"amicor-cfss-plan",version:1,savedAt:new Date().toISOString(),fictionalExample:exampleActive,fields:{}};
  fields.forEach(function(id){data.fields[id]=current.v[id];});
  for(var j=1;j<=12;j++)data.fields["fms"+j]=current.v.fmsMonths[j-1];
- fileDownload("cfss-private-budget-plan.json",JSON.stringify(data,null,2),"application/json;charset=utf-8");
+ return data;
+}
+el("savePlan").addEventListener("click",function(){
+ if(!current)return;
+ fileDownload("cfss-private-budget-plan.json",JSON.stringify(planSnapshot(),null,2),"application/json;charset=utf-8");
 });
-el("restoreBtn").addEventListener("click",function(){el("restoreFile").click();});
-el("restoreFile").addEventListener("change",async function(){
- var f=this.files&&this.files[0];if(!f)return;
- try{
-  if(f.size>50000)throw Error("Saved plan file is too large.");
-  var data=JSON.parse(await f.text());
+function restorePlanData(data){
   if(!data||data.kind!=="amicor-cfss-plan"||data.version!==1||!data.fields||typeof data.fields!=="object")throw Error("This is not a supported CFSS plan file.");
   var parsed={},idlist=fields.concat(Array.from({length:12},function(_,i){return "fms"+(i+1);}));
   idlist.forEach(function(id){
@@ -232,9 +231,66 @@ el("restoreFile").addEventListener("change",async function(){
   exampleActive=data.fictionalExample===true;
   form.requestSubmit();
   if(current)el("status").textContent="Saved planning figures restored locally from your selected file; check them against your current FMS reports.";
+}
+el("restoreBtn").addEventListener("click",function(){el("restoreFile").click();});
+el("restoreFile").addEventListener("change",async function(){
+ var f=this.files&&this.files[0];if(!f)return;
+ try{
+  if(f.size>50000)throw Error("Saved plan file is too large.");
+  restorePlanData(JSON.parse(await f.text()));
  }catch(err){el("error").textContent="Could not restore plan: "+err.message;}
  finally{this.value="";}
 });
+
+ // Password-protected exported copy; existing plaintext exports are unchanged.
+ function mountEncryptedPlan(){
+  var panel=el("encryptedPlanPanel");
+  // The panel is static HTML, so the minimal DOM fixture need not emulate it.
+  if(!panel||!panel.querySelector)return;
+  var password=el("encryptedPlanPassword"),save=el("encryptedPlanSave"),open=el("encryptedPlanOpen"),file=el("encryptedPlanFile"),status=el("encryptedPlanStatus"),busy=false;
+  var iterations=600000,aad=new TextEncoder().encode("AMICOR CFSS encrypted plan v1");
+  function hex(bytes){return Array.from(bytes,function(b){return b.toString(16).padStart(2,"0");}).join("");}
+  function unhex(s,n){if(typeof s!=="string"||s.length!==n*2||!/^[0-9a-f]+$/.test(s))throw Error("Invalid encrypted plan.");return Uint8Array.from(s.match(/../g),function(v){return parseInt(v,16);});}
+  async function key(pass,salt){
+   var material=await crypto.subtle.importKey("raw",new TextEncoder().encode(pass),"PBKDF2",false,["deriveKey"]);
+   return crypto.subtle.deriveKey({name:"PBKDF2",salt:salt,iterations:iterations,hash:"SHA-256"},material,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+  }
+  async function operate(action){
+   if(busy)return;
+   var pass=password.value;password.value="";
+   busy=true;save.disabled=true;open.disabled=true;
+   try{
+    if(!window.isSecureContext||!window.crypto||!crypto.subtle)throw Error("Secure browser required.");
+    if(pass.length<12||pass.length>256)throw Error("Password length must be 12 to 256 characters.");
+    status.textContent="Processing locally…";await action(pass);
+   }catch(e){status.textContent="Operation failed. Check the password, file and secure browser context. No automatic restore was performed.";}
+   finally{busy=false;save.disabled=false;open.disabled=false;}
+  }
+  save.addEventListener("click",function(){operate(async function(pass){
+   var plain=new TextEncoder().encode(JSON.stringify(planSnapshot()));
+   if(plain.length>50000)throw Error("Plan too large.");
+   var salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+   var cipher=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv:iv,additionalData:aad},await key(pass,salt),plain));
+   fileDownload("cfss-encrypted-plan.json",JSON.stringify({format:"cfss-encrypted-v1",salt:hex(salt),iv:hex(iv),ciphertext:hex(cipher)}),"application/json");
+   status.textContent="Encrypted download requested. Keep the password separately.";
+  });});
+  open.addEventListener("click",function(){file.click();});
+  file.addEventListener("change",function(){
+   var f=file.files&&file.files[0];file.value="";if(!f)return;
+   operate(async function(pass){
+    if(f.size>101000)throw Error("File too large.");
+    var envelope=JSON.parse(await f.text());
+    if(!envelope||envelope.format!=="cfss-encrypted-v1"||typeof envelope.ciphertext!=="string"||envelope.ciphertext.length<32||envelope.ciphertext.length>100032||envelope.ciphertext.length%2)throw Error("Invalid backup.");
+    var salt=unhex(envelope.salt,16),iv=unhex(envelope.iv,12),cipher=unhex(envelope.ciphertext,envelope.ciphertext.length/2);
+    var plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:iv,additionalData:aad},await key(pass,salt),cipher);
+    var data=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(plain));
+    if(!window.confirm("Replace the current planning figures with this decrypted plan?")){status.textContent="Restore canceled.";return;}
+    restorePlanData(data);status.textContent=current?"Encrypted plan restored. Verify the figures.":"Plan not restored; check the validation message.";
+   });
+  });
+ }
+ mountEncryptedPlan();
+
 el("download").addEventListener("click",function(){
  if(!current)return;
  var v=current.v,r=current.r;
