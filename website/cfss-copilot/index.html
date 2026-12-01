@@ -142,6 +142,10 @@
 <section class="panel" id="cfssReceiptPanel" aria-labelledby="cfssReceiptTitle">
 <h2 id="cfssReceiptTitle">Fictional receipt comparison worksheet</h2>
 <p class="help">Paste invented receipt text only. Do not enter real participant information, merchant records or medical details. Review every extracted amount. This session-only worksheet does not change reported spending, authorize purchases or replace FMS reconciliation. Receipt entries are not included in plan exports.</p>
+<label for="cfssReceiptPhoto">Fictional receipt photograph (JPEG or PNG)</label>
+<input type="file" id="cfssReceiptPhoto" accept="image/jpeg,image/png">
+<div class="actions"><button type="button" id="cfssReceiptPhotoScan" class="secondary">Recognize fictional receipt photograph</button></div>
+<p id="cfssReceiptPhotoStatus" role="status" aria-live="polite">Experimental browser-dependent recognition. The application does not upload images. Use invented text or manual entry if recognition is unavailable. Never select real receipts during evaluation.</p>
 <label for="cfssReceiptText">Fictional receipt text</label>
 <textarea id="cfssReceiptText" rows="4" maxlength="4000" placeholder="SUBTOTAL 20.00&#10;TAX 1.25&#10;TOTAL 21.25"></textarea>
 <div class="actions"><button type="button" id="cfssReceiptExtract">Find receipt total</button></div>
