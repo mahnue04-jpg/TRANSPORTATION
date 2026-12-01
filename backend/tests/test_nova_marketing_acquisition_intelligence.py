@@ -22,7 +22,7 @@ from app.core.nova.creative_studio.flags import EXTERNAL_PUBLISHING_ENABLED
 
 
 def test_connector_audit_is_honest_about_metricool_and_publish():
-    audit = audit_all_connectors()
+    audit = audit_all_connectors(attempt_live=False)
     assert audit["metricool_integrated"] is False
     assert audit["external_publishing_enabled"] is False
     assert audit["chatgpt_plugin_access_transfers_to_hosted_runtime"] is False
@@ -31,8 +31,24 @@ def test_connector_audit_is_honest_about_metricool_and_publish():
     assert "Facebook" in platforms
     assert "Pinterest" in platforms
     metricool = next(row for row in audit["social"] if row["platform"] == "Metricool")
-    assert metricool["status"] == "absent"
+    assert metricool["status"] in {"absent", "unconfigured", "configured_not_probed"}
+    assert metricool.get("operational") is not True
     assert EXTERNAL_PUBLISHING_ENABLED is False
+
+
+def test_metricool_unconfigured_never_marked_operational(monkeypatch):
+    monkeypatch.delenv("METRICOOL_API_TOKEN", raising=False)
+    monkeypatch.delenv("METRICOOL_USER_TOKEN", raising=False)
+    monkeypatch.delenv("METRICOOL_USER_ID", raising=False)
+    from app.core.nova.central_intelligence.marketing_acquisition.adapters.metricool import (
+        retrieve_metricool,
+    )
+
+    result = retrieve_metricool(attempt_live=True)
+    assert result["operational"] is False
+    assert result["hosted_runtime_ready"] is False
+    assert result["status"] == "unconfigured"
+    assert "METRICOOL_API_TOKEN" in (result.get("failure") or {}).get("missing", [])
 
 
 def test_content_calendar_prep_never_authorizes_publish():
@@ -73,7 +89,7 @@ def test_lead_matching_keeps_contract_threshold_and_no_fabrication():
 
 
 def test_marketing_snapshot_labels_unavailable_metrics():
-    snap = marketing_acquisition_snapshot(organization_id="org-test")
+    snap = marketing_acquisition_snapshot(organization_id="org-test", attempt_live=False)
     assert snap["external_publishing_enabled"] is False
     assert snap["live_email"] is False
     assert snap["charge"] is False
@@ -82,12 +98,18 @@ def test_marketing_snapshot_labels_unavailable_metrics():
     assert snap["operating_costs"]["new_expenses_in_this_release"] == 0
     assert snap["operating_costs"]["paid_services_activated"] is False
     assert QUALIFICATION_THRESHOLD == snap["contract_qualification_threshold"]
+    assert snap["owner_authorization_workflow"]["scopes"]
+    # Env *names* may appear; secret *values* must not.
+    assert "ya29." not in str(snap)
+    assert "-----BEGIN" not in str(snap)
 
 
 def test_assistant_answers_marketing_without_fabricating_traffic():
     snap = {
         "organization_id": "org-test",
-        "marketing_and_customer_acquisition": marketing_acquisition_snapshot(organization_id="org-test"),
+        "marketing_and_customer_acquisition": marketing_acquisition_snapshot(
+            organization_id="org-test", attempt_live=False
+        ),
         "executive_overview": {},
         "agent_activity": {},
         "financial_intelligence": {},
@@ -112,3 +134,79 @@ def test_marketing_sync_window_key_two_hour_bucket():
     key = marketing_sync_window_key()
     assert key.startswith("mkt-sync:")
     assert "T" in key
+
+
+def test_lead_lanes_distinguish_research_from_growth_prospects():
+    research = {
+        "filters": {"qualified": 2},
+        "verified_eligible_items": [
+            {
+                "company_or_organization": "Buyer Co",
+                "opportunity_title": "Managed services RFP",
+                "official_url": "https://example.test/rfp",
+                "qualification_score": 9.0,
+            }
+        ],
+    }
+    prospects = [
+        {
+            "company_name": "Buyer Co",
+            "title": "Managed services RFP",
+            "status": "qualified",
+            "score": 90,
+            "is_synthetic": False,
+            "fingerprint": "abc",
+        },
+        {
+            "company_name": "Demo Co",
+            "title": "Synthetic",
+            "status": "qualified",
+            "score": 90,
+            "is_synthetic": True,
+            "fingerprint": "syn",
+        },
+    ]
+    leads = match_leads_to_capabilities(opportunity_research=research, growth_prospects=prospects)
+    assert leads["research_match_count"] == 1
+    assert leads["buyer_lead_count"] == 1
+    assert leads["growth_engine_prospects"]["genuine"] == 1
+    assert leads["growth_engine_prospects"]["synthetic"] == 1
+    assert leads["lane_distinction"]["research_matches"]
+
+
+def test_persist_buyer_leads_from_research_dedupes_and_marks_genuine():
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import StaticPool
+
+    from app.core.nova.central_intelligence.marketing_acquisition.buyer_leads import (
+        persist_buyer_leads_from_research,
+    )
+    from app.core.nova.growth_agent.models import GaEngineProspect
+    from app.core.nova.growth_agent.schema_ensure import ensure_growth_agent_schema
+
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    ensure_growth_agent_schema(bind=engine)
+    db = sessionmaker(bind=engine)()
+    org = "org-buyer-bridge"
+    research = {
+        "verified_eligible_items": [
+            {
+                "company_or_organization": "Harbor Clinics",
+                "opportunity_title": "CRM support solicitation",
+                "official_url": "https://osp.admin.mn.gov/notice/harbor-ci",
+                "qualification_score": 9.2,
+                "source": "mn_osp",
+            }
+        ]
+    }
+    first = persist_buyer_leads_from_research(db, org, research)
+    assert first["buyer_leads_created"] == 1
+    second = persist_buyer_leads_from_research(db, org, research)
+    assert second["buyer_leads_created"] == 0
+    rows = db.query(GaEngineProspect).filter_by(organization_id=org).all()
+    assert len(rows) == 1
+    assert rows[0].is_synthetic is False
+    assert rows[0].status == "qualified"
+    assert first["minimum_contract_qualification_threshold"] == QUALIFICATION_THRESHOLD
+    db.close()

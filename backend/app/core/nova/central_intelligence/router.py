@@ -22,8 +22,8 @@ from app.core.nova.central_intelligence.contract_execution import (
     list_artifacts,
     run_demonstration,
 )
-from app.core.nova.central_intelligence.marketing_acquisition import marketing_acquisition_snapshot
 from app.core.nova.central_intelligence.flags import central_intelligence_enabled
+from app.core.nova.central_intelligence.marketing_acquisition.serialize import json_safe_marketing_payload
 from app.core.nova.central_intelligence.security import assert_executive_owner
 from app.core.nova.central_intelligence.service import CentralIntelligenceService
 from app.core.nova.growth_agent.engine_central_intelligence import coordination_status
@@ -172,16 +172,40 @@ def ci_marketing_acquisition(
 ) -> dict[str, Any]:
     """Marketing connector audit and acquisition intelligence. No publish/send/charge."""
     org = _org(user)
-    snap = CentralIntelligenceService(db).workspace_snapshot(org)
-    payload = snap.get("marketing_and_customer_acquisition") or marketing_acquisition_snapshot(
-        organization_id=org,
-        db=db,
-    )
-    payload["live_email"] = False
-    payload["charge"] = False
-    payload["auto_submit"] = False
-    payload["external_publishing_enabled"] = False
-    return payload
+    try:
+        payload = CentralIntelligenceService(db).marketing_acquisition_for_org(
+            org,
+            actor_user_id=user.user_id,
+        )
+    except Exception as exc:  # noqa: BLE001 - convert to explicit API failure
+        raise HTTPException(status_code=500, detail=f"marketing_acquisition_failed:{type(exc).__name__}") from exc
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=500, detail="marketing_acquisition_invalid_payload")
+    # Defensive copy + safety pins; never echo secrets.
+    safe = json_safe_marketing_payload(payload)
+    safe["live_email"] = False
+    safe["charge"] = False
+    safe["auto_submit"] = False
+    safe["external_publishing_enabled"] = False
+    safe["request_tenant"] = user.organization_id
+    return safe
+
+
+@router.post("/marketing-acquisition/sync")
+def ci_marketing_sync(
+    user: UserContext = Depends(require_ci_owner),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Owner-triggered marketing sync tick. Read-only retrieval; no publish/send/charge."""
+    from app.core.nova.central_intelligence.marketing_acquisition import run_marketing_sync_tick
+
+    org = _org(user)
+    result = run_marketing_sync_tick(db, org, actor_user_id=user.user_id)
+    result["live_email"] = False
+    result["charge"] = False
+    result["publish"] = False
+    result["auto_submit"] = False
+    return result
 
 
 @router.post("/contract-execution/demonstrations/{demo_id}/run")

@@ -861,6 +861,19 @@ class GrowthEngine:
                 report["capped"] += 1
         else:
             report["disqualified"] += 1
+        # Default remains synthetic for Growth engine discovery cycles.
+        # Genuine buyer leads are persisted via marketing buyer_leads bridge
+        # (is_synthetic=False) or when a record is explicitly marked.
+        force_synthetic = clean.get("force_synthetic") is True
+        marked_synthetic = clean.get("is_synthetic")
+        if force_synthetic:
+            is_synthetic = True
+        elif marked_synthetic is False:
+            is_synthetic = False
+        elif clean.get("work_result") in {"research_bridge", "imported"}:
+            is_synthetic = False
+        else:
+            is_synthetic = True
         prospect = GaEngineProspect(
             id=_id(),
             organization_id=org_id,
@@ -879,7 +892,7 @@ class GrowthEngine:
             status=status,
             inbound=clean["inbound"],
             work_result=clean["work_result"],
-            is_synthetic=True,
+            is_synthetic=is_synthetic,
         )
         if status == "qualified":
             contact = self.svc._upsert_contact(
@@ -887,7 +900,7 @@ class GrowthEngine:
                 name=clean["company_name"],
                 email=clean["email"] or None,
                 source="growth_engine",
-                is_synthetic_demo=True,
+                is_synthetic_demo=is_synthetic,
             )
             prospect.contact_id = contact.id
             contact.lead_state = "qualified"

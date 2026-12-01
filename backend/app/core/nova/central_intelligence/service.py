@@ -566,6 +566,39 @@ class CentralIntelligenceService:
         }
         return result
 
+    def marketing_acquisition_for_org(
+        self,
+        organization_id: str,
+        *,
+        actor_user_id: str | None,
+    ) -> dict[str, Any]:
+        """Lightweight marketing snapshot for GET /marketing-acquisition (avoids full workspace)."""
+        opportunity_research = opportunity_research_history(
+            self.db,
+            organization_id,
+            page=1,
+            page_size=40,
+        )
+        mailbox = business_mailbox_status(probe=False)
+        prospects: list[Any] = []
+        if inspect(self.db.get_bind()).has_table("nova_ga_engine_prospects"):
+            prospects = (
+                self.db.query(GaEngineProspect)
+                .filter_by(organization_id=organization_id)
+                .order_by(GaEngineProspect.created_at.desc())
+                .limit(40)
+                .all()
+            )
+        return marketing_acquisition_snapshot(
+            organization_id=organization_id,
+            opportunity_research=opportunity_research,
+            mailbox_operations=mailbox,
+            growth_prospects=prospects,
+            db=self.db,
+            attempt_live=True,
+            actor_user_id=actor_user_id,
+        )
+
     def assistant_reply(
         self,
         organization_id: str,

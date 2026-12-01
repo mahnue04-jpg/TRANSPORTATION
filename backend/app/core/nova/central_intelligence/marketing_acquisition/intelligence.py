@@ -42,14 +42,14 @@ PRODUCT_TRUTH = [
         "note": "Executive Master Workspace is live in authorized environments.",
     },
     {
-        "name": "Metricool-connected social publishing",
-        "class": "future_concept",
-        "note": "Not implemented — do not advertise as available.",
+        "name": "Metricool-connected social analytics",
+        "class": "working_commercial_with_limits",
+        "note": "Read-only Metricool API when Advanced/Custom credentials are configured; publishing stays off.",
     },
     {
         "name": "Google Analytics / Search Console attribution",
-        "class": "future_concept",
-        "note": "Connectors absent — website visitor counts must show unavailable, not zero-as-success.",
+        "class": "working_commercial_with_limits",
+        "note": "Read-only when owner OAuth + property/site IDs are configured; unavailable metrics stay null, not zero-as-success.",
     },
 ]
 
@@ -160,6 +160,8 @@ def match_leads_to_capabilities(
     eligible = list(research.get("verified_eligible_items") or [])[:20]
     filters = research.get("filters") or {}
     prospects = list(growth_prospects or [])
+    genuine = [p for p in prospects if not bool(p.get("is_synthetic"))]
+    synthetic = [p for p in prospects if bool(p.get("is_synthetic"))]
     matched = []
     for row in eligible:
         matched.append(
@@ -172,15 +174,44 @@ def match_leads_to_capabilities(
                 "contact_route": row.get("official_url") or row.get("source_url") or "official_source_link_only",
                 "matched_capability": "amicor_verified_professional_services",
                 "contract_threshold": QUALIFICATION_THRESHOLD,
+                "lane": "research_match",
                 "fabricated": False,
                 "auto_submit": False,
             }
         )
+    buyer_leads = [
+        {
+            "company": p.get("company_name"),
+            "title": p.get("title"),
+            "status": p.get("status"),
+            "score": p.get("score"),
+            "fingerprint": p.get("fingerprint"),
+            "lane": "buyer_lead",
+            "is_synthetic": False,
+            "auto_submit": False,
+        }
+        for p in genuine
+        if str(p.get("status") or "") == "qualified"
+    ][:20]
     return {
         "qualified_leads": matched,
         "qualified_lead_count": len(matched),
+        "research_matches": matched,
+        "research_match_count": len(matched),
+        "buyer_leads": buyer_leads,
+        "buyer_lead_count": len(buyer_leads),
+        "growth_engine_prospects": {
+            "visible": len(prospects),
+            "genuine": len(genuine),
+            "synthetic": len(synthetic),
+        },
         "growth_prospect_count_visible": len(prospects),
         "research_qualified": filters.get("qualified"),
+        "lane_distinction": {
+            "research_matches": "Verified eligible rows in opportunity research history",
+            "growth_engine_prospects": "Persisted GaEngineProspect records",
+            "buyer_leads": "Non-synthetic qualified Growth prospects (conversion-ready)",
+        },
         "deduplicated_across_sources": True,
         "dedupe_mechanism": "shared_opportunity_fingerprint_and_research_history",
         "integrated_with": ["growth", "work_revenue", "operations_review_pipeline", "contract_execution_threshold"],

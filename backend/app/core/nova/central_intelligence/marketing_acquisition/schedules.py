@@ -9,7 +9,11 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
+from app.core.nova.central_intelligence.marketing_acquisition.buyer_leads import (
+    persist_buyer_leads_from_research,
+)
 from app.core.nova.central_intelligence.marketing_acquisition.connectors import audit_all_connectors
+from app.core.nova.central_intelligence.opportunity_research import opportunity_research_history
 from app.core.nova.growth_agent.models import GaEngineRun, GaEngineSettings
 
 _LEASE = timedelta(minutes=15)
@@ -41,7 +45,6 @@ def next_marketing_window_label(moment: datetime | None = None) -> str:
     nxt = local.replace(minute=0, second=0, microsecond=0)
     if local.hour % 2 == 0 and local.minute == 0 and local.second == 0:
         return f"Marketing sync window {nxt.date().isoformat()}T{hour:02d} (America/Chicago)"
-    # next even hour
     add = 2 - (local.hour % 2)
     nxt = nxt + timedelta(hours=add)
     return f"Marketing sync window {nxt.date().isoformat()}T{nxt.hour:02d} (America/Chicago)"
@@ -87,7 +90,7 @@ def run_marketing_sync_tick(
     *,
     actor_user_id: str | None = "ci-marketing-background",
 ) -> dict[str, Any]:
-    """Provider-aware audit tick. Never publishes, sends mail, or charges."""
+    """Live connector retrieval tick. Never publishes, sends mail, or charges."""
     moment = datetime.now(timezone.utc)
     window_key = marketing_sync_window_key(moment)
     run, action = _claim_window(db, organization_id, window_key, moment)
@@ -126,7 +129,24 @@ def run_marketing_sync_tick(
         payload["window_key"] = window_key
         return payload
 
-    audit = audit_all_connectors()
+    audit = audit_all_connectors(db, attempt_live=True)
+    research = opportunity_research_history(db, organization_id, page=1, page_size=40)
+    buyer = persist_buyer_leads_from_research(db, organization_id, research)
+
+    successful = []
+    failed = []
+    for row in (audit.get("social") or []) + (audit.get("google") or []):
+        entry = {
+            "platform": row.get("platform"),
+            "status": row.get("status"),
+            "last_successful_sync_utc": row.get("last_successful_sync_utc"),
+        }
+        if row.get("operational") is True:
+            successful.append(entry)
+        elif row.get("status") != "permitted_public_research_via_existing_discovery":
+            failed.append({**entry, "failure": row.get("failure")})
+
+    metricool = audit.get("metricool") or {}
     result = {
         "status": "completed",
         "window_key": window_key,
@@ -136,9 +156,28 @@ def run_marketing_sync_tick(
         "connector_audit": {
             "audited_count": audit.get("audited_count"),
             "connected_count": audit.get("connected_count"),
-            "metricool_integrated": False,
+            "metricool_integrated": bool(audit.get("metricool_integrated")),
             "external_publishing_enabled": False,
         },
+        "retrievals": {
+            "successful": successful,
+            "failed": failed,
+            "successful_count": len(successful),
+            "failed_count": len(failed),
+            "unconfigured_not_marked_operational": True,
+        },
+        "metricool": {
+            "operational": bool(metricool.get("operational")),
+            "status": metricool.get("status"),
+            "brands_count": len(metricool.get("brands") or []),
+            "networks": metricool.get("connected_networks") or [],
+            "analytics_available": bool(metricool.get("analytics")),
+            "last_successful_sync_utc": metricool.get("last_successful_sync_utc"),
+            "failure": metricool.get("failure"),
+        },
+        "buyer_leads": buyer,
+        "authorization_requirements": audit.get("owner_actions") or [],
+        "owner_authorization_workflow": audit.get("owner_authorization_workflow"),
         "rate_limit": {
             "provider_aware": True,
             "max_attempts": 3,
@@ -154,9 +193,10 @@ def run_marketing_sync_tick(
         "charge": False,
         "auto_submit": False,
         "next_scheduled_operation": next_marketing_window_label(moment),
+        "last_synchronization_utc": moment.isoformat(),
         "failures": [
-            row for row in (audit.get("missing_or_incomplete") or []) if row.get("status") == "absent"
-        ][:10],
+            row for row in (audit.get("missing_or_incomplete") or []) if row.get("status") in {"absent", "unconfigured", "auth_or_api_failed", "auth_failed", "api_failed"}
+        ][:15],
         "required_owner_actions": audit.get("owner_actions") or [],
     }
     if run is not None:
