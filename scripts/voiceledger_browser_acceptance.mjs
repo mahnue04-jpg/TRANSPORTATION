@@ -31,6 +31,38 @@ try {
    assert.match(await ask("What did I earn this month?"), /selected period only/);
    assert.match(await ask("Delete every record"), /Ask one supported topic/);
    assert.equal(await count(),1,"Assistant must not mutate ledger");
+   await page.locator("#receiptDraftText").fill("SUBTOTAL 20.00\nTAX 1.25\nTOTAL $21.25");
+   await page.locator("#receiptExtract").click();
+   assert.equal(await page.locator("#receiptAmount").inputValue(),"21.25");
+   await page.locator("#receiptDraftText").fill("TOTAL 21.25\nGRAND TOTAL 22.00");
+   await page.locator("#receiptExtract").click();
+   assert.equal(await page.locator("#receiptAmount").inputValue(),"","Ambiguous receipt must not choose a total");
+   await page.locator("#receiptMerchant").fill("Synthetic office store");
+   const date=await page.locator("#txDate").inputValue();
+   await page.locator("#receiptDate").fill(date);
+   await page.locator("#receiptAmount").fill("21.25");
+   page.once("dialog",dialog=>dialog.dismiss());
+   await page.locator("#receiptDraftForm button[type=submit]").click();
+   assert.equal(await count(),1,"Canceled receipt must not save");
+   page.once("dialog",dialog=>dialog.accept());
+   await page.locator("#receiptDraftForm button[type=submit]").click();
+   assert.equal(await page.locator("#txKind").inputValue(),"expense");
+   assert.equal(await page.locator("#txAmount").inputValue(),"21.25");
+   assert.equal(await page.locator("#txClient").inputValue(),"Synthetic office store");
+   assert.equal(await page.locator("#txDeductible").isChecked(),false);
+   assert.equal(await count(),1,"Prepared receipt draft must not save");
+   await page.locator("#txSubmit").click();
+   assert.equal(await count(),2,"Explicit expense confirmation saves one new record");
+   await page.locator("#receiptMerchant").fill("Synthetic office store");
+   await page.locator("#receiptDate").fill(date);
+   await page.locator("#receiptAmount").fill("21.25");
+   let duplicateWarning="";
+   page.once("dialog",async dialog=>{duplicateWarning=dialog.message();await dialog.dismiss();});
+   await page.locator("#receiptDraftForm button[type=submit]").click();
+   assert.match(duplicateWarning,/same date and amount/);
+   assert.equal(await count(),2,"Duplicate warning cancellation preserves records");
+   console.log("Receipt review acceptance passed at "+width);
+
 
    for(const section of ["voice","dashboard","ledger","mileage","invoices","taxes","settings"]){
     await page.locator('button.tab[data-page="'+section+'"]').click();
