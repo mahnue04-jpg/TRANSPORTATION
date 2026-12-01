@@ -181,7 +181,9 @@ el("example").addEventListener("click",function(){
  form.requestSubmit();
 });
 el("reset").addEventListener("click",function(){
- form.reset();Array.from({length:12},function(_,idx){el("fms"+(idx+1)).value="";});el("budget").value="";el("wage").value="";el("hours").value="";el("burden").value="";el("results").hidden=true;el("error").textContent="";el("status").textContent="Form reset. Enter an authorized budget and planned costs to begin.";current=null;exampleActive=false;
+ // The reset button ID shadows the native form.reset method in real browsers.
+ if(typeof form.reset==="function")form.reset();else HTMLFormElement.prototype.reset.call(form);
+ Array.from({length:12},function(_,idx){el("fms"+(idx+1)).value="";});el("budget").value="";el("wage").value="";el("hours").value="";el("burden").value="";el("results").hidden=true;el("error").textContent="";el("status").textContent="Form reset. Enter an authorized budget and planned costs to begin.";current=null;exampleActive=false;
 });
 var assistantButton=el("budgetAssistantAsk");
 if(assistantButton)assistantButton.addEventListener("click",function(){
