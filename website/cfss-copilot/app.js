@@ -325,6 +325,76 @@ el("restoreFile").addEventListener("change",async function(){
  }
  mountReceiptReview();
 
+
+ function mountLocalSpeech(){
+  var panel=el("cfssSpeechPanel");
+  if(!panel||!panel.querySelector)return;
+  var language=el("cfssSpeechLanguage"),words=el("cfssSpeechText"),start=el("cfssSpeechStart"),finish=el("cfssSpeechFinish"),status=el("cfssSpeechStatus"),recognizer=null,generation=0,busy=false,base="",speechFailed=false;
+  function cancelPlayback(){if(window.speechSynthesis)window.speechSynthesis.cancel();}
+  function idle(){busy=false;recognizer=null;start.disabled=false;finish.disabled=true;language.disabled=false;words.readOnly=false;}
+  function clear(){
+   generation++;
+   if(recognizer)try{recognizer.abort();}catch(_){}
+   idle();cancelPlayback();words.value="";
+   status.textContent="Practice text cleared. No budget figures changed.";
+  }
+  language.addEventListener("change",function(){
+   cancelPlayback();words.lang=language.value;words.dir=language.value==="ar-SA"?"rtl":"ltr";
+   status.textContent="Speech language selected. Local voice availability depends on this device.";
+  });
+  start.addEventListener("click",async function(){
+   if(busy)return;
+   var Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
+   if(!Speech||typeof Speech.available!=="function"||!("processLocally" in Speech.prototype)){
+    status.textContent="On-device speech recognition cannot be verified in this browser. Type invented practice text instead. No cloud fallback.";return;
+   }
+   var locale=language.value,ticket=++generation;
+   busy=true;language.disabled=true;start.disabled=true;words.readOnly=true;
+   status.textContent="Checking installed on-device speech language…";
+   try{
+    var available=await Speech.available({langs:[locale],processLocally:true});
+    if(ticket!==generation)return;
+    if(available!=="available"){idle();status.textContent="The selected local speech language is not installed or available. Type invented text instead.";return;}
+    var session=new Speech();
+    session.processLocally=true;
+    if(session.processLocally!==true)throw Error("Local processing not confirmed");
+    session.lang=locale;session.continuous=true;session.interimResults=true;session.maxAlternatives=1;
+    recognizer=session;base=words.value.trim();speechFailed=false;
+    session.onstart=function(){if(ticket!==generation)return;finish.disabled=false;status.textContent="Listening locally. Keep speaking, then select Finish speaking. No financial calculations are performed.";};
+    session.onresult=function(event){
+     if(ticket!==generation)return;
+     var parts=[];
+     for(var i=0;i<event.results.length;i++){var item=event.results[i];if(item&&item[0]&&item[0].transcript)parts.push(item[0].transcript);}
+     words.value=[base,parts.join(" ")].filter(Boolean).join(" ").slice(0,2000);
+    };
+    session.onerror=function(){if(ticket!==generation)return;speechFailed=true;status.textContent="Local speech recognition stopped. Review existing text or type manually. No cloud fallback.";};
+    session.onend=function(){if(ticket!==generation)return;idle();if(!speechFailed)status.textContent="Recording ended. Review the fictional transcript. No financial fields were changed.";};
+    session.start();
+   }catch(err){if(ticket===generation){idle();status.textContent="Local recognition could not start. Type invented practice text manually.";}}
+  });
+  finish.addEventListener("click",function(){if(!recognizer)return;finish.disabled=true;try{recognizer.stop();}catch(_){clear();}});
+  el("cfssSpeechRead").addEventListener("click",function(){
+   if(busy||!words.value.trim()){status.textContent="Finish recording and review fictional practice text before playback.";return;}
+   if(!window.speechSynthesis||!window.SpeechSynthesisUtterance){status.textContent="Local speech playback is unavailable.";return;}
+   var locale=language.value,baseCode=locale.split("-")[0].toLowerCase(),voices=window.speechSynthesis.getVoices();
+   var voice=voices.find(function(v){return v.localService===true&&v.lang.toLowerCase()===locale.toLowerCase();})||voices.find(function(v){return v.localService===true&&v.lang.toLowerCase().split("-")[0]===baseCode;});
+   if(!voice){status.textContent="No local voice for the selected language. No English or cloud fallback was used.";return;}
+   cancelPlayback();
+   var utterance=new SpeechSynthesisUtterance(words.value.trim());
+   utterance.lang=voice.lang;utterance.voice=voice;
+   var ticket=generation;
+   utterance.onend=function(){if(ticket===generation)status.textContent="Playback finished.";};
+   utterance.onerror=function(){if(ticket===generation)status.textContent="Local playback stopped or unavailable.";};
+   status.textContent="Reading reviewed fictional text using a local voice.";
+   window.speechSynthesis.speak(utterance);
+  });
+  el("cfssSpeechStop").addEventListener("click",function(){cancelPlayback();status.textContent="Playback stopped.";});
+  el("cfssSpeechClear").addEventListener("click",clear);
+  el("reset").addEventListener("click",clear);
+  window.addEventListener("pagehide",clear);
+ }
+ mountLocalSpeech();
+
 function mountPlanningProfiles(){
   var panel=el("fictionalProfiles");
   if(!panel||!panel.querySelector)return;
