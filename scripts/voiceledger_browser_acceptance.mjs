@@ -103,6 +103,44 @@ try {
    assert.equal(await count(),2,"Correct password restores encrypted snapshot");
    assert.equal(await page.locator("#encryptedBackupPassword").inputValue(),"");
    console.log("Encrypted VoiceLedger backup acceptance passed at "+width);
+   const mainSnapshot=await page.evaluate(()=>localStorage.getItem("voiceledger-pro-local-v1"));
+   await page.locator("#businessProfileName").fill("Synthetic second business");
+   await page.locator("#businessProfileCreate").click();
+   const second=await page.locator("#businessProfileSelect").inputValue();
+   assert.match(second,/^[a-f0-9]{32}$/);
+   page.once("dialog",dialog=>dialog.accept());
+   await page.locator("#businessProfileSwitch").click();
+   assert.match(await page.locator("#businessProfileStatus").innerText(),/Active profile: Synthetic second business/);
+   assert.match(await ask("What is my income?"),/Recorded income: \$0\.00/);
+   await page.locator('button.tab[data-page="voice"]').click();
+   await page.locator("#voiceTranscript").fill("income 95 from Test Client for service");
+   await page.locator("#parseVoiceBtn").click();
+   await page.locator("#quickSaveVoice").click();
+   assert.match(await ask("What is my income?"),/Recorded income: \$95\.00/);
+   assert.equal(await page.evaluate(()=>localStorage.getItem("voiceledger-pro-local-v1")),mainSnapshot);
+   const secondary=await page.evaluate(id=>JSON.parse(localStorage.getItem("voiceledger-pro-local-v1:profile:"+id)),second);
+   assert.equal(secondary.transactions.length,1);
+   await page.locator("#businessProfileSelect").selectOption("main");
+   page.once("dialog",dialog=>dialog.accept());
+   await page.locator("#businessProfileSwitch").click();
+   assert.match(await ask("What is my income?"),/Recorded income: \$250\.00/);
+   assert.equal(await count(),2);
+   await page.reload();
+   assert.equal(await count(),2);
+   await page.locator("#businessProfileSelect").selectOption(second);
+   page.once("dialog",dialog=>dialog.accept());
+   await page.locator("#businessProfileSwitch").click();
+   assert.match(await ask("What is my income?"),/Recorded income: \$95\.00/);
+   await page.locator("#businessProfileSelect").selectOption("main");
+   page.once("dialog",dialog=>dialog.dismiss());
+   await page.locator("#businessProfileSwitch").click();
+   assert.match(await ask("What is my income?"),/Recorded income: \$95\.00/);
+   await page.locator("#businessProfileSelect").selectOption("main");
+   page.once("dialog",dialog=>dialog.accept());
+   await page.locator("#businessProfileSwitch").click();
+   assert.match(await ask("What is my income?"),/Recorded income: \$250\.00/);
+   console.log("Business profile isolation passed at "+width);
+
 
 
 
