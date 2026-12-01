@@ -111,6 +111,34 @@ try {
    console.log("Localized financial totals passed at "+width);
 
    if(width===320){
+    const beforeReportExport=await page.evaluate(()=>localStorage.getItem("voiceledger-pro-local-v1"));
+    await page.locator('button.tab[data-page="taxes"]').click();
+    for(const locale of allLocales){
+     await page.locator("#voiceLanguageSelect").evaluate((node,value)=>{node.value=value;node.dispatchEvent(new Event("change",{bubbles:true}));},locale);
+     const pending=page.waitForEvent("download");
+     await page.locator("#localizedAccountantSummary").click();
+     const exported=await pending;
+     assert(exported.suggestedFilename().startsWith("voiceledger-bilingual-summary-"+locale+"-"));
+     const parts=[];for await(const part of await exported.createReadStream())parts.push(part);
+     const content=Buffer.concat(parts).toString("utf8");
+     const expected=await page.evaluate(locale=>new Intl.NumberFormat(locale,{style:"currency",currency:"USD",currencyDisplay:"code"}).format(250),locale);
+     assert(content.includes(expected),"Missing localized income "+locale);
+     assert.match(content,/Complete English accountant review report:/);
+     assert.match(content,/ACCOUNTANT REVIEW REPORT/);
+     assert.match(content,/Recorded income: \$250\.00/);
+     assert.match(content,/MONTHLY ACTIVITY/);
+     assert.match(content,/REVIEW CHECKLIST/);
+     assert.match(content,/Demo records excluded/);
+     assert.match(content,/Store and share securely/);
+    }
+    await page.locator('button.tab[data-page="voice"]').click();
+    await page.locator("#voiceLanguageSelect").selectOption("en-US");
+    assert.equal(await page.evaluate(()=>localStorage.getItem("voiceledger-pro-local-v1")),beforeReportExport);
+    console.log("VoiceLedger fifteen bilingual report downloads passed");
+   }
+
+
+   if(width===320){
     for(const locale of allLocales.filter(x=>x!=="en-US")){
      await page.locator("#voiceLanguageSelect").selectOption(locale);
      const questions=(await page.locator("#localizedQuestionExamples").textContent()).split(" • ");
