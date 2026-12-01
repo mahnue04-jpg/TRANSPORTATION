@@ -554,7 +554,7 @@ function mountEncryptedPlan(){
  mountEncryptedPlan();
 
 
-function professionalPlanReport(){
+function professionalPlanLines(){
  if(!current)return;
  var v=current.v,r=current.r,rec=r.fmsReconciliation;
  var lines=["AMICOR NOVA | CFSS BUDGET CO-PILOT","FICTIONAL EVALUATION — PLANNING ESTIMATE ONLY","Prepared locally: "+new Date().toISOString(),"","EXECUTIVE SUMMARY",
@@ -570,10 +570,29 @@ function professionalPlanReport(){
  if(r.alternative)lines.push("Monthly estimate: "+money(r.alternative.monthly),"Period-end estimate: "+money(r.alternative.projected),"Difference from baseline: "+money(r.alternative.difference),"Remaining budget estimate: "+money(r.alternative.variance));
  else lines.push("No alternative scenario entered.");
  lines.push("","REVIEW FLAGS",el("interpretation").textContent,"","PROFESSIONAL REVIEW CHECKLIST","Verify entered authorization and FMS statements.","Verify wage floors, overtime obligations, employer costs and separately authorized fees.","Verify approved service schedule and purchases with the consultation services and FMS providers.","No approval, eligibility decision, payroll or service authorization is issued by this report.","Independent program review pending. Fictional figures only.");
- fileDownload("cfss-fictional-planning-review.txt",lines.join("\n"),"text/plain;charset=utf-8");
+ return lines;
+}
+function professionalPlanReport(){
+ if(!current)return;
+ fileDownload("cfss-fictional-planning-review.txt",professionalPlanLines().join("\n"),"text/plain;charset=utf-8");
 }
 var professionalReportButton=el("professionalPlanReport");
 if(professionalReportButton)professionalReportButton.addEventListener("click",professionalPlanReport);
+
+var localizedPlanSummaryButton=el("localizedPlanSummary");
+if(localizedPlanSummaryButton)localizedPlanSummaryButton.addEventListener("click",function(){
+ if(!current)return;
+ var locale=el("cfssSpeechLanguage").value,copy=budgetLanguageCopy[locale];
+ if(!copy)return;
+ var v=current.v,r=current.r,formatter=new Intl.NumberFormat(locale,{style:"currency",currency:"USD",currencyDisplay:"code"});
+ var titles={"en-US":"Budget summary","so-SO":"Soo koobidda miisaaniyadda","ar-SA":"ملخص الميزانية","fr-FR":"Synthèse budgétaire","es-ES":"Resumen presupuestario","pt-BR":"Resumo orçamentário","zh-CN":"预算摘要","de-DE":"Budgetübersicht","hi-IN":"बजट सारांश","ja-JP":"予算概要","it-IT":"Riepilogo del budget","ru-RU":"Сводка бюджета","el-GR":"Σύνοψη προϋπολογισμού","ko-KR":"예산 요약","tr-TR":"Bütçe özeti"};
+ var lines=["AMICOR NOVA | CFSS BUDGET CO-PILOT",titles[locale]+" / Budget summary","Experimental translated summary — full English fictional planning review follows.",""];
+ [v.budget,r.remaining,r.monthly,r.projected,r.variance,r.future].forEach(function(n,i){lines.push(copy[i+3]+": "+formatter.format(n));});
+ lines.push("",copy[9],"","Complete English fictional planning review:");
+ lines=lines.concat(professionalPlanLines());
+ fileDownload("cfss-fictional-bilingual-summary-"+locale+".txt",lines.join("\n"),"text/plain;charset=utf-8");
+});
+
 
 el("download").addEventListener("click",function(){
  if(!current)return;
