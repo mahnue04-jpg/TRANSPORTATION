@@ -7,6 +7,7 @@ or Maps calls that would incur new spend without explicit GOOGLE_MAPS_READ_ENABL
 
 from __future__ import annotations
 
+import json
 import os
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -16,15 +17,15 @@ from sqlalchemy.orm import Session
 
 _TIMEOUT = 20
 
-_CI_SCOPES = (
-    "https://www.googleapis.com/auth/drive.readonly",
-    "https://www.googleapis.com/auth/analytics.readonly",
-    "https://www.googleapis.com/auth/webmasters.readonly",
-    "https://www.googleapis.com/auth/business.manage",
-    "https://www.googleapis.com/auth/calendar.readonly",
-    "https://www.googleapis.com/auth/gmail.readonly",
-    "https://www.googleapis.com/auth/userinfo.email",
-)
+_SCOPES_BY_CONNECTOR = {
+    "drive": ("https://www.googleapis.com/auth/drive.readonly",),
+    "ga4": ("https://www.googleapis.com/auth/analytics.readonly",),
+    "search_console": ("https://www.googleapis.com/auth/webmasters.readonly",),
+    "business_profile": ("https://www.googleapis.com/auth/business.manage",),  # minimum available for Locations API
+    "calendar": ("https://www.googleapis.com/auth/calendar.readonly",),
+    "gmail": ("https://www.googleapis.com/auth/gmail.readonly",),
+    "openid_email": ("https://www.googleapis.com/auth/userinfo.email",),
+}
 
 
 def google_owner_authorization_workflow() -> dict[str, Any]:
@@ -38,31 +39,41 @@ def google_owner_authorization_workflow() -> dict[str, Any]:
         "security": [
             "Store tokens only in Render env or platform_integrations — never in git, logs, or dashboard JSON",
             "Use a dedicated business Google account; do not connect personal or healthcare Gmail/Drive",
-            "Prefer least-privilege readonly scopes; publishing and send remain separately gated",
+            "Request only the minimum scope set for each connector — never a blanket Google access grant",
+            "Env refresh tokens require NOVA_CI_GOOGLE_BOUND_ORG_ID matching the requesting organization",
+            "IntegrationAccount rows are filtered to users in the same organization_id",
         ],
         "required_env_oauth_app": ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"],
         "required_env_per_service": {
-            "drive": ["GOOGLE_DRIVE_REFRESH_TOKEN", "GOOGLE_DRIVE_FOLDER_ID"],
-            "ga4": ["GA4_PROPERTY_ID", "GOOGLE_ANALYTICS_REFRESH_TOKEN or shared GOOGLE_CI_REFRESH_TOKEN"],
-            "search_console": ["GSC_SITE_URL", "GOOGLE_SEARCH_CONSOLE_REFRESH_TOKEN or shared GOOGLE_CI_REFRESH_TOKEN"],
-            "business_profile": ["GBP_ACCOUNT_ID", "GOOGLE_BUSINESS_PROFILE_REFRESH_TOKEN or shared token"],
-            "calendar": "Existing ecosystem calendar OAuth via /api/ecosystem/calendar/connect",
-            "gmail": "Existing ecosystem email OAuth via /api/ecosystem/email/connect (read only for CI)",
-            "maps": ["GOOGLE_MAPS_API_KEY or GOOGLE_PLACES_API_KEY", "GOOGLE_MAPS_READ_ENABLED=true"],
+            "drive": ["GOOGLE_DRIVE_REFRESH_TOKEN", "GOOGLE_DRIVE_FOLDER_ID", "NOVA_CI_GOOGLE_BOUND_ORG_ID"],
+            "ga4": ["GA4_PROPERTY_ID", "GOOGLE_ANALYTICS_REFRESH_TOKEN or GOOGLE_CI_REFRESH_TOKEN", "NOVA_CI_GOOGLE_BOUND_ORG_ID"],
+            "search_console": ["GSC_SITE_URL", "GOOGLE_SEARCH_CONSOLE_REFRESH_TOKEN or GOOGLE_CI_REFRESH_TOKEN", "NOVA_CI_GOOGLE_BOUND_ORG_ID"],
+            "business_profile": ["GBP_ACCOUNT_ID", "GOOGLE_BUSINESS_PROFILE_REFRESH_TOKEN or shared token", "NOVA_CI_GOOGLE_BOUND_ORG_ID"],
+            "calendar": "Ecosystem calendar OAuth for an org user (/api/ecosystem/calendar/connect)",
+            "gmail": "Ecosystem email OAuth for authorized business inbox only",
+            "maps": "DISABLED — Google Maps remains off in this release",
         },
+        "scopes_by_connector": {k: list(v) for k, v in _SCOPES_BY_CONNECTOR.items()},
         "owner_steps": [
             "1. Confirm Google Cloud OAuth client (Web) with authorized redirect URI: " + redirect,
-            "2. Enable APIs: Google Drive, Google Analytics Data API, Search Console API, "
-            "Business Profile API, Calendar API, Gmail API. Do not enable billing-only Maps until cost-approved.",
-            "3. Complete OAuth consent for a dedicated business account with scopes: " + " ".join(_CI_SCOPES),
-            "4. Place refresh token(s) in Render env (GOOGLE_CI_REFRESH_TOKEN and/or service-specific vars).",
+            "2. Enable only needed APIs: Drive, Analytics Data, Search Console, Business Profile, Calendar, Gmail.",
+            "3. Authorize each connector with its minimum scopes (see scopes_by_connector). Do not grant Maps.",
+            "4. Set NOVA_CI_GOOGLE_BOUND_ORG_ID to this organization's id before placing any shared refresh token.",
             "5. Set GA4_PROPERTY_ID, GSC_SITE_URL, GOOGLE_DRIVE_FOLDER_ID (business marketing folder only), GBP_ACCOUNT_ID.",
-            "6. For Calendar/Gmail reuse ecosystem connect flows; CI reads IntegrationAccount without exposing tokens.",
-            "7. Maps research stays off unless GOOGLE_MAPS_READ_ENABLED=true after owner cost approval.",
+            "6. Connect Calendar/Gmail via ecosystem as the same org's business user; CI refuses cross-org accounts.",
+            "7. Google Maps stays disabled (no Places calls, no new Maps spend).",
             "8. Trigger POST /api/nova/central-intelligence/marketing-acquisition/sync to verify live retrieval.",
         ],
-        "scopes": list(_CI_SCOPES),
-        "blocked": ["token_echo", "personal_drive_scan", "healthcare_mailbox", "maps_without_cost_approval", "gmail_send"],
+        "scopes": sorted({s for scopes in _SCOPES_BY_CONNECTOR.values() for s in scopes}),
+        "blocked": [
+            "token_echo",
+            "personal_drive_scan",
+            "healthcare_mailbox",
+            "cross_organization_credentials",
+            "google_maps",
+            "gmail_send",
+        ],
+        "maps_enabled": False,
         "new_expenses": False,
     }
 
@@ -73,6 +84,17 @@ def _env(*names: str) -> str:
         if value:
             return value
     return ""
+
+
+def _env_refresh_allowed_for_org(organization_id: str | None) -> tuple[bool, str | None]:
+    bound = _env("NOVA_CI_GOOGLE_BOUND_ORG_ID")
+    if not organization_id:
+        return False, "organization_id_required"
+    if not bound:
+        return False, "NOVA_CI_GOOGLE_BOUND_ORG_ID_required_for_env_tokens"
+    if bound != organization_id:
+        return False, "env_token_bound_to_another_organization"
+    return True, None
 
 
 def _refresh_access_token(refresh_token: str) -> tuple[str | None, str | None]:
@@ -148,23 +170,29 @@ def _connector_shell(platform: str, *, category: str = "google") -> dict[str, An
     }
 
 
-def _drive(access_token: str | None) -> dict[str, Any]:
+def _drive(access_token: str | None, *, organization_id: str | None) -> dict[str, Any]:
     row = _connector_shell("Google Drive")
     folder = _env("GOOGLE_DRIVE_FOLDER_ID")
     refresh = _env("GOOGLE_DRIVE_REFRESH_TOKEN", "GOOGLE_CI_REFRESH_TOKEN")
+    row["scopes_required"] = list(_SCOPES_BY_CONNECTOR["drive"])
     row["credential_env_present"] = [n for n in ("GOOGLE_DRIVE_FOLDER_ID", "GOOGLE_DRIVE_REFRESH_TOKEN", "GOOGLE_CI_REFRESH_TOKEN", "GOOGLE_CLIENT_ID") if _env(n)]
     row["supported_actions"] = ["list_folder_metadata"]
-    row["blocked_actions"] = ["import_personal_files", "import_healthcare_records", "broad_drive_scan", "write"]
-    row["credentials_configured"] = bool(folder and (access_token or refresh) and _env("GOOGLE_CLIENT_ID"))
+    row["blocked_actions"] = ["import_personal_files", "import_healthcare_records", "broad_drive_scan", "write", "cross_org_credentials"]
+    allowed, bind_err = _env_refresh_allowed_for_org(organization_id)
+    row["credentials_configured"] = bool(folder and (access_token or refresh) and _env("GOOGLE_CLIENT_ID") and allowed)
+    if refresh and not allowed:
+        row["status"] = "blocked_cross_account"
+        row["failure"] = {"code": "cross_organization_credentials", "detail": bind_err}
+        return row
     if not row["credentials_configured"]:
-        row["failure"] = {"code": "missing_credentials", "missing": ["GOOGLE_DRIVE_FOLDER_ID", "GOOGLE_DRIVE_REFRESH_TOKEN or GOOGLE_CI_REFRESH_TOKEN"]}
+        row["failure"] = {"code": "missing_credentials", "missing": ["GOOGLE_DRIVE_FOLDER_ID", "GOOGLE_DRIVE_REFRESH_TOKEN or GOOGLE_CI_REFRESH_TOKEN", "NOVA_CI_GOOGLE_BOUND_ORG_ID"]}
         return row
     token = access_token
     err = None
     if not token:
         token, err = _refresh_access_token(refresh)
     if not token:
-        row["status"] = "auth_failed"
+        row["status"] = "expired" if err and "400" in str(err) else "auth_failed"
         row["failure"] = {"code": "oauth_refresh_failed", "detail": err}
         return row
     status, body, detail = _bearer_get(
@@ -209,15 +237,21 @@ def _drive(access_token: str | None) -> dict[str, Any]:
     return row
 
 
-def _ga4(access_token: str | None) -> dict[str, Any]:
+def _ga4(access_token: str | None, *, organization_id: str | None) -> dict[str, Any]:
     row = _connector_shell("Google Analytics")
     property_id = _env("GA4_PROPERTY_ID")
     refresh = _env("GOOGLE_ANALYTICS_REFRESH_TOKEN", "GOOGLE_CI_REFRESH_TOKEN", "GA4_REFRESH_TOKEN")
+    row["scopes_required"] = list(_SCOPES_BY_CONNECTOR["ga4"])
     row["supported_actions"] = ["run_report_sessions"]
-    row["blocked_actions"] = ["attribute_revenue_without_verified_source", "write"]
-    row["credentials_configured"] = bool(property_id and (access_token or refresh) and _env("GOOGLE_CLIENT_ID"))
+    row["blocked_actions"] = ["attribute_revenue_without_verified_source", "write", "cross_org_credentials"]
+    allowed, bind_err = _env_refresh_allowed_for_org(organization_id)
+    row["credentials_configured"] = bool(property_id and (access_token or refresh) and _env("GOOGLE_CLIENT_ID") and allowed)
+    if refresh and not allowed:
+        row["status"] = "blocked_cross_account"
+        row["failure"] = {"code": "cross_organization_credentials", "detail": bind_err}
+        return row
     if not row["credentials_configured"]:
-        row["failure"] = {"code": "missing_credentials", "missing": ["GA4_PROPERTY_ID", "GOOGLE_ANALYTICS_REFRESH_TOKEN or GOOGLE_CI_REFRESH_TOKEN"]}
+        row["failure"] = {"code": "missing_credentials", "missing": ["GA4_PROPERTY_ID", "GOOGLE_ANALYTICS_REFRESH_TOKEN or GOOGLE_CI_REFRESH_TOKEN", "NOVA_CI_GOOGLE_BOUND_ORG_ID"]}
         return row
     token = access_token
     err = None
@@ -283,15 +317,21 @@ def _ga4(access_token: str | None) -> dict[str, Any]:
     return row
 
 
-def _gsc(access_token: str | None) -> dict[str, Any]:
+def _gsc(access_token: str | None, *, organization_id: str | None) -> dict[str, Any]:
     row = _connector_shell("Google Search Console")
     site = _env("GSC_SITE_URL", "GOOGLE_SEARCH_CONSOLE_SITE_URL")
     refresh = _env("GOOGLE_SEARCH_CONSOLE_REFRESH_TOKEN", "GOOGLE_CI_REFRESH_TOKEN")
+    row["scopes_required"] = list(_SCOPES_BY_CONNECTOR["search_console"])
     row["supported_actions"] = ["query_performance"]
-    row["blocked_actions"] = ["submit_sitemap_without_approval", "write"]
-    row["credentials_configured"] = bool(site and (access_token or refresh) and _env("GOOGLE_CLIENT_ID"))
+    row["blocked_actions"] = ["submit_sitemap_without_approval", "write", "cross_org_credentials"]
+    allowed, bind_err = _env_refresh_allowed_for_org(organization_id)
+    row["credentials_configured"] = bool(site and (access_token or refresh) and _env("GOOGLE_CLIENT_ID") and allowed)
+    if refresh and not allowed:
+        row["status"] = "blocked_cross_account"
+        row["failure"] = {"code": "cross_organization_credentials", "detail": bind_err}
+        return row
     if not row["credentials_configured"]:
-        row["failure"] = {"code": "missing_credentials", "missing": ["GSC_SITE_URL", "refresh_token"]}
+        row["failure"] = {"code": "missing_credentials", "missing": ["GSC_SITE_URL", "refresh_token", "NOVA_CI_GOOGLE_BOUND_ORG_ID"]}
         return row
     token = access_token
     err = None
@@ -347,16 +387,22 @@ def _gsc(access_token: str | None) -> dict[str, Any]:
     return row
 
 
-def _gbp(access_token: str | None) -> dict[str, Any]:
+def _gbp(access_token: str | None, *, organization_id: str | None) -> dict[str, Any]:
     row = _connector_shell("Google Business Profile API")
     account = _env("GBP_ACCOUNT_ID", "GOOGLE_BUSINESS_PROFILE_ACCOUNT_ID")
     refresh = _env("GOOGLE_BUSINESS_PROFILE_REFRESH_TOKEN", "GOOGLE_CI_REFRESH_TOKEN")
+    row["scopes_required"] = list(_SCOPES_BY_CONNECTOR["business_profile"])
     row["supported_actions"] = ["list_locations_readonly"]
-    row["blocked_actions"] = ["post_update", "reply_review", "edit_listing"]
-    row["credentials_configured"] = bool(account and (access_token or refresh) and _env("GOOGLE_CLIENT_ID"))
+    row["blocked_actions"] = ["post_update", "reply_review", "edit_listing", "cross_org_credentials"]
+    allowed, bind_err = _env_refresh_allowed_for_org(organization_id)
+    row["credentials_configured"] = bool(account and (access_token or refresh) and _env("GOOGLE_CLIENT_ID") and allowed)
     row["notes"] = "Distinct from internal GaBusinessProfile rows."
+    if refresh and not allowed:
+        row["status"] = "blocked_cross_account"
+        row["failure"] = {"code": "cross_organization_credentials", "detail": bind_err}
+        return row
     if not row["credentials_configured"]:
-        row["failure"] = {"code": "missing_credentials", "missing": ["GBP_ACCOUNT_ID", "refresh_token"]}
+        row["failure"] = {"code": "missing_credentials", "missing": ["GBP_ACCOUNT_ID", "refresh_token", "NOVA_CI_GOOGLE_BOUND_ORG_ID"]}
         return row
     token = access_token
     err = None
@@ -396,109 +442,146 @@ def _gbp(access_token: str | None) -> dict[str, Any]:
 
 
 def _maps() -> dict[str, Any]:
+    """Google Maps remains hard-disabled — no Places calls, no new spend."""
     row = _connector_shell("Google Maps / business discovery")
-    key = _env("GOOGLE_MAPS_API_KEY", "GOOGLE_PLACES_API_KEY")
-    enabled = str(os.getenv("GOOGLE_MAPS_READ_ENABLED") or "").strip().lower() in {"1", "true", "yes"}
-    row["supported_actions"] = ["places_text_search_readonly"] if enabled else []
-    row["blocked_actions"] = ["places_search_without_cost_approval", "geocode_bulk"]
-    row["potential_charges"] = "Maps Platform billing may apply — owner cost approval required"
-    row["credentials_configured"] = bool(key)
-    if not key:
-        row["failure"] = {"code": "missing_credentials", "missing": ["GOOGLE_MAPS_API_KEY"]}
-        return row
-    if not enabled:
-        row["status"] = "configured_cost_gated"
-        row["failure"] = {
-            "code": "maps_read_disabled",
-            "detail": "Set GOOGLE_MAPS_READ_ENABLED=true only after owner cost approval",
-        }
-        return row
-    query = _env("GOOGLE_MAPS_BUSINESS_QUERY") or "AMICOR"
-    try:
-        res = requests.get(
-            "https://maps.googleapis.com/maps/api/place/textsearch/json",
-            params={"query": query, "key": key},
-            timeout=_TIMEOUT,
-        )
-    except requests.RequestException as exc:
-        row["status"] = "api_failed"
-        row["failure"] = {"code": "network_error", "detail": type(exc).__name__}
-        return row
-    try:
-        body = res.json()
-    except ValueError:
-        body = {}
-    if res.status_code >= 400 or body.get("status") not in {"OK", "ZERO_RESULTS"}:
-        row["status"] = "api_failed"
-        row["failure"] = {
-            "code": "places_failed",
-            "http_status": res.status_code,
-            "detail": str(body.get("status") or body.get("error_message") or "")[:200],
-        }
-        return row
-    results = []
-    for item in body.get("results") or []:
-        results.append(
-            {
-                "name": item.get("name"),
-                "place_id": item.get("place_id"),
-                "address": item.get("formatted_address"),
-                "rating": item.get("rating"),
-            }
-        )
-    row["records"] = results[:15]
-    row["status"] = "connected_readonly"
-    row["hosted_runtime_ready"] = True
-    row["operational"] = True
-    row["last_successful_sync_utc"] = datetime.now(timezone.utc).isoformat()
+    row["supported_actions"] = []
+    row["blocked_actions"] = ["places_search", "geocode", "maps_enabled_flag_ignored"]
+    row["potential_charges"] = "none — Maps disabled in this release"
+    row["credentials_configured"] = False
+    row["status"] = "unconfigured"
+    row["maps_enabled"] = False
+    row["failure"] = {
+        "code": "maps_hard_disabled",
+        "detail": "Google Maps / Places retrieval is disabled. No API calls are made.",
+    }
     return row
 
 
-def _integration_accounts(db: Session | None, *, service: str) -> list[Any]:
-    if db is None:
+def _org_user_ids(db: Session, organization_id: str) -> set[str]:
+    try:
+        from app.db.models import User
+
+        rows = db.query(User.id).filter(User.organization_id == organization_id).all()
+        return {str(r[0]) for r in rows if r and r[0]}
+    except Exception:
+        return set()
+
+
+def _account_meta_org(account: Any) -> str | None:
+    raw = getattr(account, "meta_json", None)
+    if not raw:
+        return None
+    try:
+        meta = json.loads(raw) if isinstance(raw, str) else raw
+    except Exception:
+        return None
+    if isinstance(meta, dict):
+        value = meta.get("organization_id") or meta.get("org_id")
+        return str(value) if value else None
+    return None
+
+
+def _integration_accounts(
+    db: Session | None,
+    *,
+    service: str,
+    organization_id: str | None,
+    actor_user_id: str | None = None,
+) -> list[Any]:
+    if db is None or not organization_id:
         return []
     try:
         from app.db.models import IntegrationAccount
 
-        return (
+        org_users = _org_user_ids(db, organization_id)
+        if not org_users:
+            return []
+        allowed_users = set(org_users)
+        if actor_user_id and actor_user_id in org_users:
+            # Prefer the acting owner account when present; still org-bound.
+            candidate_users = {actor_user_id}
+        else:
+            candidate_users = allowed_users
+        rows = (
             db.query(IntegrationAccount)
-            .filter(IntegrationAccount.service == service)
+            .filter(
+                IntegrationAccount.service == service,
+                IntegrationAccount.user_id.in_(candidate_users),
+            )
             .order_by(IntegrationAccount.updated_at.desc())
-            .limit(5)
+            .limit(20)
             .all()
         )
+        safe: list[Any] = []
+        for account in rows:
+            meta_org = _account_meta_org(account)
+            if meta_org and meta_org != organization_id:
+                continue
+            if str(account.user_id) not in allowed_users:
+                continue
+            safe.append(account)
+        return safe[:5]
     except Exception:
         return []
 
 
-def _calendar(db: Session | None) -> dict[str, Any]:
+def _token_expired(account: Any) -> bool:
+    expires = getattr(account, "token_expires_at", None)
+    if expires is None:
+        return False
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    return expires < datetime.now(timezone.utc)
+
+
+def _calendar(
+    db: Session | None,
+    *,
+    organization_id: str | None,
+    actor_user_id: str | None,
+) -> dict[str, Any]:
     row = _connector_shell("Google Calendar")
+    row["scopes_required"] = list(_SCOPES_BY_CONNECTOR["calendar"])
     row["supported_actions"] = ["list_upcoming_events_readonly"]
-    row["blocked_actions"] = ["autonomous_calendar_write_from_growth"]
-    accounts = [a for a in _integration_accounts(db, service="calendar") if str(a.provider or "").lower() in {"gmail", "google"}]
-    row["credentials_configured"] = bool(accounts) or bool(_env("GOOGLE_CLIENT_ID", "GOOGLE_CALENDAR_REFRESH_TOKEN"))
+    row["blocked_actions"] = ["autonomous_calendar_write_from_growth", "cross_org_credentials"]
+    accounts = [
+        a
+        for a in _integration_accounts(
+            db, service="calendar", organization_id=organization_id, actor_user_id=actor_user_id
+        )
+        if str(a.provider or "").lower() in {"gmail", "google"}
+    ]
+    row["credentials_configured"] = bool(accounts)
     if not accounts:
-        # Env-only refresh path
         refresh = _env("GOOGLE_CALENDAR_REFRESH_TOKEN", "GOOGLE_CI_REFRESH_TOKEN")
-        if not refresh or not _env("GOOGLE_CLIENT_ID"):
+        allowed, bind_err = _env_refresh_allowed_for_org(organization_id)
+        if refresh and not allowed:
+            row["status"] = "blocked_cross_account"
+            row["failure"] = {"code": "cross_organization_credentials", "detail": bind_err}
+            return row
+        if not refresh or not _env("GOOGLE_CLIENT_ID") or not allowed:
             row["status"] = "unconfigured"
             row["failure"] = {
                 "code": "missing_integration",
-                "detail": "Connect via /api/ecosystem/calendar/connect or set GOOGLE_CALENDAR_REFRESH_TOKEN",
+                "detail": "Connect org-bound calendar via /api/ecosystem/calendar/connect",
             }
             return row
         token, err = _refresh_access_token(refresh)
         if not token:
-            row["status"] = "auth_failed"
+            row["status"] = "expired" if err else "auth_failed"
             row["failure"] = {"code": "oauth_refresh_failed", "detail": err}
             return row
         return _calendar_fetch(row, token, account_email=None)
     account = accounts[0]
+    if _token_expired(account) and not account.refresh_token:
+        row["status"] = "expired"
+        row["failure"] = {"code": "token_expired", "detail": "Calendar access token expired"}
+        return row
     token = account.access_token
-    if not token and account.refresh_token:
+    if (not token or _token_expired(account)) and account.refresh_token:
         token, err = _refresh_access_token(account.refresh_token)
         if not token:
-            row["status"] = "auth_failed"
+            row["status"] = "expired"
             row["failure"] = {"code": "oauth_refresh_failed", "detail": err}
             return row
     if not token:
@@ -545,23 +628,54 @@ def _calendar_fetch(row: dict[str, Any], token: str, *, account_email: str | Non
     return row
 
 
-def _gmail(db: Session | None) -> dict[str, Any]:
+def _gmail(
+    db: Session | None,
+    *,
+    organization_id: str | None,
+    actor_user_id: str | None,
+) -> dict[str, Any]:
     row = _connector_shell("Google business correspondence (Gmail OAuth)")
-    row["supported_actions"] = ["list_inbox_metadata_readonly"]
-    row["blocked_actions"] = ["unauthorized_send", "spam", "bulk_cold_outreach", "read_personal_or_healthcare_mailbox"]
-    accounts = [a for a in _integration_accounts(db, service="email") if str(a.provider or "").lower() == "gmail"]
-    # Prefer authorized business inbox env if set.
+    row["scopes_required"] = list(_SCOPES_BY_CONNECTOR["gmail"])
+    row["supported_actions"] = [
+        "list_full_messages",
+        "threads",
+        "attachment_metadata",
+        "historical_import",
+        "correspondence_to_opportunity_linking",
+    ]
+    row["blocked_actions"] = [
+        "unauthorized_send",
+        "spam",
+        "bulk_cold_outreach",
+        "read_personal_or_healthcare_mailbox",
+        "cross_org_credentials",
+    ]
+    accounts = [
+        a
+        for a in _integration_accounts(
+            db, service="email", organization_id=organization_id, actor_user_id=actor_user_id
+        )
+        if str(a.provider or "").lower() == "gmail"
+    ]
     authorized = _env("NOVA_GROWTH_AUTHORIZED_EMAIL", "NOVA_GROWTH_AUTHORIZED_INBOX")
     if authorized and accounts:
         matched = [a for a in accounts if str(a.account_email or "").lower() == authorized.lower()]
         if matched:
             accounts = matched
+        else:
+            row["status"] = "blocked_cross_account"
+            row["credentials_configured"] = True
+            row["failure"] = {
+                "code": "inbox_not_authorized",
+                "detail": "Org Gmail accounts do not match the authorized business inbox",
+            }
+            return row
     row["credentials_configured"] = bool(accounts)
     if not accounts:
         row["status"] = "unconfigured"
         row["failure"] = {
             "code": "missing_integration",
-            "detail": "Owner must connect business Gmail via ecosystem email OAuth",
+            "detail": "Owner must connect org-bound business Gmail via ecosystem email OAuth",
         }
         return row
     account = accounts[0]
@@ -573,11 +687,15 @@ def _gmail(db: Session | None) -> dict[str, Any]:
             "detail": "Connected Gmail is not the authorized business inbox",
         }
         return row
+    if _token_expired(account) and not account.refresh_token:
+        row["status"] = "expired"
+        row["failure"] = {"code": "token_expired", "detail": "Gmail access token expired"}
+        return row
     token = account.access_token
-    if not token and account.refresh_token:
+    if (not token or _token_expired(account)) and account.refresh_token:
         token, err = _refresh_access_token(account.refresh_token)
         if not token:
-            row["status"] = "auth_failed"
+            row["status"] = "expired"
             row["failure"] = {"code": "oauth_refresh_failed", "detail": err}
             return row
     if not token:
@@ -585,28 +703,31 @@ def _gmail(db: Session | None) -> dict[str, Any]:
         row["failure"] = {"code": "no_access_token"}
         return row
     try:
-        from app.ecosystem import _gmail_inbox
+        from app.core.nova.central_intelligence.marketing_acquisition.correspondence import (
+            retrieve_business_correspondence,
+        )
 
-        messages = list(_gmail_inbox(token, 12) or [])
+        correspondence = retrieve_business_correspondence(
+            db,
+            organization_id=str(organization_id or ""),
+            access_token=token,
+            account_email=email or None,
+            historical=True,
+            limit=20,
+        )
     except Exception as exc:  # noqa: BLE001
         row["status"] = "api_failed"
-        row["failure"] = {"code": "gmail_inbox_failed", "detail": type(exc).__name__}
+        row["failure"] = {"code": "gmail_correspondence_failed", "detail": type(exc).__name__}
         return row
-    # Metadata only — strip bodies if present.
-    safe = []
-    for msg in messages[:12]:
-        if not isinstance(msg, dict):
-            continue
-        safe.append(
-            {
-                "id": msg.get("id") or msg.get("external_message_id"),
-                "subject": str(msg.get("subject") or "")[:200],
-                "from": str(msg.get("from") or msg.get("from_email") or "")[:200],
-                "date": msg.get("date") or msg.get("received_at"),
-                "unread": msg.get("unread"),
-            }
-        )
-    row["records"] = safe
+    row["records"] = correspondence.get("messages") or []
+    row["threads"] = correspondence.get("threads") or []
+    row["correspondence"] = {
+        "message_count": correspondence.get("message_count"),
+        "historical_import": correspondence.get("historical_import"),
+        "attachments_supported": correspondence.get("attachments_supported"),
+        "correspondence_to_opportunity_linking": correspondence.get("correspondence_to_opportunity_linking"),
+        "personal_healthcare_separation": correspondence.get("personal_healthcare_separation"),
+    }
     row["account_email"] = email or None
     row["status"] = "connected_readonly"
     row["hosted_runtime_ready"] = True
@@ -619,14 +740,20 @@ def _gmail(db: Session | None) -> dict[str, Any]:
 def retrieve_google_ecosystem(
     db: Session | None = None,
     *,
+    organization_id: str | None = None,
+    actor_user_id: str | None = None,
     attempt_live: bool = True,
 ) -> dict[str, Any]:
     workflow = google_owner_authorization_workflow()
     shared_refresh = _env("GOOGLE_CI_REFRESH_TOKEN")
     shared_token = None
     shared_err = None
+    allowed, bind_err = _env_refresh_allowed_for_org(organization_id)
     if attempt_live and shared_refresh and _env("GOOGLE_CLIENT_ID"):
-        shared_token, shared_err = _refresh_access_token(shared_refresh)
+        if allowed:
+            shared_token, shared_err = _refresh_access_token(shared_refresh)
+        else:
+            shared_err = bind_err
 
     if not attempt_live:
         connectors = [
@@ -640,15 +767,14 @@ def retrieve_google_ecosystem(
         ]
     else:
         connectors = [
-            _drive(shared_token),
-            _ga4(shared_token),
-            _gsc(shared_token),
-            _gbp(shared_token),
-            _calendar(db),
-            _gmail(db),
+            _drive(shared_token if allowed else None, organization_id=organization_id),
+            _ga4(shared_token if allowed else None, organization_id=organization_id),
+            _gsc(shared_token if allowed else None, organization_id=organization_id),
+            _gbp(shared_token if allowed else None, organization_id=organization_id),
+            _calendar(db, organization_id=organization_id, actor_user_id=actor_user_id),
+            _gmail(db, organization_id=organization_id, actor_user_id=actor_user_id),
             _maps(),
         ]
-    # Always include permitted public research row (no secrets).
     public = _connector_shell("Google Search / permitted research")
     public["status"] = "permitted_public_research_via_existing_discovery"
     public["hosted_runtime_ready"] = True
@@ -661,12 +787,15 @@ def retrieve_google_ecosystem(
     operational = [c for c in connectors if c.get("operational")]
     return {
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "organization_id": organization_id,
         "connectors": [public] + connectors,
         "operational_count": len(operational) + 1,
         "shared_oauth_refresh_configured": bool(shared_refresh),
-        "shared_oauth_refresh_ok": bool(shared_token) if shared_refresh else None,
-        "shared_oauth_error": shared_err if shared_refresh and not shared_token else None,
+        "shared_oauth_refresh_ok": bool(shared_token) if shared_refresh and allowed else False,
+        "shared_oauth_error": shared_err if shared_refresh else None,
+        "org_bound_env_tokens": allowed,
         "owner_authorization_workflow": workflow,
+        "maps_enabled": False,
         "service_account_json_supported": bool(_env("GOOGLE_ANALYTICS_CREDENTIALS_JSON")),
-        "note": "Unconfigured connectors are never reported as operational.",
+        "note": "Unconfigured connectors are never reported as operational. Cross-org credentials are refused.",
     }

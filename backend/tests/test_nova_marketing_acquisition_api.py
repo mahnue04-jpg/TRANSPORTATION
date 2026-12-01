@@ -70,6 +70,19 @@ def test_marketing_acquisition_get_returns_200(client: TestClient):
     assert "connected_social_accounts" in body
     assert "google_ecosystem" in body
     assert "owner_authorization_workflow" in body
+    assert body.get("maps_enabled") is False
+    setup = body.get("connection_setup") or {}
+    assert set(setup.get("states") or []) >= {
+        "unconfigured",
+        "authorized",
+        "successfully_connected",
+        "failed",
+        "expired",
+    }
+    for row in (body.get("connected_social_accounts") or []) + (body.get("google_ecosystem") or []):
+        assert "connection_state" in row
+        if row.get("connection_state") == "unconfigured":
+            assert row.get("operational") is not True
     blob = res.text
     assert "ya29." not in blob
     assert "-----BEGIN" not in blob

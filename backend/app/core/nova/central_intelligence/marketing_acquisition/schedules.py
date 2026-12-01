@@ -129,7 +129,12 @@ def run_marketing_sync_tick(
         payload["window_key"] = window_key
         return payload
 
-    audit = audit_all_connectors(db, attempt_live=True)
+    audit = audit_all_connectors(
+        db,
+        organization_id=organization_id,
+        actor_user_id=actor_user_id,
+        attempt_live=True,
+    )
     research = opportunity_research_history(db, organization_id, page=1, page_size=40)
     buyer = persist_buyer_leads_from_research(db, organization_id, research)
 

@@ -121,8 +121,12 @@ def marketing_acquisition_snapshot(
     attempt_live: bool = True,
     actor_user_id: str | None = None,
 ) -> dict[str, Any]:
-    _ = actor_user_id
-    connectors = audit_all_connectors(db, attempt_live=attempt_live)
+    connectors = audit_all_connectors(
+        db,
+        organization_id=organization_id,
+        actor_user_id=actor_user_id,
+        attempt_live=attempt_live,
+    )
     demand = market_demand_from_research(opportunity_research)
     calendar = content_calendar_prep(days=14)
     campaigns = campaign_tracking_placeholder()
@@ -154,11 +158,27 @@ def marketing_acquisition_snapshot(
         campaigns["website_traffic_attribution"] = {"available": True, "source": "ga4"}
     if live.get("traffic_sources") is not None:
         campaigns["traffic_sources"] = live["traffic_sources"]
+    gmail_row = next(
+        (g for g in (connectors.get("google") or []) if "Gmail" in str(g.get("platform") or "")),
+        None,
+    )
     if live.get("gmail_correspondence"):
         correspondence["retrieved_messages"] = live["gmail_correspondence"]
+        correspondence["threads"] = (gmail_row or {}).get("threads") or []
+        correspondence["correspondence_meta"] = (gmail_row or {}).get("correspondence") or {}
+        correspondence["full_message_bodies"] = True
+        correspondence["attachments_metadata"] = True
+        correspondence["historical_import"] = bool(((gmail_row or {}).get("correspondence") or {}).get("historical_import"))
+        correspondence["opportunity_linking"] = True
         correspondence["monitor_supported_now"] = {
             **(correspondence.get("monitor_supported_now") or {}),
             "business_email_readiness": True,
+            "social_comments": False,
+            "direct_messages": bool((connectors.get("metricool") or {}).get("operational")),
+            "business_reviews": False,
+            "product_questions": True,
+            "partnership_requests": True,
+            "contract_opportunities_via_research": True,
         }
     if live.get("drive_documents"):
         drive["retrieved_documents"] = live["drive_documents"]
@@ -214,6 +234,8 @@ def marketing_acquisition_snapshot(
             "operational_only_when_retrieval_succeeds": True,
         },
         "metricool": connectors.get("metricool"),
+        "connection_setup": connectors.get("connection_setup"),
+        "maps_enabled": False,
         "last_successful_synchronization": last_sync,
         "next_scheduled_operation": (last_sync or {}).get("result", {}).get("next_scheduled_operation")
         or next_marketing_window_label(),

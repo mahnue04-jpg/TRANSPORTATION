@@ -174,6 +174,39 @@ def test_lead_lanes_distinguish_research_from_growth_prospects():
     assert leads["lane_distinction"]["research_matches"]
 
 
+def _eligible_row(**overrides):
+    row = {
+        "company_or_organization": "Harbor Clinics",
+        "opportunity_title": "CRM support solicitation",
+        "official_url": "https://osp.admin.mn.gov/notice/harbor-ci",
+        "qualification_score": 9.2,
+        "source": "mn_osp",
+        "buyer_kind": "contract",
+        "filter_status": "qualified",
+        "verified_eligible_contract": True,
+        "is_synthetic": False,
+        "application_deadline": "2027-06-01T00:00:00+00:00",
+        "deadline_available": True,
+        "service_requirements": "Managed CRM support, reporting, and website operations for clinic network.",
+        "rationale": "Verified eligible procurement notice for professional CRM and operations support services.",
+    }
+    row.update(overrides)
+    return row
+
+
+def test_missing_qualification_score_stays_unverified_no_threshold_fallback():
+    from app.core.nova.central_intelligence.marketing_acquisition.buyer_leads import (
+        evaluate_buyer_lead_qualification,
+    )
+
+    decision = evaluate_buyer_lead_qualification(_eligible_row(qualification_score=None))
+    assert decision["unverified"] is True
+    assert decision["qualified"] is False
+    assert decision["contract_score"] is None
+    assert "missing_qualification_score" in decision["blockers"]
+    assert decision["minimum_contract_qualification_threshold"] == QUALIFICATION_THRESHOLD
+
+
 def test_persist_buyer_leads_from_research_dedupes_and_marks_genuine():
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
@@ -189,19 +222,10 @@ def test_persist_buyer_leads_from_research_dedupes_and_marks_genuine():
     ensure_growth_agent_schema(bind=engine)
     db = sessionmaker(bind=engine)()
     org = "org-buyer-bridge"
-    research = {
-        "verified_eligible_items": [
-            {
-                "company_or_organization": "Harbor Clinics",
-                "opportunity_title": "CRM support solicitation",
-                "official_url": "https://osp.admin.mn.gov/notice/harbor-ci",
-                "qualification_score": 9.2,
-                "source": "mn_osp",
-            }
-        ]
-    }
+    research = {"verified_eligible_items": [_eligible_row()]}
     first = persist_buyer_leads_from_research(db, org, research)
     assert first["buyer_leads_created"] == 1
+    assert first["score_fallback_forbidden"] is True
     second = persist_buyer_leads_from_research(db, org, research)
     assert second["buyer_leads_created"] == 0
     rows = db.query(GaEngineProspect).filter_by(organization_id=org).all()
@@ -209,4 +233,62 @@ def test_persist_buyer_leads_from_research_dedupes_and_marks_genuine():
     assert rows[0].is_synthetic is False
     assert rows[0].status == "qualified"
     assert first["minimum_contract_qualification_threshold"] == QUALIFICATION_THRESHOLD
+
+    blocked = persist_buyer_leads_from_research(
+        db,
+        "org-buyer-bridge-2",
+        {"verified_eligible_items": [_eligible_row(qualification_score=None, official_url="https://example.test/x")]},
+    )
+    assert blocked["buyer_leads_created"] == 0
+    assert blocked["unverified_missing_score"] >= 1
     db.close()
+
+
+def test_synthetic_and_fee_records_are_not_promoted():
+    from app.core.nova.central_intelligence.marketing_acquisition.buyer_leads import (
+        evaluate_buyer_lead_qualification,
+    )
+
+    synthetic = evaluate_buyer_lead_qualification(_eligible_row(is_synthetic=True))
+    assert synthetic["qualified"] is False
+    assert "synthetic_forbidden" in synthetic["blockers"]
+    fee = evaluate_buyer_lead_qualification(
+        _eligible_row(qualification_or_rejection_reason="Rejected: application fee required")
+    )
+    assert fee["qualified"] is False
+    assert "application_fee_or_pay_to_apply" in fee["blockers"]
+
+
+def test_google_maps_hard_disabled_and_connection_states():
+    from app.core.nova.central_intelligence.marketing_acquisition.adapters.google import (
+        retrieve_google_ecosystem,
+    )
+    from app.core.nova.central_intelligence.marketing_acquisition.connection_states import (
+        normalize_connection_state,
+    )
+
+    bundle = retrieve_google_ecosystem(attempt_live=False, organization_id="org-a")
+    assert bundle["maps_enabled"] is False
+    maps = next(c for c in bundle["connectors"] if "Maps" in c["platform"])
+    assert maps["operational"] is not True
+    assert maps["failure"]["code"] == "maps_hard_disabled"
+    assert normalize_connection_state({"status": "unconfigured"}) == "unconfigured"
+    assert normalize_connection_state({"status": "connected_readonly", "operational": True}) == "successfully_connected"
+    assert normalize_connection_state({"status": "expired"}) == "expired"
+    assert normalize_connection_state({"status": "auth_failed", "failure": {"code": "x"}}) == "failed"
+
+
+def test_google_env_tokens_refuse_cross_org(monkeypatch):
+    monkeypatch.setenv("GOOGLE_CI_REFRESH_TOKEN", "refresh-token-value")
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "client")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "secret")
+    monkeypatch.setenv("NOVA_CI_GOOGLE_BOUND_ORG_ID", "org-bound")
+    from app.core.nova.central_intelligence.marketing_acquisition.adapters.google import (
+        retrieve_google_ecosystem,
+    )
+
+    bundle = retrieve_google_ecosystem(attempt_live=False, organization_id="org-other")
+    assert bundle["org_bound_env_tokens"] is False
+    live = retrieve_google_ecosystem(attempt_live=True, organization_id="org-other")
+    assert live["shared_oauth_refresh_ok"] is False
+    assert live["shared_oauth_error"] == "env_token_bound_to_another_organization"

@@ -20,6 +20,10 @@ from app.core.nova.central_intelligence.marketing_acquisition.adapters.metricool
     credential_requirements as metricool_requirements,
     retrieve_metricool,
 )
+from app.core.nova.central_intelligence.marketing_acquisition.connection_states import (
+    annotate_connector_row,
+    connection_setup_board,
+)
 
 
 def _present(*names: str) -> bool:
@@ -162,16 +166,25 @@ def _metricool_row(metricool: dict[str, Any]) -> dict[str, Any]:
 def audit_all_connectors(
     db: Session | None = None,
     *,
+    organization_id: str | None = None,
+    actor_user_id: str | None = None,
     attempt_live: bool = True,
 ) -> dict[str, Any]:
     metricool = retrieve_metricool(attempt_live=attempt_live)
-    google_bundle = retrieve_google_ecosystem(db, attempt_live=attempt_live)
-    social = _social_from_metricool(metricool) + [_metricool_row(metricool)]
-    google = list(google_bundle.get("connectors") or [])
+    google_bundle = retrieve_google_ecosystem(
+        db,
+        organization_id=organization_id,
+        actor_user_id=actor_user_id,
+        attempt_live=attempt_live,
+    )
+    social = [annotate_connector_row(r) for r in _social_from_metricool(metricool)]
+    social.append(annotate_connector_row(_metricool_row(metricool)))
+    google = [annotate_connector_row(r) for r in (google_bundle.get("connectors") or [])]
     all_rows = social + google
-    ready = [r for r in all_rows if r.get("operational") or r.get("hosted_runtime_ready")]
+    setup = connection_setup_board(all_rows)
+    ready = [r for r in all_rows if r.get("connection_state") == "successfully_connected"]
     # Only count as operational when adapters confirmed success — not env presence.
-    operational = [r for r in all_rows if r.get("operational") is True]
+    operational = [r for r in all_rows if r.get("operational") is True and r.get("connection_state") == "successfully_connected"]
     missing = []
     for r in all_rows:
         if r.get("operational"):
@@ -211,16 +224,20 @@ def audit_all_connectors(
         "hosted_ready_count": len(ready),
         "audited_count": len(all_rows),
         "metricool_integrated": bool(metricool.get("operational")),
+        "metricool_entitlement_probe": metricool.get("entitlement_probe"),
         "external_publishing_enabled": False,
         "unauthorized_scraping": False,
         "chatgpt_plugin_access_transfers_to_hosted_runtime": False,
         "missing_or_incomplete": missing,
+        "connection_setup": setup,
         "owner_authorization_workflow": google_owner_authorization_workflow(),
+        "maps_enabled": False,
+        "organization_id": organization_id,
         "owner_actions": (
             list((metricool.get("credential_requirements") or {}).get("owner_steps") or [])
             + list(google_owner_authorization_workflow().get("owner_steps") or [])
             + [
-                "Do not enable paid Google Maps/Ads without cost approval (GOOGLE_MAPS_READ_ENABLED)",
+                "Google Maps stays disabled — do not enable Places billing",
                 "Authorize publishing separately — content preparation is not publication",
                 "Keep live email send, customer charges, tender submission, and auto-accept disabled until explicitly approved",
             ]

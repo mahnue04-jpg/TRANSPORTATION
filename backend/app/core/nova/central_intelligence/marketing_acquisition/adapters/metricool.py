@@ -179,17 +179,54 @@ def retrieve_metricool(*, attempt_live: bool = True) -> dict[str, Any]:
     params: dict[str, Any] = {"userId": user_id}
     if blog_id:
         params["blogId"] = blog_id
+    # Entitlement probe without purchasing: API access exists only on Advanced/Custom.
+    usage_status, usage_body, usage_detail = _get(
+        f"/v2/settings/users/{user_id}/api-usage-stats",
+        token,
+        {
+            "userId": user_id,
+            **({"blogId": blog_id} if blog_id else {}),
+            "from": (datetime.now(timezone.utc).date() - timedelta(days=7)).isoformat(),
+            "to": datetime.now(timezone.utc).date().isoformat(),
+            "aggregation": "day",
+        },
+    )
+    entitlement: dict[str, Any] = {
+        "probed": True,
+        "purchase_attempted": False,
+        "advanced_or_custom_required": True,
+        "usage_stats_http_status": usage_status or None,
+        "usage_stats_detail": usage_detail or None,
+    }
+    if usage_status in {401, 403} or (
+        isinstance(usage_detail, str)
+        and any(hint in usage_detail.lower() for hint in ("plan", "subscription", "upgrade", "not allowed", "forbidden"))
+    ):
+        entitlement["api_entitled"] = False
+        entitlement["likely_plan_block"] = True
+    elif usage_status == 200:
+        entitlement["api_entitled"] = True
+        entitlement["likely_plan_block"] = False
+        if isinstance(usage_body, dict):
+            entitlement["usage_keys"] = sorted(str(k) for k in usage_body.keys())[:20]
+    else:
+        entitlement["api_entitled"] = None
+        entitlement["likely_plan_block"] = None
+    base["entitlement_probe"] = entitlement
+
     status, body, detail = _get("/admin/simpleProfiles", token, params)
     if status != 200:
-        base["status"] = "auth_or_api_failed"
+        plan_blocked = status in {401, 403} or entitlement.get("likely_plan_block") is True
+        base["status"] = "plan_insufficient" if plan_blocked else "auth_or_api_failed"
         base["failure"] = {
-            "code": "simpleProfiles_failed",
+            "code": "entitlement_denied" if plan_blocked else "simpleProfiles_failed",
             "http_status": status or None,
             "detail": detail or "non_200",
             "hint": (
-                "Confirm Advanced/Custom plan API access, X-Mc-Auth token, and userId. "
-                "Free/Starter plans return access errors."
+                "Metricool API requires Advanced or Custom plan. Free/Starter are not entitled. "
+                "No subscription was purchased by Nova — owner must decide commercially."
             ),
+            "purchase_attempted": False,
         }
         return base
 

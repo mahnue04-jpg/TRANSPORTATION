@@ -666,22 +666,34 @@
     const drive = mkt.google_drive_document_intelligence || {};
     const campaigns = mkt.campaign_tracking || {};
     const unavailable = (mkt.unavailable_metrics || []).map((item) => `<li>${escapeHtml(item)}: unavailable</li>`).join("");
+    const setup = mkt.connection_setup || {};
+    const setupCounts = setup.counts || {};
+    const stateLabel = (row) => escapeHtml(row.connection_state_label || row.connection_state || row.status || "unknown");
     const socialCards = social.map((row) => `
       <article class="card">
         <h3>${escapeHtml(row.platform || "Platform")}</h3>
-        <p>Status: ${escapeHtml(row.status || "unknown")}</p>
-        <p>Credentials configured: ${row.credentials_configured ? "Yes (presence only)" : "No"}</p>
-        <p>Hosted runtime ready: ${row.hosted_runtime_ready ? "Yes" : "No"}</p>
+        <p>Connection state: <strong>${stateLabel(row)}</strong></p>
+        <p>Detail status: ${escapeHtml(row.status || "unknown")}</p>
+        <p>Credentials configured: ${row.credentials_configured ? "Yes" : "No"}</p>
+        <p>Operational: ${row.operational && row.connection_state === "successfully_connected" ? "Yes" : "No"}</p>
         <p>Supported: ${escapeHtml((row.supported_actions || []).join(", ") || "none")}</p>
         <p class="hint">${escapeHtml(row.platform_restrictions || "")}</p>
       </article>`).join("");
     const googleCards = google.map((row) => `
       <article class="card">
         <h3>${escapeHtml(row.platform || "Google service")}</h3>
-        <p>Status: ${escapeHtml(row.status || "unknown")}</p>
+        <p>Connection state: <strong>${stateLabel(row)}</strong></p>
+        <p>Detail status: ${escapeHtml(row.status || "unknown")}</p>
         <p>Potential charges: ${escapeHtml(row.potential_charges || "none_confirmed")}</p>
-        <p class="hint">${escapeHtml(row.platform_restrictions || "")}</p>
+        <p class="hint">${escapeHtml(row.platform_restrictions || row.failure && row.failure.detail || "")}</p>
       </article>`).join("");
+    const setupRules = (setup.secure_setup_rules || []).map((item) => `<li>${escapeHtml(item)}</li>`).join("");
+    const setupBoard = ["unconfigured", "authorized", "successfully_connected", "failed", "expired"].map((state) => {
+      const rows = ((setup.by_state || {})[state] || []).map((row) =>
+        `<li>${escapeHtml(row.platform || "Connector")} · ${escapeHtml(row.status || state)}</li>`
+      ).join("");
+      return `<article class="card"><h3>${escapeHtml(state.replaceAll("_", " "))}</h3><p>Count: ${escapeHtml(String(setupCounts[state] || 0))}</p><ul>${rows || "<li>None</li>"}</ul></article>`;
+    }).join("");
     const leadRows = (leads.qualified_leads || []).slice(0, 8).map((row) => `
       <article class="card">
         <h3>${escapeHtml(row.company || "Organization")}</h3>
@@ -702,7 +714,14 @@
         <p>Last sync: ${escapeHtml(((mkt.last_successful_synchronization || {}).window_key) || "none yet")}</p>
         <p>Next scheduled operation: ${escapeHtml(mkt.next_scheduled_operation || "unavailable")}</p>
         <p>Connector health: audited ${escapeHtml(String(health.audited_count || 0))}, hosted-ready ${escapeHtml(String(health.hosted_runtime_ready_count || 0))}, Metricool ${health.metricool_integrated ? "connected" : "not integrated"}</p>
+        <p>Google Maps: disabled · Live send / publish / charges: off</p>
       </div>
+      <h3 style="margin-top:1rem">Secure connection setup</h3>
+      <div class="card">
+        <p>States: unconfigured · authorized · successfully connected · failed · expired</p>
+        <ul>${setupRules || "<li>Store secrets only in Render env or org-bound integrations.</li>"}</ul>
+      </div>
+      <div class="card-list">${setupBoard || emptyState("Connection setup board unavailable.")}</div>
       <h3 style="margin-top:1rem">Connected social accounts</h3>
       <div class="card-list">${socialCards || emptyState("No social connectors are hosted-ready. Content preparation remains available in Creative Studio.")}</div>
       <h3 style="margin-top:1rem">Google business ecosystem</h3>
