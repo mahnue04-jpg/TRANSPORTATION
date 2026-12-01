@@ -56,6 +56,7 @@ function collect(){
 }
 function report(v,r){
  current={v:v,r:r};
+ if(el("budgetAssistantAnswer"))s("budgetAssistantAnswer","Select a topic to explain your current calculation.");
  el("error").textContent="";
  el("results").hidden=false;
  el("demoTag").hidden=!exampleActive;
@@ -128,6 +129,18 @@ el("example").addEventListener("click",function(){
 });
 el("reset").addEventListener("click",function(){
  form.reset();Array.from({length:12},function(_,idx){el("fms"+(idx+1)).value="";});el("budget").value="";el("wage").value="";el("hours").value="";el("burden").value="";el("results").hidden=true;el("error").textContent="";el("status").textContent="Form reset. Enter an authorized budget and planned costs to begin.";current=null;exampleActive=false;
+});
+var assistantButton=el("budgetAssistantAsk");
+if(assistantButton)assistantButton.addEventListener("click",function(){
+ if(!current)return;
+ var r=current.r,v=current.v,topic=el("budgetAssistantTopic").value,answer;
+ if(topic==="outlook")answer="Entered budget "+money(v.budget)+", projected total spending "+money(r.projected)+". "+(r.variance<0?"Projected shortfall "+money(-r.variance):"Projected unallocated amount "+money(r.variance))+".";
+ else if(topic==="cost")answer="Estimated monthly cost "+money(r.monthly)+", over "+r.monthsLeft+" remaining months, plus "+money(v.onetime)+" one-time costs, gives "+money(r.future)+" estimated future costs.";
+ else if(topic==="comparison")answer=r.alternative?"Scenario B projects "+money(r.alternative.projected)+" total spending, "+money(Math.abs(r.alternative.difference))+(r.alternative.difference<0?" less than":r.alternative.difference>0?" more than":" difference from")+" scenario A.":"Enter an alternative wage or hours and recalculate to compare.";
+ else if(topic==="reconcile")answer=el("fmsReconcile").textContent;
+ else if(topic==="hours")answer=r.maxHours===null?"No weekly-hour estimate is available for these inputs.":"Illustrative budget-based weekly hours: "+r.maxHours+". This is not an authorized schedule or a recommendation to reduce services.";
+ else answer="Choose a supported topic.";
+ s("budgetAssistantAnswer",answer+" Fictional planning estimate only. Confirm actual authorization, wages, expenses and schedules with your FMS and consultation services provider.");
 });
 el("print").addEventListener("click",function(){if(current)window.print();});
 function fileDownload(filename,contents,contentType){
