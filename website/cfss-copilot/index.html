@@ -134,6 +134,11 @@
 <label for="cfssLocalizedTopic" id="cfssLocalizedLabel">Budget topic</label>
 <select id="cfssLocalizedTopic"><option value="0">Entered budget</option><option value="1">Remaining entered budget</option><option value="2">Estimated monthly cost</option><option value="3">Projected total spending</option><option value="4">Estimated budget difference</option><option value="5">Estimated future costs</option></select>
 <div class="actions"><button type="button" id="cfssLocalizedCalculate">Calculate answer</button><button type="button" class="secondary" id="cfssLocalizedRead">Read answer aloud</button></div>
+<label for="cfssBudgetQuestion" id="cfssBudgetQuestionLabel">Ask a fictional budget question</label>
+<input type="text" id="cfssBudgetQuestion" maxlength="160" autocomplete="off">
+<p class="help" id="cfssBudgetQuestionExamples"></p>
+<div class="actions"><button type="button" id="cfssBudgetQuestionAsk">Ask budget question</button></div>
+<p id="cfssBudgetQuestionStatus" role="status" aria-live="polite"></p>
 <p id="cfssLocalizedAnswer" role="status" aria-live="polite"></p>
 </div>
 </section>
