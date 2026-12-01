@@ -166,6 +166,68 @@ try {
   await page.locator("#example").click();
   console.log("CFSS receipt and session profile isolation passed at "+width);
 
+  const speechLocales=["en-US","so-SO","ar-SA","fr-FR","es-ES","pt-BR","zh-CN","de-DE","hi-IN","ja-JP","it-IT","ru-RU","el-GR","ko-KR","tr-TR"];
+  assert.deepEqual(await page.locator("#cfssSpeechLanguage option").evaluateAll(options=>options.map(o=>o.value)),speechLocales);
+  // Simulated browser capabilities exercise routing and privacy, not acoustic accuracy.
+  await page.evaluate(()=>{
+   window.__speechEvidence={starts:0,checks:[],spoken:[],localAvailable:true};
+   class LocalRecognition{
+    static async available(options){window.__speechEvidence.checks.push(options);return window.__speechEvidence.localAvailable?"available":"unavailable";}
+    get processLocally(){return this._local===true;}
+    set processLocally(value){this._local=value;}
+    start(){window.__speechEvidence.starts++;window.__speechEvidence.session=this;this.onstart();}
+    stop(){this.onend();}
+    abort(){this.onend();}
+   }
+   Object.defineProperty(window,"SpeechRecognition",{configurable:true,value:LocalRecognition});
+   Object.defineProperty(window,"speechSynthesis",{configurable:true,value:{cancel(){},getVoices(){return [{lang:"en-US",localService:true},{lang:"es-ES",localService:true},{lang:"so-SO",localService:false}];},speak(u){window.__speechEvidence.spoken.push({text:u.text,lang:u.lang,local:u.voice.localService});u.onend();}}});
+   Object.defineProperty(window,"SpeechSynthesisUtterance",{configurable:true,value:class{constructor(text){this.text=text;}}});
+  });
+  const varianceBeforeSpeech=await page.locator("#rVariance").innerText();
+  for(const locale of speechLocales){
+   await page.locator("#cfssSpeechLanguage").selectOption(locale);
+   assert.equal(await page.locator("#cfssSpeechText").getAttribute("lang"),locale);
+   assert.equal(await page.locator("#cfssSpeechText").getAttribute("dir"),locale==="ar-SA"?"rtl":"ltr");
+  }
+  await page.locator("#cfssSpeechLanguage").selectOption("es-ES");
+  await page.locator("#cfssSpeechStart").click();
+  await page.locator("#cfssSpeechFinish").waitFor({state:"visible"});
+  await page.waitForFunction(()=>!document.getElementById("cfssSpeechFinish").disabled);
+  assert.equal(await page.evaluate(()=>window.__speechEvidence.session.lang),"es-ES");
+  assert.equal(await page.evaluate(()=>window.__speechEvidence.session.processLocally),true);
+  assert.equal(await page.locator("#cfssSpeechLanguage").isDisabled(),true);
+  await page.evaluate(()=>window.__speechEvidence.session.onresult({results:[[{transcript:"Presupuesto ficticio 200"}]]}));
+  assert.equal(await page.locator("#cfssSpeechText").inputValue(),"Presupuesto ficticio 200");
+  await page.locator("#cfssSpeechFinish").click();
+  await page.locator("#cfssSpeechRead").click();
+  assert.deepEqual(await page.evaluate(()=>window.__speechEvidence.spoken),[{text:"Presupuesto ficticio 200",lang:"es-ES",local:true}]);
+  await page.locator("#cfssSpeechLanguage").selectOption("so-SO");
+  await page.locator("#cfssSpeechRead").click();
+  assert.match(await page.locator("#cfssSpeechStatus").innerText(),/No local voice/);
+  assert.equal(await page.evaluate(()=>window.__speechEvidence.spoken.length),1);
+  await page.evaluate(()=>window.__speechEvidence.localAvailable=false);
+  await page.locator("#cfssSpeechStart").click();
+  await page.waitForFunction(()=>!document.getElementById("cfssSpeechStart").disabled);
+  assert.match(await page.locator("#cfssSpeechStatus").innerText(),/not installed or available/);
+  assert.equal(await page.evaluate(()=>window.__speechEvidence.starts),1);
+  assert(await page.evaluate(()=>window.__speechEvidence.checks.every(c=>c.processLocally===true)));
+  assert.equal(await page.locator("#rVariance").innerText(),varianceBeforeSpeech);
+  assert.equal(await page.locator("#spent").inputValue(),"9500");
+  await page.locator("#fictionalProfileCreate").click();
+  page.once("dialog",dialog=>dialog.accept());
+  await page.locator("#fictionalProfileSwitch").click();
+  assert.equal(await page.locator("#cfssSpeechText").inputValue(),"");
+  await page.evaluate(()=>window.__speechEvidence.session.onresult({results:[[{transcript:"stale transcript"}]]}));
+  assert.equal(await page.locator("#cfssSpeechText").inputValue(),"","Old speech callbacks must not leak into another profile");
+  await page.locator("#fictionalProfileSelect").selectOption("1");
+  page.once("dialog",dialog=>dialog.accept());
+  await page.locator("#fictionalProfileSwitch").click();
+  assert.equal(await page.locator("#rVariance").innerText(),varianceBeforeSpeech);
+  assert.equal(await page.locator("#cfssSpeechText").inputValue(),"");
+  await page.locator("#cfssSpeechLanguage").selectOption("en-US");
+  console.log("CFSS multilingual safeguards passed at "+width);
+
+
 
   const result=await new AxeBuilder({page}).withTags(["wcag2a","wcag2aa","wcag21a","wcag21aa"]).analyze();
   console.log(JSON.stringify({width,violations:result.violations.map(v=>({id:v.id,impact:v.impact,targets:v.nodes.map(n=>n.target)}))}));
