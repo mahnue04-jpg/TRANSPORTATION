@@ -20,6 +20,18 @@ try {
    assert.equal(await count(),1,"Explicit save creates one entry");
    await page.reload();
    assert.equal(await count(),1,"Entry persists after reload");
+   const ask=async(question)=>{
+    await page.locator("#localInsightsQuestion").fill(question);
+    await page.locator("#localInsightsForm button[type=submit]").click();
+    return await page.locator("#localInsightsAnswer").textContent();
+   };
+   assert.match(await ask("What is my income?"), /Recorded income: \$250\.00/);
+   assert.match(await ask("What is my net cash?"), /\$250\.00/);
+   assert.match(await ask("What are my expenses?"), /\$0\.00/);
+   assert.match(await ask("What did I earn this month?"), /selected period only/);
+   assert.match(await ask("Delete every record"), /Ask one supported topic/);
+   assert.equal(await count(),1,"Assistant must not mutate ledger");
+
    for(const section of ["voice","dashboard","ledger","mileage","invoices","taxes","settings"]){
     await page.locator('button.tab[data-page="'+section+'"]').click();
     const result=await new AxeBuilder({page}).withTags(["wcag2a","wcag2aa","wcag21a","wcag21aa"]).analyze();
