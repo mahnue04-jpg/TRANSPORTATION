@@ -66,7 +66,18 @@ def test_essential_values_and_scenario() -> None:
     assert 'link.download="cfss-budget-planning-scenario.csv"' in JS
 
 def test_no_public_customer_identifiers() -> None:
-    assert "type=\"password\"" not in HTML
+    # Allow only the explicitly local encryption password, never account credentials.
+    password_inputs = re.findall(r'<input\b[^>]*\btype="password"[^>]*>', HTML)
+    assert len(password_inputs) == 1
+    assert 'id="encryptedPlanPassword"' in password_inputs[0]
+    assert 'autocomplete="new-password"' in password_inputs[0]
+    assert not re.search(r'\bname\s*=', password_inputs[0])
+    assert 'var pass=password.value;password.value="";' in JS
+    assert 'crypto.subtle.deriveKey' in JS
+    assert 'crypto.subtle.decrypt' in JS
+    assert 'AES-GCM' in JS
+    assert "form-action 'none'" in HTML
+    assert 'type="email"' not in HTML
     assert "social security" not in HTML.lower()
     assert "name=\"person" not in HTML.lower()
     assert "name=\"ssn" not in HTML.lower()

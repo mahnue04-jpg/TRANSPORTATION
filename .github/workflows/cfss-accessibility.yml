@@ -1,0 +1,30 @@
+name: CFSS browser accessibility
+on:
+  pull_request:
+    branches: [feature/cfss-budget-copilot-mvp-20261119]
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.head_ref == 'release/cfss-offline-evaluation-package-20261130'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install isolated browser test dependencies
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts playwright@1.56.1 @axe-core/playwright@4.10.2
+          npx playwright install --with-deps chromium
+      - name: Run local-only browser checks
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory website/cfss-copilot > /tmp/cfss-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8765/ > /dev/null; then break; fi
+            sleep 1
+          done
+          node website/tests/cfss_accessibility_browser.mjs
