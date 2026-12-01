@@ -277,6 +277,31 @@ try {
   console.log("Localized CFSS financial totals passed at "+width);
 
   if(width===320){
+   for(const locale of speechLocales){
+    await page.locator("#cfssSpeechLanguage").selectOption(locale);
+    const pending=page.waitForEvent("download");
+    await page.locator("#localizedPlanSummary").click();
+    const exported=await pending;
+    assert.equal(exported.suggestedFilename(),"cfss-fictional-bilingual-summary-"+locale+".txt");
+    const parts=[];for await(const part of await exported.createReadStream())parts.push(part);
+    const content=Buffer.concat(parts).toString("utf8");
+    for(const value of [48000,38500,3242,39128,8872,29628]){
+     const expected=await page.evaluate(({locale,value})=>new Intl.NumberFormat(locale,{style:"currency",currency:"USD",currencyDisplay:"code"}).format(value),{locale,value});
+     assert(content.includes(expected),"Missing localized figure "+locale+" "+value);
+    }
+    assert.match(content,/Complete English fictional planning review:/);
+    assert.match(content,/FICTIONAL EVALUATION/);
+    assert.match(content,/FMS RECONCILIATION/);
+    assert.match(content,/PROFESSIONAL REVIEW CHECKLIST/);
+    assert.match(content,/Independent program review pending/);
+   }
+   await page.locator("#cfssSpeechLanguage").selectOption("en-US");
+   assert.equal(await page.locator("#rVariance").innerText(),varianceBeforeSpeech);
+   console.log("CFSS fifteen bilingual report downloads passed");
+  }
+
+
+  if(width===320){
    const expectedValues=[48000,38500,3242,39128,8872,29628];
    for(const locale of speechLocales){
     await page.locator("#cfssSpeechLanguage").selectOption(locale);
