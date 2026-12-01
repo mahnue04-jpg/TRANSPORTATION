@@ -121,6 +121,36 @@ function report(v,r){
 
  el("status").textContent="Calculated from the values entered in this browser. Nothing was submitted to AMICOR or DHS.";
 }
+
+ // Optional daily schedule worksheet: apply only on explicit confirmation.
+ var schedule=document.createElement("fieldset");
+ schedule.className="section";
+ var legend=document.createElement("legend");legend.textContent="Optional: daily staffing schedule simulator";schedule.appendChild(legend);
+ var hint=document.createElement("p");hint.className="help";hint.textContent="Fictional planning only. Enter total worker-hours per day (one illustrative schedule). This does not establish approved service hours, overtime rules or worker availability.";schedule.appendChild(hint);
+ var days=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
+ var grid=document.createElement("div");grid.className="fieldgrid";schedule.appendChild(grid);
+ var inputs=days.map(function(day,i){
+   var label=document.createElement("label");label.textContent=day+" worker-hours";
+   var input=document.createElement("input");input.id="scheduleDay"+i;input.type="number";input.min="0";input.max="24";input.step="0.25";input.value="0";
+   label.appendChild(input);grid.appendChild(label);return input;
+ });
+ var actions=document.createElement("div");actions.className="actions";schedule.appendChild(actions);
+ var apply=document.createElement("button");apply.type="button";apply.textContent="Apply weekly schedule to forecast";actions.appendChild(apply);
+ var result=document.createElement("p");result.className="summary";result.setAttribute("role","status");schedule.appendChild(result);
+ function scheduleTotal(){
+   var total=0;
+   inputs.forEach(function(input){var n=Number(input.value);if(input.value.trim()===""||!Number.isFinite(n)||n<0||n>24||!Number.isInteger(n*4))throw Error("Enter 0 to 24 hours per day in quarter-hour increments.");total+=n;});
+   return total;
+ }
+ function updateSchedule(){try{result.textContent="Draft schedule: "+scheduleTotal()+" worker-hours per week. Apply to update the budget forecast.";}catch(e){result.textContent=e.message;}}
+ inputs.forEach(function(input){input.addEventListener("input",function(e){e.stopPropagation();updateSchedule();});});
+ apply.addEventListener("click",function(){
+   try{el("hours").value=String(scheduleTotal());form.dispatchEvent(new Event("input"));form.requestSubmit();updateSchedule();}
+   catch(e){result.textContent=e.message;}
+ });
+ el("reset").addEventListener("click",function(){inputs.forEach(function(input){input.value="0";});updateSchedule();});
+ form.insertBefore(schedule,el("error"));updateSchedule();
+
 form.addEventListener("submit",function(event){
  event.preventDefault();
  try{
