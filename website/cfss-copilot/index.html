@@ -138,6 +138,14 @@
 </div>
 </section>
 </div>
+<section class="panel" id="encryptedPlanPanel" aria-labelledby="encryptedPlanTitle">
+<h2 id="encryptedPlanTitle">Password-protected plan backup</h2>
+<p class="help">Fictional evaluation data only. Encrypt a calculated plan on this device. Requires HTTPS or localhost. Ordinary JSON exports are not encrypted. Forgotten passwords cannot be recovered.</p>
+<label for="encryptedPlanPassword">Backup password (12–256 characters)</label>
+<input id="encryptedPlanPassword" type="password" minlength="12" maxlength="256" autocomplete="new-password">
+<div class="actions"><button type="button" id="encryptedPlanSave">Download encrypted plan</button><button type="button" class="secondary" id="encryptedPlanOpen">Open encrypted plan</button><input type="file" id="encryptedPlanFile" accept=".json,application/json" hidden aria-label="Encrypted CFSS plan file"></div>
+<p id="encryptedPlanStatus" class="summary" role="status" aria-live="polite">No encrypted backup operation started.</p>
+</section>
 <section class="privacy" aria-label="Planning safeguards">
 <div><strong><span aria-hidden="true">🔒</span> No accounts or uploads</strong><p>Calculations and FMS report comparisons run in your browser without third-party analytics or uploading the figures you enter. Normal website hosting access logs may still record page visits. Refreshing discards entries unless you choose to download a private JSON plan.</p></div>
 <div><strong><span aria-hidden="true">📋</span> Confirm official numbers</strong><p>Use your approved service delivery plan and the latest FMS monthly spending report as the source of truth. Budget spending rules, allowable purchases and costs require consultation/FMS review. A projected affordable schedule is never an approved service authorization.</p></div>
