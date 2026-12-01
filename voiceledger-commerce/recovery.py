@@ -1,0 +1,51 @@
+"""Private operator-only TEST recovery. Never expose as a public route.
+
+Operator must independently verify customer identity and refund/dispute status
+in the Stripe TEST dashboard before using this module. No automatic email.
+"""
+import hashlib
+import re
+import secrets
+import time
+from flow import CheckoutError, email_normalized
+
+def recover_delivery(store, session_id, verified_email, *, review_reference):
+    """Rotate a paid order's token after private operator review; return status only."""
+    if not isinstance(session_id, str) or not re.fullmatch(r"cs_test_[a-zA-Z0-9_]+", session_id):
+        raise CheckoutError("Unknown test order.")
+    email = email_normalized(verified_email)
+    if not isinstance(review_reference, str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,80}", review_reference):
+        raise CheckoutError("Private operator review reference required.")
+    with store.db() as db:
+        row = db.execute("SELECT * FROM orders WHERE session_id=?", (session_id,)).fetchone()
+    if not row or row["email"] != email:
+        raise CheckoutError("Unknown test order.")
+    session = store.gateway.retrieve(session_id)
+    store._validate_paid_session(session, row)
+    token = secrets.token_urlsafe(32)
+    now = int(time.time())
+    with store.db() as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("""CREATE TABLE IF NOT EXISTS recovery_reviews (
+            reference TEXT PRIMARY KEY, session_id TEXT NOT NULL, created_at INTEGER NOT NULL)""")
+        existing = db.execute("SELECT session_id FROM recovery_reviews WHERE reference=?", (review_reference,)).fetchone()
+        if existing:
+            db.rollback()
+            if existing["session_id"] != session_id:
+                raise CheckoutError("Review reference already used.")
+            return "already_reviewed"
+        current = db.execute("SELECT state FROM orders WHERE session_id=?", (session_id,)).fetchone()
+        if not current or current["state"] not in ("pending", "paid"):
+            db.rollback()
+            raise CheckoutError("Order is not recoverable.")
+        db.execute("INSERT INTO recovery_reviews VALUES (?,?,?)", (review_reference,session_id,now))
+        db.execute("UPDATE orders SET state='paid', paid_at=COALESCE(paid_at,?) WHERE session_id=?", (now,session_id))
+        db.execute("""INSERT INTO entitlements (session_id,token_hash,expires_at,download_count)
+            VALUES (?,?,?,0) ON CONFLICT(session_id) DO UPDATE SET token_hash=excluded.token_hash,
+            expires_at=excluded.expires_at,download_count=0""",
+            (session_id,hashlib.sha256(token.encode()).hexdigest(),now+store.settings.token_ttl_seconds))
+        db.execute("""INSERT INTO delivery_outbox (session_id,email,token,state,created_at)
+            VALUES (?,?,?,'queued',?) ON CONFLICT(session_id) DO UPDATE SET
+            token=excluded.token,state='queued',created_at=excluded.created_at""",(session_id,email,token,now))
+        db.commit()
+    return "queued_for_private_operator_delivery"
