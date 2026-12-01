@@ -177,13 +177,6 @@ def page(
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
-  <!-- Google Tag Manager -->
-  <script>(function(w,d,s,l,i){{w[l]=w[l]||[];w[l].push({{'gtm.start':
-  new Date().getTime(),event:'gtm.js'}});var f=d.getElementsByTagName(s)[0],
-  j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
-  'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
-  }})(window,document,'script','dataLayer','GTM-KTQ6Q68T');</script>
-  <!-- End Google Tag Manager -->
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{title}</title>
@@ -221,10 +214,6 @@ def page(
   </script>
 </head>
 <body class="theme-{theme}">
-  <!-- Google Tag Manager (noscript) -->
-  <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KTQ6Q68T"
-  height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
-  <!-- End Google Tag Manager (noscript) -->
   <a class="skip" href="#main">Skip to content</a>
   <header class="site-header">
     <div class="wrap header-row">
@@ -272,7 +261,8 @@ def page(
     </div>
   </footer>
   <script src="{prefix}assets/js/site-config.js"></script>
-  <script src="{prefix}assets/js/site.js"></script>
+  <script src="{prefix}assets/js/analytics.js" defer></script>
+  <script src="{prefix}assets/js/site.js" defer></script>
 </body>
 </html>
 """
@@ -856,7 +846,9 @@ add(
     <section class="section">
       <div class="wrap">
         <h2>Cookies and analytics</h2>
-        <p>This static site does not add a third-party analytics or advertising pixel. The browser may store a menu state or form fallback locally.</p>
+        <p>Optional Google Analytics 4 (measurement ID G-2NBTZCC6Q1, property 520890166, stream AMICOR NOVA) may run after you accept analytics cookies. Consent is stored locally in the browser. Advertising storage stays denied. Analytics is used for aggregated public-site usage only.</p>
+        <p>We do not intentionally send Early Access form answers, email addresses, phone numbers, passwords, payment details, medical records, diagnoses, or other sensitive health information to Google Analytics. Campaign labels such as bounded <code>utm_source</code> values may be retained for lead routing on this device; query values that look like emails or secrets are stripped from Analytics page URLs.</p>
+        <p>Essential site functions may still use local menu or form-fallback storage when analytics is declined.</p>
         <h2>Questions</h2>
         <p>Use the <a href="/early-access/">Early Access form</a>, the <a href="/contact/">Contact</a> page, or <a href="mailto:info@getamicor.com">info@getamicor.com</a>. A form success message means AMICOR stored the business inquiry.</p>
       </div>

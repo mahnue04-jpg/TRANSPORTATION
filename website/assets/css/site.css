@@ -568,11 +568,42 @@ body { font-size: 1rem; }
 .price-grid strong { display: block; font-size: 1.4rem; }
 @media print {
   body { background: white; color: black; }
-  .site-header, .site-footer, .skip, [data-print], [download] { display: none; }
+  .site-header, .site-footer, .skip, [data-print], [download], .analytics-consent { display: none; }
   .hero, .section { padding: 12px 0; }
   .wrap { width: 100%; }
   .lede, .kicker, p, a { color: black; }
   h1 { font-size: 30pt; }
   h2 { font-size: 17pt; }
   .card { break-inside: avoid; }
+}
+
+.analytics-consent {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  z-index: 40;
+  max-width: 720px;
+  margin: 0 auto;
+  background: rgba(10, 22, 36, 0.96);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  padding: 16px 18px;
+}
+.analytics-consent-inner {
+  display: grid;
+  gap: 12px;
+}
+.analytics-consent p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+.analytics-consent a { color: var(--accent); }
+.analytics-consent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: flex-end;
 }

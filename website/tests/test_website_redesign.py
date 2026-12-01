@@ -243,7 +243,7 @@ def test_one_catalog_card_per_product() -> None:
         if "tests" in path.parts:
             continue
         text = path.read_text(encoding="utf-8")
-        rel = str(path.relative_to(ROOT))
+        rel = path.relative_to(ROOT).as_posix()
         if "product-visual-card" in text and rel not in {"products/index.html", "index.html"}:
             visual_outside.append(rel)
         for product in PRODUCTS:
