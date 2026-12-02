@@ -750,11 +750,18 @@ async def twilio_media_stream_http_probe(request: Request) -> PlainTextResponse:
 @router.websocket("/voice/twilio/media-stream")
 async def twilio_media_stream_ws(websocket: WebSocket) -> None:
     """Bidirectional Twilio Media Streams handler (simulator or fully armed live)."""
+    import asyncio
     import json
     import os
+    import time
     from uuid import uuid4
 
     from app.core.nova.growth_agent.errors import GrowthAgentError as GAErr
+    from app.core.nova.growth_agent.flags import (
+        REAL_VOICE,
+        live_voice_transport_allowed,
+        openai_realtime_provider_selected,
+    )
     from app.core.nova.growth_agent.models import GaVoiceAgentMapping
     from app.core.nova.growth_agent.voice.inbound import normalize_e164
     from app.core.nova.growth_agent.voice.media_stream_session import (
@@ -763,6 +770,7 @@ async def twilio_media_stream_ws(websocket: WebSocket) -> None:
         unregister_session,
     )
     from app.core.nova.growth_agent.voice.media_transport import assert_media_stream_accept_allowed
+    from app.core.nova.growth_agent.voice.openai_realtime import OpenAIRealtimeBridge
     from app.core.nova.growth_agent.voice.ops import ServiceBackedGrowthVoiceOps
     from app.core.nova.growth_agent.voice.speech import SyntheticSpeechToText, SyntheticTextToSpeech
     from app.db.session import SessionLocal
@@ -779,6 +787,7 @@ async def twilio_media_stream_ws(websocket: WebSocket) -> None:
     await websocket.accept()
     db = SessionLocal()
     session = None
+    bridge: OpenAIRealtimeBridge | None = None
     try:
         called = normalize_e164(str(query.get("To") or query.get("called_number") or ""))
         mapping = None
@@ -808,6 +817,12 @@ async def twilio_media_stream_ws(websocket: WebSocket) -> None:
             db.add(mapping)
             db.flush()
 
+        live_realtime = (
+            (not simulator_mode)
+            and REAL_VOICE
+            and live_voice_transport_allowed()
+            and openai_realtime_provider_selected()
+        )
         ops = ServiceBackedGrowthVoiceOps(db)
         stream_sid = f"MZ{uuid4().hex[:16]}"
         session = create_media_stream_session(
@@ -818,8 +833,89 @@ async def twilio_media_stream_ws(websocket: WebSocket) -> None:
             tts=SyntheticTextToSpeech(),
             call_sid=call_sid,
             stream_sid=stream_sid,
-            simulated=simulator_mode or not bool(os.getenv("TWILIO_AUTH_TOKEN")),
+            simulated=simulator_mode,
         )
+
+        if live_realtime:
+            instructions = (
+                "You are Nova, an AI receptionist for a small business. "
+                "Speak naturally and briefly. Answer business inquiries, "
+                "capture lead intent, and help with appointment questions. "
+                "If the caller asks to stop or the owner pauses the line, say goodbye."
+            )
+            bridge = OpenAIRealtimeBridge(
+                instructions=instructions,
+                simulated=False,
+                voice=str(os.getenv("NOVA_GA_OPENAI_REALTIME_VOICE") or "marin"),
+            )
+            # Blocking connect in a worker thread so the ASGI loop stays responsive.
+            await asyncio.to_thread(bridge.connect)
+            started = time.monotonic()
+            max_seconds = int((mapping.meta_json or {}).get("max_call_seconds") or 300)
+
+            async def _pump_realtime_outbound() -> None:
+                assert bridge is not None
+                while not session.closed:
+                    if mapping.kill_switch or (time.monotonic() - started) > max_seconds:
+                        session.emergency_shutdown("duration_or_kill_switch")
+                        db.commit()
+                        break
+                    try:
+                        raw_oai = await asyncio.to_thread(bridge.socket.recv, 0.25)  # type: ignore[union-attr]
+                    except Exception:  # noqa: BLE001 — timeout / empty
+                        await asyncio.sleep(0.01)
+                        continue
+                    for frame in bridge.on_realtime_message(raw_oai):
+                        await websocket.send_text(json.dumps(frame))
+
+            pump_task = asyncio.create_task(_pump_realtime_outbound())
+            try:
+                while not session.closed:
+                    raw = await websocket.receive_text()
+                    try:
+                        message = json.loads(raw)
+                    except json.JSONDecodeError:
+                        continue
+                    event = str(message.get("event") or "")
+                    if event == "start":
+                        start = message.get("start") or {}
+                        session.stream_sid = str(start.get("streamSid") or session.stream_sid or "")
+                        bridge.stream_sid = session.stream_sid
+                        custom = start.get("customParameters") or {}
+                        # Prefer stream custom params for To/From when present.
+                        to_param = normalize_e164(str(custom.get("To") or called or ""))
+                        if to_param and mapping.external_number != to_param:
+                            remapped = (
+                                db.query(GaVoiceAgentMapping)
+                                .filter_by(provider="twilio", external_number=to_param)
+                                .one_or_none()
+                            )
+                            if remapped is not None:
+                                mapping = remapped
+                                session.mapping = remapped
+                    elif event == "media":
+                        if mapping.kill_switch:
+                            session.emergency_shutdown("kill_switch")
+                            db.commit()
+                            break
+                        session.assert_within_ceilings()
+                        media = message.get("media") or {}
+                        payload = str(media.get("payload") or "")
+                        if payload:
+                            await asyncio.to_thread(bridge.on_twilio_media, payload)
+                    elif event == "stop":
+                        session.closed = True
+                        break
+                    db.commit()
+            finally:
+                pump_task.cancel()
+                try:
+                    await pump_task
+                except Exception:  # noqa: BLE001
+                    pass
+                bridge.close()
+            return
+
         while True:
             raw = await websocket.receive_text()
             try:
@@ -840,6 +936,11 @@ async def twilio_media_stream_ws(websocket: WebSocket) -> None:
         except Exception:  # noqa: BLE001
             pass
     finally:
+        if bridge is not None:
+            try:
+                bridge.close()
+            except Exception:  # noqa: BLE001
+                pass
         if session is not None:
             unregister_session(session)
         db.close()
@@ -904,17 +1005,35 @@ async def twilio_stream_status(request: Request) -> dict[str, Any]:
 
 @router.post("/voice/twilio/webhook")
 async def twilio_voice_webhook(request: Request, db: Session = Depends(get_db)) -> PlainTextResponse:
-    """Twilio inbound webhook. Live voice hard-off; signature validated when configured."""
+    """Twilio inbound webhook. Live Connect Stream when change-control + arm gates pass."""
     import os
 
     from app.core.nova.growth_agent.errors import GrowthAgentError as GAErr
-    from app.core.nova.growth_agent.flags import REAL_VOICE
-    from app.core.nova.growth_agent.voice.inbound import receive_inbound_webhook
+    from app.core.nova.growth_agent.flags import REAL_VOICE, live_voice_transport_allowed
+    from app.core.nova.growth_agent.voice.inbound import (
+        extract_call_sid,
+        extract_event_id,
+        find_webhook_event,
+        receive_inbound_webhook,
+        record_webhook_event,
+        resolve_tenant_from_called_number,
+        assert_mapping_allows_inbound,
+    )
+    from app.core.nova.growth_agent.voice.live_controls import (
+        reserve_attempt_budget,
+        test_controls_enabled,
+    )
+    from app.core.nova.growth_agent.voice.media_transport import (
+        build_connect_stream_twiml,
+        plan_bidirectional_audio,
+    )
+    from app.core.nova.growth_agent.voice.twilio_signature import (
+        public_request_url,
+        validate_twilio_signature,
+    )
 
     form = {str(k): str(v) for k, v in (await request.form()).items()}
     signature = request.headers.get("X-Twilio-Signature", "")
-    from app.core.nova.growth_agent.voice.twilio_signature import public_request_url
-
     # Twilio signs the public URL (scheme/host as seen by Twilio), not the internal proxy URL.
     url = public_request_url(
         request_url=str(request.url),
@@ -933,13 +1052,84 @@ async def twilio_voice_webhook(request: Request, db: Session = Depends(get_db)) 
             status_code=403,
         )
 
-    # Hard-off: never process as live telephony.
-    if REAL_VOICE:
-        return PlainTextResponse(
-            '<?xml version="1.0" encoding="UTF-8"?><Response><Say>Live voice is disabled.</Say></Response>',
-            media_type="application/xml",
-            status_code=503,
-        )
+    # Change-controlled live path: Connect → Media Streams when fully armed.
+    if REAL_VOICE and not simulator_mode:
+        if not live_voice_transport_allowed():
+            return PlainTextResponse(
+                '<?xml version="1.0" encoding="UTF-8"?><Response>'
+                "<Say>Live voice is not armed.</Say><Reject/></Response>",
+                media_type="application/xml",
+                status_code=503,
+            )
+        try:
+            validate_twilio_signature(
+                url=url,
+                params=form,
+                signature_header=signature,
+                auth_token=auth_token,
+                simulator_mode=False,
+            )
+            called = form.get("To") or form.get("called_number") or ""
+            mapping = resolve_tenant_from_called_number(
+                db, provider="twilio", called_number=str(called)
+            )
+            if mapping is None:
+                raise GAErr("VOICE_UNKNOWN_NUMBER", "Called number is not mapped", http_status=404)
+            caller_phone = form.get("From") or form.get("caller_phone")
+            call_sid = extract_call_sid(form)
+            event_id = extract_event_id("twilio", form)
+            existing = find_webhook_event(db, provider="twilio", event_id=event_id)
+            if existing is not None:
+                # Duplicate callback: re-issue Connect so Twilio can recover the stream.
+                public_base = str(os.getenv("AMICOR_PUBLIC_URL") or "").strip()
+                plan = plan_bidirectional_audio(public_base=public_base, call_sid=call_sid)
+                twiml = build_connect_stream_twiml(
+                    plan,
+                    parameters={
+                        "From": str(caller_phone or ""),
+                        "To": str(called),
+                    },
+                )
+                return PlainTextResponse(twiml, media_type="application/xml")
+            assert_mapping_allows_inbound(
+                mapping, db, caller_number=str(caller_phone) if caller_phone else None
+            )
+            record_webhook_event(
+                db,
+                organization_id=mapping.organization_id,
+                provider="twilio",
+                event_id=event_id,
+                event_type="media_stream_connect",
+                call_sid=call_sid,
+                payload=form,
+                signature_valid=True,
+            )
+            if test_controls_enabled(mapping):
+                reserve_attempt_budget(
+                    db,
+                    organization_id=mapping.organization_id,
+                    call_sid=call_sid,
+                    mapping=mapping,
+                )
+            public_base = str(os.getenv("AMICOR_PUBLIC_URL") or "").strip()
+            plan = plan_bidirectional_audio(public_base=public_base, call_sid=call_sid)
+            twiml = build_connect_stream_twiml(
+                plan,
+                parameters={
+                    "From": str(caller_phone or ""),
+                    "To": str(called),
+                },
+            )
+            db.commit()
+            return PlainTextResponse(twiml, media_type="application/xml")
+        except GAErr as exc:
+            db.rollback()
+            return PlainTextResponse(
+                f'<?xml version="1.0" encoding="UTF-8"?><Response>'
+                f"<Say>{exc.message}</Say><Reject/></Response>",
+                media_type="application/xml",
+                status_code=int(exc.http_status or 403),
+            )
 
     class _RejectOps:
         def faq_answer(self, *, organization_id: str, question: str) -> dict[str, Any]:

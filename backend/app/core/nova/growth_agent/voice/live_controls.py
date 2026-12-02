@@ -15,6 +15,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.nova.growth_agent.errors import GrowthAgentError
+from app.core.nova.growth_agent.flags import REAL_VOICE
 from app.core.nova.growth_agent.models import GaUsageEvent, GaVoiceAgentMapping, GaVoiceSession
 from app.helpers import uuid4
 
@@ -400,7 +401,7 @@ def openai_realtime_ready_for_live() -> dict[str, Any]:
         "audio_format": "audio/pcmu",
         "sample_rate_hz": 8000,
         "model_default": str(os.getenv("NOVA_GA_OPENAI_REALTIME_MODEL") or "gpt-realtime").strip(),
-        "egress_allowed": False,  # REAL_VOICE hard-off keeps egress closed in this revision
+        "egress_allowed": bool(REAL_VOICE),
         "pricing": pricing,
         "blocker_if_missing_key": (
             None if key_present else "Save OPENAI_API_KEY in Render before live arm"

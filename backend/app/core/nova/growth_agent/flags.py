@@ -118,8 +118,8 @@ def live_voice_arm_enabled() -> bool:
 def live_voice_transport_allowed() -> bool:
     """True only when hard REAL_VOICE plus prepared + arm gates are all satisfied.
 
-    In this revision ``REAL_VOICE`` is hard-coded False, so this always returns False
-    until a separate change-controlled release flips the constant after owner approval.
+    ``REAL_VOICE`` is change-controlled in code (owner-approved tip). Env arm flags
+    remain required so a flipped constant alone cannot open live PSTN.
     """
     if not growth_agent_enabled():
         return False
@@ -159,7 +159,9 @@ def google_oauth_http_enabled() -> bool:
 REAL_EMAIL_SEND = False
 REAL_SMS_SEND = False
 REAL_CALENDAR_WRITE = False
-REAL_VOICE = False
+# OWNER CHANGE-CONTROL #527 (h799 one-call window): True on this tip only.
+# Restore to False immediately after the controlled test and redeploy.
+REAL_VOICE = True
 REAL_STRIPE_CHARGES = False
 BULK_COLD_OUTREACH = False
 HEADER_CAN_ENABLE_LIVE = False
@@ -196,7 +198,8 @@ def live_flags() -> dict[str, bool]:
         "BACKGROUND_WORKER_ENABLED": False,  # live worker hard-off; mock uses BACKGROUND_WORKER_MOCK
         "BULK_COLD_OUTREACH": BULK_COLD_OUTREACH,
         "HEADER_CAN_ENABLE_LIVE": HEADER_CAN_ENABLE_LIVE,
-        "MOCK_TRANSPORT_ONLY": True,
+        "MOCK_TRANSPORT_ONLY": not REAL_VOICE,
         "CONSENT_REQUIRED_FOR_MARKETING": True,
         "TRANSACTIONAL_SEPARATE_FROM_MARKETING": True,
+        "CHANGE_CONTROL_LIVE_VOICE_TIP": True,
     }

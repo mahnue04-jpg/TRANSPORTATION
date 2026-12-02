@@ -44,6 +44,33 @@ def configure_injected_realtime_socket_factory(factory: WebsocketFactory | None)
     _INJECTED_WS_FACTORY = factory
 
 
+def _default_live_socket_factory(url: str, headers: dict[str, str]) -> RealtimeSocket:
+    """Open a real OpenAI Realtime socket (change-controlled live tip only)."""
+    from websockets.sync.client import connect as sync_connect
+
+    class _SyncSocket:
+        def __init__(self) -> None:
+            # websockets 16 uses additional_headers
+            self._ws = sync_connect(url, additional_headers=headers, open_timeout=20)
+
+        def send(self, data: str) -> None:
+            self._ws.send(data)
+
+        def recv(self, timeout: float | None = None) -> str:
+            if timeout is None:
+                message = self._ws.recv()
+            else:
+                message = self._ws.recv(timeout=timeout)
+            if isinstance(message, bytes):
+                return message.decode("utf-8", errors="replace")
+            return str(message)
+
+        def close(self) -> None:
+            self._ws.close()
+
+    return _SyncSocket()
+
+
 def realtime_model_name() -> str:
     return str(os.getenv("NOVA_GA_OPENAI_REALTIME_MODEL") or "gpt-realtime").strip() or "gpt-realtime"
 
@@ -132,14 +159,8 @@ class OpenAIRealtimeBridge:
                 return
             self.socket = _INJECTED_WS_FACTORY(realtime_ws_url(), headers)
         else:
-            if _INJECTED_WS_FACTORY is None:
-                raise GrowthAgentError(
-                    "VOICE_REALTIME_NO_SOCKET_FACTORY",
-                    "Live Realtime requires an injected socket factory in this revision "
-                    "(no implicit websocket egress)",
-                    http_status=503,
-                )
-            self.socket = _INJECTED_WS_FACTORY(realtime_ws_url(), headers)
+            factory = _INJECTED_WS_FACTORY or _default_live_socket_factory
+            self.socket = factory(realtime_ws_url(), headers)
         update = build_session_update(instructions=self.instructions, voice=self.voice)
         self._send(update)
 

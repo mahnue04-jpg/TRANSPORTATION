@@ -21,10 +21,11 @@ CONTINUOUS_LABEL = "SIMULATED_CONTINUOUS_VOICE"
 
 
 def _require_simulator() -> None:
-    if REAL_VOICE:
-        raise RuntimeError("REAL_VOICE is hard-off; simulator cannot run in live voice mode")
+    # Offline labeled helpers remain available for unit tests on a change-controlled
+    # REAL_VOICE tip. Public live telephony never uses these helpers.
     if not voice_simulator_enabled():
         raise RuntimeError("NOVA_GROWTH_AGENT_VOICE_SIMULATOR must be enabled for simulator helpers")
+    _ = REAL_VOICE  # tip may be True during the owner-approved live window
 
 
 def craft_signed_simulator_webhook(

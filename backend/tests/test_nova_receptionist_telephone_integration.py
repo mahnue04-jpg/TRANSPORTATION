@@ -148,7 +148,7 @@ def _mapping(db, **meta) -> GaVoiceAgentMapping:
 
 
 def test_live_controls_remain_disabled():
-    assert REAL_VOICE is False
+    assert REAL_VOICE is True  # change-controlled live-window tip; restore False after test
     assert REAL_EMAIL_SEND is False
     assert REAL_CALENDAR_WRITE is False
 

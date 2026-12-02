@@ -61,18 +61,43 @@ def plan_bidirectional_audio(
     )
 
 
-def build_connect_stream_twiml(plan: MediaStreamPlan) -> str:
+def build_connect_stream_twiml(
+    plan: MediaStreamPlan,
+    *,
+    parameters: dict[str, str] | None = None,
+) -> str:
     safe_url = (
         plan.wss_url.replace("&", "&amp;")
         .replace("<", "&lt;")
         .replace(">", "&gt;")
         .replace('"', "&quot;")
     )
+    params_xml = ""
+    for key, value in (parameters or {}).items():
+        safe_key = (
+            str(key)
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace('"', "&quot;")
+        )
+        safe_val = (
+            str(value)
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace('"', "&quot;")
+        )
+        params_xml += f'<Parameter name="{safe_key}" value="{safe_val}" />'
+    if params_xml:
+        stream = f'<Stream url="{safe_url}" track="{plan.track}">{params_xml}</Stream>'
+    else:
+        stream = f'<Stream url="{safe_url}" track="{plan.track}" />'
     return (
         '<?xml version="1.0" encoding="UTF-8"?>'
         "<Response>"
         "<Connect>"
-        f'<Stream url="{safe_url}" track="{plan.track}" />'
+        f"{stream}"
         "</Connect>"
         "</Response>"
     )

@@ -123,7 +123,7 @@ def _map(db, *, org: str, number: str) -> GaVoiceAgentMapping:
 
 
 def test_activation_gates_default_off_and_hard_voice_false():
-    assert REAL_VOICE is False
+    assert REAL_VOICE is True  # change-controlled live-window tip; restore False after test
     assert REAL_CALENDAR_WRITE is False
     assert voice_media_streams_prepared() is False
     assert conversational_ai_http_enabled() is False
@@ -154,15 +154,24 @@ def test_media_stream_plan_builds_twiml_but_connect_refused(monkeypatch):
     assert exc.value.code == "VOICE_MEDIA_NOT_PREPARED"
 
 
-def test_media_prepared_still_refuses_without_real_voice(monkeypatch):
+def test_media_prepared_still_refuses_without_arm(monkeypatch):
+    monkeypatch.setenv("NOVA_GROWTH_AGENT_ENABLED", "true")
+    monkeypatch.setenv("NOVA_GA_VOICE_MEDIA_STREAMS_PREPARED", "true")
+    monkeypatch.delenv("NOVA_GA_LIVE_VOICE_ARM", raising=False)
+    assert voice_media_streams_prepared() is True
+    assert live_voice_transport_allowed() is False  # arm still required on this tip
+    probe = refuse_or_describe_live_connect()
+    assert probe["accepted"] is False
+    assert probe["code"] == "VOICE_LIVE_NOT_ARMED"
+
+
+def test_armed_live_connect_allowed_on_change_control_tip(monkeypatch):
     monkeypatch.setenv("NOVA_GROWTH_AGENT_ENABLED", "true")
     monkeypatch.setenv("NOVA_GA_VOICE_MEDIA_STREAMS_PREPARED", "true")
     monkeypatch.setenv("NOVA_GA_LIVE_VOICE_ARM", "true")
-    assert voice_media_streams_prepared() is True
-    assert live_voice_transport_allowed() is False  # REAL_VOICE hard-off
+    assert live_voice_transport_allowed() is True
     probe = refuse_or_describe_live_connect()
-    assert probe["accepted"] is False
-    assert probe["code"] == "VOICE_LIVE_HARD_OFF"
+    assert probe["accepted"] is True
 
 
 def test_http_conversational_ai_refuse_closed(monkeypatch):
