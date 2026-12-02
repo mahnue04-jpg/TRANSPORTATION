@@ -32,6 +32,9 @@ _ALLOWED_EVENT_TYPES = frozenset(
         "reschedule",
         "cancel",
         "create_handoff",
+        "conversation_turn",
+        "missed_call",
+        "emergency_shutdown",
     }
 )
 _MUTATION_EVENT_TYPES = frozenset({"reschedule", "cancel"})
@@ -362,6 +365,67 @@ def process_inbound_event(
 
     org_id = mapping.organization_id
     meta = {"simulated": bool((payload.get("meta") or {}).get("simulated"))}
+
+    if action == "conversation_turn":
+        from app.core.nova.growth_agent.voice.conversation import handle_conversation_turn
+
+        interrupted = str(payload.get("interrupted") or payload.get("barge_in") or "").lower() in {
+            "1",
+            "true",
+            "yes",
+        } or bool(payload.get("interrupted") is True)
+        utterance = str(
+            payload.get("utterance")
+            or payload.get("SpeechResult")
+            or payload.get("question")
+            or ""
+        )
+        return handle_conversation_turn(
+            db,
+            mapping=mapping,
+            session=session,
+            utterance=utterance,
+            growth_ops=growth_ops,
+            interrupted=interrupted,
+            intent=payload.get("intent"),
+            extra_payload={
+                k: v
+                for k, v in payload.items()
+                if k
+                in {
+                    "service_code",
+                    "slot_start",
+                    "appointment_id",
+                    "From",
+                    "caller_phone",
+                    "caller_name",
+                    "notes",
+                }
+            },
+        )
+
+    if action == "missed_call":
+        from app.core.nova.growth_agent.voice.missed_call import recover_missed_call
+
+        return recover_missed_call(
+            db,
+            mapping=mapping,
+            session=session,
+            growth_ops=growth_ops,
+            caller_phone=payload.get("From") or payload.get("caller_phone"),
+            call_status=str(payload.get("CallStatus") or payload.get("call_status") or "no-answer"),
+            notes=payload.get("notes"),
+        )
+
+    if action == "emergency_shutdown":
+        from app.core.nova.growth_agent.voice.conversation import emergency_shutdown_session
+
+        return emergency_shutdown_session(
+            db,
+            mapping=mapping,
+            session=session,
+            reason=str(payload.get("reason") or "emergency_shutdown"),
+        )
 
     if action == "faq_answer":
         question = str(payload.get("question") or payload.get("SpeechResult") or "")

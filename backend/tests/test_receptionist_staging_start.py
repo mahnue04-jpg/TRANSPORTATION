@@ -12,9 +12,30 @@ STAGING_490 = "postgresql+psycopg2://u:p@127.0.0.1:5432/nova_ga_490_dispos"
 
 
 def _import_start():
-    from scripts import receptionist_staging_start as start
+    """Load staging start without weakening commit/DB guards.
 
-    return start
+    Prefer package import (``backend`` on ``sys.path`` via conftest). Fall back to
+    file-location load so sparse/local checkouts still exercise the same module
+    object and all fail-closed safeguards.
+    """
+    try:
+        from scripts import receptionist_staging_start as start
+
+        return start
+    except ImportError:
+        import importlib.util
+        from pathlib import Path
+
+        source = Path(__file__).resolve().parents[1] / "scripts" / "receptionist_staging_start.py"
+        if not source.is_file():
+            raise
+        spec = importlib.util.spec_from_file_location(
+            "receptionist_staging_start_testload", source
+        )
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
 
 
 def test_commit_guard_requires_expected(monkeypatch: pytest.MonkeyPatch):

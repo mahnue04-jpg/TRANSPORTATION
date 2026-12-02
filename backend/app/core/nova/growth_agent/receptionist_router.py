@@ -87,6 +87,28 @@ class VoiceSimulatorIn(BaseModel):
     slot_start: str | None = None
 
 
+class VoiceContinuousIn(BaseModel):
+    """Owner-only continuous conversation simulator (shared CallSid, optional barge-in)."""
+
+    organization_id: str | None = None
+    called_number: str = Field(min_length=3, max_length=40)
+    caller_number: str = Field(min_length=3, max_length=40)
+    turns: list[dict[str, Any]] = Field(default_factory=list, max_length=40)
+    simulated: bool = True
+    emergency_shutdown: bool = False
+
+
+class VoiceMissedCallIn(BaseModel):
+    """Owner-only missed-call recovery simulator — never places outbound callbacks."""
+
+    organization_id: str | None = None
+    called_number: str = Field(min_length=3, max_length=40)
+    caller_number: str = Field(min_length=3, max_length=40)
+    call_status: str = Field(default="no-answer", max_length=40)
+    notes: str | None = Field(default=None, max_length=500)
+    simulated: bool = True
+
+
 @router.get("/receptionist/status")
 def receptionist_status(
     organization_id: str | None = None,
@@ -525,6 +547,150 @@ def voice_simulator_run(
         "intent": body.intent,
         "utterance": body.utterance,
         "outcomes": outcomes,
+    }
+
+
+def _ensure_simulator_mapping(
+    db: Session,
+    *,
+    org: str,
+    called: str,
+) -> Any:
+    from uuid import uuid4
+
+    from app.core.nova.growth_agent.models import GaVoiceAgentMapping
+
+    mapping = (
+        db.query(GaVoiceAgentMapping)
+        .filter_by(provider="twilio", external_number=called)
+        .one_or_none()
+    )
+    if mapping is None:
+        mapping = GaVoiceAgentMapping(
+            id=uuid4().hex,
+            organization_id=org,
+            provider="twilio",
+            external_number=called,
+            agent_label="receptionist-simulator",
+            active=True,
+            kill_switch=False,
+            daily_call_limit=100,
+            meta_json={"simulated": True, "max_conversation_turns": 20, "max_call_cost_usd": 0.50},
+        )
+        db.add(mapping)
+        db.flush()
+    elif mapping.organization_id != org:
+        raise HTTPException(status_code=403, detail="Called number mapped to another tenant")
+    return mapping
+
+
+@router.post("/voice/simulator/continuous")
+def voice_simulator_continuous(
+    body: VoiceContinuousIn,
+    user: UserContext = Depends(require_growth_owner),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Owner-only continuous two-way SIMULATED conversation with interruption support."""
+    if not voice_simulator_enabled():
+        raise HTTPException(
+            status_code=404,
+            detail="Voice simulator disabled (set NOVA_GROWTH_AGENT_VOICE_SIMULATOR=true)",
+        )
+    if not body.turns and not body.emergency_shutdown:
+        raise HTTPException(status_code=400, detail="turns required unless emergency_shutdown")
+
+    org = _org(user, body.organization_id)
+    from app.core.nova.growth_agent.voice import simulator as sim
+    from app.core.nova.growth_agent.voice.inbound import normalize_e164
+    from app.core.nova.growth_agent.voice.ops import ServiceBackedGrowthVoiceOps
+
+    called = normalize_e164(body.called_number)
+    _ensure_simulator_mapping(db, org=org, called=called)
+    ops = ServiceBackedGrowthVoiceOps(db, actor_user_id=user.user_id)
+    url = "https://example.invalid/api/nova/growth-agent/voice/twilio/webhook"
+
+    if body.emergency_shutdown:
+        from app.core.nova.growth_agent.voice.inbound import receive_inbound_webhook
+
+        crafted = sim.craft_signed_simulator_webhook(
+            url=url,
+            to_number=body.called_number,
+            from_number=body.caller_number,
+            event_type="emergency_shutdown",
+            extra={"reason": "owner_api_emergency_shutdown"},
+        )
+        result = receive_inbound_webhook(
+            db,
+            url=url,
+            params={**crafted["params"], "simulated": True, "reason": "owner_api_emergency_shutdown"},
+            signature_header=crafted["signature"],
+            auth_token=crafted["auth_token"],
+            growth_ops=ops,  # type: ignore[arg-type]
+            simulator_mode=True,
+        )
+        db.commit()
+        return {
+            "simulated": True,
+            "live_phone": False,
+            "label": "SIMULATED continuous — emergency shutdown",
+            "organization_id": org,
+            "outcome": result,
+        }
+
+    result = sim.run_continuous_conversation(
+        db,
+        url=url,
+        to_number=body.called_number,
+        growth_ops=ops,  # type: ignore[arg-type]
+        turns=list(body.turns),
+        from_number=body.caller_number,
+    )
+    db.commit()
+    return {
+        "simulated": True,
+        "live_phone": False,
+        "label": "SIMULATED continuous — not proof of live phone operation",
+        "organization_id": org,
+        **result,
+    }
+
+
+@router.post("/voice/simulator/missed-call")
+def voice_simulator_missed_call(
+    body: VoiceMissedCallIn,
+    user: UserContext = Depends(require_growth_owner),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Owner-only SIMULATED missed-call recovery (CRM + owner notify; no live callback)."""
+    if not voice_simulator_enabled():
+        raise HTTPException(
+            status_code=404,
+            detail="Voice simulator disabled (set NOVA_GROWTH_AGENT_VOICE_SIMULATOR=true)",
+        )
+    org = _org(user, body.organization_id)
+    from app.core.nova.growth_agent.voice import simulator as sim
+    from app.core.nova.growth_agent.voice.inbound import normalize_e164
+    from app.core.nova.growth_agent.voice.ops import ServiceBackedGrowthVoiceOps
+
+    called = normalize_e164(body.called_number)
+    _ensure_simulator_mapping(db, org=org, called=called)
+    ops = ServiceBackedGrowthVoiceOps(db, actor_user_id=user.user_id)
+    result = sim.simulate_missed_call(
+        db,
+        url="https://example.invalid/api/nova/growth-agent/voice/twilio/webhook",
+        to_number=body.called_number,
+        growth_ops=ops,  # type: ignore[arg-type]
+        from_number=body.caller_number,
+        call_status=body.call_status,
+        notes=body.notes,
+    )
+    db.commit()
+    return {
+        "simulated": True,
+        "live_phone": False,
+        "label": "SIMULATED missed-call — not proof of live phone operation",
+        "organization_id": org,
+        "outcome": result,
     }
 
 

@@ -21,7 +21,9 @@ from app.core.nova.growth_agent.voice.inbound import (
 )
 from app.core.nova.growth_agent.voice.simulator import (
     craft_signed_simulator_webhook,
+    run_continuous_conversation,
     run_labeled_simulator_journey,
+    simulate_missed_call,
 )
 from app.core.nova.growth_agent.voice.twilio_signature import (
     SIMULATOR_AUTH,
@@ -38,6 +40,8 @@ __all__ = [
     "receive_inbound_webhook",
     "record_webhook_event",
     "resolve_tenant_from_called_number",
+    "run_continuous_conversation",
     "run_labeled_simulator_journey",
+    "simulate_missed_call",
     "validate_twilio_signature",
 ]
