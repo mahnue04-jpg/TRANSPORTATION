@@ -697,3 +697,35 @@ def test_isolated_paid_starter_checkout_guard(monkeypatch):
         with pytest.raises(service.BillingError, match="incompatible"):
             service.start_checkout(db, user=user, plan_key="starter")
         stripe.assert_not_called()
+
+
+def test_invoice_paid_does_not_restore_revoked_starter_subscription(monkeypatch) -> None:
+    _env(monkeypatch)
+    from app.core.nova.billing.service import process_webhook
+
+    with SessionLocal() as db:
+        db.add(NovaTenantSubscription(
+            tenant_id="tenant-revoked-invoice",
+            stripe_customer_id="cus_revoked_invoice",
+            stripe_subscription_id="sub_revoked_invoice",
+            stripe_price_id=PRICE_STARTER,
+            plan_key="starter",
+            subscription_status="cancelled",
+        ))
+        db.commit()
+        result = process_webhook(db, {
+            "id": "evt_invoice_after_cancel",
+            "type": "invoice.paid",
+            "data": {"object": {
+                "id": "in_after_cancel",
+                "customer": "cus_revoked_invoice",
+                "subscription": "sub_revoked_invoice",
+                "amount_paid": 999,
+                "currency": "usd",
+            }},
+        })
+        assert result["result"] == "invoice_ignored_after_revocation"
+        row = db.query(NovaTenantSubscription).filter(
+            NovaTenantSubscription.tenant_id == "tenant-revoked-invoice",
+        ).one()
+        assert row.subscription_status == "cancelled"

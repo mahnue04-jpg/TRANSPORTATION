@@ -34,6 +34,8 @@ MARKETING_REQUIRED_EVENTS = (
     "checkout.session.expired",
     "invoice.paid",
     "invoice.payment_failed",
+    "customer.subscription.updated",
+    "customer.subscription.deleted",
     "charge.refunded",
     "charge.dispute.created",
     "charge.dispute.funds_withdrawn",

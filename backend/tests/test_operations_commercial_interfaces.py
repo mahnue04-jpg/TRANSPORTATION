@@ -119,11 +119,16 @@ def test_dedicated_interfaces_and_purchase_route():
     operations_page = (ROOT / "website" / "nova-operations" / "index.html").read_text(encoding="utf-8")
     assert 'APP_ORIGIN + "/nova/operations/customer?signin=1&operations_package="' in script
     assert 'next.pathname === "/nova/operations/customer"' in script
-    for package in PACKAGES:
+    assert "starter: true" not in script
+    for package in ("starter_49", "launch_99", "business_299"):
         assert package + ": true" in script
         purchase = f"{ORIGIN}/nova/operations/customer?signin=1&amp;operations_package={package}"
         assert purchase in pricing
         assert purchase in operations_page
+    for page in (pricing, operations_page):
+        assert "$9.99" not in page
+        assert "operations_package=starter\"" not in page
+        assert "does not collect payment" in page
     assert "operations-checkout.js" in operations_page
     assert script.count(ORIGIN) == 1
     assert "checkout.stripe.com" not in pricing

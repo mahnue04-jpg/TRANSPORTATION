@@ -194,11 +194,17 @@ def test_customer_paths_and_price_consistency() -> None:
         for price in ("$49", "$99/month", "$299/month"):
             assert price in text
         assert "$29/month" not in text
+        assert "$9.99" not in text
+        assert "seven-day" not in text.lower()
+        assert "Free Scope Check" in text
         assert "does not collect payment" in text
     pricing = _html(PAGES["/pricing/"])
     operations = _html(PAGES["/nova-operations/"])
     script = (ROOT / "assets" / "js" / "operations-checkout.js").read_text(encoding="utf-8")
-    for package in ("starter", "starter_49", "launch_99", "business_299"):
+    assert 'data-operations-package="starter"' not in pricing
+    assert 'data-operations-package="starter"' not in operations
+    assert "starter: true" not in script
+    for package in ("starter_49", "launch_99", "business_299"):
         assert f'data-operations-package="{package}"' in pricing
         assert f'data-operations-package="{package}"' in operations
         assert f"https://nova-operations-checkout-sandbox.onrender.com/nova/operations/customer?signin=1&amp;operations_package={package}" in pricing

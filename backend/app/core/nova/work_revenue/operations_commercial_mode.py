@@ -48,3 +48,22 @@ def resolve_operations_mode(*, staging_flags: Iterable[str], live_flags: Iterabl
     if operations_test_mode(extra_enabled=staging_flags):
         return "test"
     return None
+
+
+def resolve_operations_lifecycle_mode(*, staging_flags: Iterable[str], live_flags: Iterable[str]) -> str | None:
+    """Return the mode for an already signed Stripe lifecycle event.
+
+    New checkout authorization still uses resolve_operations_mode, which
+    requires public sales or the one-customer acceptance scope. Renewal,
+    cancellation, refund, and dispute processing does not.
+    """
+    if (
+        os.getenv("APP_ENV") == "production"
+        and os.getenv("AMICOR_ENVIRONMENT") == "production"
+        and _truthy("NOVA_STRIPE_LIVE_ENABLED")
+        and all(_truthy(flag) for flag in live_flags)
+    ):
+        return "live"
+    if operations_test_mode(extra_enabled=staging_flags):
+        return "test"
+    return None

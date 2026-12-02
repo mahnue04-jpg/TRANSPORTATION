@@ -627,15 +627,17 @@ def process_webhook(db: Session, event: dict[str, Any]) -> dict[str, Any]:
             row.subscription_status = STATUS_EXPIRED
         result = "subscription_deleted"
     elif event_type == "invoice.paid":
-        if row.subscription_status != STATUS_TRIALING:
+        # A later paid invoice must not restore a cancelled or expired subscription.
+        revoked = row.subscription_status in {STATUS_CANCELLED, STATUS_EXPIRED}
+        if not revoked and row.subscription_status != STATUS_TRIALING:
             row.subscription_status = STATUS_ACTIVE
         subscription_id = obj.get("subscription")
         if isinstance(subscription_id, dict):
             subscription_id = subscription_id.get("id")
-        if subscription_id:
+        if subscription_id and not revoked:
             row.stripe_subscription_id = str(subscription_id)
         row.updated_at = now()
-        result = "invoice_paid"
+        result = "invoice_ignored_after_revocation" if revoked else "invoice_paid"
     elif event_type == "invoice.payment_failed":
         row.subscription_status = STATUS_PAST_DUE
         row.updated_at = now()

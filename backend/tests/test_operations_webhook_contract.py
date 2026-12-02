@@ -42,6 +42,8 @@ def test_contract_lists_package_events_without_secrets(monkeypatch):
     assert report["saas"]["fulfills_package"] is False
     assert set(REVERSALS) <= set(MARKETING_REQUIRED_EVENTS)
     assert "invoice.paid" in MARKETING_REQUIRED_EVENTS
+    assert "customer.subscription.deleted" in MARKETING_REQUIRED_EVENTS
+    assert "customer.subscription.updated" in MARKETING_REQUIRED_EVENTS
     assert "checkout.session.completed" in SAAS_REQUIRED_EVENTS
     assert "customer.subscription.deleted" in SAAS_REQUIRED_EVENTS
     for path in EXCLUDED_WEBHOOK_PATHS:

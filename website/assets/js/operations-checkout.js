@@ -2,7 +2,6 @@
   "use strict";
   var APP_ORIGIN = "https://nova-operations-checkout-sandbox.onrender.com";
   var PACKAGES = {
-    starter: true,
     starter_49: true,
     launch_99: true,
     business_299: true

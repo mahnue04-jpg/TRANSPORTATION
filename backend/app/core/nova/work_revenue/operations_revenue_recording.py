@@ -13,7 +13,10 @@ from sqlalchemy.orm import Session
 from app.core.nova.billing.models import NovaBillingRevenueEvent
 from app.helpers import uuid4
 from app.modules.marketing.operations_billing import AGENT_PLANS
-from .operations_commercial_mode import resolve_operations_mode
+from .operations_commercial_mode import (
+    resolve_operations_lifecycle_mode,
+    resolve_operations_mode,
+)
 
 
 REVENUE_EVENT_TYPES = frozenset({
@@ -31,8 +34,10 @@ _CHECKOUT_SUCCESS = frozenset({
 })
 
 
-def operations_revenue_mode() -> str | None:
-    return resolve_operations_mode(
+def operations_revenue_mode(*, lifecycle: bool = False) -> str | None:
+    """Sales-gated by default. Lifecycle recording stays open while sales are closed."""
+    resolver = resolve_operations_lifecycle_mode if lifecycle else resolve_operations_mode
+    return resolver(
         staging_flags=("NOVA_OPERATIONS_REVENUE_RECORDING_ENABLED",),
         live_flags=("NOVA_OPERATIONS_REVENUE_RECORDING_LIVE_ENABLED",),
     )
@@ -54,13 +59,14 @@ def record_operations_revenue_event(
     plan: str,
     obj: dict[str, Any],
     amount_cents: int | None = None,
+    lifecycle: bool = False,
 ) -> bool:
     """Persist one verified Operations payment/refund. Idempotent on event_id.
 
     Caller must already verify Stripe signature, lead identity, plan, and amount.
     Returns True when a new row is written; False when skipped or already stored.
     """
-    if operations_revenue_mode() is None:
+    if operations_revenue_mode(lifecycle=lifecycle) is None:
         return False
     if event_type not in REVENUE_EVENT_TYPES or plan not in AGENT_PLANS:
         return False
