@@ -28,8 +28,9 @@ from app.core.nova.growth_agent.voice.speech import (
 from app.helpers import now, uuid4
 
 RECONNECT_GRACE_SECONDS = 30
-DEFAULT_MAX_CALL_SECONDS = 600
-DEFAULT_MAX_COST_USD = 0.50
+# Controlled live-test defaults (owner #527): 5 minutes / soft per-call reserve.
+DEFAULT_MAX_CALL_SECONDS = 300
+DEFAULT_MAX_COST_USD = 2.0  # aligned with live-test per-attempt reserve
 
 
 @dataclass

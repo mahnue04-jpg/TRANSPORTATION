@@ -157,11 +157,24 @@ def count_calls_today(db: Session, *, organization_id: str, provider: str) -> in
     return int(q.scalar() or 0)
 
 
-def assert_mapping_allows_inbound(mapping: GaVoiceAgentMapping, db: Session) -> None:
+def assert_mapping_allows_inbound(
+    mapping: GaVoiceAgentMapping,
+    db: Session,
+    *,
+    caller_number: str | None = None,
+) -> None:
     if not mapping.active:
         raise GrowthAgentError("VOICE_MAPPING_INACTIVE", "Voice line is inactive", http_status=403)
     if mapping.kill_switch:
         raise GrowthAgentError("VOICE_KILL_SWITCH", "Voice receptionist kill switch is on", http_status=503)
+    # Controlled live-test gates (allowlist / spend / attempts / concurrency).
+    from app.core.nova.growth_agent.voice.live_controls import (
+        assert_live_test_admission,
+        test_controls_enabled,
+    )
+
+    if test_controls_enabled(mapping):
+        assert_live_test_admission(db, mapping, caller_number=caller_number)
     if count_calls_today(db, organization_id=mapping.organization_id, provider=mapping.provider) >= int(
         mapping.daily_call_limit
     ):
@@ -178,6 +191,20 @@ def extract_event_id(provider: str, payload: dict[str, Any]) -> str:
 
 def extract_call_sid(payload: dict[str, Any]) -> str:
     return str(payload.get("CallSid") or payload.get("call_sid") or payload.get("event_id") or uuid4())
+
+
+def find_webhook_event(
+    db: Session,
+    *,
+    provider: str,
+    event_id: str,
+) -> GaVoiceWebhookEvent | None:
+    """Read-only duplicate lookup (no insert)."""
+    return (
+        db.query(GaVoiceWebhookEvent)
+        .filter_by(provider=provider, event_id=event_id)
+        .one_or_none()
+    )
 
 
 def record_webhook_event(
@@ -198,11 +225,7 @@ def record_webhook_event(
     Primary replay guard: unique (provider, event_id). Timestamp skew is secondary
     (see ``twilio_signature.check_timestamp_replay_skew``).
     """
-    existing = (
-        db.query(GaVoiceWebhookEvent)
-        .filter_by(provider=provider, event_id=event_id)
-        .one_or_none()
-    )
+    existing = find_webhook_event(db, provider=provider, event_id=event_id)
     if existing is not None:
         return existing, "duplicate"
 
@@ -498,7 +521,12 @@ def receive_inbound_webhook(
     provider: str = PROVIDER_TWILIO,
     simulator_mode: bool = False,
 ) -> dict[str, Any]:
-    """Full inbound pipeline: signature → tenant → gates → dedupe → process."""
+    """Full inbound pipeline: signature → tenant → kill switch → dedupe peek → gates → ledger → process.
+
+    Duplicate Twilio callbacks short-circuit on a read-only ledger peek so retries are
+    not rejected by concurrency / spend / attempt ceilings. Admission runs before insert
+    so refused callers do not inflate daily call counts.
+    """
     validate_twilio_signature(
         url=url,
         params=params,
@@ -520,11 +548,31 @@ def receive_inbound_webhook(
             http_status=403,
         )
 
-    assert_mapping_allows_inbound(mapping, db)
+    # Hard refuse before dedupe: inactive / kill switch always win.
+    if not mapping.active:
+        raise GrowthAgentError("VOICE_MAPPING_INACTIVE", "Voice line is inactive", http_status=403)
+    if mapping.kill_switch:
+        raise GrowthAgentError("VOICE_KILL_SWITCH", "Voice receptionist kill switch is on", http_status=503)
 
     event_type = str(params.get("event_type") or params.get("GatherAction") or "faq_answer")
     event_id = extract_event_id(provider, params)
     call_sid = extract_call_sid(params)
+
+    existing = find_webhook_event(db, provider=provider, event_id=event_id)
+    if existing is not None:
+        return {
+            "status": "duplicate",
+            "organization_id": mapping.organization_id,
+            "event_id": event_id,
+            "ledger_id": existing.id,
+        }
+
+    caller_phone = params.get("From") or params.get("caller_phone")
+    assert_mapping_allows_inbound(
+        mapping,
+        db,
+        caller_number=str(caller_phone) if caller_phone else None,
+    )
 
     ledger, status = record_webhook_event(
         db,
@@ -537,6 +585,7 @@ def receive_inbound_webhook(
         signature_valid=True,
     )
     if status == "duplicate":
+        # Race: another worker inserted between peek and insert.
         return {
             "status": "duplicate",
             "organization_id": mapping.organization_id,
@@ -544,7 +593,19 @@ def receive_inbound_webhook(
             "ledger_id": ledger.id,
         }
 
-    caller_phone = params.get("From") or params.get("caller_phone")
+    from app.core.nova.growth_agent.voice.live_controls import (
+        reserve_attempt_budget,
+        test_controls_enabled,
+    )
+
+    if test_controls_enabled(mapping) and not simulator_mode:
+        reserve_attempt_budget(
+            db,
+            organization_id=mapping.organization_id,
+            call_sid=call_sid,
+            mapping=mapping,
+        )
+
     session = get_or_create_session(
         db,
         organization_id=mapping.organization_id,

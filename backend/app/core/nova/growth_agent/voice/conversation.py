@@ -22,7 +22,7 @@ from app.core.nova.growth_agent.voice.ops import intent_to_event_type
 from app.helpers import now, uuid4
 
 DEFAULT_MAX_TURNS = 20
-DEFAULT_MAX_COST_USD = 0.50
+DEFAULT_MAX_COST_USD = 2.0  # per-call soft ceiling aligned with live-test reserve
 COST_PER_TURN_USD = 0.02
 COST_PER_BARGE_IN_USD = 0.005
 DISCLOSURE = "I am an AI receptionist. This call is simulated and not live telephony."

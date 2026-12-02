@@ -89,6 +89,18 @@ def conversational_ai_provider_name() -> str:
     return raw or "mock_faq"
 
 
+def openai_realtime_provider_selected() -> bool:
+    """True when OpenAI Realtime is selected as the single voice AI provider."""
+    return conversational_ai_provider_name() in {"openai_realtime", "realtime"}
+
+
+def voice_test_controls_enabled() -> bool:
+    """Env opt-in for enforceable live-test allowlist/spend/attempt controls."""
+    if not growth_agent_enabled():
+        return False
+    return _env_enabled("NOVA_GA_VOICE_TEST_CONTROLS_ENABLED")
+
+
 def conversational_ai_http_enabled() -> bool:
     """Permit external conversational AI HTTP. Default off. Still refuse without live arm."""
     if not growth_agent_enabled():
@@ -169,6 +181,9 @@ def live_flags() -> dict[str, bool]:
         "VOICE_MEDIA_STREAMS_PREPARED": voice_media_streams_prepared(),
         "CONVERSATIONAL_AI_PROVIDER": conversational_ai_provider_name(),
         "CONVERSATIONAL_AI_HTTP_ENABLED": conversational_ai_http_enabled(),
+        "OPENAI_REALTIME_SELECTED": openai_realtime_provider_selected(),
+        "OPENAI_API_KEY_PRESENT": bool(str(os.getenv("OPENAI_API_KEY") or "").strip()),
+        "VOICE_TEST_CONTROLS_ENABLED": voice_test_controls_enabled(),
         "LIVE_VOICE_ARM": live_voice_arm_enabled(),
         "LIVE_VOICE_TRANSPORT_ALLOWED": live_voice_transport_allowed(),
         "GOOGLE_OAUTH_CONFIGURED": google_oauth_configured(),

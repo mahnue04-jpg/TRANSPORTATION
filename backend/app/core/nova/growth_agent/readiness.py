@@ -166,6 +166,8 @@ def _voice(db: Session, org_id: str) -> dict[str, Any]:
         },
         "media_transport": _voice_media_transport(),
         "conversational_ai": _voice_conversational_ai(),
+        "openai_realtime": _voice_openai_realtime(),
+        "live_test_controls": _voice_live_test_controls(db, org_id),
         "honesty": {
             "voice_simulator_is_not_live_phone": True,
             "unsigned_simulator_not_on_public_webhook": True,
@@ -201,6 +203,39 @@ def _voice_conversational_ai() -> dict[str, Any]:
     from app.core.nova.growth_agent.voice.conversational_ai import describe_provider_state
 
     return describe_provider_state()
+
+
+def _voice_openai_realtime() -> dict[str, Any]:
+    from app.core.nova.growth_agent.voice.openai_realtime import describe_openai_realtime_bridge
+
+    return describe_openai_realtime_bridge()
+
+
+def _voice_live_test_controls(db: Session, org_id: str) -> dict[str, Any]:
+    from app.core.nova.growth_agent.models import GaVoiceAgentMapping
+    from app.core.nova.growth_agent.voice.live_controls import describe_live_test_controls
+
+    mapping = (
+        db.query(GaVoiceAgentMapping)
+        .filter(
+            GaVoiceAgentMapping.organization_id == org_id,
+            GaVoiceAgentMapping.provider == "twilio",
+            GaVoiceAgentMapping.active.is_(True),
+        )
+        .order_by(GaVoiceAgentMapping.updated_at.desc())
+        .first()
+    )
+    if mapping is None:
+        return {
+            "controls_enabled": False,
+            "mapping_present": False,
+            "note": "No active Twilio mapping for live-test control snapshot",
+        }
+    snap = describe_live_test_controls(db, mapping)
+    snap["mapping_present"] = True
+    snap["external_number_suffix"] = (mapping.external_number or "")[-4:]
+    snap["kill_switch"] = bool(mapping.kill_switch)
+    return snap
 
 
 def build_readiness(db: Session, *, org_id: str) -> dict[str, Any]:

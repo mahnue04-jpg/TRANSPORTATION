@@ -23,10 +23,15 @@ from app.core.nova.growth_agent.voice.conversational_ai import (
     describe_provider_state,
     get_conversational_ai_provider,
 )
+from app.core.nova.growth_agent.voice.live_controls import (
+    describe_live_test_controls,
+    openai_realtime_ready_for_live,
+)
 from app.core.nova.growth_agent.voice.media_transport import (
     plan_bidirectional_audio,
     refuse_or_describe_live_connect,
 )
+from app.core.nova.growth_agent.voice.openai_realtime import describe_openai_realtime_bridge
 from app.core.nova.growth_agent.voice.simulator import (
     craft_signed_simulator_webhook,
     run_continuous_conversation,
@@ -44,8 +49,11 @@ __all__ = [
     "SIMULATOR_AUTH",
     "compute_twilio_signature",
     "craft_signed_simulator_webhook",
+    "describe_live_test_controls",
+    "describe_openai_realtime_bridge",
     "describe_provider_state",
     "get_conversational_ai_provider",
+    "openai_realtime_ready_for_live",
     "plan_bidirectional_audio",
     "process_inbound_event",
     "receive_inbound_webhook",
