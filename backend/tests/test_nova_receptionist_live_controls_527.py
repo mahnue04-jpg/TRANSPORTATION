@@ -73,7 +73,7 @@ def _mapping(db, **meta) -> GaVoiceAgentMapping:
 
 
 def test_realtime_compatible_and_refuses_without_arm():
-    assert REAL_VOICE is True  # change-controlled live-window tip; restore False after test
+    assert REAL_VOICE is False
     bridge = ort.OpenAIRealtimeBridge(instructions="test", simulated=False)
     with pytest.raises(GrowthAgentError) as exc:
         bridge.connect()
@@ -250,7 +250,7 @@ def test_webhook_allowlist_and_reserve(db):
 
 def test_live_flags_expose_controls_without_activating():
     flags = live_flags()
-    assert flags["REAL_VOICE"] is True  # tip constant; transport still requires arm env
+    assert flags["REAL_VOICE"] is False
     assert flags["OPENAI_API_KEY_PRESENT"] is False
     assert flags["LIVE_VOICE_TRANSPORT_ALLOWED"] is False
     assert "VOICE_TEST_CONTROLS_ENABLED" in flags

@@ -127,9 +127,9 @@ def _mapping(
 
 
 def test_live_flags_remain_hard_off():
-    assert REAL_VOICE is True  # change-controlled live-window tip; restore False after test
+    assert REAL_VOICE is False
     flags = live_flags()
-    assert flags["REAL_VOICE"] is True
+    assert flags["REAL_VOICE"] is False
     assert flags["LIVE_VOICE_TRANSPORT_ALLOWED"] is False
     assert flags["REAL_EMAIL_SEND"] is False
     assert flags["REAL_SMS_SEND"] is False

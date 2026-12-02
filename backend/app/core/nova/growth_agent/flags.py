@@ -159,9 +159,8 @@ def google_oauth_http_enabled() -> bool:
 REAL_EMAIL_SEND = False
 REAL_SMS_SEND = False
 REAL_CALENDAR_WRITE = False
-# OWNER CHANGE-CONTROL #527 (h799 one-call window): True on this tip only.
-# Restore to False immediately after the controlled test and redeploy.
-REAL_VOICE = True
+# Restored hard-off after owner-approved #527 controlled live window.
+REAL_VOICE = False
 REAL_STRIPE_CHARGES = False
 BULK_COLD_OUTREACH = False
 HEADER_CAN_ENABLE_LIVE = False
@@ -198,8 +197,8 @@ def live_flags() -> dict[str, bool]:
         "BACKGROUND_WORKER_ENABLED": False,  # live worker hard-off; mock uses BACKGROUND_WORKER_MOCK
         "BULK_COLD_OUTREACH": BULK_COLD_OUTREACH,
         "HEADER_CAN_ENABLE_LIVE": HEADER_CAN_ENABLE_LIVE,
-        "MOCK_TRANSPORT_ONLY": not REAL_VOICE,
+        "MOCK_TRANSPORT_ONLY": True,
         "CONSENT_REQUIRED_FOR_MARKETING": True,
         "TRANSACTIONAL_SEPARATE_FROM_MARKETING": True,
-        "CHANGE_CONTROL_LIVE_VOICE_TIP": True,
+        "CHANGE_CONTROL_LIVE_VOICE_TIP": False,
     }
