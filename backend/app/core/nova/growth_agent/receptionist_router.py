@@ -8,7 +8,7 @@ from __future__ import annotations
 import hashlib
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import PlainTextResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -733,15 +733,160 @@ def voice_media_stream_plan(
 
 
 @router.post("/voice/twilio/media-stream")
-async def twilio_media_stream_upgrade(request: Request) -> PlainTextResponse:
-    """Public Media Stream upgrade point — always refuse while live gates are off."""
+async def twilio_media_stream_http_probe(request: Request) -> PlainTextResponse:
+    """HTTP probe for Media Stream URL — Twilio upgrades via WebSocket on the same path."""
     from app.core.nova.growth_agent.voice.media_transport import refuse_or_describe_live_connect
 
+    wants_sim = str(request.query_params.get("simulated") or "").lower() in {"1", "true", "yes"}
+    if wants_sim and voice_simulator_enabled():
+        return PlainTextResponse("Media Stream WebSocket ready (simulator)", status_code=200)
     probe = refuse_or_describe_live_connect()
     return PlainTextResponse(
         probe.get("message") or "Live Media Stream refused",
         status_code=503 if not probe.get("accepted") else 200,
     )
+
+
+@router.websocket("/voice/twilio/media-stream")
+async def twilio_media_stream_ws(websocket: WebSocket) -> None:
+    """Bidirectional Twilio Media Streams handler (simulator or fully armed live)."""
+    import json
+    import os
+    from uuid import uuid4
+
+    from app.core.nova.growth_agent.errors import GrowthAgentError as GAErr
+    from app.core.nova.growth_agent.models import GaVoiceAgentMapping
+    from app.core.nova.growth_agent.voice.inbound import normalize_e164
+    from app.core.nova.growth_agent.voice.media_stream_session import (
+        create_media_stream_session,
+        handle_twilio_stream_event,
+        unregister_session,
+    )
+    from app.core.nova.growth_agent.voice.media_transport import assert_media_stream_accept_allowed
+    from app.core.nova.growth_agent.voice.ops import ServiceBackedGrowthVoiceOps
+    from app.core.nova.growth_agent.voice.speech import SyntheticSpeechToText, SyntheticTextToSpeech
+    from app.db.session import SessionLocal
+
+    query = websocket.query_params
+    simulator_mode = str(query.get("simulated") or "").lower() in {"1", "true", "yes"}
+    call_sid = str(query.get("CallSid") or query.get("call_sid") or f"WS-{uuid4().hex[:12]}")
+    try:
+        assert_media_stream_accept_allowed(simulator_mode=simulator_mode)
+    except GAErr as exc:
+        await websocket.close(code=1008, reason=exc.code[:120])
+        return
+
+    await websocket.accept()
+    db = SessionLocal()
+    session = None
+    try:
+        called = normalize_e164(str(query.get("To") or query.get("called_number") or ""))
+        mapping = None
+        if called:
+            mapping = (
+                db.query(GaVoiceAgentMapping)
+                .filter_by(provider="twilio", external_number=called)
+                .one_or_none()
+            )
+        if mapping is None:
+            # Simulator-only ephemeral mapping for synthetic WS tests.
+            if not simulator_mode:
+                await websocket.close(code=1008, reason="VOICE_UNKNOWN_NUMBER")
+                return
+            org = str(query.get("organization_id") or "simulator-org")
+            mapping = GaVoiceAgentMapping(
+                id=uuid4().hex,
+                organization_id=org,
+                provider="twilio",
+                external_number=called or f"+1555{uuid4().hex[:7]}",
+                agent_label="media-stream-simulator",
+                active=True,
+                kill_switch=False,
+                daily_call_limit=100,
+                meta_json={"simulated": True},
+            )
+            db.add(mapping)
+            db.flush()
+
+        ops = ServiceBackedGrowthVoiceOps(db)
+        stream_sid = f"MZ{uuid4().hex[:16]}"
+        session = create_media_stream_session(
+            db,
+            mapping=mapping,
+            growth_ops=ops,  # type: ignore[arg-type]
+            stt=SyntheticSpeechToText(),
+            tts=SyntheticTextToSpeech(),
+            call_sid=call_sid,
+            stream_sid=stream_sid,
+            simulated=simulator_mode or not bool(os.getenv("TWILIO_AUTH_TOKEN")),
+        )
+        while True:
+            raw = await websocket.receive_text()
+            try:
+                message = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            frames = handle_twilio_stream_event(session, message)
+            db.commit()
+            for frame in frames:
+                await websocket.send_text(json.dumps(frame.payload))
+            if session.closed:
+                break
+    except WebSocketDisconnect:
+        pass
+    except GAErr as exc:
+        try:
+            await websocket.close(code=1008, reason=str(exc.code)[:120])
+        except Exception:  # noqa: BLE001
+            pass
+    finally:
+        if session is not None:
+            unregister_session(session)
+        db.close()
+
+
+class VoiceSyntheticDuplexIn(BaseModel):
+    organization_id: str | None = None
+    called_number: str = Field(min_length=3, max_length=40)
+    utterances: list[str] = Field(default_factory=list, max_length=40)
+    interrupt_on: list[int] = Field(default_factory=list)
+    simulated: bool = True
+
+
+@router.post("/voice/simulator/synthetic-duplex")
+def voice_simulator_synthetic_duplex(
+    body: VoiceSyntheticDuplexIn,
+    user: UserContext = Depends(require_growth_owner),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Owner-only offline duplex acceptance using synthetic telephone audio."""
+    if not voice_simulator_enabled():
+        raise HTTPException(status_code=404, detail="Voice simulator disabled")
+    org = _org(user, body.organization_id)
+    from app.core.nova.growth_agent.voice.inbound import normalize_e164
+    from app.core.nova.growth_agent.voice.media_stream_session import run_synthetic_duplex_call
+    from app.core.nova.growth_agent.voice.ops import ServiceBackedGrowthVoiceOps
+    from app.core.nova.growth_agent.voice.speech import SyntheticSpeechToText, SyntheticTextToSpeech
+
+    called = normalize_e164(body.called_number)
+    mapping = _ensure_simulator_mapping(db, org=org, called=called)
+    result = run_synthetic_duplex_call(
+        db,
+        mapping=mapping,
+        growth_ops=ServiceBackedGrowthVoiceOps(db, actor_user_id=user.user_id),  # type: ignore[arg-type]
+        stt=SyntheticSpeechToText(),
+        tts=SyntheticTextToSpeech(),
+        utterances=list(body.utterances),
+        interrupt_on=set(body.interrupt_on or []),
+    )
+    db.commit()
+    return {
+        "simulated": True,
+        "live_phone": False,
+        "label": "SYNTHETIC duplex Media Stream — not a live telephone call",
+        "organization_id": org,
+        **result,
+    }
 
 
 @router.post("/voice/twilio/stream-status")

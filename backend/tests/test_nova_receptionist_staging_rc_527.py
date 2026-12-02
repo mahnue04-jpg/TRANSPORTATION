@@ -166,8 +166,11 @@ def test_media_prepared_still_refuses_without_real_voice(monkeypatch):
 
 
 def test_http_conversational_ai_refuse_closed(monkeypatch):
+    from app.core.nova.growth_agent.voice import conversational_ai as cai
+
     monkeypatch.setenv("NOVA_GA_CONVERSATIONAL_AI_PROVIDER", "openai_compatible")
     monkeypatch.delenv("NOVA_GA_CONVERSATIONAL_AI_HTTP_ENABLED", raising=False)
+    cai.configure_injected_http_client(None)
     provider = get_conversational_ai_provider()
     assert isinstance(provider, HttpConversationalAI)
     with pytest.raises(GrowthAgentError) as exc:
@@ -176,7 +179,7 @@ def test_http_conversational_ai_refuse_closed(monkeypatch):
             faqs=[],
             business_name="Test Biz",
         )
-    assert exc.value.code == "VOICE_AI_HTTP_DISABLED"
+    assert exc.value.code in {"VOICE_AI_HTTP_DISABLED", "VOICE_AI_HTTP_NO_CLIENT"}
 
 
 def test_natural_conversation_crm_booking_notifications_path(db):

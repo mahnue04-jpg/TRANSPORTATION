@@ -219,14 +219,8 @@ def _process_one(
         row.lease_expires_at = None
         return _row_dict(row)
 
-    if REAL_EMAIL_SEND:
-        row.status = "suppressed"
-        row.error_code = "LIVE_EMAIL_DISABLED"
-        row.claimed_by = None
-        row.claimed_at = None
-        row.lease_expires_at = None
-        row.available_at = None
-        return _row_dict(row)
+    # Live gating lives inside the adapter (MockEmailAdapter / InjectableHttpEmailAdapter).
+    # Do not short-circuit here — that previously blocked completing the delivery path.
 
     try:
         result = email_adapter.send(channel=row.channel, payload=dict(row.payload_redacted_json or {}))

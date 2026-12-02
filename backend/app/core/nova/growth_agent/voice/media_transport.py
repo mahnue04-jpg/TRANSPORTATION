@@ -1,12 +1,4 @@
-"""Twilio bidirectional audio (Media Streams) transport — prepared, default-off.
-
-This module defines the Connect/Stream TwiML shape and a fail-closed live
-activation gate. It never opens a public Media Stream WebSocket while
-``REAL_VOICE`` is hard-off or any staging arm/env gate is unset.
-
-Live telephone testing still requires a separate owner authorization after
-software readiness; this file only prepares the integration boundary.
-"""
+"""Twilio bidirectional audio (Media Streams) transport and connect gates."""
 
 from __future__ import annotations
 
@@ -19,12 +11,13 @@ from app.core.nova.growth_agent.flags import (
     REAL_VOICE,
     live_voice_transport_allowed,
     voice_media_streams_prepared,
+    voice_simulator_enabled,
 )
 
 
 @dataclass(frozen=True)
 class MediaStreamPlan:
-    """Declarative Media Stream plan — never proof of an open PSTN session."""
+    """Declarative Media Stream plan."""
 
     wss_url: str
     track: str = "inbound_track"
@@ -48,7 +41,6 @@ def build_media_stream_wss_url(*, public_base: str, call_sid: str) -> str:
             "Public base URL must be http(s)",
             http_status=400,
         )
-    # Twilio Media Streams require wss against the public host.
     host = parsed.netloc
     return f"wss://{host}/api/nova/growth-agent/voice/twilio/media-stream?CallSid={call_sid}"
 
@@ -59,7 +51,6 @@ def plan_bidirectional_audio(
     call_sid: str,
     track: str = "both_tracks",
 ) -> MediaStreamPlan:
-    """Build a Media Stream plan. Live connect remains refused until all gates pass."""
     wss = build_media_stream_wss_url(public_base=public_base, call_sid=call_sid)
     live = live_voice_transport_allowed()
     return MediaStreamPlan(
@@ -71,7 +62,6 @@ def plan_bidirectional_audio(
 
 
 def build_connect_stream_twiml(plan: MediaStreamPlan) -> str:
-    """Twilio Connect/Stream TwiML for offline inspection or future gated live use."""
     safe_url = (
         plan.wss_url.replace("&", "&amp;")
         .replace("<", "&lt;")
@@ -89,7 +79,6 @@ def build_connect_stream_twiml(plan: MediaStreamPlan) -> str:
 
 
 def assert_live_media_connect_allowed() -> None:
-    """Fail closed before any live Media Stream accept/upgrade."""
     if not voice_media_streams_prepared():
         raise GrowthAgentError(
             "VOICE_MEDIA_NOT_PREPARED",
@@ -112,8 +101,20 @@ def assert_live_media_connect_allowed() -> None:
         )
 
 
+def assert_media_stream_accept_allowed(*, simulator_mode: bool) -> None:
+    """Accept WebSocket when simulator is enabled, or when live gates fully pass."""
+    if simulator_mode:
+        if not voice_simulator_enabled():
+            raise GrowthAgentError(
+                "VOICE_SIMULATOR_DISABLED",
+                "Simulator Media Stream requires NOVA_GROWTH_AGENT_VOICE_SIMULATOR",
+                http_status=403,
+            )
+        return
+    assert_live_media_connect_allowed()
+
+
 def refuse_or_describe_live_connect() -> dict[str, Any]:
-    """Owner/diagnostics helper — never upgrades a WebSocket here."""
     try:
         assert_live_media_connect_allowed()
     except GrowthAgentError as exc:
@@ -124,9 +125,9 @@ def refuse_or_describe_live_connect() -> dict[str, Any]:
             "real_voice": REAL_VOICE,
             "media_streams_prepared": voice_media_streams_prepared(),
             "live_transport_allowed": live_voice_transport_allowed(),
+            "simulator_enabled": voice_simulator_enabled(),
             "simulated": True,
         }
-    # Unreachable while REAL_VOICE remains hard-coded False.
     return {
         "accepted": True,
         "real_voice": REAL_VOICE,
