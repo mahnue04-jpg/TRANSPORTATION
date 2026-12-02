@@ -2,7 +2,7 @@
 
 **Base:** `e4202f0a401904f3da7fbce9103865ebfa33c4d9`  
 **Branch:** `feature/nova-receptionist-527-telephone-integration`  
-**Tip:** *(stamped after commit)*
+**Tip:** `90b24fba5441d40b05565967ef528052677ca18d`
 
 Live activation remains default-off (`REAL_VOICE` / `REAL_EMAIL_SEND` / `REAL_CALENDAR_WRITE` hard-coded `False`). No number purchase, paid egress, payment enablement, or hosting spend in this package.
 
@@ -21,8 +21,8 @@ Live activation remains default-off (`REAL_VOICE` / `REAL_EMAIL_SEND` / `REAL_CA
 
 | Suite | Result |
 |---|---|
-| Telephone integration | see tip run |
-| Full Growth Agent + receptionist | see tip run |
+| Telephone integration | **199 passed**, 14 skipped (full GA); telephone integration **11 passed** |
+| Full Growth Agent + receptionist | **199 passed**, 14 skipped (full GA); telephone integration **11 passed** |
 
 Synthetic duplex command:
 
