@@ -2,7 +2,7 @@
 
 **Branch:** `feature/nova-receptionist-527-conversational-voice`  
 **Base:** `9c28a1a8c06968fe58704faea65822195154c8c3`  
-**Candidate tip:** *(fill with `git rev-parse HEAD` after RC commit)*  
+**Candidate tip:** 8f141be8c8d36de379d0006186182292c381c7b9  
 
 Live providers, payments, number purchases, and public website changes are **not** authorized by this package.
 
@@ -11,7 +11,7 @@ Live providers, payments, number purchases, and public website changes are **not
 | Suite | Result |
 |---|---|
 | Prior 45-test conversational / staging import bundle | **45 passed** |
-| Full Growth Agent + receptionist regression (`test_nova_growth_agent_*` + `test_nova_receptionist_*` + `test_receptionist_*`) | **178 passed**, 14 skipped, 24 subtests |
+| Full Growth Agent + receptionist regression (`test_nova_growth_agent_*` + `test_nova_receptionist_*` + `test_receptionist_*`) | **188 passed**, 14 skipped, 24 subtests |
 | Staging RC acceptance (`test_nova_receptionist_staging_rc_527.py`) | run with tip |
 
 Commands:
