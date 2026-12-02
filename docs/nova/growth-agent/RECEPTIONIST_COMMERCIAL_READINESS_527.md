@@ -1,8 +1,10 @@
 # Nova AI Receptionist — commercial readiness (#527)
 
 **Branch:** `feature/nova-receptionist-527-conversational-voice`  
+**Tested commit:** `873397ad349246528be79bf450c4f39b254d4657`  
 **Base:** `2cbd06e5bd28ba6a33f5880fe20d2aff4c8f4672`  
-**Scope:** Simulated continuous two-way voice, interruption, missed-call recovery, limits/privacy/kill-switch. Live providers remain hard-off.
+**Scope:** Simulated continuous two-way voice, interruption, missed-call recovery, limits/privacy/kill-switch. Live providers remain hard-off.  
+**Offline suite:** 45 passed (`continuous_voice` + staging start/diagnostic + existing voice).
 
 ## Acceptance results (offline)
 
