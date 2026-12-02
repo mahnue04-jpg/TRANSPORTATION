@@ -76,6 +76,50 @@ def voice_simulator_enabled() -> bool:
     return _env_enabled("NOVA_GROWTH_AGENT_VOICE_SIMULATOR")
 
 
+def voice_media_streams_prepared() -> bool:
+    """Allow Media Stream TwiML planning / diagnostics. Default off. Not live PSTN."""
+    if not growth_agent_enabled():
+        return False
+    return _env_enabled("NOVA_GA_VOICE_MEDIA_STREAMS_PREPARED")
+
+
+def conversational_ai_provider_name() -> str:
+    """Selected conversational AI adapter name. Default mock_faq (local, no HTTP)."""
+    raw = str(os.getenv("NOVA_GA_CONVERSATIONAL_AI_PROVIDER") or "mock_faq").strip().lower()
+    return raw or "mock_faq"
+
+
+def conversational_ai_http_enabled() -> bool:
+    """Permit external conversational AI HTTP. Default off. Still refuse without live arm."""
+    if not growth_agent_enabled():
+        return False
+    return _env_enabled("NOVA_GA_CONVERSATIONAL_AI_HTTP_ENABLED")
+
+
+def live_voice_arm_enabled() -> bool:
+    """Owner staging arm for live voice transport. Default off. Insufficient alone."""
+    if not growth_agent_enabled():
+        return False
+    return _env_enabled("NOVA_GA_LIVE_VOICE_ARM")
+
+
+def live_voice_transport_allowed() -> bool:
+    """True only when hard REAL_VOICE plus prepared + arm gates are all satisfied.
+
+    In this revision ``REAL_VOICE`` is hard-coded False, so this always returns False
+    until a separate change-controlled release flips the constant after owner approval.
+    """
+    if not growth_agent_enabled():
+        return False
+    if not REAL_VOICE:
+        return False
+    if not voice_media_streams_prepared():
+        return False
+    if not live_voice_arm_enabled():
+        return False
+    return True
+
+
 def google_oauth_configured() -> bool:
     """True only when OAuth client id/secret/redirect and encryption key are present."""
     required = (
@@ -122,6 +166,11 @@ def live_flags() -> dict[str, bool]:
         "CALENDAR_SYNC_WORKER_MOCK": calendar_sync_worker_enabled(),
         "OWNER_NOTIFY_WORKER_MOCK": owner_notification_worker_enabled(),
         "VOICE_SIMULATOR": voice_simulator_enabled(),
+        "VOICE_MEDIA_STREAMS_PREPARED": voice_media_streams_prepared(),
+        "CONVERSATIONAL_AI_PROVIDER": conversational_ai_provider_name(),
+        "CONVERSATIONAL_AI_HTTP_ENABLED": conversational_ai_http_enabled(),
+        "LIVE_VOICE_ARM": live_voice_arm_enabled(),
+        "LIVE_VOICE_TRANSPORT_ALLOWED": live_voice_transport_allowed(),
         "GOOGLE_OAUTH_CONFIGURED": google_oauth_configured(),
         "GOOGLE_OAUTH_HTTP_ENABLED": google_oauth_http_enabled(),
         "REAL_EMAIL_SEND": REAL_EMAIL_SEND,

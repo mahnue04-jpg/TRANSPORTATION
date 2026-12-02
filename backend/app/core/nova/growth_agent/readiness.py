@@ -164,11 +164,43 @@ def _voice(db: Session, org_id: str) -> dict[str, Any]:
                 else "LIVE VOICE (unexpected — hard-off violated)"
             ),
         },
+        "media_transport": _voice_media_transport(),
+        "conversational_ai": _voice_conversational_ai(),
         "honesty": {
             "voice_simulator_is_not_live_phone": True,
             "unsigned_simulator_not_on_public_webhook": True,
+            "media_stream_plan_is_not_live_audio": True,
         },
     }
+
+
+def _voice_media_transport() -> dict[str, Any]:
+    from app.core.nova.growth_agent.flags import (
+        live_voice_arm_enabled,
+        live_voice_transport_allowed,
+        voice_media_streams_prepared,
+    )
+    from app.core.nova.growth_agent.voice.media_transport import refuse_or_describe_live_connect
+
+    return {
+        "prepared": voice_media_streams_prepared(),
+        "live_arm": live_voice_arm_enabled(),
+        "live_transport_allowed": live_voice_transport_allowed(),
+        "connect_probe": refuse_or_describe_live_connect(),
+        "label": (
+            "Media Streams prepared (live connect still refused)"
+            if voice_media_streams_prepared() and not live_voice_transport_allowed()
+            else "Media Streams not prepared"
+            if not voice_media_streams_prepared()
+            else "LIVE MEDIA TRANSPORT ARMED (unexpected while REAL_VOICE hard-off)"
+        ),
+    }
+
+
+def _voice_conversational_ai() -> dict[str, Any]:
+    from app.core.nova.growth_agent.voice.conversational_ai import describe_provider_state
+
+    return describe_provider_state()
 
 
 def build_readiness(db: Session, *, org_id: str) -> dict[str, Any]:

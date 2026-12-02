@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.core.nova.growth_agent.errors import GrowthAgentError
 from app.core.nova.growth_agent.models import GaUsageEvent, GaVoiceAgentMapping, GaVoiceSession
 from app.core.nova.growth_agent.redact import redact_mapping, redact_text
+from app.core.nova.growth_agent.voice.conversational_ai import get_conversational_ai_provider
 from app.core.nova.growth_agent.voice.inbound import GrowthVoiceOps, process_inbound_event
 from app.core.nova.growth_agent.voice.ops import intent_to_event_type
 from app.helpers import now, uuid4
@@ -205,12 +206,34 @@ def handle_conversation_turn(
         )
 
     conv["agent_speaking"] = False
-    event_type = intent_to_event_type(intent, utterance)
+    # Local mock conversational AI classifies / grounds FAQ; HTTP provider fail-closes.
+    ai = get_conversational_ai_provider()
+    ai_turn = ai.complete_turn(
+        utterance=utterance,
+        faqs=list((mapping.meta_json or {}).get("faqs_json") or []),
+        business_name=str((mapping.meta_json or {}).get("business_name") or "this business"),
+        transcript_tail=list(conv.get("turns") or [])[-6:],
+    )
+    event_type = (intent or "").strip() or ai_turn.intent or intent_to_event_type(intent, utterance)
+    if event_type not in {
+        "faq_answer",
+        "capture_lead",
+        "check_availability",
+        "book",
+        "reschedule",
+        "cancel",
+        "create_handoff",
+    }:
+        event_type = intent_to_event_type(intent, utterance)
     payload: dict[str, Any] = {
         "question": utterance,
         "SpeechResult": utterance,
         "notes": utterance,
-        "meta": {"simulated": True, "continuous": True},
+        "meta": {
+            "simulated": True,
+            "continuous": True,
+            "ai_provider": ai_turn.provider,
+        },
         **(extra_payload or {}),
     }
     # Auto-capture inquiry contact on first substantive turn if still unknown.
@@ -239,7 +262,7 @@ def handle_conversation_turn(
         growth_ops=growth_ops,
     )
     result = dict(outcome.get("result") or {})
-    if result.get("escalate") or result.get("blocked_prompt_injection"):
+    if ai_turn.escalate or result.get("escalate") or result.get("blocked_prompt_injection"):
         handoff = growth_ops.create_handoff(
             organization_id=mapping.organization_id,
             contact_id=session.contact_id,
@@ -251,6 +274,12 @@ def handle_conversation_turn(
         event_type = "create_handoff"
 
     reply = _reply_for_outcome(event_type, result)
+    if event_type == "faq_answer" and ai_turn.reply_text:
+        # Prefer grounded AI reply text when FAQ provider returned content.
+        disclosure = str((ai_turn.meta or {}).get("disclosure") or DISCLOSURE)
+        reply = f"{disclosure} {ai_turn.reply_text}".strip()
+    result["ai_provider"] = ai_turn.provider
+    result["ai_grounded"] = ai_turn.grounded
     turn_cost = COST_PER_TURN_USD
     conv["estimated_cost_usd"] = float(conv.get("estimated_cost_usd") or 0.0) + turn_cost
     if float(conv["estimated_cost_usd"]) > float(limits["max_cost_usd"]):

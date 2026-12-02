@@ -694,6 +694,69 @@ def voice_simulator_missed_call(
     }
 
 
+class VoiceMediaPlanIn(BaseModel):
+    """Owner-only Media Stream plan preview — never opens a live audio socket."""
+
+    organization_id: str | None = None
+    call_sid: str = Field(default="SIM-MEDIA-PLAN", max_length=80)
+    public_base: str | None = Field(default=None, max_length=400)
+
+
+@router.post("/voice/media-stream/plan")
+def voice_media_stream_plan(
+    body: VoiceMediaPlanIn,
+    user: UserContext = Depends(require_growth_owner),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Prepare Twilio Connect/Stream TwiML for inspection. Live connect remains refused."""
+    import os
+
+    from app.core.nova.growth_agent.voice.media_transport import (
+        build_connect_stream_twiml,
+        plan_bidirectional_audio,
+        refuse_or_describe_live_connect,
+    )
+
+    _org(user, body.organization_id)
+    public_base = (body.public_base or os.getenv("AMICOR_PUBLIC_URL") or "").strip()
+    if not public_base:
+        raise HTTPException(status_code=400, detail="public_base or AMICOR_PUBLIC_URL required")
+    plan = plan_bidirectional_audio(public_base=public_base, call_sid=body.call_sid)
+    return {
+        "simulated": plan.simulated,
+        "live_allowed": plan.live_allowed,
+        "wss_url": plan.wss_url,
+        "twiml": build_connect_stream_twiml(plan),
+        "connect_probe": refuse_or_describe_live_connect(),
+        "label": "PREPARED Media Stream plan — not a live telephone session",
+    }
+
+
+@router.post("/voice/twilio/media-stream")
+async def twilio_media_stream_upgrade(request: Request) -> PlainTextResponse:
+    """Public Media Stream upgrade point — always refuse while live gates are off."""
+    from app.core.nova.growth_agent.voice.media_transport import refuse_or_describe_live_connect
+
+    probe = refuse_or_describe_live_connect()
+    return PlainTextResponse(
+        probe.get("message") or "Live Media Stream refused",
+        status_code=503 if not probe.get("accepted") else 200,
+    )
+
+
+@router.post("/voice/twilio/stream-status")
+async def twilio_stream_status(request: Request) -> dict[str, Any]:
+    """Accept Twilio stream status callbacks without enabling live audio."""
+    form = {str(k): str(v) for k, v in (await request.form()).items()}
+    return {
+        "accepted": True,
+        "live_audio": False,
+        "simulated": True,
+        "call_sid": form.get("CallSid") or form.get("call_sid"),
+        "stream_event": form.get("StreamEvent") or form.get("event"),
+    }
+
+
 @router.post("/voice/twilio/webhook")
 async def twilio_voice_webhook(request: Request, db: Session = Depends(get_db)) -> PlainTextResponse:
     """Twilio inbound webhook. Live voice hard-off; signature validated when configured."""
