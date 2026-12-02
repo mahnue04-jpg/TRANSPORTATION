@@ -1,10 +1,10 @@
 /**
  * Consent-aware Google Analytics 4 loader for the AMICOR public website.
  * - Single destination: AMICOR_SITE.gaMeasurementId (G-2NBTZCC6Q1)
- * - Affirmative consent required before analytics collection
- * - Decline and later withdrawal both keep analytics_storage denied
- * - Does not load GTM while the published container points at a different property
- * - Does not send form fields, emails, health data, or credentials to Analytics
+ * - Affirmative consent required before any Google Analytics network request
+ * - Decline never loads gtag.js
+ * - Withdrawal reloads the page with consent denied so no post-withdraw collect/consent pings remain
+ * - Single explicit page_view after grant (send_page_view disabled on config)
  */
 (function () {
   var config = window.AMICOR_SITE || {};
@@ -17,11 +17,10 @@
     return;
   }
 
-  // Refuse to also boot a GTM container from this file (duplicate prevention).
   if (config.gtmContainerId) {
     try {
       console.info(
-        "AMICOR analytics: gtmContainerId is set but ignored until the published container uses",
+        "AMICOR analytics: gtmContainerId is ignored until republished to",
         measurementId,
         "only."
       );
@@ -69,7 +68,6 @@
     }
   }
 
-  /** Strip query values that look like email/tokens before any page_location use. */
   function sanitizedPageLocation() {
     return scrubUrlString(window.location.href) || window.location.origin + window.location.pathname;
   }
@@ -88,26 +86,13 @@
     }
   }
 
-  function ensureConsentDefaults(analyticsGranted) {
-    ensureGtagQueue();
-    // Consent Mode v2 defaults — ads remain denied; analytics follows visitor choice.
-    window.gtag("consent", "default", {
-      ad_storage: "denied",
-      ad_user_data: "denied",
-      ad_personalization: "denied",
-      analytics_storage: analyticsGranted ? "granted" : "denied",
-      functionality_storage: "granted",
-      security_storage: "granted",
-      wait_for_update: 500
-    });
-  }
-
   function measurementScriptPresent() {
     return !!document.querySelector('script[data-amicor-analytics="' + measurementId + '"]');
   }
 
   function loadGtag() {
     if (loaded) return;
+    if (readConsent() !== "granted") return;
     loaded = true;
     ensureGtagQueue();
 
@@ -117,7 +102,6 @@
       measurementId,
       Object.assign(
         {
-          // First page_view is sent explicitly once after consent to avoid duplicates.
           send_page_view: false,
           anonymize_ip: true,
           allow_google_signals: false,
@@ -151,17 +135,9 @@
     pageViewSent = true;
   }
 
-  function denyAnalytics() {
-    ensureGtagQueue();
-    window.gtag("consent", "update", {
-      analytics_storage: "denied",
-      ad_storage: "denied",
-      ad_user_data: "denied",
-      ad_personalization: "denied"
-    });
-  }
-
   function grantAnalytics() {
+    if (readConsent() !== "granted") return;
+    // Do not emit consent-mode defaults to the network before the library is needed.
     ensureGtagQueue();
     window.gtag("consent", "update", {
       analytics_storage: "granted",
@@ -171,6 +147,28 @@
     });
     loadGtag();
     sendPageViewOnce();
+  }
+
+  /**
+   * Hard stop: persist denial and reload so gtag.js is not present and no
+   * collect/consent-mode pings can continue from a prior granted session.
+   */
+  function hardDenyAndUnload(options) {
+    options = options || {};
+    writeConsent("denied");
+    loaded = false;
+    pageViewSent = false;
+    if (options.reload !== false) {
+      try {
+        var url = new URL(window.location.href);
+        url.searchParams.set("analytics_consent", "denied");
+        window.location.replace(url.toString());
+        return;
+      } catch (err) {
+        window.location.reload();
+        return;
+      }
+    }
   }
 
   function hideBanner(banner) {
@@ -208,9 +206,7 @@
       '<div class="analytics-consent-inner">' +
       "<p>AMICOR uses optional Google Analytics to understand public website usage. " +
       "We do not send form answers, health information, passwords, or payment details to Analytics. " +
-      (managing
-        ? "You can accept analytics or withdraw consent at any time. "
-        : "") +
+      (managing ? "You can accept analytics or withdraw consent at any time. " : "") +
       '<a href="/privacy/">Privacy Policy</a></p>' +
       '<div class="analytics-consent-actions">' +
       '<button type="button" class="btn btn-ghost" data-analytics-decline>' +
@@ -222,52 +218,64 @@
 
     banner.querySelector("[data-analytics-accept]").addEventListener("click", function () {
       writeConsent("granted");
-      grantAnalytics();
       hideBanner(banner);
       ensurePreferencesControl();
+      grantAnalytics();
     });
     banner.querySelector("[data-analytics-decline]").addEventListener("click", function () {
-      writeConsent("denied");
-      denyAnalytics();
       hideBanner(banner);
+      if (consent === "granted" || loaded || measurementScriptPresent()) {
+        hardDenyAndUnload({ reload: true });
+        return;
+      }
+      writeConsent("denied");
       ensurePreferencesControl();
     });
   }
 
+  function stripConsentQuery() {
+    try {
+      var url = new URL(window.location.href);
+      if (url.searchParams.has("analytics_consent")) {
+        url.searchParams.delete("analytics_consent");
+        window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+      }
+    } catch (err) { /* ignore */ }
+  }
+
   function boot() {
+    stripConsentQuery();
     ensurePreferencesControl();
     var consent = readConsent();
     if (consent === "granted") {
-      ensureConsentDefaults(true);
       grantAnalytics();
       return;
     }
     if (consent === "denied") {
-      ensureConsentDefaults(false);
+      // Denied: zero Google Analytics network activity.
       return;
     }
-    ensureConsentDefaults(false);
     showBanner(false);
   }
 
-  // Public hook for privacy-page / tests — withdraw without waiting for UI.
   window.AMICOR_ANALYTICS = {
     measurementId: measurementId,
     getConsent: readConsent,
     accept: function () {
       writeConsent("granted");
-      grantAnalytics();
       ensurePreferencesControl();
+      grantAnalytics();
     },
     decline: function () {
+      if (loaded || measurementScriptPresent() || readConsent() === "granted") {
+        hardDenyAndUnload({ reload: true });
+        return;
+      }
       writeConsent("denied");
-      denyAnalytics();
       ensurePreferencesControl();
     },
     withdraw: function () {
-      writeConsent("denied");
-      denyAnalytics();
-      ensurePreferencesControl();
+      hardDenyAndUnload({ reload: true });
     },
     openPreferences: function () {
       showBanner(true);

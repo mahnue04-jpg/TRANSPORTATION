@@ -34,24 +34,58 @@ def test_affirmative_consent_decline_and_withdrawal() -> None:
     assert "Withdraw analytics consent" in analytics
     assert "amicor-analytics-preferences" in analytics
     assert "AMICOR_ANALYTICS" in analytics
-    assert "withdraw:" in analytics or "withdraw =" in analytics or "withdraw: function" in analytics
-    assert 'analytics_storage: "denied"' in analytics
+    assert "withdraw:" in analytics or "withdraw: function" in analytics
+    assert "hardDenyAndUnload" in analytics
+    assert "location.replace" in analytics or "location.reload" in analytics
     assert "grantAnalytics" in analytics
-    assert "denyAnalytics" in analytics
-    # Loader must not auto-grant before choice.
-    assert "ensureConsentDefaults(false)" in analytics
+    # Denied path must not load gtag.js.
+    assert 'if (readConsent() !== "granted") return;' in analytics
+    assert "googletagmanager.com/gtag/js" in analytics
 
 
 def test_sensitive_data_excluded_from_analytics_payloads() -> None:
     analytics = _read("assets/js/analytics.js")
     assert "sanitizedPageLocation" in analytics
     assert "sanitizedReferrer" in analytics
+    assert "scrubUrlString" in analytics
     for token in ("email", "password", "token", "mrn", "diagnosis", "patient", "hipaa"):
         assert token in analytics.lower()
-    # Must not wire form fields into gtag events.
+    # Must not wire form fields or enhanced-measurement auto events into gtag.
     assert "FormData" not in analytics
     assert "data.email" not in analytics
     assert "early-access" not in analytics
+    for auto_event in (
+        "form_start",
+        "form_submit",
+        "file_download",
+        "video_start",
+        "video_progress",
+        "video_complete",
+        "view_search_results",
+    ):
+        assert f'event", "{auto_event}"' not in analytics
+        assert f"event', '{auto_event}'" not in analytics
+    # Only explicit page_view is emitted; no other gtag event names.
+    event_names = re.findall(r'gtag\(\s*"event"\s*,\s*"([^"]+)"', analytics)
+    assert event_names == ["page_view"]
+
+
+def test_denied_path_never_emits_consent_mode_network_hooks() -> None:
+    analytics = _read("assets/js/analytics.js")
+    # Prior soft-deny path left gtag loaded and emitted consent updates after withdraw.
+    assert "denyAnalytics" not in analytics
+    assert "ensureConsentDefaults" not in analytics
+    assert 'gtag("consent", "default"' not in analytics
+    assert "hardDenyAndUnload({ reload: true })" in analytics
+    # Denied boot must return without initializing gtag/dataLayer.
+    denied_boot = re.search(
+        r'if \(consent === "denied"\) \{.*?return;',
+        analytics,
+        flags=re.S,
+    )
+    assert denied_boot is not None
+    assert "gtag" not in denied_boot.group(0)
+    assert "ensureGtagQueue" not in denied_boot.group(0)
 
 
 def test_pages_have_single_analytics_loader_no_gtm_duplicate() -> None:
