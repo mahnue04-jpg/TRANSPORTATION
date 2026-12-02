@@ -1,11 +1,21 @@
 # h799 staging release package — live-test controls (#527)
 
 **Branch:** `feature/nova-receptionist-527-live-controls`  
-**Review tip SHA:** `f8db813551dfe650821e859624d6e0c1deb22228`  
 **PR:** https://github.com/mahnue04-jpg/TRANSPORTATION/pull/597  
-**Base tip (currently on h799):** `87d485d106826f56fce08eaacd52c0faa34d3491`  
+**Prior h799 tip:** `87d485d106826f56fce08eaacd52c0faa34d3491`  
 **Scope:** OpenAI Realtime bridge (refuse-closed) + enforceable live-test controls.  
 **Live posture:** `REAL_VOICE=False` (hard-off). Kill switch **on** for `+17633437114`. No live calling, no credit purchase, no hosting upgrade, no other AMICOR product changes.
+
+### Credential / spend posture (owner update)
+
+| Check | Result |
+|---|---|
+| `OPENAI_API_KEY` on h799 | **Present** (non-empty; value not logged) |
+| OpenAI credits / auto-reload | Owner-reported ~$29.85 available; auto-reload **disabled** |
+| Spend ceiling | **$5 / 24h** (Twilio + OpenAI Realtime) |
+| Per-attempt reserve | **$2.00** (covers ~$1.85 worst-case) |
+| Attempts / duration / concurrency | 2 / 300s / 1 |
+| Allowlist | Owner enters `NOVA_GA_VOICE_ALLOWED_CALLERS` privately in Render (see OpenAI controls doc) |
 
 ## Independent verification (this machine)
 

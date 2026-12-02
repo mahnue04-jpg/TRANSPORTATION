@@ -48,28 +48,40 @@ Kill switch always wins (staging mapping for `+17633437114` stays kill-switched 
 
 Dashboard → `nova-receptionist-staging-h799` → Environment:
 
-1. **Add secret** `OPENAI_API_KEY` = (from OpenAI platform; never commit / never paste into tickets)
-2. Keep existing `TWILIO_AUTH_TOKEN` (already present)
-3. Add (non-secret) when preparing the authorized window — **still leave kill switch on / do not arm live yet**:
+1. **`OPENAI_API_KEY`** — **saved on h799** (presence verified; never commit / never paste into tickets)
+2. Keep existing `TWILIO_AUTH_TOKEN` (already present; no `TWILIO_ACCOUNT_SID` / `TWILIO_FROM_NUMBER`)
+3. Add (non-secret) for the controlled window — **still leave kill switch on / do not arm live yet**:
    - `NOVA_GA_VOICE_TEST_CONTROLS_ENABLED=true`
    - `NOVA_GA_VOICE_TEST_SPEND_CEILING_USD=5`
    - `NOVA_GA_VOICE_TEST_MAX_ATTEMPTS_24H=2`
    - `NOVA_GA_VOICE_TEST_MAX_CALL_SECONDS=300`
    - `NOVA_GA_VOICE_MAX_CONCURRENT_CALLS=1`
    - `NOVA_GA_VOICE_TEST_RESERVE_PER_ATTEMPT_USD=2`
-   - `NOVA_GA_VOICE_ALLOWED_CALLERS=+1XXXXXXXXXX` *(owner authorized From number)*
    - `NOVA_GA_CONVERSATIONAL_AI_PROVIDER=openai_realtime` *(selection only; egress still gated)*
+   - `NOVA_GA_VOICE_ALLOWED_CALLERS` — **owner enters privately** (see below); do not paste the number into chat
 4. **Do not set yet:** `NOVA_GA_LIVE_VOICE_ARM`, `NOVA_GA_VOICE_MEDIA_STREAMS_PREPARED`, `NOVA_GA_CONVERSATIONAL_AI_HTTP_ENABLED`
-5. Redeploy the **same** approved tip SHA after env changes (autoDeploy stays **off**)
-6. Confirm plan remains **free** / no hosting upgrade
+5. Redeploy only the **approved tip SHA** after env changes (autoDeploy stays **off**)
+6. Confirm plan remains **free** / no hosting upgrade / no credit auto-reload
+
+## Owner caller allowlist — enter privately in Render (do not paste the number in chat)
+
+1. Open [Render Dashboard → `nova-receptionist-staging-h799`](https://dashboard.render.com/web/srv-dbtka2ei0phs73dk80dg) → **Environment**.
+2. Click **Add Environment Variable**.
+3. **Key:** `NOVA_GA_VOICE_ALLOWED_CALLERS` (exact spelling).
+4. **Value:** your authorized **From** number in E.164 only (example shape `+1XXXXXXXXXX`). One number, no spaces/quotes. Optional later: comma-separated list.
+5. Leave **Secret** unchecked is fine (phone is sensitive — prefer treating as secret if the UI offers it).
+6. **Save** → do **not** enable autoDeploy. Redeploy only when an exact tip pin is approved.
+7. Confirm the key appears in the env list; never paste the value into tickets, chat, or GitHub.
+
+Until this key is set, live-test controls stay **fail-closed** (unknown/empty allowlist refused).
 
 ## Still blocked for live activation
 
-1. `OPENAI_API_KEY` not yet on Render  
-2. Owner caller E.164 not yet configured in allowlist  
-3. `REAL_VOICE` hard-off on tip until change-controlled release  
-4. Kill switch on `+17633437114`  
-5. Separate owner authorization to clear kill switch and place the first call  
+1. Owner caller E.164 not yet configured in `NOVA_GA_VOICE_ALLOWED_CALLERS`  
+2. `REAL_VOICE` hard-off on tip until change-controlled live arm  
+3. Kill switch on `+17633437114`  
+4. Separate owner authorization to clear kill switch and place the first call  
+5. ~~`OPENAI_API_KEY` on Render~~ — **present** (verified by key name + non-empty length only; value never logged)
 
 ## Pricing note (estimates only — no purchase in this step)
 
