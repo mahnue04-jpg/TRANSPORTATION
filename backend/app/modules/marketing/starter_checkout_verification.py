@@ -5,6 +5,8 @@ Only the Stripe webhook handler may apply its returned updates.
 """
 from __future__ import annotations
 
+from app.modules.marketing.operations_billing import catalog_amount_is_exact
+
 
 def starter_checkout_outcome(lead, event_type: str, obj: dict, metadata: dict) -> str:
     """Return paid/pending/failed/expired or ignore; never trust metadata alone."""
@@ -21,7 +23,7 @@ def starter_checkout_outcome(lead, event_type: str, obj: dict, metadata: dict) -
         if (
             obj.get("mode") != "payment"
             or obj.get("currency") != "usd"
-            or obj.get("amount_total") != 4900
+            or not catalog_amount_is_exact(obj, 4900, paid_key="amount_total")
         ):
             return "starter_payment_amount_mismatch"
         if obj.get("payment_status") == "paid":

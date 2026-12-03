@@ -52,7 +52,7 @@ def test_homepage_renders_product_illustrations() -> None:
     home = _html(PAGES["/"])
     assert home.count("product-visual-card") == len(PRODUCTS)
     assert 'id="home-product-catalog"' in home
-    assert "These are business services, not catalog products." in home
+    assert "These are human-reviewed business services, not catalog products." in home
     assert 'data-listing="service"' in home
     assert "home-product-stage" not in home
     assert ">Available<" not in home
@@ -194,7 +194,29 @@ def test_customer_paths_and_price_consistency() -> None:
         for price in ("$49", "$99/month", "$299/month"):
             assert price in text
         assert "$29/month" not in text
+        assert "$9.99" not in text
+        assert "seven-day" not in text.lower()
+        assert "Free Scope Check" in text
         assert "does not collect payment" in text
+    pricing = _html(PAGES["/pricing/"])
+    operations = _html(PAGES["/nova-operations/"])
+    script = (ROOT / "assets" / "js" / "operations-checkout.js").read_text(encoding="utf-8")
+    assert 'data-operations-package="starter"' not in pricing
+    assert 'data-operations-package="starter"' not in operations
+    assert "starter: true" not in script
+    for package in ("starter_49", "launch_99", "business_299"):
+        assert f'data-operations-package="{package}"' in pricing
+        assert f'data-operations-package="{package}"' in operations
+        assert f"https://nova-operations-checkout-sandbox.onrender.com/nova/operations/customer?signin=1&amp;operations_package={package}" in pricing
+        assert f"https://nova-operations-checkout-sandbox.onrender.com/nova/operations/customer?signin=1&amp;operations_package={package}" in operations
+        assert package + ": true" in script
+    assert "Sign in to purchase" in pricing
+    assert "Sign in to purchase" in operations
+    assert "operations-checkout.js" in pricing
+    assert "operations-checkout.js" in operations
+    assert "data-operations-sales=\"disabled\"" in pricing
+    assert "checkout.stripe.com" not in pricing
+    assert "fetch(" not in script
     assert "class=\"footer-links\"" in _html(PAGES["/"])
 
 
@@ -243,7 +265,7 @@ def test_one_catalog_card_per_product() -> None:
         if "tests" in path.parts:
             continue
         text = path.read_text(encoding="utf-8")
-        rel = str(path.relative_to(ROOT))
+        rel = path.relative_to(ROOT).as_posix()
         if "product-visual-card" in text and rel not in {"products/index.html", "index.html"}:
             visual_outside.append(rel)
         for product in PRODUCTS:

@@ -11,6 +11,7 @@ from catalog import (
 )
 
 APP = 'https://amicor-health-isf-py.onrender.com'
+OPERATIONS = 'https://nova-operations-checkout-sandbox.onrender.com'
 LOGIN = APP + '/nova?signin=1'
 AGENT = APP + '/nova/anonymous-agent'
 CREATIVE = APP + '/nova/creative'
@@ -35,6 +36,14 @@ def apply(add, pages, status_table):
     def card(title, text, url, label='Learn more'):
         return f'<article class="card"><h3>{title}</h3><p>{text}</p><a class="card-link" href="{escape(url, quote=True)}">{label}</a></article>'
 
+    def purchase(title, text, package):
+        href = escape(OPERATIONS + '/nova/operations/customer?signin=1&operations_package=' + package, quote=True)
+        return (
+            f'<article class="card"><h3>{title}</h3><p>{text}</p>'
+            f'<a class="card-link" data-operations-package="{package}" data-operations-sales="disabled" '
+            f'href="{href}">Sign in to purchase</a></article>'
+        )
+
     def pictured(title, text, url, art, alt, label='Learn more', eager=False, prefix=''):
         loading = 'eager' if eager else 'lazy'
         return (
@@ -51,12 +60,11 @@ def apply(add, pages, status_table):
     home_service_cards = service_cards('')
 
     plans = '<div class="price-grid">' + ''.join([
-        card('Explore &amp; scope', '<strong>$0</strong>Explore the public demo and request a scope check. The Nova app also offers a seven-day account trial with no card required.', AGENT, 'Explore the demo'),
-        card('Starter Plan', '<strong>$9.99/month</strong>Basic Nova workspace, task planning, business templates and self-service guidance. No managed tasks included.', '/early-access/?product=Nova%20Operations%20Agent', 'Register interest'),
-        card('Starter Task', '<strong>$49 one-time</strong>One small supported task, with scope reviewed before work begins.', AGENT, 'Request a starter task'),
-        card('Launch Operations', '<strong>$99/month</strong>Up to 3 scoped managed tasks per paid subscription month, with human review.', AGENT, 'View plan'),
-        card('Business Operations', '<strong>$299/month</strong>Up to 10 scoped managed tasks per paid subscription month, with relative priority support. Complex projects are quoted separately.', AGENT, 'View plan'),
-    ]) + '</div><p><a class="card-link" href="/contact/">Existing customer? Contact billing support</a>.</p><p class="notice">Package benefits are defined; paid access is not yet open. This corporate website does not collect payment while billing, tax, terms and fulfillment checks are pending. Request a scope check or register interest. Media-provider credits and complex projects are not included.</p>'
+        card('Free Scope Check', '<strong>$0</strong>Explore the public demo and request a scope check. Paid packages are purchased from a signed-in Operations account. There is no free trial.', OPERATIONS + '/nova/anonymous-agent', 'Explore the demo'),
+        purchase('Starter Task', '<strong>$49 one-time</strong>One small supported task, with scope reviewed before work begins.', 'starter_49'),
+        purchase('Launch Operations', '<strong>$99/month</strong>Up to 3 scoped managed tasks per paid subscription month, with human review.', 'launch_99'),
+        purchase('Business Operations', '<strong>$299/month</strong>Up to 10 scoped managed tasks per paid subscription month, with relative priority support. Complex projects are quoted separately.', 'business_299'),
+    ]) + '</div><p><a class="card-link" href="/contact/">Existing customer? Contact billing support</a>.</p><p class="notice">Package benefits are defined; paid access is not yet open. Purchase buttons connect a signed-in customer to authenticated checkout for that package and do not open a Stripe session from this website. This corporate website does not collect payment while billing, tax, terms and fulfillment checks are pending. Request a scope check or register interest. Media-provider credits and complex projects are not included.</p>'
 
     quote_url = '/early-access/?product=Business%20Services&intent=quote'
     project_brief = (
@@ -74,7 +82,7 @@ def apply(add, pages, status_table):
              'Get human-reviewed research and data support, or explore our working software previews. VoiceLedger Pro is free to try; CFSS is fictional-data evaluation only and Growth Agent remains in staging.',
              button('https://voiceledger-pro-staging-v15.onrender.com/', 'Try VoiceLedger Free') + button('/products/', 'Explore Nova Products', False) + button(quote_url, 'Request a Project Quote', False))
         + "<section class=\"section\" id=\"software-start\"><div class=\"wrap\"><h2>Get started with AMICOR software</h2><p>Explore tools you can try today and preview what is coming next. No purchase is required.</p><div class=\"grid grid-3\"><article class=\"card\"><h3>Start with VoiceLedger</h3><p><strong>Working free preview.</strong> Record income, business mileage and expenses locally, then export your entries.</p><a class=\"card-link\" href=\"https://voiceledger-pro-staging-v15.onrender.com/\">Try VoiceLedger Free</a></article><article class=\"card\"><h3>Explore CFSS budget planning</h3><p><strong>Fictional-data evaluation only.</strong> Explore Minnesota CFSS budget planning scenarios; independent program review pending.</p><a class=\"card-link\" href=\"https://deploy-preview-564--grand-beignet-6447ea.netlify.app/cfss-copilot/\">Explore CFSS Demo</a></article><article class=\"card\"><h3>Get Growth Agent updates</h3><p><strong>Staging development.</strong> CRM and appointment workflows under review. Live automated outreach is not available.</p><a class=\"card-link\" href=\"/early-access/?product=Nova%20Growth%20Agent\">Request Growth Agent Early Access</a></article></div><p><a href=\"/products/\">Browse all AMICOR products</a> · <a href=\"/launch-status/\">Review current product readiness</a></p></div></section>"
-        + '<section class="section" id="customer-work"><div class="wrap"><h2>Bring us the work that slows you down</h2><p>These are business services, not catalog products.</p>' + home_service_cards + '</div></section>'
+        + '<section class="section" id="customer-work"><div class="wrap"><h2>Bring us the work that slows you down</h2><p>These are human-reviewed business services, not catalog products. Individuals, small businesses, and organizations can request a scoped quote. No payment or account is required to ask.</p>' + home_service_cards + '</div></section>'
         + section('See how a task becomes a deliverable', '<div class="grid grid-3"><article class="card"><h3>1. Define the result</h3><p>Share your goal, inputs, deadline, and acceptance criteria.</p></article><article class="card"><h3>2. Prepare &amp; review</h3><p>AMICOR checks the scope. Nova assists with supported work, and a person reviews the output.</p></article><article class="card"><h3>3. Deliver the work</h3><p>Receive the agreed materials with sources, assumptions, and next steps where relevant.</p></article></div>')
         + section('Evaluate before you commit', button(AGENT, 'Run the Interactive Demo') + ' ' + button('/samples/', 'View Sample Deliverables', False) + '<p>The app demo illustrates a lead workflow. It does not contact customers or change a live CRM. Samples are fictional examples, not client case studies.</p>')
         + section('Have a project in mind?', project_brief)
@@ -108,15 +116,15 @@ def apply(add, pages, status_table):
         hero('Nova software', 'Ask Nova', 'Get help researching questions, organizing information, and preparing drafts you can review.', button(LOGIN, 'Open Ask Nova') + button(SIGNUP, 'Create a Nova Account', False))
         + section('Start with a practical question', '<div class="grid grid-3"><article class="card"><h3>Research</h3><p>Ask for a comparison or a source-backed research outline. Check the cited sources before relying on the answer.</p></article><article class="card"><h3>Draft</h3><p>Prepare email, report, checklist, and planning drafts from information you provide.</p></article><article class="card"><h3>Organize</h3><p>Break a project into tasks, questions, and next steps.</p></article></div><p>Account access and available tools depend on your plan. Sign-in is currently required for Mrs. Nova Brain.</p>'))
 
-    operations = hero('Nova software', 'Nova Operations Agent', 'Supported digital operations with scope checks and human review. Explore the demo or submit a business task.', button(AGENT, 'Open Operations Agent') + button(SIGNUP, 'Start a Seven-Day Trial', False))
+    operations = hero('Nova software', 'Nova Operations Agent', 'Supported digital operations with scope checks and human review. Explore the demo or submit a business task.', button(OPERATIONS + '/nova/anonymous-agent', 'Open Operations Agent') + button(OPERATIONS + '/nova/operations/customer?signin=1', 'Sign in to purchase', False))
     operations += section('Supported work', text_service_cards + '<p>Administrative operations, research, spreadsheets, documentation, customer-support preparation, workflow support, and proposal organization are listed in the app. Supported work stays within the approved engagement.</p>')
-    operations += section('Starting options', plans + "<p class=\"notice\"><strong>Current readiness (November 2026):</strong> The public demo and supervised task intake are available. Owner-scoped CSV processing and the $49 Starter Task checkout-to-private-delivery workflow remain in development/staging; customer-paid automated delivery and monthly-plan fulfillment are not verified live. <a href=\"/launch-status/\">View verified AMICOR product status</a>.</p>")
-    operations += section('Try the lead-workflow demo', '<p>Enter a sample inquiry in the public app and see how Nova organizes work for owner review. The demo is a sandbox and does not send email, update a CRM, or charge money.</p>' + button(AGENT, 'Run the Interactive Demo'))
-    replace('/nova-operations/', 'Nova Operations Agent — AMICOR Business Support', 'Explore Nova Operations Agent, its public demo, trial and starting plans.', operations)
+    operations += section('Starting options', plans)
+    operations += section('Try the lead-workflow demo', '<p>Enter a sample inquiry in the public app and see how Nova organizes work for owner review. The demo is a sandbox and does not send email, update a CRM, or charge money.</p>' + button(OPERATIONS + '/nova/anonymous-agent', 'Run the Interactive Demo'))
+    replace('/nova-operations/', 'Nova Operations Agent — AMICOR Business Support', 'Explore Nova Operations Agent, its public demo, Free Scope Check, and starting plans.', operations)
     replace('/technologies/autonomous-operations-agent/', 'Nova Operations Agent — canonical page', 'Autonomous Operations Agent is an earlier name for Nova Operations Agent, not a second product.',
         hero('Earlier name', 'Not a separate product.', 'Autonomous Operations Agent is an earlier name for Nova Operations Agent. Pricing and the product description live on the canonical page.', button('/nova-operations/', 'Open Nova Operations Agent')))
-    replace('/pricing/', 'AMICOR Nova Pricing and Project Quotes', 'Nova starting options: free exploration, $9.99/month starter plan, $49 starter task, $99/month and $299/month. Complex projects are quoted separately.',
-        hero('Pricing', 'Start small. Scope the work clearly.', 'Explore Nova before choosing a task or recurring support plan.', button(SIGNUP, 'Start a Seven-Day Trial') + button('/early-access/?product=Business%20Services&intent=quote', 'Request a Project Quote', False)) + section('Nova Operations Agent', plans) + section('Larger projects', '<p>Research projects, CRM assessments, custom workflow design, and other complex engagements receive a separate quote based on scope and deliverables.</p>'))
+    replace('/pricing/', 'AMICOR Nova Pricing and Project Quotes', 'Nova starting options: Free Scope Check, $49 starter task, $99/month and $299/month. Complex projects are quoted separately.',
+        hero('Pricing', 'Start small. Scope the work clearly.', 'Explore Nova before choosing a task or recurring support plan.', button(OPERATIONS + '/nova/operations/customer?signin=1', 'Sign in to purchase') + button('/early-access/?product=Business%20Services&intent=quote', 'Request a Project Quote', False)) + section('Nova Operations Agent', plans) + section('Larger projects', '<p>Research projects, CRM assessments, custom workflow design, and other complex engagements receive a separate quote based on scope and deliverables.</p>'))
     replace('/signin/', 'Sign In to AMICOR Nova', 'Use your existing Nova account or create an account for the seven-day trial.',
         hero('Your Nova account', 'Welcome back.', 'Continue to the Nova app to sign in with your existing account.', button(LOGIN, 'Sign In to Nova') + button(SIGNUP, 'Create an Account', False)) + section('One account, your Nova workspace', '<p>Use your account for Ask Nova and the Operations Agent. Product and module access depend on your plan. Creative Studio requires sign-in and enabled capabilities.</p>'))
     replace('/nova-create/', 'Nova Creative Studio — Scripts, Storyboards and Branded Assets', 'Plan scripts, captions, storyboards and branded assets in Nova Creative Studio.',

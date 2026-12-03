@@ -8,7 +8,14 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from app.auth import ROLE_ADMIN, ROLE_SUPER_ADMIN_SUPPORT, UserContext, normalize_role
+from app.auth import (
+    ROLE_ADMIN,
+    ROLE_OPERATIONS_CUSTOMER,
+    ROLE_SUPER_ADMIN_SUPPORT,
+    UserContext,
+    normalize_role,
+)
+from app.core.nova.billing.operations_catalog import LIVE_OPERATIONS_PRICES
 from app.core.nova.billing.models import (
     NovaBillingRevenueEvent,
     NovaBillingWebhookEvent,
@@ -18,6 +25,7 @@ from app.core.nova.billing.plans import (
     ACCESS_STATUSES,
     BILLING_ROLES,
     PLAN_KEYS,
+    PLAN_STARTER,
     STATUS_ACTIVE,
     STATUS_CANCELLED,
     STATUS_EXPIRED,
@@ -164,11 +172,22 @@ def start_checkout(
     user: UserContext,
     plan_key: str,
     tenant_id: str | None = None,
+    operations_customer_purchase: bool = False,
 ) -> dict[str, Any]:
+    """Open a tenant checkout.
+
+    Billing administration remains limited to owner and administrator roles.
+    A verified Operations customer may purchase only the Starter plan, and
+    only for the organization already bound to that customer.
+    """
     ensure_nova_billing_schema()
-    _require_billing_role(user)
-    tenant = _tenant_id(user, tenant_id)
     plan = str(plan_key or "").strip().lower()
+    if operations_customer_purchase:
+        if plan != PLAN_STARTER or normalize_role(user.role) != ROLE_OPERATIONS_CUSTOMER:
+            raise BillingError("Owner or admin role required", status_code=403)
+    else:
+        _require_billing_role(user)
+    tenant = _tenant_id(user, tenant_id)
     if plan not in PLAN_KEYS:
         raise BillingError("Unknown plan", status_code=422)
     price_id = price_id_for_plan(plan)
@@ -179,7 +198,27 @@ def start_checkout(
     # The isolated paid Starter rehearsal must never fall back to legacy
     # trial behavior or a live Stripe account.
     import os
-    strict_starter = os.getenv("NOVA_STARTER_SELF_SERVICE_STAGING_ENABLED") == "true"
+    from app.core.nova.work_revenue.operations_acceptance import customer_sales_or_acceptance
+    live_operations = is_live_stripe_key(stripe_secret_key() or "") and customer_sales_or_acceptance()
+    if live_operations:
+        catalog_plan = {"starter": "starter", "professional": "launch_99", "business": "business_299"}.get(plan)
+        if price_id != LIVE_OPERATIONS_PRICES.get(catalog_plan) or nova_checkout_trial_enabled():
+            raise BillingError("Paid Operations price or trial configuration is invalid", status_code=503)
+    # The staging rehearsal flag must not close a production customer purchase.
+    # It still rejects every non-production shape, including a production flag
+    # flipped on by itself.
+    production_sales = (
+        os.getenv("APP_ENV") == "production"
+        and os.getenv("AMICOR_ENVIRONMENT") == "production"
+        and os.getenv("NOVA_STRIPE_LIVE_ENABLED") == "true"
+        and customer_sales_or_acceptance()
+        and not nova_checkout_trial_enabled()
+        and is_live_stripe_key(stripe_secret_key() or "")
+    )
+    strict_starter = (
+        os.getenv("NOVA_STARTER_SELF_SERVICE_STAGING_ENABLED") == "true"
+        and not production_sales
+    )
     if strict_starter:
         if (os.getenv("APP_ENV") != "staging"
                 or os.getenv("AMICOR_ENVIRONMENT") != "staging"
@@ -207,6 +246,8 @@ def start_checkout(
         and row.subscription_status == STATUS_INCOMPLETE
         and not row.stripe_subscription_id
     ):
+        if live_operations and (row.stripe_price_id != price_id or not row.stripe_checkout_session_id.startswith("cs_live_") or row.trial_used):
+            raise BillingError("Existing checkout is incompatible with paid Operations", status_code=409)
         db.commit()
         return {
             "checkout_url": row.checkout_url,
@@ -586,15 +627,17 @@ def process_webhook(db: Session, event: dict[str, Any]) -> dict[str, Any]:
             row.subscription_status = STATUS_EXPIRED
         result = "subscription_deleted"
     elif event_type == "invoice.paid":
-        if row.subscription_status != STATUS_TRIALING:
+        # A later paid invoice must not restore a cancelled or expired subscription.
+        revoked = row.subscription_status in {STATUS_CANCELLED, STATUS_EXPIRED}
+        if not revoked and row.subscription_status != STATUS_TRIALING:
             row.subscription_status = STATUS_ACTIVE
         subscription_id = obj.get("subscription")
         if isinstance(subscription_id, dict):
             subscription_id = subscription_id.get("id")
-        if subscription_id:
+        if subscription_id and not revoked:
             row.stripe_subscription_id = str(subscription_id)
         row.updated_at = now()
-        result = "invoice_paid"
+        result = "invoice_ignored_after_revocation" if revoked else "invoice_paid"
     elif event_type == "invoice.payment_failed":
         row.subscription_status = STATUS_PAST_DUE
         row.updated_at = now()

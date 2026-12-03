@@ -27,12 +27,153 @@ from app.modules.marketing.operations_billing import (
     plan_payload,
     verify_agent_webhook,
 )
+from app.core.nova.work_revenue.operations_commercial_mode import (
+    resolve_operations_lifecycle_mode,
+    resolve_operations_mode,
+)
+from app.core.nova.work_revenue.operations_revenue_recording import (
+    record_operations_revenue_event,
+)
 from app.modules.marketing.starter_checkout_verification import starter_checkout_outcome
 from app.modules.marketing.starter_entitlement_policy import transition_entitlement
 from app.modules.marketing.starter_payment_intent import verified_starter_payment_intent
 from app.modules.marketing.starter_reversal import REVERSALS, reversal_evidence
+from app.modules.marketing.subscription_checkout_verification import (
+    SUBSCRIPTION_PLANS,
+    renewal_invoice_binding,
+    renewal_invoice_matches,
+    subscription_checkout_outcome,
+    subscription_id_from_object,
+)
 from app.modules.marketing.schemas import MarketingLeadCreate
 from app.responses import normalize_success
+
+
+_SUBSCRIPTION_ACCESS_BLOCKS = {"canceled": 1, "refunded": 2, "disputed": 3}
+_SUBSCRIPTION_LIFECYCLE = frozenset({
+    "customer.subscription.updated",
+    "customer.subscription.deleted",
+})
+
+
+def _operations_webhook_mode(*, lifecycle: bool = False) -> str | None:
+    """Paid Starter confirmation. Lifecycle events do not require public sales."""
+    resolver = resolve_operations_lifecycle_mode if lifecycle else resolve_operations_mode
+    return resolver(
+        staging_flags=("NOVA_OPERATIONS_STARTER_BINDING_ENABLED",),
+        live_flags=("NOVA_OPERATIONS_STARTER_BINDING_LIVE_ENABLED",),
+    )
+
+
+def _subscription_webhook_mode(*, lifecycle: bool = False) -> str | None:
+    resolver = resolve_operations_lifecycle_mode if lifecycle else resolve_operations_mode
+    return resolver(
+        staging_flags=("NOVA_OPERATIONS_SUBSCRIPTION_WEBHOOK_STAGING_ENABLED",),
+        live_flags=("NOVA_OPERATIONS_SUBSCRIPTION_WEBHOOK_LIVE_ENABLED",),
+    )
+
+
+def _mode_ready(mode: str | None, event: dict, *, checkout_mode: str) -> bool:
+    expected_live = mode == "live"
+    return not (
+        mode is None
+        or event.get("livemode") is not expected_live
+        or checkout_mode != ("live" if expected_live else "test")
+    )
+
+
+def _stripe_customer(value) -> str | None:
+    if isinstance(value, dict):
+        value = value.get("id")
+    if isinstance(value, str) and value.startswith("cus_"):
+        return value
+    return None
+
+
+def _revoke_subscription_access(lead, state: str) -> None:
+    """Move subscription access only toward a stronger block. Never restore it."""
+    current = _SUBSCRIPTION_ACCESS_BLOCKS.get(str(lead.payment_status or ""), 0)
+    if _SUBSCRIPTION_ACCESS_BLOCKS[state] >= current:
+        lead.payment_status = state
+
+
+def _subscription_plan_for_amount(amount) -> str | None:
+    if type(amount) is not int or amount <= 0:
+        return None
+    for plan in ("launch_99", "business_299"):
+        if int(AGENT_PLANS[plan]["amount_cents"]) == amount:
+            return plan
+    return None
+
+
+def _apply_subscription_reversal(db: Session, event: dict, obj: dict, state: str) -> dict | None:
+    """Revoke one exact $99 or $299 order. Return None when this is not that order."""
+    amount = obj.get("amount_refunded") if state == "refunded" else obj.get("amount")
+    plan = _subscription_plan_for_amount(amount)
+    customer = _stripe_customer(obj.get("customer"))
+    if plan is None or customer is None:
+        return None
+    mode = _subscription_webhook_mode(lifecycle=True)
+    if not _mode_ready(mode, event, checkout_mode=agent_checkout_mode()):
+        return {"ok": True, "handled": False, "result": "subscription_confirmation_gated"}
+    matches = db.query(MarketingWebsiteLead).filter(
+        MarketingWebsiteLead.lead_type == "anonymous_operations",
+        MarketingWebsiteLead.service_plan == plan,
+        MarketingWebsiteLead.stripe_customer_id == customer,
+    ).with_for_update().limit(2).all()
+    matches = [lead for lead in matches if lead.stripe_subscription_id]
+    if len(matches) != 1:
+        return None
+    lead = matches[0]
+    _revoke_subscription_access(lead, "disputed" if state == "disputed" else "refunded")
+    record_operations_revenue_event(
+        db, event_id=str(event.get("id") or ""), event_type=str(event.get("type") or ""),
+        lead_id=lead.id, plan=plan, obj=obj, lifecycle=True,
+    )
+    db.commit()
+    return {"ok": True, "handled": True, "result": "subscription_access_revoked", "mode": mode}
+
+
+def _apply_subscription_lifecycle(db: Session, event: dict, obj: dict) -> dict:
+    """Store cancellation without creating a charge or a second revenue row."""
+    metadata = obj.get("metadata") if isinstance(obj.get("metadata"), dict) else {}
+    product = str(metadata.get("nova_product") or "")
+    if product and product != AGENT_PRODUCT:
+        return {"ok": True, "handled": False, "result": "unrelated"}
+    mode = _subscription_webhook_mode(lifecycle=True)
+    if not _mode_ready(mode, event, checkout_mode=agent_checkout_mode()):
+        return {"ok": True, "handled": False, "result": "subscription_confirmation_gated"}
+    subscription = obj.get("id")
+    customer = _stripe_customer(obj.get("customer"))
+    if not isinstance(subscription, str) or not subscription.startswith("sub_") or customer is None:
+        if product == AGENT_PRODUCT:
+            raise HTTPException(status_code=503, detail="Subscription lifecycle identity required")
+        return {"ok": True, "handled": False, "result": "unrelated"}
+    matches = db.query(MarketingWebsiteLead).filter(
+        MarketingWebsiteLead.lead_type == "anonymous_operations",
+        MarketingWebsiteLead.service_plan.in_(SUBSCRIPTION_PLANS),
+        MarketingWebsiteLead.stripe_subscription_id == subscription,
+        MarketingWebsiteLead.stripe_customer_id == customer,
+    ).with_for_update().limit(2).all()
+    if len(matches) != 1:
+        db.rollback()
+        if product == AGENT_PRODUCT:
+            raise HTTPException(status_code=503, detail="Unique subscription lifecycle binding required")
+        return {"ok": True, "handled": False, "result": "unrelated"}
+    lead = matches[0]
+    event_type = str(event.get("type") or "")
+    status = str(obj.get("status") or "")
+    if event_type == "customer.subscription.deleted" or status in {
+        "canceled", "cancelled", "unpaid", "incomplete_expired",
+    }:
+        _revoke_subscription_access(lead, "canceled")
+        result = "subscription_access_revoked"
+    elif status == "active" and obj.get("cancel_at_period_end") is True and lead.payment_status == "paid":
+        result = "cancel_scheduled"
+    else:
+        result = "subscription_update_ignored"
+    db.commit()
+    return {"ok": True, "handled": True, "result": result, "mode": mode, "lead_id": lead.id}
 
 logger = logging.getLogger("amicor.marketing.routes")
 
@@ -292,7 +433,16 @@ def create_nova_agent_checkout(
     if plan["mode"] not in {"payment", "subscription"}:
         raise HTTPException(status_code=422, detail="This starting option does not require checkout")
 
+    checkout_mode = agent_checkout_mode()
+    from app.core.nova.work_revenue.operations_acceptance import customer_sales_or_acceptance
+    if checkout_mode == "live_gated" or (
+        checkout_mode == "live" and not customer_sales_or_acceptance()
+    ):
+        raise HTTPException(status_code=503, detail="Secure checkout is not available yet.")
+
     if lead.checkout_url and lead.stripe_checkout_session_id and lead.payment_status == "pending":
+        if checkout_mode in {"live", "test"} and not lead.stripe_checkout_session_id.startswith(f"cs_{checkout_mode}_"):
+            raise HTTPException(status_code=409, detail="Existing checkout belongs to a different Stripe mode.")
         return {
             "checkout_url": lead.checkout_url,
             "checkout_session_id": lead.stripe_checkout_session_id,
@@ -371,15 +521,11 @@ async def nova_agent_stripe_webhook(
     # Refund/dispute objects need not carry checkout metadata. Match only the
     # exact previously verified PaymentIntent, and serialize with success updates.
     if event_type in REVERSALS:
-        if (os.getenv("APP_ENV") != "staging"
-                or os.getenv("AMICOR_ENVIRONMENT") != "staging"
-                or os.getenv("NOVA_OPERATIONS_STARTER_BINDING_ENABLED") != "true"
-                or os.getenv("NOVA_STRIPE_LIVE_ENABLED", "").lower() == "true"
-                or os.getenv("NOVA_OPERATIONS_CUSTOMER_SALES_ENABLED", "").lower() == "true"
-                or event.get("livemode") is not False
-                or agent_checkout_mode() != "test"):
-            return {"ok": True, "handled": False, "result": "starter_staging_only"}
-        evidence = reversal_evidence(event_type, obj)
+        mode = _operations_webhook_mode(lifecycle=True)
+        expected_live = mode == "live"
+        if not _mode_ready(mode, event, checkout_mode=agent_checkout_mode()):
+            return {"ok": True, "handled": False, "result": "starter_confirmation_gated"}
+        evidence = reversal_evidence(event_type, obj, expected_livemode=expected_live)
         if evidence is None:
             return {"ok": True, "handled": False, "result": "reversal_evidence_unverified"}
         intent, state = evidence
@@ -389,6 +535,12 @@ async def nova_agent_stripe_webhook(
             MarketingWebsiteLead.starter_payment_intent_id == intent,
         ).with_for_update().limit(2).all()
         if len(matches) != 1:
+            if len(matches) == 0:
+                subscription_reversal = _apply_subscription_reversal(
+                    db, event, obj, state,
+                )
+                if subscription_reversal is not None:
+                    return subscription_reversal
             db.rollback()
             # Retry unmatched events rather than acknowledge a reversal that
             # might have arrived before the checkout success notification.
@@ -406,8 +558,53 @@ async def nova_agent_stripe_webhook(
         matched.starter_entitlement_state = transition_entitlement(
             matched.starter_entitlement_state, state,
         )
+        record_operations_revenue_event(
+            db, event_id=str(event.get("id") or ""), event_type=event_type,
+            lead_id=matched.id, plan="starter_49", obj=obj, lifecycle=True,
+        )
         db.commit()
-        return {"ok": True, "handled": True, "result": "starter_entitlement_blocked"}
+        return {"ok": True, "handled": True, "result": "starter_entitlement_blocked", "mode": mode}
+
+    if event_type == "invoice.paid":
+        # Checkout owns first-payment confirmation. Renewal events do not
+        # create orders, elevate lead status, or reactivate revoked access.
+        binding = renewal_invoice_binding(obj)
+        if binding is None:
+            return {"ok": True, "handled": False, "result": "not_verified_renewal"}
+        mode = _subscription_webhook_mode(lifecycle=True)
+        expected_live = mode == "live"
+        if not _mode_ready(mode, event, checkout_mode=agent_checkout_mode()):
+            return {"ok": True, "handled": False, "result": "subscription_confirmation_gated"}
+        subscription, customer = binding
+        matches = (
+            db.query(MarketingWebsiteLead)
+            .filter(
+                MarketingWebsiteLead.lead_type == "anonymous_operations",
+                MarketingWebsiteLead.service_plan.in_(SUBSCRIPTION_PLANS),
+                MarketingWebsiteLead.stripe_subscription_id == subscription,
+                MarketingWebsiteLead.stripe_customer_id == customer,
+            ).with_for_update().populate_existing().limit(2).all()
+        )
+        if len(matches) != 1 or not matches[0].stripe_checkout_session_id:
+            db.rollback()
+            return {"ok": True, "handled": False, "result": "renewal_order_unbound"}
+        lead = matches[0]
+        if not renewal_invoice_matches(lead.service_plan, obj, expected_livemode=expected_live):
+            db.rollback()
+            return {"ok": True, "handled": False, "result": "renewal_invoice_mismatch"}
+        # Persist the canonical subscription reference, even on newer Stripe
+        # invoice versions where it is not a top-level property.
+        written = record_operations_revenue_event(
+            db, event_id=str(event.get("id") or ""), event_type=event_type,
+            lead_id=lead.id, plan=lead.service_plan, obj={**obj, "subscription": subscription},
+            amount_cents=obj["amount_paid"], lifecycle=True,
+        )
+        db.commit()
+        return {"ok": True, "handled": True, "result": "renewal_processed",
+                "revenue_recorded": written}
+
+    if event_type in _SUBSCRIPTION_LIFECYCLE:
+        return _apply_subscription_lifecycle(db, event, obj)
 
     metadata = obj.get("metadata") if isinstance(obj.get("metadata"), dict) else {}
     if str(metadata.get("nova_product") or "") != AGENT_PRODUCT:
@@ -423,14 +620,10 @@ async def nova_agent_stripe_webhook(
     # customer, 4,900-cent USD payment, and plan. Invoice events can never
     # authorize the one-time Starter Task.
     if lead.service_plan == "starter_49":
-        if (os.getenv("APP_ENV") != "staging"
-                or os.getenv("AMICOR_ENVIRONMENT") != "staging"
-                or os.getenv("NOVA_OPERATIONS_STARTER_BINDING_ENABLED") != "true"
-                or os.getenv("NOVA_STRIPE_LIVE_ENABLED", "").lower() == "true"
-                or os.getenv("NOVA_OPERATIONS_CUSTOMER_SALES_ENABLED", "").lower() == "true"
-                or event.get("livemode") is not False
-                or agent_checkout_mode() != "test"):
-            return {"ok": True, "handled": False, "result": "starter_staging_only"}
+        mode = _operations_webhook_mode(lifecycle=True)
+        expected_live = mode == "live"
+        if not _mode_ready(mode, event, checkout_mode=agent_checkout_mode()):
+            return {"ok": True, "handled": False, "result": "starter_confirmation_gated"}
         outcome = starter_checkout_outcome(lead, event_type, obj, metadata)
         if outcome == "paid":
             # Signed checkout identity is already matched above. A unique,
@@ -452,41 +645,55 @@ async def nova_agent_stripe_webhook(
             # restore an entitlement that was revoked for refund or dispute.
             if lead.starter_entitlement_state == "active":
                 lead.status = "qualified"
+            record_operations_revenue_event(
+                db, event_id=str(event.get("id") or ""), event_type=event_type,
+                lead_id=lead.id, plan="starter_49", obj=obj, amount_cents=4900,
+                lifecycle=True,
+            )
             db.commit()
-            return {"ok": True, "handled": True, "result": "paid", "lead_id": lead.id}
+            return {"ok": True, "handled": True, "result": "paid", "lead_id": lead.id, "mode": mode}
         if outcome in {"pending", "failed", "expired"}:
             lead.payment_status = outcome
             db.commit()
-            return {"ok": True, "handled": True, "result": outcome, "lead_id": lead.id}
+            return {"ok": True, "handled": True, "result": outcome, "lead_id": lead.id, "mode": mode}
         return {"ok": True, "handled": False, "result": outcome}
 
-    result = "ignored"
-    if event_type == "checkout.session.completed":
-        payment_status = str(obj.get("payment_status") or "")
-        if payment_status in {"paid", "no_payment_required"}:
+    if lead.service_plan in {"launch_99", "business_299"}:
+        mode = _subscription_webhook_mode(lifecycle=True)
+        expected_live = mode == "live"
+        if not _mode_ready(mode, event, checkout_mode=agent_checkout_mode()):
+            return {"ok": True, "handled": False, "result": "subscription_confirmation_gated"}
+        outcome = subscription_checkout_outcome(
+            lead, event_type, obj, metadata, expected_livemode=expected_live,
+        )
+        if outcome == "paid":
+            subscription = subscription_id_from_object(obj)
+            if not subscription or (lead.stripe_subscription_id and lead.stripe_subscription_id != subscription):
+                return {"ok": True, "handled": False, "result": "subscription_id_unverified"}
+            if lead.payment_status in _SUBSCRIPTION_ACCESS_BLOCKS:
+                record_operations_revenue_event(
+                    db, event_id=str(event.get("id") or ""), event_type=event_type,
+                    lead_id=lead.id, plan=lead.service_plan, obj=obj, lifecycle=True,
+                )
+                db.commit()
+                return {"ok": True, "handled": True, "result": "subscription_access_revoked", "lead_id": lead.id, "mode": mode}
+            lead.stripe_subscription_id = subscription
             lead.payment_status = "paid"
             lead.status = "qualified"
-            subscription = obj.get("subscription")
-            if isinstance(subscription, dict):
-                subscription = subscription.get("id")
-            if subscription:
-                lead.stripe_subscription_id = str(subscription)
-            result = "paid"
-        else:
-            lead.payment_status = "pending"
-            result = "checkout_completed_pending"
-    elif event_type in {"checkout.session.async_payment_failed", "invoice.payment_failed"}:
-        lead.payment_status = "failed"
-        result = "payment_failed"
-    elif event_type == "checkout.session.expired":
-        lead.payment_status = "expired"
-        result = "checkout_expired"
-    elif event_type == "invoice.paid":
-        lead.payment_status = "paid"
-        result = "renewal_paid"
+            record_operations_revenue_event(
+                db, event_id=str(event.get("id") or ""), event_type=event_type,
+                lead_id=lead.id, plan=lead.service_plan, obj=obj, lifecycle=True,
+            )
+            db.commit()
+            return {"ok": True, "handled": True, "result": "paid", "lead_id": lead.id, "mode": mode}
+        if outcome in {"pending", "failed", "expired"}:
+            lead.payment_status = outcome
+            db.commit()
+            return {"ok": True, "handled": True, "result": outcome, "lead_id": lead.id, "mode": mode}
+        return {"ok": True, "handled": False, "result": outcome}
 
-    db.commit()
-    return {"ok": True, "handled": True, "result": result, "lead_id": lead.id}
+    # Free Scope Check and review-only leads never receive paid confirmation here.
+    return {"ok": True, "handled": False, "result": "non_billable_plan"}
 
 @router.get("/admin/leads")
 def list_marketing_leads(

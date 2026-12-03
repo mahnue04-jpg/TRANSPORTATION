@@ -47,6 +47,7 @@ ROLE_COMPLIANCE_OFFICER = "compliance_officer"
 ROLE_SUPERVISOR = "supervisor"
 ROLE_DRIVER_SUPPORT = "driver_support"
 ROLE_MEDICAL_COORDINATOR = "medical_coordinator"
+ROLE_OPERATIONS_CUSTOMER = "operations_customer"
 VALID_ROLES = {
     ROLE_ADMIN,
     ROLE_DISPATCHER,
@@ -60,6 +61,7 @@ VALID_ROLES = {
     ROLE_SUPERVISOR,
     ROLE_DRIVER_SUPPORT,
     ROLE_MEDICAL_COORDINATOR,
+    ROLE_OPERATIONS_CUSTOMER,
 }
 DEFAULT_ROLE = ROLE_STAFF
 
@@ -232,6 +234,7 @@ ROLE_DEFAULT_AUTHORIZED: dict[str, tuple[str, ...]] = {
     ROLE_DRIVER_SUPPORT: (ROLE_DRIVER_SUPPORT, ROLE_STAFF),
     ROLE_MEDICAL_COORDINATOR: (ROLE_MEDICAL_COORDINATOR, ROLE_STAFF),
     ROLE_ANALYTICS_READONLY: (ROLE_ANALYTICS_READONLY,),
+    ROLE_OPERATIONS_CUSTOMER: (ROLE_OPERATIONS_CUSTOMER,),
 }
 
 
@@ -359,6 +362,10 @@ def apply_operator_role_grants() -> list[dict[str, str]]:
 
 def ensure_auth_schema() -> None:
     """Apply lightweight auth schema upgrades for existing deployments."""
+    from app.deployment.operations_production_startup import operations_production_startup_mode
+
+    if operations_production_startup_mode():
+        return
     from app.db.session import engine
 
     inspector = inspect(engine)
@@ -393,6 +400,11 @@ def ensure_auth_schema() -> None:
 
 def seed_default_users() -> list[dict[str, str]]:
     """Ensure baseline test users exist and return seeded account metadata."""
+    from app.deployment.operations_production_startup import operations_production_startup_mode
+
+    if operations_production_startup_mode():
+        logger.info("Operations production startup skipped demo account seed.")
+        return []
     from app.db.models import User as UserModel
     from app.db.session import SessionLocal
     from app.modules.health_isf.models import ensure_health_isf_schema
@@ -1144,6 +1156,8 @@ def register(req: RegisterRequest, request: Request, db: Session = Depends(get_d
     role = normalize_role(req.role)
     if role in {ROLE_ADMIN, ROLE_SUPER_ADMIN_SUPPORT}:
         raise HTTPException(status_code=403, detail="Privileged roles cannot self-register")
+    if role == ROLE_OPERATIONS_CUSTOMER:
+        raise HTTPException(status_code=403, detail="Operations customers register through Nova Operations")
 
     organization_id, organization_name = _resolve_registration_organization(db, req.organization_name)
     authorized_roles = ROLE_DEFAULT_AUTHORIZED.get(role, (role,))
