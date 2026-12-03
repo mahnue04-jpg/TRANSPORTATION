@@ -20,7 +20,7 @@ from app.db.models import User
 from app.core.nova.work_revenue.models import NovaWorkSchedulerJob
 from app.helpers import now, uuid4
 
-from app.core.nova.v3.autopilot_staging_guard import inspect_configuration, FORBIDDEN_DATABASES
+from app.core.nova.v3.autopilot_staging_guard import inspect_configuration, FORBIDDEN_DATABASES, two_hour_period
 LOCK_NAMESPACE = "amicor:nova:work-revenue:scheduled-discovery"
 
 
@@ -199,7 +199,9 @@ def inspect_staging_schedule_health(
         return {**base, "status": "BLOCKED", "reason": "isolated_postgresql_required"}
 
     due_date = local.date() if local.hour >= 5 else (local - timedelta(days=1)).date()
-    period = "AUTO_DISCOVERY:" + due_date.isoformat()
+    two_hour = str(config.get("NOVA_WORK_AUTOPILOT_TWO_HOUR_STAGING") or "").lower() == "true"
+    due_period = two_hour_period(at) if two_hour else due_date.isoformat()
+    period = "AUTO_DISCOVERY:" + due_period
     with engine.connect() as connection:
         actual = connection.execute(text("SELECT current_database()")).scalar_one()
         if actual != db_name:
@@ -223,7 +225,7 @@ def inspect_staging_schedule_health(
     status, reason = outcome.get(state, ("NEEDS_OPERATOR_REVIEW", "unexpected_run_state"))
     return {
         **base, "status": status, "reason": reason,
-        "last_due_period": due_date.isoformat(),
+        "last_due_period": due_period,
         "recorded_status": state,
         "complete_customer_workflow_verified": False,
     }
