@@ -22,6 +22,7 @@ async function authorize(request,env){
   const jwt=request.headers.get("Cf-Access-Jwt-Assertion")||"";
   const parts=jwt.split(".");
   if(parts.length!==3||parts.some(p=>!p||p.length>12000))return {status:403,reason:"missing_or_invalid_access_assertion"};
+  let validationStage="decode_assertion";
   try{
     const header=parse(parts[0]),body=parse(parts[1]);
     if(header.alg!=="RS256"||typeof header.kid!=="string"||header.kid.length>256)return {status:403,reason:"unsupported_access_token_header"};
@@ -32,17 +33,24 @@ async function authorize(request,env){
        (body.nbf!==undefined&&(typeof body.nbf!=="number"||body.nbf>now))||
        (body.iat!==undefined&&(typeof body.iat!=="number"||body.iat>now+60)))return {status:403,reason:"access_token_time_invalid"};
     if(String(body.email||"").toLowerCase()!==owner)return {status:403,reason:"owner_identity_mismatch"};
+    validationStage="fetch_signing_keys";
     const response=await fetch(domain+"/cdn-cgi/access/certs",{redirect:"error"});
     if(!response.ok)return {status:503};
+    validationStage="read_signing_keys";
     const certs=await response.json();
     const jwk=(Array.isArray(certs.keys)?certs.keys:[]).find(k=>k.kid===header.kid&&k.kty==="RSA");
     if(!jwk)return {status:403,reason:"access_signing_key_not_found"};
+    validationStage="import_signing_key";
     const key=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
+    validationStage="verify_signature";
     const sig=decode(parts[2]);
     const message=new TextEncoder().encode(parts[0]+"."+parts[1]);
     const valid=await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,sig,message);
     return {status:valid?200:403,...(valid?{}:{reason:"access_signature_invalid"})};
-  }catch{return {status:403,reason:"access_token_validation_failed"};}
+  }catch{
+    console.warn("Growth owner Access validation failed", {stage:validationStage});
+    return {status:403,reason:"access_token_validation_failed"};
+  }
 }
 export async function onRequest(context){
   const {request,env}=context;
