@@ -98,10 +98,10 @@ PRODUCTS = [
     _item(
         id="nova-operations-agent",
         name="Nova Operations Agent",
-        status="Supervised release",
-        table_status="SUPERVISED RELEASE",
-        summary="Digital operations, research and task support with human review.",
-        claim="Public demo, account trial, and scoped digital work requests.",
+        status="Paid plans available",
+        table_status="PAID PLANS AVAILABLE",
+        summary="Self-service workspace from $9.99/month, plus scoped digital operations, research and managed task support with human review. No free trial.",
+        claim="Free scope check and four paid packages. Sign in to purchase; no free trial.",
         href="/nova-operations/",
         art="card-operations.jpg",
         alt="Conceptual illustration of a digital operations workspace with people reviewing a workflow. Not a live screenshot.",
@@ -289,6 +289,8 @@ def card_action(product: dict) -> tuple[str, str]:
         return ("Try free preview", product["href"])
     if product["id"] == "cfss-budget-copilot":
         return ("Try fictional demo", product["href"])
+    if product["id"] == "nova-operations-agent":
+        return ("Compare plans and purchase", product["href"] + "#plans")
     if product["id"] == "nova-growth-agent":
         return ("Request early access", product["href"])
     unfinished = any(token in status for token in ("in development", "future hardware", "coming soon")) or "coming soon" in table
