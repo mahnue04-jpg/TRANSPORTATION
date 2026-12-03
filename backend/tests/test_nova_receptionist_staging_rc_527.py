@@ -145,7 +145,9 @@ def test_media_stream_plan_builds_twiml_but_connect_refused(monkeypatch):
     assert plan.live_allowed is False
     twiml = build_connect_stream_twiml(plan)
     assert "<Connect>" in twiml and "<Stream" in twiml
-    assert "wss://nova-receptionist-staging-h799.onrender.com" in twiml
+    assert 'track="inbound_track"' in twiml
+    assert "both_tracks" not in twiml
+    assert "wss://nova-receptionist-staging-h799.onrender.com/api/nova/growth-agent/voice/twilio/media-stream\"" in twiml
     probe = refuse_or_describe_live_connect()
     assert probe["accepted"] is False
     assert probe["code"] == "VOICE_MEDIA_NOT_PREPARED"

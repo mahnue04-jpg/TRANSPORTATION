@@ -24,7 +24,15 @@ from app.core.nova.growth_agent.flags import REAL_VOICE
 from app.core.nova.growth_agent.models import GaVoiceAgentMapping
 from app.core.nova.growth_agent.receptionist_router import twilio_voice_webhook
 from app.core.nova.growth_agent.schema_ensure import ensure_growth_agent_schema
+from app.core.nova.growth_agent.errors import GrowthAgentError
+from app.core.nova.growth_agent.models import GaContact, GaOwnerNotification
+from app.core.nova.growth_agent.voice.inbound import signed_media_stream_authorized
 from app.core.nova.growth_agent.voice.live_controls import reserve_attempt_budget
+from app.core.nova.growth_agent.voice.media_transport import (
+    parse_twilio_stream_start,
+    plan_bidirectional_audio,
+)
+from app.core.nova.growth_agent.voice.ops import ServiceBackedGrowthVoiceOps
 from app.core.nova.growth_agent.voice.media_stream_session import (
     ROSE_GARDEN_GREETING,
     ROSE_GARDEN_INSTRUCTIONS,
@@ -33,6 +41,8 @@ from app.core.nova.growth_agent.voice.openai_realtime import (
     OpenAIRealtimeBridge,
     build_session_update,
     realtime_connect_headers,
+    realtime_delta_to_twilio_media,
+    twilio_media_to_realtime_append,
 )
 from app.core.nova.growth_agent.voice.twilio_signature import compute_twilio_signature
 from app.db.session import Base
@@ -167,7 +177,11 @@ def test_open_window_stale_kill_switch_returns_bidirectional_twiml(db, monkeypat
     assert status == 200
     assert "<Connect>" in body
     assert "<Stream" in body
-    assert 'track="both_tracks"' in body
+    assert 'track="inbound_track"' in body
+    assert "both_tracks" not in body
+    assert "outbound_track" not in body
+    assert "?" not in body.split("url=\"", 1)[1].split("\"", 1)[0]
+    assert 'name="CallSid" value="CA503open"' in body
     assert "wss://nova-receptionist-staging-h799.onrender.com/api/nova/growth-agent/voice/twilio/media-stream" in body
     assert mapping.kill_switch is False
     assert mapping.meta_json["allowed_callers"] == ["+16128070683"]
@@ -199,6 +213,22 @@ def test_realtime_greeting_is_armed_while_real_voice_stays_false(monkeypatch):
     headers = realtime_connect_headers("test")
     assert "OpenAI-Beta" not in headers
     assert headers["Authorization"] == "Bearer test"
+    assert update["session"]["audio"]["input"]["turn_detection"]["type"] == "server_vad"
+    bridge.stream_sid = "MZstream"
+    clear_frames = bridge.on_realtime_message(
+        '{"type":"input_audio_buffer.speech_started"}'
+    )
+    assert clear_frames == [{"event": "clear", "streamSid": "MZstream"}]
+    media = bridge.on_realtime_message(
+        '{"type":"response.output_audio.delta","delta":"AAAA"}'
+    )
+    assert media[0]["event"] == "media"
+    assert media[0]["streamSid"] == "MZstream"
+    assert media[0]["media"]["payload"] == "AAAA"
+    appended = twilio_media_to_realtime_append("AAAA")
+    assert appended == {"type": "input_audio_buffer.append", "audio": "AAAA"}
+    echoed = realtime_delta_to_twilio_media(stream_sid="MZstream", payload_b64="AAAA")
+    assert echoed["media"]["payload"] == "AAAA"
     assert REAL_VOICE is False
 
 
@@ -213,3 +243,67 @@ def test_prior_window_attempt_does_not_consume_the_new_window(db, monkeypatch):
     status, body = _post(db, call_sid="CAnewwindow")
     assert status == 200
     assert "<Connect>" in body
+    assert signed_media_stream_authorized(db, "CAnewwindow") is True
+    assert signed_media_stream_authorized(db, "CAmissing") is False
+
+
+def test_connect_stream_rejects_both_tracks_and_outbound_track():
+    for track in ("both_tracks", "outbound_track", ""):
+        with pytest.raises(GrowthAgentError) as exc:
+            plan_bidirectional_audio(
+                public_base="https://nova-receptionist-staging-h799.onrender.com",
+                call_sid="CAtrack",
+                track=track,
+            )
+        assert exc.value.code == "VOICE_STREAM_TRACK_INVALID"
+
+
+def test_stream_start_requires_pcmu_8khz_and_carries_call_identity():
+    parsed = parse_twilio_stream_start(
+        {
+            "event": "start",
+            "streamSid": "MZouter",
+            "start": {
+                "streamSid": "MZinner",
+                "callSid": "CAstart",
+                "mediaFormat": {"encoding": "audio/x-mulaw", "sampleRate": 8000, "channels": 1},
+                "customParameters": {"To": "+17633437114", "From": "+16128070683"},
+            },
+        }
+    )
+    assert parsed["format_ok"] is True
+    assert parsed["call_sid"] == "CAstart"
+    assert parsed["stream_sid"] == "MZinner"
+    assert parsed["to_number"].endswith("7114")
+    assert parsed["from_number"].endswith("0683")
+    rejected = parse_twilio_stream_start(
+        {
+            "event": "start",
+            "start": {
+                "callSid": "CAbad",
+                "streamSid": "MZbad",
+                "mediaFormat": {"encoding": "audio/x-mulaw", "sampleRate": 16000, "channels": 1},
+            },
+        }
+    )
+    assert rejected["format_ok"] is False
+
+
+def test_live_inquiry_persists_contact_and_queues_owner_notice(db):
+    ops = ServiceBackedGrowthVoiceOps(db)
+    captured = ops.capture_live_inquiry(
+        organization_id="rose-garden",
+        phone="+16128070683",
+        name="Rose Caller",
+        notes="Asking about a visit tomorrow",
+        call_sid="CAinquiry",
+    )
+    db.commit()
+    assert captured["owner_notification_queued"] is True
+    contact = db.query(GaContact).filter_by(organization_id="rose-garden").one()
+    assert contact.display_name == "Rose Caller"
+    assert "Asking about a visit tomorrow" in (contact.notes or "")
+    notice = db.query(GaOwnerNotification).one()
+    assert notice.event_type == "voice_inquiry"
+    assert notice.provider == "mock_email"
+    assert "Asking about a visit" in str(notice.payload_redacted_json.get("inquiry"))

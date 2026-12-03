@@ -210,6 +210,23 @@ def find_webhook_event(
     )
 
 
+def signed_media_stream_authorized(db: Session, call_sid: str) -> bool:
+    """True only after a signature-valid webhook has already admitted this call.
+
+    Twilio does not sign the Media Stream WebSocket. The signed voice webhook is
+    the authentication gate, and the socket may continue only for that CallSid.
+    """
+    sid = str(call_sid or "").strip()
+    if not sid:
+        return False
+    row = (
+        db.query(GaVoiceWebhookEvent)
+        .filter_by(provider=PROVIDER_TWILIO, call_sid=sid, signature_valid=True)
+        .first()
+    )
+    return row is not None
+
+
 def record_webhook_event(
     db: Session,
     *,

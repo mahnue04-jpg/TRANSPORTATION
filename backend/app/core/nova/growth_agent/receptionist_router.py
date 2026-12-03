@@ -790,66 +790,72 @@ async def twilio_media_stream_ws(websocket: WebSocket) -> None:
     mapping = None
     live_session_started = False
     try:
-        called = normalize_e164(str(query.get("To") or query.get("called_number") or ""))
-        mapping = None
-        if called:
-            mapping = (
-                db.query(GaVoiceAgentMapping)
-                .filter_by(provider="twilio", external_number=called)
-                .one_or_none()
-            )
-        if mapping is None:
-            # Simulator-only ephemeral mapping for synthetic WS tests.
-            if not simulator_mode:
-                await websocket.close(code=1008, reason="VOICE_UNKNOWN_NUMBER")
-                return
-            org = str(query.get("organization_id") or "simulator-org")
-            mapping = GaVoiceAgentMapping(
-                id=uuid4().hex,
-                organization_id=org,
-                provider="twilio",
-                external_number=called or f"+1555{uuid4().hex[:7]}",
-                agent_label="media-stream-simulator",
-                active=True,
-                kill_switch=False,
-                daily_call_limit=100,
-                meta_json={"simulated": True},
-            )
-            db.add(mapping)
-            db.flush()
-
         live_realtime = (
             (not simulator_mode)
             and live_voice_transport_allowed()
             and openai_realtime_provider_selected()
         )
-        ops = ServiceBackedGrowthVoiceOps(db)
-        stream_sid = f"MZ{uuid4().hex[:16]}"
-        session = create_media_stream_session(
-            db,
-            mapping=mapping,
-            growth_ops=ops,  # type: ignore[arg-type]
-            stt=SyntheticSpeechToText(),
-            tts=SyntheticTextToSpeech(),
-            call_sid=call_sid,
-            stream_sid=stream_sid,
-            simulated=simulator_mode,
-        )
-
-        live_session_started = False
         if live_realtime:
-            live_session_started = True
+            from app.core.nova.growth_agent.voice.inbound import signed_media_stream_authorized
             from app.core.nova.growth_agent.voice.media_stream_session import (
                 ROSE_GARDEN_INSTRUCTIONS,
             )
+            from app.core.nova.growth_agent.voice.media_transport import parse_twilio_stream_start
 
-            instructions = ROSE_GARDEN_INSTRUCTIONS
+            start_message: dict[str, Any] | None = None
+            while start_message is None:
+                raw = await websocket.receive_text()
+                try:
+                    incoming = json.loads(raw)
+                except json.JSONDecodeError:
+                    continue
+                event = str(incoming.get("event") or "")
+                if event == "connected":
+                    continue
+                if event == "start":
+                    start_message = incoming
+                    break
+                if event == "stop":
+                    return
+            identity = parse_twilio_stream_start(start_message)
+            if not identity["format_ok"] or not identity["call_sid"] or not identity["stream_sid"]:
+                await websocket.close(code=1008, reason="VOICE_MEDIA_FORMAT")
+                return
+            called = normalize_e164(str(identity["to_number"]))
+            caller_phone = normalize_e164(str(identity["from_number"]))
+            call_sid = str(identity["call_sid"])
+            mapping = (
+                db.query(GaVoiceAgentMapping)
+                .filter_by(provider="twilio", external_number=called)
+                .one_or_none()
+                if called
+                else None
+            )
+            if mapping is None:
+                await websocket.close(code=1008, reason="VOICE_UNKNOWN_NUMBER")
+                return
+            if not signed_media_stream_authorized(db, call_sid):
+                await websocket.close(code=1008, reason="VOICE_STREAM_UNSIGNED")
+                return
+
+            ops = ServiceBackedGrowthVoiceOps(db)
+            session = create_media_stream_session(
+                db,
+                mapping=mapping,
+                growth_ops=ops,  # type: ignore[arg-type]
+                stt=SyntheticSpeechToText(),
+                tts=SyntheticTextToSpeech(),
+                call_sid=call_sid,
+                stream_sid=str(identity["stream_sid"]),
+                simulated=False,
+            )
+            live_session_started = True
             bridge = OpenAIRealtimeBridge(
-                instructions=instructions,
+                instructions=ROSE_GARDEN_INSTRUCTIONS,
                 simulated=False,
                 voice=str(os.getenv("NOVA_GA_OPENAI_REALTIME_VOICE") or "marin"),
             )
-            # Blocking connect in a worker thread so the ASGI loop stays responsive.
+            bridge.stream_sid = session.stream_sid
             await asyncio.to_thread(bridge.connect)
             started = time.monotonic()
             max_seconds = min(120, int((mapping.meta_json or {}).get("max_call_seconds") or 120))
@@ -878,7 +884,6 @@ async def twilio_media_stream_ws(websocket: WebSocket) -> None:
 
                     transcript = caller_transcript_from_realtime(oai_message)
                     if transcript:
-                        caller_phone = normalize_e164(str(query.get("From") or ""))
                         ops.capture_live_inquiry(
                             organization_id=mapping.organization_id,
                             phone=caller_phone or None,
@@ -897,29 +902,16 @@ async def twilio_media_stream_ws(websocket: WebSocket) -> None:
                     except json.JSONDecodeError:
                         continue
                     event = str(message.get("event") or "")
-                    if event == "start":
-                        start = message.get("start") or {}
-                        session.stream_sid = str(start.get("streamSid") or session.stream_sid or "")
-                        bridge.stream_sid = session.stream_sid
-                        custom = start.get("customParameters") or {}
-                        # Prefer stream custom params for To/From when present.
-                        to_param = normalize_e164(str(custom.get("To") or called or ""))
-                        if to_param and mapping.external_number != to_param:
-                            remapped = (
-                                db.query(GaVoiceAgentMapping)
-                                .filter_by(provider="twilio", external_number=to_param)
-                                .one_or_none()
-                            )
-                            if remapped is not None:
-                                mapping = remapped
-                                session.mapping = remapped
-                    elif event == "media":
+                    if event == "media":
                         if mapping.kill_switch:
                             session.emergency_shutdown("kill_switch")
                             db.commit()
                             break
                         session.assert_within_ceilings()
                         media = message.get("media") or {}
+                        track = str(media.get("track") or "inbound")
+                        if track not in {"inbound", "inbound_track", ""}:
+                            continue
                         payload = str(media.get("payload") or "")
                         if payload:
                             await asyncio.to_thread(bridge.on_twilio_media, payload)
@@ -935,6 +927,46 @@ async def twilio_media_stream_ws(websocket: WebSocket) -> None:
                     pass
                 bridge.close()
             return
+
+        called = normalize_e164(str(query.get("To") or query.get("called_number") or ""))
+        mapping = None
+        if called:
+            mapping = (
+                db.query(GaVoiceAgentMapping)
+                .filter_by(provider="twilio", external_number=called)
+                .one_or_none()
+            )
+        if mapping is None:
+            if not simulator_mode:
+                await websocket.close(code=1008, reason="VOICE_UNKNOWN_NUMBER")
+                return
+            org = str(query.get("organization_id") or "simulator-org")
+            mapping = GaVoiceAgentMapping(
+                id=uuid4().hex,
+                organization_id=org,
+                provider="twilio",
+                external_number=called or f"+1555{uuid4().hex[:7]}",
+                agent_label="media-stream-simulator",
+                active=True,
+                kill_switch=False,
+                daily_call_limit=100,
+                meta_json={"simulated": True},
+            )
+            db.add(mapping)
+            db.flush()
+
+        ops = ServiceBackedGrowthVoiceOps(db)
+        stream_sid = f"MZ{uuid4().hex[:16]}"
+        session = create_media_stream_session(
+            db,
+            mapping=mapping,
+            growth_ops=ops,  # type: ignore[arg-type]
+            stt=SyntheticSpeechToText(),
+            tts=SyntheticTextToSpeech(),
+            call_sid=call_sid,
+            stream_sid=stream_sid,
+            simulated=simulator_mode,
+        )
 
         while True:
             raw = await websocket.receive_text()

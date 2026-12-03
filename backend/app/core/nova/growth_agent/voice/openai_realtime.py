@@ -194,6 +194,9 @@ class OpenAIRealtimeBridge:
             return []
         event_type = str(message.get("type") or "")
         frames: list[dict[str, Any]] = []
+        # Caller speech cancels audio Twilio has already buffered for playback.
+        if event_type == "input_audio_buffer.speech_started" and self.stream_sid:
+            frames.append({"event": "clear", "streamSid": self.stream_sid})
         if event_type in {"response.output_audio.delta", "response.audio.delta"}:
             delta = str(message.get("delta") or "")
             if delta and self.stream_sid:

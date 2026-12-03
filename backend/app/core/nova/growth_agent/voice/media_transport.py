@@ -16,18 +16,48 @@ from app.core.nova.growth_agent.flags import (
 )
 
 
+# Twilio error 31941: <Connect><Stream> accepts only inbound_track.
+# Nova still speaks by sending media frames back on the same WebSocket.
+CONNECT_STREAM_TRACK = "inbound_track"
+_FORBIDDEN_CONNECT_TRACKS = frozenset({"both_tracks", "outbound_track"})
+
+
 @dataclass(frozen=True)
 class MediaStreamPlan:
     """Declarative Media Stream plan."""
 
     wss_url: str
-    track: str = "inbound_track"
+    call_sid: str
+    track: str = CONNECT_STREAM_TRACK
     status_callback_path: str = "/api/nova/growth-agent/voice/twilio/stream-status"
     simulated: bool = True
     live_allowed: bool = False
 
 
+def assert_connect_stream_track(track: str) -> str:
+    """Reject tracks Twilio will not accept on a bidirectional Connect stream."""
+    chosen = str(track or "").strip()
+    if chosen in _FORBIDDEN_CONNECT_TRACKS or chosen != CONNECT_STREAM_TRACK:
+        raise GrowthAgentError(
+            "VOICE_STREAM_TRACK_INVALID",
+            "Bidirectional Connect streams accept only inbound_track",
+            http_status=400,
+        )
+    return CONNECT_STREAM_TRACK
+
+
 def build_media_stream_wss_url(*, public_base: str, call_sid: str) -> str:
+    """WebSocket URL with no query string.
+
+    Twilio's Stream url attribute does not accept query parameters. CallSid,
+    From, and To travel as <Parameter> nouns and arrive on the start event.
+    """
+    if not str(call_sid or "").strip():
+        raise GrowthAgentError(
+            "VOICE_CALL_SID_REQUIRED",
+            "CallSid is required before a Media Stream URL is issued",
+            http_status=400,
+        )
     base = (public_base or "").strip().rstrip("/")
     if not base:
         raise GrowthAgentError(
@@ -43,23 +73,57 @@ def build_media_stream_wss_url(*, public_base: str, call_sid: str) -> str:
             http_status=400,
         )
     host = parsed.netloc
-    return f"wss://{host}/api/nova/growth-agent/voice/twilio/media-stream?CallSid={call_sid}"
+    if not host or "?" in host or "/" in host:
+        raise GrowthAgentError(
+            "VOICE_PUBLIC_URL_INVALID",
+            "Public base URL host is not usable for a Media Stream",
+            http_status=400,
+        )
+    return f"wss://{host}/api/nova/growth-agent/voice/twilio/media-stream"
 
 
 def plan_bidirectional_audio(
     *,
     public_base: str,
     call_sid: str,
-    track: str = "both_tracks",
+    track: str = CONNECT_STREAM_TRACK,
 ) -> MediaStreamPlan:
+    chosen = assert_connect_stream_track(track)
     wss = build_media_stream_wss_url(public_base=public_base, call_sid=call_sid)
     live = live_voice_transport_allowed()
     return MediaStreamPlan(
         wss_url=wss,
-        track=track,
+        call_sid=str(call_sid).strip(),
+        track=chosen,
         simulated=not live,
         live_allowed=live,
     )
+
+
+def parse_twilio_stream_start(message: dict[str, Any]) -> dict[str, Any]:
+    """Identity and media format from Twilio's Media Stream start event."""
+    start = message.get("start") if isinstance(message.get("start"), dict) else {}
+    custom = start.get("customParameters") if isinstance(start.get("customParameters"), dict) else {}
+    media = start.get("mediaFormat") if isinstance(start.get("mediaFormat"), dict) else {}
+    encoding = str(media.get("encoding") or "")
+    try:
+        sample_rate = int(media.get("sampleRate") or 0)
+    except (TypeError, ValueError):
+        sample_rate = 0
+    try:
+        channels = int(media.get("channels") or 0)
+    except (TypeError, ValueError):
+        channels = 0
+    return {
+        "call_sid": str(start.get("callSid") or custom.get("CallSid") or "").strip(),
+        "stream_sid": str(start.get("streamSid") or message.get("streamSid") or "").strip(),
+        "to_number": str(custom.get("To") or "").strip(),
+        "from_number": str(custom.get("From") or "").strip(),
+        "encoding": encoding,
+        "sample_rate": sample_rate,
+        "channels": channels,
+        "format_ok": encoding == "audio/x-mulaw" and sample_rate == 8000 and channels == 1,
+    }
 
 
 def build_connect_stream_twiml(
@@ -67,14 +131,24 @@ def build_connect_stream_twiml(
     *,
     parameters: dict[str, str] | None = None,
 ) -> str:
+    assert_connect_stream_track(plan.track)
+    if "?" in plan.wss_url or not plan.wss_url.startswith("wss://"):
+        raise GrowthAgentError(
+            "VOICE_STREAM_URL_INVALID",
+            "Connect Stream URL must be wss and must not include a query string",
+            http_status=400,
+        )
     safe_url = (
         plan.wss_url.replace("&", "&amp;")
         .replace("<", "&lt;")
         .replace(">", "&gt;")
         .replace('"', "&quot;")
     )
+    merged = {str(key): str(value) for key, value in (parameters or {}).items()}
+    if plan.call_sid and "CallSid" not in merged:
+        merged["CallSid"] = plan.call_sid
     params_xml = ""
-    for key, value in (parameters or {}).items():
+    for key, value in merged.items():
         safe_key = (
             str(key)
             .replace("&", "&amp;")
