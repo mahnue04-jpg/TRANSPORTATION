@@ -213,3 +213,30 @@ def test_schedule_health_before_5am_uses_previous_due_day(postgres):
     report = inspect_staging_schedule_health(postgres, config=CONFIG, at=early)
     assert report["status"] == "MISSING_EXPECTED_RUN"
     assert report["last_due_period"] == "2026-11-11"
+
+
+def test_two_hour_slots_persist_and_health_distinguishes_missed_run(postgres):
+    from datetime import timedelta, timezone
+    from app.core.nova.v3.scheduled_autopilot import inspect_staging_schedule_health
+
+    config = dict(CONFIG, NOVA_WORK_AUTOPILOT_TWO_HOUR_STAGING="true")
+    start = datetime(2026, 12, 3, 0, 0, tzinfo=timezone.utc)
+    calls = []
+    cycle = sample_cycle(calls)
+    first = run_staging_cycle(postgres, config=config, at=start, cycle=cycle)
+    assert first["status"] == "STAGING_CYCLE_COMPLETED"
+    repeated = run_staging_cycle(postgres, config=config, at=start + timedelta(minutes=90), cycle=cycle)
+    assert repeated["status"] == "ALREADY_RECORDED"
+    next_slot = start + timedelta(hours=2)
+    missed = inspect_staging_schedule_health(postgres, config=config, at=next_slot)
+    assert missed["status"] == "MISSING_EXPECTED_RUN"
+    assert missed["last_due_period"] == "2026-12-03T02Z"
+    second = run_staging_cycle(postgres, config=config, at=next_slot, cycle=cycle)
+    assert second["status"] == "STAGING_CYCLE_COMPLETED"
+    health = inspect_staging_schedule_health(postgres, config=config, at=next_slot)
+    assert health["status"] == "RECORDED_FOR_OWNER_REVIEW"
+    assert health["deployed_scheduler_verified"] is False
+    assert len(calls) == 2
+    with Session(postgres) as db:
+        keys = {row.period_key for row in db.query(NovaWorkSchedulerJob).all()}
+        assert keys == {"AUTO_DISCOVERY:2026-12-03T00Z", "AUTO_DISCOVERY:2026-12-03T02Z"}

@@ -27,9 +27,9 @@ def test_proposal_is_one_isolated_default_disabled_cron():
     assert service["plan"] == "0.5c-512mb"
     assert service["autoDeployTrigger"] == "off"
     assert service["rootDir"] == "backend"
-    assert service["branch"] == "cursor/wr-first-client-pipeline-931c"
+    assert service["branch"] == "feature/work-revenue-two-hour-602"
     assert "scripts/nova_work_autopilot_staging.py" in service["startCommand"]
-    assert service["schedule"] == "0 10,11 * * *"
+    assert service["schedule"] == "0 */2 * * *"
     assert "releaseCommand" not in service
     assert "preDeployCommand" not in service
     assert "disk" not in service
@@ -42,6 +42,7 @@ def test_cron_has_no_authorization_or_live_payment():
     assert env["APP_ENV"]["value"] == "staging"
     assert env["AMICOR_ENVIRONMENT"]["value"] == "staging"
     assert env["NOVA_WORK_AUTOPILOT_STAGING_ENABLED"]["value"] == "false"
+    assert env["NOVA_WORK_AUTOPILOT_TWO_HOUR_STAGING"]["value"] == "true"
     assert env["NOVA_BOOKKEEPING_DURABLE_ENABLED"]["value"] == "false"
     assert env["NOVA_OPERATIONS_DURABLE_CSV_ENABLED"]["value"] == "false"
     assert env["HEALTH_ISF_STRIPE_ENABLED"]["value"] == "false"

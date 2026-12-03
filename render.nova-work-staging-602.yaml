@@ -1,0 +1,47 @@
+# Isolated staging only. No production services or databases adopted.
+services:
+  - type: cron
+    name: nova-work-discovery-staging-602
+    runtime: python
+    region: virginia
+    plan: 0.5c-512mb
+    branch: feature/work-revenue-two-hour-602
+    rootDir: backend
+    autoDeployTrigger: "off"
+    schedule: "0 */2 * * *"
+    buildCommand: pip install -r requirements.txt
+    startCommand: PYTHONPATH=. python scripts/nova_work_autopilot_staging.py
+    envVars:
+      - key: APP_ENV
+        value: staging
+      - key: AMICOR_ENVIRONMENT
+        value: staging
+      - key: NOVA_WORK_AUTOPILOT_STAGING_ENABLED
+        value: "false"
+      - key: NOVA_WORK_AUTOPILOT_TWO_HOUR_STAGING
+        value: "true"
+      - key: NOVA_WORK_AUTOPILOT_APPROVED_DATABASE
+        value: nova_work_staging_602
+      - key: DATABASE_URL
+        fromDatabase:
+          name: nova-work-db-staging-602
+          property: connectionString
+      - key: SECRET_KEY
+        generateValue: true
+      - key: JWT_SECRET
+        generateValue: true
+      - key: NOVA_BOOKKEEPING_DURABLE_ENABLED
+        value: "false"
+      - key: NOVA_OPERATIONS_DURABLE_CSV_ENABLED
+        value: "false"
+      - key: HEALTH_ISF_STRIPE_ENABLED
+        value: "false"
+      - key: NOVA_STRIPE_LIVE_ENABLED
+        value: "false"
+databases:
+  - name: nova-work-db-staging-602
+    databaseName: nova_work_staging_602
+    region: virginia
+    plan: 0.1c-256mb
+    diskSizeGB: 1
+    ipAllowList: []

@@ -9,13 +9,11 @@ services:
     runtime: python
     region: virginia
     plan: 0.5c-512mb
-    branch: cursor/wr-first-client-pipeline-931c
+    branch: feature/work-revenue-two-hour-602
     rootDir: backend
     autoDeployTrigger: "off"
-    # Render evaluates this UTC expression TWICE daily: 10:00 + 11:00.
-    # The code runs only when one of those equals 05:00 America/Chicago.
-    # The durable owner/day lock suppresses repeats and restart replay.
-    schedule: "0 10,11 * * *"
+    # Twelve UTC slots per day; durable owner/slot lock prevents replay.
+    schedule: "0 */2 * * *"
     buildCommand: pip install --upgrade -r requirements.txt
     startCommand: PYTHONPATH=. python scripts/nova_work_autopilot_staging.py
     envVars:
@@ -25,6 +23,8 @@ services:
         value: staging
       - key: NOVA_WORK_AUTOPILOT_STAGING_ENABLED
         value: "false"
+      - key: NOVA_WORK_AUTOPILOT_TWO_HOUR_STAGING
+        value: "true"
       - key: NOVA_WORK_AUTOPILOT_APPROVED_DATABASE
         value: nova_accounting_staging
       - key: NOVA_WORK_AUTOPILOT_OWNER_ORG_ID
