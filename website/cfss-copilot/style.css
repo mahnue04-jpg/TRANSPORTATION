@@ -8,13 +8,19 @@ button,input{font:inherit}
 header{background:#102e45;color:#fff;padding:22px max(22px,calc((100vw - 1180px)/2))}
 header a{color:#fff;text-decoration:none;font-weight:800}
 header .sub{font-size:12px;color:#bfe5e8;font-weight:600;letter-spacing:.09em;text-transform:uppercase}
+header .version{margin:8px 0 0;color:#fff;font-size:14px;font-weight:800}
 main{max-width:1180px;margin:auto;padding:28px 22px 76px}
 h1{font-size:clamp(30px,4vw,49px);letter-spacing:-.04em;line-height:1.12;margin:10px 0}
 h2{font-size:20px;margin:0 0 8px}
 h3{font-size:16px;margin:0 0 5px}
-p{line-height:1.55;color:#4d6271}
+p{line-height:1.55;color:#4d6271;overflow-wrap:anywhere}
 .intro{max-width:850px}
 .topline{display:inline-flex;align-items:center;border:1px solid #a5d9d2;background:#e8f7f3;color:#195d50;border-radius:100px;font-size:12px;font-weight:800;letter-spacing:.04em;padding:7px 12px}
+.fictional-banner{margin:0 0 18px;padding:12px 14px;border:2px solid #8a5a12;background:#fff4d6;color:#3f2a08;border-radius:10px;font-size:14px;font-weight:650;line-height:1.45}
+.fictional-banner strong{color:#3f2a08}
+.accessibility-note{margin:0 0 18px;color:#243e52;font-size:14px;line-height:1.5}
+.worksheet-error{color:#9e2d2d;font-size:14px;font-weight:700;margin:8px 0 0}
+.worksheet-error:empty{display:none}
 .notice{border-left:4px solid #d2942f;background:#fff9e9;padding:13px 16px;border-radius:8px;margin:22px 0 26px;font-size:14px}
 .notice strong{display:block;margin-bottom:4px}
 .layout{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:22px;align-items:start}
@@ -29,7 +35,7 @@ input{display:block;width:100%;border:1px solid #b9cbd6;border-radius:8px;backgr
 input:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid #f0b34f;outline-offset:2px}
 input:invalid{box-shadow:none}
 .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}
-button{cursor:pointer;border:0;border-radius:10px;background:#086c74;color:white;padding:12px 16px;font-weight:800}
+button{cursor:pointer;border:0;border-radius:10px;background:#086c74;color:white;padding:12px 16px;font-weight:800;overflow-wrap:anywhere}
 button.secondary{background:#ecf3f5;color:#235368;border:1px solid #d0e1e7}
 button:disabled{opacity:.5;cursor:not-allowed}
 #error{color:#9e2d2d;font-size:14px;font-weight:700;margin-top:12px}

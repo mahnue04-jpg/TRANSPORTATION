@@ -1,7 +1,8 @@
 # AMICOR Nova — CFSS Budget Co-Pilot professional review packet
 
 **Prepared:** November 20, 2026  
-**Status:** Independent program review requested; **not DHS/FMS approved**, not for real participant financial information, not authorized for production or paid sales.  
+**Release candidate:** CFSS Budget Co-Pilot 1.4.0-rc.1, packaged December 3, 2026. Sales remain disabled. Fictional data only.  
+**Status:** Independent program review is still pending. **Not DHS/FMS approved**, not for real participant financial information, not authorized for production or paid sales. No reviewer has signed this packet.  
 **Review environment:** https://deploy-preview-564--grand-beignet-6447ea.netlify.app/cfss-copilot/  
 **Source PR:** https://github.com/mahnue04-jpg/TRANSPORTATION/pull/564
 
@@ -47,6 +48,7 @@ The reviewer should evaluate whether the app's labels, assumptions, displays, an
 8. **Accessibility.** Can a keyboard and assistive-technology user access the optional monthly inputs, calculate results, understand over-budget messaging, save/restore a **fictional** plan locally and follow result focus/scroll? Please report device/browser, not any participant details.
 9. **Privacy and storage.** Is it clear that the calculator sends no entered figures to AMICOR, that visits may appear in ordinary hosting logs, and that user-downloaded JSON/CSV files remain the person's responsibility?
 10. **Public evaluation wording.** Is any phrase still likely to imply DHS approval, FMS accreditation, eligibility determination, direct participant service, or a guarantee that projected funds may be spent?
+11. **Authorization dates and expense split (1.4.0-rc.1).** Do the optional worksheets make clear that they only fill the existing plan-month, other-recurring, and one-time fields after an explicit button, that whole months are a simplification, and that split amounts are planning buckets inside the same entered budget rather than approved purchases? Review of this item is still pending.
 
 For each **CHANGE NEEDED**, provide the specific phrase, expected compliant wording or program reference, and severity (**blocker** / **improvement**). Do not send real FMS statements, participant names, screenshots containing participant information, or financial records. Use **fictional numbers only**.
 
@@ -58,16 +60,21 @@ For each **CHANGE NEEDED**, provide the specific phrase, expected compliant word
 - A separate AMICOR feedback inquiry link asks for general comments, not participant records.
 - Owner-confirmed fictional example and CI for computation, privacy, UI controls and website build.
 
+## Release-candidate additions awaiting review
+
+Version 1.4.0-rc.1 adds an authorization-dates worksheet, an expense-split worksheet, and a whole-month forecast note through the entered end date. These aids fill the existing plan-month, other-recurring, and one-time fields only after an explicit button. They do not create an official authorization balance, approve purchases, decide eligibility, run payroll, or make AMICOR an FMS provider. Review of these additions is still pending.
+
 ## Acceptance and launch decision
 
-Review outcome: **PENDING independent CFSS/FMS-qualified reviewer**  
+Review outcome: **PENDING — review is still pending**  
 Reviewer role/qualification: _____________________  
 Date reviewed: _____________________  
 Result: [ ] Suitable for a limited *fictional-data* evaluation  [ ] Changes required  [ ] Not suitable  
 Blocking issues: _____________________  
 Corrective action and evidence: _____________________  
+Reviewer signature: _____________________ (leave blank; a blank line is not an approval)
 
-**Production deployment, public customer use, real participant data, subscription or live payments remain separate owner decisions after review.** A green automated test or visual acceptance does not constitute program or legal approval.
+**No approval is recorded in this packet.** Production deployment, public customer use, real participant data, subscription, or live payments remain separate owner decisions after review. A green automated test or visual acceptance does not constitute program or legal approval.
 
 ## Official review references
 

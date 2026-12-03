@@ -9,8 +9,11 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "website" / "cfss-copilot"
-FILES = ("index.html", "app.js", "style.css", "EVALUATION-GUIDE.md", "PROFESSIONAL-REVIEW-PACKET.md", "CUSTOMER-GUIDE-DRAFT.md")
-NOTICE = """AMICOR Nova CFSS Budget Co-Pilot — controlled evaluation only
+FILES = ("index.html", "app.js", "planning.js", "style.css", "VERSION.json", "EVALUATION-GUIDE.md", "PROFESSIONAL-REVIEW-PACKET.md", "CUSTOMER-GUIDE-DRAFT.md")
+NOTICE = """AMICOR Nova CFSS Budget Co-Pilot 1.4.0-rc.1 — fictional-data release candidate
+
+Sales are disabled. DHS approval is not claimed. Professional program review is still pending.
+AMICOR is not an FMS provider. Use fictional numbers only.
 
 Extract all files to a private folder. Open index.html in a supported browser.
 If local browser security prevents scripts from running, use a local HTTP server
@@ -29,10 +32,29 @@ def main():
     args = parser.parse_args()
     payload = {name: (SOURCE / name).read_bytes() for name in FILES}
     payload["README.txt"] = NOTICE.encode("utf-8")
+    version = json.loads(payload["VERSION.json"].decode("utf-8"))
+    expected_version = {
+        "version": "1.4.0-rc.1",
+        "salesEnabled": False,
+        "fictionalDataOnly": True,
+        "dhsApproved": False,
+    }
+    for key, expected in expected_version.items():
+        if version.get(key) != expected:
+            raise SystemExit("VERSION.json field mismatch: " + key)
     html = payload["index.html"].decode("utf-8")
     if "connect-src 'none'" not in html or "fictional" not in html.lower():
         raise SystemExit("Missing evaluation privacy/scope safeguards")
-    for test in ("cfss_calculation.mjs", "cfss_browser_click_smoke.mjs"):
+    if "1.4.0-rc.1" not in html or "https://getamicor.com/contact" not in html:
+        raise SystemExit("Missing release-candidate version or support link")
+    if b"./planning.js" not in payload["index.html"]:
+        raise SystemExit("index.html must load planning.js")
+    secret_markers = (b"sk_live_", b"BEGIN PRIVATE KEY", b"BEGIN RSA PRIVATE KEY")
+    for name, data in payload.items():
+        for marker in secret_markers:
+            if marker in data:
+                raise SystemExit("Refusing to package secret-like content in " + name)
+    for test in ("cfss_calculation.mjs", "cfss_planning_dates.mjs", "cfss_expense_split.mjs", "cfss_browser_click_smoke.mjs"):
         subprocess.run(["node", str(ROOT / "website" / "tests" / test)], cwd=ROOT, check=True)
     manifest = {"status": "fictional-data-evaluation-only", "files": {
         name: hashlib.sha256(data).hexdigest() for name, data in sorted(payload.items())}}

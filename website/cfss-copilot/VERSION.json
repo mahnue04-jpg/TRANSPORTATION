@@ -1,0 +1,7 @@
+{
+  "name": "CFSS Budget Co-Pilot",
+  "version": "1.4.0-rc.1",
+  "salesEnabled": false,
+  "fictionalDataOnly": true,
+  "dhsApproved": false
+}

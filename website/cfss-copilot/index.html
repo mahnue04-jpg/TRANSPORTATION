@@ -11,14 +11,16 @@
 
 </head>
 <body>
-<header><a href="https://getamicor.com/">AMICOR NOVA</a><div class="sub">Private-on-device planning preview</div></header>
+<header><a href="https://getamicor.com/">AMICOR NOVA</a><div class="sub">Private-on-device planning preview</div><p class="version">CFSS Budget Co-Pilot 1.4.0-rc.1</p></header>
 <main>
+<p class="fictional-banner" role="status"><strong>CFSS Budget Co-Pilot 1.4.0-rc.1.</strong> Fictional data only. Planning estimate, not DHS/FMS accounting. Fictional evaluation. Use invented numbers. Do not enter real participant, medical, payroll, or FMS records.</p>
 <section class="intro">
 <span class="topline">CFSS budget model · Planning prototype</span>
 <h1>CFSS Budget Co-Pilot</h1>
 <p>Explore how planned support-worker costs, approved goods and other expenses could fit inside your <strong>existing authorized CFSS service budget</strong>. For this public evaluation, select <strong>Load fictional example</strong> or enter invented numbers only. Do not use a real service plan or FMS report.</p>
 </section>
-<div class="notice"><strong>Not an official DHS or FMS system.</strong> This tool does not establish eligibility, calculate a DHS authorization, approve purchases, process payroll or replace your consultation services provider, lead agency, case manager or financial management services (FMS) provider. All costs are user-entered assumptions. Do not enter names, case numbers, SSNs, medical information, or other sensitive information.</div>
+<div class="notice"><strong>Not an official DHS or FMS system.</strong> This tool does not establish eligibility, calculate a DHS authorization, approve purchases, process payroll or replace your consultation services provider, lead agency, case manager or financial management services (FMS) provider. AMICOR is not an FMS provider. All costs are user-entered assumptions. Do not enter names, case numbers, SSNs, medical information, or other sensitive information.</div>
+<p class="accessibility-note" id="accessibilityNote">Accessibility: controls can be reached from the keyboard, fields have visible labels, and the page is intended to stay usable when you zoom. This note is not a completed conformance claim.</p>
 <div class="layout">
 <section class="panel" aria-labelledby="formtitle">
 <h2 id="formtitle">Plan your budget</h2>
@@ -32,6 +34,17 @@
 <label>Months already elapsed *<input id="elapsed" type="number" min="0" max="12" step="1" inputmode="numeric" value="0" required><span>Whole months for this simplified forecast</span></label>
 <label>Actual spent to date ($) *<input id="spent" type="number" min="0" max="100000000" step="0.01" inputmode="decimal" value="0" required><span>Use an invented spent-to-date value for demonstration; never copy a real FMS report</span></label>
 </div>
+</fieldset>
+<fieldset class="section" id="authDates">
+<legend>Authorization dates worksheet</legend>
+<p class="help">Optional planning aid. Dates do not change the forecast while you type. Choose <strong>Apply authorization dates to plan months</strong>, then choose <strong>Calculate scenarios</strong>. The month fields above remain the calculation source. Counts are inclusive whole calendar months (minimum 1, maximum 12). This is not an official authorization balance.</p>
+<div class="fieldgrid">
+<label>Authorization start<input id="authStart" type="date" autocomplete="off"></label>
+<label>Authorization end<input id="authEnd" type="date" autocomplete="off"></label>
+<label>As-of date<input id="authAsOf" type="date" autocomplete="off"></label>
+</div>
+<div class="actions"><button type="button" id="applyAuthDates">Apply authorization dates to plan months</button></div>
+<p id="authDateError" class="worksheet-error" role="alert" aria-live="assertive"></p>
 </fieldset>
 <fieldset class="section">
 <legend>2. Monthly FMS spending reconciliation (optional)</legend>
@@ -61,6 +74,20 @@
 <label>Other recurring expenses ($/mo) *<input id="other" type="number" min="0" max="1000000" step="0.01" inputmode="decimal" value="0" required><span>Only approved costs within this SAME budget. If including an FMS fee, first verify whether it has a separate authorization line. Do not double-count.</span></label>
 <label>Additional one-time purchases ($) *<input id="onetime" type="number" min="0" max="1000000" step="0.01" inputmode="decimal" value="0" required><span>Future approved purchases only</span></label>
 </div>
+</fieldset>
+<fieldset class="section" id="expenseSplit">
+<legend>Expense split worksheet</legend>
+<p class="help">These are planning buckets inside the same entered budget. Apply replaces Other recurring expenses with the monthly sum and copies one-time purchases into the one-time field. The sum is shown before apply. Do not double-count these buckets, and do not treat them as approved purchases. They are not added again inside the budget formula.</p>
+<div class="fieldgrid">
+<label>Goods and services ($/mo)<input id="splitGoods" type="number" min="0" max="1000000" step="0.01" inputmode="decimal" placeholder="Fictional, e.g. 0"></label>
+<label>Mileage ($/mo)<input id="splitMileage" type="number" min="0" max="1000000" step="0.01" inputmode="decimal" placeholder="Fictional, e.g. 0"></label>
+<label>Provider expenses ($/mo)<input id="splitProvider" type="number" min="0" max="1000000" step="0.01" inputmode="decimal" placeholder="Fictional, e.g. 0"></label>
+<label>Other recurring ($/mo)<input id="splitOther" type="number" min="0" max="1000000" step="0.01" inputmode="decimal" placeholder="Fictional, e.g. 0"></label>
+<label>One-time purchases ($)<input id="splitOnetime" type="number" min="0" max="1000000" step="0.01" inputmode="decimal" placeholder="Fictional, e.g. 0"></label>
+</div>
+<p id="expenseSplitPreview" class="summary" role="status" aria-live="polite">Monthly planning buckets total $0.00 before apply. One-time purchases are not included in that monthly total. These are planning buckets inside the same entered budget and must not be double-counted or treated as approved purchases.</p>
+<div class="actions"><button type="button" id="applyExpenseSplit">Apply expense split</button></div>
+<p id="expenseSplitError" class="worksheet-error" role="alert" aria-live="assertive"></p>
 </fieldset>
 <fieldset class="section">
 <legend>4. Compare another staffing scenario</legend>
@@ -105,6 +132,7 @@
 <tr><th scope="row">Projected future spending</th><td id="rFuture">—</td></tr>
 </tbody>
 </table>
+<p id="authForecast" class="summary" hidden></p>
 <div class="summary" id="fmsReconcile" aria-live="polite">Enter amounts from monthly FMS reports if you want a reconciliation check.</div>
 <div class="summary"><strong>Before using this forecast:</strong> The wage shown is not checked against Minnesota CFSS tiered wage floors, collective bargaining terms, or applicable wage laws. Confirm payroll burden and any separately authorized FMS fees with the FMS provider. Even if the calculator shows money remaining, no wages, schedules, goods, or services are approved by this result.</div>
 <div id="comparison" hidden>
@@ -191,6 +219,7 @@
 <section class="panel" id="encryptedPlanPanel" aria-labelledby="encryptedPlanTitle">
 <h2 id="encryptedPlanTitle">Password-protected plan backup</h2>
 <p class="help">Fictional evaluation data only. Encrypt a calculated plan on this device. Requires HTTPS or localhost. Ordinary JSON exports are not encrypted. Forgotten passwords cannot be recovered.</p>
+<p class="help" id="backupReminder"><strong>Backup reminder:</strong> download an encrypted backup before you close this page if you want to keep the fictional scenario. A forgotten password cannot be recovered. Keep the file and the password private. Refreshing the page clears entries that were not exported.</p>
 <label for="encryptedPlanPassword">Backup password (12–256 characters)</label>
 <input id="encryptedPlanPassword" type="password" minlength="12" maxlength="256" autocomplete="new-password">
 <div class="actions"><button type="button" id="encryptedPlanSave">Download encrypted plan</button><button type="button" class="secondary" id="encryptedPlanOpen">Open encrypted plan</button><input type="file" id="encryptedPlanFile" accept=".json,application/json" hidden aria-label="Encrypted CFSS plan file"></div>
@@ -205,12 +234,14 @@
 <h2 id="evaluation-heading">Help evaluate CFSS Budget Co-Pilot</h2>
 <p>The planning prototype is available for evaluation with fictional numbers only. If you notice a usability issue or want to discuss a supervised evaluation, send AMICOR a general business inquiry. <strong>Do not include participant names, medical information, actual budget figures, FMS statements, payroll records, or saved JSON plans.</strong> The inquiry form is separate from this calculator and does not receive your entries.</p>
 <p><a class="evaluation-link" href="https://getamicor.com/early-access/?product=CFSS%20Budget%20Co-Pilot">Send evaluation feedback or request details</a></p>
+<p>Support: <a href="https://getamicor.com/contact">Contact AMICOR support</a>. Do not send participant names, medical information, real budgets, FMS statements, or saved plan files.</p>
 </section>
 </main>
 <footer>
 <p><strong>Source references:</strong> <a href="https://mn.gov/dhs/disability-aging/home-and-community-services/programs-and-services/cfss-faq/" rel="noopener noreferrer">Minnesota DHS CFSS FAQ</a> · <a href="https://www.revisor.mn.gov/statutes/2026/cite/256B.85" rel="noopener noreferrer">Minn. Stat. §256B.85</a> · <a href="https://www.dhs.state.mn.us/main/idcplg?IdcService=GET_DYNAMIC_CONVERSION&amp;dID=148519" rel="noopener noreferrer">DHS FMS responsibilities and fee rules</a>. Review current DHS/FMS guidance before making financial commitments.</p>
 <p>AMICOR HEALTH ISF LLC · Local planning prototype · Not affiliated with or approved by the Minnesota Department of Human Services · No payments accepted</p>
 </footer>
+<script type="module" src="./planning.js"></script>
 <script src="./app.js" defer></script>
 </body>
 </html>
