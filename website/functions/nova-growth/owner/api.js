@@ -14,18 +14,6 @@ const send=(status,data)=>new Response(JSON.stringify(data),{status,headers:{
 }});
 const decode=(part)=>{const s=part.replace(/-/g,"+").replace(/_/g,"/");const raw=atob(s+"=".repeat((4-s.length%4)%4));return Uint8Array.from(raw,c=>c.charCodeAt(0));};
 const parse=(part)=>JSON.parse(new TextDecoder().decode(decode(part)));
-const signingKeysPath="/cdn-cgi/access/certs";
-const productionIssuer="https://misty-snowflake-9ded.cloudflareaccess.com";
-const productionSite="https://getamicor.com";
-async function fetchSigningKeys(domain,requestUrl){
-  try{
-    return await fetch(domain+signingKeysPath,{redirect:"error"});
-  }catch(error){
-    // Cloudflare serves the same Access signing keys on this application domain.
-    if(domain!==productionIssuer||new URL(requestUrl).origin!==productionSite)throw error;
-    return fetch(productionSite+signingKeysPath,{redirect:"error"});
-  }
-}
 async function authorize(request,env){
   const domain=String(env.GROWTH_ACCESS_DOMAIN||"").replace(/\/$/,"");
   const aud=String(env.GROWTH_ACCESS_AUD||"").trim();
@@ -46,8 +34,9 @@ async function authorize(request,env){
        (body.iat!==undefined&&(typeof body.iat!=="number"||body.iat>now+60)))return {status:403,reason:"access_token_time_invalid"};
     if(String(body.email||"").toLowerCase()!==owner)return {status:403,reason:"owner_identity_mismatch"};
     validationStage="fetch_signing_keys";
-    const response=await fetchSigningKeys(domain,request.url);
-    if(!response.ok)return {status:503};
+    // Pages runtimes support manual redirects. Accept only the issuer's 200 response.
+    const response=await fetch(domain+"/cdn-cgi/access/certs",{redirect:"manual"});
+    if(response.status!==200)return {status:503};
     validationStage="read_signing_keys";
     const certs=await response.json();
     const jwk=(Array.isArray(certs.keys)?certs.keys:[]).find(k=>k.kid===header.kid&&k.kty==="RSA");
