@@ -49,7 +49,8 @@ async function authorize(request,env){
     return {status:valid?200:403,...(valid?{}:{reason:"access_signature_invalid"})};
   }catch{
     console.warn("Growth owner Access validation failed", {stage:validationStage});
-    return {status:403,reason:"access_token_validation_failed"};
+    if(validationStage==="decode_assertion")return {status:403,reason:"access_token_validation_failed"};
+    return {status:403,reason:"access_"+validationStage+"_failed"};
   }
 }
 export async function onRequest(context){
