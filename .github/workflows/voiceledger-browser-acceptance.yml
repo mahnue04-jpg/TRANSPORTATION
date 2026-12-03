@@ -1,14 +1,21 @@
 name: VoiceLedger browser acceptance
 on:
   pull_request:
-    branches: [feature/voiceledger-staging-v15-done-speaking-20261119]
+    branches:
+      - feature/voiceledger-staging-v15-done-speaking-20261119
+      - release/voiceledger-offline-package-20261130
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   browser:
-    if: github.head_ref == 'release/voiceledger-offline-package-20261130' || github.head_ref == 'release/voiceledger-pro-rc-20261203'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'release/voiceledger-offline-package-20261130' || github.head_ref == 'release/voiceledger-pro-rc-20261203'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-14]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -17,7 +24,7 @@ jobs:
       - name: Install browser testing tools
         run: |
           npm install --no-save --no-package-lock --ignore-scripts playwright@1.56.1 @axe-core/playwright@4.10.2
-          npx playwright install --with-deps chromium
+          if [ "$(uname)" = "Darwin" ]; then npx playwright install chromium; else npx playwright install --with-deps chromium; fi
       - name: Test local ledger and accessibility
         run: |
           python3 -m http.server 8765 --bind 127.0.0.1 --directory voiceledger-preview > /tmp/voiceledger-http.log 2>&1 &
@@ -28,3 +35,4 @@ jobs:
             sleep 1
           done
           node scripts/voiceledger_browser_acceptance.mjs
+          node scripts/voiceledger_release_checks.mjs

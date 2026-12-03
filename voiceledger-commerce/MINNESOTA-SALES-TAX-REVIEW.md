@@ -27,6 +27,17 @@ Published treatment that applies to this review:
 - Custom software written for one purchaser's specifications is generally not taxable. VoiceLedger Pro and CFSS Budget Co-Pilot are offered as the same product to more than one customer, so they should be reviewed as prewritten software, not as custom software.
 - Online-hosted software, where the customer does not receive the program, is described by the Department as not taxable. A browser preview that is only hosted is a different product from a downloadable ZIP. The paid offer in these release candidates is the downloadable package.
 
+## Registration and collection configuration, still not done
+
+These are requirements for the owner to review. This release does not submit them.
+
+1. Confirm whether AMICOR HEALTH ISF LLC already has a Minnesota sales-and-use tax permit. Registration is started through the Department of Revenue e-Services system: https://www.revenue.state.mn.us/register-business
+2. Register for retail sales of prewritten computer software before the first taxable sale. Do not treat the free hosted preview as that sale.
+3. Choose tax-exclusive or tax-inclusive pricing. The proposed $39 and $199 amounts do not include a calculated tax line.
+4. Identify the local jurisdiction rate and whether a downloaded sale is sourced to the business location or the customer location. A tax adviser has to confirm sourcing.
+5. Stripe Tax is not connected. VoiceLedger checkout does not send `automatic_tax`. No tax code is stored on a Stripe price because no test or live price was created in this pass.
+6. Plan return filing and remittance only after the permit and tax adviser confirm the obligation. This note does not set a filing frequency.
+
 ## Owner actions before any charge
 
 1. Confirm AMICOR HEALTH ISF LLC's Minnesota sales-and-use tax account is active for retail sales of prewritten software.

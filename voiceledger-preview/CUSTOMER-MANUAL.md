@@ -1,6 +1,6 @@
 # VoiceLedger Pro customer manual
 
-VoiceLedger Pro v1.6. Release candidate 1.7.0 (`1.7.0-rc.1`).
+VoiceLedger Pro 1.7.0-rc.1.
 
 This is an evaluation release candidate. Live sale, license activation, and Minnesota sales-tax collection are not enabled. There is no license key to enter. Support is at https://getamicor.com/contact.
 

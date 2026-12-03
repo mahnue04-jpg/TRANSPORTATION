@@ -12,8 +12,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "voiceledger-preview"
 FILES = ("index.html", "manifest.webmanifest", "service-worker.js", "voiceledger-icon.svg")
-NOTICE = """AMICOR Nova — VoiceLedger Pro v1.6 standalone evaluation
-Release candidate 1.7.0 (1.7.0-rc.1). Evaluation channel. Sales are not enabled.
+NOTICE = """AMICOR Nova — VoiceLedger Pro 1.7.0-rc.1 standalone evaluation
+Evaluation channel. Sales are not enabled.
 
 Extract the entire archive to a private folder. Read CUSTOMER-MANUAL.md.
 For consistent browser storage, serve that folder locally on the same port
@@ -46,6 +46,10 @@ def main():
     if not manual_path.is_file():
         raise SystemExit("CUSTOMER-MANUAL.md is missing")
     payload["CUSTOMER-MANUAL.md"] = manual_path.read_bytes()
+    license_path = SOURCE / "CUSTOMER-LICENSE-DRAFT.md"
+    if not license_path.is_file():
+        raise SystemExit("CUSTOMER-LICENSE-DRAFT.md is missing")
+    payload["CUSTOMER-LICENSE-DRAFT.md"] = license_path.read_bytes()
     version = {
         "version": "1.7.0-rc.1",
         "channel": "evaluation-release-candidate",
@@ -53,7 +57,7 @@ def main():
     }
     payload["VERSION.json"] = (json.dumps(version, indent=2, sort_keys=True) + "\n").encode("utf-8")
     html = payload["index.html"].decode("utf-8")
-    for marker in ("VoiceLedger Pro v1.6", "Release candidate 1.7.0", "localStorage", "SpeechRecognition"):
+    for marker in ("VoiceLedger Pro 1.7.0-rc.1", "localStorage", "SpeechRecognition"):
         if marker not in html:
             raise SystemExit("Expected application marker missing: " + marker)
     manifest = json.loads(payload["manifest.webmanifest"])
