@@ -839,15 +839,11 @@ async def twilio_media_stream_ws(websocket: WebSocket) -> None:
         live_session_started = False
         if live_realtime:
             live_session_started = True
-            instructions = (
-                "You are Nova, the virtual receptionist for Rose Garden. "
-                "Begin with exactly this greeting: Thank you for calling Rose Garden. "
-                "I'm Nova, your virtual receptionist. How may I assist you today? "
-                "Speak naturally, listen, and let the caller finish before you answer. "
-                "Capture the caller's name, callback number, and inquiry. "
-                "If verified business hours are unavailable, offer a callback and do not invent hours, prices, or policies. "
-                "Keep the call under two minutes. If the caller asks to stop, say goodbye."
+            from app.core.nova.growth_agent.voice.media_stream_session import (
+                ROSE_GARDEN_INSTRUCTIONS,
             )
+
+            instructions = ROSE_GARDEN_INSTRUCTIONS
             bridge = OpenAIRealtimeBridge(
                 instructions=instructions,
                 simulated=False,
@@ -1154,6 +1150,13 @@ async def twilio_voice_webhook(request: Request, db: Session = Depends(get_db)) 
             return PlainTextResponse(twiml, media_type="application/xml")
         except GAErr as exc:
             db.rollback()
+            import logging
+
+            logging.getLogger("amicor.nova.growth_agent.voice").warning(
+                "voice webhook refused code=%s status=%s",
+                exc.code,
+                int(exc.http_status or 403),
+            )
             return PlainTextResponse(
                 f'<?xml version="1.0" encoding="UTF-8"?><Response>'
                 f"<Say>{exc.message}</Say><Reject/></Response>",

@@ -35,6 +35,14 @@ ROSE_GARDEN_GREETING = (
 SIMULATED_GREETING = (
     "I am an AI receptionist. This call is simulated unless live voice is armed. How can I help?"
 )
+ROSE_GARDEN_INSTRUCTIONS = (
+    "You are Nova, the virtual receptionist for Rose Garden. "
+    f"Begin with exactly this greeting: {ROSE_GARDEN_GREETING} "
+    "Speak naturally, listen, and let the caller finish before you answer. "
+    "Capture the caller's name, callback number, and inquiry. "
+    "If verified business hours are unavailable, offer a callback and do not invent hours, prices, or policies. "
+    "Keep the call under two minutes. If the caller asks to stop, say goodbye."
+)
 
 
 def opening_greeting(*, business_name: str = "") -> str:

@@ -15,7 +15,11 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.nova.growth_agent.errors import GrowthAgentError
-from app.core.nova.growth_agent.flags import REAL_VOICE, live_voice_transport_allowed
+from app.core.nova.growth_agent.flags import (
+    REAL_VOICE,
+    controlled_test_window_open,
+    live_voice_transport_allowed,
+)
 from app.core.nova.growth_agent.models import GaUsageEvent, GaVoiceAgentMapping, GaVoiceSession
 from app.helpers import uuid4
 
@@ -216,6 +220,54 @@ def attempts_last_24h(db: Session, *, organization_id: str) -> int:
     return int(count or 0)
 
 
+def current_window_expiry() -> str:
+    return str(os.getenv("NOVA_GA_VOICE_TEST_WINDOW_EXPIRES_AT") or "").strip()
+
+
+def attempts_for_current_window(db: Session, *, organization_id: str) -> int:
+    """Count attempts stamped for this expiry. Earlier windows do not consume it."""
+    expiry = current_window_expiry()
+    if not expiry:
+        return attempts_last_24h(db, organization_id=organization_id)
+    start = _window_start()
+    rows = (
+        db.query(GaUsageEvent)
+        .filter(
+            GaUsageEvent.organization_id == organization_id,
+            GaUsageEvent.meter == ATTEMPT_METER,
+            GaUsageEvent.created_at >= start,
+        )
+        .all()
+    )
+    return sum(
+        1
+        for row in rows
+        if str((row.meta_json or {}).get("window_expires_at") or "") == expiry
+    )
+
+
+def admission_attempt_count(db: Session, mapping: GaVoiceAgentMapping) -> int:
+    if controlled_test_window_open() and staging_called_mapping(mapping):
+        return attempts_for_current_window(db, organization_id=mapping.organization_id)
+    return attempts_last_24h(db, organization_id=mapping.organization_id)
+
+
+def release_stale_test_kill_switch(db: Session, mapping: GaVoiceAgentMapping) -> bool:
+    """Let one new controlled window start after a previous window turned the switch on.
+
+    A closed window, a different telephone mapping, or an attempt already reserved
+    for this expiry leaves the switch on. ``REAL_VOICE`` stays false.
+    """
+    if not mapping.kill_switch:
+        return False
+    if not controlled_test_window_open() or not staging_called_mapping(mapping):
+        return False
+    if attempts_for_current_window(db, organization_id=mapping.organization_id) > 0:
+        return False
+    mapping.kill_switch = False
+    return True
+
+
 def active_concurrent_calls(db: Session, *, organization_id: str, provider: str = "twilio") -> int:
     count = (
         db.query(func.count(GaVoiceSession.id))
@@ -268,6 +320,7 @@ def assert_live_test_admission(
     Does not clear kill_switch and does not enable REAL_VOICE. When controls are
     disabled, only kill_switch/active/daily_call_limit from the mapping layer apply.
     """
+    release_stale_test_kill_switch(db, mapping)
     snapshot = describe_live_test_controls(db, mapping)
     if mapping.kill_switch:
         raise GrowthAgentError(
@@ -286,7 +339,7 @@ def assert_live_test_admission(
 
     assert_caller_allowed(mapping, caller_number=caller_number)
 
-    if attempts_last_24h(db, organization_id=mapping.organization_id) >= max_attempts_24h(mapping):
+    if admission_attempt_count(db, mapping) >= max_attempts_24h(mapping):
         raise GrowthAgentError(
             "VOICE_ATTEMPT_LIMIT",
             "Maximum live-test call attempts in 24 hours reached",
@@ -319,7 +372,7 @@ def assert_live_test_admission(
     meta["live_test_controls"] = True
     mapping.meta_json = meta
     # Cap daily_call_limit to remaining attempts in the 24h window.
-    remaining = max_attempts_24h(mapping) - attempts_last_24h(db, organization_id=mapping.organization_id)
+    remaining = max_attempts_24h(mapping) - admission_attempt_count(db, mapping)
     mapping.daily_call_limit = max(1, min(int(mapping.daily_call_limit or 1), remaining))
     return describe_live_test_controls(db, mapping)
 
@@ -344,7 +397,11 @@ def reserve_attempt_budget(
             unit_cost_usd=0.0,
             provider="live_test_controls",
             billed=False,
-            meta_json={"call_sid": call_sid, "reason": "attempt"},
+            meta_json={
+                "call_sid": call_sid,
+                "reason": "attempt",
+                "window_expires_at": current_window_expiry(),
+            },
         )
     )
     db.add(
@@ -411,6 +468,7 @@ def reconcile_staging_called_mapping(db: Session) -> int:
         if not staging_called_mapping(row):
             continue
         restrict_mapping_callers(row)
+        release_stale_test_kill_switch(db, row)
         updated += 1
     if updated:
         db.flush()

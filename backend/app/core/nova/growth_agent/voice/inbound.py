@@ -163,6 +163,9 @@ def assert_mapping_allows_inbound(
     *,
     caller_number: str | None = None,
 ) -> None:
+    from app.core.nova.growth_agent.voice.live_controls import release_stale_test_kill_switch
+
+    release_stale_test_kill_switch(db, mapping)
     if not mapping.active:
         raise GrowthAgentError("VOICE_MAPPING_INACTIVE", "Voice line is inactive", http_status=403)
     if mapping.kill_switch:
@@ -549,6 +552,9 @@ def receive_inbound_webhook(
         )
 
     # Hard refuse before dedupe: inactive / kill switch always win.
+    from app.core.nova.growth_agent.voice.live_controls import release_stale_test_kill_switch
+
+    release_stale_test_kill_switch(db, mapping)
     if not mapping.active:
         raise GrowthAgentError("VOICE_MAPPING_INACTIVE", "Voice line is inactive", http_status=403)
     if mapping.kill_switch:

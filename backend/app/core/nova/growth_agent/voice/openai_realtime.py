@@ -75,6 +75,11 @@ def realtime_model_name() -> str:
     return str(os.getenv("NOVA_GA_OPENAI_REALTIME_MODEL") or "gpt-realtime").strip() or "gpt-realtime"
 
 
+def realtime_connect_headers(api_key: str) -> dict[str, str]:
+    """GA Realtime rejects the retired beta header with beta_api_shape_disabled."""
+    return {"Authorization": f"Bearer {api_key}"}
+
+
 def realtime_ws_url() -> str:
     model = realtime_model_name()
     return f"wss://api.openai.com/v1/realtime?model={model}"
@@ -159,10 +164,7 @@ class OpenAIRealtimeBridge:
     def connect(self) -> None:
         self.assert_connect_allowed()
         key = self.api_key or str(os.getenv("OPENAI_API_KEY") or "").strip()
-        headers = {
-            "Authorization": f"Bearer {key or 'injected'}",
-            "OpenAI-Beta": "realtime=v1",
-        }
+        headers = realtime_connect_headers(key or "injected")
         if self.simulated:
             if _INJECTED_WS_FACTORY is None:
                 # Simulated acceptance path: record session.update without sockets.
