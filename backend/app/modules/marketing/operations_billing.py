@@ -258,6 +258,39 @@ def public_base_url() -> str:
     return (os.getenv("AMICOR_PUBLIC_URL") or "http://127.0.0.1:8000").rstrip("/")
 
 
+# Minnesota does not tax these human-reviewed business services. Consulting is
+# the Stripe classification; the digital-goods default is not.
+SERVICE_TAX_CODE = "txcd_20060048"
+
+
+def catalog_amount_is_exact(obj: dict[str, Any], expected: int, *, paid_key: str) -> bool:
+    """Accept the catalog amount only. Tax or a discount cannot change it."""
+    paid = obj.get(paid_key)
+    if type(paid) is not int or paid != expected:
+        return False
+    for key in ("amount_subtotal", "subtotal"):
+        if obj.get(key) is not None and (type(obj.get(key)) is not int or obj.get(key) != expected):
+            return False
+    details = obj.get("total_details")
+    if details is not None:
+        if not isinstance(details, dict):
+            return False
+        for key in ("amount_tax", "amount_discount", "amount_shipping"):
+            if details.get(key) not in (None, 0):
+                return False
+    for key in ("tax", "amount_tax"):
+        if obj.get(key) not in (None, 0):
+            return False
+    rows = obj.get("total_tax_amounts")
+    if rows not in (None, []):
+        if not isinstance(rows, list):
+            return False
+        for row in rows:
+            if not isinstance(row, dict) or row.get("amount") not in (None, 0):
+                return False
+    return True
+
+
 def plan_payload(plan_key: str) -> dict[str, Any]:
     plan = AGENT_PLANS.get(str(plan_key or "").strip())
     if plan is None:
@@ -279,8 +312,10 @@ def checkout_payload(*, lead_id: str, email: str, plan_key: str, customer_id: st
         "unit_amount": int(plan["amount_cents"]),
         "product_data": {
             "name": f"AMICOR Nova — {plan['label']}",
+            "tax_code": SERVICE_TAX_CODE,
             "metadata": {"nova_product": AGENT_PRODUCT, "nova_agent_plan": str(plan_key)},
         },
+        "tax_behavior": "exclusive",
     }
     if plan["mode"] == "subscription":
         price_data["recurring"] = {"interval": str(plan.get("interval") or "month")}
@@ -294,6 +329,7 @@ def checkout_payload(*, lead_id: str, email: str, plan_key: str, customer_id: st
         "success_url": f"{base}/nova/operations/customer?checkout=success&operations_package={plan_key}",
         "cancel_url": f"{base}/nova/operations/customer?checkout=cancelled&operations_package={plan_key}",
         "customer_update": {"name": "auto", "address": "auto"},
+        "automatic_tax": {"enabled": False},
     }
     if is_live_stripe_key(stripe_secret_key() or ""):
         from app.core.nova.work_revenue.operations_acceptance import customer_sales_or_acceptance

@@ -146,6 +146,8 @@ def test_reject_missing_or_invalid_webhook_signature():
     ({"customer": "cus_test_other"}, "checkout_identity_mismatch"),
     ({"amount_total": 0}, "starter_payment_amount_mismatch"),
     ({"amount_total": 4800}, "starter_payment_amount_mismatch"),
+    ({"amount_subtotal": 4800}, "starter_payment_amount_mismatch"),
+    ({"total_details": {"amount_tax": 73, "amount_discount": 0}}, "starter_payment_amount_mismatch"),
     ({"currency": "eur"}, "starter_payment_amount_mismatch"),
     ({"mode": "subscription"}, "starter_payment_amount_mismatch"),
     ({"payment_status": "no_payment_required"}, "pending"),
@@ -156,6 +158,16 @@ def test_signed_but_wrong_checkout_cannot_fund_task(override, expected):
     assert response["result"] == expected
     assert db.lead.starter_paid_session_id is None
     assert db.lead.payment_status != "paid"
+
+
+def test_zero_service_tax_still_confirms_the_exact_price():
+    db = FakeDB()
+    response = post(db, event(
+        amount_subtotal=4900,
+        total_details={"amount_tax": 0, "amount_discount": 0, "amount_shipping": 0},
+    ))
+    assert response["result"] == "paid"
+    assert db.lead.payment_status == "paid"
 
 
 def test_missing_or_conflicting_payment_intent_fails_closed():

@@ -195,6 +195,11 @@ def test_launch_business_confirmation_requires_amount_and_catalog_price(
         lead, "checkout.session.completed", {**base, "amount_total": 0},
         {"nova_agent_plan": plan}, expected_livemode=True,
     ) == "subscription_payment_amount_mismatch"
+    assert subscription_checkout_outcome(
+        lead, "checkout.session.completed",
+        {**base, "amount_subtotal": amount, "total_details": {"amount_tax": 73}},
+        {"nova_agent_plan": plan}, expected_livemode=True,
+    ) == "subscription_payment_amount_mismatch"
     # Without expanded line_items, exact amount still confirms (Stripe often omits
     # expansion on webhook payloads); wrong expanded price is still rejected.
     without_items = {k: v for k, v in base.items() if k != "line_items"}

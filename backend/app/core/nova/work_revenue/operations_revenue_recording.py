@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.nova.billing.models import NovaBillingRevenueEvent
 from app.helpers import uuid4
-from app.modules.marketing.operations_billing import AGENT_PLANS
+from app.modules.marketing.operations_billing import AGENT_PLANS, catalog_amount_is_exact
 from .operations_commercial_mode import (
     resolve_operations_lifecycle_mode,
     resolve_operations_mode,
@@ -87,8 +87,7 @@ def record_operations_revenue_event(
         # Preserve any historical completed-event row without a data migration.
         if (obj.get("payment_status") != "paid"
                 or obj.get("currency") != "usd"
-                or type(obj.get("amount_total")) is not int
-                or obj["amount_total"] != plan_amount
+                or not catalog_amount_is_exact(obj, plan_amount, paid_key="amount_total")
                 or (amount_cents is not None and amount_cents != plan_amount)):
             return False
         prior_success = db.query(NovaBillingRevenueEvent).filter(
@@ -114,8 +113,12 @@ def record_operations_revenue_event(
         cents = plan_amount
     if event_type in {"charge.refunded", "charge.dispute.created", "refund.created", "refund.updated"}:
         cents = -abs(cents)
-    elif cents != plan_amount and (event_type in _CHECKOUT_SUCCESS or event_type == "invoice.paid"):
-        # Never record a mismatched paid amount as Operations revenue.
+    elif event_type == "invoice.paid" and (
+        obj.get("currency") != "usd"
+        or not catalog_amount_is_exact(obj, plan_amount, paid_key="amount_paid")
+    ):
+        return False
+    elif cents != plan_amount and event_type in _CHECKOUT_SUCCESS:
         return False
 
     customer_id = _id(obj.get("customer"))

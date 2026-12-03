@@ -6,7 +6,11 @@ Agent webhook may apply returned updates.
 from __future__ import annotations
 
 from app.core.nova.billing.operations_catalog import LIVE_OPERATIONS_PRICES
-from app.modules.marketing.operations_billing import AGENT_PLANS, subscription_test_price
+from app.modules.marketing.operations_billing import (
+    AGENT_PLANS,
+    catalog_amount_is_exact,
+    subscription_test_price,
+)
 
 SUBSCRIPTION_PLANS = frozenset({"launch_99", "business_299"})
 
@@ -56,8 +60,7 @@ def subscription_checkout_outcome(
             return "subscription_checkout_mismatch"
         # Always require the exact package amount. Missing/zero totals must not
         # mark Launch/Business paid when line_items are unexpanded.
-        amount = obj.get("amount_total")
-        if type(amount) is not int or amount != expected_amount:
+        if not catalog_amount_is_exact(obj, expected_amount, paid_key="amount_total"):
             return "subscription_payment_amount_mismatch"
         price_id = _price_id_from_session(obj)
         if price_id is not None and price_id != expected_price:
@@ -69,8 +72,7 @@ def subscription_checkout_outcome(
     if event_type == "invoice.paid":
         if obj.get("currency") != "usd" or obj.get("status") != "paid":
             return "subscription_invoice_mismatch"
-        amount_paid = obj.get("amount_paid")
-        if type(amount_paid) is not int or amount_paid != expected_amount:
+        if not catalog_amount_is_exact(obj, expected_amount, paid_key="amount_paid"):
             return "subscription_payment_amount_mismatch"
         return "paid"
 
@@ -131,7 +133,7 @@ def renewal_invoice_matches(plan: str, obj: dict, *, expected_livemode: bool) ->
         return False
     price = LIVE_OPERATIONS_PRICES[plan] if expected_livemode else subscription_test_price(plan)
     amount = AGENT_PLANS[plan]["amount_cents"]
-    if not price or type(obj.get("amount_paid")) is not int or obj["amount_paid"] != amount:
+    if not price or not catalog_amount_is_exact(obj, amount, paid_key="amount_paid"):
         return False
     lines = obj.get("lines")
     if not isinstance(lines, dict) or lines.get("has_more") is not False:
