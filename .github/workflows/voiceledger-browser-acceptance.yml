@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   browser:
-    if: github.head_ref == 'release/voiceledger-offline-package-20261130'
+    if: github.head_ref == 'release/voiceledger-offline-package-20261130' || github.head_ref == 'release/voiceledger-pro-rc-20261203'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
