@@ -31,7 +31,7 @@ jobs:
       - name: Verify fictional example click and visible budget results
         run: node website/tests/cfss_browser_click_smoke.mjs
   cfss-planning-macos:
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 15
     steps:
     - uses: actions/checkout@v4
