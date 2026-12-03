@@ -403,6 +403,22 @@ async def lifespan(app: FastAPI):
     except Exception as ga_worker_exc:
         logger.error("Nova Growth Agent background start skipped: %s", ga_worker_exc)
 
+    try:
+        from app.core.nova.growth_agent.voice.live_controls import reconcile_staging_called_mapping
+        from app.db.session import SessionLocal as _GaSession
+
+        _ga_db = _GaSession()
+        try:
+            reconcile_staging_called_mapping(_ga_db)
+            _ga_db.commit()
+        except Exception:
+            _ga_db.rollback()
+            logger.error("Rose Garden caller reconcile skipped; live voice stays fail-closed.")
+        finally:
+            _ga_db.close()
+    except Exception:
+        logger.error("Rose Garden caller reconcile skipped; live voice stays fail-closed.")
+
     yield  # ── APPLICATION RUNNING ──────────────────────────────────────────
 
     try:

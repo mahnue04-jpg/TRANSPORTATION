@@ -14,7 +14,8 @@ from uuid import uuid4
 from sqlalchemy.orm import Session
 
 from app.core.nova.growth_agent.errors import GrowthAgentError
-from app.core.nova.growth_agent.faq_engine import answer_from_faqs
+from app.core.nova.growth_agent.faq_engine import HOURS_CALLBACK, answer_from_faqs, hours_question
+from app.core.nova.growth_agent.flags import controlled_test_window_open
 from app.core.nova.growth_agent.service import GrowthAgentService
 
 
@@ -39,6 +40,14 @@ class ServiceBackedGrowthVoiceOps:
             list(profile.faqs_json or []),
             business_name=profile.business_name or "this business",
         )
+        if hours_question(question) and not _hours_verified(profile) and not reply.get("grounded"):
+            reply = {
+                **reply,
+                "answer": HOURS_CALLBACK,
+                "grounded": False,
+                "callback_offered": True,
+                "fallback": "hours_unavailable",
+            }
         return {
             **reply,
             "organization_id": organization_id,
@@ -73,6 +82,51 @@ class ServiceBackedGrowthVoiceOps:
             "live_phone": False,
         }
 
+    def capture_live_inquiry(
+        self,
+        *,
+        organization_id: str,
+        phone: str | None,
+        name: str | None,
+        notes: str | None,
+        call_sid: str | None = None,
+    ) -> dict[str, Any]:
+        """Store one controlled-test inquiry and queue a redacted owner notice.
+
+        The notice uses the mock email outbox. It does not send SMS or live email.
+        """
+        from app.core.nova.growth_agent.owner_notifications import enqueue_owner_notification
+        from app.core.nova.growth_agent.redact import redact_text
+
+        captured = self.capture_lead(
+            organization_id=organization_id,
+            phone=phone,
+            name=name,
+            notes=notes,
+        )
+        digest = uuid4().hex[:12]
+        if notes:
+            digest = str(abs(hash(notes)) % 10**12)
+        enqueue_owner_notification(
+            self.db,
+            org_id=organization_id,
+            event_type="voice_inquiry",
+            idempotency_key=f"voice-inquiry:{call_sid or 'call'}:{digest}",
+            channel="email",
+            purpose="transactional",
+            payload_redacted={
+                "event_type": "voice_inquiry",
+                "call_reference": (call_sid or "")[:8],
+                "has_name": bool(name),
+                "has_phone": bool(phone),
+                "inquiry": redact_text(notes or "")[:240],
+            },
+        )
+        captured["owner_notification_queued"] = True
+        captured["controlled_test"] = True
+        self.db.flush()
+        return captured
+
     def check_availability(
         self, *, organization_id: str, service_code: str | None
     ) -> dict[str, Any]:
@@ -81,12 +135,31 @@ class ServiceBackedGrowthVoiceOps:
         # Prefer next weekday
         while day.weekday() > 4:
             day += timedelta(days=1)
+        profile = self.svc._require_profile(organization_id)
+        if controlled_test_window_open() and not _hours_verified(profile):
+            return {
+                "slots": [],
+                "callback_offered": True,
+                "answer": HOURS_CALLBACK,
+                "simulated": False,
+                "live_phone": False,
+                "controlled_test": True,
+            }
         result = self.svc.list_availability(
             organization_id, service_code=code, day=day.isoformat()
         )
         result["simulated"] = True
         result["live_phone"] = False
         return result
+
+
+def _hours_verified(profile: Any) -> bool:
+    hours = getattr(profile, "operating_hours_json", None) or {}
+    if not isinstance(hours, dict) or not hours:
+        return False
+    if hours.get("verified") is True:
+        return True
+    return str(hours.get("status") or "").strip().lower() == "verified"
 
     def book(
         self,

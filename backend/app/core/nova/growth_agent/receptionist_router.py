@@ -758,7 +758,6 @@ async def twilio_media_stream_ws(websocket: WebSocket) -> None:
 
     from app.core.nova.growth_agent.errors import GrowthAgentError as GAErr
     from app.core.nova.growth_agent.flags import (
-        REAL_VOICE,
         live_voice_transport_allowed,
         openai_realtime_provider_selected,
     )
@@ -788,6 +787,8 @@ async def twilio_media_stream_ws(websocket: WebSocket) -> None:
     db = SessionLocal()
     session = None
     bridge: OpenAIRealtimeBridge | None = None
+    mapping = None
+    live_session_started = False
     try:
         called = normalize_e164(str(query.get("To") or query.get("called_number") or ""))
         mapping = None
@@ -819,7 +820,6 @@ async def twilio_media_stream_ws(websocket: WebSocket) -> None:
 
         live_realtime = (
             (not simulator_mode)
-            and REAL_VOICE
             and live_voice_transport_allowed()
             and openai_realtime_provider_selected()
         )
@@ -836,12 +836,17 @@ async def twilio_media_stream_ws(websocket: WebSocket) -> None:
             simulated=simulator_mode,
         )
 
+        live_session_started = False
         if live_realtime:
+            live_session_started = True
             instructions = (
-                "You are Nova, an AI receptionist for a small business. "
-                "Speak naturally and briefly. Answer business inquiries, "
-                "capture lead intent, and help with appointment questions. "
-                "If the caller asks to stop or the owner pauses the line, say goodbye."
+                "You are Nova, the virtual receptionist for Rose Garden. "
+                "Begin with exactly this greeting: Thank you for calling Rose Garden. "
+                "I'm Nova, your virtual receptionist. How may I assist you today? "
+                "Speak naturally, listen, and let the caller finish before you answer. "
+                "Capture the caller's name, callback number, and inquiry. "
+                "If verified business hours are unavailable, offer a callback and do not invent hours, prices, or policies. "
+                "Keep the call under two minutes. If the caller asks to stop, say goodbye."
             )
             bridge = OpenAIRealtimeBridge(
                 instructions=instructions,
@@ -851,7 +856,7 @@ async def twilio_media_stream_ws(websocket: WebSocket) -> None:
             # Blocking connect in a worker thread so the ASGI loop stays responsive.
             await asyncio.to_thread(bridge.connect)
             started = time.monotonic()
-            max_seconds = int((mapping.meta_json or {}).get("max_call_seconds") or 300)
+            max_seconds = min(120, int((mapping.meta_json or {}).get("max_call_seconds") or 120))
 
             async def _pump_realtime_outbound() -> None:
                 assert bridge is not None
@@ -867,6 +872,25 @@ async def twilio_media_stream_ws(websocket: WebSocket) -> None:
                         continue
                     for frame in bridge.on_realtime_message(raw_oai):
                         await websocket.send_text(json.dumps(frame))
+                    try:
+                        oai_message = json.loads(raw_oai)
+                    except json.JSONDecodeError:
+                        oai_message = {}
+                    from app.core.nova.growth_agent.voice.openai_realtime import (
+                        caller_transcript_from_realtime,
+                    )
+
+                    transcript = caller_transcript_from_realtime(oai_message)
+                    if transcript:
+                        caller_phone = normalize_e164(str(query.get("From") or ""))
+                        ops.capture_live_inquiry(
+                            organization_id=mapping.organization_id,
+                            phone=caller_phone or None,
+                            name=None,
+                            notes=transcript[:500],
+                            call_sid=call_sid,
+                        )
+                        db.commit()
 
             pump_task = asyncio.create_task(_pump_realtime_outbound())
             try:
@@ -943,6 +967,12 @@ async def twilio_media_stream_ws(websocket: WebSocket) -> None:
                 pass
         if session is not None:
             unregister_session(session)
+        if live_session_started and mapping is not None:
+            try:
+                mapping.kill_switch = True
+                db.commit()
+            except Exception:  # noqa: BLE001
+                pass
         db.close()
 
 
@@ -1009,7 +1039,7 @@ async def twilio_voice_webhook(request: Request, db: Session = Depends(get_db)) 
     import os
 
     from app.core.nova.growth_agent.errors import GrowthAgentError as GAErr
-    from app.core.nova.growth_agent.flags import REAL_VOICE, live_voice_transport_allowed
+    from app.core.nova.growth_agent.flags import live_voice_transport_allowed
     from app.core.nova.growth_agent.voice.inbound import (
         extract_call_sid,
         extract_event_id,
@@ -1052,8 +1082,8 @@ async def twilio_voice_webhook(request: Request, db: Session = Depends(get_db)) 
             status_code=403,
         )
 
-    # Change-controlled live path: Connect → Media Streams when fully armed.
-    if REAL_VOICE and not simulator_mode:
+    # Change-controlled live path: Connect → Media Streams only while the test window is open.
+    if live_voice_transport_allowed() and not simulator_mode:
         if not live_voice_transport_allowed():
             return PlainTextResponse(
                 '<?xml version="1.0" encoding="UTF-8"?><Response>'

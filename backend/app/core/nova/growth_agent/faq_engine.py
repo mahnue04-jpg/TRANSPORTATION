@@ -89,6 +89,15 @@ def answer_from_faqs(
             "disclosure": disclosure,
             "score": best_score,
         }
+    if hours_question(question):
+        return {
+            "answer": HOURS_CALLBACK,
+            "grounded": False,
+            "faq_id": None,
+            "disclosure": disclosure,
+            "callback_offered": True,
+            "fallback": "hours_unavailable",
+        }
     return {
         "answer": (
             "I don't know based on our approved FAQ. "
@@ -99,3 +108,14 @@ def answer_from_faqs(
         "disclosure": disclosure,
         "fallback": "i_dont_know",
     }
+
+
+def hours_question(question: str) -> bool:
+    q = _normalize(question)
+    return bool(re.search(r"\b(hours|open|closed|closing)\b", q))
+
+
+HOURS_CALLBACK = (
+    "I don't have verified business hours. I can take your name and "
+    "phone number and have someone call you back."
+)

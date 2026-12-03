@@ -15,7 +15,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.nova.growth_agent.errors import GrowthAgentError
-from app.core.nova.growth_agent.flags import REAL_VOICE
+from app.core.nova.growth_agent.flags import REAL_VOICE, live_voice_transport_allowed
 from app.core.nova.growth_agent.models import GaUsageEvent, GaVoiceAgentMapping, GaVoiceSession
 from app.helpers import uuid4
 
@@ -121,6 +121,45 @@ def reserve_per_attempt_usd(mapping: GaVoiceAgentMapping | None = None) -> float
     return _env_float("NOVA_GA_VOICE_TEST_RESERVE_PER_ATTEMPT_USD", DEFAULT_RESERVE_PER_ATTEMPT_USD)
 
 
+def staging_called_mapping(mapping: GaVoiceAgentMapping | None) -> bool:
+    """True only for the mapping whose number is this service's Twilio line."""
+    if mapping is None:
+        return False
+    expected = _normalize_e164(os.getenv("TWILIO_FROM_NUMBER") or "")
+    actual = _normalize_e164(mapping.external_number or "")
+    return bool(expected) and expected == actual
+
+
+def env_allowed_caller_numbers() -> list[str]:
+    """Normalized callers from the environment only. Database rows cannot widen this."""
+    env_raw = str(os.getenv("NOVA_GA_VOICE_ALLOWED_CALLERS") or "").strip()
+    out: list[str] = []
+    for raw in (part.strip() for part in env_raw.split(",") if part.strip()):
+        norm = _normalize_e164(raw)
+        if norm and norm not in out:
+            out.append(norm)
+    return out
+
+
+def restrict_mapping_callers(mapping: GaVoiceAgentMapping) -> list[str]:
+    """Keep this mapping's caller list equal to the environment allowlist.
+
+    Conflicting test callers stored on the mapping are removed. An empty
+    environment list clears stored callers and the admission check fails closed.
+    """
+    allowed = env_allowed_caller_numbers()
+    meta = dict(mapping.meta_json or {})
+    meta.pop("authorized_callers", None)
+    meta["allowed_callers"] = list(allowed)
+    meta["max_call_seconds"] = 120
+    meta["max_attempts_24h"] = 1
+    meta["max_concurrent_calls"] = 1
+    meta["live_test_controls"] = True
+    mapping.meta_json = meta
+    mapping.daily_call_limit = 1
+    return allowed
+
+
 def allowed_caller_numbers(mapping: GaVoiceAgentMapping | None = None) -> list[str]:
     """Return normalized E.164 allowlist. Empty list means fail-closed when controls on."""
     numbers: list[str] = []
@@ -198,7 +237,10 @@ def assert_caller_allowed(
     """Fail closed when controls are on and caller is missing/not allowlisted."""
     if not test_controls_enabled(mapping):
         return _normalize_e164(caller_number or "")
-    allowed = allowed_caller_numbers(mapping)
+    if staging_called_mapping(mapping):
+        allowed = restrict_mapping_callers(mapping)
+    else:
+        allowed = allowed_caller_numbers(mapping)
     caller = _normalize_e164(caller_number or "")
     if not allowed:
         raise GrowthAgentError(
@@ -354,6 +396,27 @@ def describe_live_test_controls(db: Session, mapping: GaVoiceAgentMapping) -> di
     }
 
 
+def reconcile_staging_called_mapping(db: Session) -> int:
+    """Remove conflicting callers on this service's called-number mapping only.
+
+    Other organizations and other telephone mappings are left unchanged.
+    Returns the number of mappings updated. Never logs telephone numbers.
+    """
+    expected = _normalize_e164(os.getenv("TWILIO_FROM_NUMBER") or "")
+    if not expected:
+        return 0
+    updated = 0
+    rows = db.query(GaVoiceAgentMapping).filter(GaVoiceAgentMapping.provider == "twilio").all()
+    for row in rows:
+        if not staging_called_mapping(row):
+            continue
+        restrict_mapping_callers(row)
+        updated += 1
+    if updated:
+        db.flush()
+    return updated
+
+
 def openai_realtime_credential_present() -> bool:
     return bool(str(os.getenv("OPENAI_API_KEY") or "").strip())
 
@@ -401,7 +464,7 @@ def openai_realtime_ready_for_live() -> dict[str, Any]:
         "audio_format": "audio/pcmu",
         "sample_rate_hz": 8000,
         "model_default": str(os.getenv("NOVA_GA_OPENAI_REALTIME_MODEL") or "gpt-realtime").strip(),
-        "egress_allowed": bool(REAL_VOICE),
+        "egress_allowed": bool(live_voice_transport_allowed()),
         "pricing": pricing,
         "blocker_if_missing_key": (
             None if key_present else "Save OPENAI_API_KEY in Render before live arm"

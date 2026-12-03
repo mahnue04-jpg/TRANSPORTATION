@@ -127,7 +127,6 @@ class HttpConversationalAI:
         if self.require_live_arm and (
             not conversational_ai_http_enabled()
             or not live_voice_transport_allowed()
-            or not REAL_VOICE
         ):
             # Injected offline tests set require_live_arm=False.
             raise GrowthAgentError(
@@ -249,7 +248,7 @@ def describe_provider_state() -> dict[str, Any]:
         "injected_client": _INJECTED_HTTP_CLIENT is not None,
         "default": "mock_faq",
         "external_http_calls_possible": bool(
-            conversational_ai_http_enabled() and live_voice_transport_allowed() and REAL_VOICE
+            conversational_ai_http_enabled() and live_voice_transport_allowed()
         ),
         "note": redact_text(
             "HTTP conversational AI uses an injected client only; live egress stays gated."

@@ -28,6 +28,24 @@ from app.core.nova.growth_agent.voice.speech import (
 from app.helpers import now, uuid4
 
 RECONNECT_GRACE_SECONDS = 30
+ROSE_GARDEN_GREETING = (
+    "Thank you for calling Rose Garden. I'm Nova, your virtual receptionist. "
+    "How may I assist you today?"
+)
+SIMULATED_GREETING = (
+    "I am an AI receptionist. This call is simulated unless live voice is armed. How can I help?"
+)
+
+
+def opening_greeting(*, business_name: str = "") -> str:
+    """Rose Garden greeting during the controlled window; simulator text otherwise."""
+    from app.core.nova.growth_agent.flags import controlled_test_window_open
+
+    if controlled_test_window_open() or "rose garden" in (business_name or "").lower():
+        return ROSE_GARDEN_GREETING
+    return SIMULATED_GREETING
+
+
 # Controlled live-test defaults (owner #527): 5 minutes / soft per-call reserve.
 DEFAULT_MAX_CALL_SECONDS = 300
 DEFAULT_MAX_COST_USD = 2.0  # aligned with live-test per-attempt reserve
@@ -67,7 +85,12 @@ class MediaStreamSession:
 
     def max_call_seconds(self) -> int:
         meta = dict(self.mapping.meta_json or {})
-        return int(meta.get("max_call_seconds") or DEFAULT_MAX_CALL_SECONDS)
+        seconds = int(meta.get("max_call_seconds") or DEFAULT_MAX_CALL_SECONDS)
+        from app.core.nova.growth_agent.flags import controlled_test_window_open
+
+        if controlled_test_window_open():
+            return min(seconds, 120)
+        return seconds
 
     def max_cost_usd(self) -> float:
         meta = dict(self.mapping.meta_json or {})
@@ -322,9 +345,8 @@ def handle_twilio_stream_event(
         session.call_sid = str(start.get("callSid") or session.call_sid or "")
         register_session(session)
         # Greeting
-        greeting = session.tts.synthesize(
-            "I am an AI receptionist. This call is simulated unless live voice is armed. How can I help?"
-        )
+        business_name = str((session.mapping.meta_json or {}).get("business_name") or "")
+        greeting = session.tts.synthesize(opening_greeting(business_name=business_name))
         session.enqueue_media(greeting)
         return session.drain_outbound()
     if event == "media":

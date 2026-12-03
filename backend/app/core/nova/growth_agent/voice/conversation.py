@@ -158,6 +158,8 @@ def _reply_for_outcome(event_type: str, result: dict[str, Any]) -> str:
     if event_type == "capture_lead":
         return "Thanks — I captured your inquiry and our team can follow up."
     if event_type == "check_availability":
+        if result.get("callback_offered") and result.get("answer"):
+            return str(result["answer"])
         slots = result.get("slots") or []
         if not slots:
             return "I do not see open slots right now. I can take a message or escalate to a person."

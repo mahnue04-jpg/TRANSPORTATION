@@ -7,6 +7,7 @@ enable flag and demo mode may be toggled via environment for local/staging.
 from __future__ import annotations
 
 import os
+from datetime import datetime, timezone
 
 _TRUE = {"1", "true", "yes", "on"}
 
@@ -115,15 +116,52 @@ def live_voice_arm_enabled() -> bool:
     return _env_enabled("NOVA_GA_LIVE_VOICE_ARM")
 
 
-def live_voice_transport_allowed() -> bool:
-    """True only when hard REAL_VOICE plus prepared + arm gates are all satisfied.
+def _env_int(name: str, default: int) -> int | None:
+    raw = str(os.getenv(name) or "").strip()
+    if not raw:
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        return None
 
-    ``REAL_VOICE`` is change-controlled in code (owner-approved tip). Env arm flags
-    remain required so a flipped constant alone cannot open live PSTN.
+
+def controlled_test_window_open() -> bool:
+    """Fail closed unless a timezone-aware expiry is still in the future.
+
+    A missing, naive, malformed, or past timestamp refuses live audio. The
+    Rose Garden window also refuses unless the call ceilings are exactly one
+    attempt, one concurrent session, and 120 seconds. ``REAL_VOICE`` stays false.
+    """
+    try:
+        if not growth_agent_enabled() or not voice_test_controls_enabled():
+            return False
+        raw = str(os.getenv("NOVA_GA_VOICE_TEST_WINDOW_EXPIRES_AT") or "").strip()
+        if not raw:
+            return False
+        expires = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if expires.tzinfo is None or expires <= datetime.now(timezone.utc):
+            return False
+        if _env_int("NOVA_GA_VOICE_TEST_MAX_CALL_SECONDS", 0) != 120:
+            return False
+        if _env_int("NOVA_GA_VOICE_TEST_MAX_ATTEMPTS_24H", 0) != 1:
+            return False
+        if _env_int("NOVA_GA_VOICE_MAX_CONCURRENT_CALLS", 0) != 1:
+            return False
+        return True
+    except Exception:
+        return False
+
+
+def live_voice_transport_allowed() -> bool:
+    """Open transport only for an unexpired controlled test window.
+
+    Prepared media, the live arm, and test controls are all required. A code
+    constant cannot open the line by itself, and a missing window fails closed.
     """
     if not growth_agent_enabled():
         return False
-    if not REAL_VOICE:
+    if not controlled_test_window_open():
         return False
     if not voice_media_streams_prepared():
         return False
@@ -186,6 +224,7 @@ def live_flags() -> dict[str, bool]:
         "OPENAI_API_KEY_PRESENT": bool(str(os.getenv("OPENAI_API_KEY") or "").strip()),
         "VOICE_TEST_CONTROLS_ENABLED": voice_test_controls_enabled(),
         "LIVE_VOICE_ARM": live_voice_arm_enabled(),
+        "CONTROLLED_TEST_WINDOW_OPEN": controlled_test_window_open(),
         "LIVE_VOICE_TRANSPORT_ALLOWED": live_voice_transport_allowed(),
         "GOOGLE_OAUTH_CONFIGURED": google_oauth_configured(),
         "GOOGLE_OAUTH_HTTP_ENABLED": google_oauth_http_enabled(),

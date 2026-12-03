@@ -92,6 +92,7 @@ def build_session_update(*, instructions: str, voice: str = "marin") -> dict[str
             "audio": {
                 "input": {
                     "format": {"type": "audio/pcmu"},
+                    "transcription": {"model": "gpt-4o-mini-transcribe"},
                     "turn_detection": {"type": "server_vad"},
                 },
                 "output": {
@@ -101,6 +102,17 @@ def build_session_update(*, instructions: str, voice: str = "marin") -> dict[str
             },
         },
     }
+
+
+def caller_transcript_from_realtime(message: dict[str, Any]) -> str:
+    """Caller text from a Realtime transcription event. Empty when this is not one."""
+    event_type = str(message.get("type") or "")
+    if event_type not in {
+        "conversation.item.input_audio_transcription.completed",
+        "conversation.item.input_audio_transcription.done",
+    }:
+        return ""
+    return str(message.get("transcript") or "").strip()
 
 
 def twilio_media_to_realtime_append(payload_b64: str) -> dict[str, Any]:
@@ -131,7 +143,7 @@ class OpenAIRealtimeBridge:
     def assert_connect_allowed(self) -> None:
         if self.simulated:
             return
-        if not REAL_VOICE or not live_voice_transport_allowed():
+        if not live_voice_transport_allowed():
             raise GrowthAgentError(
                 "VOICE_REALTIME_NOT_ARMED",
                 "OpenAI Realtime live connect refused while REAL_VOICE / live arm are off",
@@ -206,7 +218,7 @@ def describe_openai_realtime_bridge() -> dict[str, Any]:
         "session_audio_output": "audio/pcmu",
         "bridge": "twilio_media_streams",
         "injected_factory": _INJECTED_WS_FACTORY is not None,
-        "live_connect_allowed": bool(REAL_VOICE and live_voice_transport_allowed()),
+        "live_connect_allowed": bool(live_voice_transport_allowed()),
         "evaluation": (
             "COMPATIBLE — OpenAI Realtime can serve STT + conversational intelligence + "
             "TTS as a single provider for Twilio Media Streams using PCMU 8 kHz."

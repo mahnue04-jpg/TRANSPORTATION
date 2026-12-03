@@ -9,6 +9,7 @@ from urllib.parse import urlparse
 from app.core.nova.growth_agent.errors import GrowthAgentError
 from app.core.nova.growth_agent.flags import (
     REAL_VOICE,
+    controlled_test_window_open,
     live_voice_transport_allowed,
     voice_media_streams_prepared,
     voice_simulator_enabled,
@@ -111,7 +112,7 @@ def assert_live_media_connect_allowed() -> None:
             "(set NOVA_GA_VOICE_MEDIA_STREAMS_PREPARED only after owner review)",
             http_status=503,
         )
-    if not REAL_VOICE:
+    if not REAL_VOICE and not controlled_test_window_open():
         raise GrowthAgentError(
             "VOICE_LIVE_HARD_OFF",
             "REAL_VOICE is hard-off; refusing live Media Stream connect",
