@@ -1,6 +1,7 @@
 """Isolated HTTP integration checks: no Stripe requests, charges or customer data."""
 from __future__ import annotations
 
+import gc
 import hashlib
 import hmac
 import json
@@ -19,7 +20,7 @@ from test_flow import FakeStripe
 class CheckoutHttpTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
+        self.addCleanup(self._close_temp)
         folder = Path(self.tmp.name)
         package = folder / "private.zip"
         package.write_bytes(b"test ZIP content")
@@ -38,6 +39,19 @@ class CheckoutHttpTests(unittest.TestCase):
         api._service = self.service
         self.addCleanup(lambda: setattr(api, "_service", None))
         self.client = TestClient(api.app)
+
+    def _close_temp(self):
+        self.client.close()
+        api._service = None
+        gc.collect()
+        for _ in range(8):
+            try:
+                self.tmp.cleanup()
+                return
+            except PermissionError:
+                gc.collect()
+                time.sleep(0.05)
+        self.tmp.cleanup()
 
     def event(self, event_id="evt_test_123"):
         payload = {

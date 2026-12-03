@@ -168,6 +168,19 @@ def validate_webhook(raw: bytes, signature: str, secret: str, *, now: int | None
     return event
 
 
+class _ClosingConnection:
+    """Close the SQLite handle on context exit so Windows can delete the test database."""
+
+    def __init__(self, connection: sqlite3.Connection):
+        self._connection = connection
+
+    def __enter__(self) -> sqlite3.Connection:
+        return self._connection
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self._connection.close()
+
+
 class Commerce:
     def __init__(self, settings: Settings, gateway: StripeGateway | None = None):
         settings.validate()
@@ -180,7 +193,8 @@ class Commerce:
         connection = sqlite3.connect(str(self.settings.db_path), timeout=10, isolation_level=None)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA busy_timeout=10000")
-        return connection
+        connection.execute("PRAGMA journal_mode=DELETE")
+        return _ClosingConnection(connection)
 
     def init_database(self):
         with self.db() as db:

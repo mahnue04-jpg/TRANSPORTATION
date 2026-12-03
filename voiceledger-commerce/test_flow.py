@@ -1,4 +1,5 @@
 """Focused non-network tests for VoiceLedger TEST checkout and private fulfillment."""
+import gc
 import hashlib
 import hmac
 import json
@@ -49,7 +50,7 @@ def signed_event(secret, event_id="evt_test_paid", sid="cs_test_voiceledger_purc
 class CommerceTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
+        self.addCleanup(self._close_temp)
         root = Path(self.tmp.name)
         package = root / "licensed.zip"
         package.write_bytes(b"fake licensed ZIP for local tests only")
@@ -64,6 +65,17 @@ class CommerceTests(unittest.TestCase):
         self.fake = FakeStripe(self.config)
         self.store = Commerce(self.config, self.fake)
         self.order = self.store.start_checkout("  customer@example.com  ")
+
+    def _close_temp(self):
+        gc.collect()
+        for _ in range(8):
+            try:
+                self.tmp.cleanup()
+                return
+            except PermissionError:
+                gc.collect()
+                time.sleep(0.05)
+        self.tmp.cleanup()
 
     def paid(self):
         self.fake.session["payment_status"] = "paid"
