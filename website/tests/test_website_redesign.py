@@ -52,7 +52,7 @@ def test_homepage_renders_product_illustrations() -> None:
     home = _html(PAGES["/"])
     assert home.count("product-visual-card") == len(PRODUCTS)
     assert 'id="home-product-catalog"' in home
-    assert "These are business services, not catalog products." in home
+    assert "These are human-reviewed business services, not catalog products." in home
     assert 'data-listing="service"' in home
     assert "home-product-stage" not in home
     assert ">Available<" not in home
