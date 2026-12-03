@@ -16,6 +16,7 @@ def main() -> int:
         key: str(os.environ.get(key) or "") for key in (
             "APP_ENV", "AMICOR_ENVIRONMENT", "ENVIRONMENT",
             "NOVA_WORK_AUTOPILOT_STAGING_ENABLED",
+            "NOVA_WORK_AUTOPILOT_TWO_HOUR_STAGING",
             "NOVA_WORK_AUTOPILOT_APPROVED_DATABASE",
             "NOVA_WORK_AUTOPILOT_OWNER_ORG_ID",
             "NOVA_WORK_AUTOPILOT_OWNER_USER_ID",
