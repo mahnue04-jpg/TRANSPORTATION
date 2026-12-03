@@ -9,7 +9,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "website" / "cfss-copilot"
-FILES = ("index.html", "app.js", "planning.js", "style.css", "VERSION.json", "EVALUATION-GUIDE.md", "PROFESSIONAL-REVIEW-PACKET.md", "CUSTOMER-GUIDE-DRAFT.md")
+FILES = ("index.html", "app.js", "planning.js", "style.css", "VERSION.json", "EVALUATION-GUIDE.md", "PROFESSIONAL-REVIEW-PACKET.md", "CUSTOMER-GUIDE-DRAFT.md", "LICENSE-AND-PRIVACY-DRAFT.md")
 NOTICE = """AMICOR Nova CFSS Budget Co-Pilot 1.4.0-rc.1 — fictional-data release candidate
 
 Sales are disabled. DHS approval is not claimed. Professional program review is still pending.
