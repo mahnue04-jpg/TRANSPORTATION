@@ -191,10 +191,21 @@ def test_customer_paths_and_price_consistency() -> None:
     assert 'href="https://amicor-health-isf-py.onrender.com/nova?signin=1"' in login
     for path in (PAGES["/pricing/"], PAGES["/nova-operations/"]):
         text = _html(path)
-        for price in ("$49", "$99/month", "$299/month"):
+        for price in ("$9.99/month", "$49", "$99/month", "$299/month"):
             assert price in text
         assert "$29/month" not in text
-        assert "does not collect payment" in text
+        assert "There is no free trial." in text
+        assert "paid customer access are not yet enabled" not in text
+        from html import unescape
+        from urllib.parse import urlsplit, parse_qs
+        links = re.findall(r'<a\b[^>]*data-operations-package="([^"]+)"[^>]*href="([^"]+)"[^>]*>Sign in to purchase</a>', text)
+        assert sorted(package for package, _ in links) == ["business_299", "launch_99", "starter", "starter_49"]
+        for package, href in links:
+            target = urlsplit(unescape(href))
+            assert target.scheme == "https"
+            assert target.netloc == "nova-operations-checkout-sandbox.onrender.com"
+            assert target.path == "/nova/operations/customer"
+            assert parse_qs(target.query) == {"signin": ["1"], "operations_package": [package]}
     assert "class=\"footer-links\"" in _html(PAGES["/"])
 
 
