@@ -76,6 +76,20 @@ Reviewer signature: _____________________ (leave blank; a blank line is not an a
 
 **No approval is recorded in this packet.** Production deployment, public customer use, real participant data, subscription, or live payments remain separate owner decisions after review. A green automated test or visual acceptance does not constitute program or legal approval.
 
+## Regulatory requirements identified from public sources
+
+No agency has reviewed this packet. Nothing below is an approval, an eligibility decision, or a finding that the software complies.
+
+Public requirements a participant still has to meet outside this tool:
+
+- A lead agency develops the CFSS service delivery plan and authorizes services. Minnesota Statutes section 256B.85 is the program statute.
+- Budget-model participants use a financial management services provider for payroll, spending reports, and employer duties. AMICOR is not that provider, and this tool does not submit reports to an FMS or to DHS.
+- Worker wages, overtime, background studies, insurance, and employer taxes are set by the authorization, the FMS, and applicable labor rules. The wage and employer-cost fields are entries, not those determinations.
+- Goods and services must already be allowed by the approved plan. The expense-split worksheet does not approve a purchase.
+- Real participant, medical, and FMS records can be private data. This evaluation build is for fictional numbers only.
+
+A reviewer still has to decide whether the labels could be mistaken for those official acts. The signature line below stays blank until that person signs.
+
 ## Official review references
 
 - Minnesota DHS, CFSS and lead agencies FAQ: https://mn.gov/dhs/partners-and-providers/news-initiatives-reports-workgroups/long-term-services-and-supports/cfss/cfss-faq-la.jsp

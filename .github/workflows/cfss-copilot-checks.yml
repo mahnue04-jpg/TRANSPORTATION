@@ -30,3 +30,16 @@ jobs:
         run: node website/tests/cfss_calculation.mjs
       - name: Verify fictional example click and visible budget results
         run: node website/tests/cfss_browser_click_smoke.mjs
+  cfss-planning-macos:
+    runs-on: macos-14
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+    - name: Run CFSS checks and build the evaluation archive on macOS
+      run: python scripts/build_cfss_evaluation_package.py --output /tmp/cfss-budget-copilot-1.4.0-rc.1.zip
