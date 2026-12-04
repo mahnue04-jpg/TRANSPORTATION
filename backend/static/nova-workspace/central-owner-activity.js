@@ -43,6 +43,49 @@
       } finally { handoffButton.disabled = false; }
     });
   }
+  const growthButton = document.getElementById("central-growth-refresh");
+  const growthOutput = document.getElementById("central-growth-output");
+  if (growthButton && growthOutput) {
+    growthButton.addEventListener("click", async () => {
+      growthOutput.textContent = "Checking Commerce & Growth records...";
+      const getHeaders = () => window.AmiCorSession?.getAuthHeaders?.();
+      const headers = getHeaders();
+      if (!headers?.Authorization) {
+        growthOutput.textContent = "Sign in with your authorized AMICOR owner account first.";
+        return;
+      }
+      growthButton.disabled = true;
+      try {
+        const response = await fetch("/api/nova/work/commerce-growth-summary", {
+          method: "GET", headers, credentials: "same-origin", cache: "no-store", redirect: "error"
+        });
+        if (!response.ok) throw new Error("Unavailable");
+        const data = await response.json();
+        const statuses = ["RUNNING", "SUCCEEDED", "FAILED"];
+        const counts = data?.execution_counts;
+        if (getHeaders()?.Authorization !== headers.Authorization ||
+            data?.schema_version !== 1 || data.department !== "commerce_growth_revenue" ||
+            data.mode !== "read_only_staging_ledger" || data.owner_authentication_performed !== true ||
+            !statuses.every(k => Number.isSafeInteger(counts?.[k]) && counts[k] >= 0) ||
+            !Number.isSafeInteger(data.recent_record_count) || data.recent_record_count < 0 ||
+            data.recent_record_count > 20 ||
+            statuses.reduce((sum,k)=>sum+counts[k],0) !== data.recent_record_count ||
+            !["live_activity_verified","payment_verification_performed","scheduler_activation_verified",
+              "external_actions_authorized","production_ready"].every(k=>data[k]===false))
+          throw new Error("Invalid summary");
+        growthOutput.textContent = [
+          "Commerce & Growth — authenticated staging records",
+          "Recent records: " + data.recent_record_count,
+          "Completed: " + counts.SUCCEEDED,
+          "Failed: " + counts.FAILED,
+          "Running records: " + counts.RUNNING,
+          "Records may be simulated. Live activity, payments and scheduler activation are not verified."
+        ].join("\n");
+      } catch (_) {
+        growthOutput.textContent = "Commerce & Growth unavailable. No counts shown; no actions taken.";
+      } finally { growthButton.disabled = false; }
+    });
+  }
   const fields = [
     ["work_opportunities", "Tracked opportunities"],
     ["applications_needing_approval", "Applications awaiting approval"],
@@ -79,7 +122,7 @@
         ...fields.map(([key,label]) => label + ": " + data[key]),
         "Records may include simulated entries. Not proof of live customer activity.",
         "Revenue and Stripe payments are not inferred from these counts.",
-        "Growth connection: not configured. No actions sent."
+        "Growth activity is reported separately when available. No actions sent."
       ].join("\n");
     } catch (_) {
       output.textContent = "Activity unavailable. No counts shown; no actions taken.";
