@@ -28,3 +28,4 @@ jobs:
           cp backend/tests/test_nova_commerce_growth_*.py "$isolated/tests/"
           cd "$isolated"
           PYTHONPATH="$isolated" python -m pytest -q tests
+          PYTHONPATH="$isolated" python -m app.core.nova.commerce_growth_rehearsal
