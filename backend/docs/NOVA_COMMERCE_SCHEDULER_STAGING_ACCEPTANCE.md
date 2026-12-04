@@ -54,3 +54,14 @@ This scheduler release does not change telephone provisioning, customer subscrip
 ## Owner reporting configuration
 Set NOVA_COMMERCE_GROWTH_SUMMARY_STORAGE=postgres in the staging API runtime only.
 Use separate restricted SELECT-only reader credentials via NOVA_COMMERCE_GROWTH_SUMMARY_POSTGRES_HOST, DATABASE, USER, and DSN (each with the full NOVA_COMMERCE_GROWTH_SUMMARY_POSTGRES_ prefix). Require sslmode=verify-full and an independently audited reader role. Set NOVA_COMMERCE_GROWTH_SUMMARY_POSTGRES_CONFIRMED=true only after verification. Enable NOVA_COMMERCE_GROWTH_SUMMARY_ENABLED and NOVA_COMMERCE_GROWTH_PROCUREMENT_SUMMARY_ENABLED only in the owner staging API. Bind owner organization, email and user ID. Verify GET /api/nova/work/commerce-growth-summary and GET /api/nova/work/commerce-procurement-inbox with an authorized session. Verify unauthorized access rejection and no database writes. Raw federal notices are not qualified leads. Do not reuse the worker credentials in the dashboard runtime. The separate hosted Central Intelligence repository is not automatically updated by this branch.
+
+## Executable acceptance gates
+From each separately configured staging runtime, run the appropriate command from backend:
+
+    python -m app.core.nova.commerce_growth_deployment_preflight --role worker
+    python -m app.core.nova.commerce_growth_deployment_preflight --role reader
+
+Run only the applicable role command in each runtime. Require exit status zero and PASS before enabling the relevant service. The scheduler repeats its worker preflight for enabled assignments. Do not combine reader and worker secrets. Provisioning credentials are separate from both runtime roles; do not store them in scheduled or dashboard services. The worker requires SELECT, INSERT and UPDATE on the two dedicated tables; the reader requires SELECT only. Both require schema USAGE and must lack the checked destructive privileges. Review effective role memberships and grants separately; preflight is not a comprehensive privilege audit.
+
+## Verified rehearsal versus hosted acceptance
+The disposable PostgreSQL integration test exercises two distinct simulated two-hour periods, repeat suppression, four successful job records, fixture-only SAM records and owner isolation. This is CI evidence, not hosted activation. The owner HTTP procurement test verifies authorization, isolated reader configuration and sanitized failure handling. Hosted acceptance must still record the actual runtime revision, role-specific preflight results, source mode, host trigger timestamps and scoped report results. Do not mark live discovery verified from synthetic notices.
