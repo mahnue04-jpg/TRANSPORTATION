@@ -1,0 +1,3 @@
+# Standing owner development priority
+
+Owner directive, December 4, 2026: prioritize larger meaningful engineering assignments and accelerate completion. Bundle implementation, integration, security tests and verification into coherent capabilities wherever feasible. Do not substitute repeated status reports for development. Prioritize operational revenue discovery, commerce intelligence, AI receptionist expansion, Central Intelligence and commercial acceptance. Distinguish synthetic, staging and live evidence; report blockers and do not inflate completion estimates. Preserve existing production services and do not incur unapproved spending or activate external actions without authorization.
