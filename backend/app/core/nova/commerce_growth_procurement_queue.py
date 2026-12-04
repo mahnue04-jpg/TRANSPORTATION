@@ -43,7 +43,10 @@ class ProcurementQueue:
             if old and stamp == old[0]:
                 if payload == old[1] and deadline == old[2]:
                     return {"status":"DUPLICATE_SUPPRESSED"}
-                result = {**result,"status":"VERIFY_BEFORE_PURSUING","reasons":["CONFLICTING_OBSERVATIONS_AT_SAME_TIME"]}
+                previous = json.loads(old[1])
+                blocked = previous["status"] == "SKIP" or result["status"] == "SKIP"
+                result = {**result,"status":"SKIP" if blocked else "VERIFY_BEFORE_PURSUING",
+                          "reasons":sorted(set(previous["reasons"] + result["reasons"] + ["CONFLICTING_OBSERVATIONS_AT_SAME_TIME"]))}
                 payload = json.dumps(result,sort_keys=True,allow_nan=False)
                 if old[1] == payload and old[2] is None:
                     return {"status":"DUPLICATE_SUPPRESSED"}
