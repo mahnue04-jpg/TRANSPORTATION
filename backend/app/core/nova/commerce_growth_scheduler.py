@@ -7,6 +7,7 @@ import json
 import os
 from datetime import datetime, timezone
 from .commerce_growth_worker import run_once
+from .commerce_growth_deployment_preflight import check_database
 
 JOBS = ("website_audit", "sam_discovery")
 FLAGS = {
@@ -14,7 +15,7 @@ FLAGS = {
     "sam_discovery": "NOVA_COMMERCE_GROWTH_SAM_ENABLED",
 }
 
-def run_tick(env, *, now=None, runner=run_once):
+def run_tick(env, *, now=None, runner=run_once, preflight=check_database):
     if (env.get("APP_ENV")!="staging"
             or env.get("AMICOR_ENVIRONMENT")!="staging"
             or env.get("NOVA_COMMERCE_GROWTH_WORKER_ENABLED")!="true"
@@ -25,6 +26,14 @@ def run_tick(env, *, now=None, runner=run_once):
     clock=now or datetime.now(timezone.utc)
     if clock.utcoffset() is None:
         raise ValueError("Timezone-aware clock required")
+    if any(env.get(FLAGS[job]) == "true" for job in JOBS):
+        try:
+            ready = preflight(env, reader=False).get("status") == "PASS"
+        except Exception:
+            ready = False
+        if not ready:
+            return {"status":"CONFIGURATION_REQUIRED","jobs":[],
+                    "database_preflight":"BLOCKED","scheduler_activation_verified":False}
     results=[]
     for job in JOBS:
         if env.get(FLAGS[job])!="true":
