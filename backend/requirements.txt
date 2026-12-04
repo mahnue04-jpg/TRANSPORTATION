@@ -1,4 +1,6 @@
 fastapi
+# Compatibility pin: last passing CI used 1.45.3; 1.46.0 caused ASGI get_logger signature errors.
+opentelemetry-api==1.45.3
 uvicorn[standard]
 openai
 requests
