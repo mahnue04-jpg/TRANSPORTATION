@@ -1,0 +1,52 @@
+"""One scheduled tick for the independent staging revenue worker.
+
+No internal loop, no provisioning, and no external submission. The hosting
+scheduler must invoke this entry point explicitly.
+"""
+import json
+import os
+from datetime import datetime, timezone
+from .commerce_growth_worker import run_once
+
+JOBS = ("website_audit", "sam_discovery")
+FLAGS = {
+    "website_audit": "NOVA_COMMERCE_GROWTH_WEBSITE_ENABLED",
+    "sam_discovery": "NOVA_COMMERCE_GROWTH_SAM_ENABLED",
+}
+
+def run_tick(env, *, now=None, runner=run_once):
+    if (env.get("APP_ENV")!="staging"
+            or env.get("AMICOR_ENVIRONMENT")!="staging"
+            or env.get("NOVA_COMMERCE_GROWTH_WORKER_ENABLED")!="true"
+            or env.get("NOVA_COMMERCE_GROWTH_SCHEDULER_ENABLED")!="true"):
+        return {"status":"DISABLED","jobs":[]}
+    if env.get("NOVA_COMMERCE_GROWTH_STORAGE")!="postgres":
+        return {"status":"CONFIGURATION_REQUIRED","jobs":[]}
+    clock=now or datetime.now(timezone.utc)
+    if clock.utcoffset() is None:
+        raise ValueError("Timezone-aware clock required")
+    results=[]
+    for job in JOBS:
+        if env.get(FLAGS[job])!="true":
+            continue
+        try:
+            result=runner({**env,"NOVA_COMMERCE_GROWTH_JOB":job},now=clock)
+            status=result["status"]
+            if status not in {"SUCCEEDED","DUPLICATE_SUPPRESSED","FAILED","DISABLED","CONFIGURATION_REQUIRED"}:
+                status="FAILED"
+        except Exception:
+            status="FAILED"
+        results.append({"job":job,"status":status})
+    ok=bool(results) and all(r["status"] in {"SUCCEEDED","DUPLICATE_SUPPRESSED"} for r in results)
+    return {"status":"SUCCEEDED" if ok else "INCOMPLETE","jobs":results,
+            "generated_at":clock.astimezone(timezone.utc).isoformat(),
+            "external_submission_authorized":False,"spending_authorized":False,
+            "scheduler_activation_verified":False}
+
+def main():
+    result=run_tick(os.environ)
+    print(json.dumps(result,sort_keys=True))
+    return 0 if result["status"]=="SUCCEEDED" else 1
+
+if __name__=="__main__":
+    raise SystemExit(main())
