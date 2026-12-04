@@ -10,6 +10,7 @@ import hashlib
 import hmac
 import json
 import os
+import secrets
 from datetime import datetime, timezone
 from urllib.error import HTTPError
 from urllib.parse import quote, urlparse
@@ -18,9 +19,12 @@ from urllib.request import Request, urlopen
 from staging_delivery import (
     COMMERCIAL_SALE,
     LATER_REVOCATION_REASONS,
+    REFUND_WINDOW_DAYS,
     RESERVED_BUCKETS,
+    SUPPORT_MONTHS,
     VOLUNTARY_REFUND_REASON,
     DeliveryError,
+    add_months,
     reject_remote_bucket,
 )
 
@@ -236,3 +240,180 @@ def revocation_effect(reason: str, *, now: int, refund_until: int) -> str:
     if reason == VOLUNTARY_REFUND_REASON and now > refund_until:
         raise DeliveryError("Voluntary refund window closed.")
     return "revoked"
+
+
+CLOUD_ENV = (
+    ENV_ACCESS_KEY_ID,
+    ENV_SECRET_ACCESS_KEY,
+    ENV_ENDPOINT,
+    ENV_BUCKET,
+    ENV_D1_ACCOUNT_ID,
+    ENV_D1_DATABASE_ID,
+    ENV_D1_API_TOKEN,
+)
+
+
+def cloud_delivery_status() -> str:
+    present = [name for name in CLOUD_ENV if os.environ.get(name, "").strip()]
+    if not present:
+        return "unavailable"
+    if len(present) != len(CLOUD_ENV):
+        return "incomplete"
+    try:
+        require_cloud_credentials()
+    except DeliveryError:
+        return "incomplete"
+    return "ready"
+
+
+def require_cloud_credentials() -> None:
+    missing = [name for name in CLOUD_ENV if not os.environ.get(name, "").strip()]
+    if missing:
+        raise DeliveryError("Missing software-delivery credentials.")
+    endpoint = _endpoint()
+    bucket = _bucket()
+    account = os.environ[ENV_D1_ACCOUNT_ID].strip()
+    database = os.environ[ENV_D1_DATABASE_ID].strip()
+    token = os.environ[ENV_D1_API_TOKEN].strip()
+    secret = os.environ[ENV_SECRET_ACCESS_KEY].strip()
+    if account != DEFAULT_ACCOUNT_ID or database != DEFAULT_DATABASE_ID:
+        raise DeliveryError("Software delivery D1 target is fixed to amicor-software-entitlements.")
+    if endpoint != DEFAULT_ENDPOINT or bucket != ALLOWED_BUCKET:
+        raise DeliveryError("Software delivery is limited to amicor-software-delivery.")
+    if token == secret or token.lower().startswith("sk") or "whsec" in token.lower() or len(token) < 20:
+        raise DeliveryError("D1 API token must be a separate software-delivery token.")
+
+
+def _d1_rows(parsed: dict) -> list:
+    result = parsed.get("result") if isinstance(parsed, dict) else None
+    if not isinstance(result, list) or not result:
+        return []
+    first = result[0]
+    if isinstance(first, dict) and isinstance(first.get("results"), list):
+        return first["results"]
+    return []
+
+
+def _package_version(key: str) -> str:
+    name = key.rsplit("/", 1)[-1]
+    if not name.endswith(".zip") or len(name) <= 4:
+        raise DeliveryError("Invalid package key.")
+    return name[:-4]
+
+
+class HostedDelivery:
+    """Private R2 package reads and D1 entitlement records for one product."""
+
+    def __init__(self, sku: str, *, query=None, fetch_object=None):
+        if sku not in PACKAGE_OBJECTS:
+            raise DeliveryError("Unknown software package.")
+        if COMMERCIAL_SALE != "BLOCKED":
+            raise DeliveryError("Commercial sale must stay blocked.")
+        require_cloud_credentials()
+        self.sku = sku
+        self.package = PACKAGE_OBJECTS[sku]
+        self._query = query or d1_query
+        self._fetch = fetch_object or get_private_object
+
+    def _rows(self, sql: str, params: list) -> list:
+        return _d1_rows(self._query(sql, params))
+
+    def persist(self, *, session_id: str, email: str, token: str, now: int) -> dict:
+        require_cloud_credentials()
+        if not isinstance(session_id, str) or not session_id.startswith("cs_test_"):
+            raise DeliveryError("Staging delivery requires a test checkout session.")
+        cleaned = str(email or "").strip().lower()
+        if len(cleaned) > 254 or "@" not in cleaned:
+            raise DeliveryError("A valid customer email is required.")
+        if not isinstance(token, str) or not 35 <= len(token) <= 128:
+            raise DeliveryError("Invalid delivery token.")
+        existing = self._rows(
+            "SELECT entitlement_id, sku FROM entitlements WHERE session_id = ?",
+            [session_id],
+        )
+        if existing:
+            raise DeliveryError("This test payment was already accepted.")
+        entitlement_id = secrets.token_hex(16)
+        purchased_at = int(now)
+        record = {
+            "entitlement_id": entitlement_id,
+            "sku": self.sku,
+            "session_id": session_id,
+            "email": cleaned,
+            "version": _package_version(self.package["key"]),
+            "purchased_at": purchased_at,
+            "support_until": add_months(purchased_at, SUPPORT_MONTHS),
+            "refund_until": purchased_at + REFUND_WINDOW_DAYS * 24 * 3600,
+            "state": "active",
+            "token_hash": hashlib.sha256(token.encode()).hexdigest(),
+        }
+        self._query(
+            """INSERT INTO entitlements (
+                entitlement_id, sku, session_id, email, version, purchased_at,
+                support_until, refund_until, state, token_hash)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            [record[name] for name in (
+                "entitlement_id", "sku", "session_id", "email", "version", "purchased_at",
+                "support_until", "refund_until", "state", "token_hash",
+            )],
+        )
+        stored = self._rows(
+            """SELECT entitlement_id, sku, session_id, state, token_hash, refund_until
+               FROM entitlements WHERE session_id = ? AND sku = ?""",
+            [session_id, self.sku],
+        )
+        if (
+            len(stored) != 1
+            or stored[0].get("state") != "active"
+            or stored[0].get("sku") != self.sku
+            or stored[0].get("token_hash") != record["token_hash"]
+        ):
+            raise DeliveryError("Entitlement was not persisted.")
+        return {
+            "entitlement_id": entitlement_id,
+            "sku": self.sku,
+            "version": record["version"],
+            "refund_until": record["refund_until"],
+            "commercial_sale": COMMERCIAL_SALE,
+        }
+
+    def deliver(self, token: str) -> bytes:
+        require_cloud_credentials()
+        if not isinstance(token, str) or not 35 <= len(token) <= 128:
+            raise DeliveryError("Delivery access expired or unavailable.")
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        rows = self._rows(
+            """SELECT sku, state, token_hash
+               FROM entitlements WHERE token_hash = ? AND sku = ?""",
+            [digest, self.sku],
+        )
+        row = rows[0] if len(rows) == 1 else None
+        authorize_download(row, token, self.package["sha256"], self.package["sha256"])
+        if not row or row.get("sku") != self.sku:
+            raise DeliveryError("Delivery access expired or unavailable.")
+        body = self._fetch(self.package["key"])
+        if hashlib.sha256(body).hexdigest() != self.package["sha256"] or len(body) != self.package["size_bytes"]:
+            raise DeliveryError("Package integrity check failed.")
+        return body
+
+    def revoke(self, session_id: str, reason: str, now: int) -> str:
+        require_cloud_credentials()
+        rows = self._rows(
+            """SELECT sku, state, refund_until
+               FROM entitlements WHERE session_id = ? AND sku = ?""",
+            [session_id, self.sku],
+        )
+        if len(rows) != 1 or rows[0].get("sku") != self.sku:
+            raise DeliveryError("Unknown entitlement.")
+        effect = revocation_effect(reason, now=int(now), refund_until=int(rows[0]["refund_until"]))
+        self._query(
+            "UPDATE entitlements SET state = ? WHERE session_id = ? AND sku = ?",
+            [effect, session_id, self.sku],
+        )
+        stored = self._rows(
+            "SELECT sku, state FROM entitlements WHERE session_id = ? AND sku = ?",
+            [session_id, self.sku],
+        )
+        if len(stored) != 1 or stored[0].get("state") != effect:
+            raise DeliveryError("Entitlement revocation was not persisted.")
+        return effect

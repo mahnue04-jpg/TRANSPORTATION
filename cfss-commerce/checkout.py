@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 
 from sandbox_policy import PolicyError, checkout_fields, validate_paid
+from staging_runtime import DeliveryError, HostedDelivery, cloud_delivery_status
 
 REGISTRATION_EFFECTIVE = date(2027, 1, 1)
 EVENTS = frozenset({"checkout.session.completed", "checkout.session.async_payment_succeeded"})
@@ -60,17 +61,30 @@ class _Closing:
 
 
 class Checkout:
-    def __init__(self, *, secret_key: str, webhook_secret: str, db_path: Path, package_path: Path, gateway, today=None):
+    def __init__(self, *, secret_key: str, webhook_secret: str, db_path: Path, package_path: Path, gateway, today=None, hosted: HostedDelivery | None = None):
         if not str(secret_key).startswith("sk_test_"):
             raise CheckoutError("TEST key required")
+        status = "ready" if hosted is not None else cloud_delivery_status()
+        if status == "incomplete":
+            raise CheckoutError("Software delivery credentials are incomplete.")
         self.secret_key = secret_key
         self.webhook_secret = webhook_secret
         self.db_path = Path(db_path)
         self.package_path = Path(package_path)
         self.gateway = gateway
         self.today = today or (lambda: datetime.now(timezone.utc).date())
+        self.hosted = hosted if hosted is not None else (HostedDelivery("cfss_budget_copilot") if status == "ready" else None)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init()
+
+    def hosted_status(self) -> dict:
+        return {
+            "checkout_enabled": False,
+            "production_checkout": False,
+            "sales_enabled": False,
+            "cloud_delivery": cloud_delivery_status() if self.hosted is None else "ready",
+            "sku": "cfss_budget_copilot",
+        }
 
     def db(self):
         connection = sqlite3.connect(self.db_path, timeout=10, isolation_level=None)
@@ -145,6 +159,12 @@ class Checkout:
                 return "blocked_order"
             already = db.execute("SELECT 1 FROM entitlements WHERE session_id=?", (session_id,)).fetchone()
             if not already:
+                if self.hosted is not None:
+                    try:
+                        self.hosted.persist(session_id=session_id, email=row["email"], token=token, now=stamp)
+                    except DeliveryError:
+                        db.rollback()
+                        raise CheckoutError("Entitlement was not persisted.") from None
                 db.execute("UPDATE orders SET state='paid' WHERE session_id=?", (session_id,))
                 db.execute("INSERT INTO entitlements VALUES (?,?,?,0)", (session_id, token_hash, stamp + 86400))
                 db.execute("INSERT INTO delivery_outbox VALUES (?,?, 'queued')", (session_id, token))
@@ -163,12 +183,28 @@ class Checkout:
             if not row or row["expires_at"] <= int(time.time()) or row["download_count"] >= 1:
                 db.rollback()
                 raise CheckoutError("Delivery unavailable")
-            payload = self.package_path.read_bytes()
+            if self.hosted is not None:
+                try:
+                    payload = self.hosted.deliver(token)
+                except DeliveryError:
+                    db.rollback()
+                    raise CheckoutError("Delivery unavailable") from None
+            else:
+                payload = self.package_path.read_bytes()
             db.execute("UPDATE entitlements SET download_count=download_count+1 WHERE token_hash=?", (token_hash,))
             db.commit()
         return payload
 
-    def revoke(self, session_id: str, reason: str) -> str:
+    def revoke(self, session_id: str, reason: str, *, now: int | None = None) -> str:
+        if self.hosted is not None:
+            try:
+                result = self.hosted.revoke(session_id, reason, int(time.time()) if now is None else now)
+            except DeliveryError as exc:
+                raise CheckoutError(str(exc)) from None
+            with self.db() as db:
+                db.execute("UPDATE orders SET state='revoked' WHERE session_id=?", (session_id,))
+                db.execute("UPDATE delivery_outbox SET token='', state='revoked' WHERE session_id=?", (session_id,))
+            return result
         if reason not in {"refund", "dispute"}:
             raise CheckoutError("Unsupported reversal")
         with self.db() as db:
