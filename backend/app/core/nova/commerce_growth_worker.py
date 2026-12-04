@@ -5,17 +5,23 @@ from datetime import datetime, timezone
 from pathlib import Path
 from .commerce_growth_dispatch import run_website_job
 from .commerce_growth_buyer_job import run_buyer_review_job
+from .commerce_growth_procurement_job import run_procurement_job
+from .commerce_growth_procurement_queue import ProcurementQueue
 from .commerce_growth_ledger import ExecutionLedger
 from .commerce_growth_readonly import owner_scope
 
-def run_once(env, *, now=None, fetcher=None, supplied_reviews=None):
+def run_once(env, *, now=None, fetcher=None, supplied_reviews=None, supplied_procurement=None):
     if (env.get("APP_ENV") != "staging" or env.get("AMICOR_ENVIRONMENT") != "staging"
             or env.get("NOVA_COMMERCE_GROWTH_WORKER_ENABLED") != "true"):
         return {"status":"DISABLED"}
     job = env.get("NOVA_COMMERCE_GROWTH_JOB", "website_audit")
-    if job not in {"website_audit", "buyer_review"}:
+    if job not in {"website_audit", "buyer_review", "procurement_review"}:
         return {"status":"CONFIGURATION_REQUIRED"}
-    flag = "NOVA_COMMERCE_GROWTH_WEBSITE_ENABLED" if job == "website_audit" else "NOVA_COMMERCE_GROWTH_BUYER_REVIEW_ENABLED"
+    flag = {
+        "website_audit": "NOVA_COMMERCE_GROWTH_WEBSITE_ENABLED",
+        "buyer_review": "NOVA_COMMERCE_GROWTH_BUYER_REVIEW_ENABLED",
+        "procurement_review": "NOVA_COMMERCE_GROWTH_PROCUREMENT_ENABLED",
+    }[job]
     if env.get(flag) != "true":
         return {"status":"DISABLED"}
     org = env.get("NOVA_COMMERCE_GROWTH_OWNER_ORG", "").strip()
@@ -27,6 +33,15 @@ def run_once(env, *, now=None, fetcher=None, supplied_reviews=None):
         return {"status":"CONFIGURATION_REQUIRED"}
     if job == "website_audit" and fetcher is None and env.get("NOVA_COMMERCE_GROWTH_PUBLIC_FETCH_ENABLED") != "true":
         return {"status":"DISABLED"}
+    if job == "procurement_review":
+        queue_path = Path(env.get("NOVA_COMMERCE_GROWTH_PROCUREMENT_QUEUE", ""))
+        if (supplied_procurement is None or not queue_path.is_absolute()
+                or not queue_path.is_file() or queue_path.resolve() == path.resolve()):
+            return {"status":"CONFIGURATION_REQUIRED"}
+        return run_procurement_job(ExecutionLedger(path), ProcurementQueue(queue_path),
+                                   scope=owner_scope(org, uid),
+                                   now=now or datetime.now(timezone.utc),
+                                   supplied_records=supplied_procurement, enabled=True)
     ledger = ExecutionLedger(path)
     if job == "buyer_review":
         return run_buyer_review_job(ledger, scope=owner_scope(org, uid),
