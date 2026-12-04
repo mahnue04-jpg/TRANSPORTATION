@@ -24,12 +24,22 @@ def main() -> None:
 
     print("[receptionist-diag-bootstrap] running existing guarded migration checks", flush=True)
     existing.migrate_only()
-    script = Path(__file__).resolve().with_name("receptionist_uvicorn_diagnostic.py")
-    if not script.is_file():
-        raise RuntimeError("diagnostic Uvicorn entrypoint missing")
-    print("[receptionist-diag-bootstrap] migration verified; launching traced Uvicorn", flush=True)
+    print("[receptionist-diag-bootstrap] migration verified; launching receptionist runtime", flush=True)
     os.chdir(str(existing._backend_dir()))
-    os.execv(sys.executable, [sys.executable, "-u", str(script)])
+    port = os.environ.get("PORT", "8000")
+    os.execv(
+        sys.executable,
+        [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "app.receptionist_runtime:app",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            port,
+        ],
+    )
 
 
 if __name__ == "__main__":

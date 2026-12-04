@@ -19,4 +19,5 @@ def test_diagnostic_does_not_disable_existing_guards():
     script = Path(__file__).resolve().parents[1] / "scripts" / "receptionist_staging_diagnostic_boot.py"
     source = script.read_text()
     assert "existing.migrate_only()" in source
-    assert 'os.execv(sys.executable, [sys.executable, "-u", str(script)])' in source
+    assert "app.receptionist_runtime:app" in source
+    assert "app.main:app" not in source

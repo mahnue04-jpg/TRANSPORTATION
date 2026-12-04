@@ -776,6 +776,11 @@ async def twilio_media_stream_ws(websocket: WebSocket) -> None:
 
     query = websocket.query_params
     simulator_mode = str(query.get("simulated") or "").lower() in {"1", "true", "yes"}
+    from app.core.nova.growth_agent.voice.runtime_gate import voice_runtime_ready
+
+    if not simulator_mode and not voice_runtime_ready():
+        await websocket.close(code=1013, reason="VOICE_RUNTIME_STARTING")
+        return
     call_sid = str(query.get("CallSid") or query.get("call_sid") or f"WS-{uuid4().hex[:12]}")
     try:
         assert_media_stream_accept_allowed(simulator_mode=simulator_mode)

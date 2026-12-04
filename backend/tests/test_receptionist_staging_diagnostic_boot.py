@@ -33,8 +33,7 @@ def test_guarded_migration_runs_before_diagnostic_exec(monkeypatch):
     assert calls[1] == ("chdir", str(base))
     assert calls[2][0] == "exec"
     assert calls[2][1] == sys.executable
-    assert calls[2][2][0:2] == [sys.executable, "-u"]
-    assert calls[2][2][2].endswith("receptionist_uvicorn_diagnostic.py")
+    assert calls[2][2][1:4] == ["-m", "uvicorn", "app.receptionist_runtime:app"]
 
 
 def test_bootstrap_does_not_bypass_guards():

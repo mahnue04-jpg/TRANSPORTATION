@@ -396,3 +396,45 @@ def test_startup_trace_watchdog_canceled_on_migration_failure(
     with pytest.raises(SystemExit):
         start.main(["--migrate-only"])
     assert trace == ["scheduled", "canceled"]
+
+
+def test_current_revision_skips_alembic_upgrade(monkeypatch: pytest.MonkeyPatch):
+    start = _import_start()
+    calls: list[str] = []
+
+    def fake_lock(_url, fn):
+        fn()
+
+    monkeypatch.setenv("NOVA_GA_EXPECTED_GIT_COMMIT", FULL_A)
+    monkeypatch.setenv("RENDER_GIT_COMMIT", FULL_A)
+    monkeypatch.setenv("DATABASE_URL", APPROVED_URL)
+    monkeypatch.setenv("ALEMBIC_DATABASE_URL", APPROVED_URL)
+    monkeypatch.setenv("NOVA_GA_EXPECTED_DATABASE_NAME", "nova_ga_receptionist_dispos")
+    monkeypatch.setenv("NOVA_GA_EXPECTED_DATABASE_HOST", "127.0.0.1")
+    monkeypatch.setattr(start, "_with_advisory_lock", fake_lock)
+    monkeypatch.setattr(start, "_revision_is_current", lambda _url: True)
+    monkeypatch.setattr(start, "_run_alembic", lambda *_a, **_k: calls.append("upgrade"))
+    monkeypatch.setattr(start, "_verify_revision", lambda *_a, **_k: calls.append("verify"))
+    start.migrate_only()
+    assert calls == []
+
+
+def test_stale_revision_still_runs_locked_upgrade(monkeypatch: pytest.MonkeyPatch):
+    start = _import_start()
+    calls: list[str] = []
+
+    def fake_lock(_url, fn):
+        fn()
+
+    monkeypatch.setenv("NOVA_GA_EXPECTED_GIT_COMMIT", FULL_A)
+    monkeypatch.setenv("RENDER_GIT_COMMIT", FULL_A)
+    monkeypatch.setenv("DATABASE_URL", APPROVED_URL)
+    monkeypatch.setenv("ALEMBIC_DATABASE_URL", APPROVED_URL)
+    monkeypatch.setenv("NOVA_GA_EXPECTED_DATABASE_NAME", "nova_ga_receptionist_dispos")
+    monkeypatch.setenv("NOVA_GA_EXPECTED_DATABASE_HOST", "127.0.0.1")
+    monkeypatch.setattr(start, "_with_advisory_lock", fake_lock)
+    monkeypatch.setattr(start, "_revision_is_current", lambda _url: False)
+    monkeypatch.setattr(start, "_run_alembic", lambda *_a, **_k: calls.append("upgrade"))
+    monkeypatch.setattr(start, "_verify_revision", lambda *_a, **_k: calls.append("verify"))
+    start.migrate_only()
+    assert calls == ["upgrade", "verify"]

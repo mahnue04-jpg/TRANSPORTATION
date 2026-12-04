@@ -309,11 +309,43 @@ def migrate_only() -> str:
     )
 
     def _locked_migrate() -> None:
+        if _revision_is_current(url):
+            print(
+                "[receptionist-staging-start] revision already current; alembic upgrade skipped",
+                flush=True,
+            )
+            return
         _run_alembic(backend, url)
         _verify_revision(backend, url)
 
     _with_advisory_lock(url, _locked_migrate)
     return TARGET_REVISION
+
+
+def _revision_is_current(url: str) -> bool:
+    """True when alembic_version already matches the approved receptionist revision.
+
+    A direct catalog read avoids importing Alembic and the full application.
+    A missing table or a different revision returns False so the locked upgrade
+    still runs. Database integrity checks are unchanged on that path.
+    """
+    import psycopg2
+
+    expected = _env("NOVA_GA_EXPECTED_ALEMBIC_REVISION", TARGET_REVISION)
+    conn = psycopg2.connect(_psycopg_url(url), connect_timeout=DB_CONNECT_TIMEOUT_SECONDS)
+    try:
+        conn.autocommit = True
+        cur = conn.cursor()
+        cur.execute("SELECT to_regclass('public.alembic_version')")
+        if cur.fetchone()[0] is None:
+            return False
+        cur.execute("SELECT version_num FROM alembic_version")
+        row = cur.fetchone()
+        current = str(row[0]) if row and row[0] else ""
+        print(f"[receptionist-staging-start] stored revision {current or 'empty'}", flush=True)
+        return current == expected
+    finally:
+        conn.close()
 
 
 def _exec_uvicorn() -> None:
@@ -327,7 +359,7 @@ def _exec_uvicorn() -> None:
         sys.executable,
         "-m",
         "uvicorn",
-        "app.main:app",
+        "app.receptionist_runtime:app",
         "--host",
         "0.0.0.0",
         "--port",
