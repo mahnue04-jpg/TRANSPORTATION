@@ -46,10 +46,36 @@
   const growthButton = document.getElementById("central-growth-refresh");
   const growthOutput = document.getElementById("central-growth-output");
   const growthMetrics = document.getElementById("central-growth-metrics");
+  const jobOutput = document.getElementById("central-growth-jobs");
+  const jobLabels = {website_audit:"Website Intelligence", sam_discovery:"Federal Procurement",
+                     buyer_review:"Buyer Review", procurement_review:"Procurement Review",
+                     product_review:"Product Review", revenue_review:"Revenue Review"};
+  function renderJobs(data, statuses) {
+    if (!jobOutput) return;
+    const rows = data.latest_job_records;
+    if (!Array.isArray(rows) || rows.length > data.recent_record_count ||
+        rows.length > Object.keys(jobLabels).length) throw new Error("Invalid job records");
+    const seen = new Set();
+    const validTime = value => typeof value === "string" &&
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|\+00:00)$/.test(value) &&
+      Number.isFinite(Date.parse(value));
+    const lines = rows.map(row => {
+      if (!row || !Object.prototype.hasOwnProperty.call(jobLabels,row.job) || seen.has(row.job) ||
+          !statuses.includes(row.status) || !validTime(row.started_at) ||
+          (row.status === "RUNNING" ? row.finished_at !== null :
+            !validTime(row.finished_at) || Date.parse(row.finished_at) < Date.parse(row.started_at)))
+        throw new Error("Invalid job record");
+      seen.add(row.job);
+      return jobLabels[row.job] + " — " + row.status + "\nStarted: " +
+        row.started_at + "\nFinished: " + (row.finished_at || "Not recorded");
+    });
+    jobOutput.textContent = lines.length ? lines.join("\n\n") : "No recent assignment records.";
+  }
   const metricIds = {SUCCEEDED:"central-growth-completed", FAILED:"central-growth-failed",
                      RUNNING:"central-growth-running"};
   function clearGrowthMetrics() {
     if (growthMetrics) growthMetrics.hidden = true;
+    if (jobOutput) jobOutput.textContent = "No assignment records requested.";
     for (const id of Object.values(metricIds)) {
       const node = document.getElementById(id);
       if (node) node.textContent = "—";
@@ -84,6 +110,7 @@
             !["live_activity_verified","payment_verification_performed","scheduler_activation_verified",
               "external_actions_authorized","production_ready"].every(k=>data[k]===false))
           throw new Error("Invalid summary");
+        renderJobs(data, statuses);
         for (const [key,id] of Object.entries(metricIds)) {
           const node = document.getElementById(id);
           if (node) node.textContent = String(counts[key]);
@@ -98,6 +125,7 @@
           "Records may be simulated. Live activity, payments and scheduler activation are not verified."
         ].join("\n");
       } catch (_) {
+        clearGrowthMetrics();
         growthOutput.textContent = "Commerce & Growth unavailable. No counts shown; no actions taken.";
       } finally { growthButton.disabled = false; }
     });
