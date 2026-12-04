@@ -4,6 +4,7 @@ var form=document.getElementById("budgetForm");
 var el=function(id){return document.getElementById(id);};
 var current=null;
 var exampleActive=false;
+var appliedAuthorization=null;
 var money=function(n){return new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",minimumFractionDigits:2,maximumFractionDigits:2}).format(n);};
 var round=function(n){return Math.round((n+Number.EPSILON)*100)/100;};
 var read=function(id,mandatory){var f=el(id),str=f.value.trim();if(!str){if(mandatory)throw new Error("Enter "+f.closest("label").textContent.trim().replace(/\s+/g," ")+".");return null;}var v=Number(str);if(!Number.isFinite(v)||v<Number(f.min||0)||(f.max&&v>Number(f.max))||(f.step==="1"&&!Number.isInteger(v)))throw new Error("Check the value for "+f.closest("label").textContent.trim().replace(/\s+/g," ")+".");return v;};
@@ -121,6 +122,15 @@ function report(v,r){
  local.textContent="Budget planning assistant (fictional evaluation): "+insights.join(" ")+" Estimates only; not service or purchase authorization.";
 
  el("status").textContent="Calculated from the values entered in this browser. Nothing was submitted to AMICOR or DHS.";
+ var note=el("authForecast");
+ if(note){
+  var applied=appliedAuthorization;
+  var monthsMatch=applied&&Number(el("months").value)===applied.months&&Number(el("elapsed").value)===applied.elapsed;
+  if(monthsMatch){
+   note.hidden=false;
+   note.textContent="Authorization start "+applied.start+", end "+applied.end+", as-of "+applied.asOf+". Months left: "+r.monthsLeft+". This forecast uses whole months through the entered end date and is not an official authorization balance.";
+  }else{note.hidden=true;note.textContent="";}
+ }
 }
 
  // Optional daily schedule worksheet: apply only on explicit confirmation.
@@ -167,7 +177,9 @@ form.addEventListener("submit",function(event){
  }
  catch(error){el("error").textContent=error.message;el("results").hidden=true;current=null;}
 });
-form.addEventListener("input",function(){
+form.addEventListener("input",function(event){
+ var id=event&&event.target&&event.target.id;
+ if(id==="months"||id==="elapsed"||id==="authStart"||id==="authEnd"||id==="authAsOf")appliedAuthorization=null;
  if(current){current=null;el("results").hidden=true;el("status").textContent="Values changed. Recalculate to update the outlook.";}
  el("error").textContent="";
  exampleActive=false;
@@ -184,7 +196,10 @@ el("example").addEventListener("click",function(){
 el("reset").addEventListener("click",function(){
  // The reset button ID shadows the native form.reset method in real browsers.
  if(typeof form.reset==="function")form.reset();else HTMLFormElement.prototype.reset.call(form);
- Array.from({length:12},function(_,idx){el("fms"+(idx+1)).value="";});el("budget").value="";el("wage").value="";el("hours").value="";el("burden").value="";el("results").hidden=true;el("error").textContent="";el("status").textContent="Form reset. Enter an authorized budget and planned costs to begin.";current=null;exampleActive=false;
+ Array.from({length:12},function(_,idx){el("fms"+(idx+1)).value="";});el("budget").value="";el("wage").value="";el("hours").value="";el("burden").value="";el("results").hidden=true;el("error").textContent="";el("status").textContent="Form reset. Enter an authorized budget and planned costs to begin.";current=null;exampleActive=false;appliedAuthorization=null;
+ var authErr=el("authDateError");if(authErr)authErr.textContent="";
+ var splitErr=el("expenseSplitError");if(splitErr)splitErr.textContent="";
+ var forecast=el("authForecast");if(forecast){forecast.hidden=true;forecast.textContent="";}
 });
 var assistantButton=el("budgetAssistantAsk");
 if(assistantButton)assistantButton.addEventListener("click",function(){
@@ -569,6 +584,7 @@ function professionalPlanLines(){
   if(i<=v.elapsed){var reported=v.fmsMonths[i-1];lines.push(i+" | Reported: "+(reported===null||reported===undefined?"Unknown":money(reported))+" | Not estimated from incomplete history");}
   else{cumulative+=r.monthly;lines.push(i+" | Forecast: "+money(r.monthly)+" | "+money(v.budget-cumulative));}
  }
+ if(appliedAuthorization)lines.push("AUTHORIZATION DATES USED FOR PLAN MONTHS","Start: "+appliedAuthorization.start,"End: "+appliedAuthorization.end,"As-of: "+appliedAuthorization.asOf,"Months left: "+r.monthsLeft,"This forecast uses whole months through the entered end date and is not an official authorization balance.");
  lines.push("Monthly balances exclude the separate one-time costs because their dates are unknown.","Final projected difference including one-time costs: "+money(r.variance),"","FMS RECONCILIATION",el("fmsReconcile").textContent,"","ALTERNATIVE SCENARIO");
  if(r.alternative)lines.push("Monthly estimate: "+money(r.alternative.monthly),"Period-end estimate: "+money(r.alternative.projected),"Difference from baseline: "+money(r.alternative.difference),"Remaining budget estimate: "+money(r.alternative.variance));
  else lines.push("No alternative scenario entered.");
@@ -614,6 +630,87 @@ el("download").addEventListener("click",function(){
  lines.push(["Notice","Planning estimates only; confirm spending and allowable expenses with your FMS provider."]);
  v.fmsMonths.forEach(function(amount,idx){if(amount!==null)lines.push(["FMS reported month "+(idx+1),money(amount)]);});
  var csv=lines.map(function(row){return row.map(function(item){return '"'+String(item).replace(/"/g,'""')+'"';}).join(",");}).join("\r\n");
- var blob=new Blob([csv],{type:"text/csv;charset=utf-8"});var url=URL.createObjectURL(blob);var link=document.createElement("a");link.href=url;link.download="cfss-budget-planning-scenario.csv";document.body.appendChild(link);link.click();link.remove();setTimeout(function(){URL.revokeObjectURL(url);},1000);
+ var blob=new Blob([csv],{type:"text/csv;charset=utf-8"});var url=URL.createObjectURL(blob);var link=document.createElement("a");link.href=url;link.download="cfss-budget-planning-scenario.csv";document.body.appendChild(link);link.click();link.remove(); setTimeout(function(){URL.revokeObjectURL(url);},1000);
 });
+
+function mountPlanningWorksheets(){
+ var panel=el("authDates");
+ if(!panel||!panel.querySelector)return;
+ if(typeof globalThis.authorizationSpan!=="function"||typeof globalThis.expenseSplitTotal!=="function"){
+  var missing=el("authDateError");
+  if(missing)missing.textContent="Planning worksheets did not load. Month and expense fields were not changed.";
+  return;
+ }
+ ["authStart","authEnd","authAsOf"].forEach(function(id){
+  el(id).addEventListener("input",function(){el("authDateError").textContent="";});
+ });
+ el("applyAuthDates").addEventListener("click",function(){
+  var beforeMonths=el("months").value,beforeElapsed=el("elapsed").value;
+  var span=globalThis.authorizationSpan(el("authStart").value,el("authEnd").value,el("authAsOf").value);
+  if(!span||span.ok!==true){
+   el("months").value=beforeMonths;
+   el("elapsed").value=beforeElapsed;
+   el("authDateError").textContent=(span&&span.error)?span.error:"Enter a valid authorization start, end, and as-of date. Plan months were not changed.";
+   return;
+  }
+  el("authDateError").textContent="";
+  el("months").value=String(span.months);
+  el("elapsed").value=String(span.elapsed);
+  appliedAuthorization={start:span.start,end:span.end,asOf:span.asOf,months:span.months,elapsed:span.elapsed};
+  exampleActive=false;
+  if(current){current=null;el("results").hidden=true;}
+  el("status").textContent="Authorization dates applied to plan months. Choose Calculate scenarios. This is not an official authorization balance.";
+ });
+ function bucket(id){
+  var raw=el(id).value.trim();
+  if(!raw)return 0;
+  if(!/^\d+(?:\.\d{1,2})?$/.test(raw))throw new Error("Enter fictional amounts in dollars and cents, from 0 to 1,000,000.");
+  var n=Number(raw);
+  if(!Number.isFinite(n)||n<0||n>1000000)throw new Error("Enter fictional amounts from 0 to 1,000,000.");
+  return n;
+ }
+ function splitAmounts(){
+  var goods=bucket("splitGoods"),mileage=bucket("splitMileage"),provider=bucket("splitProvider"),other=bucket("splitOther"),onetime=bucket("splitOnetime");
+  var monthly=globalThis.expenseSplitTotal(goods,mileage,provider,other,onetime);
+  return {monthly:monthly,onetime:onetime};
+ }
+ function refreshSplitPreview(){
+  try{
+   var parts=splitAmounts();
+   el("expenseSplitError").textContent="";
+   el("expenseSplitPreview").textContent="Monthly planning buckets total "+money(parts.monthly)+" before apply. One-time purchases "+money(parts.onetime)+" are not included in that monthly total. These are planning buckets inside the same entered budget and must not be double-counted or treated as approved purchases.";
+   return parts;
+  }catch(err){
+   el("expenseSplitPreview").textContent="Monthly total is not ready to apply. One-time purchases are not included in the monthly total. These are planning buckets inside the same entered budget and must not be double-counted or treated as approved purchases.";
+   el("expenseSplitError").textContent=err.message+" Other recurring and one-time fields were not changed.";
+   return null;
+  }
+ }
+ ["splitGoods","splitMileage","splitProvider","splitOther","splitOnetime"].forEach(function(id){
+  el(id).addEventListener("input",function(){refreshSplitPreview();});
+ });
+ refreshSplitPreview();
+ el("applyExpenseSplit").addEventListener("click",function(){
+  var beforeOther=el("other").value,beforeOnce=el("onetime").value;
+  var parts=refreshSplitPreview();
+  if(!parts){
+   el("other").value=beforeOther;
+   el("onetime").value=beforeOnce;
+   return;
+  }
+  var prompt="Apply monthly planning buckets of "+money(parts.monthly)+" to other recurring expenses, and copy one-time purchases of "+money(parts.onetime)+"? These stay inside the same entered budget. Do not double-count them or treat them as approved purchases.";
+  if(typeof window.confirm!=="function"||window.confirm(prompt)!==true){
+   el("other").value=beforeOther;
+   el("onetime").value=beforeOnce;
+   el("expenseSplitError").textContent="Apply was not confirmed. Other recurring and one-time fields were not changed.";
+   return;
+  }
+  el("expenseSplitError").textContent="";
+  el("other").value=parts.monthly.toFixed(2);
+  el("onetime").value=parts.onetime.toFixed(2);
+  exampleActive=false;
+  if(typeof form.requestSubmit==="function")form.requestSubmit();
+ });
+}
+mountPlanningWorksheets();
 })();
