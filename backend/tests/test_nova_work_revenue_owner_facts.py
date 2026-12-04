@@ -377,3 +377,62 @@ def test_agent_handoff_rehearsal_http_owner_boundary(client, monkeypatch, tmp_pa
     monkeypatch.setenv("APP_ENV", "staging")
     monkeypatch.setenv("AMICOR_ENVIRONMENT", "production")
     assert client.get(route, headers=owner).status_code == 404
+
+
+def test_commerce_growth_http_owner_boundary(client, monkeypatch, tmp_path):
+    import base64
+    import json
+    from app.core.nova.commerce_growth_ledger import ExecutionLedger
+    from app.core.nova.commerce_growth_readonly import owner_scope
+
+    route = "/api/nova/work/commerce-growth-summary"
+    owner = _headers(client, "admin@amicor.local")
+    payload = owner["Authorization"].split(" ", 1)[1].split(".")[1]
+    claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    org = claims.get("organization_id") or claims.get("org_id")
+    uid = claims.get("user_id") or claims.get("sub")
+    assert org and uid
+    for key, value in {
+        "NOVA_V3_OWNER_EMAILS": "admin@amicor.local",
+        "NOVA_COMMERCE_GROWTH_OWNER_ORG": str(org),
+        "NOVA_COMMERCE_GROWTH_OWNER_EMAIL": "admin@amicor.local",
+        "APP_ENV": "staging",
+        "AMICOR_ENVIRONMENT": "staging",
+    }.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.delenv("NOVA_COMMERCE_GROWTH_SUMMARY_ENABLED", raising=False)
+    assert client.get(route, headers=owner).status_code == 404
+    monkeypatch.setenv("NOVA_COMMERCE_GROWTH_SUMMARY_ENABLED", "true")
+    assert client.get(route).status_code in (401, 403)
+    path = tmp_path / "growth-http.sqlite3"
+    monkeypatch.setenv("NOVA_COMMERCE_GROWTH_LEDGER", str(path))
+    assert client.get(route, headers=owner).status_code == 503
+    assert not path.exists()
+    ledger = ExecutionLedger(path)
+    scope = owner_scope(org, uid)
+    run = ledger.claim(scope=scope, job="website_audit", period="2026-12-03T20:00Z")
+    ledger.finish(scope=scope, run_id=run, succeeded=True, counts={"observed":2})
+    ledger.claim(scope=owner_scope(org, "another-user"), job="buyer_review", period="2026-12-03T20:00Z")
+    before = path.read_bytes()
+    response = client.get(route, headers=owner)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["recent_record_count"] == 1
+    assert body["execution_counts"]["SUCCEEDED"] == 1
+    assert body["owner_authentication_performed"] is True
+    assert body["live_activity_verified"] is False
+    assert body["scheduler_activation_verified"] is False
+    assert body["payment_verification_performed"] is False
+    assert path.read_bytes() == before
+    assert client.post(route, headers=owner, json={}).status_code == 405
+    monkeypatch.setenv("NOVA_COMMERCE_GROWTH_OWNER_ORG", "wrong-org")
+    assert client.get(route, headers=owner).status_code == 403
+    monkeypatch.setenv("NOVA_COMMERCE_GROWTH_OWNER_ORG", str(org))
+    monkeypatch.setenv("NOVA_COMMERCE_GROWTH_OWNER_EMAIL", "wrong@example.invalid")
+    assert client.get(route, headers=owner).status_code == 403
+    monkeypatch.setenv("NOVA_COMMERCE_GROWTH_OWNER_EMAIL", "admin@amicor.local")
+    monkeypatch.setenv("APP_ENV", "production")
+    assert client.get(route, headers=owner).status_code == 404
+    monkeypatch.setenv("APP_ENV", "staging")
+    monkeypatch.setenv("AMICOR_ENVIRONMENT", "production")
+    assert client.get(route, headers=owner).status_code == 404
