@@ -175,12 +175,35 @@ def commerce_growth_summary(
     from app.core.nova.commerce_growth_readonly import ReadOnlyLedger, owner_scope
     from app.core.nova.commerce_growth_central import central_growth_summary
     try:
-        ledger = ReadOnlyLedger(os.getenv("NOVA_COMMERCE_GROWTH_LEDGER", ""))
+        storage = os.getenv("NOVA_COMMERCE_GROWTH_SUMMARY_STORAGE", "sqlite")
+        if storage == "postgres":
+            # Separate reader credentials: never fall back to the worker DSN.
+            if str(user.user_id) != os.getenv("NOVA_COMMERCE_GROWTH_OWNER_USER_ID", "").strip():
+                raise HTTPException(status_code=403, detail="Commerce Growth access denied")
+            from app.core.nova.commerce_growth_postgres_runtime import runtime_connection_factory
+            from app.core.nova.commerce_growth_postgres_ledger import PostgresExecutionLedger
+            reader_env = {
+                "APP_ENV": os.getenv("APP_ENV", ""),
+                "AMICOR_ENVIRONMENT": os.getenv("AMICOR_ENVIRONMENT", ""),
+                "NOVA_COMMERCE_GROWTH_POSTGRES_CONFIRMED": os.getenv("NOVA_COMMERCE_GROWTH_SUMMARY_POSTGRES_CONFIRMED", ""),
+            }
+            for key in ("HOST", "DATABASE", "USER", "DSN"):
+                reader_env["NOVA_COMMERCE_GROWTH_POSTGRES_" + key] = os.getenv(
+                    "NOVA_COMMERCE_GROWTH_SUMMARY_POSTGRES_" + key, "")
+            reader = runtime_connection_factory(reader_env)
+            ledger = PostgresExecutionLedger(reader, staging_confirmed=True)
+        elif storage == "sqlite":
+            ledger = ReadOnlyLedger(os.getenv("NOVA_COMMERCE_GROWTH_LEDGER", ""))
+        else:
+            raise ValueError("Unknown summary storage")
         summary = central_growth_summary(
             ledger, authorized_scope=owner_scope(user.organization_id, user.user_id),
             now=datetime.now(timezone.utc),
         )
-    except (ValueError, OSError, sqlite3.Error, TypeError, KeyError):
+    except HTTPException:
+        raise
+    except Exception:
+        # Do not expose driver diagnostics, connection parameters or credentials.
         raise HTTPException(status_code=503, detail="Commerce Growth storage unavailable") from None
     return {**summary, "owner_authentication_performed": True}
 
