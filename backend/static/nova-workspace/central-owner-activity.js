@@ -130,6 +130,64 @@
       } finally { growthButton.disabled = false; }
     });
   }
+  const procurementButton = document.getElementById("central-procurement-refresh");
+  const procurementOutput = document.getElementById("central-procurement-output");
+  if (procurementButton && procurementOutput) {
+    procurementButton.addEventListener("click", async () => {
+      procurementOutput.textContent = "Checking federal procurement inbox...";
+      const getHeaders = () => window.AmiCorSession?.getAuthHeaders?.();
+      const headers = getHeaders();
+      if (!headers?.Authorization) {
+        procurementOutput.textContent = "Sign in with your authorized AMICOR owner account first.";
+        return;
+      }
+      procurementButton.disabled = true;
+      try {
+        const response = await fetch("/api/nova/work/commerce-procurement-inbox", {
+          method:"GET", headers, credentials:"same-origin", cache:"no-store", redirect:"error"
+        });
+        if (!response.ok) throw new Error("Unavailable");
+        const data = await response.json();
+        const rows = data?.records;
+        const bounded = (v,max) => typeof v === "string" && v.length <= max;
+        if (getHeaders()?.Authorization !== headers.Authorization ||
+            data?.schema_version !== 1 || data.department !== "commerce_growth_revenue" ||
+            data.mode !== "read_only_staging_procurement_inbox" ||
+            data.owner_authentication_performed !== true ||
+            data.independent_source_verification_performed !== false ||
+            data.qualified_opportunity_count !== 0 || data.submission_authorized !== false ||
+            data.production_ready !== false || !Array.isArray(rows) || rows.length > 20 ||
+            data.recent_record_count !== rows.length) throw new Error("Invalid report");
+        const ids = new Set();
+        let fixture = 0, api = 0;
+        const lines = rows.map(row => {
+          if (!row || typeof row.identifier !== "string" || !/^[0-9a-f]{32}$/.test(row.identifier) ||
+              ids.has(row.identifier) || row.source_url !== "https://sam.gov/opp/"+row.identifier+"/view" ||
+              row.status !== "UNVERIFIED_DISCOVERY" || row.qualification_required !== true ||
+              row.capability_score !== null ||
+              !["fee_status","eligibility_status","availability_status"].every(k=>row[k]==="unknown") ||
+              !bounded(row.title,500) || !row.title.trim() || !bounded(row.issuer,300) ||
+              !row.issuer.trim() || !bounded(row.deadline_raw,100) || !bounded(row.last_seen,64))
+            throw new Error("Invalid notice");
+          ids.add(row.identifier);
+          if (row.source_mode === "injected_fixture") fixture++;
+          else if (row.source_mode === "sam_public_api") api++;
+          else throw new Error("Unknown source mode");
+          return [row.title,row.issuer,"Source: "+(row.source_mode==="injected_fixture"?"SIMULATED":"API record — unverified"),
+                  "Reported deadline: "+(row.deadline_raw||"Unknown"),"Last seen: "+row.last_seen,
+                  row.source_url,"Eligibility, availability and fees: unknown"].join("\n");
+        });
+        if (fixture !== data.fixture_record_count || api !== data.api_record_count)
+          throw new Error("Invalid source counts");
+        procurementOutput.textContent = ["Federal procurement — unverified staging inbox",
+          "API records: "+api+" | Simulated records: "+fixture,
+          "No notices qualified by this report.",
+          ...(lines.length?lines:["No recent notices."])].join("\n\n");
+      } catch (_) {
+        procurementOutput.textContent = "Procurement inbox unavailable. No notices shown; no actions taken.";
+      } finally { procurementButton.disabled = false; }
+    });
+  }
   const fields = [
     ["work_opportunities", "Tracked opportunities"],
     ["applications_needing_approval", "Applications awaiting approval"],
