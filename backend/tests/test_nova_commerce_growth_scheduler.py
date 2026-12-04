@@ -1,0 +1,53 @@
+from datetime import datetime,timezone
+import pytest
+from app.core.nova.commerce_growth_scheduler import run_tick
+
+NOW=datetime(2026,12,4,6,tzinfo=timezone.utc)
+BASE={"APP_ENV":"staging","AMICOR_ENVIRONMENT":"staging",
+      "NOVA_COMMERCE_GROWTH_WORKER_ENABLED":"true",
+      "NOVA_COMMERCE_GROWTH_SCHEDULER_ENABLED":"true",
+      "NOVA_COMMERCE_GROWTH_STORAGE":"postgres",
+      "NOVA_COMMERCE_GROWTH_WEBSITE_ENABLED":"true",
+      "NOVA_COMMERCE_GROWTH_SAM_ENABLED":"true"}
+
+@pytest.mark.parametrize("key",["APP_ENV","AMICOR_ENVIRONMENT","NOVA_COMMERCE_GROWTH_WORKER_ENABLED","NOVA_COMMERCE_GROWTH_SCHEDULER_ENABLED"])
+def test_disabled(key):
+    assert run_tick({**BASE,key:"false"},now=NOW,runner=lambda *a,**k:pytest.fail("unexpected execution"))["status"]=="DISABLED"
+
+def test_storage_gate():
+    assert run_tick({**BASE,"NOVA_COMMERCE_GROWTH_STORAGE":"sqlite"},now=NOW,runner=lambda *a,**k:pytest.fail("unexpected execution"))["status"]=="CONFIGURATION_REQUIRED"
+
+def test_independent_jobs():
+    calls=[]
+    def runner(env,*,now):
+        calls.append((env["NOVA_COMMERCE_GROWTH_JOB"],now))
+        return {"status":"SUCCEEDED","secret":"must not appear"}
+    result=run_tick(BASE,now=NOW,runner=runner)
+    assert calls==[("website_audit",NOW),("sam_discovery",NOW)]
+    assert result["status"]=="SUCCEEDED"
+    assert result["scheduler_activation_verified"] is False
+    assert result["spending_authorized"] is False
+    assert "secret" not in str(result)
+
+def test_failure_isolation():
+    def runner(env,*,now):
+        if env["NOVA_COMMERCE_GROWTH_JOB"]=="website_audit":
+            raise RuntimeError("private")
+        return {"status":"SUCCEEDED"}
+    result=run_tick(BASE,now=NOW,runner=runner)
+    assert result["status"]=="INCOMPLETE"
+    assert result["jobs"]==[{"job":"website_audit","status":"FAILED"},{"job":"sam_discovery","status":"SUCCEEDED"}]
+    assert "private" not in str(result)
+
+def test_duplicate_success():
+    assert run_tick(BASE,now=NOW,runner=lambda *a,**k:{"status":"DUPLICATE_SUPPRESSED"})["status"]=="SUCCEEDED"
+
+def test_no_enabled_jobs():
+    assert run_tick({**BASE,"NOVA_COMMERCE_GROWTH_WEBSITE_ENABLED":"false","NOVA_COMMERCE_GROWTH_SAM_ENABLED":"false"},now=NOW)["status"]=="INCOMPLETE"
+
+def test_unknown_status():
+    assert run_tick(BASE,now=NOW,runner=lambda *a,**k:{"status":"unknown"})["status"]=="INCOMPLETE"
+
+def test_naive_clock():
+    with pytest.raises(ValueError):
+        run_tick(BASE,now=NOW.replace(tzinfo=None))
