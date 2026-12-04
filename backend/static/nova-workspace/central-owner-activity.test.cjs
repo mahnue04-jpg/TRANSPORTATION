@@ -112,12 +112,14 @@ function metricHarness(){
   for(const id of ["central-activity-refresh","central-growth-refresh"]) elements[id]={disabled:false,addEventListener(event,fn){handlers[id]=fn;}};
   for(const id of ["central-activity-output","central-growth-output","central-growth-completed","central-growth-failed","central-growth-running"]) elements[id]={textContent:"—"};
   elements["central-growth-metrics"]={hidden:true};
+  elements["central-growth-jobs"]={textContent:"No assignment records requested."};
+  body={...growthData,latest_job_records:[]};
   vm.runInNewContext(script,{
     document:{getElementById:id=>elements[id]||null},
     window:{AmiCorSession:{getAuthHeaders:()=>token?{Authorization:token}:{}}},
     fetch:async()=>({status,ok:status===200,json:async()=>{if(switchSession)token="Bearer other";return body;}})
   });
-  return {elements,click:()=>handlers["central-growth-refresh"](),setToken:t=>{token=t;},setBody:b=>{body=b;},setStatus:s=>{status=s;},switchSession:()=>{switchSession=true;}};
+  return {elements,click:()=>handlers["central-growth-refresh"](),setToken:t=>{token=t;},setBody:b=>{body={latest_job_records:[],...b};},setStatus:s=>{status=s;},switchSession:()=>{switchSession=true;}};
 }
 function assertCleared(h){
   assert.equal(h.elements["central-growth-metrics"].hidden,true);
@@ -146,4 +148,28 @@ test("metric cards reject changed session during refresh",async()=>{
 });
 test("metric cards reject inconsistent counts after a successful refresh",async()=>{
   const h=metricHarness();await h.click();h.setBody({...growthData,recent_record_count:19});await h.click();assertCleared(h);
+});
+
+const validJob={job:"website_audit",status:"SUCCEEDED",started_at:"2026-12-04T06:00:00+00:00",finished_at:"2026-12-04T06:01:00+00:00"};
+test("assignment panel displays recorded job names and UTC timestamps",async()=>{
+  const h=metricHarness();h.setBody({...growthData,latest_job_records:[validJob,{job:"sam_discovery",status:"RUNNING",started_at:"2026-12-04T06:00:00Z",finished_at:null}]});
+  await h.click();const out=h.elements["central-growth-jobs"].textContent;
+  assert.match(out,/Website Intelligence — SUCCEEDED/);assert.match(out,/2026-12-04T06:01:00/);
+  assert.match(out,/Federal Procurement — RUNNING/);assert.match(out,/Not recorded/);
+});
+test("assignment panel rejects invalid jobs, timestamps and duplicate records",async()=>{
+  for(const rows of [[{...validJob,job:"unknown"}],[{...validJob,started_at:"bad"}],[{...validJob,finished_at:null}],[{...validJob,finished_at:"2026-12-04T05:00:00Z"}],[validJob,validJob],[{...validJob,status:"RUNNING"}]]){
+    const h=metricHarness();h.setBody({...growthData,latest_job_records:rows});await h.click();assertCleared(h);
+    assert.match(h.elements["central-growth-jobs"].textContent,/No assignment records requested/);
+  }
+});
+test("assignment records clear after denied access",async()=>{
+  const h=metricHarness();h.setBody({...growthData,latest_job_records:[validJob]});await h.click();
+  assert.match(h.elements["central-growth-jobs"].textContent,/Website Intelligence/);
+  h.setStatus(403);await h.click();assertCleared(h);
+  assert.doesNotMatch(h.elements["central-growth-jobs"].textContent,/Website Intelligence/);
+});
+test("assignment panel identifies an empty recent ledger",async()=>{
+  const h=metricHarness();h.setBody({...growthData,execution_counts:{RUNNING:0,SUCCEEDED:0,FAILED:0},recent_record_count:0,latest_job_records:[]});await h.click();
+  assert.equal(h.elements["central-growth-jobs"].textContent,"No recent assignment records.");
 });
