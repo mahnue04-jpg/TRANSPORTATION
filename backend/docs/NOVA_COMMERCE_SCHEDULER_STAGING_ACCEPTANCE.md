@@ -1,0 +1,52 @@
+# Commerce & Revenue staging scheduler acceptance
+
+Status: deployment pending. This document does not authorize spending, deployment, or external actions.
+
+## Runtime
+Use a separately authorized staging runtime with the repository revision under review.
+Install the application's approved dependencies including psycopg 3.
+From backend, invoke:
+```sh
+python -m app.core.nova.commerce_growth_scheduler
+```
+Proposed host cron expression: `0 */2 * * *` (UTC). Configure only after approval and verification of hosting costs.
+A manual invocation does not prove scheduled execution.
+
+## Configuration
+Set APP_ENV and AMICOR_ENVIRONMENT to staging.
+Set NOVA_COMMERCE_GROWTH_STORAGE=postgres.
+Provide dedicated staging database identity through NOVA_COMMERCE_GROWTH_POSTGRES_HOST,
+NOVA_COMMERCE_GROWTH_POSTGRES_DATABASE, NOVA_COMMERCE_GROWTH_POSTGRES_USER,
+and secret NOVA_COMMERCE_GROWTH_POSTGRES_DSN with sslmode=verify-full.
+Database and user names must start with nova_commerce_staging.
+Do not reuse production DATABASE_URL. Provision staging schemas separately under change control.
+Set NOVA_COMMERCE_GROWTH_POSTGRES_CONFIRMED=true only after target identity and permissions are audited.
+Bind NOVA_COMMERCE_GROWTH_OWNER_ORG and NOVA_COMMERCE_GROWTH_OWNER_USER_ID to the authorized owner scope.
+Never print credentials or the full environment.
+
+## Activation order
+1. Confirm dedicated storage, approved budget, restricted database role, and required dependencies.
+2. Verify disabled defaults and owner isolation before activation.
+3. Enable NOVA_COMMERCE_GROWTH_WORKER_ENABLED and NOVA_COMMERCE_GROWTH_SCHEDULER_ENABLED for staging only.
+4. For website monitoring enable NOVA_COMMERCE_GROWTH_WEBSITE_ENABLED and NOVA_COMMERCE_GROWTH_PUBLIC_FETCH_ENABLED.
+5. For SAM discovery bind NOVA_COMMERCE_GROWTH_SAM_API_KEY as a secret, then enable NOVA_COMMERCE_GROWTH_SAM_ENABLED and NOVA_COMMERCE_GROWTH_SAM_LIVE_FETCH_ENABLED only after approved API access and limits are confirmed.
+6. Run controlled checks, then enable the external scheduler.
+
+## Acceptance evidence
+Capture two consecutive actual host-triggered runs in distinct two-hour UTC periods.
+Confirm persistent scoped run records, expected jobs, no failures and duplicate suppression for repeated same-period calls.
+Confirm actual source mode and notice records. A successful empty source response is not proof of finding a contract.
+SAM notices remain unverified until official eligibility, fees, deadlines and capability fit are established.
+The existing Central Intelligence summary route uses SQLite; PostgreSQL summary integration is still required before hosted records appear there.
+SWIFT, UNGM, direct customer discovery and automated qualification are not completed by this scheduler.
+No external application, outreach, purchase or payment is authorized.
+
+## Stop and rollback
+Disable the external schedule and NOVA_COMMERCE_GROWTH_SCHEDULER_ENABLED, then disable individual source flags.
+Preserve the scoped ledger and review failure records. Do not modify other services.
+A running job may not stop immediately when a flag is changed; confirm completion or termination with the host.
+Do not automatically retry stuck RUNNING claims without a separate recovery design.
+
+## Separate receptionist workstream
+Growth/AI Receptionist remains a separate release. Keep live calling closed pending approved voice acceptance.
+This scheduler release does not change telephone provisioning, customer subscriptions, or production calling.
