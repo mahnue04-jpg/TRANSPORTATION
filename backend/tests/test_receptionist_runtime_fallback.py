@@ -97,6 +97,28 @@ def test_signed_fallback_does_not_open_a_stream_or_consume_ready(monkeypatch):
     assert voice_runtime_ready() is False
 
 
+def test_runtime_module_does_not_import_nova():
+    import subprocess
+    import sys
+
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys,time; start=time.perf_counter(); import app.receptionist_runtime; "
+            "elapsed=time.perf_counter()-start; "
+            "assert 'app.core.nova' not in sys.modules; "
+            "assert elapsed < 2.0, elapsed",
+        ],
+        cwd=os.path.dirname(os.path.dirname(__file__)),
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert completed.returncode == 0, completed.stderr[-500:]
+
+
 def test_shutdown_clears_sessions_and_closes_the_gate(monkeypatch):
     cleared = []
     monkeypatch.setattr(

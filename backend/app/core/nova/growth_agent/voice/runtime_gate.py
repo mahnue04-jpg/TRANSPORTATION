@@ -1,19 +1,11 @@
 """Readiness gate for the dedicated receptionist process.
 
-The full AMICOR app serves voice only after its own startup, so the default is
-ready. The staging receptionist runtime sets this false until its own database
-check finishes, and the webhook answers with fallback TwiML in the meantime.
+The flag lives outside this package so the staging process can answer HTTP
+before Nova is imported. Callers inside Nova share that same flag.
 """
 
 from __future__ import annotations
 
-_ready = True
+from app.receptionist_gate import set_voice_runtime_ready, voice_runtime_ready
 
-
-def voice_runtime_ready() -> bool:
-    return _ready
-
-
-def set_voice_runtime_ready(ready: bool) -> None:
-    global _ready
-    _ready = bool(ready)
+__all__ = ["set_voice_runtime_ready", "voice_runtime_ready"]

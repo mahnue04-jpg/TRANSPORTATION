@@ -1,9 +1,9 @@
 """Dedicated Nova receptionist process for staging.
 
-This app does not import the AMICOR platform, Health ISF, auth seed, or Nova
-Today. It binds HTTP immediately. Until the database reconcile finishes, a
-signed Twilio webhook receives fallback TwiML and does not reserve a test
-attempt. Public calling, SMS, and Google Calendar stay off.
+This module does not import the AMICOR platform or the Nova package. Uvicorn
+can bind the port before those imports. Until the voice routes and database
+reconcile finish, a signed Twilio webhook receives fallback TwiML and does
+not reserve a test attempt. Public calling, SMS, and Google Calendar stay off.
 """
 
 from __future__ import annotations
@@ -17,16 +17,12 @@ from urllib.parse import parse_qs
 from fastapi import FastAPI, Request, WebSocket
 from fastapi.responses import JSONResponse, PlainTextResponse
 
-from app.core.nova.growth_agent.voice.media_stream_session import clear_session_registry
-from app.core.nova.growth_agent.voice.runtime_gate import (
-    set_voice_runtime_ready,
-    voice_runtime_ready,
-)
-from app.core.nova.growth_agent.voice.twilio_signature import (
+from app.receptionist_gate import set_voice_runtime_ready, voice_runtime_ready
+from app.receptionist_signature import (
+    ReceptionistSignatureError,
     public_request_url,
-    validate_twilio_signature,
+    validate_receptionist_signature,
 )
-from app.core.nova.growth_agent.errors import GrowthAgentError
 
 logger = logging.getLogger("amicor.receptionist.runtime")
 
@@ -42,40 +38,67 @@ REJECT_TWIML = (
     '<?xml version="1.0" encoding="UTF-8"?><Response><Reject/></Response>'
 )
 
+_routes_mounted = False
+
+
+def clear_session_registry() -> None:
+    """Drop in-memory media sessions. The voice package loads only here."""
+    from app.core.nova.growth_agent.voice.media_stream_session import (
+        clear_session_registry as _clear,
+    )
+
+    _clear()
+
+
 def shutdown_voice_runtime() -> None:
     """Drop in-memory media sessions and stop admitting live calls."""
     set_voice_runtime_ready(False)
     clear_session_registry()
 
 
-async def prepare_voice_runtime() -> None:
-    """Reconcile the staging caller list. Failure leaves the fallback in place."""
+def _load_receptionist_router():
+    from app.core.nova.growth_agent.receptionist_router import router as receptionist_router
+
+    return receptionist_router
+
+
+def _reconcile_called_mapping() -> None:
     from app.core.nova.growth_agent.voice.live_controls import reconcile_staging_called_mapping
     from app.db.session import SessionLocal
 
-    def _reconcile() -> None:
-        db = SessionLocal()
-        try:
-            reconcile_staging_called_mapping(db)
-            db.commit()
-        except Exception:
-            db.rollback()
-            raise
-        finally:
-            db.close()
-
+    db = SessionLocal()
     try:
-        await asyncio.to_thread(_reconcile)
+        reconcile_staging_called_mapping(db)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+async def prepare_voice_runtime() -> None:
+    """Load voice routes, then reconcile. Failure leaves the fallback in place."""
+    global _routes_mounted
+    try:
+        receptionist_router = await asyncio.to_thread(_load_receptionist_router)
+        if not _routes_mounted:
+            app.include_router(receptionist_router)
+            _routes_mounted = True
+        await asyncio.to_thread(_reconcile_called_mapping)
     except Exception:
         logger.exception("receptionist reconcile failed; live voice stays on fallback")
+        print("[receptionist-runtime] voice routes unavailable; fallback remains", flush=True)
         return
     set_voice_runtime_ready(True)
     logger.info("receptionist runtime ready")
+    print("[receptionist-runtime] receptionist runtime ready", flush=True)
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     set_voice_runtime_ready(False)
+    print("[receptionist-runtime] http listening; voice routes loading", flush=True)
     task = asyncio.create_task(prepare_voice_runtime())
     try:
         yield
@@ -114,15 +137,14 @@ async def fallback_webhook_response(request: Request) -> PlainTextResponse:
         headers={key: value for key, value in request.headers.items()},
     )
     try:
-        validate_twilio_signature(
+        validate_receptionist_signature(
             url=url,
             params=params,
             signature_header=request.headers.get("x-twilio-signature"),
             auth_token=str(os.getenv("TWILIO_AUTH_TOKEN") or "").strip() or None,
-            simulator_mode=False,
         )
-    except GrowthAgentError as exc:
-        return PlainTextResponse(REJECT_TWIML, media_type="application/xml", status_code=int(exc.http_status or 403))
+    except ReceptionistSignatureError as exc:
+        return PlainTextResponse(REJECT_TWIML, media_type="application/xml", status_code=exc.http_status)
     return PlainTextResponse(FALLBACK_TWIML, media_type="application/xml", status_code=200)
 
 
@@ -143,9 +165,3 @@ async def media_stream_gate(websocket: WebSocket) -> None:
     from app.core.nova.growth_agent.receptionist_router import twilio_media_stream_ws
 
     await twilio_media_stream_ws(websocket)
-
-
-# Voice HTTP routes, including the live webhook used once the runtime is ready.
-from app.core.nova.growth_agent.receptionist_router import router as receptionist_router  # noqa: E402
-
-app.include_router(receptionist_router)
