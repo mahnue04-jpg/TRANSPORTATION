@@ -15,7 +15,12 @@ def dispatch(ledger, *, scope, job, now, handler):
     period = two_hour_period(now)
     run_id = ledger.claim(scope=scope, job=job, period=period)
     if run_id is None:
-        return {"status": "DUPLICATE_SUPPRESSED", "period": period}
+        # A duplicate claim is not proof that the previous execution succeeded.
+        rows = ledger.recent(scope=scope, limit=100)
+        matches = [row for row in rows if row.get("job") == job and row.get("period") == period]
+        if len(matches) == 1 and matches[0].get("status") == "SUCCEEDED":
+            return {"status": "DUPLICATE_SUPPRESSED", "period": period}
+        return {"status": "FAILED", "period": period, "reason": "Prior execution not confirmed successful"}
     try:
         counts = handler()
         succeeded = isinstance(counts, dict) and counts.get("errors", 0) == 0
