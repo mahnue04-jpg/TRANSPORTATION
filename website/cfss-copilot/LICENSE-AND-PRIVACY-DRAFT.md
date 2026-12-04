@@ -1,6 +1,6 @@
-# CFSS Budget Co-Pilot — license, privacy, and support draft
+# CFSS Budget Co-Pilot — license, privacy, and support
 
-**Status:** Draft for owner review. Not a paid license. Not DHS approval.
+**Status:** Owner-approved terms for a future paid release. Commercial sale is blocked. Not DHS approval. Independent professional validation remains mandatory. The customer-facing documents are in `cfss-commerce/CUSTOMER-LICENSE.md`, `CUSTOMER-PRIVACY.md`, `CUSTOMER-REFUND.md`, and `CUSTOMER-SUPPORT.md`.
 
 ## License
 
@@ -18,4 +18,4 @@ Website: https://getamicor.com
 
 ## Refunds
 
-There is no purchase in this release, so there is no refund to process. A future paid offer needs a separate refund policy approved by the owner before checkout is enabled.
+The approved future price is $199 once. The refund window is 14 days. Support and updates last 12 months. Access to the purchased version is indefinite. There is no subscription. This release still has no live purchase, so no refund can be processed yet. Purchase buttons stay disabled.
