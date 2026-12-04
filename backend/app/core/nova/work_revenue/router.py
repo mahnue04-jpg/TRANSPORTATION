@@ -155,6 +155,36 @@ def work_today_summary(
     return service.today_summary(db, organization_id=_resolve_org(user, organization_id), user=user)
 
 
+@router.get("/commerce-growth-summary")
+def commerce_growth_summary(
+    user: UserContext = Depends(get_current_user_context),
+):
+    """Owner-only staging summary; never initializes storage or dispatches jobs."""
+    if (os.getenv("NOVA_COMMERCE_GROWTH_SUMMARY_ENABLED") != "true"
+            or os.getenv("APP_ENV") != "staging"
+            or os.getenv("AMICOR_ENVIRONMENT") != "staging"):
+        raise HTTPException(status_code=404, detail="Commerce Growth summary unavailable")
+    allowed_org = os.getenv("NOVA_COMMERCE_GROWTH_OWNER_ORG", "").strip()
+    allowed_owner = os.getenv("NOVA_COMMERCE_GROWTH_OWNER_EMAIL", "").strip().lower()
+    if (not allowed_org or not allowed_owner
+            or str(user.organization_id) != allowed_org
+            or str(user.email or "").strip().lower() != allowed_owner):
+        raise HTTPException(status_code=403, detail="Commerce Growth access denied")
+    from datetime import timezone
+    import sqlite3
+    from app.core.nova.commerce_growth_readonly import ReadOnlyLedger, owner_scope
+    from app.core.nova.commerce_growth_central import central_growth_summary
+    try:
+        ledger = ReadOnlyLedger(os.getenv("NOVA_COMMERCE_GROWTH_LEDGER", ""))
+        summary = central_growth_summary(
+            ledger, authorized_scope=owner_scope(user.organization_id, user.user_id),
+            now=datetime.now(timezone.utc),
+        )
+    except (ValueError, OSError, sqlite3.Error, TypeError, KeyError):
+        raise HTTPException(status_code=503, detail="Commerce Growth storage unavailable") from None
+    return {**summary, "owner_authentication_performed": True}
+
+
 @router.get("/agent-handoff-rehearsal")
 def agent_handoff_rehearsal(
     user: UserContext = Depends(get_current_user_context),
