@@ -90,3 +90,41 @@ def test_both_jobs_record_independently(config):
 
 def test_unknown_worker_job(config):
     assert run_once({**config,"NOVA_COMMERCE_GROWTH_JOB":"send_email"},now=NOW)["status"]=="CONFIGURATION_REQUIRED"
+
+
+@pytest.fixture
+def procurement_config(config,tmp_path):
+    from app.core.nova.commerce_growth_procurement_queue import ProcurementQueue
+    path=tmp_path/"procurement.sqlite3"
+    ProcurementQueue(path)
+    return {**config,"NOVA_COMMERCE_GROWTH_JOB":"procurement_review",
+            "NOVA_COMMERCE_GROWTH_PROCUREMENT_ENABLED":"true",
+            "NOVA_COMMERCE_GROWTH_PROCUREMENT_QUEUE":str(path)}
+
+def test_procurement_worker_persists_and_deduplicates(procurement_config):
+    from app.core.nova.commerce_growth_procurement import ProcurementRecord
+    from app.core.nova.commerce_growth_procurement_queue import ProcurementQueue
+    record=ProcurementRecord("Fixture issuer","P-1","Database analysis","https://example.com/rfp",NOW+timedelta(days=3),"unknown","unknown","unknown",9.0,"unknown")
+    result=run_once(procurement_config,now=NOW,supplied_procurement=[record])
+    assert result["status"]=="SUCCEEDED"
+    assert result["counts"]["qualified"]==0
+    assert result["counts"]["held"]==1
+    assert result["live_discovery_performed"] is False
+    assert run_once(procurement_config,now=NOW,supplied_procurement=[record])["status"]=="DUPLICATE_SUPPRESSED"
+    scope=owner_scope("example-org","example-owner")
+    queue=ProcurementQueue(procurement_config["NOVA_COMMERCE_GROWTH_PROCUREMENT_QUEUE"])
+    assert len(queue.pending(scope=scope,now=NOW))==1
+    assert queue.pending(scope="other",now=NOW)==[]
+    ledger=ReadOnlyLedger(procurement_config["NOVA_COMMERCE_GROWTH_LEDGER"])
+    assert ledger.recent(scope=scope)[0]["job"]=="procurement_review"
+
+def test_procurement_missing_input(procurement_config):
+    assert run_once(procurement_config,now=NOW)["status"]=="CONFIGURATION_REQUIRED"
+
+def test_procurement_disabled(procurement_config):
+    procurement_config["NOVA_COMMERCE_GROWTH_PROCUREMENT_ENABLED"]="false"
+    assert run_once(procurement_config,now=NOW,supplied_procurement=[])["status"]=="DISABLED"
+
+def test_procurement_separate_storage(procurement_config):
+    procurement_config["NOVA_COMMERCE_GROWTH_PROCUREMENT_QUEUE"]=procurement_config["NOVA_COMMERCE_GROWTH_LEDGER"]
+    assert run_once(procurement_config,now=NOW,supplied_procurement=[])["status"]=="CONFIGURATION_REQUIRED"
