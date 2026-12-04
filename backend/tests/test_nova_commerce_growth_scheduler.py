@@ -1,6 +1,10 @@
 from datetime import datetime,timezone
 import pytest
-from app.core.nova.commerce_growth_scheduler import run_tick
+from app.core.nova.commerce_growth_scheduler import run_tick as actual_tick
+
+def run_tick(*args, **kwargs):
+    kwargs.setdefault('preflight', lambda env, *, reader: {'status':'PASS'})
+    return actual_tick(*args, **kwargs)
 
 NOW=datetime(2026,12,4,6,tzinfo=timezone.utc)
 BASE={"APP_ENV":"staging","AMICOR_ENVIRONMENT":"staging",
@@ -51,3 +55,20 @@ def test_unknown_status():
 def test_naive_clock():
     with pytest.raises(ValueError):
         run_tick(BASE,now=NOW.replace(tzinfo=None))
+
+@pytest.mark.parametrize("status",["BLOCKED","UNKNOWN",None])
+def test_database_preflight_blocks_assignments(status):
+    result=actual_tick(BASE,now=NOW,preflight=lambda env,reader:{"status":status},runner=lambda *a,**k:pytest.fail("unexpected execution"))
+    assert result["status"]=="CONFIGURATION_REQUIRED"
+    assert result["jobs"]==[]
+    assert result["database_preflight"]=="BLOCKED"
+
+def test_preflight_exception_sanitized():
+    def fail(*args,**kwargs):raise RuntimeError("private credential")
+    result=actual_tick(BASE,now=NOW,preflight=fail,runner=lambda *a,**k:pytest.fail("unexpected execution"))
+    assert result["status"]=="CONFIGURATION_REQUIRED"
+    assert "private credential" not in str(result)
+
+def test_real_preflight_requires_configuration():
+    result=actual_tick(BASE,now=NOW,runner=lambda *a,**k:pytest.fail("unexpected execution"))
+    assert result["status"]=="CONFIGURATION_REQUIRED"
