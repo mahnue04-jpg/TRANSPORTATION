@@ -37,7 +37,7 @@ Capture two consecutive actual host-triggered runs in distinct two-hour UTC peri
 Confirm persistent scoped run records, expected jobs, no failures and duplicate suppression for repeated same-period calls.
 Confirm actual source mode and notice records. A successful empty source response is not proof of finding a contract.
 SAM notices remain unverified until official eligibility, fees, deadlines and capability fit are established.
-The existing Central Intelligence summary route uses SQLite; PostgreSQL summary integration is still required before hosted records appear there.
+The Central Intelligence summary route now supports PostgreSQL with separate reader credentials. Hosted integration remains required.
 SWIFT, UNGM, direct customer discovery and automated qualification are not completed by this scheduler.
 No external application, outreach, purchase or payment is authorized.
 
@@ -50,3 +50,7 @@ Do not automatically retry stuck RUNNING claims without a separate recovery desi
 ## Separate receptionist workstream
 Growth/AI Receptionist remains a separate release. Keep live calling closed pending approved voice acceptance.
 This scheduler release does not change telephone provisioning, customer subscriptions, or production calling.
+
+## Owner reporting configuration
+Set NOVA_COMMERCE_GROWTH_SUMMARY_STORAGE=postgres in the staging API runtime only.
+Use separate restricted SELECT-only reader credentials via NOVA_COMMERCE_GROWTH_SUMMARY_POSTGRES_HOST, DATABASE, USER, and DSN (each with the full NOVA_COMMERCE_GROWTH_SUMMARY_POSTGRES_ prefix). Require sslmode=verify-full and an independently audited reader role. Set NOVA_COMMERCE_GROWTH_SUMMARY_POSTGRES_CONFIRMED=true only after verification. Enable NOVA_COMMERCE_GROWTH_SUMMARY_ENABLED and NOVA_COMMERCE_GROWTH_PROCUREMENT_SUMMARY_ENABLED only in the owner staging API. Bind owner organization, email and user ID. Verify GET /api/nova/work/commerce-growth-summary and GET /api/nova/work/commerce-procurement-inbox with an authorized session. Verify unauthorized access rejection and no database writes. Raw federal notices are not qualified leads. Do not reuse the worker credentials in the dashboard runtime. The separate hosted Central Intelligence repository is not automatically updated by this branch.
