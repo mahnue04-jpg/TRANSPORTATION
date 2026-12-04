@@ -11,8 +11,10 @@ from .commerce_growth_sam_job import run_sam_job
 from .commerce_growth_sam_inbox import SamNoticeInbox
 from .commerce_growth_ledger import ExecutionLedger
 from .commerce_growth_readonly import owner_scope
+from .commerce_growth_postgres_ledger import PostgresExecutionLedger
+from .commerce_growth_postgres_sam import PostgresSamInbox
 
-def run_once(env, *, now=None, fetcher=None, supplied_reviews=None, supplied_procurement=None, sam_fetcher=None):
+def run_once(env, *, now=None, fetcher=None, supplied_reviews=None, supplied_procurement=None, sam_fetcher=None, postgres_connect=None):
     if (env.get("APP_ENV") != "staging" or env.get("AMICOR_ENVIRONMENT") != "staging"
             or env.get("NOVA_COMMERCE_GROWTH_WORKER_ENABLED") != "true"):
         return {"status":"DISABLED"}
@@ -29,6 +31,37 @@ def run_once(env, *, now=None, fetcher=None, supplied_reviews=None, supplied_pro
         return {"status":"DISABLED"}
     org = env.get("NOVA_COMMERCE_GROWTH_OWNER_ORG", "").strip()
     uid = env.get("NOVA_COMMERCE_GROWTH_OWNER_USER_ID", "").strip()
+    storage = env.get("NOVA_COMMERCE_GROWTH_STORAGE", "sqlite")
+    if storage not in {"sqlite", "postgres"}:
+        return {"status":"CONFIGURATION_REQUIRED"}
+    if storage == "postgres":
+        if (not org or not uid or env.get("NOVA_COMMERCE_GROWTH_POSTGRES_CONFIRMED") != "true"
+                or job not in {"sam_discovery", "website_audit", "buyer_review"}):
+            return {"status":"CONFIGURATION_REQUIRED"}
+        if job == "buyer_review" and supplied_reviews is None:
+            return {"status":"CONFIGURATION_REQUIRED"}
+        if job == "website_audit" and fetcher is None and env.get("NOVA_COMMERCE_GROWTH_PUBLIC_FETCH_ENABLED") != "true":
+            return {"status":"DISABLED"}
+        key = env.get("NOVA_COMMERCE_GROWTH_SAM_API_KEY", "")
+        if job == "sam_discovery":
+            if not key.strip():
+                return {"status":"CONFIGURATION_REQUIRED"}
+            if sam_fetcher is None and env.get("NOVA_COMMERCE_GROWTH_SAM_LIVE_FETCH_ENABLED") != "true":
+                return {"status":"DISABLED"}
+        # An explicitly injected, isolated connection is required until runtime
+        # credential binding and database identity verification are implemented.
+        if not callable(postgres_connect):
+            return {"status":"CONFIGURATION_REQUIRED"}
+        ledger = PostgresExecutionLedger(postgres_connect, staging_confirmed=True)
+        scope = owner_scope(org, uid)
+        clock = now or datetime.now(timezone.utc)
+        if job == "sam_discovery":
+            return run_sam_job(ledger, PostgresSamInbox(postgres_connect, staging_confirmed=True),
+                               scope=scope, now=clock, api_key=key, enabled=True, fetcher=sam_fetcher)
+        if job == "buyer_review":
+            return run_buyer_review_job(ledger, scope=scope, now=clock,
+                                        supplied_reviews=supplied_reviews, enabled=True)
+        return run_website_job(ledger, scope=scope, now=clock, enabled=True, fetcher=fetcher)
     path = Path(env.get("NOVA_COMMERCE_GROWTH_LEDGER", ""))
     if not org or not uid or not path.is_absolute() or not path.is_file():
         return {"status":"CONFIGURATION_REQUIRED"}
