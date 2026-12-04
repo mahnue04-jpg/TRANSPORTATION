@@ -7,20 +7,23 @@ from .commerce_growth_dispatch import run_website_job
 from .commerce_growth_buyer_job import run_buyer_review_job
 from .commerce_growth_procurement_job import run_procurement_job
 from .commerce_growth_procurement_queue import ProcurementQueue
+from .commerce_growth_sam_job import run_sam_job
+from .commerce_growth_sam_inbox import SamNoticeInbox
 from .commerce_growth_ledger import ExecutionLedger
 from .commerce_growth_readonly import owner_scope
 
-def run_once(env, *, now=None, fetcher=None, supplied_reviews=None, supplied_procurement=None):
+def run_once(env, *, now=None, fetcher=None, supplied_reviews=None, supplied_procurement=None, sam_fetcher=None):
     if (env.get("APP_ENV") != "staging" or env.get("AMICOR_ENVIRONMENT") != "staging"
             or env.get("NOVA_COMMERCE_GROWTH_WORKER_ENABLED") != "true"):
         return {"status":"DISABLED"}
     job = env.get("NOVA_COMMERCE_GROWTH_JOB", "website_audit")
-    if job not in {"website_audit", "buyer_review", "procurement_review"}:
+    if job not in {"website_audit", "buyer_review", "procurement_review", "sam_discovery"}:
         return {"status":"CONFIGURATION_REQUIRED"}
     flag = {
         "website_audit": "NOVA_COMMERCE_GROWTH_WEBSITE_ENABLED",
         "buyer_review": "NOVA_COMMERCE_GROWTH_BUYER_REVIEW_ENABLED",
         "procurement_review": "NOVA_COMMERCE_GROWTH_PROCUREMENT_ENABLED",
+        "sam_discovery": "NOVA_COMMERCE_GROWTH_SAM_ENABLED",
     }[job]
     if env.get(flag) != "true":
         return {"status":"DISABLED"}
@@ -33,6 +36,16 @@ def run_once(env, *, now=None, fetcher=None, supplied_reviews=None, supplied_pro
         return {"status":"CONFIGURATION_REQUIRED"}
     if job == "website_audit" and fetcher is None and env.get("NOVA_COMMERCE_GROWTH_PUBLIC_FETCH_ENABLED") != "true":
         return {"status":"DISABLED"}
+    if job == "sam_discovery":
+        inbox_path = Path(env.get("NOVA_COMMERCE_GROWTH_SAM_INBOX", ""))
+        key = env.get("NOVA_COMMERCE_GROWTH_SAM_API_KEY", "")
+        if not key.strip() or not inbox_path.is_absolute() or not inbox_path.is_file() or inbox_path.resolve() == path.resolve():
+            return {"status":"CONFIGURATION_REQUIRED"}
+        if sam_fetcher is None and env.get("NOVA_COMMERCE_GROWTH_SAM_LIVE_FETCH_ENABLED") != "true":
+            return {"status":"DISABLED"}
+        return run_sam_job(ExecutionLedger(path), SamNoticeInbox(inbox_path),
+                           scope=owner_scope(org, uid), now=now or datetime.now(timezone.utc),
+                           api_key=key, enabled=True, fetcher=sam_fetcher)
     if job == "procurement_review":
         queue_path = Path(env.get("NOVA_COMMERCE_GROWTH_PROCUREMENT_QUEUE", ""))
         if (supplied_procurement is None or not queue_path.is_absolute()
