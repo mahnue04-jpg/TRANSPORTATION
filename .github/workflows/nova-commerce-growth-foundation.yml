@@ -10,14 +10,30 @@ permissions:
 jobs:
   foundation:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: nova_commerce_ci
+          POSTGRES_USER: nova_ci
+          POSTGRES_PASSWORD: nova_ci_local_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nova_ci -d nova_commerce_ci"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      NOVA_COMMERCE_LOCAL_POSTGRES_TEST: 'true'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Install isolated test dependency
-        run: python -m pip install pytest==8.3.5
+        run: python -m pip install pytest==8.3.5 'psycopg[binary]==3.2.10'
       - name: Run prepare-only foundation regressions without application services
         shell: bash
         run: |
