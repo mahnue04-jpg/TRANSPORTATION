@@ -79,3 +79,29 @@ test("persisted status rejects inconsistent count, completion and storage flags"
     const h=handoffHarness({body});await h.click();assert.match(h.output.textContent,/No status shown/);
   }
 });
+
+
+const growthData={schema_version:1,department:"commerce_growth_revenue",mode:"read_only_staging_ledger",owner_authentication_performed:true,execution_counts:{RUNNING:1,SUCCEEDED:2,FAILED:1},recent_record_count:4,live_activity_verified:false,payment_verification_performed:false,scheduler_activation_verified:false,external_actions_authorized:false,production_ready:false};
+function growthHarness({auth=true,status=200,body=growthData,switchSession=false,offline=false}={}){
+  const calls=[],handlers={},elements={};
+  let token=auth?"Bearer synthetic":undefined;
+  for(const id of ["central-activity-refresh","central-growth-refresh"]) elements[id]={disabled:false,addEventListener(event,fn){handlers[id]=fn;}};
+  for(const id of ["central-activity-output","central-growth-output"]) elements[id]={textContent:""};
+  vm.runInNewContext(script,{document:{getElementById:id=>elements[id]||null},window:{AmiCorSession:{getAuthHeaders:()=>token?{Authorization:token}:{}}},fetch:async(url,opts)=>{calls.push({url,opts});if(offline)throw Error("offline");return {status,ok:status===200,json:async()=>{if(switchSession)token="Bearer other";return body;}};}});
+  return {calls,output:elements["central-growth-output"],button:elements["central-growth-refresh"],click:()=>handlers["central-growth-refresh"]()};
+}
+test("growth authenticated read-only request",async()=>{
+  const h=growthHarness();await h.click();assert.equal(h.calls.length,1);
+  assert.equal(h.calls[0].url,"/api/nova/work/commerce-growth-summary");
+  for(const [k,v] of Object.entries({method:"GET",credentials:"same-origin",cache:"no-store",redirect:"error"}))assert.equal(h.calls[0].opts[k],v);
+  assert.equal(h.calls[0].opts.headers.Authorization,"Bearer synthetic");
+  assert.match(h.output.textContent,/Completed: 2/);assert.match(h.output.textContent,/scheduler activation are not verified/);
+});
+test("growth without login makes no request",async()=>{const h=growthHarness({auth:false});await h.click();assert.equal(h.calls.length,0);assert.match(h.output.textContent,/Sign in/);});
+for(const status of [401,403,404,503])test("growth unavailable "+status,async()=>{const h=growthHarness({status});await h.click();assert.match(h.output.textContent,/No counts shown/);assert.equal(h.button.disabled,false);});
+test("growth invalid data and session changes fail closed",async()=>{
+  for(const opts of [{body:{}},{body:{...growthData,owner_authentication_performed:false}},{body:{...growthData,recent_record_count:9}},{body:{...growthData,live_activity_verified:true}},{body:{...growthData,scheduler_activation_verified:true}},{body:{...growthData,payment_verification_performed:true}},{body:{...growthData,external_actions_authorized:true}},{body:{...growthData,production_ready:true}},{switchSession:true},{offline:true}]){
+    const h=growthHarness(opts);await h.click();assert.match(h.output.textContent,/No counts shown/);assert.equal(h.button.disabled,false);
+  }
+});
+test("growth valid empty ledger",async()=>{const h=growthHarness({body:{...growthData,execution_counts:{RUNNING:0,SUCCEEDED:0,FAILED:0},recent_record_count:0}});await h.click();assert.match(h.output.textContent,/Recent records: 0/);});
