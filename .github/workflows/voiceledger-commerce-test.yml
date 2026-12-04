@@ -29,4 +29,13 @@ jobs:
       - name: Run offline tests without Stripe credentials
         run: python -m unittest discover -s voiceledger-commerce -p "test_*.py" -v
       - name: Verify no live checkout configuration is bundled
-        run: python -c "from pathlib import Path; text = Path('voiceledger-commerce/flow.py').read_text(); assert 'sk_test_' in text; assert 'sk_live_unsafe' not in text; assert 'mode != \"test\"' in text; print('VoiceLedger TEST-only checkout guard found')"
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          text = Path('voiceledger-commerce/flow.py').read_text()
+          assert 'sk_test_' in text
+          assert 'sk_live_unsafe' not in text
+          assert 'mode != "test"' in text
+          print('VoiceLedger TEST-only checkout guard found')
+          PY
