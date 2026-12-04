@@ -105,3 +105,45 @@ test("growth invalid data and session changes fail closed",async()=>{
   }
 });
 test("growth valid empty ledger",async()=>{const h=growthHarness({body:{...growthData,execution_counts:{RUNNING:0,SUCCEEDED:0,FAILED:0},recent_record_count:0}});await h.click();assert.match(h.output.textContent,/Recent records: 0/);});
+
+function metricHarness(){
+  const elements={}, handlers={};
+  let token="Bearer synthetic", body=growthData, status=200, switchSession=false;
+  for(const id of ["central-activity-refresh","central-growth-refresh"]) elements[id]={disabled:false,addEventListener(event,fn){handlers[id]=fn;}};
+  for(const id of ["central-activity-output","central-growth-output","central-growth-completed","central-growth-failed","central-growth-running"]) elements[id]={textContent:"—"};
+  elements["central-growth-metrics"]={hidden:true};
+  vm.runInNewContext(script,{
+    document:{getElementById:id=>elements[id]||null},
+    window:{AmiCorSession:{getAuthHeaders:()=>token?{Authorization:token}:{}}},
+    fetch:async()=>({status,ok:status===200,json:async()=>{if(switchSession)token="Bearer other";return body;}})
+  });
+  return {elements,click:()=>handlers["central-growth-refresh"](),setToken:t=>{token=t;},setBody:b=>{body=b;},setStatus:s=>{status=s;},switchSession:()=>{switchSession=true;}};
+}
+function assertCleared(h){
+  assert.equal(h.elements["central-growth-metrics"].hidden,true);
+  for(const k of ["completed","failed","running"])assert.equal(h.elements["central-growth-"+k].textContent,"—");
+}
+test("metric cards display only validated execution counts",async()=>{
+  const h=metricHarness();assertCleared(h);await h.click();
+  assert.equal(h.elements["central-growth-metrics"].hidden,false);
+  assert.equal(h.elements["central-growth-completed"].textContent,"2");
+  assert.equal(h.elements["central-growth-failed"].textContent,"1");
+  assert.equal(h.elements["central-growth-running"].textContent,"1");
+});
+test("metric cards distinguish a valid empty ledger from unavailable data",async()=>{
+  const h=metricHarness();h.setBody({...growthData,execution_counts:{RUNNING:0,SUCCEEDED:0,FAILED:0},recent_record_count:0});await h.click();
+  assert.equal(h.elements["central-growth-metrics"].hidden,false);
+  for(const k of ["completed","failed","running"])assert.equal(h.elements["central-growth-"+k].textContent,"0");
+});
+test("metric cards clear previous values on denied refresh",async()=>{
+  const h=metricHarness();await h.click();h.setStatus(403);await h.click();assertCleared(h);
+});
+test("metric cards clear previous values when logged out before refresh",async()=>{
+  const h=metricHarness();await h.click();h.setToken(undefined);await h.click();assertCleared(h);
+});
+test("metric cards reject changed session during refresh",async()=>{
+  const h=metricHarness();await h.click();h.switchSession();await h.click();assertCleared(h);
+});
+test("metric cards reject inconsistent counts after a successful refresh",async()=>{
+  const h=metricHarness();await h.click();h.setBody({...growthData,recent_record_count:19});await h.click();assertCleared(h);
+});
