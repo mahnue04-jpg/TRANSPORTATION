@@ -101,3 +101,61 @@ def test_commercial_worker_invalid_batch_no_partial_reports(tmp_path):
     assert ledger.recent(scope="synthetic")[0]["status"]=="FAILED"
     assert run_commercial_review(ledger,scope="synthetic",now=NOW,supplied_reviews=[inputs()],enabled=True)["status"]=="FAILED"
     assert run_commercial_review(ledger,scope="synthetic",now=NOW,supplied_reviews=[],enabled=True)["status"]=="CONFIGURATION_REQUIRED"
+
+
+def evidence_package():
+    import json
+    from dataclasses import asdict,is_dataclass
+    from app.core.nova.commerce_growth_readonly import owner_scope
+    row=inputs()
+    for section in row.values():section.pop("now",None)
+    def encode(value):
+        if is_dataclass(value):return asdict(value)
+        if isinstance(value,datetime):return value.isoformat()
+        raise TypeError("Unsupported fixture")
+    return json.loads(json.dumps({"schema_version":1,"scope":owner_scope("synthetic-org","synthetic-owner"),"source_mode":"owner_supplied_unverified","reviews":[row]},default=encode))
+
+def test_evidence_worker_end_to_end(tmp_path):
+    import json
+    from app.core.nova.commerce_growth_worker import run_once
+    from app.core.nova.commerce_growth_ledger import ExecutionLedger
+    path=tmp_path/"evidence.sqlite"
+    ledger=ExecutionLedger(path)
+    doc=evidence_package()
+    env={"APP_ENV":"staging","AMICOR_ENVIRONMENT":"staging","NOVA_COMMERCE_GROWTH_WORKER_ENABLED":"true",
+         "NOVA_COMMERCE_GROWTH_JOB":"product_review","NOVA_COMMERCE_GROWTH_COMMERCIAL_REVIEW_ENABLED":"true",
+         "NOVA_COMMERCE_GROWTH_OWNER_ORG":"synthetic-org","NOVA_COMMERCE_GROWTH_OWNER_USER_ID":"synthetic-owner",
+         "NOVA_COMMERCE_GROWTH_LEDGER":str(path)}
+    raw=json.dumps(doc).encode()
+    assert run_once({**env,"NOVA_COMMERCE_GROWTH_OWNER_USER_ID":"other"},now=NOW,commercial_evidence=raw)["status"]=="CONFIGURATION_REQUIRED"
+    assert run_once(env,now=NOW,commercial_evidence=raw,supplied_commercial=[inputs()])["status"]=="CONFIGURATION_REQUIRED"
+    assert ledger.recent(scope=doc["scope"])==[]
+    r=run_once(env,now=NOW,commercial_evidence=raw)
+    assert r["status"]=="SUCCEEDED" and r["reports"][0]["status"]=="OWNER_REVIEW"
+    assert r["reports"][0]["revenue_verified"] is False
+    assert run_once(env,now=NOW,commercial_evidence=raw)["status"]=="DUPLICATE_SUPPRESSED"
+    assert len(ledger.recent(scope=doc["scope"]))==1
+
+@pytest.mark.parametrize("change",["wrong_scope","source_mode","schema","unknown_field","bool_amount","string_amount","bad_date","empty_batch","oversized_batch","bad_currency"])
+def test_evidence_rejects_invalid_package(change):
+    import json
+    from app.core.nova.commerce_growth_evidence import parse_commercial_evidence
+    doc=evidence_package()
+    scope=doc["scope"]
+    row=doc["reviews"][0]
+    if change=="wrong_scope":doc["scope"]="other"
+    elif change=="source_mode":doc["source_mode"]="verified_live"
+    elif change=="schema":doc["schema_version"]=True
+    elif change=="unknown_field":row["launch_inputs"]["product"]["secret"]="fixture"
+    elif change=="bool_amount":row["launch_inputs"]["product"]["sale_minor"]=True
+    elif change=="string_amount":row["launch_inputs"]["product"]["sale_minor"]="3000"
+    elif change=="bad_date":row["launch_inputs"]["supplier"]["observed_at"]="2026-12-04"
+    elif change=="empty_batch":doc["reviews"]=[]
+    elif change=="oversized_batch":doc["reviews"]=[row]*101
+    elif change=="bad_currency":row["experiment_inputs"]["currency"]=123
+    with pytest.raises(ValueError):parse_commercial_evidence(json.dumps(doc).encode(),authorized_scope=scope)
+
+@pytest.mark.parametrize("raw",[b'{"a":1,"a":2}',b'{"x":NaN}',b'\xff',b'',b'x'*1000001])
+def test_evidence_rejects_malformed_bytes(raw):
+    from app.core.nova.commerce_growth_evidence import parse_commercial_evidence
+    with pytest.raises(ValueError):parse_commercial_evidence(raw,authorized_scope="fixture")
