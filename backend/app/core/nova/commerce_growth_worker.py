@@ -13,6 +13,7 @@ from .commerce_growth_ledger import ExecutionLedger
 from .commerce_growth_readonly import owner_scope
 from .commerce_growth_postgres_ledger import PostgresExecutionLedger
 from .commerce_growth_postgres_sam import PostgresSamInbox
+from .commerce_growth_postgres_runtime import runtime_connection_factory
 
 def run_once(env, *, now=None, fetcher=None, supplied_reviews=None, supplied_procurement=None, sam_fetcher=None, postgres_connect=None):
     if (env.get("APP_ENV") != "staging" or env.get("AMICOR_ENVIRONMENT") != "staging"
@@ -48,8 +49,11 @@ def run_once(env, *, now=None, fetcher=None, supplied_reviews=None, supplied_pro
                 return {"status":"CONFIGURATION_REQUIRED"}
             if sam_fetcher is None and env.get("NOVA_COMMERCE_GROWTH_SAM_LIVE_FETCH_ENABLED") != "true":
                 return {"status":"DISABLED"}
-        # An explicitly injected, isolated connection is required until runtime
-        # credential binding and database identity verification are implemented.
+        if postgres_connect is None:
+            try:
+                postgres_connect = runtime_connection_factory(env)
+            except ValueError:
+                return {"status":"CONFIGURATION_REQUIRED"}
         if not callable(postgres_connect):
             return {"status":"CONFIGURATION_REQUIRED"}
         ledger = PostgresExecutionLedger(postgres_connect, staging_confirmed=True)
