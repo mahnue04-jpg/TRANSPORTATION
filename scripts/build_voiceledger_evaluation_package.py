@@ -12,10 +12,12 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "voiceledger-preview"
 FILES = ("index.html", "manifest.webmanifest", "service-worker.js", "voiceledger-icon.svg")
-NOTICE = """AMICOR Nova — VoiceLedger Pro v1.6 standalone evaluation
+NOTICE = """AMICOR Nova — VoiceLedger Pro 1.7.0-rc.1 standalone evaluation
+Evaluation channel. Sales are not enabled.
 
-Extract the entire archive to a private folder. For consistent browser storage,
-serve that folder locally on the same port and browser profile each time:
+Extract the entire archive to a private folder. Read CUSTOMER-MANUAL.md.
+For consistent browser storage, serve that folder locally on the same port
+and browser profile each time:
     python -m http.server 8765 --bind 127.0.0.1
 Then open http://127.0.0.1:8765/ in your browser.
 
@@ -26,10 +28,13 @@ No bank connection, cloud synchronization, or official tax calculation.
 Microphone support depends on your browser and OS; keyboard dictation or typing
 is an alternative. Speech transcription may use an external provider, even
 when the ledger itself is local. Do not assume speech is processed offline.
+English financial parsing is verified. The other 14 catalog languages require
+a typed, confirmed amount. They are not fully supported speech accounting.
 The existing service worker registers only on HTTPS; localhost/file mode
 does not guarantee installable PWA behavior. Keep extracted files available.
 Use synthetic entries for internal evaluation. Not a licensed paid release.
-Pricing, license, support, tax treatment, and fulfillment require approval.
+Live sale, license activation, and Minnesota sales-tax collection are not enabled.
+Support: https://getamicor.com/contact
 """
 
 def main():
@@ -37,8 +42,22 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     payload = {name: (SOURCE / name).read_bytes() for name in FILES}
+    manual_path = SOURCE / "CUSTOMER-MANUAL.md"
+    if not manual_path.is_file():
+        raise SystemExit("CUSTOMER-MANUAL.md is missing")
+    payload["CUSTOMER-MANUAL.md"] = manual_path.read_bytes()
+    license_path = SOURCE / "CUSTOMER-LICENSE-DRAFT.md"
+    if not license_path.is_file():
+        raise SystemExit("CUSTOMER-LICENSE-DRAFT.md is missing")
+    payload["CUSTOMER-LICENSE-DRAFT.md"] = license_path.read_bytes()
+    version = {
+        "version": "1.7.0-rc.1",
+        "channel": "evaluation-release-candidate",
+        "salesEnabled": False,
+    }
+    payload["VERSION.json"] = (json.dumps(version, indent=2, sort_keys=True) + "\n").encode("utf-8")
     html = payload["index.html"].decode("utf-8")
-    for marker in ("VoiceLedger Pro v1.6", "localStorage", "SpeechRecognition"):
+    for marker in ("VoiceLedger Pro 1.7.0-rc.1", "localStorage", "SpeechRecognition"):
         if marker not in html:
             raise SystemExit("Expected application marker missing: " + marker)
     manifest = json.loads(payload["manifest.webmanifest"])

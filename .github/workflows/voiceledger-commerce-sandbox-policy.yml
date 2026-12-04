@@ -1,0 +1,28 @@
+name: VoiceLedger sandbox policy regression
+on:
+  pull_request:
+    paths:
+      - 'voiceledger-commerce/**'
+      - '.github/workflows/voiceledger-commerce-sandbox-policy.yml'
+  push:
+    branches:
+      - 'release/voiceledger-pro-rc-20261203'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline-policy:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s voiceledger-commerce -p test_sandbox_policy.py -v
+      - run: python -m unittest discover -s voiceledger-commerce -p test_flow.py -v
