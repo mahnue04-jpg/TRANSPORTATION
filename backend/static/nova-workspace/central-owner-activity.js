@@ -45,8 +45,19 @@
   }
   const growthButton = document.getElementById("central-growth-refresh");
   const growthOutput = document.getElementById("central-growth-output");
+  const growthMetrics = document.getElementById("central-growth-metrics");
+  const metricIds = {SUCCEEDED:"central-growth-completed", FAILED:"central-growth-failed",
+                     RUNNING:"central-growth-running"};
+  function clearGrowthMetrics() {
+    if (growthMetrics) growthMetrics.hidden = true;
+    for (const id of Object.values(metricIds)) {
+      const node = document.getElementById(id);
+      if (node) node.textContent = "—";
+    }
+  }
   if (growthButton && growthOutput) {
     growthButton.addEventListener("click", async () => {
+      clearGrowthMetrics();
       growthOutput.textContent = "Checking Commerce & Growth records...";
       const getHeaders = () => window.AmiCorSession?.getAuthHeaders?.();
       const headers = getHeaders();
@@ -73,6 +84,11 @@
             !["live_activity_verified","payment_verification_performed","scheduler_activation_verified",
               "external_actions_authorized","production_ready"].every(k=>data[k]===false))
           throw new Error("Invalid summary");
+        for (const [key,id] of Object.entries(metricIds)) {
+          const node = document.getElementById(id);
+          if (node) node.textContent = String(counts[key]);
+        }
+        if (growthMetrics) growthMetrics.hidden = false;
         growthOutput.textContent = [
           "Commerce & Growth — authenticated staging records",
           "Recent records: " + data.recent_record_count,
