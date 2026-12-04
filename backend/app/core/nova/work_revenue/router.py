@@ -208,6 +208,51 @@ def commerce_growth_summary(
     return {**summary, "owner_authentication_performed": True}
 
 
+@router.get("/commerce-procurement-inbox")
+def commerce_procurement_inbox(
+    user: UserContext = Depends(get_current_user_context),
+):
+    """Read-only raw federal notices; never qualifies or submits opportunities."""
+    if (os.getenv("NOVA_COMMERCE_GROWTH_SUMMARY_ENABLED") != "true"
+            or os.getenv("NOVA_COMMERCE_GROWTH_PROCUREMENT_SUMMARY_ENABLED") != "true"
+            or os.getenv("APP_ENV") != "staging"
+            or os.getenv("AMICOR_ENVIRONMENT") != "staging"):
+        raise HTTPException(status_code=404, detail="Procurement inbox unavailable")
+    allowed_org = os.getenv("NOVA_COMMERCE_GROWTH_OWNER_ORG", "").strip()
+    allowed_owner = os.getenv("NOVA_COMMERCE_GROWTH_OWNER_EMAIL", "").strip().lower()
+    allowed_uid = os.getenv("NOVA_COMMERCE_GROWTH_OWNER_USER_ID", "").strip()
+    if (not allowed_org or not allowed_owner or not allowed_uid
+            or str(user.organization_id) != allowed_org
+            or str(user.email or "").strip().lower() != allowed_owner
+            or str(user.user_id) != allowed_uid):
+        raise HTTPException(status_code=403, detail="Procurement inbox access denied")
+    from datetime import timezone
+    from app.core.nova.commerce_growth_readonly import owner_scope
+    from app.core.nova.commerce_growth_postgres_runtime import runtime_connection_factory
+    from app.core.nova.commerce_growth_postgres_sam import PostgresSamInbox
+    from app.core.nova.commerce_growth_procurement_summary import procurement_inbox_summary
+    try:
+        if os.getenv("NOVA_COMMERCE_GROWTH_SUMMARY_STORAGE") != "postgres":
+            raise ValueError("Dedicated PostgreSQL reader required")
+        reader_env = {
+            "APP_ENV": os.getenv("APP_ENV", ""),
+            "AMICOR_ENVIRONMENT": os.getenv("AMICOR_ENVIRONMENT", ""),
+            "NOVA_COMMERCE_GROWTH_POSTGRES_CONFIRMED": os.getenv("NOVA_COMMERCE_GROWTH_SUMMARY_POSTGRES_CONFIRMED", ""),
+        }
+        for key in ("HOST", "DATABASE", "USER", "DSN"):
+            reader_env["NOVA_COMMERCE_GROWTH_POSTGRES_" + key] = os.getenv(
+                "NOVA_COMMERCE_GROWTH_SUMMARY_POSTGRES_" + key, "")
+        reader = runtime_connection_factory(reader_env)
+        inbox = PostgresSamInbox(reader, staging_confirmed=True)
+        summary = procurement_inbox_summary(
+            inbox, authorized_scope=owner_scope(user.organization_id, user.user_id),
+            now=datetime.now(timezone.utc),
+        )
+    except Exception:
+        raise HTTPException(status_code=503, detail="Procurement inbox storage unavailable") from None
+    return {**summary, "owner_authentication_performed": True}
+
+
 @router.get("/agent-handoff-rehearsal")
 def agent_handoff_rehearsal(
     user: UserContext = Depends(get_current_user_context),
