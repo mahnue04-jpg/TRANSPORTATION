@@ -175,5 +175,7 @@ def test_reconcile_removes_extra_caller_on_staging_mapping_only(db, monkeypatch)
     assert staging.meta_json["max_attempts_24h"] == 1
     assert staging.meta_json["max_concurrent_calls"] == 1
     assert staging.daily_call_limit == 1
+    assert staging.kill_switch is True
+    assert other.kill_switch is False
     assert other.meta_json["allowed_callers"] == ["+15553333333"]
     assert other.meta_json["max_call_seconds"] == 300

@@ -21,3 +21,7 @@ def test_diagnostic_does_not_disable_existing_guards():
     assert "existing.migrate_only()" in source
     assert "serve_runtime(" in source
     assert "app.main:app" not in source
+    early = Path(__file__).resolve().parents[1] / "app" / "receptionist_early_http.py"
+    early_source = early.read_text(encoding="utf-8")
+    assert early_source.index("start_fallback_acceptor(") < early_source.index("voice_thread.start()")
+    assert early_source.index("voice_thread.start()") < early_source.index("import uvicorn")

@@ -11,6 +11,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import threading
+import time
 from contextlib import asynccontextmanager
 from urllib.parse import parse_qs
 
@@ -39,6 +41,8 @@ REJECT_TWIML = (
 )
 
 _routes_mounted = False
+_preloaded_router = None
+_preload_lock = threading.Lock()
 
 
 def clear_session_registry() -> None:
@@ -62,6 +66,21 @@ def _load_receptionist_router():
     return receptionist_router
 
 
+def preload_voice_routes():
+    """Import the voice routes once. Safe to call from a background thread."""
+    global _preloaded_router
+    with _preload_lock:
+        if _preloaded_router is not None:
+            return _preloaded_router
+        started = time.perf_counter()
+        _preloaded_router = _load_receptionist_router()
+        print(
+            f"[receptionist-runtime] voice routes imported in {time.perf_counter() - started:.2f}s",
+            flush=True,
+        )
+        return _preloaded_router
+
+
 def _reconcile_called_mapping() -> None:
     from app.core.nova.growth_agent.voice.live_controls import reconcile_staging_called_mapping
     from app.db.session import SessionLocal
@@ -78,14 +97,19 @@ def _reconcile_called_mapping() -> None:
 
 
 async def prepare_voice_runtime() -> None:
-    """Load voice routes, then reconcile. Failure leaves the fallback in place."""
+    """Mount preloaded voice routes, then reconcile. Failure leaves the fallback in place."""
     global _routes_mounted
     try:
-        receptionist_router = await asyncio.to_thread(_load_receptionist_router)
+        receptionist_router = await asyncio.to_thread(preload_voice_routes)
         if not _routes_mounted:
             app.include_router(receptionist_router)
             _routes_mounted = True
+        started = time.perf_counter()
         await asyncio.to_thread(_reconcile_called_mapping)
+        print(
+            f"[receptionist-runtime] caller reconcile finished in {time.perf_counter() - started:.2f}s",
+            flush=True,
+        )
     except Exception:
         logger.exception("receptionist reconcile failed; live voice stays on fallback")
         print("[receptionist-runtime] voice routes unavailable; fallback remains", flush=True)

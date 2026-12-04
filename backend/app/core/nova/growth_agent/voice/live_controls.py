@@ -469,6 +469,9 @@ def reconcile_staging_called_mapping(db: Session) -> int:
             continue
         restrict_mapping_callers(row)
         release_stale_test_kill_switch(db, row)
+        if not controlled_test_window_open():
+            row.kill_switch = True
+            print("[receptionist-runtime] staging kill switch on; telephone window closed", flush=True)
         updated += 1
     if updated:
         db.flush()

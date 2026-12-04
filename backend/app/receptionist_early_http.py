@@ -61,10 +61,26 @@ def stop_fallback_acceptor(thread: threading.Thread, stop: threading.Event) -> N
     thread.join(timeout=2)
 
 
+def _preload_voice_routes() -> None:
+    from app.receptionist_runtime import preload_voice_routes
+
+    preload_voice_routes()
+
+
 def serve_runtime(port: int) -> None:
-    """Bind immediately, then hand the same socket to Uvicorn."""
+    """Bind immediately, then hand the same socket to Uvicorn.
+
+    The voice-route import starts after the port is accepting and overlaps
+    the Uvicorn import. The early listener keeps answering until both finish.
+    """
     sock = open_listening_socket("0.0.0.0", port)
     thread, stop = start_fallback_acceptor(sock)
+    voice_thread = threading.Thread(
+        target=_preload_voice_routes,
+        name="receptionist-voice-preload",
+        daemon=True,
+    )
+    voice_thread.start()
     try:
         import uvicorn
 
@@ -72,6 +88,7 @@ def serve_runtime(port: int) -> None:
 
         config = uvicorn.Config(app, host="0.0.0.0", port=port, log_level="info", access_log=False)
         server = uvicorn.Server(config)
+        voice_thread.join(timeout=30)
     except Exception:
         stop_fallback_acceptor(thread, stop)
         sock.close()

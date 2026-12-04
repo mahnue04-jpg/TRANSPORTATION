@@ -96,6 +96,25 @@ def test_voice_import_does_not_load_the_nova_platform():
     assert completed.returncode == 0, completed.stderr[-800:]
 
 
+def test_prepared_twiml_bin_is_the_approved_unavailable_message():
+    bin_path = os.path.join(
+        os.path.dirname(os.path.dirname(__file__)),
+        "app",
+        "rose_garden_unavailable_twiml.xml",
+    )
+    prepared = open(bin_path, encoding="utf-8").read()
+    assert prepared == FALLBACK_TWIML
+    assert "<Hangup" in prepared
+    assert "<Connect" not in prepared
+    assert "<Stream" not in prepared
+    early_source = open(
+        os.path.join(os.path.dirname(os.path.dirname(__file__)), "app", "receptionist_early_http.py"),
+        encoding="utf-8",
+    ).read()
+    assert "openai" not in early_source.lower()
+    assert "reserve_attempt" not in early_source
+
+
 def test_shutdown_closes_the_early_port(monkeypatch):
     monkeypatch.setenv("TWILIO_AUTH_TOKEN", TOKEN)
     sock = open_listening_socket("127.0.0.1", 0)
