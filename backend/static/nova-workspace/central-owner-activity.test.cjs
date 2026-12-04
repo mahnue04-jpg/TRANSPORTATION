@@ -173,3 +173,41 @@ test("assignment panel identifies an empty recent ledger",async()=>{
   const h=metricHarness();h.setBody({...growthData,execution_counts:{RUNNING:0,SUCCEEDED:0,FAILED:0},recent_record_count:0,latest_job_records:[]});await h.click();
   assert.equal(h.elements["central-growth-jobs"].textContent,"No recent assignment records.");
 });
+
+const notice={identifier:"a".repeat(32),title:"Fixture database analysis",issuer:"Fixture agency",deadline_raw:"2026-12-20",last_seen:"2026-12-04T06:00:00Z",source_url:"https://sam.gov/opp/"+"a".repeat(32)+"/view",source_mode:"injected_fixture",status:"UNVERIFIED_DISCOVERY",qualification_required:true,capability_score:null,fee_status:"unknown",eligibility_status:"unknown",availability_status:"unknown"};
+const procurementData={schema_version:1,department:"commerce_growth_revenue",mode:"read_only_staging_procurement_inbox",owner_authentication_performed:true,independent_source_verification_performed:false,qualified_opportunity_count:0,submission_authorized:false,production_ready:false,recent_record_count:1,fixture_record_count:1,api_record_count:0,records:[notice]};
+function procurementHarness({auth=true,status=200,body=procurementData,changeSession=false}={}){
+  const elements={},handlers={},calls=[];
+  let token=auth?"Bearer fixture":undefined;
+  for(const id of ["central-activity-refresh","central-procurement-refresh"])elements[id]={disabled:false,addEventListener(event,fn){handlers[id]=fn;}};
+  for(const id of ["central-activity-output","central-procurement-output"])elements[id]={textContent:""};
+  vm.runInNewContext(script,{document:{getElementById:id=>elements[id]||null},window:{AmiCorSession:{getAuthHeaders:()=>token?{Authorization:token}:{}}},fetch:async(url,opts)=>{calls.push({url,opts});return {ok:status===200,status,json:async()=>{if(changeSession)token="Bearer other";return body;}};}});
+  return {calls,output:elements["central-procurement-output"],button:elements["central-procurement-refresh"],click:()=>handlers["central-procurement-refresh"]()};
+}
+test("procurement inbox uses authenticated read-only GET and labels simulated notices",async()=>{
+ const h=procurementHarness();await h.click();
+ assert.equal(h.calls[0].url,"/api/nova/work/commerce-procurement-inbox");
+ assert.equal(h.calls[0].opts.method,"GET");
+ assert.equal(h.calls[0].opts.redirect,"error");
+ assert.equal(h.calls[0].opts.cache,"no-store");
+ assert.match(h.output.textContent,/SIMULATED/);
+ assert.match(h.output.textContent,/No notices qualified/);
+ assert.match(h.output.textContent,/Eligibility, availability and fees: unknown/);
+});
+test("procurement inbox distinguishes an API record from a simulated notice",async()=>{
+ const h=procurementHarness({body:{...procurementData,records:[{...notice,source_mode:"sam_public_api"}],fixture_record_count:0,api_record_count:1}});await h.click();
+ assert.match(h.output.textContent,/API record — unverified/);
+});
+test("procurement inbox rejects unauthenticated and changed sessions",async()=>{
+ const h=procurementHarness({auth:false});await h.click();assert.equal(h.calls.length,0);
+ const changed=procurementHarness({changeSession:true});await changed.click();assert.match(changed.output.textContent,/No notices shown/);
+});
+test("procurement inbox rejects inconsistent counts and unsafe notice records",async()=>{
+ for(const body of [{...procurementData,qualified_opportunity_count:1},{...procurementData,api_record_count:1},{...procurementData,submission_authorized:true},{...procurementData,records:[{...notice,source_url:"https://invalid.example"}]},{...procurementData,records:[{...notice,capability_score:9}]},{...procurementData,records:[{...notice,fee_status:"verified"}]}]){
+ const h=procurementHarness({body});await h.click();assert.match(h.output.textContent,/No notices shown/);assert.doesNotMatch(h.output.textContent,/Fixture database analysis/);
+ }
+});
+test("procurement inbox handles empty data and access denial",async()=>{
+ const h=procurementHarness({body:{...procurementData,records:[],recent_record_count:0,fixture_record_count:0}});await h.click();assert.match(h.output.textContent,/No recent notices/);
+ const denied=procurementHarness({status:403});await denied.click();assert.match(denied.output.textContent,/No notices shown/);assert.equal(denied.button.disabled,false);
+});
