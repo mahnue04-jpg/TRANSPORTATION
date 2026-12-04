@@ -59,3 +59,45 @@ def test_currency_mismatch():
     a=inputs()
     a["retention_inputs"]["currency"]="EUR"
     with pytest.raises(ValueError):commercial_advisory(**a)
+
+
+def test_commercial_worker_persists_scoped_execution(tmp_path):
+    from app.core.nova.commerce_growth_worker import run_once
+    from app.core.nova.commerce_growth_ledger import ExecutionLedger
+    from app.core.nova.commerce_growth_readonly import owner_scope
+    from app.core.nova.commerce_growth_central import central_growth_summary
+    path=tmp_path/"commercial.sqlite"
+    ledger=ExecutionLedger(path)
+    env={"APP_ENV":"staging","AMICOR_ENVIRONMENT":"staging",
+         "NOVA_COMMERCE_GROWTH_WORKER_ENABLED":"true",
+         "NOVA_COMMERCE_GROWTH_JOB":"product_review",
+         "NOVA_COMMERCE_GROWTH_COMMERCIAL_REVIEW_ENABLED":"true",
+         "NOVA_COMMERCE_GROWTH_OWNER_ORG":"synthetic-org",
+         "NOVA_COMMERCE_GROWTH_OWNER_USER_ID":"synthetic-owner",
+         "NOVA_COMMERCE_GROWTH_LEDGER":str(path)}
+    assert run_once(env,now=NOW)["status"]=="CONFIGURATION_REQUIRED"
+    result=run_once(env,now=NOW,supplied_commercial=[inputs()])
+    assert result["status"]=="SUCCEEDED"
+    assert result["counts"]=={"observed":1,"qualified":0,"held":1,"errors":0}
+    assert result["reports"][0]["status"]=="OWNER_REVIEW"
+    assert result["spending_authorized"] is False
+    duplicate=run_once(env,now=NOW,supplied_commercial=[inputs()])
+    assert duplicate["status"]=="DUPLICATE_SUPPRESSED"
+    assert duplicate["reports"]==[]
+    scope=owner_scope("synthetic-org","synthetic-owner")
+    summary=central_growth_summary(ledger,authorized_scope=scope,now=NOW)
+    assert summary["execution_counts"]["SUCCEEDED"]==1
+    assert summary["latest_job_records"][0]["job"]=="product_review"
+    assert ledger.recent(scope=owner_scope("synthetic-org","other"))==[]
+    assert run_once({**env,"NOVA_COMMERCE_GROWTH_COMMERCIAL_REVIEW_ENABLED":"false"},now=NOW,supplied_commercial=[inputs()])["status"]=="DISABLED"
+
+def test_commercial_worker_invalid_batch_no_partial_reports(tmp_path):
+    from app.core.nova.commerce_growth_advisory_job import run_commercial_review
+    from app.core.nova.commerce_growth_ledger import ExecutionLedger
+    ledger=ExecutionLedger(tmp_path/"commercial.sqlite")
+    result=run_commercial_review(ledger,scope="synthetic",now=NOW,supplied_reviews=[inputs(),{}],enabled=True)
+    assert result["status"]=="FAILED"
+    assert result["reports"]==[]
+    assert ledger.recent(scope="synthetic")[0]["status"]=="FAILED"
+    assert run_commercial_review(ledger,scope="synthetic",now=NOW,supplied_reviews=[inputs()],enabled=True)["status"]=="FAILED"
+    assert run_commercial_review(ledger,scope="synthetic",now=NOW,supplied_reviews=[],enabled=True)["status"]=="CONFIGURATION_REQUIRED"
