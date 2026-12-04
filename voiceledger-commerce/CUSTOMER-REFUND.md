@@ -8,7 +8,9 @@ The price is a **one-time $39** charge before any applicable tax. There is **no 
 
 A customer may request a refund within **14 days** after the purchase time. A refund inside that window revokes further authenticated downloads of the private package. A copy that is already installed on a computer cannot be remotely deleted.
 
-The refund window closes after those 14 days. A request after the window does not revoke the purchased version. Card-network disputes and security revocations are separate from this refund window.
+The 14-day window is the voluntary refund policy. After it closes, a voluntary refund request does not revoke the purchased version.
+
+A later card chargeback, a security incident, or a refund required by law still revokes further authenticated downloads. Those revocations are not limited to 14 days. A copy already installed on a computer cannot be remotely deleted.
 
 ## How a future request would work
 

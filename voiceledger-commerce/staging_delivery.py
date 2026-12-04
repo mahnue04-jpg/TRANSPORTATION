@@ -16,6 +16,8 @@ import time
 from pathlib import Path
 
 REFUND_WINDOW_DAYS = 14
+VOLUNTARY_REFUND_REASON = "refund"
+LATER_REVOCATION_REASONS = frozenset({"dispute", "chargeback", "security", "legal_refund"})
 SUPPORT_MONTHS = 12
 TOKEN_TTL_SECONDS = 7 * 24 * 3600
 TOKEN_DOWNLOAD_LIMIT = 5
@@ -38,6 +40,8 @@ def infrastructure_boundary() -> dict:
         "commercial_sale": COMMERCIAL_SALE,
         "subscription": SUBSCRIPTION,
         "refund_window_days": REFUND_WINDOW_DAYS,
+        "voluntary_refund_reason": VOLUNTARY_REFUND_REASON,
+        "later_revocation_reasons": sorted(LATER_REVOCATION_REASONS),
         "support_months": SUPPORT_MONTHS,
         "version_access": VERSION_ACCESS,
         "reserved_buckets": sorted(RESERVED_BUCKETS),
@@ -304,7 +308,7 @@ class StagingDelivery:
         return {"status": "recovered", "token": token, "version": row["version"]}
 
     def revoke(self, entitlement_id: str, *, reason: str, review_reference: str, now: int | None = None) -> str:
-        if reason not in ("refund", "dispute", "security"):
+        if reason != VOLUNTARY_REFUND_REASON and reason not in LATER_REVOCATION_REASONS:
             raise DeliveryError("Invalid revocation reason.")
         reference = _review_reference(review_reference)
         timestamp = int(time.time()) if now is None else int(now)
@@ -325,9 +329,9 @@ class StagingDelivery:
             if not row:
                 db.rollback()
                 raise DeliveryError("Unknown entitlement.")
-            if reason == "refund" and timestamp > row["refund_until"]:
+            if reason == VOLUNTARY_REFUND_REASON and timestamp > row["refund_until"]:
                 db.rollback()
-                raise DeliveryError("Refund window closed.")
+                raise DeliveryError("Voluntary refund window closed.")
             db.execute(
                 "INSERT INTO reviews VALUES (?,?,?,?)",
                 (reference, entitlement_id, reason, timestamp),
