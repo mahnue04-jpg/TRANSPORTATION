@@ -55,3 +55,38 @@ def test_worker_failure_is_recorded(config):
     assert run_once(config,now=NOW,fetcher=lambda _:(503,""))["status"]=="FAILED"
     ledger=ReadOnlyLedger(config["NOVA_COMMERCE_GROWTH_LEDGER"])
     assert ledger.recent(scope=owner_scope("example-org","example-owner"))[0]["status"]=="FAILED"
+
+
+def buyer_config(config):
+    return {**config,"NOVA_COMMERCE_GROWTH_JOB":"buyer_review",
+            "NOVA_COMMERCE_GROWTH_BUYER_REVIEW_ENABLED":"true"}
+
+def test_buyer_worker_missing_input(config):
+    assert run_once(buyer_config(config),now=NOW)["status"]=="CONFIGURATION_REQUIRED"
+    assert ReadOnlyLedger(config["NOVA_COMMERCE_GROWTH_LEDGER"]).recent(scope=owner_scope("example-org","example-owner"))==[]
+
+def test_buyer_worker_disabled(config):
+    env=buyer_config(config)
+    env["NOVA_COMMERCE_GROWTH_BUYER_REVIEW_ENABLED"]="false"
+    assert run_once(env,now=NOW,supplied_reviews=[])["status"]=="DISABLED"
+
+def test_both_jobs_record_independently(config):
+    from app.core.nova.commerce_growth_foundation import Prospect
+    from app.core.nova.commerce_growth_intent import BuyerSignal
+    from app.core.nova.commerce_growth_economics import OpportunityEconomics
+    from app.core.nova.commerce_growth_decisions import OpportunityReview
+    p=Prospect("Fixture buyer","https://example.com/rfp",NOW,"Published request",9,9,9)
+    s=BuyerSignal(p,"fixture-1","published_rfp",mandatory_requirements_met=True)
+    e=OpportunityEconomics("USD",10000,1000,2000,300,500,200,5000,True)
+    result=run_once(buyer_config(config),now=NOW,supplied_reviews=[OpportunityReview(s,e)])
+    assert result["status"]=="SUCCEEDED"
+    assert result["counts"]["qualified"]==1
+    assert result["live_discovery_performed"] is False
+    assert run_once(config,now=NOW,fetcher=lambda _:(200,"<title>Fixture</title>"))["status"]=="SUCCEEDED"
+    assert run_once(buyer_config(config),now=NOW,supplied_reviews=[])["status"]=="DUPLICATE_SUPPRESSED"
+    rows=ReadOnlyLedger(config["NOVA_COMMERCE_GROWTH_LEDGER"]).recent(scope=owner_scope("example-org","example-owner"))
+    assert {r["job"] for r in rows}=={"buyer_review","website_audit"}
+    assert len(rows)==2
+
+def test_unknown_worker_job(config):
+    assert run_once({**config,"NOVA_COMMERCE_GROWTH_JOB":"send_email"},now=NOW)["status"]=="CONFIGURATION_REQUIRED"
