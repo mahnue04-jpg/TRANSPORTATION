@@ -14,8 +14,6 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.auth import UserContext
-from app.core.nova.growth_agent import calendar_oauth
-from app.core.nova.growth_agent import calendar_sync
 from app.core.nova.growth_agent.errors import GrowthAgentError
 from app.core.nova.growth_agent.flags import (
     live_flags,
@@ -118,6 +116,8 @@ def receptionist_status(
     org = _org(user, organization_id)
     from app.core.nova.growth_agent.readiness import build_readiness
 
+    from app.core.nova.growth_agent import calendar_oauth
+
     calendar = calendar_oauth.get_calendar_connection_status(db, org_id=org)
     readiness = build_readiness(db, org_id=org)
     sync_rows = (
@@ -217,6 +217,8 @@ def calendar_oauth_start(
     import os
 
     configured = str(os.getenv("NOVA_GA_GOOGLE_OAUTH_REDIRECT_URI") or "").strip()
+    from app.core.nova.growth_agent import calendar_oauth
+
     result = calendar_oauth.start_oauth(
         db,
         org_id=org,
@@ -266,6 +268,8 @@ def calendar_oauth_callback_post(
     authorization: str | None = Header(default=None),
 ) -> dict[str, Any]:
     org = _org(user, body.organization_id)
+    from app.core.nova.growth_agent import calendar_oauth
+
     result = calendar_oauth.complete_oauth(
         db,
         org_id=org,
@@ -286,6 +290,8 @@ def calendar_disconnect(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     org = _org(user, body.organization_id)
+    from app.core.nova.growth_agent import calendar_oauth
+
     return calendar_oauth.disconnect_calendar(db, org_id=org, owner_user_id=user.user_id)
 
 
@@ -341,6 +347,8 @@ def calendar_sync_errors(
         .limit(50)
         .all()
     )
+    from app.core.nova.growth_agent import calendar_sync
+
     return {"jobs": [calendar_sync._job_dict(row) for row in rows]}
 
 
@@ -363,6 +371,8 @@ def calendar_sync_tick(
 
     # Token provider is wired so injected http clients can authorize; live writes stay hard-off.
     transport = GoogleCalendarTransport(get_access_token=access_token_provider_for(db))
+    from app.core.nova.growth_agent import calendar_sync
+
     results = calendar_sync.process_sync_batch(
         db,
         worker_id=f"owner-tick-{user.user_id[:8]}",

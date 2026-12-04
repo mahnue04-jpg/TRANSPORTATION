@@ -4,8 +4,8 @@
 This is an alternative start entrypoint for the isolated Nova receptionist
 staging service. The existing bootstrap file is deliberately not modified.
 It reuses the exact pinned-commit, destination, advisory lock, and Alembic
-checks from receptionist_staging_start.migrate_only(), before starting the
-diagnostic Uvicorn process. No production or provider configuration changes.
+checks from receptionist_staging_start.migrate_only(), then binds the port
+before importing Uvicorn. No production or provider configuration changes.
 """
 from __future__ import annotations
 
@@ -24,22 +24,15 @@ def main() -> None:
 
     print("[receptionist-diag-bootstrap] running existing guarded migration checks", flush=True)
     existing.migrate_only()
-    print("[receptionist-diag-bootstrap] migration verified; launching receptionist runtime", flush=True)
-    os.chdir(str(existing._backend_dir()))
-    port = os.environ.get("PORT", "8000")
-    os.execv(
-        sys.executable,
-        [
-            sys.executable,
-            "-m",
-            "uvicorn",
-            "app.receptionist_runtime:app",
-            "--host",
-            "0.0.0.0",
-            "--port",
-            port,
-        ],
-    )
+    print("[receptionist-diag-bootstrap] migration verified; opening receptionist port", flush=True)
+    backend = str(existing._backend_dir())
+    if backend not in sys.path:
+        sys.path.insert(0, backend)
+    os.chdir(backend)
+    port = int(os.environ.get("PORT", "8000"))
+    from app.receptionist_early_http import serve_runtime
+
+    serve_runtime(port)
 
 
 if __name__ == "__main__":

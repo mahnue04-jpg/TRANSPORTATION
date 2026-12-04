@@ -13,7 +13,6 @@ from app.auth import (
 )
 from app.core.nova.growth_agent.errors import CrossTenantError, FeatureDisabledError, TenantRequiredError
 from app.core.nova.growth_agent.flags import growth_agent_enabled
-from app.core.nova.service import NovaCoreService
 
 
 def require_growth_agent_enabled() -> None:
@@ -28,6 +27,8 @@ def resolve_org(
     """Resolve org scope. Absent tenant context → deny (no global fallback)."""
     if requested_organization_id and requested_organization_id != user.organization_id:
         raise CrossTenantError("Growth Agent management is limited to your organization")
+    from app.core.nova.service import NovaCoreService
+
     try:
         org_id = NovaCoreService.resolve_organization_scope(user, requested_organization_id)
     except ValueError as exc:
