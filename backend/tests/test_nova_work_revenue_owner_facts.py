@@ -436,3 +436,65 @@ def test_commerce_growth_http_owner_boundary(client, monkeypatch, tmp_path):
     monkeypatch.setenv("APP_ENV", "staging")
     monkeypatch.setenv("AMICOR_ENVIRONMENT", "production")
     assert client.get(route, headers=owner).status_code == 404
+
+
+def test_commerce_growth_postgres_http_boundary(client, monkeypatch):
+    import base64
+    import json
+    from app.core.nova import commerce_growth_postgres_runtime
+    from app.core.nova import commerce_growth_postgres_ledger
+    from app.core.nova.commerce_growth_readonly import owner_scope
+    owner = _headers(client, "admin@amicor.local")
+    payload = owner["Authorization"].split(" ", 1)[1].split(".")[1]
+    claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    org = claims.get("organization_id") or claims.get("org_id")
+    uid = claims.get("user_id") or claims.get("sub")
+    assert org and uid
+    route = "/api/nova/work/commerce-growth-summary"
+    for key, value in {
+        "NOVA_V3_OWNER_EMAILS": "admin@amicor.local",
+        "APP_ENV": "staging", "AMICOR_ENVIRONMENT": "staging",
+        "NOVA_COMMERCE_GROWTH_SUMMARY_ENABLED": "true",
+        "NOVA_COMMERCE_GROWTH_SUMMARY_STORAGE": "postgres",
+        "NOVA_COMMERCE_GROWTH_OWNER_ORG": str(org),
+        "NOVA_COMMERCE_GROWTH_OWNER_EMAIL": "admin@amicor.local",
+        "NOVA_COMMERCE_GROWTH_OWNER_USER_ID": str(uid),
+        "NOVA_COMMERCE_GROWTH_POSTGRES_DSN": "worker-secret",
+        "NOVA_COMMERCE_GROWTH_SUMMARY_POSTGRES_DSN": "reader-fixture",
+        "NOVA_COMMERCE_GROWTH_SUMMARY_POSTGRES_CONFIRMED": "true",
+    }.items():
+        monkeypatch.setenv(key, value)
+    calls = []
+    def factory(env):
+        assert env["NOVA_COMMERCE_GROWTH_POSTGRES_DSN"] == "reader-fixture"
+        assert env["NOVA_COMMERCE_GROWTH_POSTGRES_CONFIRMED"] == "true"
+        calls.append("reader")
+        return lambda: None
+    class Reader:
+        def __init__(self, connect, *, staging_confirmed):
+            assert staging_confirmed is True
+        def recent(self, *, scope, limit):
+            assert scope == owner_scope(org, uid)
+            return [{"job":"sam_discovery","status":"SUCCEEDED",
+                     "started_at":"2026-12-04T06:00:00+00:00",
+                     "finished_at":"2026-12-04T06:01:00+00:00"}]
+    monkeypatch.setattr(commerce_growth_postgres_runtime, "runtime_connection_factory", factory)
+    monkeypatch.setattr(commerce_growth_postgres_ledger, "PostgresExecutionLedger", Reader)
+    assert client.get(route).status_code in (401, 403)
+    assert not calls
+    monkeypatch.setenv("NOVA_COMMERCE_GROWTH_OWNER_USER_ID", "wrong-user")
+    assert client.get(route, headers=owner).status_code == 403
+    assert not calls
+    monkeypatch.setenv("NOVA_COMMERCE_GROWTH_OWNER_USER_ID", str(uid))
+    response = client.get(route, headers=owner)
+    assert response.status_code == 200, response.text
+    assert response.json()["execution_counts"]["SUCCEEDED"] == 1
+    assert response.json()["scheduler_activation_verified"] is False
+    assert response.json()["live_activity_verified"] is False
+    assert calls == ["reader"]
+    def unavailable(env):
+        raise RuntimeError("private-credential")
+    monkeypatch.setattr(commerce_growth_postgres_runtime, "runtime_connection_factory", unavailable)
+    response = client.get(route, headers=owner)
+    assert response.status_code == 503
+    assert "private-credential" not in response.text
