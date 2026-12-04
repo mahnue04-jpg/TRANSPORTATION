@@ -10,7 +10,7 @@ def two_hour_period(now):
     return utc.replace(hour=utc.hour - utc.hour % 2, minute=0, second=0, microsecond=0).isoformat()
 
 def dispatch(ledger, *, scope, job, now, handler):
-    if job not in {"website_audit", "buyer_review", "product_review", "revenue_review", "procurement_review"}:
+    if job not in {"website_audit", "buyer_review", "product_review", "revenue_review", "procurement_review", "sam_discovery"}:
         raise ValueError("Unregistered job")
     period = two_hour_period(now)
     run_id = ledger.claim(scope=scope, job=job, period=period)
