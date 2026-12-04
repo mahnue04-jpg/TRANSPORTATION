@@ -42,3 +42,19 @@ def check_database(env, *, reader=False):
                 "scheduler_activation_verified":False,"live_discovery_verified":False}
     except Exception:
         return {"status":"BLOCKED","reason":"Dedicated database configuration or connection unavailable"}
+
+
+def main():
+    """Run a single role preflight without requiring both secrets in one runtime."""
+    import argparse
+    import json
+    import os
+    parser = argparse.ArgumentParser(description="Commerce staging database readiness")
+    parser.add_argument("--role", choices=("worker", "reader"), required=True)
+    args = parser.parse_args()
+    result = check_database(os.environ, reader=args.role == "reader")
+    print(json.dumps(result, sort_keys=True))
+    return 0 if result["status"] == "PASS" else 1
+
+if __name__ == "__main__":
+    raise SystemExit(main())
