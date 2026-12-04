@@ -39,10 +39,12 @@ def _time(value):
     return result
 
 def _record(cls,value,dates=()):
-    names={f.name for f in fields(cls)}
-    data=dict(_keys(value,names))
+    types={f.name:f.type for f in fields(cls)}
+    data=dict(_keys(value,types))
     for k,v in data.items():
         if k in dates:data[k]=_time(v)
+        elif types[k] not in (str,int,bool) or type(v) is not types[k]:
+            raise ValueError("Invalid evidence field type")
         elif type(v) is str:
             if len(v)>2000 or not v.strip() and k!="demand_evidence":
                 raise ValueError("Invalid text evidence")
@@ -79,6 +81,10 @@ def parse_commercial_evidence(raw, *, authorized_scope):
             for key in ("control","variant"):experiment[key]=_record(ExperimentArm,experiment[key])
             retention=dict(_keys(row["retention_inputs"],("window","currency","started_at","ended_at")))
             retention["window"]=_record(RetentionWindow,retention["window"])
+            for section in (experiment,retention):
+                currency=section["currency"]
+                if not isinstance(currency,str) or len(currency)!=3 or not currency.isascii() or not currency.isalpha():
+                    raise ValueError("Invalid currency")
             for section in (experiment,retention):
                 for key in ("started_at","ended_at"):section[key]=_time(section[key])
             result.append(dict(launch_inputs=launch,experiment_inputs=experiment,retention_inputs=retention))
