@@ -130,7 +130,6 @@ class StripeGateway:
             "customer_email": email,
             "success_url": self.config.success_url,
             "cancel_url": self.config.cancel_url,
-            "payment_method_types[0]": "card",
         })
         return self._request("POST", "checkout/sessions", fields)
 
