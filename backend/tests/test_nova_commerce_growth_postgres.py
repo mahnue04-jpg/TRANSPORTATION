@@ -74,3 +74,54 @@ def test_bad_batch_atomic(stores):
     with pytest.raises(ValueError):
         inbox.ingest(scope=scope,now=NOW,discovery=result)
     assert inbox.recent(scope=scope)==[]
+
+
+def test_scheduler_two_periods_and_owner_reporting(stores):
+    from app.core.nova.commerce_growth_scheduler import run_tick
+    from app.core.nova.commerce_growth_worker import run_once
+    from app.core.nova.commerce_growth_readonly import owner_scope
+    from app.core.nova.commerce_growth_procurement_summary import procurement_inbox_summary
+    ledger,inbox,uid=stores
+    scope=owner_scope("synthetic-org",uid)
+    env={"APP_ENV":"staging","AMICOR_ENVIRONMENT":"staging",
+         "NOVA_COMMERCE_GROWTH_WORKER_ENABLED":"true",
+         "NOVA_COMMERCE_GROWTH_SCHEDULER_ENABLED":"true",
+         "NOVA_COMMERCE_GROWTH_STORAGE":"postgres",
+         "NOVA_COMMERCE_GROWTH_POSTGRES_CONFIRMED":"true",
+         "NOVA_COMMERCE_GROWTH_OWNER_ORG":"synthetic-org",
+         "NOVA_COMMERCE_GROWTH_OWNER_USER_ID":uid,
+         "NOVA_COMMERCE_GROWTH_WEBSITE_ENABLED":"true",
+         "NOVA_COMMERCE_GROWTH_SAM_ENABLED":"true",
+         "NOVA_COMMERCE_GROWTH_SAM_API_KEY":"fixture"}
+    calls={"website":0,"sam":0}
+    def website(url):
+        calls["website"]+=1
+        return 200,"<html><head><title>Synthetic page</title></head><body>Fixture</body></html>"
+    def sam(params):
+        calls["sam"]+=1
+        return fetch(params)
+    def runner(config,*,now):
+        return run_once(config,now=now,postgres_connect=ledger.connect,
+                        fetcher=website,sam_fetcher=sam)
+    # The disposable CI database uses its provisioning role. Production
+    # privilege checks are tested separately; no actual hosted access here.
+    def tick(now):
+        return run_tick(env,now=now,runner=runner,
+                        preflight=lambda config,reader:{"status":"PASS"})
+    assert tick(NOW)["status"]=="SUCCEEDED"
+    assert tick(NOW)["jobs"]==[
+        {"job":"website_audit","status":"DUPLICATE_SUPPRESSED"},
+        {"job":"sam_discovery","status":"DUPLICATE_SUPPRESSED"}]
+    assert calls=={"website":2,"sam":3}
+    assert tick(NOW+timedelta(hours=2))["status"]=="SUCCEEDED"
+    assert calls=={"website":4,"sam":6}
+    summary=central_growth_summary(ledger,authorized_scope=scope,now=NOW)
+    assert summary["execution_counts"]["SUCCEEDED"]==4
+    assert summary["live_activity_verified"] is False
+    assert ledger.recent(scope=scope+"other")==[]
+    report=procurement_inbox_summary(inbox,authorized_scope=scope,now=NOW)
+    assert report["fixture_record_count"]==1
+    assert report["api_record_count"]==0
+    assert report["qualified_opportunity_count"]==0
+    assert report["production_ready"] is False
+    assert inbox.recent(scope=scope+"other")==[]
