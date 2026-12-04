@@ -1,6 +1,6 @@
 # Software delivery production plan
 
-Status: bucket and database created on 2026-12-03. No Worker, public domain, Stripe price, or purchase button was changed. Commercial sale remains **BLOCKED**. The least-privilege API token is not created yet.
+Status: bucket and database created on 2026-12-03. The owner created the restricted token `amicor-software-delivery-staging` (Object Read & Write on `amicor-software-delivery` only; active 2026-12-03 through 2027-01-02). No Worker, public domain, Stripe price, or purchase button was changed. Commercial sale remains **BLOCKED**.
 
 This plan covers VoiceLedger Pro ($39 one-time) and CFSS Budget Co-Pilot ($199 one-time). It does not change Nova Operations, Creative Studio, or Work & Revenue.
 
@@ -30,7 +30,7 @@ Created only after a fresh read showed 18,525,885 bytes of Standard storage, 3 b
 
 - R2 bucket `amicor-software-delivery`, created 2026-12-04T04:22:54Z, location ENAM, default storage class Standard. Managed `r2.dev` access is disabled. Custom domains: none. Objects are private under `voiceledger-pro/1.7.0-rc.1.zip` (61,347 bytes, SHA-256 `d3514bf1d87a42b1739e940723e7cb419857cf314703d82d8f8ed3835cb1809a`) and `cfss-budget-copilot/1.4.0-rc.1.zip` (48,742 bytes, SHA-256 `c18647cf3ffc8647d583110c23db6a1da6ddb8ee93b370a6a7b4378338fa8e93`).
 - D1 database `amicor-software-entitlements`, id `eafd86a8-3200-4b7d-b740-a0af4217c24e`, region ENAM. Size after staging rows: 0.04 MB. Schema: `software-delivery-schema.sql`.
-- The existing Wrangler login returned HTTP 403 for token permission groups, so it cannot mint an API token. Do not store that login in the app. The owner creates the restricted token at `https://dash.cloudflare.com/57e1b0605e486e74e990e23fbf815276/r2/api-tokens/create?type=account` with Object Read & Write on `amicor-software-delivery` only. Do not grant Admin access and do not include the three existing buckets. Do not paste the secret into chat.
+- The owner created `amicor-software-delivery-staging` in the dashboard. Its S3 credential is limited to `amicor-software-delivery`. Do not store the Access Key ID or Secret Access Key in git or chat. The R2 secret is not a D1 API token, and the Wrangler OAuth login must not be copied into Render.
 
 Object keys:
 
@@ -43,13 +43,29 @@ Entitlement rows keep `sku`, the purchased version, the SHA-256, the 14-day volu
 
 ## Migration
 
-1. The bucket and database above are created. The scoped token is the remaining step.
+1. The bucket, database, and owner-created scoped token exist. Runtime configuration names are below. Do not deploy this configuration to production.
 2. The staging tables are applied on D1. Operations and Work & Revenue data were not imported.
 3. Both private ZIPs are uploaded on Standard storage. A remote download of the VoiceLedger object matched its SHA-256. A hash mismatch must still be refused.
 4. Keep purchase buttons disabled. Keep Minnesota sales-tax registration at January 1, 2027. Keep CFSS independent professional validation mandatory.
 5. Take a private SQLite or D1 backup before any later schema change. Restore by replacing the entitlement database and rechecking package hashes.
 6. Rollback deletes only `amicor-software-delivery` and `amicor-software-entitlements`. It never deletes or re-permissions the three existing buckets.
 
+## Staging runtime configuration
+
+Set these only on the validation service, as secret environment variables. Use the credential page’s copy controls. Do not paste the key or secret into chat, git, Operations, or `nova-receptionist-staging-h799`. Saving Render environment variables restarts that service; do not save them on a production service.
+
+| Name | Value |
+|---|---|
+| `SOFTWARE_DELIVERY_R2_ACCESS_KEY_ID` | Access Key ID from the open credential page |
+| `SOFTWARE_DELIVERY_R2_SECRET_ACCESS_KEY` | Secret Access Key from the open credential page |
+| `SOFTWARE_DELIVERY_R2_ENDPOINT` | `https://57e1b0605e486e74e990e23fbf815276.r2.cloudflarestorage.com` |
+| `SOFTWARE_DELIVERY_R2_BUCKET` | `amicor-software-delivery` |
+| `SOFTWARE_DELIVERY_D1_ACCOUNT_ID` | `57e1b0605e486e74e990e23fbf815276` |
+| `SOFTWARE_DELIVERY_D1_DATABASE_ID` | `eafd86a8-3200-4b7d-b740-a0af4217c24e` |
+| `SOFTWARE_DELIVERY_D1_API_TOKEN` | A separate token with D1 query permission, if one is created later. The R2 secret does not belong here. |
+
+The endpoint is required. Requests are path-style SigV4 with region `auto`. The client refuses every bucket other than `amicor-software-delivery`.
+
 ## Decision
 
-Bucket, database, package paths, and staging security checks passed at $0 incremental cost. Least-privilege credential creation is **BLOCKED** until the dashboard token above exists. Commercial activation and production deployment remain **BLOCKED**.
+Restricted-credential staging integration passed at $0 incremental cost. The key read both private packages and was denied on the three existing buckets. D1 persistence, download authorization, and chargeback revocation passed on `amicor-software-entitlements`. Commercial activation and production deployment remain **BLOCKED**.

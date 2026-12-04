@@ -14,6 +14,16 @@ from staging_delivery import (
     infrastructure_boundary,
     reject_remote_bucket,
 )
+from staging_runtime import (
+    ALLOWED_BUCKET,
+    ENV_ACCESS_KEY_ID,
+    ENV_D1_API_TOKEN,
+    ENV_ENDPOINT,
+    ENV_SECRET_ACCESS_KEY,
+    authorize_download,
+    revocation_effect,
+    runtime_boundary,
+)
 
 
 def package_bytes(marker: bytes) -> bytes:
@@ -77,6 +87,31 @@ class StagingDeliveryTests(unittest.TestCase):
         source = Path(__file__).with_name("staging_delivery.py").read_text(encoding="utf-8")
         for forbidden in ("boto3", "cloudflarestorage", "operations_private_storage", "sk_live", "whsec_"):
             self.assertNotIn(forbidden, source)
+        runtime = runtime_boundary()
+        self.assertEqual(runtime["commercial_sale"], "BLOCKED")
+        self.assertEqual(runtime["allowed_bucket"], ALLOWED_BUCKET)
+        self.assertTrue(runtime["endpoint_required"])
+        self.assertFalse(runtime["d1_uses_r2_secret"])
+        self.assertEqual(ENV_ACCESS_KEY_ID, "SOFTWARE_DELIVERY_R2_ACCESS_KEY_ID")
+        self.assertEqual(ENV_SECRET_ACCESS_KEY, "SOFTWARE_DELIVERY_R2_SECRET_ACCESS_KEY")
+        self.assertEqual(ENV_ENDPOINT, "SOFTWARE_DELIVERY_R2_ENDPOINT")
+        self.assertIn(ENV_D1_API_TOKEN, runtime["environment"])
+        runtime_source = Path(__file__).with_name("staging_runtime.py").read_text(encoding="utf-8")
+        for forbidden in ("sk_live", "whsec_", "operations_private_storage"):
+            self.assertNotIn(forbidden, runtime_source)
+        with self.assertRaises(DeliveryError):
+            authorize_download(
+                {"state": "revoked", "token_hash": "abc"},
+                "token",
+                "a" * 64,
+                "a" * 64,
+            )
+        with self.assertRaises(DeliveryError):
+            revocation_effect("refund", now=1_800_000_000, refund_until=1_765_929_600)
+        self.assertEqual(
+            revocation_effect("chargeback", now=1_800_000_000, refund_until=1_765_929_600),
+            "revoked",
+        )
 
     def test_authenticated_download_checks_integrity_and_hides_token(self):
         granted = self.store.accept_payment(self.proof(), now=self.purchased_at)
