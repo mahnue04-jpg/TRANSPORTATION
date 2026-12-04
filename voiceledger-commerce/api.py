@@ -17,6 +17,7 @@ _service = None
 
 class CheckoutInput(BaseModel):
     email: str
+    customer_use: str
 
 
 def service() -> Commerce:
@@ -40,7 +41,7 @@ def health():
 @app.post("/api/voiceledger/checkout")
 def checkout(body: CheckoutInput):
     try:
-        return service().start_checkout(body.email)
+        return service().start_checkout(body.email, body.customer_use)
     except CheckoutError as exc:
         raise HTTPException(400, str(exc)) from None
 

@@ -25,3 +25,4 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest discover -s voiceledger-commerce -p test_sandbox_policy.py -v
+      - run: python -m unittest discover -s voiceledger-commerce -p test_flow.py -v

@@ -8,7 +8,10 @@ import time
 from pathlib import Path
 import unittest
 
-from flow import CheckoutError, Commerce, Settings, validate_webhook
+from datetime import date
+
+from flow import REGISTRATION_EFFECTIVE, CheckoutError, Commerce, Settings, validate_webhook
+from sandbox_policy import VARIANTS
 
 
 class FakeStripe:
@@ -17,17 +20,24 @@ class FakeStripe:
         self.session = None
         self.retrieved = 0
 
-    def create(self, email, order_id):
+    def create(self, email, order_id, customer_use="business"):
         sid = "cs_test_voiceledger_purchase_1"
+        variant = VARIANTS[customer_use]
+        tax = 352
         self.session = {
             "id": sid, "livemode": False, "status": "open", "payment_status": "unpaid",
-            "mode": "payment", "client_reference_id": order_id,
+            "mode": "payment", "currency": "usd", "client_reference_id": order_id,
             "customer_email": email,
-            "metadata": {"sku": "voiceledger_pro", "order_id": order_id},
-            "line_items": {"data": [
-                {"quantity": 1, "price": {"id": self.config.price_id, "currency": "usd",
-                                          "unit_amount": 3900, "type": "one_time"}}
-            ], "has_more": False},
+            "customer_details": {"email": email, "address": {"country": "US", "state": "MN", "postal_code": "55411"}},
+            "metadata": {"sku": "voiceledger_pro", "order_id": order_id, "customer_use": customer_use},
+            "automatic_tax": {"enabled": True, "status": "complete"},
+            "line_items": {"data": [{
+                "quantity": 1, "amount_subtotal": 3900, "amount_tax": tax, "amount_total": 3900 + tax,
+                "price": {"id": variant.price, "product": variant.product, "livemode": False,
+                          "currency": "usd", "type": "one_time", "tax_behavior": "exclusive", "unit_amount": 3900},
+            }], "has_more": False},
+            "total_details": {"amount_tax": tax, "amount_discount": 0, "amount_shipping": 0},
+            "amount_subtotal": 3900, "amount_total": 3900 + tax,
             "url": "https://checkout.stripe.com/c/pay/cs_test_voiceledger_purchase_1",
         }
         return dict(self.session)
@@ -64,7 +74,7 @@ class CommerceTests(unittest.TestCase):
         )
         self.fake = FakeStripe(self.config)
         self.store = Commerce(self.config, self.fake)
-        self.order = self.store.start_checkout("  customer@example.com  ")
+        self.order = self.store.start_checkout("  customer@example.com  ", "business")
 
     def _close_temp(self):
         gc.collect()
@@ -139,9 +149,11 @@ class CommerceTests(unittest.TestCase):
             self.store.receive_webhook(raw, sig)
         self.fake.session["line_items"]["data"][0]["price"]["unit_amount"] = 3900
         self.fake.session["customer_email"] = "wrong@example.com"
+        self.fake.session["customer_details"]["email"] = "wrong@example.com"
         with self.assertRaises(CheckoutError):
             self.store.receive_webhook(raw, sig)
         self.fake.session["customer_email"] = "customer@example.com"
+        self.fake.session["customer_details"]["email"] = "customer@example.com"
         self.fake.session["line_items"]["has_more"] = True
         with self.assertRaises(CheckoutError):
             self.store.receive_webhook(raw, sig)
@@ -155,6 +167,35 @@ class CommerceTests(unittest.TestCase):
         bad_mode = Settings(**{**vars(self.config), "mode": "live"})
         with self.assertRaises(CheckoutError):
             bad_mode.validate()
+
+    def test_registration_date_controls_zero_tax(self):
+        self.assertEqual(REGISTRATION_EFFECTIVE, date(2027, 1, 1))
+        self.paid()
+        item = self.fake.session["line_items"]["data"][0]
+        item.update(amount_tax=0, amount_total=3900)
+        self.fake.session["total_details"]["amount_tax"] = 0
+        self.fake.session["amount_total"] = 3900
+        raw, sig = signed_event(self.config.webhook_secret)
+        self.store.today = lambda: date(2026, 12, 3)
+        self.assertEqual(self.store.receive_webhook(raw, sig), "queued_for_delivery")
+        self.store.today = lambda: date(2027, 1, 1)
+        raw2, sig2 = signed_event(self.config.webhook_secret, "evt_after_registration")
+        with self.assertRaises(CheckoutError):
+            self.store.receive_webhook(raw2, sig2)
+
+    def test_personal_price_is_isolated_from_business(self):
+        with self.store.db() as db:
+            row = db.execute("SELECT customer_use, price_id FROM orders WHERE session_id=?",
+                             (self.order["session_id"],)).fetchone()
+        self.assertEqual(tuple(row), ("business", VARIANTS["business"].price))
+        self.paid()
+        price = self.fake.session["line_items"]["data"][0]["price"]
+        price["id"] = VARIANTS["personal"].price
+        price["product"] = VARIANTS["personal"].product
+        self.fake.session["metadata"]["customer_use"] = "personal"
+        raw, sig = signed_event(self.config.webhook_secret)
+        with self.assertRaises(CheckoutError):
+            self.store.receive_webhook(raw, sig)
 
     def test_unknown_checkout_rejected(self):
         self.paid()

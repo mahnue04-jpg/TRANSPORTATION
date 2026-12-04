@@ -35,7 +35,7 @@ These are requirements for the owner to review. This release does not submit the
 2. Register for retail sales of prewritten computer software before the first taxable sale. Do not treat the free hosted preview as that sale.
 3. Choose tax-exclusive or tax-inclusive pricing. The proposed $39 and $199 amounts do not include a calculated tax line.
 4. Identify the local jurisdiction rate and whether a downloaded sale is sourced to the business location or the customer location. A tax adviser has to confirm sourcing.
-5. Stripe Tax is not connected. VoiceLedger checkout does not send `automatic_tax`. No tax code is stored on a Stripe price because no test or live price was created in this pass.
+5. The isolated sandbox checkout sends `automatic_tax[enabled]=true` and uses the allowlisted tax codes. Stripe Tax was not enabled on the live account. The registration effective date remains January 1, 2027. Zero tax is allowed only before that date.
 6. Plan return filing and remittance only after the permit and tax adviser confirm the obligation. This note does not set a filing frequency.
 
 ## Owner actions before any charge

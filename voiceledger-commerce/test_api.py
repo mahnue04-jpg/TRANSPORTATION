@@ -70,7 +70,7 @@ class CheckoutHttpTests(unittest.TestCase):
         return raw, "t=" + timestamp + ",v1=" + digest
 
     def test_checkout_creates_test_session_without_granting_access(self):
-        response = self.client.post("/api/voiceledger/checkout", json={"email": "buyer@example.com"})
+        response = self.client.post("/api/voiceledger/checkout", json={"email": "buyer@example.com", "customer_use": "business"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["mode"], "test")
         self.assertTrue(response.json()["url"].startswith("https://checkout.stripe.com/"))
@@ -80,7 +80,7 @@ class CheckoutHttpTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT COUNT(*) FROM entitlements").fetchone()[0], 0)
 
     def test_unpaid_webhook_no_delivery_then_paid_download_once(self):
-        self.client.post("/api/voiceledger/checkout", json={"email": "buyer@example.com"})
+        self.client.post("/api/voiceledger/checkout", json={"email": "buyer@example.com", "customer_use": "business"})
         raw, sig = self.event()
         pending = self.client.post("/api/voiceledger/stripe/webhook", content=raw, headers={"Stripe-Signature": sig})
         self.assertEqual(pending.json()["processed"], "awaiting_payment")
@@ -103,13 +103,14 @@ class CheckoutHttpTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/voiceledger/download/" + row["token"]).status_code, 404)
 
     def test_invalid_or_unpaid_requests_fail(self):
-        self.client.post("/api/voiceledger/checkout", json={"email": "buyer@example.com"})
+        self.client.post("/api/voiceledger/checkout", json={"email": "buyer@example.com", "customer_use": "business"})
         raw, sig = self.event()
         self.assertEqual(self.client.post("/api/voiceledger/stripe/webhook", content=raw).status_code, 400)
         self.assertEqual(self.client.post("/api/voiceledger/stripe/webhook", content=raw, headers={"Stripe-Signature": "bad"}).status_code, 400)
         self.assertEqual(self.client.get("/api/voiceledger/download/fake").status_code, 404)
         self.assertEqual(self.client.get("/api/voiceledger/orders/cs_test_missing").status_code, 404)
-        self.assertEqual(self.client.post("/api/voiceledger/checkout", json={"email": "invalid"}).status_code, 400)
+        self.assertEqual(self.client.post("/api/voiceledger/checkout", json={"email": "invalid", "customer_use": "business"}).status_code, 400)
+        self.assertEqual(self.client.post("/api/voiceledger/checkout", json={"email": "buyer@example.com", "customer_use": "agency"}).status_code, 400)
 
     def test_checkout_return_pages_never_deliver_unauthenticated_files(self):
         complete = self.client.get("/complete?session_id=cs_test_missing")
@@ -129,7 +130,7 @@ class CheckoutHttpTests(unittest.TestCase):
         from unittest.mock import patch
         api._service = None
         with patch.dict("os.environ", {"VL_CHECKOUT_MODE": "disabled"}, clear=True):
-            result = self.client.post("/api/voiceledger/checkout", json={"email": "buyer@example.com"})
+            result = self.client.post("/api/voiceledger/checkout", json={"email": "buyer@example.com", "customer_use": "business"})
         self.assertEqual(result.status_code, 503)
 
 

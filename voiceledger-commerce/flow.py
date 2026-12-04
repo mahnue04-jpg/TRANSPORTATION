@@ -5,6 +5,7 @@ Not imported by the AMICOR production app. No live Stripe keys, charging, or ema
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date, datetime, timezone
 import hashlib
 import hmac
 import json
@@ -18,8 +19,12 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
+from sandbox_policy import PolicyError, checkout_fields, validate_paid
+
 SKU = "voiceledger_pro"
-PRICE_CENTS = 3900  # proposed one-time USD price, not approval to sell
+PRICE_CENTS = 3900  # approved sandbox subtotal, tax exclusive; not a live charge
+# Owner-approved Minnesota sales-tax registration. Do not move this date earlier.
+REGISTRATION_EFFECTIVE = date(2027, 1, 1)
 EVENTS = frozenset({"checkout.session.completed", "checkout.session.async_payment_succeeded"})
 
 
@@ -116,19 +121,18 @@ class StripeGateway:
             raise CheckoutError("Stripe TEST API returned an unexpected response.")
         return result
 
-    def create(self, email: str, order_id: str) -> dict:
-        return self._request("POST", "checkout/sessions", {
-            "mode": "payment",
-            "line_items[0][price]": self.config.price_id,
-            "line_items[0][quantity]": "1",
+    def create(self, email: str, order_id: str, customer_use: str) -> dict:
+        try:
+            fields = checkout_fields(customer_use, order_id, self.config.secret_key)
+        except PolicyError as exc:
+            raise CheckoutError(str(exc)) from None
+        fields.update({
             "customer_email": email,
-            "client_reference_id": order_id,
-            "metadata[sku]": SKU,
-            "metadata[order_id]": order_id,
             "success_url": self.config.success_url,
             "cancel_url": self.config.cancel_url,
             "payment_method_types[0]": "card",
         })
+        return self._request("POST", "checkout/sessions", fields)
 
     def retrieve(self, session_id: str) -> dict:
         return self._request("GET", "checkout/sessions/" + session_id, {
@@ -182,10 +186,11 @@ class _ClosingConnection:
 
 
 class Commerce:
-    def __init__(self, settings: Settings, gateway: StripeGateway | None = None):
+    def __init__(self, settings: Settings, gateway: StripeGateway | None = None, today=None):
         settings.validate()
         self.settings = settings
         self.gateway = gateway if gateway is not None else StripeGateway(settings)
+        self.today = today or (lambda: datetime.now(timezone.utc).date())
         settings.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.init_database()
 
@@ -201,7 +206,8 @@ class Commerce:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS orders (
                     session_id TEXT PRIMARY KEY, order_id TEXT NOT NULL UNIQUE,
-                    email TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending',
+                    email TEXT NOT NULL, customer_use TEXT NOT NULL,
+                    price_id TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending',
                     created_at INTEGER NOT NULL, paid_at INTEGER);
                 CREATE TABLE IF NOT EXISTS webhook_events (
                     event_id TEXT PRIMARY KEY, event_type TEXT NOT NULL, processed_at INTEGER NOT NULL);
@@ -215,10 +221,14 @@ class Commerce:
                     created_at INTEGER NOT NULL);
             """)
 
-    def start_checkout(self, email: str) -> dict:
+    def start_checkout(self, email: str, customer_use: str) -> dict:
         email = email_normalized(email)
+        try:
+            chosen = checkout_fields(customer_use, "pending", self.settings.secret_key)
+        except PolicyError as exc:
+            raise CheckoutError(str(exc)) from None
         order_id = uuid4().hex
-        session = self.gateway.create(email, order_id)
+        session = self.gateway.create(email, order_id, customer_use)
         sid = session.get("id", "")
         url = session.get("url", "")
         if not isinstance(sid, str) or not re.fullmatch(r"cs_test_[a-zA-Z0-9_]+", sid):
@@ -227,8 +237,10 @@ class Commerce:
         if parsed.scheme != "https" or parsed.hostname != "checkout.stripe.com":
             raise CheckoutError("Stripe did not return a trusted hosted Checkout URL.")
         with self.db() as db:
-            db.execute("INSERT INTO orders (session_id,order_id,email,created_at) VALUES (?,?,?,?)",
-                       (sid, order_id, email, int(time.time())))
+            db.execute(
+                "INSERT INTO orders (session_id,order_id,email,customer_use,price_id,created_at) VALUES (?,?,?,?,?,?)",
+                (sid, order_id, email, customer_use, chosen["line_items[0][price]"], int(time.time())),
+            )
         return {"session_id": sid, "url": url, "mode": "test"}
 
     def _validate_paid_session(self, session: dict, row: sqlite3.Row) -> None:
@@ -247,14 +259,17 @@ class Commerce:
         actual_email = details.get("email") or session.get("customer_email")
         if email_normalized(actual_email) != row["email"]:
             raise CheckoutError("Customer email mismatch.")
-        items = (session.get("line_items") or {}).get("data") or []
-        if len(items) != 1 or (session.get("line_items") or {}).get("has_more") or items[0].get("quantity") != 1:
-            raise CheckoutError("Expected exactly one VoiceLedger license.")
-        price = items[0].get("price") or {}
-        if price.get("id") != self.settings.price_id or price.get("currency") != "usd":
-            raise CheckoutError("Wrong TEST price or currency.")
-        if price.get("unit_amount") != PRICE_CENTS or price.get("type") != "one_time":
-            raise CheckoutError("The proposed VoiceLedger price must match USD $39 one-time.")
+        try:
+            validate_paid(
+                session,
+                use=row["customer_use"],
+                order_id=row["order_id"],
+                email=row["email"],
+                session_id=row["session_id"],
+                allow_zero_tax=self.today() < REGISTRATION_EFFECTIVE,
+            )
+        except PolicyError as exc:
+            raise CheckoutError(str(exc)) from None
 
     def receive_webhook(self, raw: bytes, header: str, *, now: int | None = None) -> str:
         event = validate_webhook(raw, header, self.settings.webhook_secret, now=now)
