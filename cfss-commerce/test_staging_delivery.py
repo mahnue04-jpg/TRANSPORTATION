@@ -161,6 +161,49 @@ class StagingDeliveryTests(unittest.TestCase):
         path.write_bytes(package_bytes(b"cfss-1.5.0"))
         return path
 
+    def test_chargeback_and_legal_refund_revoke_after_voluntary_window(self):
+        boundary = infrastructure_boundary()
+        self.assertEqual(boundary["voluntary_refund_reason"], "refund")
+        self.assertEqual(
+            set(boundary["later_revocation_reasons"]),
+            {"dispute", "chargeback", "security", "legal_refund"},
+        )
+        later = self.purchased_at + 14 * 24 * 3600 + 60
+        chargeback = self.store.accept_payment(
+            self.proof(session_id="cs_test_cfss_delivery_3"), now=self.purchased_at,
+        )
+        with self.assertRaises(DeliveryError):
+            self.store.revoke(
+                chargeback["entitlement_id"], reason="refund",
+                review_reference="volunlate", now=later,
+            )
+        with self.store.db() as db:
+            state = db.execute(
+                "SELECT state FROM entitlements WHERE entitlement_id=?",
+                (chargeback["entitlement_id"],),
+            ).fetchone()["state"]
+        self.assertEqual(state, "active")
+        self.assertEqual(self.store.revoke(
+            chargeback["entitlement_id"], reason="chargeback",
+            review_reference="charge001", now=later,
+        ), "revoked")
+        with self.assertRaises(DeliveryError):
+            self.store.download(chargeback["token"], now=later)
+        legal = self.store.accept_payment(
+            self.proof(session_id="cs_test_cfss_delivery_4"), now=self.purchased_at,
+        )
+        self.assertEqual(self.store.revoke(
+            legal["entitlement_id"], reason="legal_refund",
+            review_reference="legal0001", now=later,
+        ), "revoked")
+        dispute = self.store.accept_payment(
+            self.proof(session_id="cs_test_cfss_delivery_5"), now=self.purchased_at,
+        )
+        self.assertEqual(self.store.revoke(
+            dispute["entitlement_id"], reason="dispute",
+            review_reference="dispute01", now=later,
+        ), "revoked")
+
     def test_backup_restores_entitlement_after_database_loss(self):
         granted = self.store.accept_payment(self.proof(), now=self.purchased_at)
         backup = self.root / "backups" / "entitlements.sqlite3"
