@@ -8,7 +8,7 @@ Validate retrieved session: complete, paid, one-time, USD, exactly one allowed l
 
 Required tests: personal/business selection, unknown variant, price substitution, cross-product entitlement, subtotal/tax/total mismatch, outside-MN destination, unpaid and declined sessions, forged/duplicate webhook, replay, expired download, refund/dispute revocation, recovery and restart durability. Use synthetic customer data. No public route, live price, live payment, production merge, new hosting resource or real email. A sandbox payment without signed fulfillment is not end-to-end acceptance. CFSS additionally requires professional review.
 
-Implementation and CI remain pending; this document is not executable checkout code.
+The isolated checkout in cfss-commerce calls the allowlist. It has no public route. Offline tests use a fake gateway. No Stripe sandbox purchase has been executed: the only connected Stripe account is live, and it was not called. Professional review remains unsigned.
 
 | Use | Product | Price | USD cents | Tax code |
 |---|---|---|---:|---|
