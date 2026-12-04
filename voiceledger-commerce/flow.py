@@ -14,12 +14,14 @@ from pathlib import Path
 import re
 import secrets
 import sqlite3
+import tempfile
 import time
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from sandbox_policy import PolicyError, checkout_fields, validate_paid
+from staging_runtime import DeliveryError, HostedDelivery, cloud_delivery_status
 
 SKU = "voiceledger_pro"
 PRICE_CENTS = 3900  # approved sandbox subtotal, tax exclusive; not a live charge
@@ -52,7 +54,7 @@ class Settings:
     max_downloads: int = 3
     token_ttl_seconds: int = 7 * 24 * 3600
 
-    def validate(self) -> None:
+    def validate(self, *, cloud: bool = False) -> None:
         if self.mode != "test":
             raise CheckoutError("VoiceLedger checkout is TEST-only.")
         if not self.secret_key.startswith("sk_test_") or len(self.secret_key) < 12:
@@ -69,27 +71,41 @@ class Settings:
                 raise CheckoutError("Use HTTPS staging URLs for checkout redirects.")
         if self.max_downloads < 1 or not 60 <= self.token_ttl_seconds <= 30 * 24 * 3600:
             raise CheckoutError("Invalid token delivery policy.")
-        if not self.package_path.is_file() or self.package_path.stat().st_size > 30 * 1024 * 1024:
+        if not cloud and (not self.package_path.is_file() or self.package_path.stat().st_size > 30 * 1024 * 1024):
             raise CheckoutError("A private licensed delivery package (up to 30 MB) is required.")
 
     @classmethod
     def from_env(cls) -> "Settings":
-        required = ("VL_STRIPE_TEST_SECRET", "VL_STRIPE_WEBHOOK_SECRET", "VL_STRIPE_TEST_PRICE_ID",
-                    "VL_DATABASE_PATH", "VL_PRIVATE_PACKAGE_PATH", "VL_CHECKOUT_SUCCESS_URL",
-                    "VL_CHECKOUT_CANCEL_URL")
+        cloud = cloud_delivery_status()
+        if cloud == "incomplete":
+            raise CheckoutError("Software delivery credentials are incomplete.")
+        required = (
+            "VL_STRIPE_TEST_SECRET", "VL_STRIPE_WEBHOOK_SECRET", "VL_STRIPE_TEST_PRICE_ID",
+            "VL_CHECKOUT_SUCCESS_URL", "VL_CHECKOUT_CANCEL_URL",
+        )
+        if cloud != "ready":
+            required += ("VL_DATABASE_PATH", "VL_PRIVATE_PACKAGE_PATH")
         if any(not os.getenv(k, "").strip() for k in required):
             raise CheckoutError("VoiceLedger commerce is disabled: explicit TEST configuration is required.")
+        if cloud == "ready":
+            database = os.getenv("VL_DATABASE_PATH", "").strip() or str(
+                Path(tempfile.gettempdir()) / "voiceledger-commerce-staging.sqlite3"
+            )
+            package = os.getenv("VL_PRIVATE_PACKAGE_PATH", "").strip() or "cloud-package"
+        else:
+            database = os.environ["VL_DATABASE_PATH"]
+            package = os.environ["VL_PRIVATE_PACKAGE_PATH"]
         config = cls(
             secret_key=os.environ["VL_STRIPE_TEST_SECRET"].strip(),
             webhook_secret=os.environ["VL_STRIPE_WEBHOOK_SECRET"].strip(),
             price_id=os.environ["VL_STRIPE_TEST_PRICE_ID"].strip(),
-            db_path=Path(os.environ["VL_DATABASE_PATH"]),
-            package_path=Path(os.environ["VL_PRIVATE_PACKAGE_PATH"]),
+            db_path=Path(database),
+            package_path=Path(package),
             success_url=os.environ["VL_CHECKOUT_SUCCESS_URL"].strip(),
             cancel_url=os.environ["VL_CHECKOUT_CANCEL_URL"].strip(),
             mode=os.getenv("VL_CHECKOUT_MODE", "disabled"),
         )
-        config.validate()
+        config.validate(cloud=cloud == "ready")
         return config
 
 
@@ -185,11 +201,15 @@ class _ClosingConnection:
 
 
 class Commerce:
-    def __init__(self, settings: Settings, gateway: StripeGateway | None = None, today=None):
-        settings.validate()
+    def __init__(self, settings: Settings, gateway: StripeGateway | None = None, today=None, hosted: HostedDelivery | None = None):
+        status = "ready" if hosted is not None else cloud_delivery_status()
+        if status == "incomplete":
+            raise CheckoutError("Software delivery credentials are incomplete.")
+        settings.validate(cloud=status == "ready")
         self.settings = settings
         self.gateway = gateway if gateway is not None else StripeGateway(settings)
         self.today = today or (lambda: datetime.now(timezone.utc).date())
+        self.hosted = hosted if hosted is not None else (HostedDelivery(SKU) if status == "ready" else None)
         settings.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.init_database()
 
@@ -304,6 +324,14 @@ class Commerce:
                 return "blocked_order"
             already = db.execute("SELECT 1 FROM entitlements WHERE session_id=?", (session_id,)).fetchone()
             if not already:
+                if self.hosted is not None:
+                    try:
+                        self.hosted.persist(
+                            session_id=session_id, email=row["email"], token=token, now=timestamp,
+                        )
+                    except DeliveryError:
+                        db.rollback()
+                        raise CheckoutError("Entitlement was not persisted.") from None
                 db.execute("UPDATE orders SET state='paid',paid_at=? WHERE session_id=?",
                            (timestamp, session_id))
                 db.execute("INSERT INTO entitlements (session_id,token_hash,expires_at) VALUES (?,?,?)",
@@ -332,8 +360,23 @@ class Commerce:
             if not row or row["expires_at"] <= int(time.time()) or row["download_count"] >= self.settings.max_downloads:
                 db.rollback()
                 raise CheckoutError("Delivery access expired or unavailable.")
-            content = self.settings.package_path.read_bytes()
+            if self.hosted is not None:
+                try:
+                    content = self.hosted.deliver(token)
+                except DeliveryError:
+                    db.rollback()
+                    raise CheckoutError("Delivery access expired or unavailable.") from None
+            else:
+                content = self.settings.package_path.read_bytes()
             db.execute("UPDATE entitlements SET download_count=download_count+1 WHERE token_hash=?",
                        (token_hash,))
             db.commit()
         return content
+
+    def revoke_entitlement(self, session_id: str, reason: str, *, now: int) -> str:
+        if self.hosted is None:
+            raise CheckoutError("Cloud delivery is not configured.")
+        try:
+            return self.hosted.revoke(session_id, reason, now)
+        except DeliveryError as exc:
+            raise CheckoutError(str(exc)) from None

@@ -7,6 +7,7 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import Response, HTMLResponse
 from pydantic import BaseModel
 from flow import CheckoutError, Commerce, Settings
+from staging_runtime import cloud_delivery_status
 
 app = FastAPI(
     title="VoiceLedger Pro digital delivery (TEST ONLY)",
@@ -25,6 +26,8 @@ def service() -> Commerce:
     if _service is None:
         if os.getenv("VL_CHECKOUT_MODE") != "test":
             raise HTTPException(503, "Digital checkout is disabled.")
+        if cloud_delivery_status() == "incomplete":
+            raise HTTPException(503, "Software delivery credentials are incomplete.")
         try:
             _service = Commerce(Settings.from_env())
         except CheckoutError:
@@ -34,8 +37,13 @@ def service() -> Commerce:
 
 @app.get("/health")
 def health():
-    return {"mode": "test_only", "checkout_enabled": os.getenv("VL_CHECKOUT_MODE") == "test",
-            "production_checkout": False, "email_delivery": "manual_test_outbox_only"}
+    return {
+        "mode": "test_only",
+        "checkout_enabled": os.getenv("VL_CHECKOUT_MODE") == "test",
+        "production_checkout": False,
+        "cloud_delivery": cloud_delivery_status(),
+        "email_delivery": "manual_test_outbox_only",
+    }
 
 
 @app.post("/api/voiceledger/checkout")

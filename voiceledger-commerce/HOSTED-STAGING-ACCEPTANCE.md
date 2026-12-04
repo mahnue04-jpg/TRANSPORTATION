@@ -28,4 +28,4 @@ The R2 API token and the R2 secret are not the D1 token. The Wrangler login is n
 4. The D1 token, without the Wrangler login, reads both entitlement rows. A voluntary refund after 14 days does not revoke. A chargeback revokes later downloads. The other product's row does not change.
 5. No live Stripe key, paid plan upgrade, public bucket, or purchase button is introduced.
 
-Current result: hosted execution is **BLOCKED** until the D1 token is created and the service is still in disabled checkout.
+The hosted checkout modules call the private R2 and D1 runtime when all seven variables are present. Checkout stays disabled unless `VL_CHECKOUT_MODE` is `test`. Current result: hosted execution is **BLOCKED** until those variables are saved on `voiceledger-checkout-validation-562` and checkout mode is still `disabled`.
