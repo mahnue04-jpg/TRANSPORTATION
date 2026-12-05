@@ -91,7 +91,11 @@ def run_once(env, *, now=None, fetcher=None, supplied_reviews=None, supplied_pro
                 if env.get("NOVA_COMMERCE_GROWTH_LEAD_LIVE_READ_ENABLED") == "true":
                     return {"status":"CONFIGURATION_REQUIRED"}
             else:
+                if env.get("NOVA_COMMERCE_GROWTH_LEAD_STAGING_READ_ENABLED") == "true":
+                    return {"status":"CONFIGURATION_REQUIRED"}
                 lead_secret = env.get("NOVA_COMMERCIAL_LEAD_READ_SECRET", "")
+                if lead_secret and lead_secret == env.get("NOVA_COMMERCIAL_STAGING_READ_SECRET"):
+                    return {"status":"CONFIGURATION_REQUIRED"}
                 if env.get("NOVA_COMMERCE_GROWTH_LEAD_LIVE_READ_ENABLED") != "true":
                     return {"status":"DISABLED"}
             if not isinstance(lead_secret,str) or re.fullmatch(r"[a-f0-9]{64}",lead_secret) is None:
