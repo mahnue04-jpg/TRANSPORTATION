@@ -9,10 +9,11 @@ from datetime import datetime, timezone
 from .commerce_growth_worker import run_once
 from .commerce_growth_deployment_preflight import check_database
 
-JOBS = ("website_audit", "sam_discovery")
+JOBS = ("website_audit", "sam_discovery", "search_review")
 FLAGS = {
     "website_audit": "NOVA_COMMERCE_GROWTH_WEBSITE_ENABLED",
     "sam_discovery": "NOVA_COMMERCE_GROWTH_SAM_ENABLED",
+    "search_review": "NOVA_COMMERCE_GROWTH_SEARCH_REVIEW_ENABLED",
 }
 
 def run_tick(env, *, now=None, runner=run_once, preflight=check_database):
@@ -37,6 +38,9 @@ def run_tick(env, *, now=None, runner=run_once, preflight=check_database):
     results=[]
     for job in JOBS:
         if env.get(FLAGS[job])!="true":
+            continue
+        # Search performance is reviewed at most once per six-hour UTC slot.
+        if job=="search_review" and clock.astimezone(timezone.utc).hour % 6 != 0:
             continue
         try:
             result=runner({**env,"NOVA_COMMERCE_GROWTH_JOB":job},now=clock)
