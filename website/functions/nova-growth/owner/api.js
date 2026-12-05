@@ -74,11 +74,23 @@ export async function onRequest(context){
     }while(cursor&&pages<5);
     records.sort((a,b)=>b.name.localeCompare(a.name));
     const selected=records.slice(0,100);
+    const aggregate=new URL(request.url).searchParams.get("view")==="commercial-summary";
     const rows=[];
+    const counts=Object.create(null);
+    const allowed=new Set(["Nova Operations Agent","Autonomous Operations Agent","Nova Growth Agent","Work & Revenue","AMICOR Nova Work & Revenue","VoiceLedger Pro","CFSS Budget Co-Pilot","Business Services","Ask Nova","Nova Creative Studio","Nova Casting & Auditions","Nova Snap","Nova Today","AMICOR Health","AMICOR Delivery","Lifesaver AI Care Cloud","Home Hub","AMICOR Farm App","Partnership","Other","AMICOR Nova Today","AMICOR Nova Create","AMICOR Deliver"]);
+    let unreadable=0,consented=0;
     for(let i=0;i<selected.length;i+=10){
       const batch=selected.slice(i,i+10);
       const data=await Promise.all(batch.map(async k=>{try{return {key:k.name,value:await env.AMICOR_LEADS.get(k.name,{type:"json"})};}catch{return null;}}));
       for(const r of data){
+        if(aggregate){
+          if(!r||!r.value||typeof r.value!=="object"){unreadable++;continue;}
+          if(r.value.consent!==true)continue;
+          consented++;
+          const product=allowed.has(r.value.product)?r.value.product:"unclassified";
+          counts[product]=(counts[product]||0)+1;
+          continue;
+        }
         if(!r||!r.value||r.value.consent!==true||r.value.product!=="Nova Growth Agent")continue;
         const p=r.value;
         const limit=(v,n)=>String(v??"").slice(0,n);
@@ -88,6 +100,7 @@ export async function onRequest(context){
           status:"needs_review"});
       }
     }
+    if(aggregate)return send(200,{ok:true,source:"AMICOR_LEADS",mode:"owner_authenticated_aggregate",listed_keys:records.length,selected_keys:selected.length,unreadable_records:unreadable,consented_inquiry_records:consented,product_counts:counts,coverage_complete:complete&&records.length<=100&&unreadable===0,unique_buyers_verified:false,payment_verified:false,external_actions_authorized:false});
     return send(200,{ok:true,source:"AMICOR_LEADS",complete,rows});
   }catch{return send(503,{ok:false,error:"lead_store_unavailable"});}
 }
