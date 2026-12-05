@@ -68,6 +68,7 @@ def run_once(env, *, now=None, fetcher=None, supplied_reviews=None, supplied_pro
         return {"status":"CONFIGURATION_REQUIRED"}
     machine_leads = env.get("NOVA_COMMERCE_GROWTH_LEAD_MACHINE_FETCH_ENABLED") == "true"
     lead_secret = ""
+    lead_staging = False
     if lead_fetcher is not None and (job != "lead_summary_review" or not machine_leads):
         return {"status":"CONFIGURATION_REQUIRED"}
     if job == "lead_summary_review":
@@ -77,11 +78,24 @@ def run_once(env, *, now=None, fetcher=None, supplied_reviews=None, supplied_pro
             if supplied_lead_summary is not None:
                 return {"status":"CONFIGURATION_REQUIRED"}
             import re
-            lead_secret = env.get("NOVA_COMMERCIAL_LEAD_READ_SECRET", "")
+            mode = env.get("NOVA_COMMERCE_GROWTH_LEAD_DATA_MODE", "live")
+            if mode not in {"staging", "live"}:
+                return {"status":"CONFIGURATION_REQUIRED"}
+            lead_staging = mode == "staging"
+            if lead_staging:
+                lead_secret = env.get("NOVA_COMMERCIAL_STAGING_READ_SECRET", "")
+                if lead_secret == env.get("NOVA_COMMERCIAL_LEAD_READ_SECRET"):
+                    return {"status":"CONFIGURATION_REQUIRED"}
+                if env.get("NOVA_COMMERCE_GROWTH_LEAD_STAGING_READ_ENABLED") != "true":
+                    return {"status":"DISABLED"}
+                if env.get("NOVA_COMMERCE_GROWTH_LEAD_LIVE_READ_ENABLED") == "true":
+                    return {"status":"CONFIGURATION_REQUIRED"}
+            else:
+                lead_secret = env.get("NOVA_COMMERCIAL_LEAD_READ_SECRET", "")
+                if env.get("NOVA_COMMERCE_GROWTH_LEAD_LIVE_READ_ENABLED") != "true":
+                    return {"status":"DISABLED"}
             if not isinstance(lead_secret,str) or re.fullmatch(r"[a-f0-9]{64}",lead_secret) is None:
                 return {"status":"CONFIGURATION_REQUIRED"}
-            if env.get("NOVA_COMMERCE_GROWTH_LEAD_LIVE_READ_ENABLED") != "true":
-                return {"status":"DISABLED"}
         elif not isinstance(supplied_lead_summary,dict):
             return {"status":"CONFIGURATION_REQUIRED"}
     if (supplied_financial is not None or financial_catalog is not None) and job != "revenue_review":
@@ -130,7 +144,8 @@ def run_once(env, *, now=None, fetcher=None, supplied_reviews=None, supplied_pro
         if job == "lead_summary_review":
             if machine_leads:
                 return run_machine_lead_review(ledger, scope=scope, now=clock, secret=lead_secret,
-                                               enabled=True, allow_live_read=True, fetcher=lead_fetcher)
+                                               enabled=True, allow_live_read=not lead_staging, fetcher=lead_fetcher,
+                                               staging=lead_staging, allow_staging_read=lead_staging)
             return run_lead_summary_review(ledger, scope=scope, now=clock, snapshot=supplied_lead_summary, enabled=True)
         if job == "funnel_review":
             return run_funnel_review(ledger, scope=scope, now=clock, events=supplied_funnel, enabled=True)
@@ -174,7 +189,8 @@ def run_once(env, *, now=None, fetcher=None, supplied_reviews=None, supplied_pro
     if job == "lead_summary_review":
         if machine_leads:
             return run_machine_lead_review(ledger, scope=owner_scope(org, uid), now=now or datetime.now(timezone.utc),
-                                           secret=lead_secret, enabled=True, allow_live_read=True, fetcher=lead_fetcher)
+                                           secret=lead_secret, enabled=True, allow_live_read=not lead_staging, fetcher=lead_fetcher,
+                                               staging=lead_staging, allow_staging_read=lead_staging)
         return run_lead_summary_review(ledger, scope=owner_scope(org, uid), now=now or datetime.now(timezone.utc), snapshot=supplied_lead_summary, enabled=True)
     if job == "funnel_review":
         return run_funnel_review(ledger, scope=owner_scope(org, uid), now=now or datetime.now(timezone.utc), events=supplied_funnel, enabled=True)
