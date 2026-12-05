@@ -14,6 +14,9 @@ def review_payment_evidence(records, *, now):
         raise ValueError("Aware clock required")
     if not isinstance(records,(list,tuple)) or len(records)>1000:
         raise ValueError("Bounded payment batch required")
+    # Require a canonical charge ID. Payment intents must be resolved to
+    # their charge by a trusted provider adapter before entering this function.
+    # Mixed charge/intent identifiers cannot safely be added together.
     seen = {}
     conflict = set()
     invalid = 0
@@ -22,7 +25,7 @@ def review_payment_evidence(records, *, now):
             if not isinstance(row,dict) or set(row)!=FIELDS:
                 raise ValueError("Invalid shape")
             pid=row["payment_id"]
-            if (not isinstance(pid,str) or not pid.startswith(("ch_","pi_")) or
+            if (not isinstance(pid,str) or not pid.startswith("ch_") or
                     not 4<=len(pid)<=128 or not pid.isascii() or
                     not all(c.isalnum() or c=="_" for c in pid)):
                 raise ValueError("Invalid payment identifier")
