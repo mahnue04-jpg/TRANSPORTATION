@@ -94,3 +94,25 @@ def test_search_failure_does_not_claim_success():
     result=run_tick({**BASE,"NOVA_COMMERCE_GROWTH_SEARCH_REVIEW_ENABLED":"true"},now=NOW,runner=runner)
     assert result["status"]=="INCOMPLETE"
     assert result["jobs"][-1]=={"job":"search_review","status":"CONFIGURATION_REQUIRED"}
+
+
+@pytest.mark.parametrize("hour",[2,4,8,10,14,16,20,22])
+def test_search_only_idle_tick(hour):
+    env={**BASE,"NOVA_COMMERCE_GROWTH_WEBSITE_ENABLED":"false","NOVA_COMMERCE_GROWTH_SAM_ENABLED":"false","NOVA_COMMERCE_GROWTH_SEARCH_REVIEW_ENABLED":"true"}
+    result=run_tick(env,now=NOW.replace(hour=hour),runner=lambda *a,**k:pytest.fail("unexpected execution"))
+    assert result["status"]=="NOT_DUE"
+    assert result["jobs"]==[]
+    assert result["scheduler_activation_verified"] is False
+
+def test_idle_tick_does_not_bypass_database_gate():
+    env={**BASE,"NOVA_COMMERCE_GROWTH_WEBSITE_ENABLED":"false","NOVA_COMMERCE_GROWTH_SAM_ENABLED":"false","NOVA_COMMERCE_GROWTH_SEARCH_REVIEW_ENABLED":"true"}
+    result=actual_tick(env,now=NOW.replace(hour=2),preflight=lambda *a,**k:{"status":"BLOCKED"},runner=lambda *a,**k:pytest.fail("unexpected execution"))
+    assert result["status"]=="CONFIGURATION_REQUIRED"
+
+@pytest.mark.parametrize("status,exit_code",[("NOT_DUE",0),("SUCCEEDED",0),("INCOMPLETE",1),("CONFIGURATION_REQUIRED",1),("DISABLED",1)])
+def test_scheduler_exit_code(monkeypatch,capsys,status,exit_code):
+    from app.core.nova import commerce_growth_scheduler as scheduler
+    import json
+    monkeypatch.setattr(scheduler,"run_tick",lambda env:{"status":status,"jobs":[]})
+    assert scheduler.main()==exit_code
+    assert json.loads(capsys.readouterr().out)["status"]==status
