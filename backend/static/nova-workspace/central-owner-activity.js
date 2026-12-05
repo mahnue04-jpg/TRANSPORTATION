@@ -82,7 +82,48 @@
   const metricIds = {SUCCEEDED:"central-growth-completed", FAILED:"central-growth-failed",
                      RUNNING:"central-growth-running"};
   const executiveIds = {SUCCEEDED:"enterprise-activity-completed",FAILED:"enterprise-activity-failed",RUNNING:"enterprise-activity-running"};
+  const reviewOutput = document.getElementById("enterprise-commercial-reviews");
+  const reviewLabels = {
+    buyer_review:["Buyer review","Records reviewed","Provisionally qualified","Held or excluded"],
+    funnel_review:["Acquisition review","Visitor sessions","Qualified (not measured)","Inquiry sessions"],
+    lead_summary_review:["Lead review","Consented inquiry records","Qualified (not measured)","Records held"],
+    search_review:["Search review","Search observations","Qualified (not measured)","Improvement candidates"]
+  };
+  function renderCommercialReviews(data) {
+    if (!reviewOutput) return;
+    const snapshots = data.commercial_review_snapshots;
+    if (snapshots === undefined) {
+      reviewOutput.textContent = "Commercial review snapshots unavailable.";
+      return;
+    }
+    if (data.commercial_results_independently_verified !== false || !snapshots ||
+        typeof snapshots !== "object" || Array.isArray(snapshots) ||
+        Object.keys(snapshots).some(key=>!Object.hasOwn(reviewLabels,key))) throw new Error("Invalid review snapshots");
+    const lines = [];
+    for (const [key,labels] of Object.entries(reviewLabels)) {
+      const row = snapshots[key];
+      if (!row) { lines.push(labels[0]+": Unavailable"); continue; }
+      const latest = data.latest_job_records?.find(job=>job.job===key);
+      if (!latest || latest.finished_at !== row.finished_at) throw new Error("Unmatched review");
+      if (row.status==="UNAVAILABLE" && row.counts===null) {
+        lines.push(labels[0]+": Unavailable"); continue;
+      }
+      const counts = row.counts;
+      if (row.status!=="RECORDED_UNVERIFIED" || latest.status!=="SUCCEEDED" ||
+          !counts || Object.keys(counts).length!==3 ||
+          !["observed","qualified","held"].every(k=>Number.isSafeInteger(counts[k]) && counts[k]>=0) ||
+          counts.qualified>counts.observed || counts.held>counts.observed ||
+          (key!=="buyer_review" && counts.qualified!==0) ||
+          (key==="lead_summary_review" && counts.held!==counts.observed))
+        throw new Error("Invalid review counts");
+      lines.push([labels[0]+" — recorded, unverified", labels[1]+": "+counts.observed,
+        ...(key==="buyer_review"?[labels[2]+": "+counts.qualified]:[]),
+        labels[3]+": "+counts.held,"Recorded UTC: "+row.finished_at].join("\n"));
+    }
+    reviewOutput.textContent = lines.join("\n\n");
+  }
   function clearGrowthMetrics() {
+    if (reviewOutput) reviewOutput.textContent = "Commercial review snapshots unavailable.";
     if (growthMetrics) growthMetrics.hidden = true;
     if (jobOutput) jobOutput.textContent = "No assignment records requested.";
     if (executiveFeed) executiveFeed.textContent = "No assignment records requested.";
@@ -123,6 +164,7 @@
               "external_actions_authorized","production_ready"].every(k=>data[k]===false))
           throw new Error("Invalid summary");
         renderJobs(data, statuses);
+        renderCommercialReviews(data);
         for (const [key,id] of Object.entries(metricIds)) {
           const node = document.getElementById(id);
           if (node) node.textContent = String(counts[key]);
