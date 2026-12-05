@@ -5,6 +5,8 @@ on:
       - 'backend/app/core/nova/commerce_growth_*.py'
       - 'backend/tests/test_nova_commerce_growth_*.py'
       - '.github/workflows/nova-commerce-growth-foundation.yml'
+      - 'website/functions/api/commercial-lead-summary.js'
+      - 'website/functions/api/commercial-lead-summary.test.mjs'
 permissions:
   contents: read
 jobs:
@@ -45,3 +47,13 @@ jobs:
           cd "$isolated"
           PYTHONPATH="$isolated" python -m pytest -q tests
           PYTHONPATH="$isolated" python -m app.core.nova.commerce_growth_rehearsal
+  lead-endpoint-security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate machine lead endpoint with synthetic storage
+        run: node --test website/functions/api/commercial-lead-summary.test.mjs
