@@ -6,6 +6,7 @@ from pathlib import Path
 from .commerce_growth_dispatch import run_website_job
 from .commerce_growth_search_job import run_search_review
 from .commerce_growth_funnel_job import run_funnel_review
+from .commerce_growth_funnel_evidence import parse_funnel_evidence
 from .commerce_growth_advisory_job import run_commercial_review
 from .commerce_growth_evidence import parse_commercial_evidence
 from .commerce_growth_buyer_job import run_buyer_review_job
@@ -19,7 +20,7 @@ from .commerce_growth_postgres_ledger import PostgresExecutionLedger
 from .commerce_growth_postgres_sam import PostgresSamInbox
 from .commerce_growth_postgres_runtime import runtime_connection_factory
 
-def run_once(env, *, now=None, fetcher=None, supplied_reviews=None, supplied_procurement=None, supplied_commercial=None, commercial_evidence=None, sam_fetcher=None, search_fetcher=None, supplied_funnel=None, postgres_connect=None):
+def run_once(env, *, now=None, fetcher=None, supplied_reviews=None, supplied_procurement=None, supplied_commercial=None, commercial_evidence=None, sam_fetcher=None, search_fetcher=None, supplied_funnel=None, funnel_evidence=None, postgres_connect=None):
     if (env.get("APP_ENV") != "staging" or env.get("AMICOR_ENVIRONMENT") != "staging"
             or env.get("NOVA_COMMERCE_GROWTH_WORKER_ENABLED") != "true"):
         return {"status":"DISABLED"}
@@ -48,6 +49,13 @@ def run_once(env, *, now=None, fetcher=None, supplied_reviews=None, supplied_pro
             return {"status":"CONFIGURATION_REQUIRED"}
     if job == "product_review" and (not isinstance(supplied_commercial, (list, tuple)) or not 1 <= len(supplied_commercial) <= 100):
         return {"status":"CONFIGURATION_REQUIRED"}
+    if funnel_evidence is not None:
+        if job != "funnel_review" or supplied_funnel is not None or not org or not uid:
+            return {"status":"CONFIGURATION_REQUIRED"}
+        try:
+            supplied_funnel = parse_funnel_evidence(funnel_evidence, authorized_scope=owner_scope(org, uid))
+        except ValueError:
+            return {"status":"CONFIGURATION_REQUIRED"}
     if supplied_funnel is not None and job != "funnel_review":
         return {"status":"CONFIGURATION_REQUIRED"}
     if job == "funnel_review" and (not org or not uid or not isinstance(supplied_funnel,(list,tuple)) or len(supplied_funnel)>10000):
