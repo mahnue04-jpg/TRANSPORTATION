@@ -21,7 +21,7 @@ services:
       - key: NOVA_WORK_OWNER_ENROLLMENT_APPROVED
         value: "false"
       - key: NOVA_WORK_OWNER_VERIFICATION_ATTESTED
-        value: "true"
+        value: "false"
       - key: NOVA_WORK_OWNER_VERIFICATION_RECEIPT
         value: "1a2484816a76b12c"
       - key: NOVA_WORK_OWNER_ENROLLMENT_EMAIL
@@ -31,8 +31,12 @@ services:
       - key: NOVA_WORK_AUTOPILOT_OWNER_USER_ID
         value: "9cf2a583-7b16-4c72-b214-6ab4d9386022"
       - key: NOVA_WORK_ISOLATED_PREFLIGHT_ONLY
-        value: "true"
+        value: "false"
       - key: NOVA_WORK_AUTOPILOT_STAGING_ENABLED
+        value: "true"
+      - key: NOVA_V3_LIVE_DISCOVERY_ENABLED
+        value: "true"
+      - key: NOVA_V3_EXTERNAL_SUBMISSION_ENABLED
         value: "false"
       - key: NOVA_WORK_AUTOPILOT_TWO_HOUR_STAGING
         value: "true"
