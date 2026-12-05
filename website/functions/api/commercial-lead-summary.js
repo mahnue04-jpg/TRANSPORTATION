@@ -18,14 +18,16 @@ async function authorized(request,env){
   const candidate=await crypto.subtle.importKey("raw",enc.encode(supplied),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
   return crypto.subtle.verify("HMAC",key,await crypto.subtle.sign("HMAC",candidate,challenge),challenge);
 }
-export async function onRequest({request,env}){
+export async function handleSummary({request,env}, staging=false){
+  const enabled=staging?env.NOVA_COMMERCIAL_STAGING_READ_ENABLED:env.NOVA_COMMERCIAL_LEAD_READ_ENABLED;
+  const secret=staging?env.NOVA_COMMERCIAL_STAGING_READ_SECRET:env.NOVA_COMMERCIAL_LEAD_READ_SECRET;
+  if(staging&&secret===env.NOVA_COMMERCIAL_LEAD_READ_SECRET)return respond(503,{ok:false,error:"credential_isolation_required"});
   if(request.method!=="GET")return respond(405,{ok:false,error:"method_not_allowed"});
-  if(env.NOVA_COMMERCIAL_LEAD_READ_ENABLED!=="true"||!validSecret(env.NOVA_COMMERCIAL_LEAD_READ_SECRET))return respond(503,{ok:false,error:"not_configured"});
+  if(enabled!=="true"||!validSecret(secret))return respond(503,{ok:false,error:"not_configured"});
   try{
-    if(!await authorized(request,env))return respond(403,{ok:false,error:"access_denied"});
+    if(!await authorized(request,{NOVA_COMMERCIAL_LEAD_READ_SECRET:secret}))return respond(403,{ok:false,error:"access_denied"});
     if(new URL(request.url).search)return respond(400,{ok:false,error:"query_not_supported"});
-    const staging=env.NOVA_COMMERCIAL_LEAD_DATA_MODE==="staging";
-    if(!staging&&env.NOVA_COMMERCIAL_LEAD_DATA_MODE!=="live")return respond(503,{ok:false,error:"data_mode_not_configured"});
+    if(env.NOVA_COMMERCIAL_LEAD_DATA_MODE!==(staging?"staging":"live"))return respond(503,{ok:false,error:"data_mode_not_configured"});
     // Staging never falls back to the production binding.
     const store=staging?env.NOVA_COMMERCIAL_STAGING_LEADS:env.AMICOR_LEADS;
     if(!store)return respond(503,{ok:false,error:"lead_store_unavailable"});
@@ -63,3 +65,5 @@ export async function onRequest({request,env}){
       unique_buyers_verified:false,payment_verified:false,external_actions_authorized:false});
   }catch{return respond(503,{ok:false,error:"lead_store_unavailable"});}
 }
+
+export async function onRequest(context){return handleSummary(context,false);}
