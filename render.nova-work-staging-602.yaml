@@ -16,6 +16,8 @@ services:
         value: staging
       - key: AMICOR_ENVIRONMENT
         value: staging
+      - key: NOVA_WORK_ISOLATED_SCHEMA_INIT
+        value: "true"
       - key: NOVA_WORK_ISOLATED_PREFLIGHT_ONLY
         value: "true"
       - key: NOVA_WORK_AUTOPILOT_STAGING_ENABLED
