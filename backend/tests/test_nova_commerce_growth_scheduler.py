@@ -72,3 +72,25 @@ def test_preflight_exception_sanitized():
 def test_real_preflight_requires_configuration():
     result=actual_tick(BASE,now=NOW,runner=lambda *a,**k:pytest.fail("unexpected execution"))
     assert result["status"]=="CONFIGURATION_REQUIRED"
+
+@pytest.mark.parametrize("hour,expected",[(0,True),(2,False),(4,False),(6,True),(8,False),(12,True),(18,True),(22,False)])
+def test_search_review_cadence(hour,expected):
+    calls=[]
+    def runner(env,*,now):
+        calls.append(env["NOVA_COMMERCE_GROWTH_JOB"])
+        return {"status":"SUCCEEDED"}
+    result=run_tick({**BASE,"NOVA_COMMERCE_GROWTH_SEARCH_REVIEW_ENABLED":"true"},now=NOW.replace(hour=hour),runner=runner)
+    assert result["status"]=="SUCCEEDED"
+    assert calls==["website_audit","sam_discovery"]+(["search_review"] if expected else [])
+
+def test_search_only_preflight():
+    env={**BASE,"NOVA_COMMERCE_GROWTH_WEBSITE_ENABLED":"false","NOVA_COMMERCE_GROWTH_SAM_ENABLED":"false","NOVA_COMMERCE_GROWTH_SEARCH_REVIEW_ENABLED":"true"}
+    result=actual_tick(env,now=NOW,preflight=lambda *a,**k:{"status":"BLOCKED"},runner=lambda *a,**k:pytest.fail("unexpected execution"))
+    assert result["status"]=="CONFIGURATION_REQUIRED"
+
+def test_search_failure_does_not_claim_success():
+    def runner(env,*,now):
+        return {"status":"CONFIGURATION_REQUIRED" if env["NOVA_COMMERCE_GROWTH_JOB"]=="search_review" else "SUCCEEDED"}
+    result=run_tick({**BASE,"NOVA_COMMERCE_GROWTH_SEARCH_REVIEW_ENABLED":"true"},now=NOW,runner=runner)
+    assert result["status"]=="INCOMPLETE"
+    assert result["jobs"][-1]=={"job":"search_review","status":"CONFIGURATION_REQUIRED"}
