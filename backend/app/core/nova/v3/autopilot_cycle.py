@@ -7,6 +7,7 @@ accepts contracts, or performs financial actions.
 from __future__ import annotations
 
 from typing import Any
+import re
 
 from sqlalchemy.orm import Session
 
@@ -30,6 +31,27 @@ MAX_QUERIES = 5
 MAX_RESULTS_PER_QUERY = 10
 MAX_SAVED = 10
 MAX_PREPARED = 5
+
+
+def _mandatory_screen(job: dict[str, Any]) -> bool:
+    """Reject hard blockers before scoring or persistence; fail closed."""
+    qual = job.get("live_qualification") or {}
+    title = str(job.get("title") or "").lower()
+    if re.search(r"\b(?:veterinarians?|veterinary surgeon|physician|surgeon|registered nurse|licensed practical nurse|dentist|pharmacist)\b", title):
+        return False
+    if qual.get("qualification_status") not in {OUTCOME_QUALIFIED, OUTCOME_NEEDS_OWNER_REVIEW}:
+        return False
+    if qual.get("blockers") or qual.get("discovery_band") == "REJECT":
+        return False
+    if qual.get("capability_classification") in {"HUMAN_REQUIRED", "CANNOT_PERFORM", "INSUFFICIENT_INFORMATION"}:
+        return False
+    if qual.get("required_license_or_credential") or qual.get("required_physical_presence") is True:
+        return False
+    if qual.get("fee_required") != "no" or qual.get("eligibility_decision") != "clear":
+        return False
+    if qual.get("qualification_status") == OUTCOME_QUALIFIED:
+        return qual.get("auto_prepare_allowed") is True and qual.get("revenue_ready") is True
+    return True
 
 
 def _dedupe_key(job: dict[str, Any]) -> str:
@@ -160,6 +182,8 @@ def run_autopilot_cycle(
     unique: list[dict[str, Any]] = []
     seen: set[str] = set()
     for job in combined:
+        if not _mandatory_screen(job):
+            continue
         key = _dedupe_key(job)
         if key in seen:
             continue
