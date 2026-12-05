@@ -103,3 +103,64 @@ def test_scheduler_database_preflight():
     result=run_tick(scheduled(),now=NOW,runner=no_fetch,preflight=lambda *a,**k:{"status":"BLOCKED"})
     assert result["status"]=="CONFIGURATION_REQUIRED"
     assert result["jobs"]==[]
+
+STAGING_SECRET="c"*64
+def staging_env(env):
+    return dict(env,NOVA_COMMERCE_GROWTH_LEAD_DATA_MODE="staging",
+        NOVA_COMMERCE_GROWTH_LEAD_LIVE_READ_ENABLED="false",
+        NOVA_COMMERCE_GROWTH_LEAD_STAGING_READ_ENABLED="true",
+        NOVA_COMMERCIAL_STAGING_READ_SECRET=STAGING_SECRET)
+
+def test_staging_worker_two_periods(configured):
+    env,ledger=configured
+    calls=[]
+    def fetch(key):
+        assert key==STAGING_SECRET
+        calls.append(key)
+        return dict(snapshot(),mode="staging_machine_aggregate")
+    env=staging_env(env)
+    first=run_once(env,now=NOW,lead_fetcher=fetch)
+    assert first["status"]=="SUCCEEDED"
+    assert first["staging_data"] is True
+    assert first["source_authentication_performed"] is False
+    assert first["counts"]==dict(observed=3,qualified=0,held=3,errors=0)
+    assert run_once(env,now=NOW,lead_fetcher=fetch)["status"]=="DUPLICATE_SUPPRESSED"
+    assert run_once(env,now=NOW+timedelta(hours=2),lead_fetcher=fetch)["status"]=="SUCCEEDED"
+    assert len(calls)==2
+    assert STAGING_SECRET not in str(ledger.recent(scope=owner_scope("org","owner")))
+
+@pytest.mark.parametrize("patch,status",[
+    ({"NOVA_COMMERCIAL_STAGING_READ_SECRET":SECRET},"CONFIGURATION_REQUIRED"),
+    ({"NOVA_COMMERCIAL_STAGING_READ_SECRET":""},"CONFIGURATION_REQUIRED"),
+    ({"NOVA_COMMERCE_GROWTH_LEAD_LIVE_READ_ENABLED":"true"},"CONFIGURATION_REQUIRED"),
+    ({"NOVA_COMMERCE_GROWTH_LEAD_STAGING_READ_ENABLED":"false"},"DISABLED"),
+    ({"NOVA_COMMERCE_GROWTH_LEAD_DATA_MODE":"unknown"},"CONFIGURATION_REQUIRED"),
+])
+def test_staging_worker_denies_invalid_config(configured,patch,status):
+    env,ledger=configured
+    assert run_once(dict(staging_env(env),**patch),now=NOW,lead_fetcher=no_fetch)["status"]==status
+    assert ledger.recent(scope=owner_scope("org","owner"))==[]
+
+def test_staging_worker_rejects_live_envelope(configured):
+    env,_=configured
+    result=run_once(staging_env(env),now=NOW,lead_fetcher=lambda key:snapshot())
+    assert result["status"]=="FAILED"
+    assert result["counts"]["errors"]==1
+
+def test_staging_scheduler_dispatch():
+    calls=[]
+    def runner(env,*,now):
+        calls.append(env["NOVA_COMMERCE_GROWTH_LEAD_DATA_MODE"])
+        return {"status":"SUCCEEDED"}
+    result=run_tick(staging_env(scheduled()),now=NOW,runner=runner,preflight=lambda *a,**k:{"status":"PASS"})
+    assert result["status"]=="SUCCEEDED"
+    assert calls==["staging"]
+
+@pytest.mark.parametrize("patch",[
+    {"NOVA_COMMERCE_GROWTH_LEAD_LIVE_READ_ENABLED":"true"},
+    {"NOVA_COMMERCE_GROWTH_LEAD_STAGING_READ_ENABLED":"false"},
+    {"NOVA_COMMERCE_GROWTH_LEAD_DATA_MODE":"unknown"},
+])
+def test_staging_scheduler_denies_conflicting_gates(patch):
+    result=run_tick(dict(staging_env(scheduled()),**patch),now=NOW,runner=no_fetch,preflight=lambda *a,**k:{"status":"PASS"})
+    assert result["jobs"]==[{"job":"lead_summary_review","status":"CONFIGURATION_REQUIRED"}]
