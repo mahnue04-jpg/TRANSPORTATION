@@ -43,11 +43,16 @@ def run_tick(env, *, now=None, runner=run_once, preflight=check_database):
         # Search performance is reviewed at most once per six-hour UTC slot.
         if job=="search_review" and clock.astimezone(timezone.utc).hour % 6 != 0:
             continue
-        if job=="lead_summary_review" and (
-                env.get("NOVA_COMMERCE_GROWTH_LEAD_MACHINE_FETCH_ENABLED")!="true"
-                or env.get("NOVA_COMMERCE_GROWTH_LEAD_LIVE_READ_ENABLED")!="true"):
-            results.append({"job":job,"status":"CONFIGURATION_REQUIRED"})
-            continue
+        if job=="lead_summary_review":
+            mode=env.get("NOVA_COMMERCE_GROWTH_LEAD_DATA_MODE","live")
+            live=env.get("NOVA_COMMERCE_GROWTH_LEAD_LIVE_READ_ENABLED")=="true"
+            staging=env.get("NOVA_COMMERCE_GROWTH_LEAD_STAGING_READ_ENABLED")=="true"
+            if (env.get("NOVA_COMMERCE_GROWTH_LEAD_MACHINE_FETCH_ENABLED")!="true"
+                    or mode not in {"staging","live"}
+                    or (mode=="staging" and (not staging or live))
+                    or (mode=="live" and (not live or staging))):
+                results.append({"job":job,"status":"CONFIGURATION_REQUIRED"})
+                continue
         try:
             result=runner({**env,"NOVA_COMMERCE_GROWTH_JOB":job},now=clock)
             status=result["status"]
