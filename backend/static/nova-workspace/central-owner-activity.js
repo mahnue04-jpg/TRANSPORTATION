@@ -87,6 +87,7 @@
     buyer_review:["Buyer review","Records reviewed","Provisionally qualified","Held or excluded"],
     funnel_review:["Acquisition review","Visitor sessions","Qualified (not measured)","Inquiry sessions"],
     lead_summary_review:["Lead review","Consented inquiry records","Qualified (not measured)","Records held"],
+    revenue_review:["Revenue evidence review","Evidence records reviewed","Verified payments (not measured)","Records held for verification"],
     search_review:["Search review","Search observations","Qualified (not measured)","Improvement candidates"]
   };
   function renderCommercialReviews(data) {
@@ -114,7 +115,7 @@
           !["observed","qualified","held"].every(k=>Number.isSafeInteger(counts[k]) && counts[k]>=0) ||
           counts.qualified>counts.observed || counts.held>counts.observed ||
           (key!=="buyer_review" && counts.qualified!==0) ||
-          (key==="lead_summary_review" && counts.held!==counts.observed))
+          (["lead_summary_review","revenue_review"].includes(key) && counts.held!==counts.observed))
         throw new Error("Invalid review counts");
       lines.push([labels[0]+" — recorded, unverified", labels[1]+": "+counts.observed,
         ...(key==="buyer_review"?[labels[2]+": "+counts.qualified]:[]),
