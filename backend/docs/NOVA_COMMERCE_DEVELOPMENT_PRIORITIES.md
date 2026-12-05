@@ -9,3 +9,7 @@ Owner priority: genuine external customer revenue by December 31, 2026; prioriti
 ## Autonomous commercial architecture expansion — December 4, 2026
 
 Integrate bounded tool selection and evidence-based research into AGR-01/02; consent-aware shared business context and existing CRM into AGR-03/04/05; multilingual SEO and experimental AI-answer discoverability into AGR-09. Prefer original implementations and existing infrastructure. Proposed English/Spanish pilot is subject to translation review. Require approved tools, explicit execution budgets, provenance, opt-out enforcement, no unapproved outreach, and independently verified payment and fulfillment evidence. Do not delay first sales for feature expansion. Updated master architecture: https://docs.google.com/document/d/1AMHW7Ag-if03mj5trdFNtW5_cTQ_kwZC4WvREr7ZvDs/edit
+
+## Standing external research policy
+
+Owner clarification: articles, screenshots, advertisements, videos and external business examples supplied during development are research inputs. Evaluate their usefulness, originality, cost, feasibility, security and fit with existing Nova capabilities; adopt useful ideas as AMICOR-owned implementations, defer distractions and avoid duplicate systems. Sharing a reference is not authorization to purchase, subscribe, license, connect accounts, copy proprietary assets or incur expenses. Prioritize coherent operational assignments and measurable first revenue.
