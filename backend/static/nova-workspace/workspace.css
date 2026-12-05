@@ -190,3 +190,9 @@ input[type=checkbox] { width: auto; }
 .enterprise-nav a:first-of-type {background:#282b59;border:1px solid #6c76ba;color:#f1f4ff;}
 .enterprise-overview [id],#central-owner,#central-growth-jobs {scroll-margin-top:20px;}
 @media(max-width:1000px){.enterprise-overview{grid-template-columns:minmax(0,1fr);}.enterprise-nav{position:static;flex-direction:row;flex-wrap:wrap;}.enterprise-nav .brand-kicker{flex-basis:100%;}.enterprise-nav a{border:1px solid #34436b;}}
+
+.enterprise-activity-counts {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:12px;background:#0b142a;border:1px solid #34456e;border-radius:10px;font-size:.85rem;}
+.enterprise-activity-counts dd {margin:0;font-weight:700;font-variant-numeric:tabular-nums;color:#edf4ff;}
+.enterprise-activity-feed {white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:.8rem;line-height:1.5;max-height:22rem;overflow:auto;padding:10px;border:1px solid #34456e;border-radius:8px;background:#0b142a;}
+#enterprise-activity-status {white-space:pre-line;font-size:.8rem;}
+#enterprise-activity-refresh {width:100%;min-height:44px;}
