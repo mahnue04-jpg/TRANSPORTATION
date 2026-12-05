@@ -180,3 +180,13 @@ input[type=checkbox] { width: auto; }
 .enterprise-columns aside h3:not(:first-child){margin-top:22px;}
 @media(max-width:900px){.enterprise-columns{grid-template-columns:minmax(0,1fr);}}
 @media(max-width:600px){.enterprise-funnel{grid-template-columns:repeat(2,minmax(0,1fr));}}
+
+/* Enterprise command-center navigation: desktop rail, mobile wrapping links. */
+.enterprise-overview {display:grid;grid-template-columns:minmax(170px,205px) minmax(0,1fr);gap:20px;align-items:start;}
+.enterprise-main {min-width:0;}
+.enterprise-nav {position:sticky;top:16px;display:flex;flex-direction:column;gap:6px;padding:12px;background:#0a132a;border:1px solid #34436b;border-radius:12px;}
+.enterprise-nav a {display:block;padding:10px 12px;border-radius:8px;text-decoration:none;line-height:1.35;}
+.enterprise-nav a:hover,.enterprise-nav a:focus-visible {background:#23345b;}
+.enterprise-nav a:first-of-type {background:#282b59;border:1px solid #6c76ba;color:#f1f4ff;}
+.enterprise-overview [id],#central-owner,#central-growth-jobs {scroll-margin-top:20px;}
+@media(max-width:1000px){.enterprise-overview{grid-template-columns:minmax(0,1fr);}.enterprise-nav{position:static;flex-direction:row;flex-wrap:wrap;}.enterprise-nav .brand-kicker{flex-basis:100%;}.enterprise-nav a{border:1px solid #34436b;}}
