@@ -12,6 +12,9 @@ from app.core.nova.v3.autopilot_staging_guard import inspect_configuration
 
 
 def main() -> int:
+    if os.environ.get('NOVA_WORK_OWNER_ENROLLMENT_APPROVED') == 'true':
+        from scripts.nova_work_isolated_owner import main as enrollment_main
+        return enrollment_main()
     if os.environ.get('NOVA_WORK_ISOLATED_SCHEMA_INIT') == 'true':
         from scripts.nova_work_isolated_schema import main as schema_main
         return schema_main()
