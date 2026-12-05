@@ -19,7 +19,11 @@ services:
       - key: NOVA_WORK_ISOLATED_SCHEMA_INIT
         value: "false"
       - key: NOVA_WORK_OWNER_ENROLLMENT_APPROVED
+        value: "false"
+      - key: NOVA_WORK_OWNER_VERIFICATION_ATTESTED
         value: "true"
+      - key: NOVA_WORK_OWNER_VERIFICATION_RECEIPT
+        value: "1a2484816a76b12c"
       - key: NOVA_WORK_OWNER_ENROLLMENT_EMAIL
         value: mahnue04@gmail.com
       - key: NOVA_WORK_AUTOPILOT_OWNER_ORG_ID
