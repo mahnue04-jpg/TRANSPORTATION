@@ -43,6 +43,10 @@ def main() -> int:
     from app.core.nova.v3.scheduled_autopilot import run_staging_cycle
     result = run_staging_cycle(engine, config=config)
     print(json.dumps(result, sort_keys=True))
+    if result.get("status") in {"STAGING_CYCLE_COMPLETED", "SOURCE_UNAVAILABLE", "ALREADY_RECORDED"}:
+        from scripts.nova_work_staging_readback import readback
+        evidence = readback(engine, config, result["period"])
+        print(json.dumps(evidence, sort_keys=True))
     return 0
 
 
