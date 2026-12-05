@@ -164,3 +164,13 @@ def test_staging_scheduler_dispatch():
 def test_staging_scheduler_denies_conflicting_gates(patch):
     result=run_tick(dict(staging_env(scheduled()),**patch),now=NOW,runner=no_fetch,preflight=lambda *a,**k:{"status":"PASS"})
     assert result["jobs"]==[{"job":"lead_summary_review","status":"CONFIGURATION_REQUIRED"}]
+
+
+@pytest.mark.parametrize("patch",[
+    {"NOVA_COMMERCE_GROWTH_LEAD_STAGING_READ_ENABLED":"true"},
+    {"NOVA_COMMERCIAL_STAGING_READ_SECRET":SECRET},
+])
+def test_live_worker_rejects_staging_settings(configured,patch):
+    env,ledger=configured
+    assert run_once(dict(env,**patch),now=NOW,lead_fetcher=no_fetch)["status"]=="CONFIGURATION_REQUIRED"
+    assert ledger.recent(scope=owner_scope("org","owner"))==[]
