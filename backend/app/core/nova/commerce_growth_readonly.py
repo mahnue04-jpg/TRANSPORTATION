@@ -23,6 +23,17 @@ class ReadOnlyLedger:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA query_only=ON")
             rows = db.execute(
-                "SELECT job,status,started_at,finished_at FROM runs WHERE scope=? ORDER BY started_at DESC,run_id DESC LIMIT ?",
+                "SELECT job,status,started_at,finished_at,summary FROM runs WHERE scope=? ORDER BY started_at DESC,run_id DESC LIMIT ?",
                 (scope,limit)).fetchall()
-            return [dict(row) for row in rows]
+            result = []
+            for row in rows:
+                record = dict(row)
+                raw = record.pop("summary")
+                try:
+                    # Only bounded JSON enters the reporting adapter; malformed
+                    # data is unavailable, not a zero or a verified result.
+                    record["summary"] = json.loads(raw) if isinstance(raw, str) and len(raw) <= 2048 else None
+                except (ValueError, RecursionError):
+                    record["summary"] = None
+                result.append(record)
+            return result
