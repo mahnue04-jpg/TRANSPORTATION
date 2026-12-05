@@ -79,3 +79,187 @@ test("persisted status rejects inconsistent count, completion and storage flags"
     const h=handoffHarness({body});await h.click();assert.match(h.output.textContent,/No status shown/);
   }
 });
+
+
+const growthData={schema_version:1,department:"commerce_growth_revenue",mode:"read_only_staging_ledger",owner_authentication_performed:true,execution_counts:{RUNNING:1,SUCCEEDED:2,FAILED:1},recent_record_count:4,live_activity_verified:false,payment_verification_performed:false,scheduler_activation_verified:false,external_actions_authorized:false,production_ready:false};
+function growthHarness({auth=true,status=200,body=growthData,switchSession=false,offline=false}={}){
+  const calls=[],handlers={},elements={};
+  let token=auth?"Bearer synthetic":undefined;
+  for(const id of ["central-activity-refresh","central-growth-refresh"]) elements[id]={disabled:false,addEventListener(event,fn){handlers[id]=fn;}};
+  for(const id of ["central-activity-output","central-growth-output"]) elements[id]={textContent:""};
+  vm.runInNewContext(script,{document:{getElementById:id=>elements[id]||null},window:{AmiCorSession:{getAuthHeaders:()=>token?{Authorization:token}:{}}},fetch:async(url,opts)=>{calls.push({url,opts});if(offline)throw Error("offline");return {status,ok:status===200,json:async()=>{if(switchSession)token="Bearer other";return body;}};}});
+  return {calls,output:elements["central-growth-output"],button:elements["central-growth-refresh"],click:()=>handlers["central-growth-refresh"]()};
+}
+test("growth authenticated read-only request",async()=>{
+  const h=growthHarness();await h.click();assert.equal(h.calls.length,1);
+  assert.equal(h.calls[0].url,"/api/nova/work/commerce-growth-summary");
+  for(const [k,v] of Object.entries({method:"GET",credentials:"same-origin",cache:"no-store",redirect:"error"}))assert.equal(h.calls[0].opts[k],v);
+  assert.equal(h.calls[0].opts.headers.Authorization,"Bearer synthetic");
+  assert.match(h.output.textContent,/Completed: 2/);assert.match(h.output.textContent,/scheduler activation are not verified/);
+});
+test("growth without login makes no request",async()=>{const h=growthHarness({auth:false});await h.click();assert.equal(h.calls.length,0);assert.match(h.output.textContent,/Sign in/);});
+for(const status of [401,403,404,503])test("growth unavailable "+status,async()=>{const h=growthHarness({status});await h.click();assert.match(h.output.textContent,/No counts shown/);assert.equal(h.button.disabled,false);});
+test("growth invalid data and session changes fail closed",async()=>{
+  for(const opts of [{body:{}},{body:{...growthData,owner_authentication_performed:false}},{body:{...growthData,recent_record_count:9}},{body:{...growthData,live_activity_verified:true}},{body:{...growthData,scheduler_activation_verified:true}},{body:{...growthData,payment_verification_performed:true}},{body:{...growthData,external_actions_authorized:true}},{body:{...growthData,production_ready:true}},{switchSession:true},{offline:true}]){
+    const h=growthHarness(opts);await h.click();assert.match(h.output.textContent,/No counts shown/);assert.equal(h.button.disabled,false);
+  }
+});
+test("growth valid empty ledger",async()=>{const h=growthHarness({body:{...growthData,execution_counts:{RUNNING:0,SUCCEEDED:0,FAILED:0},recent_record_count:0}});await h.click();assert.match(h.output.textContent,/Recent records: 0/);});
+
+function metricHarness(){
+  const elements={}, handlers={};
+  let token="Bearer synthetic", body=growthData, status=200, switchSession=false;
+  for(const id of ["central-activity-refresh","central-growth-refresh","enterprise-activity-refresh"]) elements[id]={disabled:false,addEventListener(event,fn){handlers[id]=fn;}};
+  for(const id of ["central-activity-output","central-growth-output","central-growth-completed","central-growth-failed","central-growth-running","enterprise-activity-completed","enterprise-activity-failed","enterprise-activity-running","enterprise-activity-status","enterprise-activity-feed"]) elements[id]={textContent:"—"};
+  elements["central-growth-metrics"]={hidden:true};
+  elements["central-growth-jobs"]={textContent:"No assignment records requested."};
+  body={...growthData,latest_job_records:[]};
+  vm.runInNewContext(script,{
+    document:{getElementById:id=>elements[id]||null},
+    window:{AmiCorSession:{getAuthHeaders:()=>token?{Authorization:token}:{}}},
+    fetch:async()=>({status,ok:status===200,json:async()=>{if(switchSession)token="Bearer other";return body;}})
+  });
+  return {elements,executiveClick:()=>handlers["enterprise-activity-refresh"](),click:()=>handlers["central-growth-refresh"](),setToken:t=>{token=t;},setBody:b=>{body={latest_job_records:[],...b};},setStatus:s=>{status=s;},switchSession:()=>{switchSession=true;}};
+}
+function assertCleared(h){
+  assert.equal(h.elements["central-growth-metrics"].hidden,true);
+  for(const k of ["completed","failed","running"])assert.equal(h.elements["central-growth-"+k].textContent,"—");
+}
+test("metric cards display only validated execution counts",async()=>{
+  const h=metricHarness();assertCleared(h);await h.click();
+  assert.equal(h.elements["central-growth-metrics"].hidden,false);
+  assert.equal(h.elements["central-growth-completed"].textContent,"2");
+  assert.equal(h.elements["central-growth-failed"].textContent,"1");
+  assert.equal(h.elements["central-growth-running"].textContent,"1");
+});
+test("metric cards distinguish a valid empty ledger from unavailable data",async()=>{
+  const h=metricHarness();h.setBody({...growthData,execution_counts:{RUNNING:0,SUCCEEDED:0,FAILED:0},recent_record_count:0});await h.click();
+  assert.equal(h.elements["central-growth-metrics"].hidden,false);
+  for(const k of ["completed","failed","running"])assert.equal(h.elements["central-growth-"+k].textContent,"0");
+});
+test("metric cards clear previous values on denied refresh",async()=>{
+  const h=metricHarness();await h.click();h.setStatus(403);await h.click();assertCleared(h);
+});
+test("metric cards clear previous values when logged out before refresh",async()=>{
+  const h=metricHarness();await h.click();h.setToken(undefined);await h.click();assertCleared(h);
+});
+test("metric cards reject changed session during refresh",async()=>{
+  const h=metricHarness();await h.click();h.switchSession();await h.click();assertCleared(h);
+});
+test("metric cards reject inconsistent counts after a successful refresh",async()=>{
+  const h=metricHarness();await h.click();h.setBody({...growthData,recent_record_count:19});await h.click();assertCleared(h);
+});
+
+const validJob={job:"website_audit",status:"SUCCEEDED",started_at:"2026-12-04T06:00:00+00:00",finished_at:"2026-12-04T06:01:00+00:00"};
+test("assignment panel displays recorded job names and UTC timestamps",async()=>{
+  const h=metricHarness();h.setBody({...growthData,latest_job_records:[validJob,{job:"sam_discovery",status:"RUNNING",started_at:"2026-12-04T06:00:00Z",finished_at:null}]});
+  await h.click();const out=h.elements["central-growth-jobs"].textContent;
+  assert.match(out,/Website Intelligence — SUCCEEDED/);assert.match(out,/2026-12-04T06:01:00/);
+  assert.match(out,/Federal Procurement — RUNNING/);assert.match(out,/Not recorded/);
+});
+test("assignment panel rejects invalid jobs, timestamps and duplicate records",async()=>{
+  for(const rows of [[{...validJob,job:"unknown"}],[{...validJob,started_at:"bad"}],[{...validJob,finished_at:null}],[{...validJob,finished_at:"2026-12-04T05:00:00Z"}],[validJob,validJob],[{...validJob,status:"RUNNING"}]]){
+    const h=metricHarness();h.setBody({...growthData,latest_job_records:rows});await h.click();assertCleared(h);
+    assert.match(h.elements["central-growth-jobs"].textContent,/No assignment records requested/);
+  }
+});
+test("assignment records clear after denied access",async()=>{
+  const h=metricHarness();h.setBody({...growthData,latest_job_records:[validJob]});await h.click();
+  assert.match(h.elements["central-growth-jobs"].textContent,/Website Intelligence/);
+  h.setStatus(403);await h.click();assertCleared(h);
+  assert.doesNotMatch(h.elements["central-growth-jobs"].textContent,/Website Intelligence/);
+});
+test("assignment panel identifies an empty recent ledger",async()=>{
+  const h=metricHarness();h.setBody({...growthData,execution_counts:{RUNNING:0,SUCCEEDED:0,FAILED:0},recent_record_count:0,latest_job_records:[]});await h.click();
+  assert.equal(h.elements["central-growth-jobs"].textContent,"No recent assignment records.");
+});
+
+const notice={identifier:"a".repeat(32),title:"Fixture database analysis",issuer:"Fixture agency",deadline_raw:"2026-12-20",last_seen:"2026-12-04T06:00:00Z",source_url:"https://sam.gov/opp/"+"a".repeat(32)+"/view",source_mode:"injected_fixture",status:"UNVERIFIED_DISCOVERY",qualification_required:true,capability_score:null,fee_status:"unknown",eligibility_status:"unknown",availability_status:"unknown"};
+const procurementData={schema_version:1,department:"commerce_growth_revenue",mode:"read_only_staging_procurement_inbox",owner_authentication_performed:true,independent_source_verification_performed:false,qualified_opportunity_count:0,submission_authorized:false,production_ready:false,recent_record_count:1,fixture_record_count:1,api_record_count:0,records:[notice]};
+function procurementHarness({auth=true,status=200,body=procurementData,changeSession=false}={}){
+  const elements={},handlers={},calls=[];
+  let token=auth?"Bearer fixture":undefined;
+  for(const id of ["central-activity-refresh","central-procurement-refresh"])elements[id]={disabled:false,addEventListener(event,fn){handlers[id]=fn;}};
+  for(const id of ["central-activity-output","central-procurement-output"])elements[id]={textContent:""};
+  vm.runInNewContext(script,{document:{getElementById:id=>elements[id]||null},window:{AmiCorSession:{getAuthHeaders:()=>token?{Authorization:token}:{}}},fetch:async(url,opts)=>{calls.push({url,opts});return {ok:status===200,status,json:async()=>{if(changeSession)token="Bearer other";return body;}};}});
+  return {calls,output:elements["central-procurement-output"],button:elements["central-procurement-refresh"],click:()=>handlers["central-procurement-refresh"]()};
+}
+test("procurement inbox uses authenticated read-only GET and labels simulated notices",async()=>{
+ const h=procurementHarness();await h.click();
+ assert.equal(h.calls[0].url,"/api/nova/work/commerce-procurement-inbox");
+ assert.equal(h.calls[0].opts.method,"GET");
+ assert.equal(h.calls[0].opts.redirect,"error");
+ assert.equal(h.calls[0].opts.cache,"no-store");
+ assert.match(h.output.textContent,/SIMULATED/);
+ assert.match(h.output.textContent,/No notices qualified/);
+ assert.match(h.output.textContent,/Eligibility, availability and fees: unknown/);
+});
+test("procurement inbox distinguishes an API record from a simulated notice",async()=>{
+ const h=procurementHarness({body:{...procurementData,records:[{...notice,source_mode:"sam_public_api"}],fixture_record_count:0,api_record_count:1}});await h.click();
+ assert.match(h.output.textContent,/API record — unverified/);
+});
+test("procurement inbox rejects unauthenticated and changed sessions",async()=>{
+ const h=procurementHarness({auth:false});await h.click();assert.equal(h.calls.length,0);
+ const changed=procurementHarness({changeSession:true});await changed.click();assert.match(changed.output.textContent,/No notices shown/);
+});
+test("procurement inbox rejects inconsistent counts and unsafe notice records",async()=>{
+ for(const body of [{...procurementData,qualified_opportunity_count:1},{...procurementData,api_record_count:1},{...procurementData,submission_authorized:true},{...procurementData,records:[{...notice,source_url:"https://invalid.example"}]},{...procurementData,records:[{...notice,capability_score:9}]},{...procurementData,records:[{...notice,fee_status:"verified"}]}]){
+ const h=procurementHarness({body});await h.click();assert.match(h.output.textContent,/No notices shown/);assert.doesNotMatch(h.output.textContent,/Fixture database analysis/);
+ }
+});
+test("procurement inbox handles empty data and access denial",async()=>{
+ const h=procurementHarness({body:{...procurementData,records:[],recent_record_count:0,fixture_record_count:0}});await h.click();assert.match(h.output.textContent,/No recent notices/);
+ const denied=procurementHarness({status:403});await denied.click();assert.match(denied.output.textContent,/No notices shown/);assert.equal(denied.button.disabled,false);
+});
+
+test("enterprise overview preserves honest unavailable commercial metrics",()=>{
+  const html=fs.readFileSync(path.join(__dirname,"index.html"),"utf8");
+  const overview=html.split('<section class="enterprise-overview"')[1]?.split('</main>')[0];
+  assert.ok(overview);
+  assert.equal((overview.match(/class="enterprise-value">—<\/p>/g)||[]).length,6);
+  for(const label of ["Active leads","Qualified buyers","Search visibility","Revenue opportunities","New customers","Verified revenue"])assert.ok(overview.includes(label));
+  assert.match(overview,/Live customer and payment metrics are not connected/);
+  assert.match(overview,/Live scheduler status not verified/);
+  assert.equal((overview.match(/class="enterprise-module"/g)||[]).length,26);
+  assert.match(overview,/Not connected here/);
+  assert.match(overview,/Global Capital &amp; Digital Assets/);
+});
+test("enterprise navigation preserves existing targets without duplicate IDs",()=>{
+  const html=fs.readFileSync(path.join(__dirname,"index.html"),"utf8");
+  const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
+  assert.equal(new Set(ids).size,ids.length);
+  const overview=html.split('<section class="enterprise-overview"')[1].split('<section class="card language-card">')[0];
+  for(const m of overview.matchAll(/href="#([^"]+)"/g))assert.ok(ids.includes(m[1]),"Missing target: "+m[1]);
+  const css=fs.readFileSync(path.join(__dirname,"workspace.css"),"utf8");
+  assert.match(css,/\.enterprise-columns/);
+  assert.match(css,/\.enterprise-overview a:focus-visible/);
+  assert.match(css,/@media\(max-width:600px\)/);
+});
+test("new commercial assignments appear in authenticated staging activity",async()=>{
+  const h=metricHarness();
+  h.setBody({...growthData,latest_job_records:["search_review","funnel_review","lead_summary_review"].map(job=>({...validJob,job}))});
+  await h.click();
+  const out=h.elements["central-growth-jobs"].textContent;
+  for(const label of ["Search Engine Intelligence","Customer Acquisition","Commercial Lead Intelligence"])assert.ok(out.includes(label+" — SUCCEEDED"));
+  assert.match(h.elements["central-growth-output"].textContent,/Live activity, payments and scheduler activation are not verified/);
+});
+
+test("executive refresh mirrors validated staging counts and feed",async()=>{
+ const h=metricHarness();
+ h.setBody({...growthData,latest_job_records:[validJob]});
+ await h.executiveClick();
+ for(const [key,value] of [["completed","2"],["failed","1"],["running","1"]])assert.equal(h.elements["enterprise-activity-"+key].textContent,value);
+ assert.match(h.elements["enterprise-activity-feed"].textContent,/Website Intelligence/);
+ assert.match(h.elements["enterprise-activity-status"].textContent,/authenticated staging records/);
+ assert.equal(h.elements["enterprise-activity-refresh"].disabled,false);
+});
+test("executive refresh clears counts and feed on denial or session change",async()=>{
+ for(const mode of ["denied","logout","switch"]){
+  const h=metricHarness();h.setBody({...growthData,latest_job_records:[validJob]});await h.executiveClick();
+  if(mode==="denied")h.setStatus(403);else if(mode==="logout")h.setToken(undefined);else h.switchSession();
+  await h.executiveClick();
+  for(const key of ["completed","failed","running"])assert.equal(h.elements["enterprise-activity-"+key].textContent,"—");
+  assert.doesNotMatch(h.elements["enterprise-activity-feed"].textContent,/Website Intelligence/);
+  assert.equal(h.elements["enterprise-activity-refresh"].disabled,false);
+ }
+});
