@@ -155,3 +155,28 @@ input[type=checkbox] { width: auto; }
 [dir=rtl] input[type=email], [dir=rtl] input[type=password] { direction: ltr; text-align: left; }
 #brain-output, .item .muted { unicode-bidi: plaintext; }
 #project-list button, #transfer-preview { overflow-wrap: anywhere; }
+
+/* Owner-approved enterprise overview; scoped to preserve existing workspace styles. */
+.enterprise-overview { background: linear-gradient(145deg,#101a37,#090f25); border:1px solid #34436b; border-radius:20px; padding:clamp(14px,2.2vw,28px); margin-top:16px; color:#edf4ff; }
+.enterprise-overview h2 {font-size:clamp(1.35rem,2.7vw,2rem);margin:.5rem 0;}
+.enterprise-overview h3 {font-size:1rem;margin:.4rem 0 .7rem;}
+.enterprise-overview p {line-height:1.5;color:#b9c8e6;}
+.enterprise-kpis,.enterprise-modules,.enterprise-columns {display:grid;gap:12px;min-width:0;}
+.enterprise-kpis {grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));margin:20px 0;}
+.enterprise-kpis article,.enterprise-module,.enterprise-columns aside {background:#151f39;border:1px solid #34456e;border-radius:12px;padding:14px;min-width:0;overflow-wrap:anywhere;}
+.enterprise-kpis article:nth-child(3n+1){border-top:2px solid #66aaff;}
+.enterprise-kpis article:nth-child(3n+2){border-top:2px solid #b18aff;}
+.enterprise-kpis article:nth-child(3n){border-top:2px solid #61d6e9;}
+.enterprise-kpis .enterprise-value {font-size:1.8rem;font-weight:700;color:#eef5ff;margin:.3rem 0;}
+.enterprise-kpis small,.enterprise-state {color:#b8c6de;font-size:.8rem;}
+.enterprise-funnel {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;padding:0;list-style:none;margin:0 0 24px;}
+.enterprise-funnel li {background:linear-gradient(135deg,#23355e,#25234e);border:1px solid #576b9f;border-radius:10px;padding:12px;min-width:0;overflow-wrap:anywhere;}
+.enterprise-funnel span {display:block;font-size:1.4rem;margin-top:6px;}
+.enterprise-columns {grid-template-columns:minmax(0,3fr) minmax(0,1fr);align-items:start;}
+.enterprise-modules {grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));}
+.enterprise-module p {font-size:.86rem;margin:.4rem 0 .8rem;}
+.enterprise-overview a {color:#a8d0ff;display:inline-block;padding:4px 0;min-height:28px;text-underline-offset:3px;}
+.enterprise-overview a:focus-visible {outline:2px solid #a8d0ff;outline-offset:4px;border-radius:3px;}
+.enterprise-columns aside h3:not(:first-child){margin-top:22px;}
+@media(max-width:900px){.enterprise-columns{grid-template-columns:minmax(0,1fr);}}
+@media(max-width:600px){.enterprise-funnel{grid-template-columns:repeat(2,minmax(0,1fr));}}
