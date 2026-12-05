@@ -12,6 +12,9 @@ from app.core.nova.v3.autopilot_staging_guard import inspect_configuration
 
 
 def main() -> int:
+    if os.environ.get('NOVA_WORK_ISOLATED_PREFLIGHT_ONLY') == 'true':
+        from scripts.nova_work_isolated_preflight import main as preflight_main
+        return preflight_main()
     config = {
         key: str(os.environ.get(key) or "") for key in (
             "APP_ENV", "AMICOR_ENVIRONMENT", "ENVIRONMENT",
