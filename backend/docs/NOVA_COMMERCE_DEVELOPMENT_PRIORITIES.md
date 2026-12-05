@@ -1,3 +1,7 @@
 # Standing owner development priority
 
 Owner directive, December 4, 2026: prioritize larger meaningful engineering assignments and accelerate completion. Bundle implementation, integration, security tests and verification into coherent capabilities wherever feasible. Do not substitute repeated status reports for development. Prioritize operational revenue discovery, commerce intelligence, AI receptionist expansion, Central Intelligence and commercial acceptance. Distinguish synthetic, staging and live evidence; report blockers and do not inflate completion estimates. Preserve existing production services and do not incur unapproved spending or activate external actions without authorization.
+
+## First revenue mission — December 4, 2026
+
+Owner priority: genuine external customer revenue by December 31, 2026; prioritize independent customer acquisition, consented visitor-to-buyer funnel, product matching, permitted follow-up, authenticated payment reconciliation, and reliable hosted execution. Sell existing verified offers in parallel with engineering. No synthetic or self-funded payment counts. Preserve future expansion plans. Bundle discovery, conversion, execution, and acceptance rather than isolated feature increments. No new spending or external activation without applicable authorization. Architecture and acceptance plan: https://docs.google.com/document/d/1AMHW7Ag-if03mj5trdFNtW5_cTQ_kwZC4WvREr7ZvDs/edit
