@@ -211,3 +211,35 @@ test("procurement inbox handles empty data and access denial",async()=>{
  const h=procurementHarness({body:{...procurementData,records:[],recent_record_count:0,fixture_record_count:0}});await h.click();assert.match(h.output.textContent,/No recent notices/);
  const denied=procurementHarness({status:403});await denied.click();assert.match(denied.output.textContent,/No notices shown/);assert.equal(denied.button.disabled,false);
 });
+
+test("enterprise overview preserves honest unavailable commercial metrics",()=>{
+  const html=fs.readFileSync(path.join(__dirname,"index.html"),"utf8");
+  const overview=html.split('<section class="enterprise-overview"')[1]?.split('</main>')[0];
+  assert.ok(overview);
+  assert.equal((overview.match(/class="enterprise-value">—<\/p>/g)||[]).length,6);
+  for(const label of ["Active leads","Qualified buyers","Search visibility","Revenue opportunities","New customers","Verified revenue"])assert.ok(overview.includes(label));
+  assert.match(overview,/Live customer and payment metrics are not connected/);
+  assert.match(overview,/Live scheduler status not verified/);
+  assert.equal((overview.match(/class="enterprise-module"/g)||[]).length,26);
+  assert.match(overview,/Not connected here/);
+  assert.match(overview,/Global Capital &amp; Digital Assets/);
+});
+test("enterprise navigation preserves existing targets without duplicate IDs",()=>{
+  const html=fs.readFileSync(path.join(__dirname,"index.html"),"utf8");
+  const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
+  assert.equal(new Set(ids).size,ids.length);
+  const overview=html.split('<section class="enterprise-overview"')[1].split('<section class="card language-card">')[0];
+  for(const m of overview.matchAll(/href="#([^"]+)"/g))assert.ok(ids.includes(m[1]),"Missing target: "+m[1]);
+  const css=fs.readFileSync(path.join(__dirname,"workspace.css"),"utf8");
+  assert.match(css,/\.enterprise-columns/);
+  assert.match(css,/\.enterprise-overview a:focus-visible/);
+  assert.match(css,/@media\(max-width:600px\)/);
+});
+test("new commercial assignments appear in authenticated staging activity",async()=>{
+  const h=metricHarness();
+  h.setBody({...growthData,latest_job_records:["search_review","funnel_review","lead_summary_review"].map(job=>({...validJob,job}))});
+  await h.click();
+  const out=h.elements["central-growth-jobs"].textContent;
+  for(const label of ["Search Engine Intelligence","Customer Acquisition","Commercial Lead Intelligence"])assert.ok(out.includes(label+" — SUCCEEDED"));
+  assert.match(h.elements["central-growth-output"].textContent,/Live activity, payments and scheduler activation are not verified/);
+});
