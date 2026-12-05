@@ -49,7 +49,9 @@
   const jobOutput = document.getElementById("central-growth-jobs");
   const jobLabels = {website_audit:"Website Intelligence", sam_discovery:"Federal Procurement",
                      buyer_review:"Buyer Review", procurement_review:"Procurement Review",
-                     product_review:"Product Review", revenue_review:"Revenue Review"};
+                     product_review:"Product Review", revenue_review:"Revenue Review",
+                     search_review:"Search Engine Intelligence", funnel_review:"Customer Acquisition",
+                     lead_summary_review:"Commercial Lead Intelligence"};
   function renderJobs(data, statuses) {
     if (!jobOutput) return;
     const rows = data.latest_job_records;
