@@ -75,3 +75,47 @@ def test_direct_job_disabled(tmp_path):
     ledger=ExecutionLedger(tmp_path/"ledger.db")
     assert run_revenue_review(ledger,scope="owner",now=NOW,records=[],catalog=CATALOG)["status"]=="DISABLED"
     assert ledger.recent(scope="owner")==[]
+
+
+@pytest.mark.parametrize("identity",["intent","order"])
+@pytest.mark.parametrize("reverse",[False,True])
+def test_cross_charge_collision_holds_both(identity,reverse):
+    a,b=record(suffix="1"),record(suffix="2")
+    if identity=="intent":
+        b["payment"]["payment_intent_id"]=a["payment"]["payment_intent_id"]
+        b["order"]["payment_intent_id"]=a["order"]["payment_intent_id"]
+    else:
+        b["order"]["order_id"]=a["order"]["order_id"]
+    rows=[a,b,record(suffix="3")]
+    if reverse:
+        rows.reverse()
+    r=reconcile_financial_batch(rows,catalog=CATALOG)
+    assert r["candidate_count"]==1 and r["held_charge_count"]==2
+    assert r["candidate_gross_cents"]==PRICES["starter_49"]
+    assert r["verified_revenue_cents"] is None
+
+@pytest.mark.parametrize("reverse",[False,True])
+def test_numeric_boolean_duplicate_conflict(reverse):
+    a=record()
+    b=copy.deepcopy(a)
+    b["external_customer_confirmed"]=1
+    rows=[a,b] if not reverse else [b,a]
+    r=reconcile_financial_batch(rows,catalog=CATALOG)
+    assert r["candidate_count"]==0 and r["held_charge_count"]==1
+
+def test_conflicting_duplicate_cannot_hide_shared_order():
+    a,b=record(suffix="1"),record(suffix="2")
+    conflict=copy.deepcopy(a)
+    conflict["order"]["order_id"]=b["order"]["order_id"]
+    r=reconcile_financial_batch([a,conflict,b],catalog=CATALOG)
+    assert r["candidate_count"]==0 and r["held_charge_count"]==2
+
+def test_distinct_orders_same_customer_allowed():
+    r=reconcile_financial_batch([record(suffix="1"),record(suffix="2")],catalog=CATALOG)
+    assert r["candidate_count"]==2 and r["held_charge_count"]==0
+
+def test_nonfinite_evidence_held():
+    row=record()
+    row["balance"]["fee_cents"]=float("nan")
+    r=reconcile_financial_batch([row],catalog=CATALOG)
+    assert r["candidate_count"]==0 and r["held_charge_count"]==1
