@@ -125,3 +125,56 @@ def test_scheduler_two_periods_and_owner_reporting(stores):
     assert report["qualified_opportunity_count"]==0
     assert report["production_ready"] is False
     assert inbox.recent(scope=scope+"other")==[]
+
+
+def test_staging_leads_durable_scheduler(stores):
+    from app.core.nova.commerce_growth_scheduler import run_tick
+    from app.core.nova.commerce_growth_worker import run_once
+    from app.core.nova.commerce_growth_readonly import owner_scope
+    ledger,_,uid=stores
+    scope=owner_scope("synthetic-org",uid)
+    key="c"*64
+    env=dict(APP_ENV="staging",AMICOR_ENVIRONMENT="staging",
+        NOVA_COMMERCE_GROWTH_WORKER_ENABLED="true",
+        NOVA_COMMERCE_GROWTH_SCHEDULER_ENABLED="true",
+        NOVA_COMMERCE_GROWTH_STORAGE="postgres",
+        NOVA_COMMERCE_GROWTH_POSTGRES_CONFIRMED="true",
+        NOVA_COMMERCE_GROWTH_OWNER_ORG="synthetic-org",
+        NOVA_COMMERCE_GROWTH_OWNER_USER_ID=uid,
+        NOVA_COMMERCE_GROWTH_LEAD_SUMMARY_ENABLED="true",
+        NOVA_COMMERCE_GROWTH_LEAD_MACHINE_FETCH_ENABLED="true",
+        NOVA_COMMERCE_GROWTH_LEAD_DATA_MODE="staging",
+        NOVA_COMMERCE_GROWTH_LEAD_STAGING_READ_ENABLED="true",
+        NOVA_COMMERCE_GROWTH_LEAD_LIVE_READ_ENABLED="false",
+        NOVA_COMMERCIAL_STAGING_READ_SECRET=key)
+    calls=[]
+    def source(secret):
+        assert secret==key
+        calls.append(True)
+        return dict(ok=True,source="AMICOR_LEADS",mode="staging_machine_aggregate",
+            listed_keys=2,selected_keys=2,unreadable_records=0,
+            consented_inquiry_records=2,product_counts={"Nova Operations Agent":2},
+            coverage_complete=True,unique_buyers_verified=False,payment_verified=False,
+            external_actions_authorized=False)
+    def runner(config,*,now):
+        result=run_once(config,now=now,postgres_connect=ledger.connect,lead_fetcher=source)
+        assert result["source_authentication_performed"] is False
+        assert result["revenue_verified"] is False
+        return result
+    def tick(now):
+        return run_tick(env,now=now,runner=runner,
+                        preflight=lambda config,reader:{"status":"PASS"})
+    assert tick(NOW)["jobs"]==[{"job":"lead_summary_review","status":"SUCCEEDED"}]
+    assert tick(NOW)["jobs"]==[{"job":"lead_summary_review","status":"DUPLICATE_SUPPRESSED"}]
+    assert tick(NOW+timedelta(hours=2))["jobs"]==[{"job":"lead_summary_review","status":"SUCCEEDED"}]
+    assert len(calls)==2
+    # Reconstruct the reader, proving persistence beyond the worker instance.
+    reader=PostgresExecutionLedger(ledger.connect,staging_confirmed=True)
+    rows=reader.recent(scope=scope)
+    assert len(rows)==2
+    assert all(row["summary"]==dict(observed=2,qualified=0,held=2,errors=0) for row in rows)
+    assert reader.recent(scope=owner_scope("synthetic-org","other-"+uid))==[]
+    assert key not in str(rows)
+    summary=central_growth_summary(reader,authorized_scope=scope,now=NOW+timedelta(hours=2))
+    assert summary["execution_counts"]["SUCCEEDED"]==2
+    assert summary["live_activity_verified"] is False
