@@ -65,3 +65,18 @@ Run only the applicable role command in each runtime. Require exit status zero a
 
 ## Verified rehearsal versus hosted acceptance
 The disposable PostgreSQL integration test exercises two distinct simulated two-hour periods, repeat suppression, four successful job records, fixture-only SAM records and owner isolation. This is CI evidence, not hosted activation. The owner HTTP procurement test verifies authorization, isolated reader configuration and sanitized failure handling. Hosted acceptance must still record the actual runtime revision, role-specific preflight results, source mode, host trigger timestamps and scoped report results. Do not mark live discovery verified from synthetic notices.
+
+## Machine lead retrieval acceptance
+
+The scheduler now includes lead_summary_review on each two-hour host tick. This is aggregate inquiry review, not unique buyer qualification or automatic outreach. The same historical inquiries can appear in multiple snapshots; never sum observations across ticks as new leads.
+
+Before activation:
+- Review and deploy the approved website revision with the commercial endpoint disabled. Confirm the existing owner inbox remains unchanged.
+- Use a separately authorized, isolated staging KV dataset and staging endpoint for rehearsals. The current Python client is pinned to https://getamicor.com/api/commercial-lead-summary; it cannot yet target a separate staging hostname. Do not enable it against real customer data without explicit approval of that read path.
+- Provision a randomly generated 32-byte secret encoded as 64 lowercase hexadecimal characters, via the website and worker secret stores under NOVA_COMMERCIAL_LEAD_READ_SECRET. Never place a real secret in source, logs, chat, or dashboard output. Rotation requires coordinated replacement on both ends.
+- Keep NOVA_COMMERCIAL_LEAD_READ_ENABLED (website), NOVA_COMMERCE_GROWTH_LEAD_SUMMARY_ENABLED, NOVA_COMMERCE_GROWTH_LEAD_MACHINE_FETCH_ENABLED and NOVA_COMMERCE_GROWTH_LEAD_LIVE_READ_ENABLED (worker) off until the relevant acceptance gates and explicit read authorization pass.
+- Complete the worker and reader database preflights above. Confirm endpoint request limits and hosting quotas, and review how to restrict requests at the edge before enabling the interface.
+
+Controlled acceptance requires rejection of missing/incorrect credentials and non-GET requests, a successful authorized aggregate response, no contact details or raw record keys, and explicit partial-coverage reporting. Confirm two actual host-triggered runs in different two-hour periods and repeat suppression within one period. Check the owner-scoped dashboard displays snapshots as inquiries held for review, not verified customers or revenue. The persistent ledger records aggregate counts, not source authentication provenance or product-level breakdowns; do not infer either from a successful ledger entry. Synthetic tests are not proof of live retrieval.
+
+Rollback: stop host scheduling, disable all three worker lead flags and the website endpoint flag, revoke the shared credential, preserve existing records and verify the owner inbox still operates. No contact, customer payment, public activation or spending is authorized by this runbook.
