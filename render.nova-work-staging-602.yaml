@@ -5,7 +5,7 @@ services:
     runtime: python
     region: virginia
     plan: 0.5c-512mb
-    branch: feature/work-revenue-two-hour-602
+    branch: feature/work-revenue-isolated-preflight-20261205
     rootDir: backend
     autoDeployTrigger: "off"
     schedule: "0 */2 * * *"
@@ -16,6 +16,8 @@ services:
         value: staging
       - key: AMICOR_ENVIRONMENT
         value: staging
+      - key: NOVA_WORK_ISOLATED_PREFLIGHT_ONLY
+        value: "true"
       - key: NOVA_WORK_AUTOPILOT_STAGING_ENABLED
         value: "false"
       - key: NOVA_WORK_AUTOPILOT_TWO_HOUR_STAGING
