@@ -1,6 +1,7 @@
 """Bounded offline reconciliation of joined payment, order and balance evidence.
 All inputs are supplied evidence, not independently authenticated revenue.
 """
+import json
 from .commerce_growth_product_attribution import review_product_binding, identifier
 from .commerce_growth_revenue_evidence import PRICES
 
@@ -18,12 +19,27 @@ def reconcile_financial_batch(records, *, catalog):
             invalid+=1
             continue
         groups.setdefault(pid,[]).append(row)
+    # Hold every charge sharing a payment intent or order with another charge.
+    # Include conflicting rows in this index so they cannot hide a collision.
+    identity_charges={}
+    for pid, rows in groups.items():
+        for row in rows:
+            p, o = row["payment"], row.get("order")
+            for kind, value in (("intent", p.get("payment_intent_id")),
+                                ("order", o.get("order_id") if isinstance(o,dict) else None)):
+                if isinstance(value,str) and value:
+                    identity_charges.setdefault((kind,value),set()).add(pid)
+    collisions={pid for charges in identity_charges.values() if len(charges)>1 for pid in charges}
     products={p:{"candidate_count":0,"gross_cents":0,"fee_cents":0,"net_cents":0} for p in PRICES}
     held=0
     for pid,rows in groups.items():
         try:
             row=rows[0]
-            if any(other!=row for other in rows[1:]) or set(row)!={"payment","order","balance","external_customer_confirmed"}:
+            if pid in collisions:
+                raise ValueError("Shared payment or order identity")
+            # JSON preserves the distinction between booleans and numbers.
+            signature=json.dumps(row,sort_keys=True,allow_nan=False)
+            if any(json.dumps(other,sort_keys=True,allow_nan=False)!=signature for other in rows[1:]) or set(row)!={"payment","order","balance","external_customer_confirmed"}:
                 raise ValueError("Conflicting or invalid evidence")
             p,o,b=row["payment"],row["order"],row["balance"]
             match=review_product_binding(payment=p,order=o,catalog=catalog)
