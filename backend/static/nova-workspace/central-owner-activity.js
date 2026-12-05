@@ -47,13 +47,17 @@
   const growthOutput = document.getElementById("central-growth-output");
   const growthMetrics = document.getElementById("central-growth-metrics");
   const jobOutput = document.getElementById("central-growth-jobs");
+  const executiveButton = document.getElementById("enterprise-activity-refresh");
+  const executiveStatus = document.getElementById("enterprise-activity-status");
+  const executiveFeed = document.getElementById("enterprise-activity-feed");
+  function setActivityStatus(message) { growthOutput.textContent = message; if (executiveStatus) executiveStatus.textContent = message; }
   const jobLabels = {website_audit:"Website Intelligence", sam_discovery:"Federal Procurement",
                      buyer_review:"Buyer Review", procurement_review:"Procurement Review",
                      product_review:"Product Review", revenue_review:"Revenue Review",
                      search_review:"Search Engine Intelligence", funnel_review:"Customer Acquisition",
                      lead_summary_review:"Commercial Lead Intelligence"};
   function renderJobs(data, statuses) {
-    if (!jobOutput) return;
+    if (!jobOutput && !executiveFeed) return;
     const rows = data.latest_job_records;
     if (!Array.isArray(rows) || rows.length > data.recent_record_count ||
         rows.length > Object.keys(jobLabels).length) throw new Error("Invalid job records");
@@ -71,29 +75,35 @@
       return jobLabels[row.job] + " — " + row.status + "\nStarted: " +
         row.started_at + "\nFinished: " + (row.finished_at || "Not recorded");
     });
-    jobOutput.textContent = lines.length ? lines.join("\n\n") : "No recent assignment records.";
+    const message = lines.length ? lines.join("\n\n") : "No recent assignment records.";
+    if (jobOutput) jobOutput.textContent = message;
+    if (executiveFeed) executiveFeed.textContent = message;
   }
   const metricIds = {SUCCEEDED:"central-growth-completed", FAILED:"central-growth-failed",
                      RUNNING:"central-growth-running"};
+  const executiveIds = {SUCCEEDED:"enterprise-activity-completed",FAILED:"enterprise-activity-failed",RUNNING:"enterprise-activity-running"};
   function clearGrowthMetrics() {
     if (growthMetrics) growthMetrics.hidden = true;
     if (jobOutput) jobOutput.textContent = "No assignment records requested.";
-    for (const id of Object.values(metricIds)) {
+    if (executiveFeed) executiveFeed.textContent = "No assignment records requested.";
+    for (const id of [...Object.values(metricIds),...Object.values(executiveIds)]) {
       const node = document.getElementById(id);
       if (node) node.textContent = "—";
     }
   }
   if (growthButton && growthOutput) {
-    growthButton.addEventListener("click", async () => {
+    const refreshActivity = async () => {
+      if (growthButton.disabled) return;
       clearGrowthMetrics();
-      growthOutput.textContent = "Checking Commerce & Growth records...";
+      setActivityStatus("Checking Commerce & Growth records...");
       const getHeaders = () => window.AmiCorSession?.getAuthHeaders?.();
       const headers = getHeaders();
       if (!headers?.Authorization) {
-        growthOutput.textContent = "Sign in with your authorized AMICOR owner account first.";
+        setActivityStatus("Sign in with your authorized AMICOR owner account first.");
         return;
       }
       growthButton.disabled = true;
+      if (executiveButton) executiveButton.disabled = true;
       try {
         const response = await fetch("/api/nova/work/commerce-growth-summary", {
           method: "GET", headers, credentials: "same-origin", cache: "no-store", redirect: "error"
@@ -116,21 +126,25 @@
         for (const [key,id] of Object.entries(metricIds)) {
           const node = document.getElementById(id);
           if (node) node.textContent = String(counts[key]);
+          const executiveNode = document.getElementById(executiveIds[key]);
+          if (executiveNode) executiveNode.textContent = String(counts[key]);
         }
         if (growthMetrics) growthMetrics.hidden = false;
-        growthOutput.textContent = [
+        setActivityStatus([
           "Commerce & Growth — authenticated staging records",
           "Recent records: " + data.recent_record_count,
           "Completed: " + counts.SUCCEEDED,
           "Failed: " + counts.FAILED,
           "Running records: " + counts.RUNNING,
           "Records may be simulated. Live activity, payments and scheduler activation are not verified."
-        ].join("\n");
+        ].join("\n"));
       } catch (_) {
         clearGrowthMetrics();
-        growthOutput.textContent = "Commerce & Growth unavailable. No counts shown; no actions taken.";
-      } finally { growthButton.disabled = false; }
-    });
+        setActivityStatus("Commerce & Growth unavailable. No counts shown; no actions taken.");
+      } finally { growthButton.disabled = false; if (executiveButton) executiveButton.disabled = false; }
+    };
+    growthButton.addEventListener("click", refreshActivity);
+    if (executiveButton) executiveButton.addEventListener("click", refreshActivity);
   }
   const procurementButton = document.getElementById("central-procurement-refresh");
   const procurementOutput = document.getElementById("central-procurement-output");
