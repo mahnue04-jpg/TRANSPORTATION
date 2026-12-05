@@ -109,8 +109,8 @@ test("growth valid empty ledger",async()=>{const h=growthHarness({body:{...growt
 function metricHarness(){
   const elements={}, handlers={};
   let token="Bearer synthetic", body=growthData, status=200, switchSession=false;
-  for(const id of ["central-activity-refresh","central-growth-refresh"]) elements[id]={disabled:false,addEventListener(event,fn){handlers[id]=fn;}};
-  for(const id of ["central-activity-output","central-growth-output","central-growth-completed","central-growth-failed","central-growth-running"]) elements[id]={textContent:"—"};
+  for(const id of ["central-activity-refresh","central-growth-refresh","enterprise-activity-refresh"]) elements[id]={disabled:false,addEventListener(event,fn){handlers[id]=fn;}};
+  for(const id of ["central-activity-output","central-growth-output","central-growth-completed","central-growth-failed","central-growth-running","enterprise-activity-completed","enterprise-activity-failed","enterprise-activity-running","enterprise-activity-status","enterprise-activity-feed"]) elements[id]={textContent:"—"};
   elements["central-growth-metrics"]={hidden:true};
   elements["central-growth-jobs"]={textContent:"No assignment records requested."};
   body={...growthData,latest_job_records:[]};
@@ -119,7 +119,7 @@ function metricHarness(){
     window:{AmiCorSession:{getAuthHeaders:()=>token?{Authorization:token}:{}}},
     fetch:async()=>({status,ok:status===200,json:async()=>{if(switchSession)token="Bearer other";return body;}})
   });
-  return {elements,click:()=>handlers["central-growth-refresh"](),setToken:t=>{token=t;},setBody:b=>{body={latest_job_records:[],...b};},setStatus:s=>{status=s;},switchSession:()=>{switchSession=true;}};
+  return {elements,executiveClick:()=>handlers["enterprise-activity-refresh"](),click:()=>handlers["central-growth-refresh"](),setToken:t=>{token=t;},setBody:b=>{body={latest_job_records:[],...b};},setStatus:s=>{status=s;},switchSession:()=>{switchSession=true;}};
 }
 function assertCleared(h){
   assert.equal(h.elements["central-growth-metrics"].hidden,true);
@@ -242,4 +242,24 @@ test("new commercial assignments appear in authenticated staging activity",async
   const out=h.elements["central-growth-jobs"].textContent;
   for(const label of ["Search Engine Intelligence","Customer Acquisition","Commercial Lead Intelligence"])assert.ok(out.includes(label+" — SUCCEEDED"));
   assert.match(h.elements["central-growth-output"].textContent,/Live activity, payments and scheduler activation are not verified/);
+});
+
+test("executive refresh mirrors validated staging counts and feed",async()=>{
+ const h=metricHarness();
+ h.setBody({...growthData,latest_job_records:[validJob]});
+ await h.executiveClick();
+ for(const [key,value] of [["completed","2"],["failed","1"],["running","1"]])assert.equal(h.elements["enterprise-activity-"+key].textContent,value);
+ assert.match(h.elements["enterprise-activity-feed"].textContent,/Website Intelligence/);
+ assert.match(h.elements["enterprise-activity-status"].textContent,/authenticated staging records/);
+ assert.equal(h.elements["enterprise-activity-refresh"].disabled,false);
+});
+test("executive refresh clears counts and feed on denial or session change",async()=>{
+ for(const mode of ["denied","logout","switch"]){
+  const h=metricHarness();h.setBody({...growthData,latest_job_records:[validJob]});await h.executiveClick();
+  if(mode==="denied")h.setStatus(403);else if(mode==="logout")h.setToken(undefined);else h.switchSession();
+  await h.executiveClick();
+  for(const key of ["completed","failed","running"])assert.equal(h.elements["enterprise-activity-"+key].textContent,"—");
+  assert.doesNotMatch(h.elements["enterprise-activity-feed"].textContent,/Website Intelligence/);
+  assert.equal(h.elements["enterprise-activity-refresh"].disabled,false);
+ }
 });
