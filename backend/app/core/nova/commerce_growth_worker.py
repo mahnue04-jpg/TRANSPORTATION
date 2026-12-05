@@ -7,6 +7,7 @@ from .commerce_growth_dispatch import run_website_job
 from .commerce_growth_search_job import run_search_review
 from .commerce_growth_funnel_job import run_funnel_review
 from .commerce_growth_lead_job import run_lead_summary_review
+from .commerce_growth_revenue_job import run_revenue_review
 from .commerce_growth_funnel_evidence import parse_funnel_evidence
 from .commerce_growth_advisory_job import run_commercial_review
 from .commerce_growth_evidence import parse_commercial_evidence
@@ -21,12 +22,12 @@ from .commerce_growth_postgres_ledger import PostgresExecutionLedger
 from .commerce_growth_postgres_sam import PostgresSamInbox
 from .commerce_growth_postgres_runtime import runtime_connection_factory
 
-def run_once(env, *, now=None, fetcher=None, supplied_reviews=None, supplied_procurement=None, supplied_commercial=None, commercial_evidence=None, sam_fetcher=None, search_fetcher=None, supplied_funnel=None, funnel_evidence=None, supplied_lead_summary=None, postgres_connect=None):
+def run_once(env, *, now=None, fetcher=None, supplied_reviews=None, supplied_procurement=None, supplied_commercial=None, commercial_evidence=None, sam_fetcher=None, search_fetcher=None, supplied_funnel=None, funnel_evidence=None, supplied_lead_summary=None, supplied_financial=None, financial_catalog=None, postgres_connect=None):
     if (env.get("APP_ENV") != "staging" or env.get("AMICOR_ENVIRONMENT") != "staging"
             or env.get("NOVA_COMMERCE_GROWTH_WORKER_ENABLED") != "true"):
         return {"status":"DISABLED"}
     job = env.get("NOVA_COMMERCE_GROWTH_JOB", "website_audit")
-    if job not in {"website_audit", "buyer_review", "procurement_review", "sam_discovery", "product_review", "search_review", "funnel_review", "lead_summary_review"}:
+    if job not in {"website_audit", "buyer_review", "procurement_review", "sam_discovery", "product_review", "search_review", "funnel_review", "lead_summary_review", "revenue_review"}:
         return {"status":"CONFIGURATION_REQUIRED"}
     flag = {
         "website_audit": "NOVA_COMMERCE_GROWTH_WEBSITE_ENABLED",
@@ -37,6 +38,7 @@ def run_once(env, *, now=None, fetcher=None, supplied_reviews=None, supplied_pro
         "search_review": "NOVA_COMMERCE_GROWTH_SEARCH_REVIEW_ENABLED",
         "funnel_review": "NOVA_COMMERCE_GROWTH_FUNNEL_REVIEW_ENABLED",
         "lead_summary_review": "NOVA_COMMERCE_GROWTH_LEAD_SUMMARY_ENABLED",
+        "revenue_review": "NOVA_COMMERCE_GROWTH_REVENUE_REVIEW_ENABLED",
     }[job]
     if env.get(flag) != "true":
         return {"status":"DISABLED"}
@@ -66,6 +68,10 @@ def run_once(env, *, now=None, fetcher=None, supplied_reviews=None, supplied_pro
         return {"status":"CONFIGURATION_REQUIRED"}
     if job == "lead_summary_review" and (not org or not uid or not isinstance(supplied_lead_summary,dict)):
         return {"status":"CONFIGURATION_REQUIRED"}
+    if (supplied_financial is not None or financial_catalog is not None) and job != "revenue_review":
+        return {"status":"CONFIGURATION_REQUIRED"}
+    if job == "revenue_review" and (not org or not uid or not isinstance(supplied_financial,(list,tuple)) or len(supplied_financial)>1000 or not isinstance(financial_catalog,dict)):
+        return {"status":"CONFIGURATION_REQUIRED"}
     search_token = ""
     if job == "search_review":
         search_token = env.get("NOVA_COMMERCE_GROWTH_SEARCH_ACCESS_TOKEN", "")
@@ -78,7 +84,7 @@ def run_once(env, *, now=None, fetcher=None, supplied_reviews=None, supplied_pro
         return {"status":"CONFIGURATION_REQUIRED"}
     if storage == "postgres":
         if (not org or not uid or env.get("NOVA_COMMERCE_GROWTH_POSTGRES_CONFIRMED") != "true"
-                or job not in {"sam_discovery", "website_audit", "buyer_review", "product_review", "search_review", "funnel_review", "lead_summary_review"}):
+                or job not in {"sam_discovery", "website_audit", "buyer_review", "product_review", "search_review", "funnel_review", "lead_summary_review", "revenue_review"}):
             return {"status":"CONFIGURATION_REQUIRED"}
         if job == "buyer_review" and supplied_reviews is None:
             return {"status":"CONFIGURATION_REQUIRED"}
@@ -103,6 +109,8 @@ def run_once(env, *, now=None, fetcher=None, supplied_reviews=None, supplied_pro
         if job == "sam_discovery":
             return run_sam_job(ledger, PostgresSamInbox(postgres_connect, staging_confirmed=True),
                                scope=scope, now=clock, api_key=key, enabled=True, fetcher=sam_fetcher)
+        if job == "revenue_review":
+            return run_revenue_review(ledger, scope=scope, now=clock, records=supplied_financial, catalog=financial_catalog, enabled=True)
         if job == "lead_summary_review":
             return run_lead_summary_review(ledger, scope=scope, now=clock, snapshot=supplied_lead_summary, enabled=True)
         if job == "funnel_review":
@@ -142,6 +150,8 @@ def run_once(env, *, now=None, fetcher=None, supplied_reviews=None, supplied_pro
                                    now=now or datetime.now(timezone.utc),
                                    supplied_records=supplied_procurement, enabled=True)
     ledger = ExecutionLedger(path)
+    if job == "revenue_review":
+        return run_revenue_review(ledger, scope=owner_scope(org, uid), now=now or datetime.now(timezone.utc), records=supplied_financial, catalog=financial_catalog, enabled=True)
     if job == "lead_summary_review":
         return run_lead_summary_review(ledger, scope=owner_scope(org, uid), now=now or datetime.now(timezone.utc), snapshot=supplied_lead_summary, enabled=True)
     if job == "funnel_review":
