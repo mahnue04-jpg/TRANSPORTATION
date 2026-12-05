@@ -18,6 +18,14 @@ services:
         value: staging
       - key: NOVA_WORK_ISOLATED_SCHEMA_INIT
         value: "false"
+      - key: NOVA_WORK_OWNER_ENROLLMENT_APPROVED
+        value: "true"
+      - key: NOVA_WORK_OWNER_ENROLLMENT_EMAIL
+        value: mahnue04@gmail.com
+      - key: NOVA_WORK_AUTOPILOT_OWNER_ORG_ID
+        value: "7ed9a152-0f34-4cb9-a5ec-f87e8c2a6021"
+      - key: NOVA_WORK_AUTOPILOT_OWNER_USER_ID
+        value: "9cf2a583-7b16-4c72-b214-6ab4d9386022"
       - key: NOVA_WORK_ISOLATED_PREFLIGHT_ONLY
         value: "true"
       - key: NOVA_WORK_AUTOPILOT_STAGING_ENABLED
