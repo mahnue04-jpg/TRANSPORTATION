@@ -43,9 +43,9 @@ def _mandatory_screen(job: dict[str, Any]) -> bool:
         return False
     if qual.get("blockers") or qual.get("discovery_band") == "REJECT":
         return False
-    if qual.get("capability_classification") in {"HUMAN_REQUIRED", "CANNOT_PERFORM", "INSUFFICIENT_INFORMATION"}:
+    if qual.get("capability_classification") not in {"CAN_PERFORM", "NEEDS_OWNER_REVIEW"}:
         return False
-    if qual.get("required_license_or_credential") or qual.get("required_physical_presence") is True:
+    if qual.get("required_license_or_credential") or str(qual.get("required_physical_presence") or "").upper() != "NO":
         return False
     if qual.get("fee_required") != "no" or qual.get("eligibility_decision") != "clear":
         return False
