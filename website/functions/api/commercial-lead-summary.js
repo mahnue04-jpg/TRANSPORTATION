@@ -24,13 +24,17 @@ export async function onRequest({request,env}){
   try{
     if(!await authorized(request,env))return respond(403,{ok:false,error:"access_denied"});
     if(new URL(request.url).search)return respond(400,{ok:false,error:"query_not_supported"});
-    if(!env.AMICOR_LEADS)return respond(503,{ok:false,error:"lead_store_unavailable"});
+    const staging=env.NOVA_COMMERCIAL_LEAD_DATA_MODE==="staging";
+    if(!staging&&env.NOVA_COMMERCIAL_LEAD_DATA_MODE!=="live")return respond(503,{ok:false,error:"data_mode_not_configured"});
+    // Staging never falls back to the production binding.
+    const store=staging?env.NOVA_COMMERCIAL_STAGING_LEADS:env.AMICOR_LEADS;
+    if(!store)return respond(503,{ok:false,error:"lead_store_unavailable"});
     let cursor,complete=false;
     const names=new Set();
     for(let i=0;i<5;i++){
       const opts={prefix:"lead:",limit:1000};
       if(cursor)opts.cursor=cursor;
-      const page=await env.AMICOR_LEADS.list(opts);
+      const page=await store.list(opts);
       if(!Array.isArray(page.keys)||page.keys.length>1000)throw new Error("invalid page");
       for(const k of page.keys)if(typeof k.name==="string"&&k.name.startsWith("lead:"))names.add(k.name);
       if(page.list_complete===true){complete=true;break;}
@@ -42,7 +46,7 @@ export async function onRequest({request,env}){
     let unreadable=0,consented=0;
     for(let i=0;i<selected.length;i+=10){
       const batch=await Promise.all(selected.slice(i,i+10).map(async k=>{
-        try{return await env.AMICOR_LEADS.get(k,{type:"json"});}catch{return null;}
+        try{return await store.get(k,{type:"json"});}catch{return null;}
       }));
       for(const value of batch){
         if(!value||typeof value!=="object"||Array.isArray(value)){unreadable++;continue;}
@@ -52,7 +56,7 @@ export async function onRequest({request,env}){
         counts[product]=(counts[product]||0)+1;
       }
     }
-    return respond(200,{ok:true,source:"AMICOR_LEADS",mode:"machine_authenticated_aggregate",
+    return respond(200,{ok:true,source:"AMICOR_LEADS",mode:staging?"staging_machine_aggregate":"machine_authenticated_aggregate",
       listed_keys:names.size,selected_keys:selected.length,unreadable_records:unreadable,
       consented_inquiry_records:consented,product_counts:counts,
       coverage_complete:complete&&names.size<=100&&unreadable===0,
