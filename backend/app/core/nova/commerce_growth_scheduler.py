@@ -51,7 +51,9 @@ def run_tick(env, *, now=None, runner=run_once, preflight=check_database):
             status="FAILED"
         results.append({"job":job,"status":status})
     ok=bool(results) and all(r["status"] in {"SUCCEEDED","DUPLICATE_SUPPRESSED"} for r in results)
-    return {"status":"SUCCEEDED" if ok else "INCOMPLETE","jobs":results,
+    # A configured search-only tick outside its scheduled window is a normal no-op.
+    idle = not results and any(env.get(FLAGS[job]) == "true" for job in JOBS)
+    return {"status":"SUCCEEDED" if ok else ("NOT_DUE" if idle else "INCOMPLETE"),"jobs":results,
             "generated_at":clock.astimezone(timezone.utc).isoformat(),
             "external_submission_authorized":False,"spending_authorized":False,
             "scheduler_activation_verified":False}
@@ -59,7 +61,7 @@ def run_tick(env, *, now=None, runner=run_once, preflight=check_database):
 def main():
     result=run_tick(os.environ)
     print(json.dumps(result,sort_keys=True))
-    return 0 if result["status"]=="SUCCEEDED" else 1
+    return 0 if result["status"] in {"SUCCEEDED", "NOT_DUE"} else 1
 
 if __name__=="__main__":
     raise SystemExit(main())
