@@ -29,7 +29,7 @@ def central_growth_summary(ledger, *, authorized_scope, now, limit=20):
     snapshots = {}
     for row in rows:
         job = row["job"]
-        if job not in {"buyer_review", "funnel_review", "lead_summary_review", "search_review"} or job in snapshots:
+        if job not in {"buyer_review", "funnel_review", "lead_summary_review", "search_review", "revenue_review"} or job in snapshots:
             continue
         counts = row.get("summary")
         required = {"observed", "qualified", "held", "errors"}
@@ -40,7 +40,7 @@ def central_growth_summary(ledger, *, authorized_scope, now, limit=20):
                  and counts["qualified"] <= counts["observed"]
                  and counts["held"] <= counts["observed"]
                  and (job == "buyer_review" or counts["qualified"] == 0)
-                 and (job != "lead_summary_review" or counts["held"] == counts["observed"]))
+                 and (job not in {"lead_summary_review", "revenue_review"} or counts["held"] == counts["observed"]))
         snapshots[job] = {
             "status": "RECORDED_UNVERIFIED" if valid else "UNAVAILABLE",
             "finished_at": row["finished_at"],
