@@ -270,13 +270,22 @@ async def create_durable_csv_job(
     )
     from .operations_starter_payment_binding import require_paid_starter
 
-    require_paid_starter(
-        db,
-        organization_id=str(owner.organization_id),
-        owner_user_id=str(owner.user_id),
-        engagement_id=engagement_id,
-        task_id=task_id,
-    )
+    def authorize_paid_task():
+        # Refresh the identity-map state: a Stripe refund/dispute or scope
+        # change may arrive while the upload is being read or stored.
+        db.expire_all()
+        _check_saved_csv_assignment(
+            db, owner=owner, engagement_id=engagement_id, task_id=task_id,
+        )
+        require_paid_starter(
+            db,
+            organization_id=str(owner.organization_id),
+            owner_user_id=str(owner.user_id),
+            engagement_id=engagement_id,
+            task_id=task_id,
+        )
+
+    authorize_paid_task()
     content = bytearray()
     async for chunk in request.stream():
         if len(content) + len(chunk) > LIMIT_BYTES:
@@ -291,6 +300,7 @@ async def create_durable_csv_job(
             task_id=task_id,
             request_key=request_key or "",
             raw=bytes(content),
+            authorize=authorize_paid_task,
         )
     except durable_csv.CustomerCSVBlocked as exc:
         _durable_error(exc)
@@ -335,6 +345,15 @@ async def durable_csv_review(
         payload = await request.json()
         if not isinstance(payload, dict) or type(payload.get("approve")) is not bool:
             raise HTTPException(400, "Boolean approve required")
+        if payload["approve"]:
+            from .operations_starter_payment_binding import require_paid_starter
+
+            db.expire_all()
+            require_paid_starter(
+                db, organization_id=str(owner.organization_id),
+                owner_user_id=str(owner.user_id),
+                engagement_id=data["engagement_id"], task_id=data["task_id"],
+            )
         return durable_csv.review_job(
             db,
             org=str(owner.organization_id),
