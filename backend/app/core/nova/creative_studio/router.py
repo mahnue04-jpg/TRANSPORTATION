@@ -447,6 +447,62 @@ def first_shot_preflight(
         raise
 
 
+@router.get("/projects/{project_id}/commercial-acceptance-prepare")
+def commercial_acceptance_prepare(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Prepare-only commercial acceptance package. Never submits paid generation."""
+    from app.core.nova.creative_studio.commercial_acceptance import prepare_generation_acceptance
+    from app.core.nova.creative_studio.providers import _resolve_creative_media_url
+
+    _require_owner(user)
+    try:
+        service = get_service(db)
+        project = service._project_or_404(user.user_id, project_id)
+        quote = service.preflight_quote(user.user_id, project_id)
+        assets = service.store.list_assets(project_id, user.user_id)
+        scenes = service.store.list_scenes(project_id, user.user_id)
+        meta = dict(project.metadata or {})
+        video_assets = [
+            asset for asset in assets
+            if str(getattr(asset, "kind", "") or "") in {"video", "presenter_video"}
+        ]
+        latest = video_assets[-1] if video_assets else None
+        asset_meta = dict(getattr(latest, "metadata", None) or {}) if latest else {}
+        private_ref = None
+        sha256 = None
+        if latest is not None:
+            url = str(getattr(latest, "url", "") or "")
+            if url.startswith("private-studio-s3://"):
+                private_ref = url
+            sha256 = asset_meta.get("sha256") or asset_meta.get("content_sha256")
+        package = prepare_generation_acceptance(
+            scenes=scenes,
+            assets=assets,
+            provider_status=video_provider().status(),
+            budget_confirmed=quote.get("owner_budget_confirmed") is True,
+            media_resolver=_resolve_creative_media_url,
+            approved_presenter_image_asset_id=meta.get("approved_genova_image_asset_id"),
+            asset_metadata=asset_meta,
+            private_ref=private_ref,
+            owner_id=user.user_id,
+            project_id=project_id,
+            sha256=sha256 if isinstance(sha256, str) else None,
+        )
+        package["project_id"] = project_id
+        package["project_preflight"] = {
+            "owner_budget_confirmed": quote.get("owner_budget_confirmed") is True,
+            "estimated_total_usd": quote.get("estimated_total_usd"),
+            "paid_render_allowed": quote.get("paid_render_allowed"),
+        }
+        return package
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
 @router.post("/projects/{project_id}/budget-confirm")
 def confirm_project_render_budget(
     project_id: str,
