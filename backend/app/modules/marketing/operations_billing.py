@@ -9,7 +9,13 @@ import json
 import os
 from typing import Any, Protocol
 
-from app.core.nova.billing.operations_catalog import LIVE_OPERATIONS_PRICES
+from app.core.nova.billing.operations_catalog import (
+    LIVE_OPERATIONS_AMOUNTS_CENTS,
+    LIVE_OPERATIONS_DISPLAY_PRICES,
+    LIVE_OPERATIONS_LABELS,
+    LIVE_OPERATIONS_MODES,
+    LIVE_OPERATIONS_PRICES,
+)
 from app.core.nova.signup.stripe_client import (
     STRIPE_HTTP_TIMEOUT_SECONDS,
     is_live_stripe_key,
@@ -33,20 +39,20 @@ AGENT_PLANS: dict[str, dict[str, Any]] = {
         "mode": "free",
     },
     "starter_49": {
-        "label": "$49 Starter Task",
-        "amount_cents": 4900,
-        "mode": "payment",
+        "label": f"{LIVE_OPERATIONS_DISPLAY_PRICES['starter_49']} {LIVE_OPERATIONS_LABELS['starter_49']}",
+        "amount_cents": LIVE_OPERATIONS_AMOUNTS_CENTS["starter_49"],
+        "mode": LIVE_OPERATIONS_MODES["starter_49"],
     },
     "launch_99": {
-        "label": "$99/month Launch Operations",
-        "amount_cents": 9900,
-        "mode": "subscription",
+        "label": f"{LIVE_OPERATIONS_DISPLAY_PRICES['launch_99']}/month {LIVE_OPERATIONS_LABELS['launch_99']}",
+        "amount_cents": LIVE_OPERATIONS_AMOUNTS_CENTS["launch_99"],
+        "mode": LIVE_OPERATIONS_MODES["launch_99"],
         "interval": "month",
     },
     "business_299": {
-        "label": "$299/month Business Operations",
-        "amount_cents": 29900,
-        "mode": "subscription",
+        "label": f"{LIVE_OPERATIONS_DISPLAY_PRICES['business_299']}/month {LIVE_OPERATIONS_LABELS['business_299']}",
+        "amount_cents": LIVE_OPERATIONS_AMOUNTS_CENTS["business_299"],
+        "mode": LIVE_OPERATIONS_MODES["business_299"],
         "interval": "month",
     },
     "not_sure": {

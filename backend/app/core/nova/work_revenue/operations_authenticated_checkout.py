@@ -15,6 +15,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.auth import UserContext, get_current_user_context
+from app.core.nova.billing.operations_catalog import (
+    LIVE_OPERATIONS_AMOUNTS_CENTS,
+    LIVE_OPERATIONS_LABELS,
+    PAID_OPERATIONS_PACKAGES,
+)
 from app.core.nova.work_revenue.operations_acceptance import (
     acceptance_checkout_active,
     acceptance_checkout_scope,
@@ -31,31 +36,21 @@ from app.db.session import get_db
 
 router = APIRouter(prefix="/api/nova/operations", tags=["nova-operations-checkout"])
 
+_PACKAGE_LANES = {
+    "starter": "saas",
+    "starter_49": "marketing",
+    "launch_99": "marketing",
+    "business_299": "marketing",
+}
+
 AUTHENTICATED_PACKAGES = {
-    "starter": {
-        "label": "Starter Plan",
-        "amount_cents": 999,
-        "lane": "saas",
-        "billing_plan_key": "starter",
-    },
-    "starter_49": {
-        "label": "Starter Task",
-        "amount_cents": 4900,
-        "lane": "marketing",
-        "billing_plan_key": "starter_49",
-    },
-    "launch_99": {
-        "label": "Launch Operations",
-        "amount_cents": 9900,
-        "lane": "marketing",
-        "billing_plan_key": "launch_99",
-    },
-    "business_299": {
-        "label": "Business Operations",
-        "amount_cents": 29900,
-        "lane": "marketing",
-        "billing_plan_key": "business_299",
-    },
+    package: {
+        "label": LIVE_OPERATIONS_LABELS[package],
+        "amount_cents": LIVE_OPERATIONS_AMOUNTS_CENTS[package],
+        "lane": _PACKAGE_LANES[package],
+        "billing_plan_key": package,
+    }
+    for package in PAID_OPERATIONS_PACKAGES
 }
 
 _ACCOUNT_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")

@@ -10,7 +10,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-LIMITS = {"starter_49": 1, "launch_99": 3, "business_299": 10}
+from app.core.nova.billing.operations_catalog import PACKAGE_TASK_ALLOWANCES
+
+# Managed-task ceilings for packages that accept reserved work (excludes starter=0).
+LIMITS = {
+    plan: int(allowance)
+    for plan, allowance in PACKAGE_TASK_ALLOWANCES.items()
+    if allowance > 0
+}
 SUBSCRIPTIONS = frozenset({"launch_99", "business_299"})
 
 

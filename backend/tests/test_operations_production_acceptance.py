@@ -118,15 +118,39 @@ def test_free_scope_check_never_requires_checkout_or_revenue(clear_ops):
 
 
 def test_catalog_covers_exact_four_paid_prices():
+    from app.core.nova.billing.operations_catalog import (
+        LIVE_OPERATIONS_AMOUNTS_CENTS,
+        PACKAGE_TASK_ALLOWANCES,
+    )
+    from app.core.nova.work_revenue.operations_authenticated_checkout import (
+        AUTHENTICATED_PACKAGES,
+    )
+    from app.core.nova.work_revenue.operations_package_allowances import LIMITS
+
     assert LIVE_OPERATIONS_PRICES == {
         "starter": "price_1UfWpDBCDlIbm4gm7kY4yIva",
         "starter_49": "price_1URDdoBCDlIbm4gmtQqEQgey",
         "launch_99": "price_1UfWrXBCDlIbm4gmsdgH2js5",
         "business_299": "price_1UfWsqBCDlIbm4gm8dVahkxS",
     }
+    assert LIVE_OPERATIONS_AMOUNTS_CENTS == {
+        "starter": 999,
+        "starter_49": 4900,
+        "launch_99": 9900,
+        "business_299": 29900,
+    }
+    assert PACKAGE_TASK_ALLOWANCES == {
+        "starter": 0,
+        "starter_49": 1,
+        "launch_99": 3,
+        "business_299": 10,
+    }
     assert AGENT_PLANS["starter_49"]["amount_cents"] == 4900
     assert AGENT_PLANS["launch_99"]["amount_cents"] == 9900
     assert AGENT_PLANS["business_299"]["amount_cents"] == 29900
+    for plan, amount in LIVE_OPERATIONS_AMOUNTS_CENTS.items():
+        assert AUTHENTICATED_PACKAGES[plan]["amount_cents"] == amount
+    assert LIMITS == {"starter_49": 1, "launch_99": 3, "business_299": 10}
 
 
 def test_live_checkout_payloads_use_catalog_prices(clear_ops, monkeypatch):

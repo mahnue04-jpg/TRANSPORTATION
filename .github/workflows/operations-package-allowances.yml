@@ -59,6 +59,8 @@ jobs:
           raise SystemExit(pytest.main([
               "-q", "--noconftest", "tests/test_operations_package_allowances.py",
               "tests/test_operations_package_usage_ledger.py",
+              "tests/test_operations_catalog_drift.py",
+              "tests/test_operations_supervised_customer_journey.py",
               "tests/test_starter_self_service.py",
               "tests/test_subscription_reversal_evidence.py",
               "tests/test_operations_subscription_entitlement.py",

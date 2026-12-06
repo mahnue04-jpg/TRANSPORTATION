@@ -7,12 +7,17 @@ No managed task, delivery grant, premium tool or trial is included.
 from datetime import datetime
 import os
 
+from app.core.nova.billing.operations_catalog import (
+    LIVE_OPERATIONS_PRICES,
+    PACKAGE_TASK_ALLOWANCES,
+)
+
 from .paid_access_policy import allows_paid_plan
 
-LIVE_STARTER_PRICE = "price_1UfWpDBCDlIbm4gm7kY4yIva"
+LIVE_STARTER_PRICE = LIVE_OPERATIONS_PRICES["starter"]
 
 FEATURES = frozenset({"basic_workspace", "task_planning", "templates", "self_service_assistance"})
-MANAGED_TASKS_INCLUDED = 0
+MANAGED_TASKS_INCLUDED = PACKAGE_TASK_ALLOWANCES["starter"]
 
 
 def allows_starter_feature(*, feature: str, tenant_id: str,

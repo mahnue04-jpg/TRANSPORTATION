@@ -6,15 +6,18 @@ execute work, or open a payment.
 
 from __future__ import annotations
 
-from app.core.nova.work_revenue.operations_package_allowances import LIMITS
+from app.core.nova.billing.operations_catalog import (
+    PACKAGE_TASK_ALLOWANCES,
+    PAID_OPERATIONS_PACKAGES,
+)
 
-PACKAGES = ("starter", "starter_49", "launch_99", "business_299")
+PACKAGES = PAID_OPERATIONS_PACKAGES
 
 
 def customer_fulfillment(package: str) -> dict:
     if package not in PACKAGES:
         raise ValueError("Unknown Operations package")
-    allowance = 0 if package == "starter" else int(LIMITS[package])
+    allowance = int(PACKAGE_TASK_ALLOWANCES[package])
     if package == "starter":
         from app.core.nova.billing.starter_authenticated_access import starter_access_mode
 

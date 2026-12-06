@@ -34,6 +34,11 @@ Keep NOVA_STRIPE_LIVE_ENABLED=false. No keys or signing secrets in GitHub. No re
 | Launch Operations | `price_1UfWrXBCDlIbm4gmsdgH2js5` | 9900 | monthly subscription |
 | Business Operations | `price_1UfWsqBCDlIbm4gm8dVahkxS` | 29900 | monthly subscription |
 
+Canonical runtime constants live in `backend/app/core/nova/billing/operations_catalog.py`
+(`LIVE_OPERATIONS_PRICES`, `LIVE_OPERATIONS_AMOUNTS_CENTS`, `PACKAGE_TASK_ALLOWANCES`).
+Package allowance policy imports those ceilings; `tests/test_operations_catalog_drift.py`
+fails CI if code or this inventory drifts from $9.99 / $49 / $99 / $299.
+
 Owner supplied all four identifiers after creating or confirming the products in the live dashboard. Support email saved and hosted portal activated per owner confirmation. Live API verification of price objects, portal configuration and link-to-price association remains pending. This inventory is documentation only, not runtime configuration. Never substitute these IDs into sandbox tests. Live checkout and public links remain disabled pending all release gates above.
 
 ## Deployment configuration checklist (not applied)
