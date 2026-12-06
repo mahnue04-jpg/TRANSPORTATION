@@ -451,3 +451,59 @@ def test_no_consent_blocks_handoff(db_session, monkeypatch):
         assert denied.status_code == 409
         assert client.get("/api/nova/growth-agent/leads").json()["leads"] == []
         record["consent"] = True
+
+
+def test_marketing_opt_out_after_intake_preserves_transactional(db_session, monkeypatch):
+    """E2E: consented intake → CRM → marketing opt-out suppresses follow-up, not ack."""
+    monkeypatch.setenv("NOVA_GROWTH_AGENT_DEMO_MODE", "true")
+    monkeypatch.setenv("NOVA_GROWTH_SYNTHETIC_INQUIRY_HANDOFF", "true")
+    monkeypatch.setattr(
+        website_inquiries,
+        "resolve_org",
+        lambda user, requested=None: ORG,
+    )
+    svc = GrowthAgentService(db_session)
+    _ready_profile(svc, ORG)
+    app, key, _record = _build_client(db_session, owner=_owner())
+    with TestClient(app) as client:
+        handoff = client.post(
+            "/api/nova/growth-agent/website-inquiries/handoff",
+            json={"source_key": key},
+        )
+        assert handoff.status_code == 200, handoff.text
+        contact_id = handoff.json()["contact_id"]
+
+    svc.record_consent(
+        ORG,
+        contact_id=contact_id,
+        channel="email",
+        purpose="marketing",
+        status="opted_out",
+        collection_source="owner_opt_out",
+        actor_user_id="journey-owner",
+    )
+    db_session.commit()
+    from app.core.nova.growth_agent.models import GaContact
+
+    row = svc._org_query(GaContact, ORG).filter_by(id=contact_id).one()
+    assert row.do_not_contact is False
+
+    mkt = svc.preview_workflow(ORG, workflow_code="post_service_followup", contact_id=contact_id)
+    suppressed = svc.approve_and_execute_workflow(
+        ORG,
+        run_id=mkt["run_id"],
+        dry_run=True,
+        idempotency_key=f"journey-optout-mkt-{contact_id}",
+    )
+    assert suppressed["status"] == "suppressed" or any(
+        a.get("status") == "suppressed" for a in suppressed.get("attempts", [])
+    )
+    ack = svc.preview_workflow(ORG, workflow_code="inquiry_ack", contact_id=contact_id)
+    executed = svc.approve_and_execute_workflow(
+        ORG,
+        run_id=ack["run_id"],
+        dry_run=True,
+        idempotency_key=f"journey-optout-ack-{contact_id}",
+    )
+    assert executed["status"] == "completed"
+    assert any(a.get("status") == "sent_mock" for a in executed["attempts"])

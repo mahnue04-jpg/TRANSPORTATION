@@ -465,3 +465,94 @@ def test_simulator_labeled_and_signed(db):
     assert all(step["meta"]["simulated"] is True for step in journey)
     assert journey[0]["meta"]["label"] == SIMULATOR_LABEL
     assert journey[0]["status"] == "processed"
+
+
+def test_interrupt_and_turn_complete_no_crm_mutation(db):
+    org = "org-turn"
+    mapping = _mapping(db, org=org, number="+15555550333")
+    ops = MockVoiceOps(org)
+    call_sid = "SIMturn-abc123"
+    # Shared CallSid across turn control events.
+    journey = run_labeled_simulator_journey(
+        db,
+        url=WEBHOOK_URL,
+        to_number="+15555550333",
+        growth_ops=ops,
+        steps=[
+            {
+                "event_type": "faq_answer",
+                "question": "hours?",
+                "event_id": "sim-turn-faq",
+                "CallSid": call_sid,
+            },
+            {
+                "event_type": "interrupt",
+                "event_id": "sim-turn-interrupt",
+                "CallSid": call_sid,
+                "turn_id": "t1",
+            },
+            {
+                "event_type": "turn_complete",
+                "event_id": "sim-turn-complete",
+                "CallSid": call_sid,
+                "turn_id": "t2",
+            },
+        ],
+    )
+    assert journey[1]["status"] == "processed"
+    assert journey[1]["result"]["interrupted"] is True
+    assert journey[1]["result"]["crm_mutated"] is False
+    assert journey[2]["result"]["turn_complete"] is True
+    assert journey[2]["result"]["crm_mutated"] is False
+    # CRM mutation ops were only faq (no book/cancel from turn control).
+    assert [c[0] for c in ops.calls] == ["faq_answer"]
+    session = (
+        db.query(GaVoiceSession)
+        .filter_by(organization_id=org, call_sid=call_sid)
+        .one()
+    )
+    assert session.status == "active"
+    assert session.usage_count == 3
+    # Replay interrupt event_id is deduped.
+    crafted = craft_signed_simulator_webhook(
+        url=WEBHOOK_URL,
+        to_number="+15555550333",
+        event_type="interrupt",
+        extra={"CallSid": call_sid, "event_id": "sim-turn-interrupt", "turn_id": "t1"},
+    )
+    replay = receive_inbound_webhook(
+        db,
+        url=WEBHOOK_URL,
+        params=crafted["params"],
+        signature_header=crafted["signature"],
+        auth_token=crafted["auth_token"],
+        growth_ops=ops,
+        simulator_mode=True,
+    )
+    assert replay["status"] == "duplicate"
+    assert mapping.organization_id == org
+
+
+def test_interrupt_denied_after_handoff(db):
+    org = "org-closed"
+    mapping = _mapping(db, org=org, number="+15555550444")
+    ops = MockVoiceOps(org)
+    session = get_or_create_session(
+        db,
+        organization_id=org,
+        provider="twilio",
+        call_sid="SIMclosed-1",
+        caller_phone="+15555550100",
+    )
+    session.status = "handed_off"
+    db.flush()
+    with pytest.raises(GrowthAgentError) as exc:
+        process_inbound_event(
+            db,
+            mapping=mapping,
+            session=session,
+            event_type="interrupt",
+            payload={"turn_id": "x"},
+            growth_ops=ops,
+        )
+    assert exc.value.code == "VOICE_SESSION_CLOSED"

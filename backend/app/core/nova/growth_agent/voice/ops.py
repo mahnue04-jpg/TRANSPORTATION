@@ -213,6 +213,10 @@ def intent_to_event_type(intent: str | None, utterance: str | None = None) -> st
         return "capture_lead"
     if any(k in text for k in ("human", "handoff", "agent", "representative", "person")):
         return "create_handoff"
+    if any(k in text for k in ("interrupt", "barge", "stop talking", "hold on")):
+        return "interrupt"
+    if any(k in text for k in ("turn_complete", "done speaking", "end turn", "finished")):
+        return "turn_complete"
     if any(k in text for k in ("hour", "faq", "price", "cost", "where", "what", "when", "general")):
         return "faq_answer"
     if raw in {
@@ -223,6 +227,8 @@ def intent_to_event_type(intent: str | None, utterance: str | None = None) -> st
         "reschedule",
         "cancel",
         "create_handoff",
+        "turn_complete",
+        "interrupt",
     }:
         return raw
     return "faq_answer"

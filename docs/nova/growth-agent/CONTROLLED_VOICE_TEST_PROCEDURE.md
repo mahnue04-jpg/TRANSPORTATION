@@ -38,14 +38,19 @@ Every payload must carry `simulated=true` and label `SIMULATED_VOICE_WEBHOOK`.
    CRM contact id returned; no live SMS.
 4. **Availability** — `event_type=check_availability`. Expect synthetic slots;
    `calendar_sync.live` must remain false.
-5. **Book / confirm** — authorized appointment ids only; unauthorized ids denied.
-6. **Handoff** — `event_type=create_handoff` writes `nova_ga_handoff_requests`
-   with redacted payload; owner can acknowledge later.
-7. **Replay protection** — resubmit the same `event_id`; expect dedupe, no
+5. **Interrupt / turn** — `event_type=interrupt` then `turn_complete` on the
+   same CallSid. Expect `crm_mutated=false`; session moves interrupted → active.
+6. **Book / confirm** — authorized appointment ids only; unauthorized ids denied.
+7. **Handoff** — `event_type=create_handoff` writes `nova_ga_handoff_requests`
+   with redacted payload; owner can acknowledge later. Interrupt after handoff
+   returns `VOICE_SESSION_CLOSED`.
+8. **Replay protection** — resubmit the same `event_id`; expect dedupe, no
    double CRM write.
-8. **Kill switch** — set mapping.kill_switch=true; next webhook denied.
-9. **Auth negatives** — missing/invalid Twilio signature → reject; unknown
+9. **Kill switch** — set mapping.kill_switch=true; next webhook denied.
+10. **Auth negatives** — missing/invalid Twilio signature → reject; unknown
    called number → reject; REAL_VOICE path never entered.
+
+See also `ONE_CALL_ACCEPTANCE_RUNBOOK.md` for the single-call acceptance sequence.
 
 ## Pass criteria
 

@@ -32,9 +32,12 @@ _ALLOWED_EVENT_TYPES = frozenset(
         "reschedule",
         "cancel",
         "create_handoff",
+        "turn_complete",
+        "interrupt",
     }
 )
 _MUTATION_EVENT_TYPES = frozenset({"reschedule", "cancel"})
+_SESSION_CONTROL_EVENT_TYPES = frozenset({"turn_complete", "interrupt"})
 
 
 @runtime_checkable
@@ -414,6 +417,34 @@ def process_inbound_event(
             summary=str(payload.get("summary") or ""),
         )
         session.status = "handed_off"
+    elif action == "turn_complete":
+        # Mark a barge-in-safe turn boundary; no CRM mutation.
+        if session.status not in {"handed_off", "ended", "killed"}:
+            session.status = "active"
+        turn_id = str(payload.get("turn_id") or payload.get("SequenceNumber") or "")
+        result = {
+            "turn_complete": True,
+            "turn_id": turn_id or None,
+            "session_status": session.status,
+            "crm_mutated": False,
+        }
+    elif action == "interrupt":
+        # Caller barge-in / interruption: cancel in-progress agent turn, keep session.
+        if session.status in {"handed_off", "ended", "killed"}:
+            raise GrowthAgentError(
+                "VOICE_SESSION_CLOSED",
+                "Cannot interrupt a closed voice session",
+                http_status=409,
+            )
+        interrupted_turn = str(payload.get("turn_id") or payload.get("interrupted_turn_id") or "")
+        session.status = "interrupted"
+        result = {
+            "interrupted": True,
+            "interrupted_turn_id": interrupted_turn or None,
+            "session_status": session.status,
+            "crm_mutated": False,
+            "resume_hint": "await_caller_or_turn_complete",
+        }
     else:
         raise GrowthAgentError("VOICE_EVENT_UNSUPPORTED", f"Unsupported voice event: {action}")
 
