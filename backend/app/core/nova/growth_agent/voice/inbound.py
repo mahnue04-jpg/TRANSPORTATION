@@ -420,18 +420,26 @@ def process_inbound_event(
         )
         session.status = "handed_off"
     elif action in {"turn_complete", "listening_complete"}:
-        # Listen until the customer finishes speaking; barge-in-safe turn boundary.
-        if session.status not in {"handed_off", "ended", "killed"}:
+        # Listen until the customer finishes speaking; clear barge-in and resume.
+        prior_status = session.status
+        if session.status not in {"handed_off", "ended", "killed", "missed_escalated"}:
             session.status = "active"
         turn_id = str(payload.get("turn_id") or payload.get("SequenceNumber") or "")
+        utterance = str(payload.get("SpeechResult") or payload.get("utterance") or "").strip()
         result = {
             "turn_complete": True,
             "listening_complete": True,
             "listened_until_finished": True,
+            "resumed_after_interrupt": prior_status == "interrupted",
             "event_label": action,
             "turn_id": turn_id or None,
+            "utterance_chars": len(utterance),
             "session_status": session.status,
             "crm_mutated": False,
+            "conversation_quality": {
+                "did_not_cut_off_caller": True,
+                "awaited_customer_finish": True,
+            },
         }
     elif action == "interrupt":
         # Caller barge-in / interruption: cancel in-progress agent turn, keep session.

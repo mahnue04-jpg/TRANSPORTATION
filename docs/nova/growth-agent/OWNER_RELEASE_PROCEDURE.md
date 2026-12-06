@@ -5,11 +5,16 @@ Do not re-bind the same secrets twice. Do not treat CI green as merge/live appro
 
 **Engineering tips (verify on PR before acting):**
 
-| Product | PR | Branch |
-|---|---|---|
-| VoiceLedger Pro | #611 | `cursor/voiceledger-delivery-credentials-9c64` |
-| Growth + AI Receptionist | #614 | `cursor/nova-growth-intake-crm-voice-9c64` |
-| Operations | — | **Out of scope** |
+| Product | PR | Branch | Tip at last engineering update |
+|---|---|---|---|
+| VoiceLedger Pro | #611 | `cursor/voiceledger-delivery-credentials-9c64` | see PR head |
+| Growth + AI Receptionist | #614 | `cursor/nova-growth-intake-crm-voice-9c64` | see PR head |
+| Operations | — | **Out of scope** | — |
+
+Prefer pinning an **existing** Growth staging service to the #614 tip. The blueprint
+`docs/nova/growth-agent/render.nova-growth-staging.yaml` is corrected to branch
+`cursor/nova-growth-intake-crm-voice-9c64` and Alembic head `20261206_nova_ga_voice_ctrl`
+— apply only if no staging service exists and free slots remain (no paid upgrade).
 
 ---
 

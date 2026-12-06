@@ -1,12 +1,16 @@
-# Isolated Nova Growth Agent STAGING blueprint (PR #490 / #485)
+# Isolated Nova Growth Agent STAGING blueprint (PR #614 commercial release)
 #
 # OWNER APPROVAL REQUIRED before applying in the Render Dashboard.
+# Prefer PINNING an existing staging service to the #614 tip instead of creating
+# a new service (avoids additional spend). Only apply this blueprint when no
+# staging service exists AND free-plan slots are available.
 # Do NOT point this at production amicor-health-isf-db.
-# Do NOT enable live messaging, AI, Stripe charges, or retention deletion.
+# Do NOT enable live messaging, AI, Stripe charges, Twilio, or retention deletion.
 #
 # Suggested apply path (owner):
-#   Render → New → Blueprint → this file from branch tip
-#   Confirm free plan availability; if free slots are exhausted, STOP and approve paid cost explicitly.
+#   Prefer: Render → existing Growth staging → Manual Deploy → #614 tip SHA
+#   Else: Render → New → Blueprint → this file from branch tip
+#   Confirm free plan availability; if free slots are exhausted, STOP (no paid upgrade).
 #
 # Expected public URL after provision (Render assigns exact host):
 #   https://amicor-nova-growth-staging.onrender.com/nova/growth
@@ -23,11 +27,11 @@ services:
     runtime: python
     plan: free
     rootDir: backend
-    branch: cursor/nova-growth-agent-mvp-1565
+    branch: cursor/nova-growth-intake-crm-voice-9c64
     buildCommand: pip install --upgrade -r requirements.txt
-    # Growth Agent migrations only through retention schedule revision.
+    # Head includes voice/handoff tables required for AI Receptionist simulator.
     # Does not rename or touch production amicor-health-isf hostname/service.
-    releaseCommand: alembic upgrade 20261112_nova_ga_retention
+    releaseCommand: alembic upgrade 20261206_nova_ga_voice_ctrl
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /api/health/readiness
     envVars:
@@ -63,13 +67,15 @@ services:
         sync: false
       - key: NOVA_GROWTH_AGENT_BACKGROUND_WORKER
         value: "true"
+      - key: NOVA_GROWTH_AGENT_VOICE_SIMULATOR
+        value: "true"
       - key: NOVA_GROWTH_AGENT_RETENTION_SCHEDULE_ENABLED
         value: "true"
       - key: NOVA_GROWTH_AGENT_RETENTION_DELETE_ENABLED
         value: "false"
       - key: NOVA_STRIPE_LIVE_ENABLED
         value: "false"
-      # Explicitly leave live provider secrets unset on this service.
+      # Explicitly leave live provider / Twilio / Stripe live secrets unset.
       - key: DB_POOL_SIZE
         value: "2"
       - key: DB_MAX_OVERFLOW

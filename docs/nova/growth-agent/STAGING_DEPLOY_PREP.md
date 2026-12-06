@@ -6,7 +6,7 @@
 
 | Artifact | Purpose |
 |---|---|
-| `render.nova-growth-staging.yaml` | Free-plan isolated staging blueprint (owner apply only) |
+| `render.nova-growth-staging.yaml` | Free-plan blueprint updated for #614 branch + Alembic `20261206_nova_ga_voice_ctrl` + voice simulator flag. Prefer pin-existing over create. |
 | `RENDER_STAGING_OWNER_APPROVAL.md` | Cost gate before any paid Render resource |
 | `OWNER_STAGING_CHECKLIST.md` | Synthetic CRM/booking/mock-worker acceptance |
 | Alembic `20261206_nova_ga_voice_ctrl` | Voice/handoff tables; prod DDL locked |
@@ -32,12 +32,15 @@ production lock skips DDL.
 
 1. Confirm exact-head CI green on `cursor/nova-growth-intake-crm-voice-9c64`.
 2. Prefer pinning an **existing** approved Growth staging service to the tip SHA.
-   Do **not** create new paid Render resources without the wording in
-   `RENDER_STAGING_OWNER_APPROVAL.md`.
+   Do **not** create new paid Render resources. Free blueprint only if no service
+   exists and free slots remain (`RENDER_STAGING_OWNER_APPROVAL.md`).
 3. Backup staging Postgres (`pg_dump`) before Alembic upgrade.
-4. Apply migrations with owner approval; never delete the original Growth staging DB.
-5. Keep live email/SMS/AI/Stripe/Twilio **unset or hard-off**.
+4. Apply migrations through `20261206_nova_ga_voice_ctrl` with owner approval;
+   never delete the original Growth staging DB.
+5. Keep live email/SMS/AI/Stripe/Twilio **unset or hard-off**; simulator may be on.
 6. Run `OWNER_STAGING_CHECKLIST.md` + `ONE_CALL_ACCEPTANCE_RUNBOOK.md` (simulator only).
+7. Confirm Central Intelligence `GET /api/nova/commercial-products` shows Growth
+   activity/readiness signals (`commercial_sale: BLOCKED`).
 
 ## Rollback
 

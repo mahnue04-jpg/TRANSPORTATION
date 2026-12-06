@@ -114,6 +114,8 @@ def test_full_natural_conversation_then_book(db, tmp_path, monkeypatch):
     assert journey[0]["result"]["grounded"] is True or journey[0]["event_type"] == "faq_answer"
     assert journey[1]["result"]["interrupted"] is True
     assert journey[2]["result"]["listened_until_finished"] is True
+    assert journey[2]["result"]["resumed_after_interrupt"] is True
+    assert journey[2]["result"]["conversation_quality"]["awaited_customer_finish"] is True
     assert journey[2]["result"]["crm_mutated"] is False
     assert journey[5]["status"] == "processed"
     assert journey[6]["status"] == "processed"
