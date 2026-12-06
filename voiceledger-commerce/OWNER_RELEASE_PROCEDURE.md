@@ -38,6 +38,7 @@ Service: `voiceledger-checkout-validation-562` only.
 4. Owner-run hosted isolation: package SHA match; reserved buckets 403; chargeback revokes; no secret echo.
 5. Optional: set `NOVA_NCI_REPORT_PATH` so entitlement/download/recovery events append as NCI-shaped JSON.
 6. Customer acceptance criteria: `CUSTOMER-ACCEPTANCE.md`. Offline prep: `python3 verify_release_prep.py`.
+7. Before claiming hosted preview acceptance, run `python3 staging_drift_check.py <staging-url>` — exit 0 only when 1.7.0-rc.1 markers and 15 languages are present (today’s public staging still serves v1.6; redeploy tip first).
 
 Rollback: `OPERATOR-MIGRATION-ROLLBACK.md`. Security: `SECURITY-RELEASE-PREP.md`.
 
