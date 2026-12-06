@@ -20,6 +20,7 @@
       <a href="/nova/today">Today</a>
       <a href="/nova/work">Work</a>
       <a href="/nova/creative">Creative</a>
+      <a href="/nova/workspace">Workspace</a>
       <a href="/nova/growth" aria-current="page">Growth</a>
     </nav>
   </header>
@@ -57,16 +58,16 @@
             <option>America/Los_Angeles</option>
           </select>
         </label>
-        <label>Plan
-          <select id="biz-plan">
-            <option value="starter">Starter (unlaunched)</option>
-            <option value="growth">Growth (unlaunched)</option>
-            <option value="pro">Pro (unlaunched)</option>
+        <label>Plan (configuration only — not for sale)
+          <select id="biz-plan" aria-description="Plans are unlaunched; selecting does not purchase">
+            <option value="starter">Starter (unlaunched — config only)</option>
+            <option value="growth">Growth (unlaunched — config only)</option>
+            <option value="pro">Pro (unlaunched — config only)</option>
           </select>
         </label>
         <label>Contact email<input id="biz-email" type="email" /></label>
         <label>Handoff phone<input id="biz-phone" /></label>
-        <label class="full">Operating hours (JSON)<textarea id="biz-hours">{"mon_fri":"09:00-17:00"}</textarea></label>
+        <label class="full">Operating hours note (stored on profile; availability slots use Mon–Fri 09:00–17:00 rules seeded on activate)<textarea id="biz-hours">{"mon_fri":"09:00-17:00","note":"Slots come from availability rules, not this free-form JSON"}</textarea></label>
         <label class="full">Services (JSON)<textarea id="biz-services">[{"code":"consult","name":"Consultation","duration_minutes":30}]</textarea></label>
         <label class="full">FAQs (JSON)<textarea id="biz-faqs">[{"id":"faq_hours","question":"What are your hours?","keywords":["hours"],"answer":"Mon–Fri 9–5 local time."}]</textarea></label>
       </form>
@@ -79,6 +80,18 @@
         <button type="button" id="resume-agent" class="secondary">Resume</button>
       </div>
       <pre id="setup-preview" class="hint" aria-live="polite"></pre>
+      <div id="setup-checklist" class="hint" aria-live="polite">Sign in to load onboarding checklist.</div>
+    </section>
+
+    <section class="panel" aria-label="Commercial readiness">
+      <h2>Commercial readiness &amp; Central Intelligence</h2>
+      <p class="hint">Verified readiness only. Commercial sale stays BLOCKED. Live payments and telephony remain off.</p>
+      <div class="actions">
+        <button type="button" id="refresh-readiness" class="secondary">Refresh readiness</button>
+        <button type="button" id="refresh-ci-products" class="secondary">Refresh CI commercial products</button>
+      </div>
+      <pre id="readiness-out" class="hint" aria-live="polite"></pre>
+      <pre id="ci-products-out" class="hint" aria-live="polite"></pre>
     </section>
 
     <section class="panel" aria-label="Analytics">
@@ -104,7 +117,7 @@
 
     <section class="panel" aria-label="Inbox">
       <h2>Inbox</h2>
-      <p class="hint">Conversations tagged AI or human. Review, hand off, or pause.</p>
+      <p class="hint">Conversations tagged AI or human. “Mark handed to human” updates conversation handler only. Open Handoff queue below for durable owner requests.</p>
       <div class="actions">
         <button type="button" id="refresh-inbox" class="secondary">Refresh</button>
       </div>
@@ -143,9 +156,53 @@
       </form>
     </section>
 
+    <section class="panel" aria-label="Handoff queue">
+      <h2>Handoff queue</h2>
+      <p class="hint">Durable owner handoff requests (separate from Inbox “Mark handed to human”).</p>
+      <div class="actions">
+        <button type="button" id="refresh-handoffs" class="secondary">Refresh handoffs</button>
+      </div>
+      <div id="handoffs" class="empty">No handoffs yet.</div>
+    </section>
+
+    <section class="panel" aria-label="AI Receptionist simulator">
+      <h2>AI Receptionist (simulator)</h2>
+      <p class="hint"><strong>SIMULATED — not proof of live phone operation.</strong> Requires <code>NOVA_GROWTH_AGENT_VOICE_SIMULATOR=true</code>. Live Twilio / REAL_VOICE stay hard-off.</p>
+      <div class="grid-2">
+        <label>Called number<input id="voice-called" value="+15555550100" /></label>
+        <label>Caller number<input id="voice-caller" value="+15555550199" /></label>
+        <label>Intent
+          <select id="voice-intent">
+            <option value="faq">FAQ</option>
+            <option value="listen">Natural listening</option>
+            <option value="interrupt">Interrupt</option>
+            <option value="missed_call">Missed-call capture</option>
+            <option value="book">Book appointment</option>
+            <option value="handoff">Escalation / handoff</option>
+          </select>
+        </label>
+        <label>Utterance<input id="voice-utterance" placeholder="What are your hours?" /></label>
+        <label>Service code<input id="voice-service" value="consult" /></label>
+        <label>Slot start UTC<input id="voice-slot" placeholder="ISO (for book)" /></label>
+      </div>
+      <div class="actions">
+        <button type="button" id="run-voice-sim">Run simulator</button>
+      </div>
+      <pre id="voice-sim-out" class="hint" aria-live="polite"></pre>
+    </section>
+
+    <section class="panel" aria-label="Appointments">
+      <h2>Appointments</h2>
+      <p class="hint">Owner list from durable storage. Cancel/reschedule still uses the booking tools below with the selected id.</p>
+      <div class="actions">
+        <button type="button" id="refresh-appointments" class="secondary">Refresh appointments</button>
+      </div>
+      <div id="appointments" class="empty">No appointments yet.</div>
+    </section>
+
     <section class="panel" aria-label="Booking and workflows">
       <h2>Booking &amp; workflows</h2>
-      <p class="hint">First-party scheduling + consent-gated mock delivery. Dry-run by default. Cancel / rebook / reschedule supported.</p>
+      <p class="hint">First-party scheduling + consent-gated mock delivery. Dry-run by default. Availability is Mon–Fri 09:00–17:00 after activation — weekends return no slots. Cancel / rebook / reschedule supported.</p>
       <div class="grid-2">
         <label>Contact id<input id="wf-contact" /></label>
         <label>Service code<input id="book-service" value="consult" /></label>
@@ -160,7 +217,7 @@
         <button type="button" id="cancel-appt" class="secondary">Cancel appointment</button>
         <button type="button" id="reschedule-appt" class="secondary">Reschedule</button>
         <button type="button" id="preview-reminder" class="secondary">Preview reminder workflow</button>
-        <button type="button" id="exec-reminder" class="secondary">Approve dry-run</button>
+        <button type="button" id="exec-reminder" class="secondary">Execute reminder (dry-run only)</button>
         <button type="button" id="recover-deliveries" class="secondary">Recover pending deliveries</button>
         <button type="button" id="opt-out-email" class="secondary">Marketing email opt-out</button>
       </div>
@@ -179,6 +236,7 @@
     </section>
   </main>
 
+  <script src="/static/nova-growth/demo-report.js"></script>
   <script src="/static/nova-growth/growth.js"></script>
 </body>
 </html>
