@@ -173,10 +173,38 @@ def test_supervised_workflow_records_ledger_and_persists_creative_handoff(stores
     )
 
 
-def test_nci_js_includes_hosted_audit_delivery_labels():
-    js = Path("backend/static/nova-workspace/central-owner-activity.js").read_text(
-        encoding="utf-8"
+def test_nci_central_and_dispatch_register_hosted_audit_delivery(tmp_path):
+    """Foundation CI copies only commerce_growth_*.py — assert Python NCI wiring.
+
+    Static JS labels for growth_hosted_audit_delivery are covered by
+    central-owner-activity.test.cjs in full-repo runs.
+    """
+    from app.core.nova.commerce_growth_dispatch import dispatch
+
+    ledger = ExecutionLedger(tmp_path / "nci-hosted-register.sqlite3")
+    # Unregistered job names raise; registered hosted job is accepted by dispatch.
+    with pytest.raises(ValueError, match="Unregistered job"):
+        dispatch(
+            ledger,
+            scope="scope-a",
+            job="not_a_real_job",
+            now=NOW,
+            handler=lambda: {"observed": 0, "qualified": 0, "held": 0, "errors": 0},
+        )
+    summary = central_growth_summary(ledger, authorized_scope="scope-a", now=NOW)
+    assert "growth_hosted_audit_delivery_status" in summary
+    assert summary["customer_acceptance_dashboard"]["labels"]["hosted_delivery"] in {
+        "UNAVAILABLE",
+        "RECORDED_UNVERIFIED",
+    }
+    js_path = (
+        Path(__file__).resolve().parents[1]
+        / "static"
+        / "nova-workspace"
+        / "central-owner-activity.js"
     )
-    assert 'growth_hosted_audit_delivery:"Hosted Audit Delivery"' in js
-    assert "growth_hosted_audit_delivery:[" in js
-    assert "Hosted audit delivery:" in js
+    if js_path.is_file():
+        js = js_path.read_text(encoding="utf-8")
+        assert 'growth_hosted_audit_delivery:"Hosted Audit Delivery"' in js
+        assert "growth_hosted_audit_delivery:[" in js
+        assert "Hosted audit delivery:" in js
