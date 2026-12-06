@@ -215,7 +215,21 @@ def intent_to_event_type(intent: str | None, utterance: str | None = None) -> st
         return "create_handoff"
     if any(k in text for k in ("interrupt", "barge", "stop talking", "hold on")):
         return "interrupt"
-    if any(k in text for k in ("turn_complete", "done speaking", "end turn", "finished")):
+    if any(k in text for k in ("missed call", "missed_call", "no answer", "voicemail")):
+        return "missed_call"
+    if any(
+        k in text
+        for k in (
+            "listening_complete",
+            "done speaking",
+            "finished speaking",
+            "end turn",
+            "turn_complete",
+            "finished",
+        )
+    ):
+        if "listening" in text or "speaking" in text:
+            return "listening_complete"
         return "turn_complete"
     if any(k in text for k in ("hour", "faq", "price", "cost", "where", "what", "when", "general")):
         return "faq_answer"
@@ -228,7 +242,9 @@ def intent_to_event_type(intent: str | None, utterance: str | None = None) -> st
         "cancel",
         "create_handoff",
         "turn_complete",
+        "listening_complete",
         "interrupt",
+        "missed_call",
     }:
         return raw
     return "faq_answer"

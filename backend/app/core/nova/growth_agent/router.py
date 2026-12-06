@@ -551,6 +551,17 @@ def analytics(
     return svc.analytics(_org(user, organization_id), days=days)
 
 
+@router.get("/commercial-readiness")
+def commercial_readiness(
+    days: int = Query(default=30, ge=1, le=90),
+    organization_id: str | None = None,
+    user: UserContext = Depends(require_growth_owner),
+    svc: GrowthAgentService = Depends(_svc),
+) -> dict[str, Any]:
+    """Owner dashboard + Nova Central Intelligence readiness snapshot (no live spend)."""
+    return svc.commercial_readiness_report(_org(user, organization_id), days=days)
+
+
 @router.get("/audit")
 def audit(
     limit: int = Query(default=100, ge=1, le=500),

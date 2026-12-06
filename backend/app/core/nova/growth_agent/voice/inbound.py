@@ -33,11 +33,13 @@ _ALLOWED_EVENT_TYPES = frozenset(
         "cancel",
         "create_handoff",
         "turn_complete",
+        "listening_complete",  # alias: listen until customer finishes speaking
         "interrupt",
+        "missed_call",
     }
 )
 _MUTATION_EVENT_TYPES = frozenset({"reschedule", "cancel"})
-_SESSION_CONTROL_EVENT_TYPES = frozenset({"turn_complete", "interrupt"})
+_SESSION_CONTROL_EVENT_TYPES = frozenset({"turn_complete", "listening_complete", "interrupt"})
 
 
 @runtime_checkable
@@ -417,13 +419,16 @@ def process_inbound_event(
             summary=str(payload.get("summary") or ""),
         )
         session.status = "handed_off"
-    elif action == "turn_complete":
-        # Mark a barge-in-safe turn boundary; no CRM mutation.
+    elif action in {"turn_complete", "listening_complete"}:
+        # Listen until the customer finishes speaking; barge-in-safe turn boundary.
         if session.status not in {"handed_off", "ended", "killed"}:
             session.status = "active"
         turn_id = str(payload.get("turn_id") or payload.get("SequenceNumber") or "")
         result = {
             "turn_complete": True,
+            "listening_complete": True,
+            "listened_until_finished": True,
+            "event_label": action,
             "turn_id": turn_id or None,
             "session_status": session.status,
             "crm_mutated": False,
@@ -445,6 +450,46 @@ def process_inbound_event(
             "crm_mutated": False,
             "resume_hint": "await_caller_or_turn_complete",
         }
+    elif action == "missed_call":
+        # Simulated missed inbound: escalate for owner callback — no live telephony.
+        caller = payload.get("From") or payload.get("caller_phone")
+        if not session.contact_id and caller:
+            lead = growth_ops.capture_lead(
+                organization_id=org_id,
+                phone=caller,
+                name=payload.get("caller_name"),
+                notes="missed_call_callback_requested",
+            )
+            contact_id = lead.get("contact_id")
+            if contact_id:
+                session.contact_id = str(contact_id)
+        handoff = growth_ops.create_handoff(
+            organization_id=org_id,
+            contact_id=session.contact_id,
+            reason="missed_call",
+            summary=str(payload.get("summary") or "Missed inbound call — owner callback needed"),
+        )
+        session.status = "missed_escalated"
+        result = {
+            "missed_call": True,
+            "handoff": handoff,
+            "session_status": session.status,
+            "live_telephony": False,
+            "crm_mutated": True,
+        }
+        try:
+            from app.core.nova.growth_agent.nci_bridge import publish_growth_activity
+
+            publish_growth_activity(
+                org_id,
+                action="voice.missed_call",
+                entity_type="voice_session",
+                entity_id=session.id,
+                summary="Missed call escalated to owner handoff",
+                payload={"handoff_id": handoff.get("handoff_id"), "simulated": meta.get("simulated")},
+            )
+        except Exception:  # noqa: BLE001
+            pass
     else:
         raise GrowthAgentError("VOICE_EVENT_UNSUPPORTED", f"Unsupported voice event: {action}")
 

@@ -47,9 +47,14 @@ Drive `run_labeled_simulator_journey` with one shared `CallSid`:
 4. `capture_lead` — CRM contact bound to session.
 5. `check_availability` — slots; `calendar_sync.live` stays false.
 6. `book` — authorized appointment id recorded on session.
-7. `create_handoff` — owner escalation row; session `handed_off`.
-8. Replay any prior `event_id` → `duplicate` (no second CRM mutation).
-9. Optional negative: `interrupt` after handoff → `VOICE_SESSION_CLOSED`.
+7. `listening_complete` — confirm `listened_until_finished=true` (no CRM write).
+8. `create_handoff` — owner escalation row; session `handed_off`.
+9. Optional: `missed_call` on a fresh CallSid → CRM lead + owner handoff;
+   `live_telephony=false`.
+10. Replay any prior `event_id` → `duplicate` (no second CRM mutation).
+11. Optional negative: `interrupt` after handoff → `VOICE_SESSION_CLOSED`.
+12. Owner `GET /commercial-readiness` publishes verified analytics into Nova
+    Central Intelligence via the existing event bus (no live spend).
 
 ## Pass / fail
 

@@ -533,6 +533,46 @@ def test_interrupt_and_turn_complete_no_crm_mutation(db):
     assert mapping.organization_id == org
 
 
+def test_listening_complete_and_missed_call_escalation(db):
+    org = "org-listen"
+    mapping = _mapping(db, org=org, number="+15555550555")
+    ops = MockVoiceOps(org)
+    call_sid = "SIMlisten-1"
+    journey = run_labeled_simulator_journey(
+        db,
+        url=WEBHOOK_URL,
+        to_number="+15555550555",
+        growth_ops=ops,
+        steps=[
+            {
+                "event_type": "listening_complete",
+                "event_id": "sim-listen-1",
+                "CallSid": call_sid,
+                "turn_id": "utterance-1",
+            },
+            {
+                "event_type": "missed_call",
+                "event_id": "sim-missed-1",
+                "CallSid": call_sid,
+                "From": "+15555550999",
+                "summary": "Customer hung up before answer",
+            },
+        ],
+    )
+    assert journey[0]["result"]["listened_until_finished"] is True
+    assert journey[0]["result"]["listening_complete"] is True
+    assert journey[0]["result"]["crm_mutated"] is False
+    assert journey[1]["result"]["missed_call"] is True
+    assert journey[1]["result"]["live_telephony"] is False
+    assert journey[1]["result"]["crm_mutated"] is True
+    assert ops.calls[0][0] == "capture_lead"
+    assert ops.calls[1][0] == "create_handoff"
+    session = db.query(GaVoiceSession).filter_by(organization_id=org, call_sid=call_sid).one()
+    assert session.status == "missed_escalated"
+    assert session.contact_id == "contact-1"
+    assert mapping.organization_id == org
+
+
 def test_interrupt_denied_after_handoff(db):
     org = "org-closed"
     mapping = _mapping(db, org=org, number="+15555550444")

@@ -124,6 +124,20 @@ class GrowthAgentService:
             )
         )
         self.db.flush()
+        # Verified commercial activity → Nova Central Intelligence (existing event bus).
+        try:
+            from app.core.nova.growth_agent.nci_bridge import publish_growth_activity
+
+            publish_growth_activity(
+                org_id,
+                action=action,
+                entity_type=entity_type,
+                entity_id=entity_id,
+                summary=summary,
+                payload=payload,
+            )
+        except Exception:  # noqa: BLE001 — NCI bridge must never break Growth mutations
+            pass
 
     def record_usage(
         self,
@@ -1912,6 +1926,58 @@ class GrowthAgentService:
             "billed": False,
             "is_attribution": False,
         }
+
+    def commercial_readiness_report(self, org_id: str, *, days: int = 30) -> dict[str, Any]:
+        """Staging commercial readiness for owner dashboards + Nova Central Intelligence."""
+        from app.core.nova.growth_agent.flags import REAL_VOICE, growth_agent_enabled, voice_simulator_enabled
+        from app.core.nova.growth_agent.nci_bridge import (
+            publish_commercial_readiness,
+            publish_revenue_reporting_stub,
+        )
+
+        analytics = self.analytics(org_id, days=days)
+        profile = self._profile(org_id)
+        handoffs_open = 0
+        try:
+            from app.core.nova.growth_agent.models import GaHandoffRequest
+
+            handoffs_open = (
+                self._org_query(GaHandoffRequest, org_id)
+                .filter(GaHandoffRequest.status.in_(["open", "acked", "pending"]))
+                .count()
+            )
+        except Exception:  # noqa: BLE001
+            handoffs_open = 0
+
+        report = {
+            "product": "growth_agent",
+            "organization_id": org_id,
+            "growth_enabled": growth_agent_enabled(),
+            "profile_activated": bool(profile and getattr(profile, "activated", False)),
+            "agent_disabled": bool(profile.agent_disabled) if profile else True,
+            "analytics": analytics,
+            "open_handoffs": handoffs_open,
+            "voice": {
+                "real_voice": bool(REAL_VOICE),
+                "simulator_enabled": voice_simulator_enabled(),
+                "live_telephony": False,
+            },
+            "supervised_automation": {
+                "live_send": False,
+                "dry_run_required": True,
+                "retention_delete": False,
+            },
+            "commercial_sale": "BLOCKED",
+            "live_payments": False,
+            "verified": True,
+        }
+        nci = publish_commercial_readiness(org_id, report)
+        rev = publish_revenue_reporting_stub(org_id, analytics)
+        report["nci"] = {
+            "readiness_published": int((nci or {}).get("published_count") or 0),
+            "revenue_signal_published": int((rev or {}).get("published_count") or 0),
+        }
+        return report
 
     def health(self, org_id: str) -> dict[str, Any]:
         profile = self._profile(org_id)
