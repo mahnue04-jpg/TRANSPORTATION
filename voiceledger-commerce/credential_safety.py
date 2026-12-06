@@ -187,7 +187,8 @@ def scan_paths_for_secrets(paths: Iterable[str]) -> list[dict]:
     findings: list[dict] = []
     for path in paths:
         try:
-            text = open(path, "r", encoding="utf-8", errors="replace").read()
+            with open(path, "r", encoding="utf-8", errors="replace") as handle:
+                text = handle.read()
         except OSError:
             continue
         if contains_secret_material(text):
