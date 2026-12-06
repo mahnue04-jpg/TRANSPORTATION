@@ -63,6 +63,17 @@ def commercial_complete_allowed(metadata: dict[str, Any] | None) -> bool:
         return False
     if meta.get("provider_clearance") is not True:
         return False
+    # Automatic AV quality gate — fail closed until lip/caption/narration checks pass.
+    if meta.get("av_quality_ok") is not True:
+        return False
+    if meta.get("commercial_approval_allowed") is not True:
+        return False
+    if meta.get("fixture_kind") == "SYNTHETIC_OFFLINE_NOT_PROVIDER":
+        return False
+    if meta.get("lip_sync_verified") is not True:
+        return False
+    if meta.get("caption_alignment_ok") is not True:
+        return False
     return True
 
 

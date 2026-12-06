@@ -77,8 +77,16 @@ def test_prepare_package_ready_with_storage_and_quote(tmp_path):
     assert package["deployment_rollback"]["production_deploy_authorized"] is False
     fixture = package["offline_synthetic_fixture"]
     assert fixture["fixture_kind"] == FIXTURE_KIND
+    assert fixture["represented_as_commercial"] is False
+    assert fixture["commercial_approval_allowed"] is False
     assert Path(fixture["path"]).is_file()
+    assert package["synthetic_fixture_is_not_commercial"] is True
+    assert package["commercial_approval_allowed"] is False
+    assert package["av_quality_gate"]["commercial_approval_allowed"] is False
+    assert package["commercial_templates"]["count"] == 5
+    assert len(package["platform_exports"]["exports"]) == 5
     assert package["nci_summary"]["paid_execution_authorized"] is False
+    assert package["narration"]["natural_speech_required"] is True
 
 
 def test_prepare_blocks_without_storage_or_quote():

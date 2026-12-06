@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from app.core.nova.creative_studio import private_object_storage as storage
+from app.core.nova.creative_studio.av_quality import apply_av_gate_to_metadata, run_av_quality_gate
 from app.core.nova.creative_studio.commercial_production_prepare import (
     DEFAULT_MAX_ONE_SHOT_COST_USD,
     prepare_commercial_production,
@@ -153,19 +154,47 @@ def evaluate_media_quality(
     if not mobile:
         blockers.append("MOBILE_PLAYBACK_UNVERIFIED")
 
-    commercial_complete = commercial_complete_allowed(meta)
+    script = str(
+        meta.get("approved_genova_narration")
+        or meta.get("narration_script")
+        or (meta.get("narration") or {}).get("script")
+        or ""
+    )
+    av_gate = run_av_quality_gate(
+        script=script,
+        metadata=meta,
+        scene_count=int(meta.get("scene_count") or 0),
+        require_envelopes=False,
+    )
+    stamped = apply_av_gate_to_metadata(meta, av_gate)
+    if av_gate.get("ok") is not True:
+        blockers.extend(list(av_gate.get("blockers") or []))
+        blockers = list(dict.fromkeys(blockers))
+
+    commercial_complete = commercial_complete_allowed(stamped)
     return {
         "probe": probe,
         "actor_movement_verified": actor_movement,
-        "lip_sync_verified": lip_sync,
+        "lip_sync_verified": lip_sync and _bool(stamped.get("lip_sync_verified") or lip_sync),
         "captions_verified": captions,
         "mobile_playback_verified": mobile,
+        "av_quality_gate": av_gate,
+        "av_quality_ok": av_gate.get("ok") is True,
+        "commercial_approval_allowed": av_gate.get("commercial_approval_allowed") is True,
         "commercial_complete_allowed": commercial_complete,
         "blockers": blockers,
-        "ready": not blockers and actor_movement and lip_sync and captions and mobile,
+        "ready": (
+            not blockers
+            and actor_movement
+            and lip_sync
+            and captions
+            and mobile
+            and av_gate.get("ok") is True
+        ),
         "note": (
             "Quality flags require owner visual confirmation. Automated probes "
-            "do not certify actor identity, natural lip sync, or iPhone playback."
+            "do not certify actor identity, natural lip sync, or iPhone playback. "
+            "AV quality gate failures block commercial approval."
         ),
     }
 
@@ -217,13 +246,17 @@ def prepare_generation_acceptance(
     except (InvalidOperation, TypeError, ValueError):
         cap = DEFAULT_MAX_ONE_SHOT_COST_USD
 
-    blockers = list(dict.fromkeys([
+    # Cost-approval readiness ignores AV/media quality blockers; those gate commercial approval.
+    spend_blockers = list(dict.fromkeys([
         *list(prepare.get("blockers") or []),
         *list(storage_status.get("blockers") or []),
-        *list(delivery.get("blockers") or []),
-        *list(quality.get("blockers") or []),
         *list(estimate.get("blockers") or []),
     ]))
+    approval_blockers = list(dict.fromkeys([
+        *list(delivery.get("blockers") or []),
+        *list(quality.get("blockers") or []),
+    ]))
+    blockers = list(dict.fromkeys([*spend_blockers, *approval_blockers]))
 
     owner_approval_required = True
     paid_execution_authorized = False
@@ -231,7 +264,14 @@ def prepare_generation_acceptance(
         prepare.get("status") == "READY_FOR_OWNER_REVIEW"
         and storage_status.get("ready") is True
         and estimate.get("verified") is True
-        and not blockers
+        and not spend_blockers
+    )
+    commercial_approval_allowed = (
+        quality.get("commercial_approval_allowed") is True
+        and quality.get("av_quality_ok") is True
+        and quality.get("commercial_complete_allowed") is True
+        and delivery.get("ready") is True
+        and not approval_blockers
     )
 
     nci = {
@@ -241,6 +281,8 @@ def prepare_generation_acceptance(
         "private_storage_ready": storage_status.get("ready"),
         "delivery_ready": delivery.get("ready"),
         "quality_blockers": list(quality.get("blockers") or []),
+        "av_quality_ok": quality.get("av_quality_ok") is True,
+        "commercial_approval_allowed": commercial_approval_allowed,
         "cost_cap_usd": str(cap.quantize(Decimal("0.01"))),
         "checked_cost_usd": estimate.get("checked_cost_usd"),
         "quote_verified": bool(estimate.get("verified")),
@@ -248,9 +290,11 @@ def prepare_generation_acceptance(
         "generation_submitted": False,
         "verification": "unverified",
         "production_ready": False,
+        "synthetic_fixture_is_not_commercial": True,
         "note": (
             "Central Intelligence readiness summary only. Paid generation remains "
-            "blocked until explicit owner approval of the cost estimate."
+            "blocked until explicit owner approval of the cost estimate. "
+            "AV gate failures block commercial approval."
         ),
     }
 
@@ -261,6 +305,7 @@ def prepare_generation_acceptance(
         "private_storage": storage_status,
         "protected_delivery": delivery,
         "media_quality": quality,
+        "commercial_approval_allowed": commercial_approval_allowed,
         "generation_cost_estimate": {
             **estimate,
             "owner_approval_required": owner_approval_required,
@@ -280,6 +325,7 @@ def prepare_generation_acceptance(
         "nci_summary": nci,
         "note": (
             "Controlled acceptance package only. Do not execute paid generation "
-            "without the exact owner approval phrase and verified staging storage."
+            "without the exact owner approval phrase and verified staging storage. "
+            "Synthetic fixtures must never be represented as generated commercials."
         ),
     }

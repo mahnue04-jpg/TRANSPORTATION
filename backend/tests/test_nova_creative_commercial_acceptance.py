@@ -49,21 +49,56 @@ def _verified_adapter(checked="0.35"):
     return adapter
 
 
+_ACCEPTANCE_SCRIPT = (
+    "AMICOR Nova helps owners run operations with clear oversight and verified progress."
+)
+
+
 def _quality_meta(**overrides):
+    words = _ACCEPTANCE_SCRIPT.split()
+    step = 5.0 / max(1, len(words))
+    cues = []
+    t = 0.0
+    for word in words:
+        cues.append({"start": round(t, 3), "end": round(t + step, 3), "text": word})
+        t += step
     meta = {
         "actor_movement_verified": True,
+        "body_motion_verified": True,
         "real_motion": True,
         "lip_sync": True,
+        "lip_sync_verified": True,
+        "facial_expression_verified": True,
+        "character_appearance_consistent": True,
+        "cross_scene_identity_verified": True,
         "captions_burned_in": True,
+        "caption_alignment_ok": True,
+        "caption_cues": cues,
+        "duration_seconds": 5.0,
+        "audio_present": True,
+        "has_audio": True,
+        "spoken_transcript": _ACCEPTANCE_SCRIPT,
+        "narration_script": _ACCEPTANCE_SCRIPT,
         "mobile_download_ready": True,
         "iphone_playback_verified": True,
         "publish_ready": False,
-        "quality_state": "PREVIEW_ONLY",
+        "quality_state": "OWNER_REVIEW_READY",
         "pipeline": "presenter_30s",
         "presenter_used": True,
+        "presenter": True,
         "license_status": "GREEN",
         "provider_clearance": True,
         "true_ai_motion_synthesis": True,
+        "commercial_slideshow": False,
+        "illustrated_fallback": False,
+        "visual_mode": "provider_motion",
+        "render_mode": "local_walking_commercial_30s",
+        "narration": {
+            "engine": "edge-tts",
+            "license": "commercial-cleared",
+            "script": _ACCEPTANCE_SCRIPT,
+        },
+        "scene_count": 1,
     }
     meta.update(overrides)
     return meta
@@ -130,13 +165,23 @@ def test_media_quality_requires_movement_lip_captions_mobile():
     assert "LIP_SYNC_UNVERIFIED" in blocked["blockers"]
     assert "CAPTIONS_UNVERIFIED" in blocked["blockers"]
     assert "MOBILE_PLAYBACK_UNVERIFIED" in blocked["blockers"]
+    assert blocked["commercial_approval_allowed"] is False
 
     ok = evaluate_media_quality(local_mp4=None, asset_metadata=_quality_meta())
     assert ok["actor_movement_verified"] is True
     assert ok["lip_sync_verified"] is True
     assert ok["captions_verified"] is True
     assert ok["mobile_playback_verified"] is True
+    assert ok["av_quality_ok"] is True
     assert ok["ready"] is True
+
+
+def test_media_quality_blocks_approval_when_av_gate_fails():
+    meta = _quality_meta(lip_sync=False, lip_sync_verified=False, facial_expression_verified=False)
+    result = evaluate_media_quality(local_mp4=None, asset_metadata=meta)
+    assert result["ready"] is False
+    assert result["commercial_approval_allowed"] is False
+    assert result["commercial_complete_allowed"] is False
 
 
 def test_acceptance_package_never_executes_paid_generation(tmp_path):

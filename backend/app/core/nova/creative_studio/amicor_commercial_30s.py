@@ -10,6 +10,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
+from app.core.nova.creative_studio.av_quality import run_av_quality_gate
 from app.core.nova.creative_studio.commercial_acceptance import (
     evaluate_media_quality,
     evaluate_private_storage,
@@ -23,6 +24,8 @@ from app.core.nova.creative_studio.commercial_runbook import (
     build_owner_release_bundle,
     deployment_rollback_runbook,
 )
+from app.core.nova.creative_studio.commercial_templates import list_commercial_templates
+from app.core.nova.creative_studio.platform_exports import prepare_platform_export_package
 from app.core.nova.creative_studio.studio_checkout import (
     CUSTOMER_PRICE_USD,
     RENDER_COST_CEILING_USD,
@@ -412,6 +415,23 @@ def prepare_amicor_commercial_30s(
     if include_offline_fixture_dir is not None:
         offline_fixture = render_offline_scene_fixture(include_offline_fixture_dir, scene_index=1)
 
+    av_gate = run_av_quality_gate(
+        script=AMICOR_NARRATION,
+        metadata=asset_metadata,
+        scene_count=SHOT_COUNT,
+        require_envelopes=False,
+    )
+    # Synthetic offline fixtures are never commercial deliverables.
+    if offline_fixture is not None:
+        offline_fixture["represented_as_commercial"] = False
+        offline_fixture["commercial_approval_allowed"] = False
+
+    platform_exports = prepare_platform_export_package(
+        source_metadata=asset_metadata,
+        av_quality_ok=av_gate.get("ok") is True,
+    )
+    templates = list_commercial_templates()
+
     spend_blockers = list(dict.fromkeys([
         *list(cost.get("blockers") or []),
         *list(storage.get("blockers") or []),
@@ -420,10 +440,11 @@ def prepare_amicor_commercial_30s(
         *list(playback.get("media_quality", {}).get("blockers") or []),
         *list(playback.get("protected_delivery", {}).get("blockers") or []),
     ]))
-    blockers = list(dict.fromkeys([*spend_blockers, *delivery_blockers]))
+    approval_blockers = list(av_gate.get("blockers") or [])
+    blockers = list(dict.fromkeys([*spend_blockers, *delivery_blockers, *approval_blockers]))
 
     # Cost approval readiness requires verified quote + private storage only.
-    # Playback/delivery blockers remain visible but do not authorize spend.
+    # AV/playback blockers block commercial approval, not the cost-estimate review.
     package_ready = cost.get("verified") is True and storage.get("ready") is True and not spend_blockers
 
     nci = {
@@ -432,6 +453,8 @@ def prepare_amicor_commercial_30s(
         "status": "READY_FOR_OWNER_COST_APPROVAL" if package_ready else "BLOCKED",
         "checked_cost_usd": cost.get("checked_cost_usd"),
         "ceiling_usd": cost.get("max_cost_usd"),
+        "av_quality_ok": av_gate.get("ok") is True,
+        "commercial_approval_allowed": av_gate.get("commercial_approval_allowed") is True,
         "paid_execution_authorized": False,
         "generation_submitted": False,
         "verification": "unverified",
@@ -450,18 +473,28 @@ def prepare_amicor_commercial_30s(
             "full_script": AMICOR_NARRATION,
             "engine_required": "licensed_non_gpl",
             "espeak_forbidden": True,
+            "natural_speech_required": True,
+            "facial_expression_required": True,
+            "gesture_body_movement_required": True,
+            "character_consistency_required": True,
         },
         "scene_specifications": [dict(s) for s in AMICOR_SCENES],
         "cost_estimate": cost,
         "acceptance_criteria": acceptance_criteria_30s(),
+        "av_quality_gate": av_gate,
+        "commercial_approval_allowed": av_gate.get("commercial_approval_allowed") is True,
         "hosted_production_preparation": {
             "private_storage": storage,
             "checkout": approvals["checkout_readiness"],
             "durable_jobs_required": True,
             "provider_posts_authorized": False,
+            "desktop_mobile_compatibility_required": True,
         },
         "playback_validation": playback,
+        "platform_exports": platform_exports,
+        "commercial_templates": templates,
         "offline_synthetic_fixture": offline_fixture,
+        "synthetic_fixture_is_not_commercial": True,
         "owner_approvals": approvals,
         "profitability": profit,
         "deployment_rollback": runbook,
@@ -476,6 +509,7 @@ def prepare_amicor_commercial_30s(
         "nci_summary": nci,
         "note": (
             "Complete 30-second AMICOR commercial prepare package. "
-            "Do not execute paid generation without the exact owner approval phrase."
+            "Do not execute paid generation without the exact owner approval phrase. "
+            "Synthetic fixtures must never be represented as generated commercials."
         ),
     }

@@ -631,6 +631,191 @@ def amicor_commercial_30s_prepare(
         raise
 
 
+@router.get("/projects/{project_id}/av-quality-gate")
+def project_av_quality_gate(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Run automatic AV quality checks. Failures block commercial approval."""
+    from app.core.nova.creative_studio.av_quality import apply_av_gate_to_metadata, run_av_quality_gate
+
+    _require_owner(user)
+    try:
+        service = get_service(db)
+        project = service._project_or_404(user.user_id, project_id)
+        assets = service.store.list_assets(project_id, user.user_id)
+        video_assets = [
+            asset for asset in assets
+            if str(getattr(asset, "kind", "") or "") in {"video", "presenter_video"}
+        ]
+        latest = video_assets[-1] if video_assets else None
+        asset_meta = dict(getattr(latest, "metadata", None) or {}) if latest else {}
+        script = str(
+            asset_meta.get("approved_genova_narration")
+            or asset_meta.get("narration_script")
+            or (asset_meta.get("narration") or {}).get("script")
+            or getattr(project, "script", None)
+            or ""
+        )
+        gate = run_av_quality_gate(
+            script=script,
+            metadata=asset_meta,
+            scene_count=int(asset_meta.get("scene_count") or len(getattr(project, "scenes", []) or []) or 0),
+            require_envelopes=False,
+        )
+        stamped = apply_av_gate_to_metadata(asset_meta, gate)
+        return {
+            "project_id": project_id,
+            "av_quality_gate": gate,
+            "commercial_approval_allowed": gate.get("commercial_approval_allowed") is True,
+            "stamped_metadata_flags": {
+                "av_quality_ok": stamped.get("av_quality_ok"),
+                "caption_alignment_ok": stamped.get("caption_alignment_ok"),
+                "lip_sync_verified": stamped.get("lip_sync_verified"),
+                "commercial_approval_allowed": stamped.get("commercial_approval_allowed"),
+            },
+            "paid_execution_authorized": False,
+            "note": "AV quality gate is prepare-only. Failures block commercial approval.",
+        }
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.get("/commercial-templates")
+def commercial_templates_list(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    from app.core.nova.creative_studio.commercial_templates import list_commercial_templates
+
+    _require_owner(user)
+    return list_commercial_templates()
+
+
+@router.get("/commercial-templates/{template_id}")
+def commercial_template_prepare(
+    template_id: str,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    from app.core.nova.creative_studio.commercial_templates import prepare_commercial_template
+
+    _require_owner(user)
+    return prepare_commercial_template(template_id)
+
+
+@router.get("/platform-export-profiles")
+def platform_export_profiles(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    from app.core.nova.creative_studio.platform_exports import list_platform_export_profiles
+
+    _require_owner(user)
+    return list_platform_export_profiles()
+
+
+@router.post("/projects/{project_id}/platform-exports-prepare")
+def platform_exports_prepare(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.core.nova.creative_studio.av_quality import run_av_quality_gate
+    from app.core.nova.creative_studio.platform_exports import prepare_platform_export_package
+
+    _require_owner(user)
+    try:
+        service = get_service(db)
+        service._project_or_404(user.user_id, project_id)
+        assets = service.store.list_assets(project_id, user.user_id)
+        video_assets = [
+            asset for asset in assets
+            if str(getattr(asset, "kind", "") or "") in {"video", "presenter_video"}
+        ]
+        latest = video_assets[-1] if video_assets else None
+        asset_meta = dict(getattr(latest, "metadata", None) or {}) if latest else {}
+        script = str(
+            asset_meta.get("approved_genova_narration")
+            or asset_meta.get("narration_script")
+            or (asset_meta.get("narration") or {}).get("script")
+            or ""
+        )
+        gate = run_av_quality_gate(script=script, metadata=asset_meta, require_envelopes=False)
+        package = prepare_platform_export_package(
+            source_metadata=asset_meta,
+            av_quality_ok=gate.get("ok") is True,
+        )
+        package["project_id"] = project_id
+        package["av_quality_gate"] = gate
+        return package
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+class GrowthCreativeBridgeIn(BaseModel):
+    growth_package: dict[str, Any] = Field(default_factory=dict)
+    owner_approved: bool = False
+
+
+@router.post("/projects/{project_id}/growth-creative-bridge")
+def growth_creative_bridge(
+    project_id: str,
+    payload: GrowthCreativeBridgeIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Turn approved Growth strategies into Creative briefs. Prepare-only."""
+    from app.core.nova.creative_studio.growth_creative_bridge import build_commercial_brief_from_growth
+
+    _require_owner(user)
+    try:
+        service = get_service(db)
+        service._project_or_404(user.user_id, project_id)
+        result = build_commercial_brief_from_growth(
+            growth_package=payload.growth_package,
+            owner_approved=payload.owner_approved,
+        )
+        result["project_id"] = project_id
+        return result
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.get("/projects/{project_id}/project-recovery-plan")
+def project_recovery_plan(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Idempotent recovery plan for interrupted jobs. Never reposts paid work."""
+    from app.core.nova.creative_studio.project_recovery import plan_project_recovery
+
+    _require_owner(user)
+    try:
+        service = get_service(db)
+        service._project_or_404(user.user_id, project_id)
+        jobs = [
+            {
+                "id": getattr(job, "id", None),
+                "kind": getattr(job, "kind", None),
+                "status": getattr(job, "status", None),
+            }
+            for job in service.store.list_jobs(project_id, user.user_id)
+        ]
+        assets = [
+            {"url": getattr(asset, "url", None)}
+            for asset in service.store.list_assets(project_id, user.user_id)
+        ]
+        plan = plan_project_recovery(jobs=jobs, assets=assets)
+        plan["project_id"] = project_id
+        return plan
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
 @router.post("/projects/{project_id}/budget-confirm")
 def confirm_project_render_budget(
     project_id: str,

@@ -3216,12 +3216,13 @@ class CreativeStudioService(ShortDramaMixin):
     ):
         """Authorize an owner-scoped remote MP4 download before opening bucket bytes."""
         from app.core.nova.creative_studio import private_object_storage as private_store
-        if part != "media":
-            raise CreativeStudioError("MEDIA_UNAVAILABLE", "Remote captions unavailable.", http_status=404)
         self._project_or_404(owner_id, project_id)
         asset = next((row for row in self.store.list_assets(project_id, owner_id) if row.id == asset_id), None)
         if asset is None or not str(asset.url or "").startswith("private-studio-s3://"):
+            # Local /media assets fall through to open_asset_file (including captions).
             return None
+        if part != "media":
+            raise CreativeStudioError("MEDIA_UNAVAILABLE", "Remote captions unavailable.", http_status=404)
         if asset.kind != "video":
             raise CreativeStudioError(
                 "MEDIA_UNAVAILABLE", "This private asset is not a downloadable video.",

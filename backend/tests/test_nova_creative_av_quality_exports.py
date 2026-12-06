@@ -1,0 +1,234 @@
+"""AV quality gates, templates, platform exports, Growth bridge, recovery.
+
+No paid providers, no Stripe LIVE, no publish.
+"""
+from __future__ import annotations
+
+from app.core.nova.creative_studio.av_quality import (
+    apply_av_gate_to_metadata,
+    evaluate_caption_alignment,
+    evaluate_lip_sync_cues,
+    evaluate_motion_and_character,
+    evaluate_narration_quality,
+    run_av_quality_gate,
+)
+from app.core.nova.creative_studio.commercial_templates import (
+    list_commercial_templates,
+    prepare_commercial_template,
+)
+from app.core.nova.creative_studio.export import commercial_complete_allowed
+from app.core.nova.creative_studio.growth_creative_bridge import build_commercial_brief_from_growth
+from app.core.nova.creative_studio.platform_exports import (
+    list_platform_export_profiles,
+    prepare_platform_export_package,
+)
+from app.core.nova.creative_studio.project_recovery import plan_project_recovery
+from app.core.nova.creative_studio.synthetic_motion_fixture import FIXTURE_KIND
+
+
+SCRIPT = (
+    "AMICOR Nova helps owners run operations with clear oversight and verified progress."
+)
+
+
+def _cues_for(script: str, duration: float = 5.0) -> list[dict]:
+    words = script.split()
+    step = duration / max(1, len(words))
+    cues = []
+    t = 0.0
+    for word in words:
+        cues.append({"start": round(t, 3), "end": round(t + step, 3), "text": word})
+        t += step
+    return cues
+
+
+def _pass_meta(**overrides):
+    cues = _cues_for(SCRIPT, 5.0)
+    n = 48
+    rms = [0.05 + (0.6 if i % 3 else 0.02) for i in range(n)]
+    mouth = [min(1.0, r * 1.1) for r in rms]
+    meta = {
+        "pipeline": "presenter_30s",
+        "presenter_used": True,
+        "presenter": True,
+        "lip_sync": True,
+        "lip_sync_verified": True,
+        "caption_alignment_ok": True,
+        "render_mode": "local_walking_commercial_30s",
+        "quality_state": "OWNER_REVIEW_READY",
+        "visual_mode": "provider_motion",
+        "illustrated_fallback": False,
+        "commercial_slideshow": False,
+        "true_ai_motion_synthesis": True,
+        "real_motion": True,
+        "actor_movement_verified": True,
+        "body_motion_verified": True,
+        "facial_expression_verified": True,
+        "character_appearance_consistent": True,
+        "cross_scene_identity_verified": True,
+        "license_status": "GREEN",
+        "provider_clearance": True,
+        "audio_present": True,
+        "has_audio": True,
+        "duration_seconds": 5.0,
+        "caption_cues": cues,
+        "mouth_envelope": mouth,
+        "rms_envelope": rms,
+        "spoken_transcript": SCRIPT,
+        "narration_script": SCRIPT,
+        "narration": {"engine": "edge-tts", "license": "commercial-cleared", "script": SCRIPT},
+        "av_quality_ok": True,
+        "commercial_approval_allowed": True,
+    }
+    meta.update(overrides)
+    return meta
+
+
+def test_caption_alignment_flags_missing_words_and_delay():
+    cues = _cues_for(SCRIPT, 5.0)
+    ok = evaluate_caption_alignment(script=SCRIPT, caption_cues=cues, audio_duration_seconds=5.0)
+    assert ok["ok"] is True
+
+    delayed = [{"start": 1.0, "end": 1.2, "text": w} for w in SCRIPT.split()[:3]]
+    bad = evaluate_caption_alignment(script=SCRIPT, caption_cues=delayed, audio_duration_seconds=5.0)
+    assert bad["ok"] is False
+    assert "AUDIO_CAPTION_START_DELAY" in bad["blockers"] or "CAPTION_MISSING_WORDS" in bad["blockers"]
+
+
+def test_lip_sync_correlation_and_idle_mouth():
+    n = 48
+    rms = [0.02 + (0.7 if i % 4 == 0 else 0.03) for i in range(n)]
+    mouth = [min(1.0, r * 1.05) for r in rms]
+    cues = _cues_for(SCRIPT, 2.0)
+    ok = evaluate_lip_sync_cues(mouth_envelope=mouth, rms_envelope=rms, caption_cues=cues)
+    assert ok["ok"] is True
+    assert ok["correlation"] is not None and ok["correlation"] >= 0.35
+
+    idle = evaluate_lip_sync_cues(
+        mouth_envelope=[0.9] * n,
+        rms_envelope=[0.02] * n,
+        caption_cues=cues,
+    )
+    assert idle["ok"] is False
+    assert "LIP_SYNC_IDLE_MOUTH_OPEN" in idle["blockers"] or "LIP_SYNC_SPEECH_CORRELATION_LOW" in idle["blockers"]
+
+
+def test_narration_rejects_espeak_and_missing_audio():
+    bad = evaluate_narration_quality(script=SCRIPT, engine="espeak-ng", audio_present=True)
+    assert "NARRATION_ENGINE_UNNATURAL" in bad["blockers"]
+    missing = evaluate_narration_quality(script=SCRIPT, engine="edge-tts", audio_present=False)
+    assert "NARRATION_AUDIO_MISSING" in missing["blockers"]
+
+
+def test_motion_rejects_synthetic_fixture():
+    motion = evaluate_motion_and_character(
+        metadata={"fixture_kind": FIXTURE_KIND},
+        scene_count=6,
+    )
+    assert motion["ok"] is False
+    assert "SYNTHETIC_FIXTURE_NOT_COMMERCIAL" in motion["blockers"]
+
+
+def test_av_gate_blocks_commercial_approval_on_failure():
+    gate = run_av_quality_gate(script=SCRIPT, metadata={}, require_envelopes=False)
+    assert gate["ok"] is False
+    assert gate["commercial_approval_allowed"] is False
+    stamped = apply_av_gate_to_metadata({}, gate)
+    assert stamped["av_quality_ok"] is False
+    assert stamped["commercial_complete"] is False
+    assert commercial_complete_allowed(stamped) is False
+
+
+def test_av_gate_passes_with_complete_metadata_and_envelopes():
+    meta = _pass_meta()
+    gate = run_av_quality_gate(
+        script=SCRIPT,
+        metadata=meta,
+        mouth_envelope=meta["mouth_envelope"],
+        rms_envelope=meta["rms_envelope"],
+        caption_cues=meta["caption_cues"],
+        audio_duration_seconds=5.0,
+        spoken_transcript=SCRIPT,
+        scene_count=6,
+        require_envelopes=True,
+    )
+    assert gate["ok"] is True
+    assert gate["commercial_approval_allowed"] is True
+    stamped = apply_av_gate_to_metadata(meta, gate)
+    assert commercial_complete_allowed(stamped) is True
+
+
+def test_synthetic_fixture_never_commercial():
+    gate = run_av_quality_gate(
+        script=SCRIPT,
+        metadata={"fixture_kind": FIXTURE_KIND},
+    )
+    assert gate["commercial_approval_allowed"] is False
+    assert "SYNTHETIC_FIXTURE_NOT_COMMERCIAL" in gate["blockers"]
+
+
+def test_commercial_templates_cover_required_products():
+    listing = list_commercial_templates()
+    assert listing["count"] == 5
+    for key in (
+        "operations_agent",
+        "voiceledger_pro",
+        "growth_agent",
+        "ai_receptionist",
+        "work_and_revenue",
+    ):
+        prepared = prepare_commercial_template(key)
+        assert prepared["status"] == "READY_FOR_OWNER_REVIEW"
+        assert prepared["paid_generation_authorized"] is False
+        assert prepared["av_requirements"]["lip_sync"] is True
+        assert len(prepared["scenes"]) == 6
+
+
+def test_platform_exports_cover_all_channels_and_block_on_av_failure():
+    profiles = list_platform_export_profiles()
+    for name in ("website", "facebook", "instagram", "tiktok", "youtube"):
+        assert name in profiles["platforms"]
+    blocked = prepare_platform_export_package(av_quality_ok=False)
+    assert blocked["status"] == "BLOCKED"
+    assert "AV_QUALITY_GATE_FAILED" in blocked["blockers"]
+    ready = prepare_platform_export_package(
+        source_metadata={"commercial_approval_allowed": True, "av_quality_ok": True},
+        av_quality_ok=True,
+    )
+    assert ready["status"] == "READY_FOR_OWNER_EXPORT"
+    assert len(ready["exports"]) == 5
+    assert all(row["publish_authorized"] is False for row in ready["exports"])
+
+
+def test_growth_creative_bridge_requires_owner_approval():
+    blocked = build_commercial_brief_from_growth(
+        growth_package={"seo_recommendations": [{"title": "Fix title tags"}]},
+        owner_approved=False,
+    )
+    assert blocked["status"] == "BLOCKED"
+    assert "GROWTH_OWNER_APPROVAL_REQUIRED" in blocked["blockers"]
+
+    ready = build_commercial_brief_from_growth(
+        growth_package={
+            "owner_approved": True,
+            "site_url": "https://getamicor.com",
+            "seo_recommendations": [{"title": "Clarify CTA"}, {"title": "Speed up LCP"}],
+            "article_briefs": [{"title": "How AMICOR audits websites"}],
+            "marketing_calendar": [{"day": 1, "task": "Publish audit landing"}],
+        },
+        owner_approved=True,
+    )
+    assert ready["status"] == "READY_FOR_CREATIVE_REVIEW"
+    assert ready["brief"]["paid_generation_authorized"] is False
+    assert ready["nci_summary"]["paid_execution_authorized"] is False
+
+
+def test_project_recovery_never_authorizes_provider_repost():
+    plan = plan_project_recovery(
+        jobs=[{"id": "j1", "kind": "first_shot_video", "status": "INTERRUPTED"}],
+        assets=[{"url": "private-studio-s3://owner/proj/a.mp4"}],
+    )
+    assert plan["provider_repost_authorized"] is False
+    assert plan["paid_execution_authorized"] is False
+    assert plan["recoverable_jobs"][0]["provider_repost_authorized"] is False
+    assert plan["private_assets_present"] is True
