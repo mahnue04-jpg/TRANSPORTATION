@@ -50,6 +50,15 @@ _SHARED_STEPS = (
         "required": True,
         "pass_criteria": "Staging dashboard shows honest RECORDED_UNVERIFIED / UNAVAILABLE labels",
     },
+    {
+        "step_id": "creative_bridge_prepare",
+        "title": "Growth→Creative brief request prepared",
+        "required": True,
+        "pass_criteria": (
+            "Approved SEO briefs + calendar convert to Creative commercial brief "
+            "request with storyboard hints/captions/CTA; paid generation remains false"
+        ),
+    },
 )
 
 _OFFER_EXTRAS = {

@@ -239,13 +239,13 @@ test("new commercial assignments appear in authenticated staging activity",async
   const h=metricHarness();
   h.setBody({
     ...growthData,
-    execution_counts:{RUNNING:0,SUCCEEDED:6,FAILED:0},
-    recent_record_count:6,
-    latest_job_records:["search_review","funnel_review","lead_summary_review","growth_audit_review","growth_audit_intake","growth_audit_delivery"].map(job=>({...validJob,job}))
+    execution_counts:{RUNNING:0,SUCCEEDED:7,FAILED:0},
+    recent_record_count:7,
+    latest_job_records:["search_review","funnel_review","lead_summary_review","growth_audit_review","growth_audit_intake","growth_audit_delivery","growth_creative_bridge"].map(job=>({...validJob,job}))
   });
   await h.click();
   const out=h.elements["central-growth-jobs"].textContent;
-  for(const label of ["Search Engine Intelligence","Customer Acquisition","Commercial Lead Intelligence","Supervised Growth Audit","Growth Audit Intake","Growth Audit Delivery"])assert.ok(out.includes(label+" — SUCCEEDED"),label);
+  for(const label of ["Search Engine Intelligence","Customer Acquisition","Commercial Lead Intelligence","Supervised Growth Audit","Growth Audit Intake","Growth Audit Delivery","Growth→Creative Bridge"])assert.ok(out.includes(label+" — SUCCEEDED"),label);
   assert.match(h.elements["central-growth-output"].textContent,/Live activity, payments and scheduler activation are not verified/);
 });
 

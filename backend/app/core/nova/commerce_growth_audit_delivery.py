@@ -376,6 +376,7 @@ def export_customer_delivery_report(*, package):
         "prioritized_fixes": package["audit"]["prioritized_fixes"],
         "article_briefs": package["audit"]["article_briefs"],
         "calendar": package["audit"]["calendar"],
+        "marketing_calendar": package["audit"].get("marketing_calendar"),
         "competitor_summary": (
             [
                 {

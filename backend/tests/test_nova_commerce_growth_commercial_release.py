@@ -278,8 +278,18 @@ def test_supervised_offer_test_workflows(stores, private_store, offer_id, reques
     assert result["private_delivery"]["email_sent"] is False
     assert result["customer_dashboard"]["production_ready"] is False
     assert result["customer_dashboard"]["independently_verified"] is False
+    assert result["paid_generation_authorized"] is False
+    assert result["creative_bridge"]["status"] == "READY_FOR_CREATIVE_OWNER_REVIEW"
+    assert result["creative_bridge"]["storyboard_hint_count"] >= 3
+    assert result["creative_bridge"]["paid_generation_authorized"] is False
+    assert "creative_bridge_prepare" in result["completed_acceptance_steps"]
     assert any(
         stage["stage"] == "private_delivery"
+        and stage["label"] == "RECORDED_UNVERIFIED"
+        for stage in result["customer_dashboard"]["stages"]
+    )
+    assert any(
+        stage["stage"] == "creative_bridge"
         and stage["label"] == "RECORDED_UNVERIFIED"
         for stage in result["customer_dashboard"]["stages"]
     )
@@ -326,6 +336,17 @@ def test_central_includes_customer_acceptance_dashboard(tmp_path):
     assert summary["customer_acceptance_dashboard"]["production_ready"] is False
     assert summary["customer_acceptance_dashboard"]["email_blast_authorized"] is False
     assert summary["growth_audit_review_status"] == "UNAVAILABLE"
+    assert summary["growth_creative_bridge_status"] == "UNAVAILABLE"
+    assert summary["bridge_status"] == "UNAVAILABLE"
+    assert summary["commercial_readiness"]["status"] == "STAGING_PREPARE_ONLY"
+    assert summary["commercial_readiness"]["stripe_mode"] == "TEST"
+    assert summary["commercial_readiness"]["stripe_live_authorized"] is False
+    assert summary["commercial_readiness"]["offers"]["growth_website_audit_49"][
+        "proposed_price_minor"
+    ] == 4900
+    assert summary["commercial_readiness"]["offers"]["growth_monthly_marketing_99"][
+        "proposed_price_minor"
+    ] == 9900
 
 
 def test_both_offer_fixtures_cover_prices():

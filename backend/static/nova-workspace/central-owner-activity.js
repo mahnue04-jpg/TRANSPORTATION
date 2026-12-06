@@ -58,7 +58,8 @@
                      lead_summary_review:"Commercial Lead Intelligence",
                      growth_audit_review:"Supervised Growth Audit",
                      growth_audit_intake:"Growth Audit Intake",
-                     growth_audit_delivery:"Growth Audit Delivery"};
+                     growth_audit_delivery:"Growth Audit Delivery",
+                     growth_creative_bridge:"Growth→Creative Bridge"};
   function renderJobs(data, statuses) {
     if (!jobOutput && !executiveFeed) return;
     const rows = data.latest_job_records;
@@ -94,7 +95,8 @@
     search_review:["Search review","Search observations","Qualified (not measured)","Improvement candidates"],
     growth_audit_review:["Growth audit review","Pages observed","Qualified (not measured)","Packages held for owner review"],
     growth_audit_intake:["Growth audit intake","Intake records observed","Qualified (not measured)","Records held for owner review"],
-    growth_audit_delivery:["Growth audit delivery","Delivery packages observed","Qualified (not measured)","Packages held for owner review"]
+    growth_audit_delivery:["Growth audit delivery","Delivery packages observed","Qualified (not measured)","Packages held for owner review"],
+    growth_creative_bridge:["Growth→Creative bridge","Bridge packages observed","Qualified (not measured)","Packages held for Creative owner review"]
   };
   function renderCommercialReviews(data) {
     if (!reviewOutput) return;
@@ -121,7 +123,7 @@
           !["observed","qualified","held"].every(k=>Number.isSafeInteger(counts[k]) && counts[k]>=0) ||
           counts.qualified>counts.observed || counts.held>counts.observed ||
           (key!=="buyer_review" && counts.qualified!==0) ||
-          (["lead_summary_review","revenue_review","growth_audit_review","growth_audit_intake","growth_audit_delivery"].includes(key) && counts.held!==counts.observed))
+          (["lead_summary_review","revenue_review","growth_audit_review","growth_audit_intake","growth_audit_delivery","growth_creative_bridge"].includes(key) && counts.held!==counts.observed))
         throw new Error("Invalid review counts");
       lines.push([labels[0]+" — recorded, unverified", labels[1]+": "+counts.observed,
         ...(key==="buyer_review"?[labels[2]+": "+counts.qualified]:[]),
@@ -187,6 +189,19 @@
             (acceptance.status === "RECORDED_UNVERIFIED" || acceptance.status === "UNAVAILABLE")) {
           acceptanceLine = "Customer acceptance dashboard: " + acceptance.status + " (staging, unverified)";
         }
+        const readiness = data.commercial_readiness;
+        let readinessLine = "Commercial readiness: Unavailable";
+        if (readiness && typeof readiness === "object" && !Array.isArray(readiness) &&
+            readiness.independently_verified === false && readiness.production_ready === false &&
+            readiness.stripe_live_authorized === false && readiness.billing_authorized === false &&
+            readiness.stripe_mode === "TEST" && readiness.status === "STAGING_PREPARE_ONLY") {
+          readinessLine = "Commercial readiness: STAGING_PREPARE_ONLY (TEST $49/$99)";
+        }
+        const bridgeStatus = data.growth_creative_bridge_status || data.bridge_status;
+        let bridgeLine = "Growth→Creative bridge: Unavailable";
+        if (bridgeStatus === "RECORDED_UNVERIFIED" || bridgeStatus === "UNAVAILABLE") {
+          bridgeLine = "Growth→Creative bridge: " + bridgeStatus + " (prepare-only)";
+        }
         setActivityStatus([
           "Commerce & Growth — authenticated staging records",
           "Recent records: " + data.recent_record_count,
@@ -194,6 +209,8 @@
           "Failed: " + counts.FAILED,
           "Running records: " + counts.RUNNING,
           acceptanceLine,
+          readinessLine,
+          bridgeLine,
           "Records may be simulated. Live activity, payments and scheduler activation are not verified."
         ].join("\n"));
       } catch (_) {

@@ -24,6 +24,7 @@ def build_customer_dashboard_summary(
     private_grants=(),
     customer_report=None,
     central_summary=None,
+    creative_bridge=None,
 ):
     if not isinstance(authorized_scope, str) or not authorized_scope.strip():
         raise ValueError("Authenticated scope required")
@@ -74,6 +75,8 @@ def build_customer_dashboard_summary(
         proposed_price = MONTHLY_MARKETING_MINOR
 
     central_labels = {}
+    commercial_readiness = None
+    bridge_status = "UNAVAILABLE"
     if central_summary is not None:
         if not isinstance(central_summary, dict):
             raise ValueError("Invalid central summary")
@@ -84,8 +87,30 @@ def build_customer_dashboard_summary(
             "growth_audit_delivery_status": central_summary.get(
                 "growth_audit_delivery_status", "UNAVAILABLE"
             ),
+            "growth_creative_bridge_status": central_summary.get(
+                "growth_creative_bridge_status",
+                central_summary.get("bridge_status", "UNAVAILABLE"),
+            ),
             "commercial_results_independently_verified": False,
         }
+        commercial_readiness = central_summary.get("commercial_readiness")
+        bridge_status = central_labels["growth_creative_bridge_status"]
+
+    bridge_ready = bool(
+        isinstance(creative_bridge, dict)
+        and creative_bridge.get("status") == "READY_FOR_CREATIVE_OWNER_REVIEW"
+    )
+    if bridge_ready:
+        bridge_status = "RECORDED_UNVERIFIED"
+
+    seo_pages = None
+    brief_count = 0
+    if isinstance(customer_report, dict):
+        seo = customer_report.get("seo_report") or {}
+        if isinstance(seo, dict):
+            seo_pages = seo.get("pages_reviewed")
+        briefs = customer_report.get("article_briefs") or ()
+        brief_count = len(briefs) if isinstance(briefs, (tuple, list)) else 0
 
     stages = [
         {
@@ -108,6 +133,15 @@ def build_customer_dashboard_summary(
             "label": "RECORDED_UNVERIFIED" if grant_count else "UNAVAILABLE",
             "raw_status": "PRIVATE_GRANT_RECORDED" if grant_count else "UNAVAILABLE",
         },
+        {
+            "stage": "creative_bridge",
+            "label": _label(bridge_status if bridge_ready or bridge_status != "UNAVAILABLE" else None),
+            "raw_status": (
+                "READY_FOR_CREATIVE_OWNER_REVIEW"
+                if bridge_ready
+                else (bridge_status or "UNAVAILABLE")
+            ),
+        },
     ]
 
     return {
@@ -123,7 +157,11 @@ def build_customer_dashboard_summary(
         "calendar_tasks_open": calendar_open,
         "calendar_tasks_completed": calendar_completed,
         "private_delivery_grant_count": grant_count,
+        "seo_pages_reviewed": seo_pages,
+        "article_brief_count": brief_count,
+        "creative_bridge_status": bridge_status if bridge_ready else _label(bridge_status),
         "central_labels": central_labels,
+        "commercial_readiness": commercial_readiness,
         "mode": "read_only_staging",
         "source_mode": "recorded_unverified",
         "independently_verified": False,
@@ -135,6 +173,7 @@ def build_customer_dashboard_summary(
         "email_blast_authorized": False,
         "customer_outreach_authorized": False,
         "publication_authorized": False,
+        "paid_generation_authorized": False,
         "note": (
             "Staging customer-acceptance dashboard only. Counts and statuses "
             "are recorded/unverified and must not be presented as live metrics."

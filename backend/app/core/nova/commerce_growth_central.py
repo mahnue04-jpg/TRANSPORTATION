@@ -3,7 +3,10 @@
 Caller must authenticate the owner and derive scope server-side before use.
 No HTTP route, credentials, cross-agent dispatch, or payment authentication.
 """
-from datetime import datetime, timezone
+from datetime import timezone
+
+from .commerce_growth_creative_bridge import commercial_readiness_summary
+
 
 def central_growth_summary(ledger, *, authorized_scope, now, limit=20):
     if not isinstance(authorized_scope, str) or not authorized_scope.strip():
@@ -26,19 +29,29 @@ def central_growth_summary(ledger, *, authorized_scope, now, limit=20):
             }
     # Latest snapshots only: never sum overlapping runs or label supplied
     # records as genuine buyers, unique customers, search visits or revenue.
+    snapshot_jobs = {
+        "buyer_review",
+        "funnel_review",
+        "lead_summary_review",
+        "search_review",
+        "revenue_review",
+        "growth_audit_review",
+        "growth_audit_intake",
+        "growth_audit_delivery",
+        "growth_creative_bridge",
+    }
+    held_equals_observed = {
+        "lead_summary_review",
+        "revenue_review",
+        "growth_audit_review",
+        "growth_audit_intake",
+        "growth_audit_delivery",
+        "growth_creative_bridge",
+    }
     snapshots = {}
     for row in rows:
         job = row["job"]
-        if job not in {
-            "buyer_review",
-            "funnel_review",
-            "lead_summary_review",
-            "search_review",
-            "revenue_review",
-            "growth_audit_review",
-            "growth_audit_intake",
-            "growth_audit_delivery",
-        } or job in snapshots:
+        if job not in snapshot_jobs or job in snapshots:
             continue
         counts = row.get("summary")
         required = {"observed", "qualified", "held", "errors"}
@@ -49,7 +62,7 @@ def central_growth_summary(ledger, *, authorized_scope, now, limit=20):
                  and counts["qualified"] <= counts["observed"]
                  and counts["held"] <= counts["observed"]
                  and (job == "buyer_review" or counts["qualified"] == 0)
-                 and (job not in {"lead_summary_review", "revenue_review", "growth_audit_review", "growth_audit_intake", "growth_audit_delivery"} or counts["held"] == counts["observed"]))
+                 and (job not in held_equals_observed or counts["held"] == counts["observed"]))
         snapshots[job] = {
             "status": "RECORDED_UNVERIFIED" if valid else "UNAVAILABLE",
             "finished_at": row["finished_at"],
@@ -58,33 +71,45 @@ def central_growth_summary(ledger, *, authorized_scope, now, limit=20):
     intake_snapshot = snapshots.get("growth_audit_intake")
     delivery_snapshot = snapshots.get("growth_audit_delivery")
     audit_snapshot = snapshots.get("growth_audit_review")
+    bridge_snapshot = snapshots.get("growth_creative_bridge")
+    intake_status = intake_snapshot["status"] if intake_snapshot else "UNAVAILABLE"
+    delivery_status = delivery_snapshot["status"] if delivery_snapshot else "UNAVAILABLE"
+    review_status = audit_snapshot["status"] if audit_snapshot else "UNAVAILABLE"
+    bridge_status = bridge_snapshot["status"] if bridge_snapshot else "UNAVAILABLE"
+    readiness = commercial_readiness_summary(
+        now=now,
+        intake_status=intake_status,
+        delivery_status=delivery_status,
+        review_status=review_status,
+        bridge_status=bridge_status,
+        stripe_mode="TEST",
+    )
     return {
         "commercial_review_snapshots": snapshots,
-        "growth_audit_intake_status": (
-            intake_snapshot["status"] if intake_snapshot else "UNAVAILABLE"
-        ),
-        "growth_audit_delivery_status": (
-            delivery_snapshot["status"] if delivery_snapshot else "UNAVAILABLE"
-        ),
-        "growth_audit_review_status": (
-            audit_snapshot["status"] if audit_snapshot else "UNAVAILABLE"
-        ),
+        "growth_audit_intake_status": intake_status,
+        "growth_audit_delivery_status": delivery_status,
+        "growth_audit_review_status": review_status,
+        "growth_creative_bridge_status": bridge_status,
+        "bridge_status": bridge_status,
+        "commercial_readiness": readiness,
         "customer_acceptance_dashboard": {
             "status": "RECORDED_UNVERIFIED"
             if any(
                 snap and snap["status"] == "RECORDED_UNVERIFIED"
-                for snap in (intake_snapshot, delivery_snapshot, audit_snapshot)
+                for snap in (intake_snapshot, delivery_snapshot, audit_snapshot, bridge_snapshot)
             )
             else "UNAVAILABLE",
             "labels": {
-                "intake": intake_snapshot["status"] if intake_snapshot else "UNAVAILABLE",
-                "delivery": delivery_snapshot["status"] if delivery_snapshot else "UNAVAILABLE",
-                "review": audit_snapshot["status"] if audit_snapshot else "UNAVAILABLE",
+                "intake": intake_status,
+                "delivery": delivery_status,
+                "review": review_status,
+                "creative_bridge": bridge_status,
             },
             "independently_verified": False,
             "production_ready": False,
             "billing_authorized": False,
             "email_blast_authorized": False,
+            "paid_generation_authorized": False,
             "note": (
                 "Staging customer-acceptance summary derived from ledger snapshots. "
                 "Not live customer or payment metrics."

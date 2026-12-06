@@ -63,6 +63,13 @@ _CHECKLIST = (
         "blocker_if_open": True,
     },
     {
+        "item_id": "creative_bridge_prepare",
+        "category": "handoff",
+        "title": "Growth→Creative bridge prepare package reviewed",
+        "detail": "Approved strategy maps to Creative brief request; no paid generation or outreach",
+        "blocker_if_open": True,
+    },
+    {
         "item_id": "rollback_package",
         "category": "deployment",
         "title": "Rollback evidence package recorded",

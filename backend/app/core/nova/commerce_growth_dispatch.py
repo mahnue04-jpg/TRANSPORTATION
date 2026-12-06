@@ -23,6 +23,7 @@ def dispatch(ledger, *, scope, job, now, handler):
         "growth_audit_review",
         "growth_audit_intake",
         "growth_audit_delivery",
+        "growth_creative_bridge",
     }:
         raise ValueError("Unregistered job")
     period = two_hour_period(now)

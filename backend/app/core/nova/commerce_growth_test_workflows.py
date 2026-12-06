@@ -17,6 +17,7 @@ from .commerce_growth_audit_delivery import (
     simulate_gated_checkout,
 )
 from .commerce_growth_audit_intake import GrowthAuditCustomerRequest
+from .commerce_growth_creative_bridge import prepare_creative_commercial_brief_request
 from .commerce_growth_customer_acceptance import prepare_hosted_customer_acceptance
 from .commerce_growth_customer_dashboard import build_customer_dashboard_summary
 from .commerce_growth_private_delivery import GrowthAuditPrivateDeliveryStore
@@ -155,6 +156,15 @@ def run_supervised_offer_test_workflow(
             request_id=inputs.request.request_id,
         )
 
+    bridge = prepare_creative_commercial_brief_request(
+        approved_strategy=prepared["package"],
+        now=now,
+        owner_approved=True,
+        include_nci_summary=True,
+    )
+    if bridge.get("paid_generation_authorized") is not False:
+        raise ValueError("Creative bridge must remain prepare-only")
+
     dashboard = build_customer_dashboard_summary(
         authorized_scope=authorized_scope,
         now=now,
@@ -163,6 +173,7 @@ def run_supervised_offer_test_workflow(
         review_tasks=review_tasks,
         private_grants=private_grants,
         customer_report=export,
+        creative_bridge=bridge,
     )
 
     completed_steps = [
@@ -173,6 +184,7 @@ def run_supervised_offer_test_workflow(
         "owner_approve",
         "private_delivery" if private_grant else None,
         "customer_status_visible",
+        "creative_bridge_prepare",
     ]
     if offer_id == "growth_website_audit_49":
         completed_steps.append("audit_seo_export")
@@ -193,6 +205,7 @@ def run_supervised_offer_test_workflow(
         "email_blast_authorized": False,
         "customer_outreach_authorized": False,
         "publication_authorized": False,
+        "paid_generation_authorized": False,
         "acceptance_prep": acceptance,
         "completed_acceptance_steps": completed_steps,
         "intake": {"status": intake["status"]},
@@ -229,6 +242,14 @@ def run_supervised_offer_test_workflow(
             if private_grant
             else {"status": "SKIPPED"}
         ),
+        "creative_bridge": {
+            "status": bridge["status"],
+            "storyboard_hint_count": len(bridge["storyboard_hints"]),
+            "cta": bridge["cta"]["primary"],
+            "paid_generation_authorized": False,
+            "provider_submission_authorized": False,
+            "nci_bridge_status": bridge.get("nci_summary", {}).get("bridge_status"),
+        },
         "customer_dashboard": dashboard,
         "production_ready": False,
         "independently_verified": False,
