@@ -578,3 +578,215 @@ def propose_model_script_revision(
         "reserved_micro_usd": reserve,
         "cost_is_estimate_not_settled": True,
     }
+
+
+# --- Nova AI Creative Director (upgrades Studio Guide + Ask Nova Studio) ---
+
+
+class DirectorTurnRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+    mode: str = Field(default="guided_studio", max_length=40)
+    history: list[AssistantMessage] = Field(default_factory=list, max_length=8)
+    growth_package: dict | None = None
+
+
+class DirectorPlanRequest(BaseModel):
+    description: str = Field(min_length=8, max_length=4000)
+    mode: str = Field(default="guided_studio", max_length=40)
+    duration_seconds: int | None = None
+    format_hint: str | None = Field(default=None, max_length=40)
+    brand_name: str = Field(default="AMICOR", max_length=80)
+    growth_package: dict | None = None
+
+
+class DirectorExecuteRequest(BaseModel):
+    stage: str = Field(min_length=1, max_length=80)
+    owner_approval_phrase: str | None = Field(default=None, max_length=200)
+
+
+def _director_context_for_project(
+    db: Session,
+    owner_id: str,
+    project_id: str,
+    *,
+    entry_id: str | None = None,
+    growth_package: dict | None = None,
+) -> dict:
+    from app.core.nova.creative_studio.creative_director import build_project_context
+    from app.core.nova.creative_studio.store import DbCreativeStudioStore
+
+    project = _project(db, owner_id, project_id)
+    store = DbCreativeStudioStore(db)
+    assets = [a.as_dict() for a in store.list_assets(project_id, owner_id)]
+    jobs = [j.as_dict() for j in store.list_jobs(project_id, owner_id)]
+    entry = None
+    if entry_id:
+        entry = _as_dict(_entry(db, owner_id, project_id, entry_id))
+    project_payload = project.as_dict() if hasattr(project, "as_dict") else {
+        "id": getattr(project, "id", project_id),
+        "title": getattr(project, "title", None),
+        "project_type": getattr(project, "project_type", None) or getattr(project, "type", None),
+        "platform": getattr(project, "platform", None),
+        "duration_seconds": getattr(project, "duration_seconds", None),
+        "status": getattr(project, "status", None),
+        "script": getattr(project, "script", None),
+        "scenes": getattr(project, "scenes", None),
+    }
+    context = build_project_context(
+        project=project_payload,
+        assets=assets,
+        jobs=jobs,
+        calendar_entry=entry,
+        growth_package=growth_package,
+    )
+    if growth_package:
+        context["growth_bridge_package"] = growth_package
+    return context
+
+
+@router.get("/director/modes")
+def creative_director_modes(
+    user: UserContext = Depends(get_current_user_context),
+):
+    from app.core.nova.creative_studio.creative_director import MODE_LABELS, PRODUCTION_MODES
+
+    _ = user
+    return {
+        "modes": [
+            {
+                "id": mode,
+                "label": MODE_LABELS[mode],
+                "paid_generation_authorized": False,
+            }
+            for mode in PRODUCTION_MODES
+        ],
+        "default": "guided_studio",
+        "model_enabled": os.getenv("NOVA_STUDIO_ASSISTANT_ENABLED", "").lower() in {"1", "true", "yes"},
+    }
+
+
+@router.get("/director/button-audit")
+def creative_director_button_audit(
+    user: UserContext = Depends(get_current_user_context),
+):
+    from app.core.nova.creative_studio.creative_director import list_button_audit
+
+    _ = user
+    return list_button_audit()
+
+
+@router.post("/director/plan")
+def creative_director_plan(
+    payload: DirectorPlanRequest,
+    user: UserContext = Depends(get_current_user_context),
+):
+    from app.core.nova.creative_studio.creative_director import build_production_plan
+
+    _ = user
+    try:
+        return build_production_plan(
+            description=payload.description,
+            mode=payload.mode,
+            duration_seconds=payload.duration_seconds,
+            format_hint=payload.format_hint,
+            brand_name=payload.brand_name,
+            growth_package=payload.growth_package,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/projects/{project_id}/director/context")
+def creative_director_context(
+    project_id: str,
+    entry_id: str | None = None,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    from app.core.nova.creative_studio.creative_director import recommend_next_action
+
+    context = _director_context_for_project(
+        db, user.user_id, project_id, entry_id=entry_id
+    )
+    return {
+        "context": context,
+        "next_action": recommend_next_action(context=context, mode="guided_studio"),
+        "paid_generation_authorized": False,
+    }
+
+
+@router.post("/projects/{project_id}/director/turn")
+def creative_director_turn(
+    project_id: str,
+    payload: DirectorTurnRequest,
+    entry_id: str | None = None,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    from app.core.nova.creative_studio.creative_director import director_turn
+
+    context = _director_context_for_project(
+        db,
+        user.user_id,
+        project_id,
+        entry_id=entry_id,
+        growth_package=payload.growth_package,
+    )
+    allow_model = os.getenv("NOVA_STUDIO_ASSISTANT_ENABLED", "").lower() in {"1", "true", "yes"}
+    try:
+        return director_turn(
+            message=payload.message,
+            mode=payload.mode,
+            context=context,
+            history=[item.model_dump() for item in payload.history],
+            allow_model=allow_model,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/director/turn")
+def creative_director_turn_bootstrap(
+    payload: DirectorTurnRequest,
+    user: UserContext = Depends(get_current_user_context),
+):
+    """Director turn before a project exists (idea → plan)."""
+    from app.core.nova.creative_studio.creative_director import build_project_context, director_turn
+
+    _ = user
+    context = build_project_context(growth_package=payload.growth_package)
+    if payload.growth_package:
+        context["growth_bridge_package"] = payload.growth_package
+    allow_model = os.getenv("NOVA_STUDIO_ASSISTANT_ENABLED", "").lower() in {"1", "true", "yes"}
+    try:
+        return director_turn(
+            message=payload.message,
+            mode=payload.mode,
+            context=context,
+            history=[item.model_dump() for item in payload.history],
+            allow_model=allow_model,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/projects/{project_id}/director/execute-stage")
+def creative_director_execute_stage(
+    project_id: str,
+    payload: DirectorExecuteRequest,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    from app.core.nova.creative_studio.creative_director import plan_stage_execution
+
+    context = _director_context_for_project(db, user.user_id, project_id)
+    try:
+        result = plan_stage_execution(
+            stage=payload.stage,
+            context=context,
+            owner_approval_phrase=payload.owner_approval_phrase,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    result["project_id"] = project_id
+    return result
