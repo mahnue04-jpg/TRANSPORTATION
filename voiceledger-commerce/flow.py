@@ -458,7 +458,23 @@ class Commerce:
                 content = self.settings.package_path.read_bytes()
             db.execute("UPDATE entitlements SET download_count=download_count+1 WHERE token_hash=?",
                        (token_hash,))
+            session_id = row["session_id"]
+            download_count = int(row["download_count"] or 0) + 1
             db.commit()
+        try:
+            from nci_bridge import publish_commerce_event
+
+            publish_commerce_event(
+                "voiceledger.download_fulfilled",
+                session_id=session_id,
+                detail={
+                    "download_count": download_count,
+                    "bytes": len(content),
+                    "sku": "voiceledger_pro",
+                },
+            )
+        except Exception:  # noqa: BLE001 — NCI must never block download
+            pass
         return content
 
     def revoke_entitlement(self, session_id: str, reason: str, *, now: int) -> str:

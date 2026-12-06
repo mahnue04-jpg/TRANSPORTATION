@@ -102,4 +102,15 @@ def recover_delivery(store, session_id, verified_email, *, review_reference):
             (session_id, email, token, now),
         )
         db.commit()
+    try:
+        from nci_bridge import publish_commerce_event
+
+        publish_commerce_event(
+            "voiceledger.delivery_recovered",
+            session_id=session_id,
+            detail={"review_reference_present": True, "outcome": "queued_for_private_operator_delivery"},
+            severity="medium",
+        )
+    except Exception:  # noqa: BLE001 — NCI must never block recovery
+        pass
     return "queued_for_private_operator_delivery"
