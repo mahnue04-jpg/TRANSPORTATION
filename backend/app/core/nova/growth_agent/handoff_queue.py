@@ -86,7 +86,21 @@ def create_handoff(
     )
     db.add(row)
     db.flush()
-    return _row_dict(row)
+    result = _row_dict(row)
+    try:
+        from app.core.nova.growth_agent.nci_bridge import publish_growth_activity
+
+        publish_growth_activity(
+            org_id,
+            action="handoff.create",
+            entity_type="handoff",
+            entity_id=row.id,
+            summary=summary or reason,
+            payload={"channel": channel, "priority": priority, "reason": reason},
+        )
+    except Exception:  # noqa: BLE001 — NCI must not block handoff create
+        pass
+    return result
 
 
 def list_handoffs(
@@ -118,7 +132,21 @@ def acknowledge_handoff(
     row.acknowledged_by = actor_user_id
     row.acknowledged_at = _utcnow()
     db.flush()
-    return _row_dict(row)
+    result = _row_dict(row)
+    try:
+        from app.core.nova.growth_agent.nci_bridge import publish_growth_activity
+
+        publish_growth_activity(
+            org_id,
+            action="handoff.acknowledge",
+            entity_type="handoff",
+            entity_id=row.id,
+            summary="Handoff acknowledged",
+            payload={"actor_user_id": actor_user_id},
+        )
+    except Exception:  # noqa: BLE001
+        pass
+    return result
 
 
 def resolve_handoff(
@@ -138,4 +166,18 @@ def resolve_handoff(
     row.status = "resolved"
     row.resolved_at = _utcnow()
     db.flush()
-    return _row_dict(row)
+    result = _row_dict(row)
+    try:
+        from app.core.nova.growth_agent.nci_bridge import publish_growth_activity
+
+        publish_growth_activity(
+            org_id,
+            action="handoff.resolve",
+            entity_type="handoff",
+            entity_id=row.id,
+            summary="Handoff resolved",
+            payload={"actor_user_id": actor_user_id},
+        )
+    except Exception:  # noqa: BLE001
+        pass
+    return result

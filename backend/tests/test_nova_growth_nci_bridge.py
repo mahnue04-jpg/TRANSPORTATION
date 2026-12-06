@@ -100,3 +100,33 @@ def test_direct_readiness_helpers(tmp_path, monkeypatch):
     )
     events = nova_event_bus.replay_events("org-x", limit=10)
     assert len(events) >= 2
+
+
+def test_real_audit_action_names_publish(tmp_path, monkeypatch):
+    """Allowlist must match GrowthAgentService.audit / handoff_queue action strings."""
+    monkeypatch.setenv("NOVA_MEMORY_PATH", str(tmp_path / "m4.json"))
+    from app.core.nova import memory as mem
+
+    mem.memory_store = mem.NovaMemoryStore(str(tmp_path / "m4.json"))
+    for action in (
+        "lead.update",
+        "conversation.handoff",
+        "workflow.execute",
+        "profile.upsert",
+        "handoff.create",
+        "handoff.acknowledge",
+        "handoff.resolve",
+        "appointment.book",
+    ):
+        out = publish_growth_activity(
+            "org-actions",
+            action=action,
+            entity_type="test",
+            entity_id=f"id-{action}",
+            summary=action,
+        )
+        assert out is not None and out["published_count"] >= 1, action
+    types = {e.get("event_type") for e in nova_event_bus.replay_events("org-actions", limit=20)}
+    assert "growth.lead.update" in types
+    assert "growth.conversation.handoff" in types
+    assert "growth.handoff.create" in types

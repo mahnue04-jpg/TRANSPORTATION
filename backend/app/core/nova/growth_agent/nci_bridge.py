@@ -12,11 +12,14 @@ from app.core.nova.event_bus import nova_event_bus
 from app.core.nova.event_models import NovaOperationalEvent, utc_now_iso
 from app.core.nova.growth_agent.redact import redact_mapping, redact_text
 
-# Audit actions that represent verified commercial / readiness signal for NCI.
+# Audit / handoff actions that represent verified commercial signal for NCI.
+# Names match GrowthAgentService.audit() and handoff_queue call sites.
 NCI_ACTIONS = frozenset(
     {
+        "profile.upsert",
         "profile.activate",
         "lead.website_inquiry_consent",
+        "lead.update",
         "lead.upsert",
         "lead.state",
         "consent.record",
@@ -24,9 +27,11 @@ NCI_ACTIONS = frozenset(
         "appointment.rebook",
         "appointment.cancel",
         "appointment.reschedule",
+        "conversation.handoff",
         "handoff.create",
-        "handoff.ack",
+        "handoff.acknowledge",
         "handoff.resolve",
+        "workflow.execute",
         "workflow.approve_execute",
         "workflow.suppressed",
         "voice.missed_call",
