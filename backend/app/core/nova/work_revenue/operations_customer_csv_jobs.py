@@ -103,6 +103,7 @@ def submit_review_job(
     db: Session, *, org: str, owner: str, engagement_id: str, task_id: str,
     request_key: str, raw: bytes,
     authorize: Callable[[], None] | None = None,
+    retry_synthetic_failure: bool = False,
 ) -> dict:
     """Synchronous bounded processing, durable metadata, review-only private output.
 
@@ -117,6 +118,22 @@ def submit_review_job(
         raise CustomerCSVBlocked("Valid Idempotency-Key required", 400)
     if not isinstance(raw, bytes) or not 0 < len(raw) <= 1_000_000:
         raise CustomerCSVBlocked("CSV must be between 1 byte and 1 MB", 413)
+    if retry_synthetic_failure and (
+        authorize is None
+        or os.getenv("NOVA_OPS_REHEARSAL_ENABLED") != "true"
+        or any(os.getenv(k) != "staging" for k in ("APP_ENV", "AMICOR_ENVIRONMENT"))
+        or any(os.getenv(k) != "false" for k in (
+            "NOVA_STRIPE_LIVE_ENABLED", "NOVA_OPERATIONS_CUSTOMER_SALES_ENABLED",
+        ))
+        or db.get_bind().url.database != "operations_rehearsal"
+        or db.get_bind().url.host != os.getenv("NOVA_OPS_REHEARSAL_DB_HOST")
+        or os.getenv("AMICOR_DOCUMENT_S3_BUCKET") != "starter-synthetic-private"
+        or org != "synthetic-rehearsal-owner-org" or owner != "synthetic-rehearsal-owner"
+        or task_id != "synthetic-starter-csv"
+        or raw != b"Name,Status\nSynthetic Customer,Active\nSynthetic Customer,Active\n"
+        or request_key.replace("-", "") != engagement_id
+    ):
+        raise CustomerCSVBlocked("Synthetic retry unavailable", 403)
     fingerprint = hashlib.sha256(raw).hexdigest()
     now = _utc()
     job_id = secrets.token_hex(16)
@@ -147,7 +164,25 @@ def submit_review_job(
             raise CustomerCSVBlocked("Idempotency-Key used for different work", 409)
         if authorize is not None:
             authorize()
-        return {"job_id": row["id"], "status": row["status"], "output_sha256": row["output_sha256"], "replayed": True}
+        if not retry_synthetic_failure or row["status"] != "FAILED":
+            return {"job_id": row["id"], "status": row["status"], "output_sha256": row["output_sha256"], "replayed": True}
+        # Only the operator-selected, artifact-free synthetic reservation may
+        # be retried. Never reopen any existing delivery grant, even revoked.
+        job_id = row["id"]
+        grant_table = sa.table("nova_operations_customer_delivery_grants", sa.column("job_id"))
+        changed = db.execute(sa.update(jobs).where(
+            jobs.c.id == job_id, jobs.c.organization_id == org,
+            jobs.c.owner_user_id == owner, jobs.c.engagement_id == engagement_id,
+            jobs.c.task_id == task_id, jobs.c.request_key == request_key,
+            jobs.c.input_sha256 == fingerprint, jobs.c.status == "FAILED",
+            jobs.c.output_ref.is_(None), jobs.c.output_sha256.is_(None),
+            jobs.c.reviewer_user_id.is_(None),
+            ~sa.exists(sa.select(grant_table.c.job_id).where(grant_table.c.job_id == job_id)),
+        ).values(status="PROCESSING", updated_at=now))
+        if changed.rowcount != 1:
+            db.rollback()
+            raise CustomerCSVBlocked("Synthetic retry reservation unavailable", 409)
+        db.commit()
 
     # A crashed PROCESSING job remains visible, never claims completion. A
     # recovery worker must be designed before allowing unattended acceptance.
