@@ -80,6 +80,18 @@ def _exact_paid_lead(db: Session, *, org: str, owner: str, eng: str, task: str):
     return lead
 
 
+def _matches_bound_buyer(lead, user) -> bool:
+    """Require the immutable server-written account and tenant, never public metadata."""
+    account = getattr(lead, "operations_buyer_user_id", None)
+    tenant = getattr(lead, "operations_buyer_org_id", None)
+    return bool(
+        account and tenant
+        and str(user.id) == account
+        and str(user.organization_id) == tenant
+        and user.email.strip().casefold() == lead.work_email.strip().casefold()
+    )
+
+
 def issue_grant(
     db: Session, *, job_id: str, owner_org: str, owner_id: str,
     recipient_user_id: str,
@@ -98,7 +110,7 @@ def issue_grant(
         recipient is None or not recipient.is_active or not recipient.is_verified
         or not recipient.organization_id
         or recipient.organization_id == owner_org
-        or recipient.email.strip().casefold() != lead.work_email.strip().casefold()
+        or not _matches_bound_buyer(lead, recipient)
     ):
         raise HTTPException(409, "Verified matching customer account required")
     # Integrity must be checked BEFORE granting customer access.
@@ -165,7 +177,7 @@ def recipient_download(db: Session, *, job_id: str, user: PlatformUser) -> bytes
         db, org=row["organization_id"], owner=row["owner_user_id"],
         eng=row["engagement_id"], task=row["task_id"],
     )
-    if paid.id != row["lead_id"] or paid.work_email.strip().casefold() != user.email.strip().casefold():
+    if paid.id != row["lead_id"] or not _matches_bound_buyer(paid, user):
         raise HTTPException(403, "Recipient authorization changed")
     job = csv_jobs._owned(db, job_id, row["organization_id"], row["owner_user_id"])
     if (
@@ -241,7 +253,7 @@ def list_my_approved_deliveries(
             )
             if (
                 paid.id != row["lead_id"]
-                or paid.work_email.strip().casefold() != db_user.email.strip().casefold()
+                or not _matches_bound_buyer(paid, db_user)
             ):
                 continue
             job = csv_jobs._owned(
@@ -307,7 +319,7 @@ def owner_issue_customer_delivery_by_paid_order(
     """Resolve the verified customer directly from the bound paid order.
 
     The owner does not need to know an internal customer UUID. The paid order
-    email must map to exactly one active verified non-owner account.
+    must contain a server-recorded account and tenant; legacy orders fail closed.
     No email is accepted from caller input, and no invitation is sent.
     """
     if owner_action != "issue-approved-csv-delivery":
@@ -330,19 +342,17 @@ def owner_issue_customer_delivery_by_paid_order(
     lead = _exact_paid_lead(
         db, org=org, owner=owner_id, eng=job["engagement_id"], task=job["task_id"],
     )
-    candidates = db.execute(sa.select(PlatformUser).where(
-        sa.func.lower(PlatformUser.email) == lead.work_email.strip().lower(),
-        PlatformUser.is_active.is_(True),
-        PlatformUser.is_verified.is_(True),
-        PlatformUser.organization_id.is_not(None),
-        PlatformUser.organization_id != org,
-    ).limit(2)).scalars().all()
-    if len(candidates) != 1:
-        raise HTTPException(409, "Exactly one verified customer account matching the paid order is required")
+    buyer_id = getattr(lead, "operations_buyer_user_id", None)
+    buyer_org = getattr(lead, "operations_buyer_org_id", None)
+    if not buyer_id or not buyer_org:
+        raise HTTPException(409, "Paid order requires independently verified account binding")
+    buyer = db.get(PlatformUser, buyer_id)
+    if buyer is None or not buyer.is_active or not buyer.is_verified or buyer.organization_id == org or not _matches_bound_buyer(lead, buyer):
+        raise HTTPException(409, "Verified bound customer account required")
     try:
         return issue_grant(
             db, job_id=job_id, owner_org=org, owner_id=owner_id,
-            recipient_user_id=candidates[0].id,
+            recipient_user_id=buyer.id,
         )
     except csv_jobs.CustomerCSVBlocked as exc:
         raise HTTPException(getattr(exc, "code", 503), "Customer delivery unavailable") from exc
