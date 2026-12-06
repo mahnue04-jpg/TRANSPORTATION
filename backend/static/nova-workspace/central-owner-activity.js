@@ -264,6 +264,7 @@
       output.textContent = "Sign in with your authorized AMICOR owner account first.";
       return;
     }
+    const authorization = headers.Authorization;
     button.disabled = true;
     try {
       const response = await fetch("/api/nova/work/today-summary", {
@@ -275,7 +276,8 @@
       }
       if (!response.ok) throw new Error("Unavailable");
       const data = await response.json();
-      if (!data || !fields.every(([key]) => Number.isSafeInteger(data[key]) && data[key] >= 0)) {
+      if (window.AmiCorSession?.getAuthHeaders?.()?.Authorization !== authorization ||
+          !data || !fields.every(([key]) => Number.isSafeInteger(data[key]) && data[key] >= 0)) {
         throw new Error("Invalid summary");
       }
       output.textContent = [
