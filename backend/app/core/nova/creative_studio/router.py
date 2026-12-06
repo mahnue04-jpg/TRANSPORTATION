@@ -503,6 +503,93 @@ def commercial_acceptance_prepare(
         raise
 
 
+@router.get("/projects/{project_id}/commercial-pipeline-prepare")
+def commercial_pipeline_prepare(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Prepare-only end-to-end commercial pipeline. Never submits paid generation."""
+    from app.core.nova.creative_studio.commercial_pipeline import prepare_commercial_pipeline
+    from app.core.nova.creative_studio.providers import _resolve_creative_media_url
+
+    _require_owner(user)
+    try:
+        service = get_service(db)
+        project = service._project_or_404(user.user_id, project_id)
+        quote = service.preflight_quote(user.user_id, project_id)
+        assets = service.store.list_assets(project_id, user.user_id)
+        scenes = service.store.list_scenes(project_id, user.user_id)
+        meta = dict(project.metadata or {})
+        jobs = [
+            {"id": j.id, "kind": j.kind, "status": j.status}
+            for j in service.store.list_jobs(project_id, user.user_id)
+        ]
+        video_assets = [
+            asset for asset in assets
+            if str(getattr(asset, "kind", "") or "") in {"video", "presenter_video"}
+        ]
+        latest = video_assets[-1] if video_assets else None
+        asset_meta = dict(getattr(latest, "metadata", None) or {}) if latest else {}
+        project_state = {
+            "brief": meta.get("brief") or True,
+            "script": next((a.content for a in assets if a.kind == "script"), None),
+            "storyboard": next((a.content for a in assets if a.kind == "storyboard"), None),
+            "scenes": scenes,
+            "scene_jobs": jobs,
+            "narration": meta.get("approved_genova_narration") or meta.get("narration"),
+            "voiceover": next((a.content for a in assets if a.kind == "voiceover"), None),
+            "captions": next((a.content for a in assets if a.kind == "caption"), None),
+            "captions_burned_in": asset_meta.get("captions_burned_in"),
+            "subtitle_url": asset_meta.get("subtitle_url"),
+            "captions_sidecar_ready": asset_meta.get("captions_sidecar_ready"),
+            "master_export_ready": asset_meta.get("final_promo") is True,
+            "asset_metadata": asset_meta,
+            "private_ref": (
+                str(getattr(latest, "url", "") or "")
+                if latest and str(getattr(latest, "url", "") or "").startswith("private-studio-s3://")
+                else None
+            ),
+            "sha256": asset_meta.get("sha256") or asset_meta.get("content_sha256"),
+        }
+        return prepare_commercial_pipeline(
+            owner_id=user.user_id,
+            project_id=project_id,
+            project_state=project_state,
+            scenes=scenes,
+            assets=assets,
+            provider_status=video_provider().status(),
+            budget_confirmed=quote.get("owner_budget_confirmed") is True,
+            media_resolver=_resolve_creative_media_url,
+            asset_id=getattr(latest, "id", None),
+            sha256=project_state.get("sha256") if isinstance(project_state.get("sha256"), str) else None,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.get("/projects/{project_id}/commercial-owner-release-bundle")
+def commercial_owner_release_bundle(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Costed acceptance + deploy/rollback runbook. Never deploys or spends."""
+    from app.core.nova.creative_studio.commercial_runbook import build_owner_release_bundle
+
+    _require_owner(user)
+    try:
+        service = get_service(db)
+        service._project_or_404(user.user_id, project_id)
+        bundle = build_owner_release_bundle()
+        bundle["project_id"] = project_id
+        return bundle
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
 @router.post("/projects/{project_id}/budget-confirm")
 def confirm_project_render_budget(
     project_id: str,
