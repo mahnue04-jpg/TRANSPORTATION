@@ -435,6 +435,106 @@ class GaIdempotencyKey(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
 
 
+class GaHandoffRequest(Base):
+    """Owner callback / human escalation queue for incomplete agent requests."""
+
+    __tablename__ = "nova_ga_handoff_requests"
+    __table_args__ = (
+        Index("ix_nova_ga_handoff_org_status", "organization_id", "status", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    organization_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    contact_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    conversation_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    appointment_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    channel: Mapped[str] = mapped_column(String(40), nullable=False, default="voice")
+    reason: Mapped[str] = mapped_column(String(200), nullable=False)
+    status: Mapped[str] = mapped_column(String(40), nullable=False, default="open")
+    # open|acknowledged|resolved|cancelled
+    priority: Mapped[str] = mapped_column(String(20), nullable=False, default="normal")
+    summary: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    payload_redacted_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    acknowledged_by: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    acknowledged_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    resolved_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow, onupdate=_utcnow)
+
+
+class GaVoiceAgentMapping(Base):
+    """Server-controlled phone/agent → tenant mapping. Never trust webhook tenant IDs."""
+
+    __tablename__ = "nova_ga_voice_agent_mappings"
+    __table_args__ = (
+        UniqueConstraint("provider", "external_number", name="uq_nova_ga_voice_provider_number"),
+        Index("ix_nova_ga_voice_org", "organization_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    organization_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    provider: Mapped[str] = mapped_column(String(40), nullable=False, default="twilio")
+    external_number: Mapped[str] = mapped_column(String(40), nullable=False)
+    agent_label: Mapped[str] = mapped_column(String(120), nullable=False, default="receptionist")
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    kill_switch: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    daily_call_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
+    meta_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow, onupdate=_utcnow)
+
+
+class GaVoiceWebhookEvent(Base):
+    """Inbound voice webhook dedupe + replay protection ledger."""
+
+    __tablename__ = "nova_ga_voice_webhook_events"
+    __table_args__ = (
+        UniqueConstraint(
+            "provider",
+            "event_id",
+            name="uq_nova_ga_voice_event",
+        ),
+        Index("ix_nova_ga_voice_evt_org", "organization_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    organization_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    provider: Mapped[str] = mapped_column(String(40), nullable=False, default="twilio")
+    event_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    call_sid: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    status: Mapped[str] = mapped_column(String(40), nullable=False, default="accepted")
+    # accepted|duplicate|rejected|processed|failed
+    signature_valid: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    payload_redacted_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    result_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
+
+
+class GaVoiceSession(Base):
+    """Inbound call session — ownership checks before appointment mutations."""
+
+    __tablename__ = "nova_ga_voice_sessions"
+    __table_args__ = (
+        UniqueConstraint("provider", "call_sid", name="uq_nova_ga_voice_call"),
+        Index("ix_nova_ga_voice_sess_org", "organization_id", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    organization_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    provider: Mapped[str] = mapped_column(String(40), nullable=False, default="twilio")
+    call_sid: Mapped[str] = mapped_column(String(80), nullable=False)
+    caller_fingerprint: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    contact_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    status: Mapped[str] = mapped_column(String(40), nullable=False, default="active")
+    # active|handed_off|completed|killed
+    authorized_appointment_ids_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    usage_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    meta_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow, onupdate=_utcnow)
+
+
 GROWTH_AGENT_TABLES = (
     GaBusinessProfile.__table__,
     GaWidgetInstallation.__table__,
@@ -457,6 +557,10 @@ GROWTH_AGENT_TABLES = (
     GaRateLimitCounter.__table__,
     GaWorkerHeartbeat.__table__,
     GaRetentionScheduleRun.__table__,
+    GaHandoffRequest.__table__,
+    GaVoiceAgentMapping.__table__,
+    GaVoiceWebhookEvent.__table__,
+    GaVoiceSession.__table__,
 )
 
 LEAD_STATES = ("new", "contacted", "qualified", "booked", "closed")

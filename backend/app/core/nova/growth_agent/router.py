@@ -599,6 +599,9 @@ def synthetic_demo(
 from app.core.nova.growth_agent.website_inquiries import router as website_inquiries_router
 router.include_router(website_inquiries_router)
 
+from app.core.nova.growth_agent.voice_router import router as voice_router
+router.include_router(voice_router)
+
 
 # Owner-only, default-OFF campaign metadata preview. Does not ingest creative
 # assets or interact with the public widget, lead storage or live transports.

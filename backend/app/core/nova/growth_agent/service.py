@@ -1015,25 +1015,84 @@ class GrowthAgentService:
 
     def handoff_website_inquiry(self, org_id: str, row: dict, actor_id: str) -> dict:
         # The primary key makes repeated approvals converge across worker processes.
+        # Consented inquiry approval creates/reuses a CRM lead before human handoff.
         key = row["source_key"]
         conversation_id = uuid5(NAMESPACE_URL, f"amicor/website-inquiry/{org_id}/{key}").hex
         query = self._org_query(GaConversation, org_id).filter_by(id=conversation_id)
-        if query.one_or_none() is None:
-            self.db.add(GaConversation(id=conversation_id, organization_id=org_id,
-                                       subject=f"Website inquiry {key}"[:300], is_synthetic_demo=row["is_synthetic"]))
-            try:
-                self.db.flush()
-            except IntegrityError:
-                self.db.rollback()
-                if query.one_or_none() is None:
-                    raise
-            else:
-                self.db.add(GaConversationMessage(
-                    id=_id(), organization_id=org_id, conversation_id=conversation_id,
-                    role="visitor", content=f"{key} — {row['product']} — {row['message']}",
-                ))
-                return self.handoff_conversation(org_id, conversation_id, actor_user_id=actor_id)
-        return self.get_conversation(org_id, conversation_id)
+        existing = query.one_or_none()
+        if existing is not None:
+            return self.get_conversation(org_id, conversation_id)
+
+        contact = self._upsert_contact(
+            org_id,
+            name=str(row.get("name") or "Website inquiry")[:120] or "Website inquiry",
+            email=str(row.get("email") or "").strip() or None,
+            channel="web",
+            source="website_inquiry_handoff",
+            consent_transactional=True,
+            consent_marketing=False,
+            is_synthetic_demo=bool(row.get("is_synthetic")),
+        )
+        if row.get("company"):
+            company = str(row["company"])[:160]
+            note = f"Company: {company}"
+            contact.notes = ((contact.notes or "") + f"\n{note}").strip()[:4000]
+        if row.get("product"):
+            contact.notes = (
+                (contact.notes or "") + f"\nProduct interest: {str(row['product'])[:80]}"
+            ).strip()[:4000]
+        if contact.lead_state == "new":
+            contact.lead_state = "contacted"
+            self.db.add(
+                GaLeadEvent(
+                    id=_id(),
+                    organization_id=org_id,
+                    contact_id=contact.id,
+                    event_type="state_changed",
+                    payload_json={
+                        "lead_state": "contacted",
+                        "source_key": key,
+                        "source_system": "cloudflare_amicor_leads",
+                    },
+                )
+            )
+        self.audit(
+            org_id,
+            action="lead.website_inquiry_consent",
+            entity_type="contact",
+            entity_id=contact.id,
+            actor_user_id=actor_id,
+            summary="Consented website inquiry accepted into CRM",
+            payload={"source_key": key, "consent": True, "is_synthetic": bool(row.get("is_synthetic"))},
+        )
+
+        self.db.add(
+            GaConversation(
+                id=conversation_id,
+                organization_id=org_id,
+                contact_id=contact.id,
+                subject=f"Website inquiry {key}"[:300],
+                is_synthetic_demo=bool(row.get("is_synthetic")),
+            )
+        )
+        try:
+            self.db.flush()
+        except IntegrityError:
+            self.db.rollback()
+            if query.one_or_none() is None:
+                raise
+            return self.get_conversation(org_id, conversation_id)
+
+        self.db.add(
+            GaConversationMessage(
+                id=_id(),
+                organization_id=org_id,
+                conversation_id=conversation_id,
+                role="visitor",
+                content=f"{key} — {row['product']} — {row['message']}",
+            )
+        )
+        return self.handoff_conversation(org_id, conversation_id, actor_user_id=actor_id)
 
     def handoff_conversation(
         self,

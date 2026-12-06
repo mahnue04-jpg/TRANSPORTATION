@@ -63,6 +63,13 @@ def retention_schedule_enabled() -> bool:
     return _env_enabled("NOVA_GROWTH_AGENT_RETENTION_SCHEDULE_ENABLED")
 
 
+def voice_simulator_enabled() -> bool:
+    """Labeled inbound voice simulator routes. Never proves live phone operation."""
+    if not growth_agent_enabled():
+        return False
+    return _env_enabled("NOVA_GROWTH_AGENT_VOICE_SIMULATOR")
+
+
 # Hard-off live capabilities — cannot be enabled via headers or UI alone.
 REAL_EMAIL_SEND = False
 REAL_SMS_SEND = False
@@ -83,6 +90,7 @@ def live_flags() -> dict[str, bool]:
         "BACKGROUND_WORKER_MOCK": background_worker_enabled(),
         "RETENTION_SCHEDULE_ENABLED": retention_schedule_enabled(),
         "RETENTION_DELETE_ENABLED": retention_delete_enabled(),
+        "VOICE_SIMULATOR": voice_simulator_enabled(),
         "REAL_EMAIL_SEND": REAL_EMAIL_SEND,
         "REAL_SMS_SEND": REAL_SMS_SEND,
         "REAL_CALENDAR_WRITE": REAL_CALENDAR_WRITE,
