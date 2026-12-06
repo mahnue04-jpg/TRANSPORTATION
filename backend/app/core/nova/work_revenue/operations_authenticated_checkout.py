@@ -224,6 +224,42 @@ def post_operations_customer_registration(
     return register_operations_customer(db, request, body)
 
 
+class OperationsEmailCode(BaseModel):
+    code: str = Field(min_length=43, max_length=43)
+
+
+@router.get("/email-verification")
+def operations_email_verification_status(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    from .operations_email_verification import has_email_ownership
+    return {"verified": has_email_ownership(db, user)}
+
+
+@router.post("/email-verification/request")
+def operations_request_email_verification(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    from .operations_email_verification import request_email_proof
+    if os.getenv("NOVA_OPERATIONS_EMAIL_VERIFICATION_ENABLED") != "true":
+        raise HTTPException(503, "Email verification unavailable")
+    return request_email_proof(db, user)
+
+
+@router.post("/email-verification/confirm")
+def operations_confirm_email_verification(
+    body: OperationsEmailCode,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    from .operations_email_verification import confirm_email_proof
+    if os.getenv("NOVA_OPERATIONS_EMAIL_VERIFICATION_ENABLED") != "true":
+        raise HTTPException(503, "Email verification unavailable")
+    return confirm_email_proof(db, user, body.code)
+
+
 @router.post("/checkout")
 def post_operations_checkout(
     body: OperationsCheckoutRequest,
