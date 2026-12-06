@@ -72,6 +72,8 @@ def _complete_metadata() -> dict:
         "lip_sync": True,
         "lip_sync_verified": True,
         "caption_alignment_ok": True,
+        "sync_timing_ok": True,
+        "commercial_rejection_required": False,
         "av_quality_ok": True,
         "commercial_approval_allowed": True,
         "render_mode": "local_walking_commercial_30s",

@@ -59,6 +59,8 @@ def _pass_meta(**overrides):
         "lip_sync": True,
         "lip_sync_verified": True,
         "caption_alignment_ok": True,
+        "sync_timing_ok": True,
+        "commercial_rejection_required": False,
         "render_mode": "local_walking_commercial_30s",
         "quality_state": "OWNER_REVIEW_READY",
         "visual_mode": "provider_motion",
