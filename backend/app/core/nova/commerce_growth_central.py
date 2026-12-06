@@ -57,6 +57,7 @@ def central_growth_summary(ledger, *, authorized_scope, now, limit=20):
         }
     intake_snapshot = snapshots.get("growth_audit_intake")
     delivery_snapshot = snapshots.get("growth_audit_delivery")
+    audit_snapshot = snapshots.get("growth_audit_review")
     return {
         "commercial_review_snapshots": snapshots,
         "growth_audit_intake_status": (
@@ -65,6 +66,30 @@ def central_growth_summary(ledger, *, authorized_scope, now, limit=20):
         "growth_audit_delivery_status": (
             delivery_snapshot["status"] if delivery_snapshot else "UNAVAILABLE"
         ),
+        "growth_audit_review_status": (
+            audit_snapshot["status"] if audit_snapshot else "UNAVAILABLE"
+        ),
+        "customer_acceptance_dashboard": {
+            "status": "RECORDED_UNVERIFIED"
+            if any(
+                snap and snap["status"] == "RECORDED_UNVERIFIED"
+                for snap in (intake_snapshot, delivery_snapshot, audit_snapshot)
+            )
+            else "UNAVAILABLE",
+            "labels": {
+                "intake": intake_snapshot["status"] if intake_snapshot else "UNAVAILABLE",
+                "delivery": delivery_snapshot["status"] if delivery_snapshot else "UNAVAILABLE",
+                "review": audit_snapshot["status"] if audit_snapshot else "UNAVAILABLE",
+            },
+            "independently_verified": False,
+            "production_ready": False,
+            "billing_authorized": False,
+            "email_blast_authorized": False,
+            "note": (
+                "Staging customer-acceptance summary derived from ledger snapshots. "
+                "Not live customer or payment metrics."
+            ),
+        },
         "commercial_results_independently_verified": False,
         "schema_version": 1,
         "department": "commerce_growth_revenue",

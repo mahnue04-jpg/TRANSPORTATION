@@ -7,6 +7,7 @@ import json
 from .commerce_growth_audit_pilot import CustomerQuestion, prepare_growth_audit
 from .commerce_growth_competitor_intel import prepare_competitor_intel
 from .commerce_growth_audit_retrieval import fetch_growth_audit_pages, urls_from_intake
+from .commerce_growth_seo_calendar import build_seo_report
 from .commerce_growth_service_offers import prepare_growth_service_offers
 
 
@@ -76,6 +77,7 @@ def build_growth_audit_package(
     allowlisted_host=None,
     retrieval_enabled=False,
     fetcher=None,
+    offer_id="growth_website_audit_49",
 ):
     retrieval_meta = {"status": "SKIPPED", "retrieval_performed": False, "network_access_performed": False}
 
@@ -106,6 +108,12 @@ def build_growth_audit_package(
         questions=questions,
         now=now,
         consent_recorded=consent_recorded,
+        offer_id=offer_id,
+    )
+    seo_report = build_seo_report(
+        site_url=site_url,
+        pages=audit["pages"],
+        prioritized_fixes=audit["prioritized_fixes"],
     )
     competitor = None
     if competitor_pages:
@@ -122,8 +130,10 @@ def build_growth_audit_package(
         "status": "OWNER_REVIEW",
         "package_type": "supervised_growth_audit_export",
         "site_url": site_url,
+        "offer_id": offer_id,
         "retrieval": _public_retrieval(retrieval_meta),
         "audit": audit,
+        "seo_report": seo_report,
         "competitor_intelligence": competitor,
         "service_offers": offers,
         "export_formats": ["json", "markdown"],
@@ -144,6 +154,17 @@ def build_growth_audit_package(
         f"Status: {package['status']}",
         "Source mode: supplied_unverified (not independently authenticated).",
         "",
+        _markdown_section(
+            "SEO summary (unverified)",
+            [
+                f"Pages reviewed: {seo_report['pages_reviewed']}",
+                f"Pages with issues: {seo_report['pages_with_issues']}",
+                *(
+                    f"{row['issue']} on {row['page_count']} page(s)"
+                    for row in seo_report["top_issues"][:8]
+                ),
+            ],
+        ),
         _markdown_section(
             "Prioritized fixes",
             [

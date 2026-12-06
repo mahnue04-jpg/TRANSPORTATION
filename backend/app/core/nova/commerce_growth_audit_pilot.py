@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 from .commerce_growth_search import search_page_review
+from .commerce_growth_seo_calendar import build_marketing_calendar
 
 @dataclass(frozen=True)
 class AuditPage:
@@ -43,7 +44,8 @@ def _url(value):
         raise ValueError("Clean HTTPS URL required")
     return p
 
-def prepare_growth_audit(*, site_url, pages, questions, now, consent_recorded):
+def prepare_growth_audit(*, site_url, pages, questions, now, consent_recorded,
+                         offer_id="growth_website_audit_49"):
     if consent_recorded is not True:
         raise ValueError("Recorded customer consent required")
     if not isinstance(now, datetime) or now.utcoffset() is None:
@@ -108,16 +110,17 @@ def prepare_growth_audit(*, site_url, pages, questions, now, consent_recorded):
                                        "Add verified business-specific examples", "Review next steps"],
                            "status": "DRAFT_REQUIRES_REVIEW"})
     fixes.sort(key=lambda f: (f["priority"], f["page_url"], f["issue"]))
-    calendar = [{"day": day, "task": task} for day, task in (
-        (1, "Review baseline audit and prioritize fixes"),
-        (4, "Review first draft brief and validate supporting facts"),
-        (8, "Review second draft brief"),
-        (15, "Review third draft brief"),
-        (22, "Review approved website changes and collect observations"),
-        (30, "Compare available evidence and propose next month plan"))]
+    calendar_package = build_marketing_calendar(
+        offer_id=offer_id, article_briefs=briefs
+    )
+    calendar = [
+        {"day": row["day"], "task": row["task"]} for row in calendar_package["days"]
+    ]
     return {"status": "OWNER_REVIEW", "site_url": site_url, "source_mode": "supplied_unverified",
-            "pages": reports, "prioritized_fixes": fixes, "article_briefs": briefs,
-            "calendar": calendar, "consent_independently_verified": False,
+            "offer_id": offer_id, "pages": reports, "prioritized_fixes": fixes,
+            "article_briefs": briefs, "calendar": calendar,
+            "marketing_calendar": calendar_package,
+            "consent_independently_verified": False,
             "source_authentication_performed": False, "search_demand_verified": False,
             "ranking_verified": False, "revenue_verified": False,
             "publication_authorized": False, "external_action_authorized": False,

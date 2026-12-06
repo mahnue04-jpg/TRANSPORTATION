@@ -275,6 +275,7 @@ def prepare_supervised_audit_package(
         consent_recorded=gate["consent_recorded"],
         competitor_pages=supplied_competitor_pages,
         offer_costs=offer_costs,
+        offer_id=offer_id,
     )
     from_status = intake["status"]
     _advance(
@@ -287,9 +288,11 @@ def prepare_supervised_audit_package(
     )
     owner_review_package = {
         "status": package["status"],
+        "offer_id": offer_id,
         "fix_count": len(package["audit"]["prioritized_fixes"]),
         "brief_count": len(package["audit"]["article_briefs"]),
         "calendar_days": len(package["audit"]["calendar"]),
+        "seo_pages_reviewed": (package.get("seo_report") or {}).get("pages_reviewed"),
         "retrieval_status": retrieval.get("status"),
         "provenance_count": len(retrieval.get("provenance") or ()),
     }
@@ -368,6 +371,8 @@ def export_customer_delivery_report(*, package):
         "status": "CUSTOMER_EXPORT_READY",
         "package_type": "supervised_growth_audit_customer_report",
         "site_url": package["site_url"],
+        "offer_id": package.get("offer_id"),
+        "seo_report": package.get("seo_report"),
         "prioritized_fixes": package["audit"]["prioritized_fixes"],
         "article_briefs": package["audit"]["article_briefs"],
         "calendar": package["audit"]["calendar"],
@@ -386,8 +391,13 @@ def export_customer_delivery_report(*, package):
         ),
         "service_offers": package.get("service_offers"),
         "markdown_report": package.get("markdown_report", ""),
+        "source_mode": "supplied_unverified",
+        "ranking_verified": False,
+        "search_demand_verified": False,
         "publication_authorized": False,
         "customer_delivery_authorized": True,
+        "email_blast_authorized": False,
+        "customer_outreach_authorized": False,
         "billing_authorized": False,
     }
     serialized = json.dumps(export, sort_keys=True)

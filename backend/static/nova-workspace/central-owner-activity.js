@@ -179,12 +179,21 @@
           if (executiveNode) executiveNode.textContent = String(counts[key]);
         }
         if (growthMetrics) growthMetrics.hidden = false;
+        const acceptance = data.customer_acceptance_dashboard;
+        let acceptanceLine = "Customer acceptance dashboard: Unavailable";
+        if (acceptance && typeof acceptance === "object" && !Array.isArray(acceptance) &&
+            acceptance.independently_verified === false && acceptance.production_ready === false &&
+            acceptance.billing_authorized === false && acceptance.email_blast_authorized === false &&
+            (acceptance.status === "RECORDED_UNVERIFIED" || acceptance.status === "UNAVAILABLE")) {
+          acceptanceLine = "Customer acceptance dashboard: " + acceptance.status + " (staging, unverified)";
+        }
         setActivityStatus([
           "Commerce & Growth — authenticated staging records",
           "Recent records: " + data.recent_record_count,
           "Completed: " + counts.SUCCEEDED,
           "Failed: " + counts.FAILED,
           "Running records: " + counts.RUNNING,
+          acceptanceLine,
           "Records may be simulated. Live activity, payments and scheduler activation are not verified."
         ].join("\n"));
       } catch (_) {
