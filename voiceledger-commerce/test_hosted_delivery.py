@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import secrets
 import tempfile
 import unittest
 from pathlib import Path
@@ -60,14 +61,26 @@ class MemoryEntitlements:
             self.rows.append(dict(zip(keys, params)))
             return d1([])
         if text.startswith("update"):
-            state, session_id, sku = params
-            for row in self.rows:
-                if row["session_id"] == session_id and row["sku"] == sku:
-                    row["state"] = state
+            if "token_hash = ?" in text and "state = ?" in text:
+                state, token_hash, session_id, sku = params
+                for row in self.rows:
+                    if row["session_id"] == session_id and row["sku"] == sku:
+                        row["state"] = state
+                        row["token_hash"] = token_hash
+            elif "token_hash = ?" in text:
+                token_hash, session_id, sku = params
+                for row in self.rows:
+                    if row["session_id"] == session_id and row["sku"] == sku:
+                        row["token_hash"] = token_hash
+            else:
+                state, session_id, sku = params
+                for row in self.rows:
+                    if row["session_id"] == session_id and row["sku"] == sku:
+                        row["state"] = state
             return d1([])
         if not text.startswith("select"):
             raise AssertionError(text)
-        if "token_hash = ?" in text:
+        if "token_hash = ?" in text and text.count("?") == 2:
             token_hash, sku = params
             matched = [row for row in self.rows if row["token_hash"] == token_hash and row["sku"] == sku]
         elif "and sku = ?" in text:
@@ -247,26 +260,98 @@ class HostedCheckoutPathTests(unittest.TestCase):
                     with self.assertRaises(CheckoutError):
                         commerce.download(token)
 
-    def test_cloud_configuration_does_not_require_a_local_package_file(self):
+    def test_cloud_configuration_requires_durable_database_not_tempfile(self):
         env = cloud_env()
-        env.update({
-            "VL_CHECKOUT_MODE": "test",
-            "VL_STRIPE_TEST_SECRET": "sk_test_testing_only",
-            "VL_STRIPE_WEBHOOK_SECRET": "whsec_testing_only",
-            "VL_STRIPE_TEST_PRICE_ID": "price_test_voiceledger",
-            "VL_CHECKOUT_SUCCESS_URL": "https://staging.example.com/complete",
-            "VL_CHECKOUT_CANCEL_URL": "https://staging.example.com/cancel",
-        })
-        with patch.dict(os.environ, env, clear=True):
-            settings = Settings.from_env()
-            self.assertEqual(settings.mode, "test")
-            commerce = Commerce(settings, FakeStripe(settings))
-            self.assertEqual(commerce.hosted.sku, "voiceledger_pro")
+        with tempfile.TemporaryDirectory() as folder:
+            durable = str(Path(folder) / "orders.sqlite3")
+            env.update({
+                "VL_CHECKOUT_MODE": "test",
+                "VL_STRIPE_TEST_SECRET": "sk_test_testing_only",
+                "VL_STRIPE_WEBHOOK_SECRET": "whsec_testing_only",
+                "VL_STRIPE_TEST_PRICE_ID": "price_test_voiceledger",
+                "VL_CHECKOUT_SUCCESS_URL": "https://staging.example.com/complete",
+                "VL_CHECKOUT_CANCEL_URL": "https://staging.example.com/cancel",
+                "VL_DATABASE_PATH": durable,
+            })
+            with patch.dict(os.environ, env, clear=True):
+                settings = Settings.from_env()
+                self.assertEqual(settings.mode, "test")
+                self.assertEqual(str(settings.db_path), durable)
+                commerce = Commerce(settings, FakeStripe(settings))
+                self.assertEqual(commerce.hosted.sku, "voiceledger_pro")
+            ephemeral = dict(env)
+            ephemeral["VL_DATABASE_PATH"] = str(
+                Path(tempfile.gettempdir()) / "voiceledger-commerce-staging.sqlite3"
+            )
+            with patch.dict(os.environ, ephemeral, clear=True):
+                with self.assertRaises(CheckoutError):
+                    Settings.from_env()
+            missing = dict(env)
+            missing.pop("VL_DATABASE_PATH", None)
+            with patch.dict(os.environ, missing, clear=True):
+                with self.assertRaises(CheckoutError):
+                    Settings.from_env()
             partial = dict(env)
             partial["SOFTWARE_DELIVERY_D1_API_TOKEN"] = ""
-        with patch.dict(os.environ, partial, clear=True):
-            with self.assertRaises(CheckoutError):
-                Settings.from_env()
+            with patch.dict(os.environ, partial, clear=True):
+                with self.assertRaises(CheckoutError):
+                    Settings.from_env()
+
+    def test_dual_write_resume_and_hosted_token_rotation(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            settings = Settings(
+                secret_key="sk_test_testing_only",
+                webhook_secret="whsec_testing_only",
+                price_id="price_test_voiceledger",
+                db_path=root / "orders.sqlite3",
+                package_path=root / "unused.zip",
+                success_url="https://staging.example.com/complete",
+                cancel_url="https://staging.example.com/cancel",
+            )
+            payload = b"PK private hosted voiceledger"
+            memory = MemoryEntitlements()
+            fetch = ObjectFetch(payload)
+            with patch.dict(os.environ, cloud_env(), clear=False):
+                with patch.dict(
+                    PACKAGE_OBJECTS["voiceledger_pro"],
+                    {"sha256": hashlib.sha256(payload).hexdigest(), "size_bytes": len(payload)},
+                ):
+                    hosted = HostedDelivery("voiceledger_pro", query=memory.query, fetch_object=fetch)
+                    fake = FakeStripe(settings)
+                    commerce = Commerce(settings, fake, hosted=hosted)
+                    commerce.start_checkout("buyer@example.com", "business")
+                    fake.session["payment_status"] = "paid"
+                    fake.session["status"] = "complete"
+                    # Simulate prior D1 persist with no local entitlement yet.
+                    prior = secrets.token_urlsafe(32)
+                    hosted.persist(
+                        session_id=fake.session["id"],
+                        email="buyer@example.com",
+                        token=prior,
+                        now=1_700_000_000,
+                    )
+                    raw, header = signed_event(settings.webhook_secret)
+                    self.assertEqual(commerce.receive_webhook(raw, header), "queued_for_delivery")
+                    with commerce.db() as db:
+                        outbox = db.execute("SELECT token,state FROM delivery_outbox").fetchone()
+                        self.assertEqual(outbox["state"], "needs_operator_recovery")
+                        self.assertEqual(outbox["token"], "")
+                    from recovery import recover_delivery
+                    self.assertEqual(
+                        recover_delivery(
+                            commerce,
+                            fake.session["id"],
+                            "buyer@example.com",
+                            review_reference="hosted_recover_001",
+                        ),
+                        "queued_for_private_operator_delivery",
+                    )
+                    with commerce.db() as db:
+                        token = db.execute("SELECT token FROM delivery_outbox").fetchone()["token"]
+                    self.assertEqual(commerce.download(token), payload)
+                    with self.assertRaises(CheckoutError):
+                        commerce.download(prior)
 
 
 if __name__ == "__main__":

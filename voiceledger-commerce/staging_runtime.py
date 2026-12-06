@@ -328,10 +328,12 @@ class HostedDelivery:
         if not isinstance(token, str) or not 35 <= len(token) <= 128:
             raise DeliveryError("Invalid delivery token.")
         existing = self._rows(
-            "SELECT entitlement_id, sku FROM entitlements WHERE session_id = ?",
+            "SELECT entitlement_id, sku, state, token_hash FROM entitlements WHERE session_id = ?",
             [session_id],
         )
         if existing:
+            # Fail closed for a second distinct payment; callers may resume via
+            # active_entitlement() when SQLite lagged behind a prior D1 write.
             raise DeliveryError("This test payment was already accepted.")
         entitlement_id = secrets.token_hex(16)
         purchased_at = int(now)
@@ -410,6 +412,60 @@ class HostedDelivery:
         )
         return body
 
+    def active_entitlement(self, session_id: str) -> dict | None:
+        """Return the active D1 entitlement for this SKU/session, if any."""
+        require_cloud_credentials()
+        rows = self._rows(
+            """SELECT entitlement_id, sku, session_id, state, token_hash, refund_until
+               FROM entitlements WHERE session_id = ? AND sku = ?""",
+            [session_id, self.sku],
+        )
+        if len(rows) != 1:
+            return None
+        row = rows[0]
+        if row.get("sku") != self.sku or row.get("state") != "active":
+            return None
+        return row
+
+    def rotate_token(self, session_id: str, token: str, *, now: int) -> dict:
+        """Rotate D1 token_hash for an active entitlement after private review."""
+        require_cloud_credentials()
+        if not isinstance(token, str) or not 35 <= len(token) <= 128:
+            raise DeliveryError("Invalid delivery token.")
+        rows = self._rows(
+            """SELECT entitlement_id, sku, state FROM entitlements
+               WHERE session_id = ? AND sku = ?""",
+            [session_id, self.sku],
+        )
+        if len(rows) != 1 or rows[0].get("sku") != self.sku:
+            raise DeliveryError("Unknown entitlement.")
+        if rows[0].get("state") != "active":
+            raise DeliveryError("Entitlement is not recoverable.")
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        self._query(
+            "UPDATE entitlements SET token_hash = ? WHERE session_id = ? AND sku = ?",
+            [digest, session_id, self.sku],
+        )
+        stored = self._rows(
+            "SELECT token_hash, state FROM entitlements WHERE session_id = ? AND sku = ?",
+            [session_id, self.sku],
+        )
+        if (
+            len(stored) != 1
+            or stored[0].get("state") != "active"
+            or stored[0].get("token_hash") != digest
+        ):
+            raise DeliveryError("Token rotation was not persisted.")
+        entitlement_id = str(rows[0].get("entitlement_id") or "")
+        self._record_event(
+            event_type="token_rotated",
+            session_id=session_id,
+            entitlement_id=entitlement_id,
+            detail="operator_recovery",
+            now=int(now),
+        )
+        return {"entitlement_id": entitlement_id, "sku": self.sku, "state": "active"}
+
     def revoke(self, session_id: str, reason: str, now: int) -> str:
         require_cloud_credentials()
         rows = self._rows(
@@ -420,9 +476,11 @@ class HostedDelivery:
         if len(rows) != 1 or rows[0].get("sku") != self.sku:
             raise DeliveryError("Unknown entitlement.")
         effect = revocation_effect(reason, now=int(now), refund_until=int(rows[0]["refund_until"]))
+        # Clear token_hash so revoked rows cannot be downloaded even if state is mis-read.
+        cleared = hashlib.sha256(f"revoked:{session_id}:{now}".encode()).hexdigest()
         self._query(
-            "UPDATE entitlements SET state = ? WHERE session_id = ? AND sku = ?",
-            [effect, session_id, self.sku],
+            "UPDATE entitlements SET state = ?, token_hash = ? WHERE session_id = ? AND sku = ?",
+            [effect, cleared, session_id, self.sku],
         )
         stored = self._rows(
             "SELECT sku, state FROM entitlements WHERE session_id = ? AND sku = ?",

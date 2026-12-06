@@ -83,23 +83,34 @@ class Settings:
             "VL_STRIPE_TEST_SECRET", "VL_STRIPE_WEBHOOK_SECRET", "VL_STRIPE_TEST_PRICE_ID",
             "VL_CHECKOUT_SUCCESS_URL", "VL_CHECKOUT_CANCEL_URL",
         )
+        # Durable local order/outbox store is always required — never fall back to
+        # tempfile (ephemeral Render disks would lose entitlements on restart).
+        required += ("VL_DATABASE_PATH",)
         if cloud != "ready":
-            required += ("VL_DATABASE_PATH", "VL_PRIVATE_PACKAGE_PATH")
+            required += ("VL_PRIVATE_PACKAGE_PATH",)
         if any(not os.getenv(k, "").strip() for k in required):
             raise CheckoutError("VoiceLedger commerce is disabled: explicit TEST configuration is required.")
+        database = os.environ["VL_DATABASE_PATH"].strip()
+        db_path = Path(database)
+        # Block the historical ephemeral default that free Render disks used to
+        # auto-select; operators must point at a persistent volume path.
+        ephemeral_default = Path(tempfile.gettempdir()) / "voiceledger-commerce-staging.sqlite3"
+        try:
+            if db_path.resolve() == ephemeral_default.resolve():
+                raise CheckoutError(
+                    "VL_DATABASE_PATH cannot use the ephemeral default under the system temp directory."
+                )
+        except OSError:
+            pass
         if cloud == "ready":
-            database = os.getenv("VL_DATABASE_PATH", "").strip() or str(
-                Path(tempfile.gettempdir()) / "voiceledger-commerce-staging.sqlite3"
-            )
             package = os.getenv("VL_PRIVATE_PACKAGE_PATH", "").strip() or "cloud-package"
         else:
-            database = os.environ["VL_DATABASE_PATH"]
             package = os.environ["VL_PRIVATE_PACKAGE_PATH"]
         config = cls(
             secret_key=os.environ["VL_STRIPE_TEST_SECRET"].strip(),
             webhook_secret=os.environ["VL_STRIPE_WEBHOOK_SECRET"].strip(),
             price_id=os.environ["VL_STRIPE_TEST_PRICE_ID"].strip(),
-            db_path=Path(database),
+            db_path=db_path,
             package_path=Path(package),
             success_url=os.environ["VL_CHECKOUT_SUCCESS_URL"].strip(),
             cancel_url=os.environ["VL_CHECKOUT_CANCEL_URL"].strip(),
@@ -324,20 +335,39 @@ class Commerce:
                 return "blocked_order"
             already = db.execute("SELECT 1 FROM entitlements WHERE session_id=?", (session_id,)).fetchone()
             if not already:
+                resume_hash = None
                 if self.hosted is not None:
                     try:
                         self.hosted.persist(
                             session_id=session_id, email=row["email"], token=token, now=timestamp,
                         )
-                    except DeliveryError:
-                        db.rollback()
-                        raise CheckoutError("Entitlement was not persisted.") from None
+                    except DeliveryError as exc:
+                        # Idempotent resume: D1 may already hold the row from a prior
+                        # attempt where SQLite failed after HostedDelivery.persist.
+                        existing = self.hosted.active_entitlement(session_id)
+                        if existing is None:
+                            db.rollback()
+                            raise CheckoutError("Entitlement was not persisted.") from None
+                        resume_hash = str(existing.get("token_hash") or "")
+                        if not resume_hash:
+                            db.rollback()
+                            raise CheckoutError("Entitlement was not persisted.") from None
+                        token_hash = resume_hash
+                        token = ""  # outbox cannot reconstruct plaintext; operator recovery required
                 db.execute("UPDATE orders SET state='paid',paid_at=? WHERE session_id=?",
                            (timestamp, session_id))
                 db.execute("INSERT INTO entitlements (session_id,token_hash,expires_at) VALUES (?,?,?)",
                            (session_id, token_hash, timestamp + self.settings.token_ttl_seconds))
-                db.execute("INSERT INTO delivery_outbox (session_id,email,token,created_at) VALUES (?,?,?,?)",
-                           (session_id, row["email"], token, timestamp))
+                db.execute(
+                    "INSERT INTO delivery_outbox (session_id,email,token,created_at,state) VALUES (?,?,?,?,?)",
+                    (
+                        session_id,
+                        row["email"],
+                        token,
+                        timestamp,
+                        "queued" if token else "needs_operator_recovery",
+                    ),
+                )
             db.commit()
         return "already_fulfilled" if already else "queued_for_delivery"
 
@@ -374,9 +404,24 @@ class Commerce:
         return content
 
     def revoke_entitlement(self, session_id: str, reason: str, *, now: int) -> str:
-        if self.hosted is None:
-            raise CheckoutError("Cloud delivery is not configured.")
-        try:
-            return self.hosted.revoke(session_id, reason, now)
-        except DeliveryError as exc:
-            raise CheckoutError(str(exc)) from None
+        """Revoke D1 + local SQLite together. Prefer entitlement_admin for review refs."""
+        effect = "revoked"
+        if self.hosted is not None:
+            try:
+                effect = self.hosted.revoke(session_id, reason, now)
+            except DeliveryError as exc:
+                raise CheckoutError(str(exc)) from None
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT state FROM orders WHERE session_id=?", (session_id,)).fetchone()
+            if not row:
+                db.rollback()
+                raise CheckoutError("Unknown test order.")
+            db.execute("UPDATE orders SET state='revoked' WHERE session_id=?", (session_id,))
+            db.execute("DELETE FROM entitlements WHERE session_id=?", (session_id,))
+            db.execute(
+                "UPDATE delivery_outbox SET state='revoked',token='' WHERE session_id=?",
+                (session_id,),
+            )
+            db.commit()
+        return effect

@@ -44,8 +44,17 @@ def recover_delivery(store, session_id, verified_email, *, review_reference):
         raise CheckoutError("Order is not recoverable.")
     session = store.gateway.retrieve(session_id)
     store._validate_paid_session(session, row)
+    if getattr(store, "hosted", None) is not None:
+        active = store.hosted.active_entitlement(session_id)
+        if active is None:
+            raise CheckoutError("Order is not recoverable.")
     token = secrets.token_urlsafe(32)
     now = int(time.time())
+    if getattr(store, "hosted", None) is not None:
+        try:
+            store.hosted.rotate_token(session_id, token, now=now)
+        except Exception as exc:  # noqa: BLE001
+            raise CheckoutError("Order is not recoverable.") from exc
     with store.db() as db:
         db.execute("BEGIN IMMEDIATE")
         db.execute(
