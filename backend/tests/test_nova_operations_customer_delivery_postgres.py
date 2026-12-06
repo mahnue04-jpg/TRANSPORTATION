@@ -357,6 +357,8 @@ def test_subscription_execution_and_delivery(isolated_postgres, monkeypatch, pla
                 id=scope["lead_id"], lead_type="anonymous_operations", status="qualified",
                 contact_name="Synthetic Buyer", organization_name="Synthetic Buyer Company",
                 work_email="buyer@example.invalid", consent=True, service_plan=plan,
+                operations_buyer_user_id=buyer.user_id,
+                operations_buyer_org_id=buyer.organization_id,
                 payment_status="paid", stripe_customer_id="cus_synthetic",
                 stripe_subscription_id="sub_synthetic"))
             db.execute(sa.insert(approvals).values(approval_id="synthetic-approval",
@@ -392,6 +394,14 @@ def test_subscription_execution_and_delivery(isolated_postgres, monkeypatch, pla
                 issue_subscription_grant(db, **{**grant_args, "recipient_user_id":wrong.user_id})
             assert issue_subscription_grant(db, **grant_args)["grant_status"] == "issued"
             assert download_subscription_grant(db, authenticated_recipient=buyer, job_id=job) == b"Name\nAda\n"
+            lead = db.get(MarketingWebsiteLead, scope["lead_id"])
+            lead.operations_buyer_user_id = "different-account"
+            db.commit()
+            with pytest.raises(AllowanceBlocked, match="verified_subscription_recipient_required"):
+                download_subscription_grant(db, authenticated_recipient=buyer, job_id=job)
+            lead = db.get(MarketingWebsiteLead, scope["lead_id"])
+            lead.operations_buyer_user_id = buyer.user_id
+            db.commit()
             with pytest.raises(delivery.HTTPException) as denied:
                 download_subscription_grant(db, authenticated_recipient=wrong, job_id=job)
             assert denied.value.status_code == 404
