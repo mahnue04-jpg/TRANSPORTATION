@@ -9,7 +9,10 @@ import json
 import os
 from typing import Any, Protocol
 
-from app.core.nova.billing.operations_catalog import LIVE_OPERATIONS_PRICES
+from app.core.nova.billing.operations_catalog import (
+    LIVE_OPERATIONS_PACKAGES,
+    LIVE_OPERATIONS_PRICES,
+)
 from app.core.nova.signup.stripe_client import (
     STRIPE_HTTP_TIMEOUT_SECONDS,
     is_live_stripe_key,
@@ -34,20 +37,20 @@ AGENT_PLANS: dict[str, dict[str, Any]] = {
     },
     "starter_49": {
         "label": "$49 Starter Task",
-        "amount_cents": 4900,
-        "mode": "payment",
+        "amount_cents": int(LIVE_OPERATIONS_PACKAGES["starter_49"]["amount_cents"]),
+        "mode": LIVE_OPERATIONS_PACKAGES["starter_49"]["mode"],
     },
     "launch_99": {
         "label": "$99/month Launch Operations",
-        "amount_cents": 9900,
-        "mode": "subscription",
-        "interval": "month",
+        "amount_cents": int(LIVE_OPERATIONS_PACKAGES["launch_99"]["amount_cents"]),
+        "mode": LIVE_OPERATIONS_PACKAGES["launch_99"]["mode"],
+        "interval": LIVE_OPERATIONS_PACKAGES["launch_99"]["interval"],
     },
     "business_299": {
         "label": "$299/month Business Operations",
-        "amount_cents": 29900,
-        "mode": "subscription",
-        "interval": "month",
+        "amount_cents": int(LIVE_OPERATIONS_PACKAGES["business_299"]["amount_cents"]),
+        "mode": LIVE_OPERATIONS_PACKAGES["business_299"]["mode"],
+        "interval": LIVE_OPERATIONS_PACKAGES["business_299"]["interval"],
     },
     "not_sure": {
         "label": "Not sure — help me choose",

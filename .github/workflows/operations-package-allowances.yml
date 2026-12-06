@@ -67,6 +67,7 @@ jobs:
               "tests/test_operations_subscription_approvals.py",
               "tests/test_operations_starter_reversal_evidence.py",
               "tests/test_operations_commercial_release_gates.py",
+              "tests/test_operations_catalog_drift.py",
           ]))
           PY
 
@@ -217,3 +218,7 @@ jobs:
         working-directory: backend
         run: |
           python -m pytest -q --noconftest tests/test_nova_operations_customer_delivery.py tests/test_nova_operations_customer_delivery_postgres.py
+      - name: Supervised journey gates (auth, revoke, restart; no live Stripe)
+        working-directory: backend
+        run: |
+          python -m pytest -q --noconftest tests/test_operations_supervised_journey.py tests/test_operations_catalog_drift.py
