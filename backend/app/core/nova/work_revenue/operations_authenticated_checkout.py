@@ -156,6 +156,8 @@ def start_marketing_checkout(db: Session, user: UserContext, package: str, reque
         lead_type="anonymous_operations",
         status="new",
         contact_name=(email.split("@", 1)[0] or "Customer")[:128],
+        operations_buyer_user_id=str(user.user_id),
+        operations_buyer_org_id=str(user.organization_id),
         work_email=email,
         consent=True,
         service_plan=package,
