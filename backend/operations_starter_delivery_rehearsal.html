@@ -6,13 +6,29 @@
 <p>Use a Stripe test card and the built-in synthetic CSV.</p>
 <label>Rehearsal access token <input id="token" type="password" autocomplete="off"></label>
 <div><button id="create">Create $49 test checkout</button> <button id="verify" disabled>Verify private delivery and revoke access</button></div>
-<div id="checkout"></div><output id="result" aria-live="polite"></output>
+<div id="checkout"></div>
+<div><label>Resume existing synthetic order (lead UUID) <input id="resume" type="text" autocomplete="off" spellcheck="false" placeholder="Existing order UUID"></label> <button id="resume-button" type="button">Resume test order</button></div>
+<output id="result" aria-live="polite"></output>
 <script>
 let lead;
 const field = document.getElementById('token');
 const out = document.getElementById('result');
 const create = document.getElementById('create');
 const verify = document.getElementById('verify');
+const resume = document.getElementById('resume');
+const resumeButton = document.getElementById('resume-button');
+resumeButton.onclick = () => {
+  const id = resume.value.trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+    out.textContent = 'Enter a valid existing synthetic order UUID.'; return;
+  }
+  if (!field.value) { out.textContent = 'Enter the rehearsal access token first.'; return; }
+  lead = id.toLowerCase();
+  create.disabled = true;
+  verify.disabled = false;
+  document.getElementById('checkout').replaceChildren();
+  out.textContent = 'Existing order selected. Verify private delivery; no new checkout is needed.';
+};
 async function post(path, data = {}) {
   const response = await fetch(path, {
     method:'POST', cache:'no-store',
@@ -25,6 +41,7 @@ async function post(path, data = {}) {
 }
 create.onclick = async () => {
   try {
+    if (!field.value) throw Error('Enter the rehearsal access token first.');
     create.disabled = true;
     const response = await post('/api/marketing/leads', {
       lead_type:'anonymous_operations', service_plan:'starter_49', contact_name:'Synthetic Buyer',
@@ -45,6 +62,7 @@ create.onclick = async () => {
 verify.onclick = async () => {
   verify.disabled = true;
   try {
+    if (!field.value || !lead) throw Error('Enter the access token and select an existing order first.');
     const prepared = await post('/rehearsal/'+lead+'/fulfill');
     const get = (token) => fetch(prepared.download, {cache:'no-store', headers:token?{Authorization:'Bearer '+token}:{}});
     const [anonymous, other, buyer] = await Promise.all([get(), get(prepared.other), get(prepared.buyer)]);
