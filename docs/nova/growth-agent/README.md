@@ -8,3 +8,10 @@ Consent-first multi-tenant customer engagement MVP hosted on the FastAPI Nova pl
 - Issue: #485  
 
 See `ARCHITECTURE_INVENTORY.md`, `CHANGE_MAP.md`, `THREAT_MODEL.md`, `RELEASE_CHECKLIST.md`, `DEMO_RUNBOOK.md`, `SELF_AUDIT.md`.
+
+Commercial release prep (draft PRs; no live telephony):
+
+- `OWNER_COMMERCIAL_RELEASE_CHECKLIST.md` — consolidated owner actions (VL + Growth, deduped)
+- `STAGING_DEPLOY_PREP.md` — staging pin, PG migration, rollback, security
+- `ONE_CALL_ACCEPTANCE_RUNBOOK.md` / `CONTROLLED_VOICE_TEST_PROCEDURE.md` — AI Receptionist simulator acceptance
+- `backend/scripts/validate_growth_migration_head.py` — offline Alembic head validation
