@@ -1,5 +1,6 @@
 """Hosted R2 and D1 delivery tests. No network calls and no live credentials."""
 import hashlib
+import json
 import os
 import tempfile
 import unittest
@@ -40,10 +41,17 @@ def d1(rows):
 class MemoryEntitlements:
     def __init__(self):
         self.rows = []
+        self.events = []
 
     def query(self, sql, params=None):
         params = list(params or [])
         text = " ".join(sql.split()).lower()
+        if text.startswith("insert") and "delivery_events" in text:
+            keys = (
+                "event_id", "sku", "session_id", "entitlement_id", "event_type", "detail", "created_at",
+            )
+            self.events.append(dict(zip(keys, params)))
+            return d1([])
         if text.startswith("insert"):
             keys = (
                 "entitlement_id", "sku", "session_id", "email", "version", "purchased_at",
@@ -132,6 +140,11 @@ class HostedDeliveryTests(unittest.TestCase):
         self.assertEqual(self.saved["sku"], "voiceledger_pro")
         self.assertEqual(self.store.deliver(self.token), self.payload)
         self.assertEqual(self.fetch.keys, ["voiceledger-pro/1.7.0-rc.1.zip"])
+        event_types = [event["event_type"] for event in self.memory.events]
+        self.assertIn("entitlement_persisted", event_types)
+        self.assertIn("package_delivered", event_types)
+        for event in self.memory.events:
+            self.assertNotIn(self.token, json.dumps(event))
         other_token = "cfss-hosted-token-0123456789abcdefextra"
         self.cfss.persist(
             session_id="cs_test_cfss_hosted_1",
@@ -182,7 +195,10 @@ class HostedCheckoutPathTests(unittest.TestCase):
         self.assertEqual(health.status_code, 200)
         self.assertFalse(health.json()["checkout_enabled"])
         self.assertFalse(health.json()["production_checkout"])
+        self.assertEqual(health.json()["commercial_sale"], "BLOCKED")
+        self.assertFalse(health.json()["values_exposed"])
         self.assertEqual(health.json()["cloud_delivery"], "ready")
+        self.assertTrue(health.json()["cloud_delivery_binding_ok"])
         self.assertEqual(denied.status_code, 503)
 
         with tempfile.TemporaryDirectory() as folder:

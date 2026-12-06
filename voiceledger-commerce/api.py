@@ -7,6 +7,7 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import Response, HTMLResponse
 from pydantic import BaseModel
 from flow import CheckoutError, Commerce, Settings
+from credential_safety import assert_safe_payload, credential_inventory, verify_binding
 from staging_runtime import cloud_delivery_status
 
 app = FastAPI(
@@ -37,13 +38,22 @@ def service() -> Commerce:
 
 @app.get("/health")
 def health():
-    return {
+    inventory = credential_inventory()
+    binding = verify_binding(probe_network=False)
+    payload = {
         "mode": "test_only",
         "checkout_enabled": os.getenv("VL_CHECKOUT_MODE") == "test",
         "production_checkout": False,
-        "cloud_delivery": cloud_delivery_status(),
+        "commercial_sale": "BLOCKED",
+        "cloud_delivery": inventory["cloud_delivery"],
+        "cloud_delivery_binding_ok": binding["ok"],
+        "cloud_delivery_variables_present": sum(1 for item in inventory["variables"] if item["present"]),
+        "cloud_delivery_variables_required": len(inventory["variables"]),
+        "values_exposed": False,
         "email_delivery": "manual_test_outbox_only",
     }
+    assert_safe_payload(payload)
+    return payload
 
 
 @app.post("/api/voiceledger/checkout")

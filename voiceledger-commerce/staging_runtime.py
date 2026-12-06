@@ -369,6 +369,13 @@ class HostedDelivery:
             or stored[0].get("token_hash") != record["token_hash"]
         ):
             raise DeliveryError("Entitlement was not persisted.")
+        self._record_event(
+            event_type="entitlement_persisted",
+            session_id=session_id,
+            entitlement_id=entitlement_id,
+            detail=f"version={record['version']}",
+            now=purchased_at,
+        )
         return {
             "entitlement_id": entitlement_id,
             "sku": self.sku,
@@ -394,12 +401,19 @@ class HostedDelivery:
         body = self._fetch(self.package["key"])
         if hashlib.sha256(body).hexdigest() != self.package["sha256"] or len(body) != self.package["size_bytes"]:
             raise DeliveryError("Package integrity check failed.")
+        self._record_event(
+            event_type="package_delivered",
+            session_id=None,
+            entitlement_id=None,
+            detail=f"bytes={len(body)};sha256={self.package['sha256'][:12]}",
+            now=int(datetime.now(timezone.utc).timestamp()),
+        )
         return body
 
     def revoke(self, session_id: str, reason: str, now: int) -> str:
         require_cloud_credentials()
         rows = self._rows(
-            """SELECT sku, state, refund_until
+            """SELECT sku, state, refund_until, entitlement_id
                FROM entitlements WHERE session_id = ? AND sku = ?""",
             [session_id, self.sku],
         )
@@ -416,4 +430,42 @@ class HostedDelivery:
         )
         if len(stored) != 1 or stored[0].get("state") != effect:
             raise DeliveryError("Entitlement revocation was not persisted.")
+        self._record_event(
+            event_type="entitlement_revoked",
+            session_id=session_id,
+            entitlement_id=str(rows[0].get("entitlement_id") or ""),
+            detail=f"reason={reason}",
+            now=int(now),
+        )
         return effect
+
+    def _record_event(
+        self,
+        *,
+        event_type: str,
+        session_id: str | None,
+        entitlement_id: str | None,
+        detail: str,
+        now: int,
+    ) -> None:
+        """Best-effort durable audit. Never stores tokens or secrets."""
+        event_id = secrets.token_hex(16)
+        safe_detail = detail[:200]
+        try:
+            self._query(
+                """INSERT INTO delivery_events (
+                    event_id, sku, session_id, entitlement_id, event_type, detail, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                [
+                    event_id,
+                    self.sku,
+                    session_id,
+                    entitlement_id,
+                    event_type,
+                    safe_detail,
+                    int(now),
+                ],
+            )
+        except Exception:
+            # Audit failure must not unlock delivery or hide the primary result.
+            return

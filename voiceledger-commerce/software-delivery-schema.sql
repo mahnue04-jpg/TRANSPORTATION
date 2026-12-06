@@ -19,3 +19,14 @@ CREATE TABLE IF NOT EXISTS entitlements (
     state TEXT NOT NULL,
     token_hash TEXT NOT NULL UNIQUE
 );
+
+-- Durable delivery audit. Never store raw tokens, secrets, or package bytes.
+CREATE TABLE IF NOT EXISTS delivery_events (
+    event_id TEXT PRIMARY KEY,
+    sku TEXT NOT NULL,
+    session_id TEXT,
+    entitlement_id TEXT,
+    event_type TEXT NOT NULL,
+    detail TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);

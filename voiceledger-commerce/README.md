@@ -51,8 +51,10 @@ This requires appropriate staging resources before deployment. **No resources, s
 ## Offline checks
 
 ```bash
-python -m compileall -q voiceledger-commerce
-python -m unittest discover -s voiceledger-commerce -p 'test_*.py' -v
+python3 -m compileall -q voiceledger-commerce
+python3 -m unittest discover -s voiceledger-commerce -p 'test_*.py' -v
 ```
 
-Review-only PR: https://github.com/mahnue04-jpg/TRANSPORTATION/pull/562
+Credential binding without exposing secret values: see `CREDENTIAL-BINDING.md` and `verify_delivery_credentials.py`. Health reports presence/fingerprints only (`values_exposed: false`). Commercial sale remains **BLOCKED**.
+
+Review-only PRs: https://github.com/mahnue04-jpg/TRANSPORTATION/pull/562 · https://github.com/mahnue04-jpg/TRANSPORTATION/pull/604
