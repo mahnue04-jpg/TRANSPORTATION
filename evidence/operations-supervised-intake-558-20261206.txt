@@ -1,7 +1,14 @@
 AMICOR Nova Operations — supervised customer intake gap fill (#558 Scope B)
 Branch: cursor/operations-intake-entitlement-9c64
 Base: release/operations-live-catalog-20261126 @ deadfa011af3741a068fae6cd3558489723ee2f4
-Head: ebe98d8154e2c696d6c121462cef64a0c714ca01
+Head: ec93e78c50d2790a09c39e522e3513446f0411ca
+Commits:
+  ebe98d8154e2c696d6c121462cef64a0c714ca01 Fill Operations supervised intake gaps and reconcile live catalog
+  ec93e78c50d2790a09c39e522e3513446f0411ca Record head SHA for Operations supervised intake evidence
+Draft PR: blocked in this environment (ManagePullRequest unavailable;
+  gh createPullRequest = Resource not accessible by integration).
+  Open draft manually:
+  https://github.com/mahnue04-jpg/TRANSPORTATION/compare/release/operations-live-catalog-20261126...cursor/operations-intake-entitlement-9c64?expand=1
 Zone: America/Chicago
 Generated: 2026-12-06
 
