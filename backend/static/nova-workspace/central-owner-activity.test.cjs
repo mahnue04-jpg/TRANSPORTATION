@@ -5,12 +5,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 const script = fs.readFileSync(path.join(__dirname,"central-owner-activity.js"),"utf8");
 const data = {work_opportunities:3, applications_needing_approval:2, follow_ups_due:1, active_engagements:4, active_tasks:5, deliverables_pending:6, owner_action_required:7};
-function harness({auth=true,status=200,body=data,offline=false}={}) {
+function harness({auth=true,status=200,body=data,offline=false,sessionAfterResponse}={}) {
+  let currentAuth = auth ? "Bearer synthetic" : null;
   let click;
   const button={disabled:false,addEventListener(event,fn){assert.equal(event,"click");click=fn;}};
   const output={textContent:""};
   const calls=[];
-  vm.runInNewContext(script,{document:{getElementById:id=>id==="central-activity-refresh"?button:id==="central-activity-output"?output:null},window:{AmiCorSession:{getAuthHeaders:()=>auth?{Authorization:"Bearer synthetic"}:{}}},fetch:async(url,opts)=>{calls.push({url,opts});if(offline)throw Error("offline");return {status,ok:status===200,json:async()=>body};}});
+  vm.runInNewContext(script,{document:{getElementById:id=>id==="central-activity-refresh"?button:id==="central-activity-output"?output:null},window:{AmiCorSession:{getAuthHeaders:()=>currentAuth?{Authorization:currentAuth}:{}}},fetch:async(url,opts)=>{calls.push({url,opts});if(offline)throw Error("offline");return {status,ok:status===200,json:async()=>{if(sessionAfterResponse!==undefined)currentAuth=sessionAfterResponse;return body;}};}});
   return {button,output,calls,click:()=>click()};
 }
 test("no token: no network",async()=>{const h=harness({auth:false});await h.click();assert.equal(h.calls.length,0);assert.match(h.output.textContent,/Sign in/);});
@@ -18,6 +19,14 @@ test("owner summary is same-origin GET and accurately labeled",async()=>{const h
 for(const status of [401,403,404,503])test("denied or unavailable "+status,async()=>{const h=harness({status});await h.click();assert.doesNotMatch(h.output.textContent,/Tracked opportunities:/);assert.equal(h.button.disabled,false);});
 test("invalid or offline data never becomes zero",async()=>{for(const opts of [{body:{...data,active_tasks:-1}},{body:{}},{offline:true}]){const h=harness(opts);await h.click();assert.match(h.output.textContent,/No counts shown/);assert.equal(h.button.disabled,false);}});
 
+
+test("owner summary rejects a response after logout or account change",async()=>{
+  for(const sessionAfterResponse of [null,"Bearer different-synthetic-account"]){
+    const h=harness({sessionAfterResponse});await h.click();
+    assert.equal(h.calls.length,1);assert.match(h.output.textContent,/No counts shown/);
+    assert.doesNotMatch(h.output.textContent,/Tracked opportunities:/);assert.equal(h.button.disabled,false);
+  }
+});
 
 const handoffData = {synthetic:true,mode:"read_only_in_memory_demo",accepted_count:4,completed:true,live_dispatch:false,persistent_storage_connected:false,real_approval_verified:false};
 function handoffHarness({auth=true,status=200,body=handoffData,offline=false,switchSession=false}={}) {
