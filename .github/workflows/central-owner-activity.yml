@@ -1,7 +1,7 @@
 name: Central owner activity validation
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feature/nova-commerce-growth-foundation-20261203]
     paths:
       - 'backend/static/nova-workspace/central-owner-activity*'
       - 'backend/static/nova-workspace/index.html'
