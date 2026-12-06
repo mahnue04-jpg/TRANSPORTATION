@@ -80,6 +80,25 @@ def commercial_complete_allowed(metadata: dict[str, Any] | None) -> bool:
         return False
     if meta.get("quality_score_reject") is True:
         return False
+    evidence = str(meta.get("lip_sync_evidence_source") or "").strip().upper()
+    if evidence not in {"AUDIO_RMS_FROM_MEDIA", "PIXEL_FACE_FROM_MEDIA"}:
+        return False
+    mouth = meta.get("mouth_envelope")
+    rms = meta.get("rms_envelope")
+    if evidence == "AUDIO_RMS_FROM_MEDIA":
+        if not isinstance(mouth, list) or not isinstance(rms, list) or min(len(mouth), len(rms)) < 8:
+            return False
+    # Estimated word timing alone is never commercial lip-sync proof.
+    if (
+        meta.get("word_timestamps_verified") is not True
+        and str(meta.get("word_timing_mode") or "").casefold() in {
+            "estimated_char_weighted",
+            "estimated",
+        }
+        and evidence != "PIXEL_FACE_FROM_MEDIA"
+        and not (isinstance(mouth, list) and isinstance(rms, list) and min(len(mouth), len(rms)) >= 8)
+    ):
+        return False
     score = meta.get("quality_score")
     threshold = meta.get("quality_score_threshold")
     try:

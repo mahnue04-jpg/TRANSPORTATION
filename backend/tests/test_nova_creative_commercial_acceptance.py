@@ -62,12 +62,19 @@ def _quality_meta(**overrides):
     for word in words:
         cues.append({"start": round(t, 3), "end": round(t + step, 3), "text": word})
         t += step
+    n = 48
+    rms = [0.42 + (0.28 if i % 4 == 0 else 0.08) for i in range(n)]
+    mouth = [min(1.0, r * 1.05) for r in rms]
     meta = {
         "actor_movement_verified": True,
         "body_motion_verified": True,
         "real_motion": True,
         "lip_sync": True,
         "lip_sync_verified": True,
+        "lip_sync_evidence_source": "AUDIO_RMS_FROM_MEDIA",
+        "lip_sync_method": "media_rms_mouth_correlation",
+        "word_timestamps_verified": True,
+        "word_timing_mode": "provider_word_timestamps",
         "facial_expression_verified": True,
         "character_appearance_consistent": True,
         "cross_scene_identity_verified": True,
@@ -81,6 +88,9 @@ def _quality_meta(**overrides):
         "av_quality_ok": True,
         "commercial_approval_allowed": True,
         "caption_cues": cues,
+        "word_cues": cues,
+        "mouth_envelope": mouth,
+        "rms_envelope": rms,
         "duration_seconds": 5.0,
         "audio_present": True,
         "has_audio": True,

@@ -160,22 +160,33 @@ def evaluate_media_quality(
         or (meta.get("narration") or {}).get("script")
         or ""
     )
+    # Commercial media quality requires measurable envelopes from media when present;
+    # boolean timing stamps alone are never treated as lip-sync proof.
+    require_envelopes = (
+        local_mp4 is not None
+        or isinstance(meta.get("mouth_envelope"), list)
+        or isinstance(meta.get("rms_envelope"), list)
+        or meta.get("require_av_envelopes") is True
+    )
     av_gate = run_av_quality_gate(
         script=script,
         metadata=meta,
         scene_count=int(meta.get("scene_count") or 0),
-        require_envelopes=False,
+        require_envelopes=require_envelopes,
     )
     stamped = apply_av_gate_to_metadata(meta, av_gate)
     if av_gate.get("ok") is not True:
         blockers.extend(list(av_gate.get("blockers") or []))
         blockers = list(dict.fromkeys(blockers))
+    if av_gate.get("lip_sync_evidence_source") == "SYNTHETIC_TIMING_METADATA":
+        blockers = list(dict.fromkeys([*blockers, "LIP_SYNC_SYNTHETIC_METADATA_NOT_PROOF"]))
 
     commercial_complete = commercial_complete_allowed(stamped)
     return {
         "probe": probe,
         "actor_movement_verified": actor_movement,
-        "lip_sync_verified": lip_sync and _bool(stamped.get("lip_sync_verified") or lip_sync),
+        "lip_sync_verified": _bool(stamped.get("lip_sync_verified")),
+        "lip_sync_evidence_source": av_gate.get("lip_sync_evidence_source"),
         "captions_verified": captions,
         "mobile_playback_verified": mobile,
         "av_quality_gate": av_gate,
@@ -186,15 +197,17 @@ def evaluate_media_quality(
         "ready": (
             not blockers
             and actor_movement
-            and lip_sync
+            and _bool(stamped.get("lip_sync_verified"))
             and captions
             and mobile
             and av_gate.get("ok") is True
+            and av_gate.get("commercial_approval_allowed") is True
         ),
         "note": (
-            "Quality flags require owner visual confirmation. Automated probes "
-            "do not certify actor identity, natural lip sync, or iPhone playback. "
-            "AV quality gate failures block commercial approval."
+            "Quality flags require owner visual confirmation. Synthetic timing "
+            "metadata is not proof of real lip sync. Automated probes do not "
+            "certify actor identity or iPhone playback. AV gate failures block "
+            "commercial approval."
         ),
     }
 

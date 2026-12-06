@@ -90,7 +90,16 @@ def _pass_meta(**overrides):
         "quality_score_threshold": 75,
         "quality_score_reject": False,
         "word_cues": cues,
+        "word_timestamps_verified": True,
+        "word_timing_mode": "provider_word_timestamps",
+        "lip_sync_evidence_source": "AUDIO_RMS_FROM_MEDIA",
+        "lip_sync_method": "media_rms_mouth_correlation",
         "scene_boundaries_seconds": [0.0, 2.5, 5.0],
+        "width": 1280,
+        "height": 720,
+        "aspect_ratio": "16:9",
+        "mobile_download_ready": True,
+        "video_codec": "h264",
     }
     meta.update(overrides)
     return meta
@@ -151,6 +160,63 @@ def test_av_gate_blocks_commercial_approval_on_failure():
     assert commercial_complete_allowed(stamped) is False
 
 
+def test_boolean_only_lip_sync_metadata_is_not_commercial_proof():
+    """Synthetic timing/boolean stamps must never approve a commercial."""
+    gate = run_av_quality_gate(
+        script=SCRIPT,
+        metadata={
+            "lip_sync": True,
+            "lip_sync_verified": True,
+            "audio_present": True,
+            "has_audio": True,
+            "caption_cues": _cues_for(SCRIPT, 5.0),
+            "duration_seconds": 5.0,
+            "narration": {"engine": "edge-tts", "license": "commercial-cleared"},
+            "real_motion": True,
+            "true_ai_motion_synthesis": True,
+            "actor_movement_verified": True,
+            "body_motion_verified": True,
+            "facial_expression_verified": True,
+            "character_appearance_consistent": True,
+            "sync_timing_ok": True,
+            "per_scene_sync": [{"ok": True}, {"ok": True}],
+        },
+        scene_count=2,
+        require_envelopes=False,
+    )
+    assert gate["commercial_approval_allowed"] is False
+    assert gate["lip_sync_evidence_source"] == "SYNTHETIC_TIMING_METADATA"
+    assert any("SYNTHETIC" in b or "ENVELOPE" in b for b in gate["blockers"])
+    stamped = apply_av_gate_to_metadata({}, gate)
+    assert commercial_complete_allowed(stamped) is False
+
+
+def test_estimated_word_timing_without_media_envelopes_fails_commercial():
+    meta = {
+        "lip_sync": True,
+        "lip_sync_verified": True,
+        "word_timestamps_verified": False,
+        "word_timing_mode": "estimated_char_weighted",
+        "lip_sync_method": "phoneme_viseme_plus_waveform_aligned",
+        "pipeline": "presenter_30s",
+        "presenter_used": True,
+        "presenter": True,
+        "av_quality_ok": True,
+        "commercial_approval_allowed": True,
+        "caption_alignment_ok": True,
+        "sync_timing_ok": True,
+        "quality_score": 90,
+        "quality_score_threshold": 75,
+        "license_status": "GREEN",
+        "provider_clearance": True,
+        "true_ai_motion_synthesis": True,
+        "render_mode": "local_walking_commercial_30s",
+        "quality_state": "OWNER_REVIEW_READY",
+        "narration": {"engine": "edge-tts", "license": "commercial-cleared"},
+    }
+    assert commercial_complete_allowed(meta) is False
+
+
 def test_av_gate_passes_with_complete_metadata_and_envelopes():
     meta = _pass_meta()
     gate = run_av_quality_gate(
@@ -166,6 +232,7 @@ def test_av_gate_passes_with_complete_metadata_and_envelopes():
     )
     assert gate["ok"] is True
     assert gate["commercial_approval_allowed"] is True
+    assert gate["lip_sync_evidence_source"] == "AUDIO_RMS_FROM_MEDIA"
     stamped = apply_av_gate_to_metadata(meta, gate)
     assert commercial_complete_allowed(stamped) is True
 

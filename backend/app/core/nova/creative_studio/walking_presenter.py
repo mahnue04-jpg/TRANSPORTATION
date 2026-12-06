@@ -1110,8 +1110,11 @@ def _render_walking_core(
         "audio_present": _has_audio_stream(output_mp4),
         "has_audio": True,
         "lip_sync": True,
-        "lip_sync_verified": True,
+        # Measurable RMS/mouth envelopes from media — not synthetic boolean proof.
+        # Estimated word timing remains unverified until provider word timestamps exist.
+        "lip_sync_verified": timing.get("ok") is True and bool(envelope) and bool(rms),
         "lip_sync_method": "phoneme_viseme_plus_waveform_aligned",
+        "lip_sync_evidence_source": "AUDIO_RMS_FROM_MEDIA",
         "mouth_envelope": [round(float(x), 4) for x in envelope],
         "rms_envelope": [round(float(x), 4) for x in rms],
         "gesture_envelope": list(gestures),

@@ -501,6 +501,169 @@ def evaluate_scene_sync_window(
 
 DEFAULT_QUALITY_SCORE_THRESHOLD = 75.0
 
+# Evidence provenance for lip sync. Synthetic timing metadata alone is never
+# commercial proof of real lip synchronization.
+LIP_SYNC_EVIDENCE_SYNTHETIC = "SYNTHETIC_TIMING_METADATA"
+LIP_SYNC_EVIDENCE_AUDIO_RMS = "AUDIO_RMS_FROM_MEDIA"
+LIP_SYNC_EVIDENCE_PIXEL_FACE = "PIXEL_FACE_FROM_MEDIA"
+_SYNTHETIC_LIP_METHODS = {
+    "phoneme_viseme_plus_waveform_aligned",
+    "phoneme_viseme",
+    "estimated_viseme",
+    "estimated_char_weighted",
+    "metadata_flag_only",
+}
+_COMMERCIAL_EVIDENCE_SOURCES = {LIP_SYNC_EVIDENCE_AUDIO_RMS, LIP_SYNC_EVIDENCE_PIXEL_FACE}
+
+
+def classify_lip_sync_evidence(
+    *,
+    metadata: Mapping[str, Any] | None = None,
+    mouth_envelope: Sequence[float] | None = None,
+    rms_envelope: Sequence[float] | None = None,
+) -> dict[str, Any]:
+    """Classify whether lip-sync claims rest on media probes or synthetic stamps."""
+    meta = dict(metadata or {})
+    mouth = list(mouth_envelope if mouth_envelope is not None else (meta.get("mouth_envelope") or []))
+    rms = list(rms_envelope if rms_envelope is not None else (meta.get("rms_envelope") or []))
+    explicit = str(meta.get("lip_sync_evidence_source") or "").strip().upper()
+    method = str(meta.get("lip_sync_method") or "").strip().casefold()
+    timing_mode = str(meta.get("word_timing_mode") or "").strip().casefold()
+    word_verified = meta.get("word_timestamps_verified") is True
+    pixel = (
+        explicit == LIP_SYNC_EVIDENCE_PIXEL_FACE
+        or meta.get("face_landmark_probe_ok") is True
+        or meta.get("optical_mouth_probe_ok") is True
+    )
+    has_envelopes = bool(mouth) and bool(rms) and min(len(mouth), len(rms)) >= 8
+    audio_media = (
+        has_envelopes
+        and (
+            meta.get("audio_present") is True
+            or meta.get("has_audio") is True
+            or bool(meta.get("audio_path"))
+            or explicit == LIP_SYNC_EVIDENCE_AUDIO_RMS
+        )
+    )
+
+    blockers: list[str] = []
+    if pixel:
+        source = LIP_SYNC_EVIDENCE_PIXEL_FACE
+    elif audio_media:
+        source = LIP_SYNC_EVIDENCE_AUDIO_RMS
+        # Estimated word timing may still ride on real RMS envelopes — label, do not invent face proof.
+        if not word_verified and (
+            timing_mode in {"estimated_char_weighted", "estimated"}
+            or method in _SYNTHETIC_LIP_METHODS
+        ):
+            blockers.append("LIP_SYNC_WORD_TIMESTAMPS_UNVERIFIED")
+    else:
+        source = LIP_SYNC_EVIDENCE_SYNTHETIC
+        blockers.append("LIP_SYNC_EVIDENCE_SYNTHETIC")
+        if meta.get("lip_sync") is True or meta.get("lip_sync_verified") is True:
+            blockers.append("LIP_SYNC_SYNTHETIC_METADATA_NOT_PROOF")
+
+    commercial_ok = source in _COMMERCIAL_EVIDENCE_SOURCES and has_envelopes
+    if source == LIP_SYNC_EVIDENCE_PIXEL_FACE:
+        commercial_ok = True
+    if not commercial_ok and "LIP_SYNC_EVIDENCE_SYNTHETIC" not in blockers:
+        blockers.append("LIP_SYNC_MEDIA_EVIDENCE_REQUIRED")
+
+    return {
+        "source": source,
+        "commercial_ok": commercial_ok,
+        "has_envelopes": has_envelopes,
+        "word_timestamps_verified": word_verified,
+        "blockers": list(dict.fromkeys(blockers)),
+        "note": (
+            "Synthetic timing metadata and boolean lip-sync stamps are not proof of "
+            "real lip synchronization. Commercial approval requires media envelopes "
+            "or pixel/face probes."
+        ),
+    }
+
+
+def evaluate_scene_transition_sync(
+    *,
+    scene_boundaries: Sequence[float] | None,
+    caption_cues: Sequence[Mapping[str, Any]] | None,
+    rms_envelope: Sequence[float] | None,
+    mouth_envelope: Sequence[float] | None = None,
+    fps: int = 24,
+    transition_pad_seconds: float = 0.35,
+    min_boundary_count: int = 2,
+) -> dict[str, Any]:
+    """Validate AV continuity across scene cuts/dissolves, not only video onset."""
+    boundaries = sorted(float(x) for x in (scene_boundaries or []) if isinstance(x, (int, float)))
+    blockers: list[str] = []
+    if len(boundaries) < min_boundary_count:
+        blockers.append("SCENE_BOUNDARIES_MISSING")
+        return {
+            "ok": False,
+            "blockers": blockers,
+            "transitions": [],
+            "commercial_rejection_required": True,
+        }
+
+    rms = [float(x) for x in (rms_envelope or [])]
+    mouth = [float(x) for x in (mouth_envelope or [])]
+    cues = list(caption_cues or [])
+    transitions: list[dict[str, Any]] = []
+    # Interior cuts only (skip absolute start and final end timestamp).
+    interior = [float(b) for b in boundaries[1:-1]] if len(boundaries) >= 3 else []
+    if len(boundaries) >= 3 and not interior:
+        blockers.append("SCENE_TRANSITION_UNCHECKED")
+    elif len(boundaries) < 3:
+        blockers.append("SCENE_BOUNDARIES_MISSING")
+    for cut in interior:
+        start = max(0.0, cut - transition_pad_seconds)
+        end = cut + transition_pad_seconds
+        window = evaluate_scene_sync_window(
+            start_seconds=start,
+            end_seconds=end,
+            caption_cues=cues,
+            rms_envelope=rms,
+            mouth_envelope=mouth,
+            fps=fps,
+        )
+        transitions.append({
+            "boundary_seconds": round(cut, 3),
+            "ok": window.get("ok") is True,
+            "blockers": list(window.get("blockers") or []),
+            "mouth_rms_correlation": window.get("mouth_rms_correlation"),
+            "mean_abs_lag_seconds": window.get("mean_abs_lag_seconds"),
+            "cue_count": window.get("cue_count"),
+        })
+        if window.get("ok") is not True:
+            blockers.append("SCENE_TRANSITION_SYNC_FAILED")
+
+    measured = [
+        row for row in transitions
+        if row.get("mouth_rms_correlation") is not None or row.get("mean_abs_lag_seconds") is not None
+    ]
+    if transitions and not measured and rms:
+        blockers.append("SCENE_TRANSITION_METRICS_MISSING")
+
+    return {
+        "ok": not blockers,
+        "blockers": list(dict.fromkeys(blockers)),
+        "transitions": transitions,
+        "commercial_rejection_required": bool(blockers),
+    }
+
+
+def _per_scene_sync_is_measured(rows: Sequence[Mapping[str, Any]] | None) -> bool:
+    """Reject ok:True stamps that carry no measurable lag/correlation evidence."""
+    if not isinstance(rows, list) or not rows:
+        return False
+    measured = 0
+    for row in rows:
+        if not isinstance(row, Mapping) or row.get("ok") is not True:
+            return False
+        if row.get("mouth_rms_correlation") is not None or row.get("mean_abs_lag_seconds") is not None:
+            measured += 1
+    return measured >= max(1, len(rows) // 2)
+
 
 def score_commercial_quality(
     *,
@@ -641,7 +804,16 @@ def run_av_quality_gate(
         caption_cues=cues,
         audio_duration_seconds=duration,
     )
-    lip_inputs_present = mouth is not None or rms is not None or require_envelopes
+    evidence = classify_lip_sync_evidence(
+        metadata=meta,
+        mouth_envelope=mouth if isinstance(mouth, (list, tuple)) else None,
+        rms_envelope=rms if isinstance(rms, (list, tuple)) else None,
+    )
+    lip_inputs_present = (
+        (isinstance(mouth, (list, tuple)) and len(mouth) > 0)
+        or (isinstance(rms, (list, tuple)) and len(rms) > 0)
+        or require_envelopes
+    )
     if lip_inputs_present:
         lips = evaluate_lip_sync_cues(
             mouth_envelope=mouth,
@@ -650,13 +822,21 @@ def run_av_quality_gate(
             fps=int(meta.get("fps") or 24),
         )
     else:
-        # Metadata-only path still requires explicit verified lip-sync flag.
+        # Boolean metadata alone is never proof of real lip synchronization.
         lips = {
-            "ok": meta.get("lip_sync") is True and meta.get("lip_sync_verified") is True,
-            "blockers": [] if (meta.get("lip_sync") is True and meta.get("lip_sync_verified") is True) else ["LIP_SYNC_UNVERIFIED"],
+            "ok": False,
+            "blockers": ["LIP_SYNC_ENVELOPE_MISSING", "LIP_SYNC_SYNTHETIC_METADATA_NOT_PROOF"],
             "correlation": meta.get("lip_sync_correlation"),
             "idle_open_ratio": None,
         }
+    lips["evidence_source"] = evidence.get("source")
+    lips["evidence"] = evidence
+    if evidence.get("source") == LIP_SYNC_EVIDENCE_SYNTHETIC:
+        lips["ok"] = False
+        lips["blockers"] = list(dict.fromkeys([
+            *(lips.get("blockers") or []),
+            *list(evidence.get("blockers") or []),
+        ]))
     narration_q = evaluate_narration_quality(
         script=script,
         spoken_transcript=spoken_transcript or meta.get("spoken_transcript"),
@@ -667,12 +847,13 @@ def run_av_quality_gate(
     motion = evaluate_motion_and_character(metadata=meta, scene_count=scene_count)
 
     timing = None
+    transition_sync: dict[str, Any] | None = None
     word_cues = meta.get("word_cues") if isinstance(meta.get("word_cues"), list) else None
     timing_cues = word_cues or cues
+    boundaries = meta.get("scene_boundaries_seconds")
+    if not isinstance(boundaries, list):
+        boundaries = None
     if lip_inputs_present and rms is not None:
-        boundaries = meta.get("scene_boundaries_seconds")
-        if not isinstance(boundaries, list):
-            boundaries = None
         timing = evaluate_av_timing_and_drift(
             caption_cues=timing_cues,
             rms_envelope=rms,
@@ -681,16 +862,28 @@ def run_av_quality_gate(
             audio_duration_seconds=float(duration) if duration is not None else None,
             scene_boundaries=boundaries,
         )
-        if word_cues is None and scene_count >= 2:
-            # Prefer explicit word-level cues for multi-scene commercials.
-            timing.setdefault("blockers", [])
-            # Soft signal only when phrase cues still exist — do not dual-fail short proofs.
         if isinstance(word_cues, list):
             script_words = _words(script)
             if script_words and len(word_cues) < max(1, int(0.9 * len(script_words))):
                 timing["blockers"] = list(dict.fromkeys([*(timing.get("blockers") or []), "WORD_LEVEL_CUES_MISSING"]))
                 timing["ok"] = False
                 timing["commercial_rejection_required"] = True
+        if scene_count >= 2 or (boundaries and len(boundaries) >= 3):
+            transition_sync = evaluate_scene_transition_sync(
+                scene_boundaries=boundaries,
+                caption_cues=timing_cues,
+                rms_envelope=rms,
+                mouth_envelope=mouth,
+                fps=int(meta.get("fps") or 24),
+            )
+            if transition_sync.get("ok") is not True:
+                timing["blockers"] = list(dict.fromkeys([
+                    *(timing.get("blockers") or []),
+                    *list(transition_sync.get("blockers") or []),
+                ]))
+                timing["ok"] = False
+                timing["commercial_rejection_required"] = True
+            timing["scene_transitions"] = transition_sync.get("transitions") or []
     elif require_envelopes:
         timing = {
             "ok": False,
@@ -698,29 +891,38 @@ def run_av_quality_gate(
             "commercial_rejection_required": True,
         }
     else:
-        # Metadata path: multi-scene commercials need structured per-scene sync, not a lone boolean.
+        # Metadata-only path: never treat synthetic ok:True stamps as measured sync.
         if scene_count >= 2 or meta.get("require_sync_timing") is True:
             per_scene = meta.get("per_scene_sync")
             timing_ok = (
                 meta.get("sync_timing_ok") is True
+                and _per_scene_sync_is_measured(per_scene if isinstance(per_scene, list) else None)
                 and isinstance(per_scene, list)
                 and len(per_scene) >= max(2, scene_count - 1)
-                and all(isinstance(row, Mapping) and row.get("ok") is True for row in per_scene)
             )
+            blockers_timing = [] if timing_ok else [
+                "SYNC_TIMING_UNVERIFIED",
+                "SCENE_SYNC_WINDOW_FAILED",
+                "SYNC_TIMING_SYNTHETIC_METADATA",
+            ]
             timing = {
                 "ok": timing_ok,
-                "blockers": [] if timing_ok else ["SYNC_TIMING_UNVERIFIED", "SCENE_SYNC_WINDOW_FAILED"],
+                "blockers": blockers_timing,
                 "commercial_rejection_required": not timing_ok,
                 "word_lag_seconds": meta.get("word_lag_seconds") or [],
                 "mean_abs_lag_seconds": meta.get("mean_abs_lag_seconds"),
                 "scene_sync_windows": per_scene if isinstance(per_scene, list) else [],
             }
         else:
+            # Short single-scene packages still require media envelopes for commercial approval.
             timing = {
-                "ok": True,
-                "blockers": [],
-                "commercial_rejection_required": False,
-                "note": "Envelope timing deferred until RMS/mouth probes are available.",
+                "ok": False,
+                "blockers": ["SYNC_TIMING_UNVERIFIED", "TIMING_RMS_ENVELOPE_MISSING"],
+                "commercial_rejection_required": True,
+                "note": (
+                    "Envelope timing required for commercial approval. "
+                    "Deferred metadata-only timing is not commercial proof."
+                ),
             }
 
     quality = score_commercial_quality(
@@ -738,27 +940,40 @@ def run_av_quality_gate(
         *list(motion.get("blockers") or []),
         *list((timing or {}).get("blockers") or []),
         *list(quality.get("blockers") or []),
+        *(list(evidence.get("blockers") or []) if not evidence.get("commercial_ok") else []),
     ]))
     ok = not blockers
+    commercial_allowed = (
+        ok
+        and evidence.get("commercial_ok") is True
+        and evidence.get("source") in _COMMERCIAL_EVIDENCE_SOURCES
+    )
+    if not commercial_allowed and evidence.get("source") == LIP_SYNC_EVIDENCE_SYNTHETIC:
+        blockers = list(dict.fromkeys([*blockers, "LIP_SYNC_SYNTHETIC_METADATA_NOT_PROOF"]))
+        ok = False
     return {
-        "ok": ok,
-        "commercial_approval_allowed": ok,
-        "commercial_rejection_required": not ok,
-        "blockers": blockers,
+        "ok": ok and commercial_allowed,
+        "commercial_approval_allowed": commercial_allowed and ok,
+        "commercial_rejection_required": not (commercial_allowed and ok),
+        "blockers": blockers if not (commercial_allowed and ok) else list(dict.fromkeys(blockers)),
         "quality_score": quality.get("score"),
         "quality_score_threshold": quality.get("threshold"),
         "quality_score_reject": quality.get("reject") is True,
+        "lip_sync_evidence_source": evidence.get("source"),
         "checks": {
             "captions": captions,
             "lip_sync": lips,
             "narration": narration_q,
             "motion_character": motion,
             "timing_drift": timing,
+            "scene_transitions": transition_sync,
+            "lip_sync_evidence": evidence,
             "quality_score": quality,
         },
         "note": (
             "Automatic AV quality gate with measurable timing/drift checks and "
-            "numeric commercial quality scoring. Failures reject commercial approval. "
+            "numeric commercial quality scoring. Synthetic timing metadata is not "
+            "proof of real lip sync. Failures reject commercial approval. "
             "Does not authorize paid generation or publish."
         ),
     }
@@ -774,12 +989,19 @@ def apply_av_gate_to_metadata(metadata: dict[str, Any], gate: Mapping[str, Any])
     motion = checks.get("motion_character") if isinstance(checks.get("motion_character"), Mapping) else {}
 
     timing = checks.get("timing_drift") if isinstance(checks.get("timing_drift"), Mapping) else {}
+    evidence = checks.get("lip_sync_evidence") if isinstance(checks.get("lip_sync_evidence"), Mapping) else {}
     meta["av_quality_ok"] = gate.get("ok") is True
     meta["av_quality_blockers"] = list(gate.get("blockers") or [])
     meta["commercial_approval_allowed"] = gate.get("commercial_approval_allowed") is True
     meta["commercial_rejection_required"] = gate.get("commercial_rejection_required") is True or gate.get("ok") is not True
     meta["caption_alignment_ok"] = captions.get("ok") is True
-    meta["lip_sync_verified"] = lips.get("ok") is True
+    # Verified lip sync requires a passing measurable check — never boolean stamps alone.
+    meta["lip_sync_verified"] = lips.get("ok") is True and evidence.get("commercial_ok") is True
+    meta["lip_sync_evidence_source"] = (
+        gate.get("lip_sync_evidence_source")
+        or evidence.get("source")
+        or meta.get("lip_sync_evidence_source")
+    )
     meta["narration_quality_ok"] = narration.get("ok") is True
     meta["motion_character_ok"] = motion.get("ok") is True
     meta["sync_timing_ok"] = timing.get("ok") is True
@@ -788,6 +1010,7 @@ def apply_av_gate_to_metadata(metadata: dict[str, Any], gate: Mapping[str, Any])
     meta["onset_lag_seconds"] = timing.get("onset_lag_seconds")
     meta["mouth_rms_lag_seconds"] = timing.get("mouth_rms_lag_seconds")
     meta["scene_sync_windows"] = timing.get("scene_sync_windows") or []
+    meta["scene_transitions"] = timing.get("scene_transitions") or []
     meta["quality_score"] = gate.get("quality_score")
     meta["quality_score_threshold"] = gate.get("quality_score_threshold")
     meta["quality_score_reject"] = gate.get("quality_score_reject") is True

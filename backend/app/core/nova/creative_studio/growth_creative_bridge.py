@@ -103,9 +103,12 @@ def build_commercial_brief_from_growth(
                     "index": index,
                     "title": hint.get("heading") or hint.get("title") or f"Scene {index}",
                     "duration_seconds": hint.get("duration_seconds") or 5,
-                    "voiceover_hint": hint.get("voiceover_text") or "",
+                    "voiceover_hint": hint.get("voiceover_text") or hint.get("voiceover_hint") or "",
+                    "visual_prompt": hint.get("visual_prompt") or hint.get("visual") or "",
+                    "subtitle_text": hint.get("subtitle_text") or hint.get("caption") or "",
+                    "transition": hint.get("transition") or ("dissolve" if index < 6 else "fade"),
                     "lip_sync_required": index < 6,
-                    "motion": "screen_plus_presenter",
+                    "motion": hint.get("motion") or "screen_plus_presenter",
                 })
 
     cta = template.get("cta")
@@ -143,11 +146,19 @@ def build_commercial_brief_from_growth(
         "verification": "unverified",
         "note": "Growth→Creative bridge summary for Central Intelligence. Not a rendered commercial.",
     }
+    # Honor Growth package statuses while keeping Creative-facing alias stable.
+    growth_status = str(package.get("status") or "").strip()
+    ready_status = (
+        "READY_FOR_CREATIVE_OWNER_REVIEW"
+        if growth_status == "READY_FOR_CREATIVE_OWNER_REVIEW"
+        else "READY_FOR_CREATIVE_REVIEW"
+    )
     return {
         "mode": "GROWTH_TO_CREATIVE_BRIEF",
-        "status": "READY_FOR_CREATIVE_REVIEW" if not blockers else "BLOCKED",
+        "status": ready_status if not blockers else "BLOCKED",
         "blockers": blockers,
         "brief": brief,
+        "owner_approved": approved,
         "nci_summary": nci,
         "stripe_live": False,
         "stripe_mode": "TEST",

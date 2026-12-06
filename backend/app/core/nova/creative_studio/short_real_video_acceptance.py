@@ -143,7 +143,17 @@ def prepare_short_real_video_acceptance(
 
         script = str(meta.get("narration_script") or meta.get("spoken_transcript") or "")
         if script:
-            av_gate = run_av_quality_gate(script=script, metadata=meta, require_envelopes=False)
+            # Prefer envelope evidence when metadata carries media probes.
+            require_envelopes = (
+                isinstance(meta.get("mouth_envelope"), list)
+                or isinstance(meta.get("rms_envelope"), list)
+                or meta.get("require_av_envelopes") is True
+            )
+            av_gate = run_av_quality_gate(
+                script=script,
+                metadata=meta,
+                require_envelopes=require_envelopes,
+            )
             if av_gate.get("ok") is not True:
                 av_blockers = ["SHORT_ACCEPTANCE_AV_QUALITY_FAILED"]
 
