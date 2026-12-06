@@ -7,8 +7,8 @@ Do not re-bind the same secrets twice. Do not treat CI green as merge/live appro
 
 | Product | PR | Branch | Tip SHA |
 |---|---|---|---|
-| VoiceLedger Pro | #611 | `cursor/voiceledger-delivery-credentials-9c64` | `3e1463667ac63945cba5907fe13b36158e9623e6` |
-| Growth + AI Receptionist | #614 | `cursor/nova-growth-intake-crm-voice-9c64` | `7707d5c4a12146e6856fc13711bed1aca76c8d40` |
+| VoiceLedger Pro | #611 | `cursor/voiceledger-delivery-credentials-9c64` | PR tip (engineering green `3e146366`; owner-procedure sync may follow) |
+| Growth + AI Receptionist | #614 | `cursor/nova-growth-intake-crm-voice-9c64` | PR tip (engineering green `7707d5c4`; owner-procedure sync may follow) |
 | Operations | — | **Out of scope** | — |
 
 **Observed hosted drift (do not claim acceptance until cleared):**
