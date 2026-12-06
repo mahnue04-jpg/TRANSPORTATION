@@ -23,6 +23,7 @@ from app.core.nova.work_revenue.operations_customer_fulfillment import (
     customer_fulfillment,
     package_fulfillment_available,
 )
+from app.core.nova.billing.operations_catalog import LIVE_OPERATIONS_PACKAGES
 from app.core.nova.work_revenue.operations_customer_registration import (
     OperationsCustomerRegistration,
     register_operations_customer,
@@ -32,30 +33,13 @@ from app.db.session import get_db
 router = APIRouter(prefix="/api/nova/operations", tags=["nova-operations-checkout"])
 
 AUTHENTICATED_PACKAGES = {
-    "starter": {
-        "label": "Starter Plan",
-        "amount_cents": 999,
-        "lane": "saas",
-        "billing_plan_key": "starter",
-    },
-    "starter_49": {
-        "label": "Starter Task",
-        "amount_cents": 4900,
-        "lane": "marketing",
-        "billing_plan_key": "starter_49",
-    },
-    "launch_99": {
-        "label": "Launch Operations",
-        "amount_cents": 9900,
-        "lane": "marketing",
-        "billing_plan_key": "launch_99",
-    },
-    "business_299": {
-        "label": "Business Operations",
-        "amount_cents": 29900,
-        "lane": "marketing",
-        "billing_plan_key": "business_299",
-    },
+    key: {
+        "label": spec["label"],
+        "amount_cents": int(spec["amount_cents"]),
+        "lane": spec["lane"],
+        "billing_plan_key": key,
+    }
+    for key, spec in LIVE_OPERATIONS_PACKAGES.items()
 }
 
 _ACCOUNT_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")

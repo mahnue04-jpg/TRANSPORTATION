@@ -539,6 +539,10 @@ from app.core.nova.work_revenue.operations_customer_delivery import (
 app.include_router(customer_delivery_router)
 app.include_router(owner_delivery_router)
 
+# Supervised owner CSV intake/review (#541/#559) is mounted via nova_work_router
+# (operations_owner_csv_api). Default-off and entitlement-gated; no unattended
+# worker or live Stripe charge is started by mounting the routes.
+
 app.include_router(nova_v3_router)
 app.include_router(nova_today_router)
 app.include_router(nova_autonomy_router)

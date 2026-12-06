@@ -7,7 +7,13 @@ This deliberately supports only one full card payment; unsupported shapes deny.
 """
 from __future__ import annotations
 
-AMOUNTS = {"starter": 999, "launch_99": 9900, "business_299": 29900}
+from app.core.nova.billing.operations_catalog import LIVE_OPERATIONS_AMOUNTS
+
+AMOUNTS = {
+    "starter": LIVE_OPERATIONS_AMOUNTS["starter"],
+    "launch_99": LIVE_OPERATIONS_AMOUNTS["launch_99"],
+    "business_299": LIVE_OPERATIONS_AMOUNTS["business_299"],
+}
 
 
 def _id(value):

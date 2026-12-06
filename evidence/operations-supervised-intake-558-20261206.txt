@@ -1,0 +1,49 @@
+AMICOR Nova Operations — supervised customer intake gap fill (#558 Scope B)
+Branch: cursor/operations-intake-entitlement-9c64
+Base: release/operations-live-catalog-20261126 @ deadfa011af3741a068fae6cd3558489723ee2f4
+Zone: America/Chicago
+Generated: 2026-12-06
+
+Reuse
+- #541 durable CSV job metadata + owner review/download/recover
+- #559 paid Starter binding + customer delivery grants (already on release)
+- #591 live catalog / authenticated checkout / payment intake (already on release)
+
+What this candidate fills
+1) Catalog constants reconciled to one source:
+   LIVE_OPERATIONS_PRICES + LIVE_OPERATIONS_AMOUNTS + LIVE_OPERATIONS_PACKAGES
+   $9.99/mo, $49 task, $99/mo, $299/mo
+2) Missing operations_owner_csv_api mounted via nova work router:
+   authenticated intake -> X-Nova-Scope-Confirmed -> paid entitlement gate
+   -> supervised durable CSV -> owner review -> status/download/delivery-readiness
+   -> explicit recover/restart fence
+3) operations_supervised_journey policy helpers for entitlement/scope status
+4) Synthetic tests: auth, duplicate idempotency, revoke (engagement + payment),
+   restart/recover, queued path fail-closed, catalog reconciliation
+
+Safety held
+- No live Stripe charge
+- NOVA_STRIPE_LIVE_ENABLED / NOVA_OPERATIONS_CUSTOMER_SALES_ENABLED remain default-off
+- No production migration, deploy, merge, or sales enablement
+- Queued #541 lease worker NOT claimed ready; route returns 503 on this candidate
+
+Local verification (this agent)
+--------------------------------------------------------------------------------
+pytest tests/test_operations_supervised_journey.py ........................ 8 passed
+pytest package allowances + subscription entitlement + catalog acceptance
+  + supervised journey .................................................... 50 passed
+pytest customer delivery + commercial release gates ....................... (see run)
+
+Remaining blockers before customer-live
+--------------------------------------------------------------------------------
+1) Hosted isolated staging with PostgreSQL migration + private storage
+2) Owner-approved binding/delivery/runtime flags still default-off
+3) #541 lease-queued path not mounted; durable supervised path only
+4) Website public catalog copy still omits $9.99 on some generated pages
+   (backend catalog reconciled; website sync is a separate publication gate)
+5) No real Stripe sandbox/live charge authorized by this PR
+6) Separate owner sign-off required before production route / sales open
+
+Definition of done for this PR: code + synthetic tests for the supervised
+intake/entitlement journey on the commercial release base. Not hosted acceptance
+and not a sale.

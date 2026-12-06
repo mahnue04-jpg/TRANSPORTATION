@@ -11,9 +11,14 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Mapping
 
+from app.core.nova.billing.operations_catalog import LIVE_OPERATIONS_AMOUNTS
+
 from .operations_package_allowances import VerifiedEntitlement
 
-PRICES = {"launch_99": 9900, "business_299": 29900}
+PRICES = {
+    "launch_99": LIVE_OPERATIONS_AMOUNTS["launch_99"],
+    "business_299": LIVE_OPERATIONS_AMOUNTS["business_299"],
+}
 
 
 class SubscriptionNotEntitled(ValueError):

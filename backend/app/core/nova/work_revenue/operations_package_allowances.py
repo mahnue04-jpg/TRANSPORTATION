@@ -10,7 +10,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-LIMITS = {"starter_49": 1, "launch_99": 3, "business_299": 10}
+from app.core.nova.billing.operations_catalog import LIVE_OPERATIONS_PACKAGES
+
+LIMITS = {
+    key: int(spec["managed_task_allowance"])
+    for key, spec in LIVE_OPERATIONS_PACKAGES.items()
+    if int(spec["managed_task_allowance"]) > 0
+}
 SUBSCRIPTIONS = frozenset({"launch_99", "business_299"})
 
 
