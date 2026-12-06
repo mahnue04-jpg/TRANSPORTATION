@@ -20,6 +20,7 @@ from .commerce_growth_audit_intake import GrowthAuditCustomerRequest
 from .commerce_growth_creative_bridge import prepare_creative_commercial_brief_request
 from .commerce_growth_customer_acceptance import prepare_hosted_customer_acceptance
 from .commerce_growth_customer_dashboard import build_customer_dashboard_summary
+from .commerce_growth_hosted_delivery import prepare_hosted_audit_delivery_package
 from .commerce_growth_private_delivery import GrowthAuditPrivateDeliveryStore
 from .commerce_growth_service_offers import OfferCostInputs
 
@@ -175,6 +176,16 @@ def run_supervised_offer_test_workflow(
         customer_report=export,
         creative_bridge=bridge,
     )
+    hosted_delivery = prepare_hosted_audit_delivery_package(
+        now=now,
+        offer_id=offer_id,
+        seo_report=prepared["package"].get("seo_report"),
+        marketing_calendar=prepared["package"]["audit"].get("calendar"),
+        article_briefs=prepared["package"]["audit"].get("article_briefs"),
+        private_grant_count=len(private_grants),
+        dashboard_summary=dashboard,
+        creative_bridge=bridge,
+    )
 
     completed_steps = [
         "owner_auth",
@@ -185,6 +196,7 @@ def run_supervised_offer_test_workflow(
         "private_delivery" if private_grant else None,
         "customer_status_visible",
         "creative_bridge_prepare",
+        "hosted_audit_delivery_prepare",
     ]
     if offer_id == "growth_website_audit_49":
         completed_steps.append("audit_seo_export")
@@ -249,6 +261,14 @@ def run_supervised_offer_test_workflow(
             "paid_generation_authorized": False,
             "provider_submission_authorized": False,
             "nci_bridge_status": bridge.get("nci_summary", {}).get("bridge_status"),
+        },
+        "hosted_audit_delivery": {
+            "status": hosted_delivery["status"],
+            "seo_report_present": hosted_delivery["seo_report_present"],
+            "marketing_calendar_count": hosted_delivery["marketing_calendar_count"],
+            "private_delivery_grant_count": hosted_delivery["private_delivery_grant_count"],
+            "creative_bridge_ready": hosted_delivery["creative_bridge_ready"],
+            "nci_summary": hosted_delivery["nci_summary"],
         },
         "customer_dashboard": dashboard,
         "production_ready": False,

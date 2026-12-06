@@ -283,6 +283,12 @@ def test_supervised_offer_test_workflows(stores, private_store, offer_id, reques
     assert result["creative_bridge"]["storyboard_hint_count"] >= 3
     assert result["creative_bridge"]["paid_generation_authorized"] is False
     assert "creative_bridge_prepare" in result["completed_acceptance_steps"]
+    assert result["hosted_audit_delivery"]["status"] == "READY_FOR_OWNER_DELIVERY_REVIEW"
+    assert result["hosted_audit_delivery"]["seo_report_present"] is True
+    assert result["hosted_audit_delivery"]["marketing_calendar_count"] >= 10
+    assert result["hosted_audit_delivery"]["creative_bridge_ready"] is True
+    assert result["hosted_audit_delivery"]["nci_summary"]["paid_generation_authorized"] is False
+    assert result["hosted_audit_delivery"]["nci_summary"]["stripe_mode"] == "TEST"
     assert any(
         stage["stage"] == "private_delivery"
         and stage["label"] == "RECORDED_UNVERIFIED"
