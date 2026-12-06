@@ -135,7 +135,7 @@ def test_customer_delivery_matches_paid_recipient_and_approved_artifact(monkeypa
     monkeypatch.setattr(delivery, "_guard", lambda db: None)
     monkeypatch.setattr(
         delivery, "_exact_paid_lead",
-        lambda *args, **kw: SimpleNamespace(id="lead-1", work_email="customer@example.invalid"),
+        lambda *args, **kw: SimpleNamespace(id="lead-1", work_email="customer@example.invalid", operations_buyer_user_id="customer-1", operations_buyer_org_id="customer-org"),
     )
     monkeypatch.setattr(
         delivery.csv_jobs, "_owned",
@@ -281,3 +281,24 @@ def test_my_deliverables_hides_revoked_or_changed_paid_order(monkeypatch):
     assert response.status_code == 200
     assert b'"deliveries":[]' in response.body
     assert response.headers["cache-control"] == "private, no-store"
+
+
+@pytest.mark.parametrize("account,tenant", [
+    ("other-account", "customer-org"),
+    ("customer-1", "other-org"),
+    (None, None),
+    ("customer-1", None),
+])
+def test_buyer_binding_rejects_email_match_without_exact_account_and_tenant(account, tenant):
+    from app.core.nova.work_revenue.operations_customer_delivery import _matches_bound_buyer
+    lead = SimpleNamespace(work_email="customer@example.invalid",
+                           operations_buyer_user_id=account, operations_buyer_org_id=tenant,
+                           source_path="nova-user:customer-1", lead_source="authenticated-checkout")
+    assert not _matches_bound_buyer(lead, _synthetic_customer())
+
+
+def test_exact_buyer_binding_accepts_matching_account_and_tenant():
+    from app.core.nova.work_revenue.operations_customer_delivery import _matches_bound_buyer
+    lead = SimpleNamespace(work_email="customer@example.invalid",
+                           operations_buyer_user_id="customer-1", operations_buyer_org_id="customer-org")
+    assert _matches_bound_buyer(lead, _synthetic_customer())

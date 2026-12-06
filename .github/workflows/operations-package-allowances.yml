@@ -10,6 +10,7 @@ on:
       - "nova/payment-website-gated-20261124"
       - "release/operations-live-catalog-20261126"
       - "nova/four-plan-consolidated-staging-20261125"
+      - "staging/operations-615-private-delivery-integration"
   workflow_dispatch:
 
 permissions:
@@ -171,6 +172,15 @@ jobs:
         run: |
           python -m pytest -q --noconftest tests/test_operations_commercial_interfaces.py tests/test_operations_private_storage.py tests/test_operations_private_storage_probe.py
           python -m pytest -q --noconftest tests/test_operations_production_acceptance.py tests/test_operations_authenticated_checkout.py tests/test_operations_webhook_contract.py tests/test_operations_private_storage_probe.py tests/test_operations_production_startup.py tests/test_operations_production_uvicorn_startup.py -k "unavailable_database"
+
+      - name: Full authenticated checkout and mailbox ownership regressions
+        working-directory: backend
+        env:
+          DATABASE_URL: sqlite:////tmp/nova-operations-auth-ci.db
+          NOVA_STRIPE_LIVE_ENABLED: "false"
+          NOVA_OPERATIONS_CUSTOMER_SALES_ENABLED: "false"
+        run: |
+          python -m pytest -q --noconftest tests/test_operations_authenticated_checkout.py tests/test_operations_email_verification.py
 
       - name: Hosted main-app payment intake integration (Render entry)
         working-directory: backend

@@ -49,6 +49,16 @@
     <h2 id="package-label">Selected package</h2>
     <p id="package-summary">Choose a package from the pricing page.</p>
     <p id="gate-summary"></p>
+    <div id="email-verification" hidden>
+      <h3>Verify your email</h3>
+      <p id="verification-status" role="status" aria-live="polite">Email ownership must be confirmed before payment.</p>
+      <button type="button" id="request-verification">Send verification code</button>
+      <form id="confirm-verification">
+        <label for="verification-code">One-time code from your email</label>
+        <input id="verification-code" type="password" autocomplete="one-time-code" minlength="43" maxlength="43" required>
+        <p><button type="submit" id="verify-code">Verify email</button></p>
+      </form>
+    </div>
     <p><button type="button" id="continue-payment" disabled>Continue to payment</button></p>
     <p><a id="starter-workspace" href="/api/nova/starter/interface">Open the $9.99 Starter workspace</a></p>
     <h2>Your deliveries</h2>

@@ -59,7 +59,8 @@ CUSTOMER = UserContext(
 
 
 @pytest.fixture
-def client():
+def client(monkeypatch):
+    monkeypatch.setattr("app.core.nova.work_revenue.operations_email_verification.has_email_ownership", lambda db, user: True)
     application = TestClient(app)
     database = FakeDb()
     application.app.dependency_overrides[get_current_user_context] = lambda: CUSTOMER
@@ -230,6 +231,8 @@ def test_enabled_marketing_checkout_uses_the_signed_in_account_only(client, monk
     assert lead.work_email == "buyer@example.invalid"
     assert lead.service_plan == "starter_49"
     assert lead.source_path == "nova-user:user-1"
+    assert lead.operations_buyer_user_id == "user-1"
+    assert lead.operations_buyer_org_id == "org-1"
     assert lead.lead_source == "authenticated-checkout"
     assert body["stripe_session_created"] is True
     assert body["executes_work"] is False
@@ -450,3 +453,74 @@ def test_customer_page_redirects_to_the_hosted_stripe_url():
     assert "created.sales_enabled === true && created.fulfillment_available" not in source
     assert 'persistBrowserSessionCookie' in source
     assert 'window.location.assign("/api/nova/starter/interface")' in source
+
+
+def test_main_app_real_signed_session_and_account_revocation(monkeypatch):
+    """Use real authentication dependencies and a disposable account table.
+    No auth override, Stripe calls, network, or deployed database access.
+    """
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from sqlalchemy.pool import StaticPool
+    from app.auth import create_access_token, hash_password
+    from app.db.models import User
+
+    monkeypatch.setenv("NOVA_STRIPE_LIVE_ENABLED", "false")
+    monkeypatch.setenv("NOVA_OPERATIONS_CUSTOMER_SALES_ENABLED", "false")
+    def no_checkout(*args, **kwargs):
+        raise AssertionError("Disabled sales must not open Stripe")
+    monkeypatch.setattr("app.modules.marketing.routes.create_nova_agent_checkout", no_checkout)
+    engine = create_engine("sqlite://", poolclass=StaticPool,
+                           connect_args={"check_same_thread": False})
+    User.__table__.create(engine)
+    with Session(engine) as db:
+        db.add(User(id="synthetic-buyer-1", email="session-buyer@example.invalid",
+                    organization_id="synthetic-org-1", role="operations_customer",
+                    authorized_roles='["operations_customer"]',
+                    hashed_password=hash_password("fixture-only-password"),
+                    is_active=True, is_verified=True))
+        db.commit()
+
+    def isolated_db():
+        with Session(engine) as db:
+            yield db
+
+    token = create_access_token({"sub": "synthetic-buyer-1",
+                                 "role": "operations_customer", "auth_version": 0})
+    headers = {"Authorization": "Bearer " + token}
+    url = "/api/nova/operations/checkout"
+    app.dependency_overrides[get_db] = isolated_db
+    try:
+        client = TestClient(app)
+        assert client.get(url, params={"package": "starter_49"}).status_code == 401
+        valid = client.get(url, params={"package": "starter_49"}, headers=headers)
+        assert valid.status_code == 200, valid.text
+        assert valid.json()["stripe_session_created"] is False
+        assert client.post(url, json={"package": "starter_49"}, headers=headers).status_code == 403
+        with Session(engine) as db:
+            account = db.get(User, "synthetic-buyer-1")
+            account.is_verified = False
+            db.commit()
+        assert client.get(url, params={"package": "starter_49"}, headers=headers).status_code == 403
+        with Session(engine) as db:
+            account = db.get(User, "synthetic-buyer-1")
+            account.is_verified = True
+            account.auth_version = 1
+            db.commit()
+        assert client.get(url, params={"package": "starter_49"}, headers=headers).status_code == 401
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        engine.dispose()
+
+
+def test_unproven_email_blocks_checkout_before_any_payment_or_lead(client, monkeypatch):
+    application, database = client
+    _open_live_package(monkeypatch, "starter_49")
+    monkeypatch.setattr("app.core.nova.work_revenue.operations_email_verification.has_email_ownership", lambda db, user: False)
+    def forbidden(*args, **kwargs):
+        pytest.fail("Unverified mailbox reached Stripe")
+    monkeypatch.setattr("app.modules.marketing.routes.create_nova_agent_checkout", forbidden)
+    response = application.post("/api/nova/operations/checkout", json={"package": "starter_49"})
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Confirm email ownership before checkout"
+    assert database.added == []

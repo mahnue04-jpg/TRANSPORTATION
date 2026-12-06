@@ -157,6 +157,16 @@
       el("deliveries").textContent = "No package is selected.";
       return;
     }
+    var verification = await api("/api/nova/operations/email-verification");
+    el("email-verification").hidden = verification.verified === true;
+    if (verification.verified !== true) {
+      el("package-label").textContent = PACKAGES[key].label;
+      el("package-summary").textContent = PACKAGES[key].amount + " · email verification required";
+      el("gate-summary").textContent = "Payment stays closed until email ownership is confirmed.";
+      clearDeliveryFiles();
+      el("deliveries").textContent = "Confirm email ownership to continue.";
+      return;
+    }
     var known = PACKAGES[key];
     var intent = await api("/api/nova/operations/checkout?package=" + encodeURIComponent(key));
     el("package-label").textContent = intent.label || known.label;
@@ -280,6 +290,36 @@
     el("register-password").value = "";
     var accepted = await signIn(email, password);
     if (!accepted) status("Account was created. Sign in was not accepted.");
+  });
+
+  el("request-verification").addEventListener("click", async function () {
+    var button = el("request-verification");
+    button.disabled = true;
+    try {
+      var result = await api("/api/nova/operations/email-verification/request", {method: "POST"});
+      if (result.status === "verified") { await loadAccount(); return; }
+      el("verification-status").textContent = "Check your email for the one-time code.";
+    } catch (err) {
+      el("verification-status").textContent = responseDetail(err.body) || "Verification could not be sent.";
+    } finally { button.disabled = false; }
+  });
+
+  el("confirm-verification").addEventListener("submit", async function (event) {
+    event.preventDefault();
+    var button = el("verify-code");
+    button.disabled = true;
+    try {
+      await api("/api/nova/operations/email-verification/confirm", {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({code: el("verification-code").value.trim()})
+      });
+      el("verification-code").value = "";
+      await loadAccount();
+      status("Email verified. No payment was opened.");
+    } catch (err) {
+      el("verification-code").value = "";
+      el("verification-status").textContent = responseDetail(err.body) || "Verification was not accepted.";
+    } finally { button.disabled = false; }
   });
 
   el("continue-payment").addEventListener("click", async function () {

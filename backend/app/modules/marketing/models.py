@@ -45,6 +45,9 @@ class MarketingWebsiteLead(Base):
     user_agent: Mapped[str | None] = mapped_column(String(512), nullable=True)
     notify_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
     payment_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # Server-written identity only; never accepted from public lead payloads.
+    operations_buyer_user_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    operations_buyer_org_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     stripe_customer_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     stripe_checkout_session_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     starter_paid_session_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
@@ -95,6 +98,9 @@ def ensure_marketing_schema() -> None:
         for column, width in (("starter_paid_session_id", 128), ("starter_payment_intent_id", 128), ("starter_entitlement_state", 32)):
             if column not in existing_cols:
                 alters.append(f"ALTER TABLE marketing_website_leads ADD COLUMN {column} VARCHAR({width})")
+        for column in ("operations_buyer_user_id", "operations_buyer_org_id"):
+            if column not in existing_cols:
+                alters.append(f"ALTER TABLE marketing_website_leads ADD COLUMN {column} VARCHAR(64)")
         if "stripe_subscription_id" not in existing_cols:
             alters.append("ALTER TABLE marketing_website_leads ADD COLUMN stripe_subscription_id VARCHAR(128)")
         if "checkout_url" not in existing_cols:

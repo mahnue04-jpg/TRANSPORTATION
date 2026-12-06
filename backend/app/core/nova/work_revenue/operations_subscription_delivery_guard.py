@@ -60,6 +60,10 @@ def require_subscription_delivery(db: Session, *, job, recipient) -> dict:
         or recipient.organization_id == job["organization_id"]
         or not email
         or email != lead_email
+        or not getattr(lead, "operations_buyer_user_id", None)
+        or not getattr(lead, "operations_buyer_org_id", None)
+        or str(recipient.id) != lead.operations_buyer_user_id
+        or str(recipient.organization_id) != lead.operations_buyer_org_id
     ):
         raise AllowanceBlocked("verified_subscription_recipient_required")
     if live and email.endswith(".invalid"):

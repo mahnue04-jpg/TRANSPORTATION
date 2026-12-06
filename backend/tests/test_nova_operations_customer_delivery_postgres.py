@@ -82,6 +82,8 @@ def seed_paid_job(db):
         contact_name="Synthetic Buyer", organization_name="Synthetic Buyer Company",
         work_email="buyer@example.invalid", consent=True,
         service_plan="starter_49", payment_status="paid",
+        operations_buyer_user_id="synthetic-recipient",
+        operations_buyer_org_id="synthetic-customer-org",
         stripe_customer_id="cus_synthetic", stripe_checkout_session_id="cs_synthetic",
         starter_paid_session_id="cs_synthetic",
         starter_payment_intent_id="pi_synthetic", starter_entitlement_state="active",
@@ -355,6 +357,8 @@ def test_subscription_execution_and_delivery(isolated_postgres, monkeypatch, pla
                 id=scope["lead_id"], lead_type="anonymous_operations", status="qualified",
                 contact_name="Synthetic Buyer", organization_name="Synthetic Buyer Company",
                 work_email="buyer@example.invalid", consent=True, service_plan=plan,
+                operations_buyer_user_id=buyer.user_id,
+                operations_buyer_org_id=buyer.organization_id,
                 payment_status="paid", stripe_customer_id="cus_synthetic",
                 stripe_subscription_id="sub_synthetic"))
             db.execute(sa.insert(approvals).values(approval_id="synthetic-approval",
@@ -390,6 +394,14 @@ def test_subscription_execution_and_delivery(isolated_postgres, monkeypatch, pla
                 issue_subscription_grant(db, **{**grant_args, "recipient_user_id":wrong.user_id})
             assert issue_subscription_grant(db, **grant_args)["grant_status"] == "issued"
             assert download_subscription_grant(db, authenticated_recipient=buyer, job_id=job) == b"Name\nAda\n"
+            lead = db.get(MarketingWebsiteLead, scope["lead_id"])
+            lead.operations_buyer_user_id = "different-account"
+            db.commit()
+            with pytest.raises(AllowanceBlocked, match="verified_subscription_recipient_required"):
+                download_subscription_grant(db, authenticated_recipient=buyer, job_id=job)
+            lead = db.get(MarketingWebsiteLead, scope["lead_id"])
+            lead.operations_buyer_user_id = buyer.user_id
+            db.commit()
             with pytest.raises(delivery.HTTPException) as denied:
                 download_subscription_grant(db, authenticated_recipient=wrong, job_id=job)
             assert denied.value.status_code == 404
@@ -409,3 +421,20 @@ def test_subscription_execution_and_delivery(isolated_postgres, monkeypatch, pla
     finally:
         for table in reversed(tables):
             table.drop(engine, checkfirst=True)
+
+
+def test_legacy_paid_order_cannot_grant_by_email_or_public_metadata(isolated_postgres):
+    engine, _ = isolated_postgres
+    with Session(engine) as db:
+        job_id = seed_paid_job(db)
+        lead = db.get(MarketingWebsiteLead, "synthetic-lead")
+        lead.operations_buyer_user_id = None
+        lead.operations_buyer_org_id = None
+        lead.source_path = "nova-user:synthetic-recipient"
+        lead.lead_source = "authenticated-checkout"
+        db.commit()
+        with pytest.raises(delivery.HTTPException) as denied:
+            delivery.issue_grant(db, job_id=job_id, owner_org="synthetic-owner-org",
+                owner_id="synthetic-owner", recipient_user_id="synthetic-recipient")
+        assert denied.value.status_code == 409
+        assert db.scalar(sa.select(sa.func.count()).select_from(delivery.grants)) == 0
