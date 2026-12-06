@@ -298,6 +298,23 @@ def run_supervised_offer_test_workflow(
             "nci_summary": hosted_delivery["nci_summary"],
         },
         "customer_dashboard": dashboard,
+        "nci_summary": {
+            "lane": "growth_supervised_offer_test",
+            "mode": "PREPARE_ONLY",
+            "offer_id": offer_id,
+            "acceptance_status": acceptance_score.get("status"),
+            "hosted_delivery_status": hosted_delivery.get("status"),
+            "creative_bridge_status": bridge.get("status"),
+            "owner_approved": True,
+            "stripe_mode": "TEST",
+            "paid_generation_authorized": False,
+            "customer_outreach_authorized": False,
+            "verification": "unverified",
+            "note": (
+                "Supervised $49/$99 TEST workflow summary for Nova Central Intelligence. "
+                "Not live billing or customer outreach."
+            ),
+        },
         "production_ready": False,
         "independently_verified": False,
     }

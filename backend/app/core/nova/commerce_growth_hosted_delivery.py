@@ -34,10 +34,16 @@ def prepare_hosted_audit_delivery_package(
     blockers = []
     if not seo:
         blockers.append("SEO_REPORT_REQUIRED")
+    elif not any(seo.get(key) not in (None, "", [], {}) for key in ("pages_reviewed", "prioritized_fixes", "findings", "summary")):
+        blockers.append("SEO_REPORT_SCHEMA_INVALID")
     if not calendar:
         blockers.append("MARKETING_CALENDAR_REQUIRED")
+    elif not all(isinstance(row, dict) and (row.get("day") is not None or row.get("task") or row.get("title")) for row in calendar):
+        blockers.append("MARKETING_CALENDAR_SCHEMA_INVALID")
     if not briefs:
         blockers.append("ARTICLE_BRIEFS_REQUIRED")
+    elif not all(isinstance(row, dict) and (row.get("topic") or row.get("title") or row.get("headline")) for row in briefs):
+        blockers.append("ARTICLE_BRIEFS_SCHEMA_INVALID")
     if int(private_grant_count or 0) < 1:
         blockers.append("PRIVATE_DELIVERY_GRANT_REQUIRED")
 

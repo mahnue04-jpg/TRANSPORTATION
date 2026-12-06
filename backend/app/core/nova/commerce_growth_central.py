@@ -39,6 +39,7 @@ def central_growth_summary(ledger, *, authorized_scope, now, limit=20):
         "growth_audit_intake",
         "growth_audit_delivery",
         "growth_creative_bridge",
+        "growth_hosted_audit_delivery",
     }
     held_equals_observed = {
         "lead_summary_review",
@@ -47,6 +48,7 @@ def central_growth_summary(ledger, *, authorized_scope, now, limit=20):
         "growth_audit_intake",
         "growth_audit_delivery",
         "growth_creative_bridge",
+        "growth_hosted_audit_delivery",
     }
     snapshots = {}
     for row in rows:
@@ -72,16 +74,27 @@ def central_growth_summary(ledger, *, authorized_scope, now, limit=20):
     delivery_snapshot = snapshots.get("growth_audit_delivery")
     audit_snapshot = snapshots.get("growth_audit_review")
     bridge_snapshot = snapshots.get("growth_creative_bridge")
+    hosted_snapshot = snapshots.get("growth_hosted_audit_delivery")
     intake_status = intake_snapshot["status"] if intake_snapshot else "UNAVAILABLE"
     delivery_status = delivery_snapshot["status"] if delivery_snapshot else "UNAVAILABLE"
     review_status = audit_snapshot["status"] if audit_snapshot else "UNAVAILABLE"
     bridge_status = bridge_snapshot["status"] if bridge_snapshot else "UNAVAILABLE"
+    hosted_status = hosted_snapshot["status"] if hosted_snapshot else "UNAVAILABLE"
     readiness = commercial_readiness_summary(
         now=now,
         intake_status=intake_status,
         delivery_status=delivery_status,
         review_status=review_status,
         bridge_status=bridge_status,
+        hosted_delivery_status=hosted_status,
+        acceptance_status=(
+            "RECORDED_UNVERIFIED"
+            if any(
+                snap and snap["status"] == "RECORDED_UNVERIFIED"
+                for snap in (intake_snapshot, delivery_snapshot, audit_snapshot, bridge_snapshot, hosted_snapshot)
+            )
+            else "UNAVAILABLE"
+        ),
         stripe_mode="TEST",
     )
     return {
@@ -90,13 +103,14 @@ def central_growth_summary(ledger, *, authorized_scope, now, limit=20):
         "growth_audit_delivery_status": delivery_status,
         "growth_audit_review_status": review_status,
         "growth_creative_bridge_status": bridge_status,
+        "growth_hosted_audit_delivery_status": hosted_status,
         "bridge_status": bridge_status,
         "commercial_readiness": readiness,
         "customer_acceptance_dashboard": {
             "status": "RECORDED_UNVERIFIED"
             if any(
                 snap and snap["status"] == "RECORDED_UNVERIFIED"
-                for snap in (intake_snapshot, delivery_snapshot, audit_snapshot, bridge_snapshot)
+                for snap in (intake_snapshot, delivery_snapshot, audit_snapshot, bridge_snapshot, hosted_snapshot)
             )
             else "UNAVAILABLE",
             "labels": {
@@ -104,6 +118,7 @@ def central_growth_summary(ledger, *, authorized_scope, now, limit=20):
                 "delivery": delivery_status,
                 "review": review_status,
                 "creative_bridge": bridge_status,
+                "hosted_delivery": hosted_status,
             },
             "independently_verified": False,
             "production_ready": False,

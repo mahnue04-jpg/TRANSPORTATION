@@ -362,6 +362,7 @@ def prepare_creative_commercial_brief_request(
                 "Growth does not create Studio projects or spend."
             ),
         },
+        "owner_approved": True,
         "paid_generation_authorized": False,
         "provider_submission_authorized": False,
         "customer_outreach_authorized": False,
@@ -389,6 +390,8 @@ def commercial_readiness_summary(
     delivery_status=None,
     review_status=None,
     bridge_status=None,
+    hosted_delivery_status=None,
+    acceptance_status=None,
     stripe_mode="TEST",
 ):
     """Honest commercial-readiness block for NCI central summary."""
@@ -400,6 +403,8 @@ def commercial_readiness_summary(
         "delivery": delivery_status or "UNAVAILABLE",
         "review": review_status or "UNAVAILABLE",
         "creative_bridge": bridge_status or "UNAVAILABLE",
+        "hosted_delivery": hosted_delivery_status or "UNAVAILABLE",
+        "acceptance": acceptance_status or "UNAVAILABLE",
     }
     recorded = any(v == "RECORDED_UNVERIFIED" for v in labels.values())
     return {

@@ -64,3 +64,23 @@ def test_hosted_delivery_rejects_paid_generation_bridge():
     )
     assert blocked["status"] == "BLOCKED"
     assert "CREATIVE_BRIDGE_REQUIRED" in blocked["blockers"]
+
+
+def test_hosted_delivery_rejects_malformed_calendar_and_briefs():
+    blocked = prepare_hosted_audit_delivery_package(
+        now=NOW,
+        offer_id="growth_website_audit_49",
+        seo_report={"bad": 1},
+        marketing_calendar=[{"bad": 1}],
+        article_briefs=[{"bad": 1}],
+        private_grant_count=1,
+        dashboard_summary={"status": "RECORDED_UNVERIFIED"},
+        creative_bridge={
+            "status": "READY_FOR_CREATIVE_OWNER_REVIEW",
+            "paid_generation_authorized": False,
+        },
+    )
+    assert blocked["status"] == "BLOCKED"
+    assert "SEO_REPORT_SCHEMA_INVALID" in blocked["blockers"]
+    assert "MARKETING_CALENDAR_SCHEMA_INVALID" in blocked["blockers"]
+    assert "ARTICLE_BRIEFS_SCHEMA_INVALID" in blocked["blockers"]
