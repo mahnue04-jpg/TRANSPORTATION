@@ -10,6 +10,9 @@
 - `delivery_manifest.py` / `test_delivery_manifest.py`: versioned private ZIP identity (SHA-256, size, download cap) with fail-closed local verification.
 - `test_offline_multilingual_regression.py`: evaluation package build + 15-language speech catalog regression (English parse only).
 - `OPERATOR-MIGRATION-ROLLBACK.md`: operator migration/rollback and guarded isolation-probe instructions (no secrets; no invented hosted success).
+- `verify_release_prep.py`: offline release prep (isolation probe + manifest + evaluation package).
+- `CUSTOMER-ACCEPTANCE.md` / `SECURITY-RELEASE-PREP.md`: customer and security acceptance prep.
+- `OWNER-COMMERCIAL-RELEASE-CHECKLIST.md`: consolidated owner actions for VoiceLedger + Growth (deduped).
 
 ## Required environment for a future *isolated* staging service
 
