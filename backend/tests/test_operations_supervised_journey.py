@@ -325,3 +325,66 @@ def test_queued_path_fail_closed_on_commercial_candidate(harness):
     )
     assert result.status_code == 503
     assert store.objects == {}
+
+
+def test_payment_revoked_during_storage_blocks_artifact(harness, monkeypatch):
+    client, _, store, _, engine = harness
+    original_store = store.store
+    active = True
+
+    def verify(*args, **kwargs):
+        if not active:
+            raise api.HTTPException(409, "Payment binding revoked")
+
+    def store_then_revoke(**kwargs):
+        nonlocal active
+        saved = original_store(**kwargs)
+        active = False
+        return saved
+
+    monkeypatch.setattr(payment_binding, "require_paid_starter", verify)
+    monkeypatch.setattr(store, "store", store_then_revoke)
+    response = create(client, key="revoked-during-storage")
+    assert response.status_code == 409
+    assert store.objects == {}
+    with Session(engine) as db:
+        row = db.execute(jobs.jobs.select().where(
+            jobs.jobs.c.request_key == "revoked-during-storage"
+        )).mappings().one()
+        assert row["status"] == "FAILED"
+        assert row["output_ref"] is None
+        assert row["output_sha256"] is None
+
+
+def test_revoked_payment_blocks_owner_approval(harness, monkeypatch):
+    client, _, _, _, _ = harness
+    job_id = create(client).json()["job_id"]
+    def deny(*args, **kwargs):
+        raise api.HTTPException(409, "Payment binding revoked")
+    monkeypatch.setattr(payment_binding, "require_paid_starter", deny)
+    result = client.post(
+        f"/api/nova/work/operations/durable/jobs/{job_id}/review",
+        json={"approve": True},
+    )
+    assert result.status_code == 409
+    status = client.get(f"/api/nova/work/operations/durable/jobs/{job_id}")
+    assert status.json()["status"] == "AWAITING_REVIEW"
+
+
+def test_scope_change_during_storage_blocks_artifact(harness, monkeypatch):
+    client, engagement, store, _, engine = harness
+    original_store = store.store
+    def store_then_block(**kwargs):
+        saved = original_store(**kwargs)
+        engagement["status"] = "BLOCKED"
+        return saved
+    monkeypatch.setattr(store, "store", store_then_block)
+    response = create(client, key="scope-blocked-during-storage")
+    assert response.status_code == 409
+    assert store.objects == {}
+    with Session(engine) as db:
+        row = db.execute(jobs.jobs.select().where(
+            jobs.jobs.c.request_key == "scope-blocked-during-storage"
+        )).mappings().one()
+        assert row["status"] == "FAILED"
+        assert row["output_ref"] is None
