@@ -161,7 +161,8 @@ def fulfill(lead_id: UUID, db: Session = Depends(get_db)):
                              engagement_id=engagement_id, task_id=TASK)
 
     result = jobs.submit_review_job(db, org=OWNER_ORG, owner=OWNER_ID, engagement_id=engagement_id,
-                                    task_id=TASK, request_key=lead_id, raw=CSV, authorize=authorize_paid_task)
+                                    task_id=TASK, request_key=lead_id, raw=CSV, authorize=authorize_paid_task,
+                                    retry_synthetic_failure=True)
     job_id = result["job_id"]
     if result["status"] not in {"AWAITING_REVIEW", "APPROVED_FOR_DOWNLOAD"}:
         raise HTTPException(409, "Synthetic job not ready; no automatic retry")
