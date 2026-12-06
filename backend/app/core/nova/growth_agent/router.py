@@ -597,6 +597,88 @@ def synthetic_demo(
 
 # Owner-scoped website inquiries, disabled when no reviewed data adapter exists.
 from app.core.nova.growth_agent.website_inquiries import router as website_inquiries_router
+@router.get("/handoffs")
+def list_owner_handoffs(
+    status: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    organization_id: str | None = None,
+    user: UserContext = Depends(require_growth_owner),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.core.nova.growth_agent import handoff_queue
+
+    org = _org(user, organization_id)
+    return {"handoffs": handoff_queue.list_handoffs(db, org, status=status, limit=limit)}
+
+
+@router.post("/handoffs")
+def create_owner_handoff(
+    body: dict[str, Any],
+    user: UserContext = Depends(require_growth_owner),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.core.nova.growth_agent import handoff_queue
+
+    org = _org(user, body.get("organization_id"))
+    try:
+        return handoff_queue.create_handoff(
+            db,
+            org_id=org,
+            reason=str(body.get("reason") or "owner_escalation"),
+            summary=str(body.get("summary") or ""),
+            channel=str(body.get("channel") or "voice"),
+            contact_id=body.get("contact_id"),
+            conversation_id=body.get("conversation_id"),
+            appointment_id=body.get("appointment_id"),
+            priority=str(body.get("priority") or "normal"),
+        )
+    except GrowthAgentError as exc:
+        _handle(exc)
+        raise
+
+
+@router.post("/handoffs/{handoff_id}/acknowledge")
+def acknowledge_owner_handoff(
+    handoff_id: str,
+    organization_id: str | None = None,
+    user: UserContext = Depends(require_growth_owner),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.core.nova.growth_agent import handoff_queue
+
+    try:
+        return handoff_queue.acknowledge_handoff(
+            db,
+            _org(user, organization_id),
+            handoff_id,
+            actor_user_id=user.user_id,
+        )
+    except GrowthAgentError as exc:
+        _handle(exc)
+        raise
+
+
+@router.post("/handoffs/{handoff_id}/resolve")
+def resolve_owner_handoff(
+    handoff_id: str,
+    organization_id: str | None = None,
+    user: UserContext = Depends(require_growth_owner),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.core.nova.growth_agent import handoff_queue
+
+    try:
+        return handoff_queue.resolve_handoff(
+            db,
+            _org(user, organization_id),
+            handoff_id,
+            actor_user_id=user.user_id,
+        )
+    except GrowthAgentError as exc:
+        _handle(exc)
+        raise
+
+
 router.include_router(website_inquiries_router)
 
 from app.core.nova.growth_agent.voice_router import router as voice_router

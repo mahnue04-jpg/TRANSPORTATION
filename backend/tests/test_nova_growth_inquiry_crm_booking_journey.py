@@ -247,6 +247,79 @@ def test_inquiry_consent_crm_owner_booking_audit_journey(db_session, monkeypatch
         booked_lead = next(row for row in leads_after.json()["leads"] if row["id"] == contact_id)
         assert booked_lead["lead_state"] == "booked"
 
+        # 4b) Reschedule → cancel → rebook (appointment management)
+        later_slots = client.get(
+            "/api/nova/growth-agent/availability",
+            params={"service_code": "consult", "day": day},
+        ).json()["slots"]
+        later = next(
+            (s["starts_at_utc"] for s in later_slots if s["starts_at_utc"] != slot),
+            None,
+        )
+        if later is None and len(later_slots) >= 1:
+            # Fall back to next day if only one slot on the original day.
+            day2 = (date.today() + timedelta(days=2)).isoformat()
+            later_slots = client.get(
+                "/api/nova/growth-agent/availability",
+                params={"service_code": "consult", "day": day2},
+            ).json()["slots"]
+            later = later_slots[0]["starts_at_utc"] if later_slots else None
+        assert later, "need a second slot for reschedule coverage"
+        rescheduled = client.post(
+            f"/api/nova/growth-agent/appointments/{appointment['id']}/reschedule",
+            json={
+                "starts_at_utc": later,
+                "idempotency_key": f"journey-reschedule-{appointment['id']}",
+            },
+        )
+        assert rescheduled.status_code == 200, rescheduled.text
+        assert rescheduled.json()["starts_at_utc"] == later
+
+        cancelled = client.post(
+            f"/api/nova/growth-agent/appointments/{appointment['id']}/cancel",
+        )
+        assert cancelled.status_code == 200, cancelled.text
+        assert cancelled.json()["status"] in {"cancelled", "canceled"}
+
+        rebook = client.post(
+            "/api/nova/growth-agent/appointments",
+            json={
+                "contact_id": contact_id,
+                "service_code": "consult",
+                "starts_at_utc": slot,
+                "idempotency_key": f"journey-rebook-{contact_id}-{slot}",
+                "conversation_id": conversation["id"],
+                "is_synthetic_demo": True,
+            },
+        )
+        assert rebook.status_code == 200, rebook.text
+        assert rebook.json()["id"] != appointment["id"]
+        assert rebook.json()["status"] == "confirmed"
+
+        # 4c) Owner handoff queue ack/resolve
+        created_handoff = client.post(
+            "/api/nova/growth-agent/handoffs",
+            json={
+                "reason": "caller_requested_human",
+                "summary": "Synthetic journey handoff",
+                "channel": "voice",
+                "contact_id": contact_id,
+                "conversation_id": conversation["id"],
+                "priority": "normal",
+            },
+        )
+        assert created_handoff.status_code == 200, created_handoff.text
+        handoff_id = created_handoff.json()["id"]
+        listed = client.get("/api/nova/growth-agent/handoffs", params={"status": "open"})
+        assert listed.status_code == 200
+        assert any(row["id"] == handoff_id for row in listed.json()["handoffs"])
+        ack = client.post(f"/api/nova/growth-agent/handoffs/{handoff_id}/acknowledge")
+        assert ack.status_code == 200, ack.text
+        assert ack.json()["status"] == "acknowledged"
+        resolved = client.post(f"/api/nova/growth-agent/handoffs/{handoff_id}/resolve")
+        assert resolved.status_code == 200, resolved.text
+        assert resolved.json()["status"] == "resolved"
+
         # 5) Audit trail covers consent handoff + booking
         audit = client.get("/api/nova/growth-agent/audit")
         assert audit.status_code == 200, audit.text
