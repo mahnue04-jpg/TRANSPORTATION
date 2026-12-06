@@ -415,7 +415,19 @@ class Commerce:
                     ),
                 )
             db.commit()
-        return "already_fulfilled" if already else "queued_for_delivery"
+        outcome = "already_fulfilled" if already else "queued_for_delivery"
+        if outcome == "queued_for_delivery":
+            try:
+                from nci_bridge import publish_commerce_event
+
+                publish_commerce_event(
+                    "voiceledger.entitlement_issued",
+                    session_id=session_id,
+                    detail={"outcome": outcome, "sku": "voiceledger_pro"},
+                )
+            except Exception:  # noqa: BLE001 — NCI reporting must never block fulfillment
+                pass
+        return outcome
 
     def status(self, session_id: str) -> dict:
         if not re.fullmatch(r"cs_test_[a-zA-Z0-9_]+", session_id):
@@ -470,4 +482,15 @@ class Commerce:
                 (session_id,),
             )
             db.commit()
+        try:
+            from nci_bridge import publish_commerce_event
+
+            publish_commerce_event(
+                "voiceledger.entitlement_revoked",
+                session_id=session_id,
+                detail={"reason": reason, "effect": effect},
+                severity="medium",
+            )
+        except Exception:  # noqa: BLE001 — NCI reporting must never block revoke
+            pass
         return effect

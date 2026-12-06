@@ -84,7 +84,17 @@ Rollback / security: `STAGING_DEPLOY_PREP.md`. Blueprint (if new free staging ne
 
 ---
 
-## E. Explicitly deferred (not this checklist)
+## E. Nova Central Intelligence (once)
+
+1. [ ] Confirm Growth `GET /api/nova/growth-agent/commercial-readiness` publishes into
+      the existing Nova operational event bus (staging org only).
+2. [ ] Optionally set `NOVA_NCI_REPORT_PATH` on the VoiceLedger validation host so
+      entitlement issue/revoke events append as NovaOperationalEvent-shaped JSON
+      (no secrets in the file).
+3. [ ] Owner reviews NCI timeline for Growth leads/appointments/handoffs and
+      VoiceLedger entitlement signals — **not** billed revenue.
+
+## F. Explicitly deferred (not this checklist)
 
 - Merge of #611 / #614
 - Production deploy / production DDL unlock
