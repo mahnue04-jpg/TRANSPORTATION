@@ -107,6 +107,9 @@ def test_nova_home_destination_links() -> None:
     assert 'href="#web-search" data-destination="search"' in HOME_HTML
     assert 'href="/nova/workspace#files" data-destination="files"' in HOME_HTML
     assert 'href="/nova/voice" data-destination="voice"' in HOME_HTML
+    assert 'href="/nova/growth" data-destination="growth"' in HOME_HTML
+    assert "Ask Nova (speech)" in HOME_HTML
+    assert "Open Growth Agent" in HOME_HTML
     assert 'href="/nova/synapse" data-destination="synapse"' in HOME_HTML
     assert 'href="/nova/communications" data-destination="communications"' in HOME_HTML
     assert 'href="/nova/government" data-destination="government"' in HOME_HTML

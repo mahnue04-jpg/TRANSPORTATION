@@ -343,7 +343,7 @@
           return `<tr>
             <td>${id}</td>
             <td>${escapeHtml(h.status || "")}</td>
-            <td>${escapeHtml(h.reason || h.subject || "")}</td>
+            <td>${escapeHtml(h.reason || "")}${h.summary ? " — " + escapeHtml(h.summary) : ""}</td>
             <td>
               <button type="button" class="secondary" data-ack-handoff="${id}">Ack</button>
               <button type="button" class="secondary" data-resolve-handoff="${id}">Resolve</button>
@@ -392,7 +392,7 @@
         .map((a) => {
           const id = escapeHtml(a.id || "");
           return `<tr>
-            <td>${escapeHtml(a.starts_at || a.start || "")}</td>
+            <td>${escapeHtml(a.starts_at_utc || a.starts_at || a.start || "")}</td>
             <td>${escapeHtml(a.service_code || a.service || "")}</td>
             <td>${escapeHtml(a.status || "")}</td>
             <td><button type="button" class="secondary" data-use-appt="${id}">Use id</button></td>
