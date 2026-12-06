@@ -9,6 +9,7 @@ from app.core.nova.commerce_growth_audit_delivery import (
     prepare_supervised_audit_package,
     record_consent_for_request,
     record_test_payment_for_request,
+    simulate_gated_checkout,
     validate_test_payment_metadata,
 )
 from app.core.nova.commerce_growth_audit_intake import (
@@ -16,6 +17,7 @@ from app.core.nova.commerce_growth_audit_intake import (
     GrowthAuditIntakeStore,
 )
 from app.core.nova.commerce_growth_audit_consent import GrowthAuditConsentStore
+from app.core.nova.commerce_growth_audit_review_state import GrowthAuditReviewStateStore
 from app.core.nova.commerce_growth_audit_intake_job import run_growth_audit_intake_job
 from app.core.nova.commerce_growth_central import central_growth_summary
 from app.core.nova.commerce_growth_ledger import ExecutionLedger
@@ -57,7 +59,10 @@ COSTS = OfferCostInputs(
 def stores(tmp_path):
     intake = GrowthAuditIntakeStore(tmp_path / "intake.sqlite3")
     consent = GrowthAuditConsentStore(tmp_path / "consent.sqlite3")
-    return GrowthAuditDeliveryContext(intake_store=intake, consent_store=consent)
+    review = GrowthAuditReviewStateStore(tmp_path / "review.sqlite3")
+    return GrowthAuditDeliveryContext(
+        intake_store=intake, consent_store=consent, review_store=review
+    )
 
 
 @pytest.fixture
@@ -72,6 +77,8 @@ def test_test_payment_rejects_live_metadata():
         scope="scope-a",
     )
     assert session["livemode"] is False
+    assert session["amount_total"] == 4900
+    assert session["simulation_only"] is True
     validate_test_payment_metadata(
         metadata=session["metadata"],
         offer_id="growth_website_audit_49",
@@ -83,6 +90,14 @@ def test_test_payment_rejects_live_metadata():
             offer_id="growth_website_audit_49",
             request_id="req00001a",
         )
+    monthly = simulate_gated_checkout(
+        offer_id="growth_monthly_marketing_99",
+        request_id="req00001a",
+        scope="scope-a",
+        owner_authenticated=True,
+    )
+    assert monthly["session"]["amount_total"] == 9900
+    assert monthly["customer_charged"] is False
 
 
 def test_end_to_end_supervised_delivery(ledger, stores):

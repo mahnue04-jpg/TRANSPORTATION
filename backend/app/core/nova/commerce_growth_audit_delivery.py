@@ -14,10 +14,19 @@ from .commerce_growth_audit_intake import GrowthAuditIntakeStore
 from .commerce_growth_audit_pilot import CustomerQuestion
 from .commerce_growth_audit_report import build_growth_audit_package
 from .commerce_growth_audit_retrieval import fetch_growth_audit_pages, urls_from_intake
-from .commerce_growth_service_offers import OfferCostInputs
+from .commerce_growth_audit_review_state import GrowthAuditReviewStateStore
+from .commerce_growth_service_offers import (
+    AUDIT_ONE_TIME_MINOR,
+    MONTHLY_MARKETING_MINOR,
+    OfferCostInputs,
+)
 
 _STRIPE_LIVE_AUTHORIZED = False
 _TEST_MODE_REQUIRED = True
+_OFFER_PRICES = {
+    "growth_website_audit_49": AUDIT_ONE_TIME_MINOR,
+    "growth_monthly_marketing_99": MONTHLY_MARKETING_MINOR,
+}
 
 _TRANSITIONS = {
     "INTAKE_RECEIVED": frozenset({"CONSENT_RECORDED"}),
@@ -32,28 +41,36 @@ _TRANSITIONS = {
 
 
 def _require_test_payment(offer_id):
-    return offer_id in {"growth_website_audit_49", "growth_monthly_marketing_99"}
+    return offer_id in _OFFER_PRICES
 
 
 def mock_test_checkout_session(*, offer_id, request_id, scope):
     if not isinstance(scope, str) or not scope.strip():
         raise ValueError("Scope required")
-    if offer_id not in {"growth_website_audit_49", "growth_monthly_marketing_99"}:
+    if offer_id not in _OFFER_PRICES:
         raise ValueError("Unknown offer")
+    if not isinstance(request_id, str) or not request_id.strip():
+        raise ValueError("Request identifier required")
+    amount = _OFFER_PRICES[offer_id]
     return {
         "id": f"cs_test_mock_{request_id[:12]}",
         "object": "checkout.session",
         "mode": "subscription" if offer_id == "growth_monthly_marketing_99" else "payment",
         "livemode": False,
         "payment_status": "unpaid",
+        "amount_total": amount,
+        "currency": "usd",
         "metadata": {
             "nova_growth_offer_id": offer_id,
             "nova_growth_request_id": request_id,
             "nova_growth_scope": scope,
+            "nova_growth_proposed_price_minor": str(amount),
             "stripe_mode": "TEST",
             "stripe_live_authorized": "false",
         },
         "stripe_live_authorized": _STRIPE_LIVE_AUTHORIZED,
+        "stripe_api_called": False,
+        "simulation_only": True,
     }
 
 
@@ -64,16 +81,49 @@ def validate_test_payment_metadata(*, metadata, offer_id, request_id):
         raise ValueError("Test mode required")
     if metadata.get("stripe_live_authorized") in (True, "true", "1"):
         raise ValueError("Live Stripe not authorized")
+    if metadata.get("livemode") in (True, "true", "1"):
+        raise ValueError("Live Stripe not authorized")
     if metadata.get("nova_growth_offer_id") != offer_id:
         raise ValueError("Offer mismatch")
     if metadata.get("nova_growth_request_id") != request_id:
         raise ValueError("Request mismatch")
+    expected_price = str(_OFFER_PRICES[offer_id])
+    proposed = metadata.get("nova_growth_proposed_price_minor")
+    if proposed is not None and str(proposed) != expected_price:
+        raise ValueError("Proposed price mismatch")
     return {
         "status": "PAYMENT_TEST_RECORDED",
         "stripe_mode": "TEST",
         "livemode": False,
         "billing_authorized": False,
         "stripe_live_authorized": _STRIPE_LIVE_AUTHORIZED,
+        "stripe_api_called": False,
+        "simulation_only": True,
+        "proposed_price_minor": _OFFER_PRICES[offer_id],
+    }
+
+
+def simulate_gated_checkout(*, offer_id, request_id, scope, owner_authenticated, stripe_mode="TEST"):
+    """Owner-gated $49/$99 checkout simulation. Never calls Stripe."""
+    if owner_authenticated is not True:
+        raise ValueError("Owner authentication required")
+    if stripe_mode != "TEST":
+        raise ValueError("Only TEST-mode checkout simulation is authorized")
+    if _STRIPE_LIVE_AUTHORIZED is not False:
+        raise ValueError("Live Stripe not authorized")
+    session = mock_test_checkout_session(offer_id=offer_id, request_id=request_id, scope=scope)
+    payment = validate_test_payment_metadata(
+        metadata=session["metadata"],
+        offer_id=offer_id,
+        request_id=request_id,
+    )
+    return {
+        "status": "CHECKOUT_SIMULATED",
+        "session": session,
+        "payment": payment,
+        "stripe_live_authorized": False,
+        "billing_authorized": False,
+        "customer_charged": False,
     }
 
 
@@ -81,6 +131,7 @@ def validate_test_payment_metadata(*, metadata, offer_id, request_id):
 class GrowthAuditDeliveryContext:
     intake_store: GrowthAuditIntakeStore
     consent_store: GrowthAuditConsentStore
+    review_store: GrowthAuditReviewStateStore | None = None
 
 
 def _advance(intake_store, *, scope, request_id, from_status, to_status, now):
@@ -234,16 +285,36 @@ def prepare_supervised_audit_package(
         to_status="PACKAGE_OWNER_REVIEW",
         now=now,
     )
+    owner_review_package = {
+        "status": package["status"],
+        "fix_count": len(package["audit"]["prioritized_fixes"]),
+        "brief_count": len(package["audit"]["article_briefs"]),
+        "calendar_days": len(package["audit"]["calendar"]),
+        "retrieval_status": retrieval.get("status"),
+        "provenance_count": len(retrieval.get("provenance") or ()),
+    }
+    review_state = None
+    if ctx.review_store is not None:
+        review_state = ctx.review_store.record_package_for_review(
+            authorized_scope=authorized_scope,
+            owner_authenticated=owner_authenticated,
+            request_id=request_id,
+            offer_id=offer_id,
+            package_summary=owner_review_package,
+            calendar=package["audit"]["calendar"],
+            now=now,
+        )
     return {
         "status": "PACKAGE_OWNER_REVIEW",
         "request_id": request_id,
         "offer_id": offer_id,
-        "retrieval": {k: v for k, v in retrieval.items() if k != "pages"},
-        "owner_review_package": {
-            "status": package["status"],
-            "fix_count": len(package["audit"]["prioritized_fixes"]),
-            "brief_count": len(package["audit"]["article_briefs"]),
+        "retrieval": {
+            k: v
+            for k, v in retrieval.items()
+            if k not in {"pages"}
         },
+        "owner_review_package": owner_review_package,
+        "review_state": review_state,
         "package": package,
         "customer_delivery_authorized": False,
         "publication_authorized": False,
@@ -272,6 +343,15 @@ def approve_owner_delivery(
         to_status="OWNER_APPROVED",
         now=now,
     )
+    if ctx.review_store is not None:
+        ctx.review_store.update_task_status(
+            authorized_scope=authorized_scope,
+            owner_authenticated=owner_authenticated,
+            request_id=request_id,
+            task_id="owner-package-review",
+            status="APPROVED",
+            now=now,
+        )
     return {
         "status": "OWNER_APPROVED",
         "request_id": request_id,

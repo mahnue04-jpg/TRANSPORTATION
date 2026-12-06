@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from datetime import timedelta, timezone
 from urllib.parse import urlsplit
 
+from .commerce_growth_audit_retrieval import assert_public_hostname
+
 _CONSENT_VERSION = "growth_audit_v1"
 _MAX_AGE = timedelta(days=365)
 
@@ -31,7 +33,8 @@ def _site_root(site_url):
         or parsed.path not in ("", "/")
     ):
         raise ValueError("Clean HTTPS site root required")
-    return parsed.hostname.casefold(), site_url.rstrip("/") + "/"
+    host = assert_public_hostname(parsed.hostname)
+    return host, site_url.rstrip("/") + "/"
 
 
 @dataclass(frozen=True)

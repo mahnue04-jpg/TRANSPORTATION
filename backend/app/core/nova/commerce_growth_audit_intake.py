@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import timezone
 from urllib.parse import urlsplit
 
+from .commerce_growth_audit_retrieval import assert_public_hostname
 from .commerce_growth_service_offers import AUDIT_ONE_TIME_MINOR, MONTHLY_MARKETING_MINOR
 
 _ALLOWED_OFFERS = frozenset(
@@ -40,7 +41,8 @@ def _clean_site_root(site_url):
         or parsed.path not in ("", "/")
     ):
         raise ValueError("Clean HTTPS site root required")
-    return parsed.hostname.casefold(), site_url.rstrip("/") + "/"
+    host = assert_public_hostname(parsed.hostname)
+    return host, site_url.rstrip("/") + "/"
 
 
 def _page_path(value, *, host):
@@ -80,6 +82,7 @@ def _competitor_url(value):
         or parsed.fragment
     ):
         raise ValueError("Clean HTTPS competitor URL required")
+    assert_public_hostname(parsed.hostname)
     return value.rstrip("/") + ("/" if parsed.path in ("", "/") else parsed.path)
 
 
