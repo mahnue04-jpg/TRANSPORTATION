@@ -77,7 +77,7 @@ def is_operator(request: Request) -> bool:
 async def isolate_routes(request: Request, call_next):
     path, method = request.url.path, request.method
     if method == "GET" and (
-        path in {"/health", "/rehearsal", "/nova/anonymous-agent"} or path.startswith(CUSTOMER + "/")
+        path in {"/health", "/rehearsal", "/nova/anonymous-agent", "/nova/operations/customer"} or path.startswith(CUSTOMER + "/")
     ):
         return await call_next(request)
     if method == "POST" and path == API + "/nova-agent/stripe/webhook":
@@ -121,8 +121,16 @@ def rehearsal_page():
 
 
 @app.get("/nova/anonymous-agent", response_class=HTMLResponse)
+@app.get("/nova/operations/customer", response_class=HTMLResponse)
 def return_from_checkout():
-    return "Stripe sandbox returned. The signed Stripe event is the payment record."
+    return HTMLResponse(
+        "<h1>Stripe test checkout returned</h1>"
+        "<p>The signed Stripe event is the payment record. Return to the original "
+        "rehearsal tab and select Verify private delivery and revoke access. "
+        "Do not create a second checkout.</p>",
+        headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow",
+                 "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY"},
+    )
 
 
 def _test_user(db: Session, user_id: str, email: str, org: str) -> User:
