@@ -16,7 +16,7 @@ on:
       - "backend/migrations/versions/20261112_nova_growth_agent_worker.py"
       - "backend/migrations/versions/20261112_nova_growth_agent_retention_schedule.py"
       - "backend/migrations/versions/20261118_nova_ga_campaign_review.py"
-      - "backend/migrations/versions/20261206_nova_ga_voice_controlled.py"
+      - "backend/migrations/versions/20261206_nova_ga_voice_ctrl.py"
       - "backend/tests/test_nova_growth_agent_*.py"
       - "backend/tests/test_nova_growth_campaign_migration_schema.py"
       - "backend/tests/test_nova_growth_owner_gate.py"

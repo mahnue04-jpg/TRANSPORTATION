@@ -1,6 +1,6 @@
 """Nova Growth Agent controlled voice testing tables (draft / prod-gated).
 
-Revision ID: 20261206_nova_ga_voice_controlled
+Revision ID: 20261206_nova_ga_voice_ctrl
 Revises: 20261118_nova_ga_campaign_review
 
 Additive only. Production-locked environments skip DDL.
@@ -12,7 +12,7 @@ from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB
 
-revision = "20261206_nova_ga_voice_controlled"
+revision = "20261206_nova_ga_voice_ctrl"
 down_revision = "20261118_nova_ga_campaign_review"
 branch_labels = None
 depends_on = None
