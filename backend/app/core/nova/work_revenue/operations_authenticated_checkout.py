@@ -179,6 +179,9 @@ def start_marketing_checkout(db: Session, user: UserContext, package: str, reque
 def start_package_checkout(db: Session, user: UserContext, package: str, request: Request):
     if not checkout_permitted():
         raise HTTPException(status_code=403, detail="Public Operations sales are disabled")
+    from .operations_email_verification import has_email_ownership
+    if not has_email_ownership(db, user):
+        raise HTTPException(403, "Confirm email ownership before checkout")
     if not package_fulfillment_available(package):
         raise HTTPException(status_code=503, detail="Operations fulfillment is unavailable for this package")
     spec = AUTHENTICATED_PACKAGES.get(package)
