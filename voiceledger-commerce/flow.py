@@ -27,7 +27,15 @@ SKU = "voiceledger_pro"
 PRICE_CENTS = 3900  # approved sandbox subtotal, tax exclusive; not a live charge
 # Owner-approved Minnesota sales-tax registration. Do not move this date earlier.
 REGISTRATION_EFFECTIVE = date(2027, 1, 1)
-EVENTS = frozenset({"checkout.session.completed", "checkout.session.async_payment_succeeded"})
+FULFILLMENT_EVENTS = frozenset({
+    "checkout.session.completed",
+    "checkout.session.async_payment_succeeded",
+})
+REVOCATION_EVENTS = frozenset({
+    "charge.refunded",
+    "charge.dispute.created",
+})
+EVENTS = FULFILLMENT_EVENTS | REVOCATION_EVENTS
 
 
 class CheckoutError(RuntimeError):
@@ -301,11 +309,51 @@ class Commerce:
         except PolicyError as exc:
             raise CheckoutError(str(exc)) from None
 
+    @staticmethod
+    def _session_id_from_revocation_object(obj: dict) -> str:
+        """Map TEST charge/dispute payloads back to a Checkout Session id."""
+        meta = obj.get("metadata") or {}
+        for key in ("checkout_session_id", "session_id", "cs_id"):
+            value = meta.get(key) or obj.get(key)
+            if isinstance(value, str) and re.fullmatch(r"cs_test_[a-zA-Z0-9_]+", value):
+                return value
+        payment = obj.get("payment_intent")
+        if isinstance(payment, dict):
+            nested = payment.get("metadata") or {}
+            value = nested.get("checkout_session_id") or nested.get("session_id")
+            if isinstance(value, str) and re.fullmatch(r"cs_test_[a-zA-Z0-9_]+", value):
+                return value
+        raise CheckoutError("Revocation event is missing a TEST checkout session id.")
+
+    def _receive_revocation_webhook(self, event: dict, *, now: int) -> str:
+        event_type = event.get("type", "")
+        obj = ((event.get("data") or {}).get("object") or {})
+        if not isinstance(obj, dict):
+            raise CheckoutError("Malformed revocation object.")
+        session_id = self._session_id_from_revocation_object(obj)
+        reason = "dispute" if event_type == "charge.dispute.created" else "refund"
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM webhook_events WHERE event_id=?", (event["id"],)).fetchone():
+                db.rollback()
+                return "duplicate_event"
+            db.execute("INSERT INTO webhook_events VALUES (?,?,?)", (event["id"], event_type, now))
+            row = db.execute("SELECT state FROM orders WHERE session_id=?", (session_id,)).fetchone()
+            if not row:
+                db.rollback()
+                raise CheckoutError("Checkout session was not created by this service.")
+            db.commit()
+        # Reuse the unified revoke path (SQLite + optional hosted D1).
+        return self.revoke_entitlement(session_id, reason, now=now)
+
     def receive_webhook(self, raw: bytes, header: str, *, now: int | None = None) -> str:
         event = validate_webhook(raw, header, self.settings.webhook_secret, now=now)
         event_type = event.get("type", "")
         if event_type not in EVENTS:
             return "ignored"
+        timestamp = int(time.time()) if now is None else now
+        if event_type in REVOCATION_EVENTS:
+            return self._receive_revocation_webhook(event, now=timestamp)
         obj = ((event.get("data") or {}).get("object") or {})
         session_id = obj.get("id", "")
         if not isinstance(session_id, str) or not re.fullmatch(r"cs_test_[a-zA-Z0-9_]+", session_id):
@@ -322,7 +370,6 @@ class Commerce:
         self._validate_paid_session(session, row)
         token = secrets.token_urlsafe(32)
         token_hash = hashlib.sha256(token.encode()).hexdigest()
-        timestamp = int(time.time()) if now is None else now
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             if db.execute("SELECT 1 FROM webhook_events WHERE event_id=?", (event["id"],)).fetchone():
@@ -335,7 +382,6 @@ class Commerce:
                 return "blocked_order"
             already = db.execute("SELECT 1 FROM entitlements WHERE session_id=?", (session_id,)).fetchone()
             if not already:
-                resume_hash = None
                 if self.hosted is not None:
                     try:
                         self.hosted.persist(

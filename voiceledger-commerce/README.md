@@ -6,7 +6,10 @@
 
 - `flow.py`: a dedicated **test-key-only** Stripe Checkout client, verified webhook path, local SQLite order/event/entitlement/outbox tables, expiring download token checks.
 - `api.py`: optional standalone FastAPI endpoint. It is not imported into the current AMICOR application. All routes requiring payment fail closed unless `VL_CHECKOUT_MODE=test` plus all mandatory settings are explicitly configured.
-- `test_flow.py`: no-network offline test doubles for purchase validation, duplicate webhooks, wrong-price rejection, invalid webhook signatures and private-download limits.
+- `test_flow.py`: no-network offline test doubles for purchase validation, duplicate webhooks, wrong-price rejection, invalid webhook signatures, private-download limits, signed refund/dispute revocation, expired TTL, and cross-account denial.
+- `delivery_manifest.py` / `test_delivery_manifest.py`: versioned private ZIP identity (SHA-256, size, download cap) with fail-closed local verification.
+- `test_offline_multilingual_regression.py`: evaluation package build + 15-language speech catalog regression (English parse only).
+- `OPERATOR-MIGRATION-ROLLBACK.md`: operator migration/rollback and guarded isolation-probe instructions (no secrets; no invented hosted success).
 
 ## Required environment for a future *isolated* staging service
 
