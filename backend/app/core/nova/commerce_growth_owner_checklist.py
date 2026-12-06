@@ -100,6 +100,47 @@ _CHECKLIST = (
 )
 
 
+def checklist_ids_from_test_workflow(workflow_result):
+    """Map a supervised TEST workflow result to checklist item ids that may close.
+
+    Completing TEST workflows never closes production deploy, live billing,
+    domain ownership, or staging auth/database configuration items.
+    """
+    if not isinstance(workflow_result, dict):
+        raise ValueError("Workflow result required")
+    if workflow_result.get("status") != "TEST_WORKFLOW_COMPLETE":
+        return ()
+    if workflow_result.get("stripe_mode") != "TEST":
+        raise ValueError("Only TEST-mode workflows may close acceptance checklist items")
+    if workflow_result.get("customer_charged") is True:
+        raise ValueError("Customer charge recorded; checklist mapping refused")
+    if workflow_result.get("billing_authorized") is True:
+        raise ValueError("Billing authorized; checklist mapping refused")
+    if workflow_result.get("paid_generation_authorized") is True:
+        raise ValueError("Paid generation authorized; checklist mapping refused")
+
+    offer_id = workflow_result.get("offer_id")
+    completed = []
+    if offer_id == "growth_website_audit_49":
+        completed.append("customer_acceptance_49")
+    elif offer_id == "growth_monthly_marketing_99":
+        completed.append("customer_acceptance_99")
+    else:
+        raise ValueError("Supported $49/$99 offer required")
+
+    private = workflow_result.get("private_delivery") or {}
+    if private.get("status") in {"PRIVATE_DELIVERY_READY", "RETRIEVED"}:
+        completed.append("private_delivery_channel")
+
+    bridge = workflow_result.get("creative_bridge") or {}
+    if bridge.get("status") == "READY_FOR_CREATIVE_OWNER_REVIEW":
+        completed.append("creative_bridge_prepare")
+
+    # Stripe TEST-only is evidenced by workflow invariants, not LIVE approval.
+    completed.append("stripe_test_only")
+    return tuple(dict.fromkeys(completed))
+
+
 def build_owner_release_checklist(*, now, completed_item_ids=(), notes=None):
     if now.utcoffset() is None:
         raise ValueError("Timezone-aware time required")

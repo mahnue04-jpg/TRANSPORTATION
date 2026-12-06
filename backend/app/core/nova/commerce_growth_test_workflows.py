@@ -19,12 +19,16 @@ from .commerce_growth_audit_delivery import (
 from .commerce_growth_audit_intake import GrowthAuditCustomerRequest
 from .commerce_growth_commercial_evidence import build_profitability_evidence_package
 from .commerce_growth_creative_bridge import prepare_creative_commercial_brief_request
+from .commerce_growth_creative_bridge_job import run_growth_creative_bridge
+from .commerce_growth_creative_handoff_store import GrowthCreativeHandoffStore
 from .commerce_growth_customer_acceptance import (
     prepare_hosted_customer_acceptance,
     score_acceptance_progress,
 )
 from .commerce_growth_customer_dashboard import build_customer_dashboard_summary
 from .commerce_growth_hosted_delivery import prepare_hosted_audit_delivery_package
+from .commerce_growth_hosted_delivery_job import run_growth_hosted_audit_delivery
+from .commerce_growth_owner_checklist import checklist_ids_from_test_workflow
 from .commerce_growth_private_delivery import GrowthAuditPrivateDeliveryStore
 from .commerce_growth_service_offers import OfferCostInputs
 
@@ -48,6 +52,8 @@ def run_supervised_offer_test_workflow(
     now,
     inputs: SupervisedOfferTestInputs,
     private_delivery_store: GrowthAuditPrivateDeliveryStore | None = None,
+    ledger=None,
+    creative_handoff_store: GrowthCreativeHandoffStore | None = None,
     staging_host="staging.local",
 ):
     if owner_authenticated is not True:
@@ -200,6 +206,45 @@ def run_supervised_offer_test_workflow(
         profitability_evidence=profitability,
     )
 
+    ledger_jobs = {
+        "growth_creative_bridge": None,
+        "growth_hosted_audit_delivery": None,
+    }
+    if ledger is not None:
+        ledger_jobs["growth_creative_bridge"] = run_growth_creative_bridge(
+            ledger,
+            scope=authorized_scope,
+            now=now,
+            approved_strategy=prepared["package"],
+            owner_approved=True,
+            enabled=True,
+        )
+        ledger_jobs["growth_hosted_audit_delivery"] = run_growth_hosted_audit_delivery(
+            ledger,
+            scope=authorized_scope,
+            now=now,
+            offer_id=offer_id,
+            seo_report=prepared["package"].get("seo_report"),
+            marketing_calendar=prepared["package"]["audit"].get("calendar"),
+            article_briefs=prepared["package"]["audit"].get("article_briefs"),
+            private_grant_count=len(private_grants),
+            dashboard_summary=dashboard,
+            creative_bridge=bridge,
+            customer_report=export,
+            profitability_evidence=profitability,
+            enabled=True,
+        )
+
+    creative_handoff = None
+    if creative_handoff_store is not None:
+        creative_handoff = creative_handoff_store.persist_handoff(
+            authorized_scope=authorized_scope,
+            owner_authenticated=owner_authenticated,
+            request_id=inputs.request.request_id,
+            bridge_package=bridge,
+            now=now,
+        )
+
     completed_steps = [
         "owner_auth",
         "consent_recorded",
@@ -231,6 +276,38 @@ def run_supervised_offer_test_workflow(
         else "TEST_WORKFLOW_INCOMPLETE"
     )
 
+    result_stub = {
+        "status": workflow_status,
+        "offer_id": offer_id,
+        "stripe_mode": "TEST",
+        "billing_authorized": False,
+        "customer_charged": False,
+        "paid_generation_authorized": False,
+        "private_delivery": (
+            {
+                "status": private_grant["status"],
+                "grant_id": private_grant["grant_id"],
+                "delivery_channel": private_grant["delivery_channel"],
+                "email_sent": False,
+            }
+            if private_grant
+            else {"status": "SKIPPED"}
+        ),
+        "creative_bridge": {
+            "status": bridge["status"],
+            "storyboard_hint_count": len(bridge["storyboard_hints"]),
+            "cta": bridge["cta"]["primary"],
+            "paid_generation_authorized": False,
+            "provider_submission_authorized": False,
+            "nci_bridge_status": bridge.get("nci_summary", {}).get("bridge_status"),
+        },
+    }
+    checklist_ids = (
+        checklist_ids_from_test_workflow(result_stub)
+        if workflow_status == "TEST_WORKFLOW_COMPLETE"
+        else ()
+    )
+
     return {
         "status": workflow_status,
         "offer_id": offer_id,
@@ -246,6 +323,17 @@ def run_supervised_offer_test_workflow(
         "acceptance_prep": acceptance,
         "acceptance_score": acceptance_score,
         "completed_acceptance_steps": completed_steps,
+        "checklist_item_ids_closed_by_test": list(checklist_ids),
+        "ledger_jobs": ledger_jobs,
+        "creative_handoff": (
+            {
+                "status": creative_handoff["status"],
+                "handoff_id": creative_handoff["handoff_id"],
+                "paid_generation_authorized": False,
+            }
+            if creative_handoff
+            else {"status": "SKIPPED"}
+        ),
         "profitability_evidence": profitability,
         "intake": {"status": intake["status"]},
         "consent": {"status": consent.get("status") if isinstance(consent, dict) else "RECORDED"},
@@ -271,24 +359,8 @@ def run_supervised_offer_test_workflow(
             "customer_delivery_authorized": True,
             "email_blast_authorized": False,
         },
-        "private_delivery": (
-            {
-                "status": private_grant["status"],
-                "grant_id": private_grant["grant_id"],
-                "delivery_channel": private_grant["delivery_channel"],
-                "email_sent": False,
-            }
-            if private_grant
-            else {"status": "SKIPPED"}
-        ),
-        "creative_bridge": {
-            "status": bridge["status"],
-            "storyboard_hint_count": len(bridge["storyboard_hints"]),
-            "cta": bridge["cta"]["primary"],
-            "paid_generation_authorized": False,
-            "provider_submission_authorized": False,
-            "nci_bridge_status": bridge.get("nci_summary", {}).get("bridge_status"),
-        },
+        "private_delivery": result_stub["private_delivery"],
+        "creative_bridge": result_stub["creative_bridge"],
         "hosted_audit_delivery": {
             "status": hosted_delivery["status"],
             "seo_report_present": hosted_delivery["seo_report_present"],
