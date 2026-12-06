@@ -92,6 +92,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install --upgrade -r requirements.txt
 
+      - name: Verify isolated Operations rehearsal integration guards
+        run: python -m pytest -q --noconftest tests/test_operations_rehearsal_615_guard.py
+
       - name: Run Alembic upgrade
         run: alembic upgrade heads
 
