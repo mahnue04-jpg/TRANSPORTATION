@@ -16,6 +16,8 @@ def prepare_hosted_audit_delivery_package(
     private_grant_count=0,
     dashboard_summary=None,
     creative_bridge=None,
+    customer_report=None,
+    profitability_evidence=None,
     staging_host="staging.local",
 ):
     if now.utcoffset() is None:
@@ -28,6 +30,7 @@ def prepare_hosted_audit_delivery_package(
     seo = seo_report if isinstance(seo_report, dict) else {}
     calendar = list(marketing_calendar or [])
     briefs = list(article_briefs or [])
+    report = customer_report if isinstance(customer_report, dict) else {}
     blockers = []
     if not seo:
         blockers.append("SEO_REPORT_REQUIRED")
@@ -44,6 +47,13 @@ def prepare_hosted_audit_delivery_package(
         and creative_bridge.get("paid_generation_authorized") is False
     )
     dashboard_ok = isinstance(dashboard_summary, dict)
+    if not dashboard_ok:
+        blockers.append("CUSTOMER_DASHBOARD_REQUIRED")
+    if not bridge_ready:
+        blockers.append("CREATIVE_BRIDGE_REQUIRED")
+    if offer_id == "growth_monthly_marketing_99":
+        if not isinstance(profitability_evidence, dict):
+            blockers.append("MONTHLY_PROFITABILITY_EVIDENCE_REQUIRED")
 
     nci = {
         "lane": "growth_hosted_audit_delivery",
@@ -61,6 +71,17 @@ def prepare_hosted_audit_delivery_package(
         "verification": "unverified",
         "note": "Hosted audit delivery prepare summary for Central Intelligence.",
     }
+    artifacts = {
+        "seo_report": seo or None,
+        "marketing_calendar": calendar,
+        "article_briefs": briefs,
+        "customer_report": report or None,
+        "dashboard_summary": dashboard_summary if dashboard_ok else None,
+        "creative_bridge": creative_bridge if isinstance(creative_bridge, dict) else None,
+        "profitability_evidence": profitability_evidence
+        if isinstance(profitability_evidence, dict)
+        else None,
+    }
     return {
         "schema_version": 1,
         "package_type": "hosted_audit_delivery_prep",
@@ -75,6 +96,7 @@ def prepare_hosted_audit_delivery_package(
         "private_delivery_grant_count": int(private_grant_count or 0),
         "customer_dashboard_ready": dashboard_ok,
         "creative_bridge_ready": bridge_ready,
+        "artifacts": artifacts,
         "blockers": blockers,
         "stripe_mode": "TEST",
         "stripe_live_authorized": False,

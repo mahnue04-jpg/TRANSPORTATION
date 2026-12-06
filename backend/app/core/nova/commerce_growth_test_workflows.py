@@ -17,8 +17,12 @@ from .commerce_growth_audit_delivery import (
     simulate_gated_checkout,
 )
 from .commerce_growth_audit_intake import GrowthAuditCustomerRequest
+from .commerce_growth_commercial_evidence import build_profitability_evidence_package
 from .commerce_growth_creative_bridge import prepare_creative_commercial_brief_request
-from .commerce_growth_customer_acceptance import prepare_hosted_customer_acceptance
+from .commerce_growth_customer_acceptance import (
+    prepare_hosted_customer_acceptance,
+    score_acceptance_progress,
+)
 from .commerce_growth_customer_dashboard import build_customer_dashboard_summary
 from .commerce_growth_hosted_delivery import prepare_hosted_audit_delivery_package
 from .commerce_growth_private_delivery import GrowthAuditPrivateDeliveryStore
@@ -176,6 +180,13 @@ def run_supervised_offer_test_workflow(
         customer_report=export,
         creative_bridge=bridge,
     )
+    profitability = None
+    if offer_id == "growth_monthly_marketing_99":
+        profitability = build_profitability_evidence_package(
+            now=now,
+            costs=inputs.offer_costs,
+        )
+
     hosted_delivery = prepare_hosted_audit_delivery_package(
         now=now,
         offer_id=offer_id,
@@ -185,6 +196,8 @@ def run_supervised_offer_test_workflow(
         private_grant_count=len(private_grants),
         dashboard_summary=dashboard,
         creative_bridge=bridge,
+        customer_report=export,
+        profitability_evidence=profitability,
     )
 
     completed_steps = [
@@ -196,18 +209,30 @@ def run_supervised_offer_test_workflow(
         "private_delivery" if private_grant else None,
         "customer_status_visible",
         "creative_bridge_prepare",
-        "hosted_audit_delivery_prepare",
+        "hosted_audit_delivery_prepare" if hosted_delivery.get("status") == "READY_FOR_OWNER_DELIVERY_REVIEW" else None,
     ]
     if offer_id == "growth_website_audit_49":
         completed_steps.append("audit_seo_export")
     else:
-        completed_steps.extend(
-            ["monthly_calendar_cycle", "monthly_profitability_check"]
-        )
+        completed_steps.append("monthly_calendar_cycle")
+        if profitability is not None:
+            completed_steps.append("monthly_profitability_check")
     completed_steps = [step for step in completed_steps if step]
+    acceptance_score = score_acceptance_progress(
+        preparation=acceptance,
+        completed_step_ids=completed_steps,
+    )
+    workflow_status = (
+        "TEST_WORKFLOW_COMPLETE"
+        if (
+            acceptance_score["status"] == "ACCEPTANCE_READY_FOR_OWNER_SIGNOFF"
+            and hosted_delivery.get("status") == "READY_FOR_OWNER_DELIVERY_REVIEW"
+        )
+        else "TEST_WORKFLOW_INCOMPLETE"
+    )
 
     return {
-        "status": "TEST_WORKFLOW_COMPLETE",
+        "status": workflow_status,
         "offer_id": offer_id,
         "request_id": inputs.request.request_id,
         "stripe_mode": "TEST",
@@ -219,7 +244,9 @@ def run_supervised_offer_test_workflow(
         "publication_authorized": False,
         "paid_generation_authorized": False,
         "acceptance_prep": acceptance,
+        "acceptance_score": acceptance_score,
         "completed_acceptance_steps": completed_steps,
+        "profitability_evidence": profitability,
         "intake": {"status": intake["status"]},
         "consent": {"status": consent.get("status") if isinstance(consent, dict) else "RECORDED"},
         "checkout": {

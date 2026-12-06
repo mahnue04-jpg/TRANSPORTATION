@@ -16,6 +16,8 @@ def test_hosted_delivery_requires_seo_calendar_briefs_and_private_grant():
     assert "MARKETING_CALENDAR_REQUIRED" in blocked["blockers"]
     assert "ARTICLE_BRIEFS_REQUIRED" in blocked["blockers"]
     assert "PRIVATE_DELIVERY_GRANT_REQUIRED" in blocked["blockers"]
+    assert "CUSTOMER_DASHBOARD_REQUIRED" in blocked["blockers"]
+    assert "CREATIVE_BRIDGE_REQUIRED" in blocked["blockers"]
     assert blocked["paid_generation_authorized"] is False
     assert blocked["stripe_mode"] == "TEST"
 
@@ -33,10 +35,32 @@ def test_hosted_delivery_ready_with_complete_package():
             "status": "READY_FOR_CREATIVE_OWNER_REVIEW",
             "paid_generation_authorized": False,
         },
+        customer_report={"status": "CUSTOMER_EXPORT_READY", "markdown_report": "# Audit"},
+        profitability_evidence={"status": "RECORDED_UNVERIFIED", "margin_bps": 2500},
     )
     assert package["status"] == "READY_FOR_OWNER_DELIVERY_REVIEW"
     assert package["blockers"] == []
     assert package["creative_bridge_ready"] is True
+    assert package["artifacts"]["seo_report"]["pages_reviewed"] == 3
+    assert package["artifacts"]["customer_report"]["status"] == "CUSTOMER_EXPORT_READY"
     assert package["nci_summary"]["lane"] == "growth_hosted_audit_delivery"
     assert package["nci_summary"]["paid_generation_authorized"] is False
     assert package["customer_outreach_authorized"] is False
+
+
+def test_hosted_delivery_rejects_paid_generation_bridge():
+    blocked = prepare_hosted_audit_delivery_package(
+        now=NOW,
+        offer_id="growth_website_audit_49",
+        seo_report={"pages_reviewed": 1},
+        marketing_calendar=[{"day": 1, "task": "Review"}],
+        article_briefs=[{"topic": "How to request a quote for services"}],
+        private_grant_count=1,
+        dashboard_summary={"status": "RECORDED_UNVERIFIED"},
+        creative_bridge={
+            "status": "READY_FOR_CREATIVE_OWNER_REVIEW",
+            "paid_generation_authorized": True,
+        },
+    )
+    assert blocked["status"] == "BLOCKED"
+    assert "CREATIVE_BRIDGE_REQUIRED" in blocked["blockers"]

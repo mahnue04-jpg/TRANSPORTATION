@@ -59,6 +59,15 @@ _SHARED_STEPS = (
             "request with storyboard hints/captions/CTA; paid generation remains false"
         ),
     },
+    {
+        "step_id": "hosted_audit_delivery_prepare",
+        "title": "Hosted audit delivery package prepared",
+        "required": True,
+        "pass_criteria": (
+            "SEO report, calendar, briefs, private grant, dashboard, and Creative "
+            "bridge assembled for owner delivery review; no outreach"
+        ),
+    },
 )
 
 _OFFER_EXTRAS = {

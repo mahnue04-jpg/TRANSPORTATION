@@ -275,6 +275,7 @@ def test_supervised_offer_test_workflows(stores, private_store, offer_id, reques
     assert result["package"]["calendar_days"] >= 10
     if offer_id == "growth_monthly_marketing_99":
         assert result["package"]["calendar_days"] >= 18
+        assert result["profitability_evidence"] is not None
     assert result["private_delivery"]["email_sent"] is False
     assert result["customer_dashboard"]["production_ready"] is False
     assert result["customer_dashboard"]["independently_verified"] is False
@@ -283,6 +284,9 @@ def test_supervised_offer_test_workflows(stores, private_store, offer_id, reques
     assert result["creative_bridge"]["storyboard_hint_count"] >= 3
     assert result["creative_bridge"]["paid_generation_authorized"] is False
     assert "creative_bridge_prepare" in result["completed_acceptance_steps"]
+    assert "hosted_audit_delivery_prepare" in result["completed_acceptance_steps"]
+    assert result["acceptance_score"]["status"] == "ACCEPTANCE_READY_FOR_OWNER_SIGNOFF"
+    assert result["acceptance_score"]["missing_required_steps"] == []
     assert result["hosted_audit_delivery"]["status"] == "READY_FOR_OWNER_DELIVERY_REVIEW"
     assert result["hosted_audit_delivery"]["seo_report_present"] is True
     assert result["hosted_audit_delivery"]["marketing_calendar_count"] >= 10

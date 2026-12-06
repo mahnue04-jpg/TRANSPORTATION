@@ -101,6 +101,35 @@ def _strategy_fields(approved_strategy):
         if not task or len(task) > 250:
             raise ValueError("Invalid calendar task")
         cleaned_calendar.append({"day": day, "task": task})
+    prioritized = (
+        approved_strategy.get("prioritized_fixes")
+        or audit.get("prioritized_fixes")
+        or ()
+    )
+    seo_recommendations = (
+        approved_strategy.get("seo_recommendations")
+        or audit.get("seo_recommendations")
+        or (seo_report or {}).get("recommendations")
+        or ()
+    )
+    cleaned_fixes = []
+    for item in list(prioritized)[:12]:
+        if isinstance(item, dict):
+            title = str(item.get("title") or item.get("fix") or item.get("issue") or "").strip()
+            if title:
+                cleaned_fixes.append({"title": title[:200], **{k: item.get(k) for k in ("page", "priority") if k in item}})
+        elif isinstance(item, str) and item.strip():
+            cleaned_fixes.append({"title": item.strip()[:200]})
+    cleaned_recs = []
+    for item in list(seo_recommendations)[:12]:
+        if isinstance(item, dict):
+            title = str(item.get("title") or item.get("recommendation") or item.get("issue") or "").strip()
+            if title:
+                cleaned_recs.append({"title": title[:200]})
+        elif isinstance(item, str) and item.strip():
+            cleaned_recs.append({"title": item.strip()[:200]})
+    if not cleaned_recs and cleaned_fixes:
+        cleaned_recs = list(cleaned_fixes)
     return {
         "briefs": cleaned_briefs,
         "calendar": cleaned_calendar,
@@ -108,6 +137,8 @@ def _strategy_fields(approved_strategy):
         "site_url": site_url,
         "offer_id": offer_id,
         "status": status,
+        "prioritized_fixes": cleaned_fixes,
+        "seo_recommendations": cleaned_recs,
     }
 
 
@@ -306,6 +337,8 @@ def prepare_creative_commercial_brief_request(
             "burn_in_authorized": False,
         },
         "cta": cta,
+        "prioritized_fixes": list(fields.get("prioritized_fixes") or [])[:8],
+        "seo_recommendations": list(fields.get("seo_recommendations") or [])[:8],
         "source": {
             "offer_id": offer_id,
             "proposed_price_minor": proposed_price,
@@ -316,6 +349,8 @@ def prepare_creative_commercial_brief_request(
             "seo_pages_reviewed": seo_pages,
             "article_briefs": fields["briefs"],
             "calendar": fields["calendar"],
+            "prioritized_fixes": list(fields.get("prioritized_fixes") or [])[:8],
+            "seo_recommendations": list(fields.get("seo_recommendations") or [])[:8],
         },
         "handoff": {
             "create_brief_authorized": False,
