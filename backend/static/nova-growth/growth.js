@@ -106,7 +106,10 @@
     }
     box.innerHTML = `<div class="loading">Loading metrics…</div>`;
     try {
-      const data = await api("/api/nova/growth-agent/analytics?days=30");
+      const [data, readiness] = await Promise.all([
+        api("/api/nova/growth-agent/analytics?days=30"),
+        api("/api/nova/growth-agent/commercial-readiness?days=30").catch(() => null),
+      ]);
       box.innerHTML = [
         ["Inquiries", data.inquiries],
         ["Consented leads", data.consented_leads],
@@ -121,9 +124,13 @@
             `<div class="metric"><strong>${value ?? "—"}</strong><span>${label}</span></div>`
         )
         .join("");
+      const nci = readiness && readiness.nci ? readiness.nci : null;
+      const readinessHint = readiness
+        ? ` Commercial readiness: sale=${readiness.commercial_sale || "—"}; live_payments=${readiness.live_payments}; live_telephony=${(readiness.voice && readiness.voice.live_telephony) || false}; NCI readiness=${(nci && nci.readiness_published) || 0}, revenue_signal=${(nci && nci.revenue_signal_published) || 0}.`
+        : "";
       box.insertAdjacentHTML(
         "beforeend",
-        `<p class="hint" style="grid-column:1/-1">${data.denominator_note || ""} Billed: ${data.billed}</p>`
+        `<p class="hint" style="grid-column:1/-1">${data.denominator_note || ""} Billed: ${data.billed}.${readinessHint}</p>`
       );
     } catch (err) {
       box.innerHTML = `<div class="error">${err.message}</div>`;

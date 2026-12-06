@@ -11,7 +11,8 @@ See `ARCHITECTURE_INVENTORY.md`, `CHANGE_MAP.md`, `THREAT_MODEL.md`, `RELEASE_CH
 
 Commercial release prep (draft PRs; no live telephony):
 
-- `OWNER_COMMERCIAL_RELEASE_CHECKLIST.md` — consolidated owner actions (VL + Growth, deduped)
+- `OWNER_RELEASE_PROCEDURE.md` — **single** owner release procedure (use this)
+- `OWNER_COMMERCIAL_RELEASE_CHECKLIST.md` — condensed checklist mirroring the procedure
 - `STAGING_DEPLOY_PREP.md` — staging pin, PG migration, rollback, security
 - `ONE_CALL_ACCEPTANCE_RUNBOOK.md` / `CONTROLLED_VOICE_TEST_PROCEDURE.md` — AI Receptionist simulator acceptance
 - `backend/scripts/validate_growth_migration_head.py` — offline Alembic head validation

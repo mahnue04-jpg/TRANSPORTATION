@@ -1,5 +1,8 @@
 # Consolidated owner checklist — VoiceLedger + Growth (deduped)
 
+**Prefer the single ordered procedure:** `OWNER_RELEASE_PROCEDURE.md` (same content intent; tip SHAs live there).
+
+
 **Draft PRs only.** No merge, no production deploy, no live payments, no telephony
 activation, no new paid cloud resources without an explicit cost approval.
 
