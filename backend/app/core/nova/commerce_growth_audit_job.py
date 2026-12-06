@@ -19,6 +19,10 @@ def run_growth_audit_review(
     consent_recorded,
     competitor_pages=(),
     offer_costs=None,
+    retrieval_enabled=False,
+    allowlisted_host=None,
+    page_paths=(),
+    fetcher=None,
     enabled=False,
 ):
     if not enabled:
@@ -40,6 +44,10 @@ def run_growth_audit_review(
             consent_recorded=consent_recorded,
             competitor_pages=competitor_pages,
             offer_costs=offer_costs,
+            page_paths=page_paths,
+            allowlisted_host=allowlisted_host,
+            retrieval_enabled=retrieval_enabled,
+            fetcher=fetcher,
         )
         if package.get("status") != "OWNER_REVIEW":
             return {"observed": 1, "qualified": 0, "held": 1, "errors": 1}
@@ -73,6 +81,7 @@ def run_growth_audit_review(
         payload["owner_review_package"] = {
             "status": package["status"],
             "site_url": package["site_url"],
+            "retrieval_status": package.get("retrieval", {}).get("status"),
             "fix_count": len(package["audit"]["prioritized_fixes"]),
             "brief_count": len(package["audit"]["article_briefs"]),
             "calendar_days": len(package["audit"]["calendar"]),

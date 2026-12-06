@@ -29,7 +29,16 @@ def central_growth_summary(ledger, *, authorized_scope, now, limit=20):
     snapshots = {}
     for row in rows:
         job = row["job"]
-        if job not in {"buyer_review", "funnel_review", "lead_summary_review", "search_review", "revenue_review", "growth_audit_review"} or job in snapshots:
+        if job not in {
+            "buyer_review",
+            "funnel_review",
+            "lead_summary_review",
+            "search_review",
+            "revenue_review",
+            "growth_audit_review",
+            "growth_audit_intake",
+            "growth_audit_delivery",
+        } or job in snapshots:
             continue
         counts = row.get("summary")
         required = {"observed", "qualified", "held", "errors"}
@@ -40,14 +49,22 @@ def central_growth_summary(ledger, *, authorized_scope, now, limit=20):
                  and counts["qualified"] <= counts["observed"]
                  and counts["held"] <= counts["observed"]
                  and (job == "buyer_review" or counts["qualified"] == 0)
-                 and (job not in {"lead_summary_review", "revenue_review", "growth_audit_review"} or counts["held"] == counts["observed"]))
+                 and (job not in {"lead_summary_review", "revenue_review", "growth_audit_review", "growth_audit_intake", "growth_audit_delivery"} or counts["held"] == counts["observed"]))
         snapshots[job] = {
             "status": "RECORDED_UNVERIFIED" if valid else "UNAVAILABLE",
             "finished_at": row["finished_at"],
             "counts": {k: counts[k] for k in ("observed", "qualified", "held")} if valid else None,
         }
+    intake_snapshot = snapshots.get("growth_audit_intake")
+    delivery_snapshot = snapshots.get("growth_audit_delivery")
     return {
         "commercial_review_snapshots": snapshots,
+        "growth_audit_intake_status": (
+            intake_snapshot["status"] if intake_snapshot else "UNAVAILABLE"
+        ),
+        "growth_audit_delivery_status": (
+            delivery_snapshot["status"] if delivery_snapshot else "UNAVAILABLE"
+        ),
         "commercial_results_independently_verified": False,
         "schema_version": 1,
         "department": "commerce_growth_revenue",

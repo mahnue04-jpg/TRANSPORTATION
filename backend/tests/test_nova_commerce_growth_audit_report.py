@@ -76,3 +76,19 @@ def test_package_requires_consent():
             now=NOW,
             consent_recorded=False,
         )
+
+
+def test_package_can_build_from_consented_retrieval():
+    package = build_growth_audit_package(
+        site_url=SITE,
+        pages=[],
+        questions=QUESTIONS,
+        now=NOW,
+        consent_recorded=True,
+        page_paths=("/",),
+        allowlisted_host="example.org",
+        retrieval_enabled=True,
+        fetcher=lambda _: (200, PAGE.html),
+    )
+    assert package["retrieval"]["status"] == "RETRIEVED"
+    assert package["audit"]["pages"][0]["page_url"] == SITE + "/"

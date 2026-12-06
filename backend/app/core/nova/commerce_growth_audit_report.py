@@ -4,8 +4,9 @@ Produces JSON-safe and Markdown drafts. Never publishes, emails, or bills.
 """
 import json
 
-from .commerce_growth_audit_pilot import prepare_growth_audit
+from .commerce_growth_audit_pilot import CustomerQuestion, prepare_growth_audit
 from .commerce_growth_competitor_intel import prepare_competitor_intel
+from .commerce_growth_audit_retrieval import fetch_growth_audit_pages, urls_from_intake
 from .commerce_growth_service_offers import prepare_growth_service_offers
 
 
@@ -26,6 +27,42 @@ def _markdown_section(title, lines):
     return f"## {title}\n{body}\n"
 
 
+def resolve_growth_audit_pages(
+    *,
+    site_url,
+    page_paths,
+    allowlisted_host,
+    now,
+    consent_recorded,
+    supplied_pages=(),
+    retrieval_enabled=False,
+    fetcher=None,
+):
+    if consent_recorded is not True:
+        raise ValueError("Recorded customer consent required")
+    pages = tuple(supplied_pages)
+    retrieval = {"status": "SKIPPED", "retrieval_performed": False, "network_access_performed": False}
+    if retrieval_enabled:
+        urls = urls_from_intake(
+            site_url=site_url,
+            page_paths=page_paths,
+            allowlisted_host=allowlisted_host,
+        )
+        retrieval = fetch_growth_audit_pages(
+            urls=urls,
+            allowlisted_host=allowlisted_host,
+            now=now,
+            enabled=True,
+            fetcher=fetcher,
+        )
+        if retrieval["status"] != "RETRIEVED":
+            raise ValueError("Retrieval failed")
+        pages = retrieval["pages"]
+    if not pages:
+        raise ValueError("Pages required")
+    return pages, retrieval
+
+
 def build_growth_audit_package(
     *,
     site_url,
@@ -35,7 +72,34 @@ def build_growth_audit_package(
     consent_recorded,
     competitor_pages=(),
     offer_costs=None,
+    page_paths=(),
+    allowlisted_host=None,
+    retrieval_enabled=False,
+    fetcher=None,
 ):
+    retrieval_meta = {"status": "SKIPPED", "retrieval_performed": False, "network_access_performed": False}
+
+    def _public_retrieval(meta):
+        return {
+            k: v
+            for k, v in meta.items()
+            if k != "pages"
+        }
+
+    if retrieval_enabled:
+        if not allowlisted_host:
+            raise ValueError("Allowlisted host required for retrieval")
+        if not page_paths:
+            raise ValueError("Page paths required for retrieval")
+        pages, retrieval_meta = resolve_growth_audit_pages(
+            site_url=site_url,
+            page_paths=page_paths,
+            allowlisted_host=allowlisted_host,
+            now=now,
+            consent_recorded=consent_recorded,
+            retrieval_enabled=True,
+            fetcher=fetcher,
+        )
     audit = prepare_growth_audit(
         site_url=site_url,
         pages=pages,
@@ -58,6 +122,7 @@ def build_growth_audit_package(
         "status": "OWNER_REVIEW",
         "package_type": "supervised_growth_audit_export",
         "site_url": site_url,
+        "retrieval": _public_retrieval(retrieval_meta),
         "audit": audit,
         "competitor_intelligence": competitor,
         "service_offers": offers,
