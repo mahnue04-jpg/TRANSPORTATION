@@ -1,4 +1,4 @@
-const CACHE='voiceledger-pro-v15-voice-preview';
+const CACHE='voiceledger-pro-1.7.0-rc.1';
 const SHELL=['./index.html','./manifest.webmanifest','./voiceledger-icon.svg'];
 self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL)));self.skipWaiting();});
 self.addEventListener('activate',event=>{event.waitUntil(caches.keys().then(names=>Promise.all(names.filter(name=>name.startsWith('voiceledger-pro-')&&name!==CACHE).map(name=>caches.delete(name)))));self.clients.claim();});

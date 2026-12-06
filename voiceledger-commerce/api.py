@@ -106,7 +106,7 @@ a{color:#087569}small{color:#566978}</style></head><body>
 <p>If you paid successfully in test mode, the download is released only after
 our server verifies payment with Stripe. The current staging system queues
 delivery for manual review; it does not email files automatically.</p>
-<p><a href="https://voiceledger-pro-staging-v15.onrender.com/">Back to VoiceLedger free preview</a></p>
+<p><a href="https://voiceledger-pro-staging-v15.onrender.com/">Back to VoiceLedger free preview</a> <small>(hosted preview may lag the release candidate until redeployed)</small></p>
 <small>No customer finances are uploaded by this page. Keep your local ledger backup safe.</small>
 </main><script>
 (function(){
@@ -139,7 +139,7 @@ fetch('/api/voiceledger/orders/'+encodeURIComponent(id),{credentials:'omit',cach
 @app.get("/cancel", response_class=HTMLResponse)
 def cancel_page():
     return HTMLResponse(
-        content='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><title>VoiceLedger test checkout cancelled</title></head><body><main><h1>Test checkout cancelled</h1><p>No file was delivered. Return to the <a href="https://voiceledger-pro-staging-v15.onrender.com/">free VoiceLedger preview</a>.</p></main></body></html>',
+        content='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><title>VoiceLedger test checkout cancelled</title></head><body><main><h1>Test checkout cancelled</h1><p>No file was delivered. Return to the <a href="https://voiceledger-pro-staging-v15.onrender.com/">free VoiceLedger preview</a> <small>(hosted preview may lag the release candidate until redeployed)</small>.</p></main></body></html>',
         headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
     )
 
@@ -152,7 +152,7 @@ def download(token: str):
     return Response(
         content=payload, media_type="application/zip",
         headers={
-            "Content-Disposition": 'attachment; filename="VoiceLedger-Pro-Licensed.zip"',
+            "Content-Disposition": 'attachment; filename="VoiceLedger-Pro-TEST-delivery.zip"',
             "Cache-Control": "no-store",
             "Pragma": "no-cache",
             "X-Content-Type-Options": "nosniff",
