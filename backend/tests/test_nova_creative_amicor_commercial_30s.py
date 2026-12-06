@@ -83,7 +83,7 @@ def test_prepare_package_ready_with_storage_and_quote(tmp_path):
     assert package["synthetic_fixture_is_not_commercial"] is True
     assert package["commercial_approval_allowed"] is False
     assert package["av_quality_gate"]["commercial_approval_allowed"] is False
-    assert package["commercial_templates"]["count"] == 8
+    assert package["commercial_templates"]["count"] >= 15
     assert len(package["platform_exports"]["exports"]) == 5
     assert package["requires_short_acceptance_before_full_30s"] is True
     short = package["short_real_video_acceptance"]

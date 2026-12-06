@@ -33,6 +33,37 @@ def _money(amount: Decimal | None) -> str | None:
     return f"{amount.quantize(Decimal('0.01'))}"
 
 
+def approval_phrase_matches(provided: str | None, *, max_cost_usd: Any = DEFAULT_MAX_ONE_SHOT_COST_USD) -> bool:
+    """Exact owner approval phrase check (prepare-only; never submits spend)."""
+    try:
+        cap = Decimal(str(max_cost_usd))
+    except (InvalidOperation, TypeError, ValueError):
+        cap = DEFAULT_MAX_ONE_SHOT_COST_USD
+    expected = APPROVAL_PHRASE.format(cap=_money(cap))
+    return str(provided or "").strip() == expected
+
+
+def _exact_pricing_blockers(exact_pricing: Mapping[str, Any], *, cap: Decimal) -> list[str]:
+    blockers: list[str] = []
+    required = ("endpoint_id", "billing_unit", "unit_price_usd", "checked_cost_usd", "max_cost_usd", "currency")
+    for key in required:
+        if exact_pricing.get(key) in (None, ""):
+            blockers.append("EXACT_PRICING_FIELDS_INCOMPLETE")
+            break
+    try:
+        unit_price = Decimal(str(exact_pricing.get("unit_price_usd")))
+        checked = Decimal(str(exact_pricing.get("checked_cost_usd")))
+        quantity = Decimal(str(exact_pricing.get("quantity") or 1))
+        expected = (unit_price * quantity).quantize(Decimal("0.01"))
+        if abs(expected - checked.quantize(Decimal("0.01"))) > Decimal("0.02"):
+            blockers.append("EXACT_PRICING_ARITHMETIC_MISMATCH")
+        if checked > cap:
+            blockers.append("EXACT_PRICING_ABOVE_CAP")
+    except (InvalidOperation, TypeError, ValueError):
+        blockers.append("EXACT_PRICING_FIELDS_INCOMPLETE")
+    return list(dict.fromkeys(blockers))
+
+
 def prepare_short_real_video_acceptance(
     *,
     scenes: list[Any] | None = None,
@@ -66,12 +97,13 @@ def prepare_short_real_video_acceptance(
     unit_price = quote.get("unit_price")
     endpoint = quote.get("endpoint_id") or PROVIDER_ENDPOINT
     checked = quote.get("checked_cost_usd")
+    quantity = 5 if str(unit).startswith("second") else 1
     exact_pricing = {
         "provider": "fal/kling",
         "endpoint_id": endpoint,
         "billing_unit": unit,
         "unit_price_usd": str(unit_price) if unit_price is not None else None,
-        "quantity": 5 if str(unit).startswith("second") else 1,
+        "quantity": quantity,
         "checked_cost_usd": checked,
         "max_cost_usd": _money(cap),
         "currency": "USD",
@@ -83,6 +115,7 @@ def prepare_short_real_video_acceptance(
             "staging credentials and is never auto-submitted."
         ),
     }
+    pricing_blockers = _exact_pricing_blockers(exact_pricing, cap=cap)
 
     # Optional full acceptance wiring when scene/assets supplied.
     full = None
@@ -103,9 +136,23 @@ def prepare_short_real_video_acceptance(
             require_private_storage=require_private_storage,
         )
 
+    av_gate = None
+    av_blockers: list[str] = []
+    if meta:
+        from app.core.nova.creative_studio.av_quality import run_av_quality_gate
+
+        script = str(meta.get("narration_script") or meta.get("spoken_transcript") or "")
+        if script:
+            av_gate = run_av_quality_gate(script=script, metadata=meta, require_envelopes=False)
+            if av_gate.get("ok") is not True:
+                av_blockers = ["SHORT_ACCEPTANCE_AV_QUALITY_FAILED"]
+
+    approval_phrase = APPROVAL_PHRASE.format(cap=_money(cap))
     blockers = list(dict.fromkeys([
         *list(quote.get("blockers") or []),
         *list(storage.get("blockers") or []),
+        *pricing_blockers,
+        *av_blockers,
         *(["SYNTHETIC_FIXTURE_NOT_REAL_VIDEO_ACCEPTANCE"] if synthetic else []),
     ]))
     ready = (
@@ -122,6 +169,9 @@ def prepare_short_real_video_acceptance(
         "checked_cost_usd": checked,
         "max_cost_usd": _money(cap),
         "endpoint_id": endpoint,
+        "private_storage_ready": storage.get("ready") is True,
+        "exact_pricing_complete": not pricing_blockers,
+        "av_quality_ok": None if av_gate is None else av_gate.get("ok") is True,
         "paid_execution_authorized": False,
         "generation_submitted": False,
         "full_30s_authorized": False,
@@ -142,13 +192,17 @@ def prepare_short_real_video_acceptance(
             **quote,
             "owner_approval_required": True,
             "paid_execution_authorized": False,
-            "approval_phrase_required": APPROVAL_PHRASE.format(cap=_money(cap)),
+            "approval_phrase_required": approval_phrase,
         },
+        "approval_phrase_required": approval_phrase,
+        "approval_phrase_validator": "approval_phrase_matches",
         "private_storage": storage,
+        "av_quality_gate": av_gate,
         "full_acceptance": full,
         "gates_before_full_commercial": [
             "Owner pastes exact short-acceptance approval phrase",
             "Verified quote within $1.00 five-second ceiling",
+            "Exact pricing fields complete and arithmetic-checked",
             "Private staging storage reachable",
             "Protected playback + checksum download on short result",
             "AV quality gate passes on short result (lip/caption/timing)",

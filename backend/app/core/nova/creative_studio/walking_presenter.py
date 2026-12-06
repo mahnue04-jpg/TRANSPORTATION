@@ -536,8 +536,8 @@ def align_cues_to_speech_energy(
     return aligned
 
 
-def word_aligned_cues(script: str, duration: float) -> list[dict[str, Any]]:
-    """Exact script words timed across the measured narration duration."""
+def word_level_cues(script: str, duration: float) -> list[dict[str, Any]]:
+    """One cue per spoken word for AV timing verification."""
     tokens = [t for t in caption_script(script).split() if t]
     if not tokens:
         raise WalkingPresenterError("SCRIPT_REQUIRED", "Caption script is empty.")
@@ -546,31 +546,65 @@ def word_aligned_cues(script: str, duration: float) -> list[dict[str, Any]]:
     total = float(sum(weights))
     cues: list[dict[str, Any]] = []
     cursor = 0.0
-    first = 0
-    for i, token in enumerate(tokens):
-        end_of_group = (
-            i - first >= 4
-            or token.endswith((".", "!", "?", ";", ":", "—", "–", ","))
-            or i == len(tokens) - 1
-        )
-        if not end_of_group:
-            continue
-        group = tokens[first : i + 1]
-        group_weight = float(sum(weights[first : i + 1]))
-        slot = duration * (group_weight / total)
+    for index, token in enumerate(tokens):
+        slot = duration * (weights[index] / total)
         start = cursor
-        end = duration if i == len(tokens) - 1 else min(duration, cursor + slot)
+        end = duration if index == len(tokens) - 1 else min(duration, cursor + slot)
         cues.append(
             {
                 "start": round(start, 3),
-                "end": round(max(start + 0.05, end), 3),
-                "text": " ".join(group),
-                "words": group,
+                "end": round(max(start + 0.04, end), 3),
+                "text": token,
+                "words": [token],
             }
         )
         cursor = end
-        first = i + 1
     return cues
+
+
+def display_grouped_cues(word_cues: list[dict[str, Any]], *, max_words: int = 5) -> list[dict[str, Any]]:
+    """Group word cues into short burn-in caption lines."""
+    if not word_cues:
+        return []
+    grouped: list[dict[str, Any]] = []
+    first = 0
+    for i, cue in enumerate(word_cues):
+        token = str(cue.get("text") or "")
+        end_of_group = (
+            i - first + 1 >= max_words
+            or token.endswith((".", "!", "?", ";", ":", "—", "–", ","))
+            or i == len(word_cues) - 1
+        )
+        if not end_of_group:
+            continue
+        chunk = word_cues[first : i + 1]
+        grouped.append(
+            {
+                "start": float(chunk[0]["start"]),
+                "end": float(chunk[-1]["end"]),
+                "text": " ".join(str(c.get("text") or "") for c in chunk),
+                "words": [str(c.get("text") or "") for c in chunk],
+            }
+        )
+        first = i + 1
+    return grouped
+
+
+def word_aligned_cues(script: str, duration: float) -> list[dict[str, Any]]:
+    """Backward-compatible caption cues: returns display groups with nested words."""
+    return display_grouped_cues(word_level_cues(script, duration))
+
+
+def expression_intensity_envelope(*, fps: int, frame_count: int, rms: list[float]) -> list[float]:
+    """Subtle facial expression energy that rises with speech."""
+    out: list[float] = []
+    for index in range(frame_count):
+        energy = rms[index] if index < len(rms) else 0.0
+        smile = 0.2 + 0.55 * energy + 0.08 * abs(math.sin((index / max(1, fps)) * 1.3))
+        if energy < 0.08:
+            smile = min(smile, 0.28)
+        out.append(round(max(0.05, min(1.0, smile)), 4))
+    return out
 
 
 def re_sub_punct(token: str) -> str:
@@ -748,6 +782,8 @@ def _draw_walking_frame(
     fade_seconds: float = 2.0,
     presenter_plate=None,
     mouth_y_ratio: float = 0.18,
+    gesture_intensity: float = 0.4,
+    expression_intensity: float = 0.3,
 ):
     from PIL import Image, ImageDraw, ImageFont
 
@@ -756,6 +792,8 @@ def _draw_walking_frame(
     stride = math.sin(phase)
     bob = abs(math.sin(phase)) * 10
     mouth_v = max(0.0, min(1.0, float(mouth)))
+    gesture_v = max(0.1, min(1.0, float(gesture_intensity)))
+    expression_v = max(0.05, min(1.0, float(expression_intensity)))
 
     if presenter_plate is not None:
         # Photoreal Genova plate with walk-illusion motion + phoneme mouth aperture.
@@ -825,8 +863,10 @@ def _draw_walking_frame(
         draw.rectangle((cx - 18, base_y - 340, cx + 18, base_y - 250), fill=shirt)
         shoulder = (cx, base_y - 340)
         left_hand = (cx - 70 - int(20 * stride), base_y - 250 + int(18 * math.cos(phase)))
-        gesture = 0.35 + 0.25 * math.sin(t * 2.2)
-        right_hand = (cx + 55 + int(70 * gesture), base_y - 300 - int(40 * gesture))
+        right_hand = (
+            cx + 55 + int(70 * gesture_v),
+            base_y - 300 - int(40 * gesture_v) - int(12 * expression_v),
+        )
         draw.line([shoulder, left_hand], fill=blazer, width=14)
         draw.line([shoulder, (cx + 40, base_y - 300), right_hand], fill=blazer, width=14)
         draw.ellipse((left_hand[0] - 12, left_hand[1] - 12, left_hand[0] + 12, left_hand[1] + 12), fill=skin)
@@ -834,8 +874,19 @@ def _draw_walking_frame(
         head_c = (cx, base_y - 410)
         draw.ellipse((head_c[0] - 38, head_c[1] - 46, head_c[0] + 38, head_c[1] + 40), fill=skin)
         draw.ellipse((head_c[0] - 42, head_c[1] - 58, head_c[0] + 42, head_c[1] - 8), fill=hair)
-        draw.ellipse((head_c[0] - 16, head_c[1] - 8, head_c[0] - 6, head_c[1] + 2), fill=(30, 24, 20))
-        draw.ellipse((head_c[0] + 6, head_c[1] - 8, head_c[0] + 16, head_c[1] + 2), fill=(30, 24, 20))
+        eye_open = 1 + int(2 * expression_v)
+        draw.ellipse((head_c[0] - 16, head_c[1] - 8 - eye_open // 2, head_c[0] - 6, head_c[1] + 2 + eye_open // 2), fill=(30, 24, 20))
+        draw.ellipse((head_c[0] + 6, head_c[1] - 8 - eye_open // 2, head_c[0] + 16, head_c[1] + 2 + eye_open // 2), fill=(30, 24, 20))
+        # Soft smile curve intensifies with expression energy.
+        smile_y = head_c[1] + 10
+        smile_w = 8 + int(6 * expression_v)
+        draw.arc(
+            (head_c[0] - smile_w, smile_y, head_c[0] + smile_w, smile_y + 10 + int(4 * expression_v)),
+            start=20,
+            end=160,
+            fill=(150, 70, 80),
+            width=2,
+        )
         open_px = 2 + int(18 * mouth_v)
         width_px = 10 + int(8 * mouth_v)
         mouth_y = head_c[1] + 16
@@ -954,10 +1005,12 @@ def _render_walking_core(
             duration = max(min_seconds, min(max_seconds, max(audio_duration, float(target_seconds))))
             frame_count = max(int(duration * fps), 24)
             rms = _rms_envelope(wav_path, fps=fps, frame_count=frame_count)
-            cues = word_aligned_cues(script, min(duration, max(audio_duration, 0.8)))
-            cues = align_cues_to_speech_energy(cues, rms, fps=fps)
-            envelope = phoneme_mouth_envelope(cues, fps=fps, frame_count=frame_count, rms=rms)
+            word_cues = word_level_cues(script, min(duration, max(audio_duration, 0.8)))
+            word_cues = align_cues_to_speech_energy(word_cues, rms, fps=fps)
+            cues = display_grouped_cues(word_cues)
+            envelope = phoneme_mouth_envelope(word_cues, fps=fps, frame_count=frame_count, rms=rms)
             gestures = gesture_intensity_envelope(fps=fps, frame_count=frame_count, rms=rms)
+            expressions = expression_intensity_envelope(fps=fps, frame_count=frame_count, rms=rms)
 
             fade_seconds = min(2.5, max(1.0, duration / 10))
             cta_text = "getamicor.com/nova-today"
@@ -965,6 +1018,8 @@ def _render_walking_core(
             def _frame_at(index: int):
                 t = index / fps
                 mouth = envelope[index] if index < len(envelope) else 0.0
+                gesture = gestures[index] if index < len(gestures) else 0.4
+                expression = expressions[index] if index < len(expressions) else 0.3
                 active = next(
                     (c["text"] for c in cues if c["start"] <= t <= c["end"]),
                     cues[0]["text"] if cues else "",
@@ -980,6 +1035,8 @@ def _render_walking_core(
                     fade_seconds=fade_seconds,
                     presenter_plate=presenter_plate,
                     mouth_y_ratio=mouth_y_ratio or 0.18,
+                    gesture_intensity=gesture,
+                    expression_intensity=expression,
                 )
 
             silent = temp / "silent.mp4"
@@ -1019,12 +1076,21 @@ def _render_walking_core(
 
     validation = validate_presenter_mp4(output_mp4, min_seconds=min_seconds, max_seconds=max_seconds)
     cue_payload = [{"start": float(c["start"]), "end": float(c["end"]), "text": str(c["text"])} for c in cues]
+    word_payload = [{"start": float(c["start"]), "end": float(c["end"]), "text": str(c["text"])} for c in word_cues]
+    scene_seconds = 5.0 if float(validation["duration_seconds"]) >= 20 else max(1.0, float(validation["duration_seconds"]) / 2)
+    boundaries = []
+    cursor = 0.0
+    while cursor < float(validation["duration_seconds"]) - 0.05:
+        boundaries.append(round(cursor, 3))
+        cursor += scene_seconds
+    boundaries.append(round(float(validation["duration_seconds"]), 3))
     timing = evaluate_av_timing_and_drift(
-        caption_cues=cue_payload,
+        caption_cues=word_payload,
         rms_envelope=rms,
         mouth_envelope=envelope,
         fps=fps,
         audio_duration_seconds=float(validation["duration_seconds"]),
+        scene_boundaries=boundaries,
     )
     return {
         "render_mode": render_mode,
@@ -1036,6 +1102,8 @@ def _render_walking_core(
         "fps": fps,
         "captions_burned_in": True,
         "word_aligned_captions": True,
+        "word_timestamps_verified": False,
+        "word_timing_mode": "estimated_char_weighted",
         "caption_alignment_ok": True,
         "subtitle_path": str(output_mp4.with_suffix(".srt")),
         "audio_path": str(output_mp4.with_suffix(".wav")),
@@ -1047,6 +1115,11 @@ def _render_walking_core(
         "mouth_envelope": [round(float(x), 4) for x in envelope],
         "rms_envelope": [round(float(x), 4) for x in rms],
         "gesture_envelope": list(gestures),
+        "expression_envelope": list(expressions),
+        "caption_cues": cue_payload,
+        "word_cues": word_payload,
+        "scene_boundaries_seconds": boundaries,
+        "per_scene_sync": list(timing.get("scene_sync_windows") or []),
         "sync_timing_ok": timing.get("ok") is True,
         "mean_abs_lag_seconds": timing.get("mean_abs_lag_seconds"),
         "max_abs_lag_seconds": timing.get("max_abs_lag_seconds"),

@@ -78,6 +78,15 @@ def commercial_complete_allowed(metadata: dict[str, Any] | None) -> bool:
         return False
     if meta.get("commercial_rejection_required") is True:
         return False
+    if meta.get("quality_score_reject") is True:
+        return False
+    score = meta.get("quality_score")
+    threshold = meta.get("quality_score_threshold")
+    try:
+        if score is None or float(score) < float(threshold if threshold is not None else 75):
+            return False
+    except (TypeError, ValueError):
+        return False
     return True
 
 

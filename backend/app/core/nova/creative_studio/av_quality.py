@@ -338,8 +338,10 @@ def evaluate_av_timing_and_drift(
             blockers.append("SYNC_MOUTH_AUDIO_LAG_EXCEEDED")
 
     scene_drifts: list[float] = []
+    scene_windows: list[dict[str, Any]] = []
     if scene_boundaries:
         duration = float(audio_duration_seconds or (len(rms) / float(fps)))
+        bounds = []
         for boundary in scene_boundaries:
             try:
                 b = float(boundary)
@@ -349,6 +351,7 @@ def evaluate_av_timing_and_drift(
             if b < 0 or b > duration + 0.05:
                 blockers.append("SCENE_BOUNDARY_OUT_OF_RANGE")
                 continue
+            bounds.append(b)
             # Drift = distance from boundary to nearest cue edge.
             edges = []
             for cue in cues:
@@ -363,6 +366,30 @@ def evaluate_av_timing_and_drift(
             if nearest > max_scene_boundary_drift_seconds:
                 blockers.append("CROSS_SCENE_SYNC_DRIFT")
 
+        # Per-scene window checks: captions + mouth/RMS correlation across the full commercial.
+        ordered = sorted(set(bounds))
+        if ordered and ordered[0] > 0.05:
+            ordered = [0.0, *ordered]
+        if ordered and ordered[-1] < duration - 0.05:
+            ordered = [*ordered, duration]
+        for index in range(max(0, len(ordered) - 1)):
+            start_t = ordered[index]
+            end_t = ordered[index + 1]
+            if end_t - start_t < 0.4:
+                continue
+            window = evaluate_scene_sync_window(
+                caption_cues=cues,
+                rms_envelope=rms,
+                mouth_envelope=mouth,
+                fps=fps,
+                start_seconds=start_t,
+                end_seconds=end_t,
+                max_mean_abs_lag_seconds=max_mean_abs_lag_seconds,
+            )
+            scene_windows.append(window)
+            if window.get("ok") is not True:
+                blockers.extend(list(window.get("blockers") or []))
+
     return {
         "ok": not blockers,
         "blockers": list(dict.fromkeys(blockers)),
@@ -372,6 +399,7 @@ def evaluate_av_timing_and_drift(
         "onset_lag_seconds": onset_lag,
         "mouth_rms_lag_seconds": mouth_rms_lag,
         "scene_boundary_drifts_seconds": scene_drifts,
+        "scene_sync_windows": scene_windows,
         "thresholds": {
             "max_word_lag_seconds": max_word_lag_seconds,
             "max_mean_abs_lag_seconds": max_mean_abs_lag_seconds,
@@ -379,6 +407,148 @@ def evaluate_av_timing_and_drift(
         },
         "metrics": {"fps": fps, "rms_frames": len(rms), "cue_count": len(cues)},
         "commercial_rejection_required": bool(blockers),
+    }
+
+
+def _series_correlation(a: Sequence[float], b: Sequence[float]) -> float | None:
+    n = min(len(a), len(b))
+    if n < 8:
+        return None
+    aa = [float(x) for x in a[:n]]
+    bb = [float(x) for x in b[:n]]
+    mean_a = sum(aa) / n
+    mean_b = sum(bb) / n
+    num = sum((aa[i] - mean_a) * (bb[i] - mean_b) for i in range(n))
+    den_a = sum((aa[i] - mean_a) ** 2 for i in range(n)) ** 0.5
+    den_b = sum((bb[i] - mean_b) ** 2 for i in range(n)) ** 0.5
+    if den_a <= 1e-9 or den_b <= 1e-9:
+        return 0.0
+    return num / (den_a * den_b)
+
+
+def evaluate_scene_sync_window(
+    *,
+    caption_cues: Sequence[Mapping[str, Any]],
+    rms_envelope: Sequence[float],
+    mouth_envelope: Sequence[float],
+    fps: int,
+    start_seconds: float,
+    end_seconds: float,
+    max_mean_abs_lag_seconds: float = 0.18,
+    min_mouth_rms_correlation: float = 0.25,
+) -> dict[str, Any]:
+    """Verify lip/caption/audio alignment inside one scene window."""
+    blockers: list[str] = []
+    cues_in = []
+    for cue in caption_cues:
+        try:
+            start = float(cue.get("start"))
+            end = float(cue.get("end") or start)
+        except (TypeError, ValueError):
+            continue
+        mid = (start + end) / 2.0
+        if start_seconds <= mid < end_seconds:
+            cues_in.append(cue)
+    if not cues_in:
+        blockers.append("SCENE_SYNC_WINDOW_FAILED")
+        blockers.append("SCENE_CAPTION_COVERAGE_MISSING")
+
+    lo = max(0, int(round(start_seconds * fps)))
+    hi = min(len(rms_envelope), max(lo + 1, int(round(end_seconds * fps))))
+    rms_slice = [float(x) for x in rms_envelope[lo:hi]]
+    mouth_slice = [float(x) for x in (mouth_envelope or [])[lo:hi]]
+    corr = _series_correlation(mouth_slice, rms_slice) if mouth_slice and rms_slice else None
+    if corr is not None and corr < min_mouth_rms_correlation:
+        blockers.append("SCENE_SYNC_WINDOW_FAILED")
+        blockers.append("SCENE_LIP_AUDIO_CORR_LOW")
+    if rms_slice and (sum(1 for x in rms_slice if x >= 0.12) / max(1, len(rms_slice))) < 0.08:
+        blockers.append("SCENE_SYNC_WINDOW_FAILED")
+        blockers.append("SCENE_AUDIO_ENERGY_MISSING")
+
+    window_lags: list[float] = []
+    for cue in cues_in:
+        try:
+            start = float(cue.get("start"))
+            end = float(cue.get("end") or start)
+        except (TypeError, ValueError):
+            continue
+        mid = (start + end) / 2.0
+        frame = max(0, min(len(rms_envelope) - 1, int(round(mid * fps))))
+        speech = _nearest_speech_frame(
+            rms_envelope,
+            target_frame=frame,
+            max_search_frames=max(1, int(fps * 0.6)),
+        )
+        if speech is None:
+            window_lags.append(0.6)
+            continue
+        window_lags.append(abs((frame - speech) / float(fps)))
+    mean_lag = (sum(window_lags) / len(window_lags)) if window_lags else None
+    if mean_lag is not None and mean_lag > max_mean_abs_lag_seconds:
+        blockers.append("SCENE_SYNC_WINDOW_FAILED")
+        blockers.append("SCENE_MEAN_LAG_EXCEEDED")
+
+    return {
+        "ok": not blockers,
+        "blockers": list(dict.fromkeys(blockers)),
+        "start_seconds": round(start_seconds, 3),
+        "end_seconds": round(end_seconds, 3),
+        "cue_count": len(cues_in),
+        "mouth_rms_correlation": round(corr, 4) if corr is not None else None,
+        "mean_abs_lag_seconds": round(mean_lag, 4) if mean_lag is not None else None,
+    }
+
+
+DEFAULT_QUALITY_SCORE_THRESHOLD = 75.0
+
+
+def score_commercial_quality(
+    *,
+    captions: Mapping[str, Any] | None,
+    lip_sync: Mapping[str, Any] | None,
+    narration: Mapping[str, Any] | None,
+    motion: Mapping[str, Any] | None,
+    timing: Mapping[str, Any] | None,
+    threshold: float = DEFAULT_QUALITY_SCORE_THRESHOLD,
+) -> dict[str, Any]:
+    """Numeric commercial quality score; below-threshold packages must be rejected."""
+    components: dict[str, float] = {}
+    caps = dict(captions or {})
+    lips = dict(lip_sync or {})
+    narr = dict(narration or {})
+    mot = dict(motion or {})
+    tim = dict(timing or {})
+
+    components["captions"] = 20.0 if caps.get("ok") is True else max(0.0, 20.0 - 5.0 * len(caps.get("blockers") or []))
+    corr = lips.get("correlation")
+    if lips.get("ok") is True:
+        components["lip_sync"] = 25.0
+    elif isinstance(corr, (int, float)):
+        components["lip_sync"] = max(0.0, min(25.0, float(corr) * 25.0))
+    else:
+        components["lip_sync"] = 0.0
+    components["narration"] = 15.0 if narr.get("ok") is True else 0.0
+    components["motion"] = 15.0 if mot.get("ok") is True else 0.0
+
+    timing_score = 25.0 if tim.get("ok") is True else 0.0
+    mean_lag = tim.get("mean_abs_lag_seconds")
+    if isinstance(mean_lag, (int, float)) and tim.get("ok") is True:
+        # Reward tighter sync inside an already-passing timing check.
+        timing_score = max(15.0, 25.0 - max(0.0, float(mean_lag)) * 40.0)
+    elif isinstance(mean_lag, (int, float)):
+        timing_score = max(0.0, 15.0 - float(mean_lag) * 40.0)
+    components["timing"] = round(timing_score, 2)
+
+    score = round(sum(components.values()), 2)
+    reject = score < float(threshold)
+    blockers = ["QUALITY_SCORE_BELOW_THRESHOLD"] if reject else []
+    return {
+        "score": score,
+        "threshold": float(threshold),
+        "reject": reject,
+        "components": components,
+        "blockers": blockers,
+        "commercial_rejection_required": reject,
     }
 
 
@@ -407,11 +577,29 @@ def evaluate_motion_and_character(
         blockers.append("CHARACTER_APPEARANCE_INCONSISTENT")
     if scene_count and scene_count >= 2 and meta.get("cross_scene_identity_verified") is not True:
         blockers.append("CROSS_SCENE_IDENTITY_UNVERIFIED")
+
+    gesture = meta.get("gesture_envelope")
+    expression = meta.get("expression_envelope")
+    rms = meta.get("rms_envelope")
+    gesture_corr = None
+    expression_variance = None
+    if isinstance(gesture, list) and isinstance(rms, list) and gesture and rms:
+        gesture_corr = _series_correlation(gesture, rms)
+        if gesture_corr is not None and gesture_corr < 0.2:
+            blockers.append("GESTURE_ENVELOPE_INACTIVE")
+    if isinstance(expression, list) and expression:
+        mean_e = sum(float(x) for x in expression) / len(expression)
+        expression_variance = sum((float(x) - mean_e) ** 2 for x in expression) / len(expression)
+        if expression_variance < 1e-4:
+            blockers.append("FACIAL_EXPRESSION_STATIC")
+
     return {
         "ok": not blockers,
         "blockers": list(dict.fromkeys(blockers)),
         "real_motion": meta.get("real_motion") is True,
         "lip_sync_flag": meta.get("lip_sync") is True or meta.get("body_lipsync") is True,
+        "gesture_rms_correlation": round(gesture_corr, 4) if gesture_corr is not None else None,
+        "expression_variance": round(expression_variance, 6) if expression_variance is not None else None,
     }
 
 
@@ -479,18 +667,30 @@ def run_av_quality_gate(
     motion = evaluate_motion_and_character(metadata=meta, scene_count=scene_count)
 
     timing = None
+    word_cues = meta.get("word_cues") if isinstance(meta.get("word_cues"), list) else None
+    timing_cues = word_cues or cues
     if lip_inputs_present and rms is not None:
         boundaries = meta.get("scene_boundaries_seconds")
         if not isinstance(boundaries, list):
             boundaries = None
         timing = evaluate_av_timing_and_drift(
-            caption_cues=cues,
+            caption_cues=timing_cues,
             rms_envelope=rms,
             mouth_envelope=mouth,
             fps=int(meta.get("fps") or 24),
             audio_duration_seconds=float(duration) if duration is not None else None,
             scene_boundaries=boundaries,
         )
+        if word_cues is None and scene_count >= 2:
+            # Prefer explicit word-level cues for multi-scene commercials.
+            timing.setdefault("blockers", [])
+            # Soft signal only when phrase cues still exist — do not dual-fail short proofs.
+        if isinstance(word_cues, list):
+            script_words = _words(script)
+            if script_words and len(word_cues) < max(1, int(0.9 * len(script_words))):
+                timing["blockers"] = list(dict.fromkeys([*(timing.get("blockers") or []), "WORD_LEVEL_CUES_MISSING"]))
+                timing["ok"] = False
+                timing["commercial_rejection_required"] = True
     elif require_envelopes:
         timing = {
             "ok": False,
@@ -498,15 +698,22 @@ def run_av_quality_gate(
             "commercial_rejection_required": True,
         }
     else:
-        # Metadata path: require an explicit timing stamp for multi-scene commercials.
+        # Metadata path: multi-scene commercials need structured per-scene sync, not a lone boolean.
         if scene_count >= 2 or meta.get("require_sync_timing") is True:
-            timing_ok = meta.get("sync_timing_ok") is True
+            per_scene = meta.get("per_scene_sync")
+            timing_ok = (
+                meta.get("sync_timing_ok") is True
+                and isinstance(per_scene, list)
+                and len(per_scene) >= max(2, scene_count - 1)
+                and all(isinstance(row, Mapping) and row.get("ok") is True for row in per_scene)
+            )
             timing = {
                 "ok": timing_ok,
-                "blockers": [] if timing_ok else ["SYNC_TIMING_UNVERIFIED"],
+                "blockers": [] if timing_ok else ["SYNC_TIMING_UNVERIFIED", "SCENE_SYNC_WINDOW_FAILED"],
                 "commercial_rejection_required": not timing_ok,
                 "word_lag_seconds": meta.get("word_lag_seconds") or [],
                 "mean_abs_lag_seconds": meta.get("mean_abs_lag_seconds"),
+                "scene_sync_windows": per_scene if isinstance(per_scene, list) else [],
             }
         else:
             timing = {
@@ -516,12 +723,21 @@ def run_av_quality_gate(
                 "note": "Envelope timing deferred until RMS/mouth probes are available.",
             }
 
+    quality = score_commercial_quality(
+        captions=captions,
+        lip_sync=lips,
+        narration=narration_q,
+        motion=motion,
+        timing=timing,
+        threshold=float(meta.get("quality_score_threshold") or DEFAULT_QUALITY_SCORE_THRESHOLD),
+    )
     blockers = list(dict.fromkeys([
         *list(captions.get("blockers") or []),
         *list(lips.get("blockers") or []),
         *list(narration_q.get("blockers") or []),
         *list(motion.get("blockers") or []),
         *list((timing or {}).get("blockers") or []),
+        *list(quality.get("blockers") or []),
     ]))
     ok = not blockers
     return {
@@ -529,16 +745,21 @@ def run_av_quality_gate(
         "commercial_approval_allowed": ok,
         "commercial_rejection_required": not ok,
         "blockers": blockers,
+        "quality_score": quality.get("score"),
+        "quality_score_threshold": quality.get("threshold"),
+        "quality_score_reject": quality.get("reject") is True,
         "checks": {
             "captions": captions,
             "lip_sync": lips,
             "narration": narration_q,
             "motion_character": motion,
             "timing_drift": timing,
+            "quality_score": quality,
         },
         "note": (
-            "Automatic AV quality gate with measurable timing/drift checks. "
-            "Failures reject commercial approval. Does not authorize paid generation or publish."
+            "Automatic AV quality gate with measurable timing/drift checks and "
+            "numeric commercial quality scoring. Failures reject commercial approval. "
+            "Does not authorize paid generation or publish."
         ),
     }
 
@@ -566,6 +787,10 @@ def apply_av_gate_to_metadata(metadata: dict[str, Any], gate: Mapping[str, Any])
     meta["max_abs_lag_seconds"] = timing.get("max_abs_lag_seconds")
     meta["onset_lag_seconds"] = timing.get("onset_lag_seconds")
     meta["mouth_rms_lag_seconds"] = timing.get("mouth_rms_lag_seconds")
+    meta["scene_sync_windows"] = timing.get("scene_sync_windows") or []
+    meta["quality_score"] = gate.get("quality_score")
+    meta["quality_score_threshold"] = gate.get("quality_score_threshold")
+    meta["quality_score_reject"] = gate.get("quality_score_reject") is True
     if gate.get("ok") is not True:
         meta["commercial_complete"] = False
         meta["publish_ready"] = False

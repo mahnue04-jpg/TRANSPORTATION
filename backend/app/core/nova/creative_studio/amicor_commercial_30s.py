@@ -64,6 +64,7 @@ AMICOR_SCENES: tuple[dict[str, Any], ...] = (
         "voiceover_text": "AMICOR Nova brings freight, creative, and growth into one trusted workspace.",
         "caption_text": "One trusted AMICOR Nova workspace",
         "motion_notes": "Slow push-in; presenter or operator walks into frame from left",
+        "transition": "cut",
         "lip_sync_required": True,
     },
     {
@@ -77,6 +78,7 @@ AMICOR_SCENES: tuple[dict[str, Any], ...] = (
         "voiceover_text": "Plan the work,",
         "caption_text": "Plan the work",
         "motion_notes": "Hand points across board; subtle camera pan right",
+        "transition": "cut",
         "lip_sync_required": True,
     },
     {
@@ -90,6 +92,7 @@ AMICOR_SCENES: tuple[dict[str, Any], ...] = (
         "voiceover_text": "prove the quality,",
         "caption_text": "Prove the quality",
         "motion_notes": "Cut to presenter mid-sentence; require verified lip sync",
+        "transition": "cut",
         "lip_sync_required": True,
     },
     {
@@ -103,6 +106,7 @@ AMICOR_SCENES: tuple[dict[str, Any], ...] = (
         "voiceover_text": "and deliver with owner control.",
         "caption_text": "Deliver with owner control",
         "motion_notes": "Scroll stops on owner-review badge; no auto-publish UI",
+        "transition": "dissolve",
         "lip_sync_required": True,
     },
     {
@@ -116,6 +120,7 @@ AMICOR_SCENES: tuple[dict[str, Any], ...] = (
         "voiceover_text": "Start with Nova today",
         "caption_text": "Owner-approved delivery",
         "motion_notes": "Thumb tap approve; walking presenter continues in soft background",
+        "transition": "cut",
         "lip_sync_required": True,
     },
     {
@@ -129,6 +134,7 @@ AMICOR_SCENES: tuple[dict[str, Any], ...] = (
         "voiceover_text": "at getamicor.com.",
         "caption_text": "getamicor.com/nova-today",
         "motion_notes": "End card hold; captions burned or sidecar ready for mobile",
+        "transition": "fade",
         "lip_sync_required": False,
     },
 )
@@ -466,7 +472,13 @@ def prepare_amicor_commercial_30s(
         "checked_cost_usd": cost.get("checked_cost_usd"),
         "ceiling_usd": cost.get("max_cost_usd"),
         "av_quality_ok": av_gate.get("ok") is True,
+        "quality_score": av_gate.get("quality_score"),
         "commercial_approval_allowed": av_gate.get("commercial_approval_allowed") is True,
+        "blockers": blockers,
+        "short_acceptance_status": short_acceptance.get("status"),
+        "platform_exports_status": platform_exports.get("status"),
+        "template_count": templates.get("count"),
+        "requires_short_acceptance_before_full_30s": True,
         "paid_execution_authorized": False,
         "generation_submitted": False,
         "verification": "unverified",

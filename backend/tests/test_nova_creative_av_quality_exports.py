@@ -86,6 +86,11 @@ def _pass_meta(**overrides):
         "narration": {"engine": "edge-tts", "license": "commercial-cleared", "script": SCRIPT},
         "av_quality_ok": True,
         "commercial_approval_allowed": True,
+        "quality_score": 92,
+        "quality_score_threshold": 75,
+        "quality_score_reject": False,
+        "word_cues": cues,
+        "scene_boundaries_seconds": [0.0, 2.5, 5.0],
     }
     meta.update(overrides)
     return meta
@@ -176,7 +181,7 @@ def test_synthetic_fixture_never_commercial():
 
 def test_commercial_templates_cover_required_products():
     listing = list_commercial_templates()
-    assert listing["count"] == 8
+    assert listing["count"] >= 15
     for key in (
         "operations_agent",
         "voiceledger_pro",
@@ -186,12 +191,75 @@ def test_commercial_templates_cover_required_products():
         "nova_today",
         "amicor_delivery",
         "amicor_health",
+        "nova_creative_studio",
+        "nova_casting",
+        "ask_nova",
+        "nova_snap",
+        "lifesaver",
+        "home_hub",
+        "farm_app",
     ):
         prepared = prepare_commercial_template(key)
         assert prepared["status"] == "READY_FOR_OWNER_REVIEW"
         assert prepared["paid_generation_authorized"] is False
         assert prepared["av_requirements"]["lip_sync"] is True
+        assert prepared["av_requirements"]["scene_wide_sync"] is True
         assert len(prepared["scenes"]) == 6
+        assert all(scene.get("voiceover_hint") for scene in prepared["scenes"])
+    for catalog_id in ("nova-creative-studio", "work-revenue", "amicor-health"):
+        from app.core.nova.creative_studio.commercial_templates import (
+            prepare_commercial_template_for_catalog,
+        )
+
+        mapped = prepare_commercial_template_for_catalog(catalog_id)
+        assert mapped["status"] == "READY_FOR_OWNER_REVIEW"
+        assert mapped["catalog_product_id"] == catalog_id
+
+
+def test_quality_score_rejects_below_threshold():
+    from app.core.nova.creative_studio.av_quality import score_commercial_quality
+
+    low = score_commercial_quality(
+        captions={"ok": False, "blockers": ["CAPTION_CUES_MISSING"]},
+        lip_sync={"ok": False, "correlation": 0.1},
+        narration={"ok": False},
+        motion={"ok": False},
+        timing={"ok": False, "mean_abs_lag_seconds": 0.5},
+        threshold=75,
+    )
+    assert low["reject"] is True
+    assert "QUALITY_SCORE_BELOW_THRESHOLD" in low["blockers"]
+    high = score_commercial_quality(
+        captions={"ok": True, "blockers": []},
+        lip_sync={"ok": True, "correlation": 0.9},
+        narration={"ok": True},
+        motion={"ok": True},
+        timing={"ok": True, "mean_abs_lag_seconds": 0.02},
+        threshold=75,
+    )
+    assert high["reject"] is False
+    assert high["score"] >= 75
+
+
+def test_scene_sync_windows_reject_missing_mid_scene_energy():
+    cues = _cues_for(SCRIPT, 5.0)
+    n = 48
+    # Energy only in first half; second scene window should fail.
+    rms = [0.55 if i < 24 else 0.02 for i in range(n)]
+    mouth = [min(1.0, r * 1.05) for r in rms]
+    drift = evaluate_av_timing_and_drift(
+        caption_cues=cues,
+        rms_envelope=rms,
+        mouth_envelope=mouth,
+        fps=24,
+        audio_duration_seconds=5.0,
+        scene_boundaries=[0.0, 2.5, 5.0],
+        max_word_lag_seconds=0.28,
+        max_mean_abs_lag_seconds=0.18,
+    )
+    assert drift["ok"] is False
+    assert any("SCENE_" in b for b in drift["blockers"])
+    assert drift["scene_sync_windows"]
 
 
 def test_measurable_timing_and_drift_rejects_large_lag():
