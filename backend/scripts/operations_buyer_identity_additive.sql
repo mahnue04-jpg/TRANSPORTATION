@@ -17,6 +17,16 @@ $guard$;
 ALTER TABLE public.marketing_website_leads
   ADD COLUMN IF NOT EXISTS operations_buyer_user_id varchar(64),
   ADD COLUMN IF NOT EXISTS operations_buyer_org_id varchar(64);
+CREATE TABLE IF NOT EXISTS public.nova_operations_email_proofs (
+  user_id varchar(64) PRIMARY KEY,
+  organization_id varchar(64) NOT NULL,
+  email varchar(320) NOT NULL,
+  auth_version integer NOT NULL,
+  token_hash varchar(64),
+  issued_at timestamptz NOT NULL,
+  expires_at timestamptz NOT NULL,
+  verified_at timestamptz
+);
 DO $verify$
 BEGIN
   IF (SELECT count(*) FROM information_schema.columns
