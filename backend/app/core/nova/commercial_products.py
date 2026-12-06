@@ -72,6 +72,31 @@ def _classify_growth_events(events: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _durable_growth_records(db: Session, organization_id: str) -> dict[str, Any] | None:
+    """Pull verified org-scoped counts from durable Growth tables (not simulations)."""
+    try:
+        from app.core.nova.growth_agent.service import GrowthAgentService
+
+        svc = GrowthAgentService(db)
+        analytics = svc.analytics(organization_id, days=30)
+        health = svc.health(organization_id)
+        return {
+            "source": "durable_postgres_or_sqlite",
+            "analytics": analytics,
+            "health": {
+                "status": health.get("status"),
+                "agent_paused": health.get("agent_paused"),
+                "agent_disabled": health.get("agent_disabled"),
+                "live_flags": health.get("live_flags"),
+            },
+            "billed": False,
+            "is_attribution": False,
+            "verified_records": True,
+        }
+    except Exception:  # noqa: BLE001 — fall back to event-bus-only view
+        return None
+
+
 def commercial_products_report(
     db: Session | None,
     organization_id: str,
@@ -79,9 +104,9 @@ def commercial_products_report(
     limit: int = 80,
 ) -> dict[str, Any]:
     """Build a Central Intelligence commercial products snapshot for one org."""
-    del db  # reserved for future durable queries; event bus is source of truth today
     events = nova_event_bus.replay_events(organization_id, limit=max(1, min(200, int(limit))))
     growth = _classify_growth_events(events)
+    durable = _durable_growth_records(db, organization_id) if db is not None else None
     vl_events = _vl_events_from_report_path(limit=40)
     vl_safe = [
         {
@@ -95,6 +120,13 @@ def commercial_products_report(
         }
         for e in vl_events
     ]
+    growth_block: dict[str, Any] = {
+        "source": "nova.growth_agent / nova_event_bus",
+        **growth,
+    }
+    if durable is not None:
+        growth_block["durable_customer_records"] = durable
+        growth_block["source"] = "nova.growth_agent durable records + nova_event_bus"
     return {
         "organization_id": organization_id,
         "generated_at": utc_now_iso(),
@@ -102,10 +134,7 @@ def commercial_products_report(
         "live_payments": False,
         "live_telephony": False,
         "products": {
-            "growth_agent": {
-                "source": "nova.growth_agent / nova_event_bus",
-                **growth,
-            },
+            "growth_agent": growth_block,
             "voiceledger_pro": {
                 "source": "NOVA_NCI_REPORT_PATH (optional operator ingest)",
                 "events": vl_safe,
@@ -114,7 +143,8 @@ def commercial_products_report(
             },
         },
         "display_hints": [
-            "Growth activity/readiness/revenue_signals are verified staging events, not billed revenue.",
+            "Growth durable_customer_records come from org-scoped DB analytics/health — not invented hosted success.",
+            "Event-bus activity/readiness/revenue_signals are verified staging events, not billed revenue.",
             "VoiceLedger events appear only when NOVA_NCI_REPORT_PATH is set on the validation host.",
             "Commercial sale remains BLOCKED until separate owner approvals.",
         ],
