@@ -10,7 +10,6 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from app.core.nova.creative_studio.av_quality import run_av_quality_gate
 from app.core.nova.creative_studio.commercial_acceptance import (
     evaluate_media_quality,
     evaluate_private_storage,
@@ -424,12 +423,24 @@ def prepare_amicor_commercial_30s(
     if include_offline_fixture_dir is not None:
         offline_fixture = render_offline_scene_fixture(include_offline_fixture_dir, scene_index=1)
 
-    av_gate = run_av_quality_gate(
-        script=AMICOR_NARRATION,
-        metadata=asset_metadata,
-        scene_count=SHOT_COUNT,
-        require_envelopes=False,
-    )
+    # Playback validation already runs the media-backed AV gate (re-probes MP4/WAV/SRT).
+    av_gate = (playback.get("media_quality") or {}).get("av_quality_gate") or {}
+    if not av_gate:
+        from app.core.nova.creative_studio.media_evidence import run_media_backed_av_gate
+
+        media_gate = run_media_backed_av_gate(
+            script=AMICOR_NARRATION,
+            local_mp4=local_mp4,
+            metadata={
+                **dict(asset_metadata or {}),
+                "scene_count": SHOT_COUNT,
+                "narration_script": AMICOR_NARRATION,
+            },
+            scene_count=SHOT_COUNT,
+            min_seconds=28.0,
+            max_seconds=32.0,
+        )
+        av_gate = media_gate["gate"]
     # Synthetic offline fixtures are never commercial deliverables.
     if offline_fixture is not None:
         offline_fixture["represented_as_commercial"] = False

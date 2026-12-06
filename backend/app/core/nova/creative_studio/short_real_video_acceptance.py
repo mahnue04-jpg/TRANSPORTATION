@@ -6,6 +6,7 @@ Never posts to paid providers. Synthetic fixtures cannot substitute.
 from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
 from typing import Any, Mapping
 
 from app.core.nova.creative_studio.commercial_acceptance import (
@@ -139,21 +140,24 @@ def prepare_short_real_video_acceptance(
     av_gate = None
     av_blockers: list[str] = []
     if meta:
-        from app.core.nova.creative_studio.av_quality import run_av_quality_gate
+        from app.core.nova.creative_studio.media_evidence import run_media_backed_av_gate
 
         script = str(meta.get("narration_script") or meta.get("spoken_transcript") or "")
         if script:
-            # Prefer envelope evidence when metadata carries media probes.
-            require_envelopes = (
-                isinstance(meta.get("mouth_envelope"), list)
-                or isinstance(meta.get("rms_envelope"), list)
-                or meta.get("require_av_envelopes") is True
-            )
-            av_gate = run_av_quality_gate(
+            local_mp4 = None
+            for candidate in (meta.get("local_mp4"), meta.get("video_path"), meta.get("output_path")):
+                if candidate and Path(str(candidate)).is_file():
+                    local_mp4 = Path(str(candidate))
+                    break
+            media_gate = run_media_backed_av_gate(
                 script=script,
+                local_mp4=local_mp4,
                 metadata=meta,
-                require_envelopes=require_envelopes,
+                scene_count=int(meta.get("scene_count") or 0),
+                min_seconds=4.5,
+                max_seconds=6.5,
             )
+            av_gate = media_gate["gate"]
             if av_gate.get("ok") is not True:
                 av_blockers = ["SHORT_ACCEPTANCE_AV_QUALITY_FAILED"]
 

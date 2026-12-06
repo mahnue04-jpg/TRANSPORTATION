@@ -2677,8 +2677,13 @@ class CreativeStudioService(ShortDramaMixin):
             content=rendered.get("script") or "",
             status="GENERATED",
             metadata={
-                **{key: value for key, value in rendered.items() if key not in {"subtitle_path", "audio_path"}},
+                **dict(rendered),
                 "subtitle_url": subtitle_url,
+                "audio_url": audio_url,
+                # Keep on-disk sidecar paths so media_evidence can re-probe WAV/SRT.
+                "audio_path": rendered.get("audio_path") or str(output_path.with_suffix(".wav")),
+                "subtitle_path": rendered.get("subtitle_path") or str(output_path.with_suffix(".srt")),
+                "local_mp4": str(output_path),
                 "body_lipsync": True,
                 "captions_burned_in": True,
                 "quality_state": "OWNER_REVIEW_READY",
@@ -2852,8 +2857,13 @@ class CreativeStudioService(ShortDramaMixin):
         subtitle_url = public_prefix + "/" + output_path.with_suffix(".srt").name
         video_metadata = {
             "final_promo": True,
-            **{key: value for key, value in rendered.items() if key not in {"subtitle_path", "audio_path"}},
+            **dict(rendered),
             "subtitle_url": subtitle_url,
+            "audio_url": audio_url,
+            # Persist sidecar paths for media-backed AV re-probe (not commercial proof alone).
+            "audio_path": rendered.get("audio_path") or str(output_path.with_suffix(".wav")),
+            "subtitle_path": rendered.get("subtitle_path") or str(output_path.with_suffix(".srt")),
+            "local_mp4": str(output_path),
             "click_destination": click,
             "lip_sync": False,  # Local animation is not verified presenter lip-sync.
             "body_lipsync": False,
@@ -3116,8 +3126,12 @@ class CreativeStudioService(ShortDramaMixin):
             status="GENERATED",
             metadata={
                 "final_promo": True,
-                **{key: value for key, value in rendered.items() if key != "subtitle_path"},
+                **dict(rendered),
                 "subtitle_url": subtitle_url,
+                "audio_url": audio_url,
+                "audio_path": str(audio_path),
+                "subtitle_path": rendered.get("subtitle_path") or str(output_path.with_suffix(".srt")),
+                "local_mp4": str(output_path),
                 "click_destination": click,
                 "external_publishing": False,
                 "quality_state": "PREVIEW_ONLY",

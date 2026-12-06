@@ -530,23 +530,32 @@ def classify_lip_sync_evidence(
     method = str(meta.get("lip_sync_method") or "").strip().casefold()
     timing_mode = str(meta.get("word_timing_mode") or "").strip().casefold()
     word_verified = meta.get("word_timestamps_verified") is True
-    pixel = (
-        explicit == LIP_SYNC_EVIDENCE_PIXEL_FACE
-        or meta.get("face_landmark_probe_ok") is True
-        or meta.get("optical_mouth_probe_ok") is True
+    from pathlib import Path
+
+    audio_path = str(meta.get("audio_path") or "").strip()
+    audio_file_ok = bool(audio_path) and Path(audio_path).is_file()
+    pixel_probe_ok = (
+        meta.get("face_landmark_probe_ok") is True
+        and meta.get("optical_mouth_probe_ok") is True
+        and meta.get("pixel_mouth_probe_frames", 0) >= 8
     )
+    # PIXEL_FACE requires a measured probe payload — a label alone is not proof.
+    pixel = explicit == LIP_SYNC_EVIDENCE_PIXEL_FACE and pixel_probe_ok
     has_envelopes = bool(mouth) and bool(rms) and min(len(mouth), len(rms)) >= 8
+    media_hydrated = meta.get("media_evidence_hydrated") is True
     audio_media = (
         has_envelopes
         and (
-            meta.get("audio_present") is True
-            or meta.get("has_audio") is True
-            or bool(meta.get("audio_path"))
+            media_hydrated
+            or audio_file_ok
+            or meta.get("media_probe_ok") is True
             or explicit == LIP_SYNC_EVIDENCE_AUDIO_RMS
         )
     )
 
     blockers: list[str] = []
+    if explicit == LIP_SYNC_EVIDENCE_PIXEL_FACE and not pixel_probe_ok:
+        blockers.append("PIXEL_FACE_PROBE_UNVERIFIED")
     if pixel:
         source = LIP_SYNC_EVIDENCE_PIXEL_FACE
     elif audio_media:
@@ -564,8 +573,11 @@ def classify_lip_sync_evidence(
             blockers.append("LIP_SYNC_SYNTHETIC_METADATA_NOT_PROOF")
 
     commercial_ok = source in _COMMERCIAL_EVIDENCE_SOURCES and has_envelopes
-    if source == LIP_SYNC_EVIDENCE_PIXEL_FACE:
+    if source == LIP_SYNC_EVIDENCE_PIXEL_FACE and pixel_probe_ok and has_envelopes:
         commercial_ok = True
+    elif source == LIP_SYNC_EVIDENCE_PIXEL_FACE and not has_envelopes:
+        commercial_ok = False
+        blockers.append("LIP_SYNC_MEDIA_EVIDENCE_REQUIRED")
     if not commercial_ok and "LIP_SYNC_EVIDENCE_SYNTHETIC" not in blockers:
         blockers.append("LIP_SYNC_MEDIA_EVIDENCE_REQUIRED")
 

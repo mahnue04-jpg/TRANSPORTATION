@@ -12,14 +12,12 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from app.core.nova.creative_studio import private_object_storage as storage
-from app.core.nova.creative_studio.av_quality import apply_av_gate_to_metadata, run_av_quality_gate
 from app.core.nova.creative_studio.commercial_production_prepare import (
     DEFAULT_MAX_ONE_SHOT_COST_USD,
     prepare_commercial_production,
     quote_one_shot_cost,
 )
 from app.core.nova.creative_studio.export import commercial_complete_allowed
-from app.core.nova.creative_studio.walking_presenter import validate_presenter_mp4
 
 
 MediaResolver = Callable[[str], Any]
@@ -117,42 +115,12 @@ def evaluate_media_quality(
     min_seconds: float = 4.5,
     max_seconds: float = 6.5,
 ) -> dict[str, Any]:
+    from app.core.nova.creative_studio.media_evidence import run_media_backed_av_gate
+
     meta = dict(asset_metadata or {})
-    probe: dict[str, Any] | None = None
     blockers: list[str] = []
-    if local_mp4 is not None:
-        if not Path(local_mp4).is_file():
-            blockers.append("LOCAL_MP4_MISSING")
-        else:
-            probe = validate_presenter_mp4(
-                Path(local_mp4),
-                min_seconds=min_seconds,
-                max_seconds=max_seconds,
-            )
-            if not probe.get("ok"):
-                blockers.append("MP4_PROBE_FAILED")
-
-    actor_movement = _bool(meta.get("actor_movement_verified")) or _bool(meta.get("real_motion"))
-    lip_sync = _bool(meta.get("lip_sync")) or _bool(meta.get("body_lipsync"))
-    captions = (
-        _bool(meta.get("captions_burned_in"))
-        or bool(meta.get("subtitle_url"))
-        or _bool(meta.get("captions_sidecar_ready"))
-    )
-    mobile = (
-        _bool(meta.get("mobile_download_ready"))
-        or _bool(meta.get("iphone_playback_verified"))
-        or (probe is not None and probe.get("ok") is True and str(probe.get("video_codec") or "").lower() in {"h264", "avc1"})
-    )
-
-    if not actor_movement:
-        blockers.append("ACTOR_MOVEMENT_UNVERIFIED")
-    if not lip_sync:
-        blockers.append("LIP_SYNC_UNVERIFIED")
-    if not captions:
-        blockers.append("CAPTIONS_UNVERIFIED")
-    if not mobile:
-        blockers.append("MOBILE_PLAYBACK_UNVERIFIED")
+    if local_mp4 is not None and not Path(local_mp4).is_file():
+        blockers.append("LOCAL_MP4_MISSING")
 
     script = str(
         meta.get("approved_genova_narration")
@@ -160,30 +128,55 @@ def evaluate_media_quality(
         or (meta.get("narration") or {}).get("script")
         or ""
     )
-    # Commercial media quality requires measurable envelopes from media when present;
-    # boolean timing stamps alone are never treated as lip-sync proof.
-    require_envelopes = (
-        local_mp4 is not None
-        or isinstance(meta.get("mouth_envelope"), list)
-        or isinstance(meta.get("rms_envelope"), list)
-        or meta.get("require_av_envelopes") is True
-    )
-    av_gate = run_av_quality_gate(
+    media_gate = run_media_backed_av_gate(
         script=script,
+        local_mp4=local_mp4 if local_mp4 is not None and Path(local_mp4).is_file() else None,
         metadata=meta,
         scene_count=int(meta.get("scene_count") or 0),
-        require_envelopes=require_envelopes,
+        min_seconds=min_seconds,
+        max_seconds=max_seconds,
     )
-    stamped = apply_av_gate_to_metadata(meta, av_gate)
+    av_gate = media_gate["gate"]
+    stamped = dict(media_gate["metadata"])
+    probe = media_gate["hydrate"].get("probe")
+    blockers.extend(list(media_gate["hydrate"].get("blockers") or []))
+
+    actor_movement = _bool(stamped.get("actor_movement_verified")) or _bool(stamped.get("real_motion"))
+    captions = (
+        _bool(stamped.get("captions_burned_in"))
+        or bool(stamped.get("subtitle_url"))
+        or _bool(stamped.get("captions_sidecar_ready"))
+        or bool(stamped.get("caption_cues"))
+        or bool(media_gate["hydrate"]["paths"].get("srt"))
+    )
+    mobile = (
+        _bool(stamped.get("mobile_download_ready"))
+        or _bool(stamped.get("iphone_playback_verified"))
+        or (
+            probe is not None
+            and probe.get("ok") is True
+            and str(probe.get("video_codec") or "").lower() in {"h264", "avc1"}
+        )
+    )
+
+    if not actor_movement:
+        blockers.append("ACTOR_MOVEMENT_UNVERIFIED")
+    if not _bool(stamped.get("lip_sync_verified")):
+        blockers.append("LIP_SYNC_UNVERIFIED")
+    if not captions:
+        blockers.append("CAPTIONS_UNVERIFIED")
+    if not mobile:
+        blockers.append("MOBILE_PLAYBACK_UNVERIFIED")
     if av_gate.get("ok") is not True:
         blockers.extend(list(av_gate.get("blockers") or []))
-        blockers = list(dict.fromkeys(blockers))
     if av_gate.get("lip_sync_evidence_source") == "SYNTHETIC_TIMING_METADATA":
-        blockers = list(dict.fromkeys([*blockers, "LIP_SYNC_SYNTHETIC_METADATA_NOT_PROOF"]))
+        blockers.append("LIP_SYNC_SYNTHETIC_METADATA_NOT_PROOF")
+    blockers = list(dict.fromkeys(blockers))
 
     commercial_complete = commercial_complete_allowed(stamped)
     return {
         "probe": probe,
+        "media_hydrate": media_gate["hydrate"],
         "actor_movement_verified": actor_movement,
         "lip_sync_verified": _bool(stamped.get("lip_sync_verified")),
         "lip_sync_evidence_source": av_gate.get("lip_sync_evidence_source"),
@@ -204,10 +197,9 @@ def evaluate_media_quality(
             and av_gate.get("commercial_approval_allowed") is True
         ),
         "note": (
-            "Quality flags require owner visual confirmation. Synthetic timing "
-            "metadata is not proof of real lip sync. Automated probes do not "
-            "certify actor identity or iPhone playback. AV gate failures block "
-            "commercial approval."
+            "Quality evaluates on-disk MP4/WAV/SRT evidence when available. "
+            "Synthetic timing metadata is not proof of real lip sync. "
+            "Owner visual confirmation remains required for actor identity."
         ),
     }
 

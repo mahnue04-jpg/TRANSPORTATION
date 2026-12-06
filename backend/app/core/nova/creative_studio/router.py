@@ -681,7 +681,10 @@ def project_av_quality_gate(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Run automatic AV quality checks. Failures block commercial approval."""
-    from app.core.nova.creative_studio.av_quality import apply_av_gate_to_metadata, run_av_quality_gate
+    from pathlib import Path
+
+    from app.core.nova.creative_studio.media_evidence import run_media_backed_av_gate
+    from app.core.nova.creative_studio.providers import _resolve_creative_media_url
 
     _require_owner(user)
     try:
@@ -701,25 +704,48 @@ def project_av_quality_gate(
             or getattr(project, "script", None)
             or ""
         )
-        gate = run_av_quality_gate(
+        local_mp4 = None
+        for candidate in (
+            asset_meta.get("local_mp4"),
+            asset_meta.get("video_path"),
+            getattr(latest, "url", None),
+        ):
+            if not candidate:
+                continue
+            resolved = Path(str(candidate)) if Path(str(candidate)).is_file() else _resolve_creative_media_url(str(candidate))
+            if resolved is not None and Path(resolved).is_file():
+                local_mp4 = Path(resolved)
+                break
+        media_gate = run_media_backed_av_gate(
             script=script,
+            local_mp4=local_mp4,
             metadata=asset_meta,
             scene_count=int(asset_meta.get("scene_count") or len(getattr(project, "scenes", []) or []) or 0),
-            require_envelopes=False,
         )
-        stamped = apply_av_gate_to_metadata(asset_meta, gate)
+        gate = media_gate["gate"]
+        stamped = media_gate["metadata"]
         return {
             "project_id": project_id,
             "av_quality_gate": gate,
+            "media_hydrate": {
+                "media_present": media_gate["hydrate"].get("media_present"),
+                "evidence_source": media_gate["hydrate"].get("evidence_source"),
+                "paths": media_gate["hydrate"].get("paths"),
+                "blockers": media_gate["hydrate"].get("blockers"),
+            },
             "commercial_approval_allowed": gate.get("commercial_approval_allowed") is True,
             "stamped_metadata_flags": {
                 "av_quality_ok": stamped.get("av_quality_ok"),
                 "caption_alignment_ok": stamped.get("caption_alignment_ok"),
                 "lip_sync_verified": stamped.get("lip_sync_verified"),
                 "commercial_approval_allowed": stamped.get("commercial_approval_allowed"),
+                "lip_sync_evidence_source": stamped.get("lip_sync_evidence_source"),
             },
             "paid_execution_authorized": False,
-            "note": "AV quality gate is prepare-only. Failures block commercial approval.",
+            "note": (
+                "AV quality gate re-probes on-disk MP4/WAV/SRT when available. "
+                "Failures block commercial approval. Prepare-only."
+            ),
         }
     except CreativeStudioError as exc:
         _raise(exc)
@@ -763,8 +789,11 @@ def platform_exports_prepare(
     user: UserContext = Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    from app.core.nova.creative_studio.av_quality import run_av_quality_gate
+    from pathlib import Path
+
+    from app.core.nova.creative_studio.media_evidence import run_media_backed_av_gate
     from app.core.nova.creative_studio.platform_exports import prepare_platform_export_package
+    from app.core.nova.creative_studio.providers import _resolve_creative_media_url
 
     _require_owner(user)
     try:
@@ -783,13 +812,35 @@ def platform_exports_prepare(
             or (asset_meta.get("narration") or {}).get("script")
             or ""
         )
-        gate = run_av_quality_gate(script=script, metadata=asset_meta, require_envelopes=False)
+        local_mp4 = None
+        for candidate in (
+            asset_meta.get("local_mp4"),
+            asset_meta.get("video_path"),
+            getattr(latest, "url", None),
+        ):
+            if not candidate:
+                continue
+            resolved = Path(str(candidate)) if Path(str(candidate)).is_file() else _resolve_creative_media_url(str(candidate))
+            if resolved is not None and Path(resolved).is_file():
+                local_mp4 = Path(resolved)
+                break
+        media_gate = run_media_backed_av_gate(
+            script=script,
+            local_mp4=local_mp4,
+            metadata=asset_meta,
+        )
+        gate = media_gate["gate"]
         package = prepare_platform_export_package(
-            source_metadata=asset_meta,
+            source_metadata=media_gate["metadata"],
             av_quality_ok=gate.get("ok") is True,
         )
         package["project_id"] = project_id
         package["av_quality_gate"] = gate
+        package["media_hydrate"] = {
+            "media_present": media_gate["hydrate"].get("media_present"),
+            "evidence_source": media_gate["hydrate"].get("evidence_source"),
+            "paths": media_gate["hydrate"].get("paths"),
+        }
         return package
     except CreativeStudioError as exc:
         _raise(exc)
