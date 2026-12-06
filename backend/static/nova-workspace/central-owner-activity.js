@@ -55,7 +55,8 @@
                      buyer_review:"Buyer Review", procurement_review:"Procurement Review",
                      product_review:"Product Review", revenue_review:"Revenue Review",
                      search_review:"Search Engine Intelligence", funnel_review:"Customer Acquisition",
-                     lead_summary_review:"Commercial Lead Intelligence"};
+                     lead_summary_review:"Commercial Lead Intelligence",
+                     growth_audit_review:"Supervised Growth Audit"};
   function renderJobs(data, statuses) {
     if (!jobOutput && !executiveFeed) return;
     const rows = data.latest_job_records;
@@ -88,7 +89,8 @@
     funnel_review:["Acquisition review","Visitor sessions","Qualified (not measured)","Inquiry sessions"],
     lead_summary_review:["Lead review","Consented inquiry records","Qualified (not measured)","Records held"],
     revenue_review:["Revenue evidence review","Evidence records reviewed","Verified payments (not measured)","Records held for verification"],
-    search_review:["Search review","Search observations","Qualified (not measured)","Improvement candidates"]
+    search_review:["Search review","Search observations","Qualified (not measured)","Improvement candidates"],
+    growth_audit_review:["Growth audit review","Pages observed","Qualified (not measured)","Packages held for owner review"]
   };
   function renderCommercialReviews(data) {
     if (!reviewOutput) return;
@@ -115,7 +117,7 @@
           !["observed","qualified","held"].every(k=>Number.isSafeInteger(counts[k]) && counts[k]>=0) ||
           counts.qualified>counts.observed || counts.held>counts.observed ||
           (key!=="buyer_review" && counts.qualified!==0) ||
-          (["lead_summary_review","revenue_review"].includes(key) && counts.held!==counts.observed))
+          (["lead_summary_review","revenue_review","growth_audit_review"].includes(key) && counts.held!==counts.observed))
         throw new Error("Invalid review counts");
       lines.push([labels[0]+" — recorded, unverified", labels[1]+": "+counts.observed,
         ...(key==="buyer_review"?[labels[2]+": "+counts.qualified]:[]),

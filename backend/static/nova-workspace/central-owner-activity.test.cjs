@@ -237,10 +237,10 @@ test("enterprise navigation preserves existing targets without duplicate IDs",()
 });
 test("new commercial assignments appear in authenticated staging activity",async()=>{
   const h=metricHarness();
-  h.setBody({...growthData,latest_job_records:["search_review","funnel_review","lead_summary_review"].map(job=>({...validJob,job}))});
+  h.setBody({...growthData,latest_job_records:["search_review","funnel_review","lead_summary_review","growth_audit_review"].map(job=>({...validJob,job}))});
   await h.click();
   const out=h.elements["central-growth-jobs"].textContent;
-  for(const label of ["Search Engine Intelligence","Customer Acquisition","Commercial Lead Intelligence"])assert.ok(out.includes(label+" — SUCCEEDED"));
+  for(const label of ["Search Engine Intelligence","Customer Acquisition","Commercial Lead Intelligence","Supervised Growth Audit"])assert.ok(out.includes(label+" — SUCCEEDED"));
   assert.match(h.elements["central-growth-output"].textContent,/Live activity, payments and scheduler activation are not verified/);
 });
 
