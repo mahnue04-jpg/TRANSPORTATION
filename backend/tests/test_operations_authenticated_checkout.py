@@ -59,7 +59,8 @@ CUSTOMER = UserContext(
 
 
 @pytest.fixture
-def client():
+def client(monkeypatch):
+    monkeypatch.setattr("app.core.nova.work_revenue.operations_email_verification.has_email_ownership", lambda db, user: True)
     application = TestClient(app)
     database = FakeDb()
     application.app.dependency_overrides[get_current_user_context] = lambda: CUSTOMER
@@ -230,6 +231,8 @@ def test_enabled_marketing_checkout_uses_the_signed_in_account_only(client, monk
     assert lead.work_email == "buyer@example.invalid"
     assert lead.service_plan == "starter_49"
     assert lead.source_path == "nova-user:user-1"
+    assert lead.operations_buyer_user_id == "user-1"
+    assert lead.operations_buyer_org_id == "org-1"
     assert lead.lead_source == "authenticated-checkout"
     assert body["stripe_session_created"] is True
     assert body["executes_work"] is False
@@ -508,3 +511,16 @@ def test_main_app_real_signed_session_and_account_revocation(monkeypatch):
     finally:
         app.dependency_overrides.pop(get_db, None)
         engine.dispose()
+
+
+def test_unproven_email_blocks_checkout_before_any_payment_or_lead(client, monkeypatch):
+    application, database = client
+    _open_live_package(monkeypatch, "starter_49")
+    monkeypatch.setattr("app.core.nova.work_revenue.operations_email_verification.has_email_ownership", lambda db, user: False)
+    def forbidden(*args, **kwargs):
+        pytest.fail("Unverified mailbox reached Stripe")
+    monkeypatch.setattr("app.modules.marketing.routes.create_nova_agent_checkout", forbidden)
+    response = application.post("/api/nova/operations/checkout", json={"package": "starter_49"})
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Confirm email ownership before checkout"
+    assert database.added == []
