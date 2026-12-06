@@ -74,6 +74,10 @@ def commercial_complete_allowed(metadata: dict[str, Any] | None) -> bool:
         return False
     if meta.get("caption_alignment_ok") is not True:
         return False
+    if meta.get("sync_timing_ok") is not True:
+        return False
+    if meta.get("commercial_rejection_required") is True:
+        return False
     return True
 
 

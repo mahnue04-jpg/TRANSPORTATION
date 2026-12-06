@@ -590,6 +590,49 @@ def commercial_owner_release_bundle(
         raise
 
 
+@router.get("/projects/{project_id}/short-real-video-acceptance")
+def short_real_video_acceptance(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Prepare-only short real-video acceptance with exact pricing. Never pays providers."""
+    from app.core.nova.creative_studio.short_real_video_acceptance import (
+        prepare_short_real_video_acceptance,
+    )
+
+    _require_owner(user)
+    try:
+        service = get_service(db)
+        service._project_or_404(user.user_id, project_id)
+        assets = service.store.list_assets(project_id, user.user_id)
+        video_assets = [
+            asset for asset in assets
+            if str(getattr(asset, "kind", "") or "") in {"video", "presenter_video"}
+        ]
+        latest = video_assets[-1] if video_assets else None
+        asset_meta = dict(getattr(latest, "metadata", None) or {}) if latest else {}
+        private_ref = None
+        sha256 = None
+        if latest is not None:
+            url = str(getattr(latest, "url", "") or "")
+            if url.startswith("private-studio-s3://"):
+                private_ref = url
+            sha256 = asset_meta.get("sha256") or asset_meta.get("content_sha256")
+        package = prepare_short_real_video_acceptance(
+            owner_id=user.user_id,
+            project_id=project_id,
+            asset_metadata=asset_meta,
+            private_ref=private_ref,
+            sha256=sha256 if isinstance(sha256, str) else None,
+        )
+        package["project_id"] = project_id
+        return package
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
 @router.get("/projects/{project_id}/amicor-commercial-30s-prepare")
 def amicor_commercial_30s_prepare(
     project_id: str,

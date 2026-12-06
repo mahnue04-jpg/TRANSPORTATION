@@ -118,6 +118,72 @@ TEMPLATES: dict[str, dict[str, Any]] = {
         "motion": "presenter_with_dashboard_gesture",
         "lip_sync_required": True,
     },
+    "nova_today": {
+        "product": "AMICOR Nova Today",
+        "duration_seconds": 30,
+        "headline": "AMICOR Nova — owner-controlled AI for work",
+        "narration": (
+            "AMICOR Nova brings Operations, Growth, VoiceLedger, Reception, and Revenue "
+            "into one owner-controlled workspace. Live actions stay off until you approve. "
+            "Start with Nova Today."
+        ),
+        "caption_hook": "Owner-controlled AI workspace",
+        "cta": "https://getamicor.com/nova-today",
+        "scenes": [
+            "Brand open",
+            "Product family overview",
+            "Owner approval gate",
+            "Secure workspace",
+            "Verified outcomes",
+            "Call to action",
+        ],
+        "motion": "walking_presenter_with_gesture",
+        "lip_sync_required": True,
+    },
+    "amicor_delivery": {
+        "product": "AMICOR Delivery",
+        "duration_seconds": 30,
+        "headline": "Local B2B delivery with clear ownership",
+        "narration": (
+            "AMICOR Delivery moves local business shipments with clear status and owner oversight. "
+            "Coverage and pricing stay confirmed for each market. "
+            "Ask about Delivery in Nova."
+        ),
+        "caption_hook": "Local B2B delivery clarity",
+        "cta": "https://getamicor.com/nova-today",
+        "scenes": [
+            "Pickup confirmation",
+            "Route clarity",
+            "Status update",
+            "Proof of delivery",
+            "Owner review",
+            "Call to action",
+        ],
+        "motion": "presenter_desk_gestures",
+        "lip_sync_required": True,
+    },
+    "amicor_health": {
+        "product": "AMICOR Health Transport",
+        "duration_seconds": 30,
+        "headline": "Non-emergency transport, owner controlled",
+        "narration": (
+            "AMICOR Health supports non-emergency transportation workflows with careful eligibility checks. "
+            "Nova never invents pricing or medical claims. "
+            "Review Health Transport in Nova."
+        ),
+        "caption_hook": "Careful transport workflows",
+        "cta": "https://getamicor.com/nova-today",
+        "scenes": [
+            "Eligibility checkpoint",
+            "Scheduled trip",
+            "Driver confirmation",
+            "Safe arrival",
+            "Owner oversight",
+            "Call to action",
+        ],
+        "motion": "headset_presenter_natural",
+        "lip_sync_required": True,
+    },
 }
 
 

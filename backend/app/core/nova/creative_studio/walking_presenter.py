@@ -21,6 +21,7 @@ import wave
 from pathlib import Path
 from typing import Any
 
+from app.core.nova.creative_studio.av_quality import evaluate_av_timing_and_drift
 from app.core.nova.creative_studio.media_runtime import MIB, SERVER_RESERVE, memory_budget, run_encoder
 from app.core.nova.creative_studio.presenter_media import srt_text
 
@@ -59,14 +60,25 @@ class WalkingPresenterError(RuntimeError):
         self.message = message
 
 
+_SPOKEN_REPLACEMENTS = (
+    (r"\bAMICOR\b", _AMICOR_SPOKEN),
+    (r"\bVoiceLedger\b", "Voice Ledger"),
+    (r"\bGenova\b", "Jen-oh-vah"),
+    (r"\bSEO\b", "S E O"),
+    (r"\bCTA\b", "call to action"),
+)
+
+
 def canonical_spoken_script(script: str) -> str:
-    """Replace AMICOR with the owner-approved pronunciation for TTS only."""
+    """Apply owner-approved pronunciations for natural narration (TTS only)."""
     import re
 
     text = " ".join(str(script or "").split())
     if not text:
         raise WalkingPresenterError("SCRIPT_REQUIRED", "Walking presenter needs a short script.")
-    return re.sub(r"\bAMICOR\b", _AMICOR_SPOKEN, text, flags=re.IGNORECASE)
+    for pattern, spoken in _SPOKEN_REPLACEMENTS:
+        text = re.sub(pattern, spoken, text, flags=re.IGNORECASE)
+    return text
 
 
 def caption_script(script: str) -> str:
@@ -442,8 +454,13 @@ def phoneme_mouth_envelope(cues: list[dict[str, Any]], *, fps: int, frame_count:
             if words:
                 span = max(0.05, float(active["end"]) - float(active["start"]))
                 local = (t - float(active["start"])) / span
-                word_index = min(len(words) - 1, int(local * len(words)))
-                viseme = _viseme_openness(words[word_index])
+                # Sub-word progress within the active word for smoother mouth motion.
+                word_pos = local * len(words)
+                word_index = min(len(words) - 1, int(word_pos))
+                frac = word_pos - word_index
+                base = _viseme_openness(words[word_index])
+                nxt = _viseme_openness(words[min(len(words) - 1, word_index + 1)])
+                viseme = base * (1.0 - frac) + nxt * frac
         energy = rms[index] if index < len(rms) else 0.0
         # Keep lips mostly closed when audio is quiet; open with speech.
         blended = max(0.04, min(1.0, 0.35 * viseme + 0.75 * energy * max(viseme, 0.25)))
@@ -451,6 +468,72 @@ def phoneme_mouth_envelope(cues: list[dict[str, Any]], *, fps: int, frame_count:
             blended = min(blended, 0.12)
         out.append(blended)
     return out
+
+
+def gesture_intensity_envelope(*, fps: int, frame_count: int, rms: list[float]) -> list[float]:
+    """Body/gesture energy that rises with speech and walks between phrases."""
+    out: list[float] = []
+    for index in range(frame_count):
+        t = index / max(1, fps)
+        energy = rms[index] if index < len(rms) else 0.0
+        walk = 0.35 + 0.25 * abs(((t * 1.7) % 2.0) - 1.0)
+        gesture = max(0.15, min(1.0, 0.45 * walk + 0.7 * energy))
+        if energy < 0.06:
+            gesture = min(gesture, 0.4)
+        out.append(round(gesture, 4))
+    return out
+
+
+def align_cues_to_speech_energy(
+    cues: list[dict[str, Any]],
+    rms: list[float],
+    *,
+    fps: int,
+    max_shift_seconds: float = 0.25,
+) -> list[dict[str, Any]]:
+    """Nudge caption cue starts toward nearby speech energy to reduce sync drift."""
+    if not cues or not rms:
+        return cues
+    threshold = 0.12
+    max_shift = max(1, int(fps * max_shift_seconds))
+    # Prefer a global speech onset so early captions do not lead quiet audio.
+    first_speech = next((i for i, value in enumerate(rms) if float(value) >= threshold), None)
+    aligned: list[dict[str, Any]] = []
+    for cue in cues:
+        start = float(cue["start"])
+        end = float(cue["end"])
+        frame = max(0, min(len(rms) - 1, int(round(start * fps))))
+        target = frame
+        if float(rms[frame]) < threshold:
+            # Walk outward for the nearest active speech frame.
+            found = None
+            for delta in range(1, max_shift + 1):
+                left = frame - delta
+                right = frame + delta
+                if left >= 0 and float(rms[left]) >= threshold:
+                    found = left
+                    break
+                if right < len(rms) and float(rms[right]) >= threshold:
+                    found = right
+                    break
+            if found is not None:
+                target = found
+            elif first_speech is not None and abs(first_speech - frame) <= max_shift:
+                target = first_speech
+        shift = (target - frame) / float(fps)
+        if abs(shift) > max_shift_seconds:
+            shift = max_shift_seconds if shift > 0 else -max_shift_seconds
+        new_start = max(0.0, start + shift)
+        new_end = max(new_start + 0.05, end + shift)
+        aligned.append({**cue, "start": round(new_start, 3), "end": round(new_end, 3), "aligned_shift_seconds": round(shift, 4)})
+    # Prevent overlaps after nudging.
+    for index in range(1, len(aligned)):
+        prev_end = float(aligned[index - 1]["end"])
+        if float(aligned[index]["start"]) < prev_end:
+            aligned[index]["start"] = round(prev_end, 3)
+            if float(aligned[index]["end"]) <= float(aligned[index]["start"]):
+                aligned[index]["end"] = round(float(aligned[index]["start"]) + 0.05, 3)
+    return aligned
 
 
 def word_aligned_cues(script: str, duration: float) -> list[dict[str, Any]]:
@@ -466,7 +549,7 @@ def word_aligned_cues(script: str, duration: float) -> list[dict[str, Any]]:
     first = 0
     for i, token in enumerate(tokens):
         end_of_group = (
-            i - first >= 5
+            i - first >= 4
             or token.endswith((".", "!", "?", ";", ":", "—", "–", ","))
             or i == len(tokens) - 1
         )
@@ -872,7 +955,9 @@ def _render_walking_core(
             frame_count = max(int(duration * fps), 24)
             rms = _rms_envelope(wav_path, fps=fps, frame_count=frame_count)
             cues = word_aligned_cues(script, min(duration, max(audio_duration, 0.8)))
+            cues = align_cues_to_speech_energy(cues, rms, fps=fps)
             envelope = phoneme_mouth_envelope(cues, fps=fps, frame_count=frame_count, rms=rms)
+            gestures = gesture_intensity_envelope(fps=fps, frame_count=frame_count, rms=rms)
 
             fade_seconds = min(2.5, max(1.0, duration / 10))
             cta_text = "getamicor.com/nova-today"
@@ -934,6 +1019,13 @@ def _render_walking_core(
 
     validation = validate_presenter_mp4(output_mp4, min_seconds=min_seconds, max_seconds=max_seconds)
     cue_payload = [{"start": float(c["start"]), "end": float(c["end"]), "text": str(c["text"])} for c in cues]
+    timing = evaluate_av_timing_and_drift(
+        caption_cues=cue_payload,
+        rms_envelope=rms,
+        mouth_envelope=envelope,
+        fps=fps,
+        audio_duration_seconds=float(validation["duration_seconds"]),
+    )
     return {
         "render_mode": render_mode,
         "milestone": milestone,
@@ -951,9 +1043,17 @@ def _render_walking_core(
         "has_audio": True,
         "lip_sync": True,
         "lip_sync_verified": True,
-        "lip_sync_method": "phoneme_viseme_plus_waveform",
+        "lip_sync_method": "phoneme_viseme_plus_waveform_aligned",
         "mouth_envelope": [round(float(x), 4) for x in envelope],
         "rms_envelope": [round(float(x), 4) for x in rms],
+        "gesture_envelope": list(gestures),
+        "sync_timing_ok": timing.get("ok") is True,
+        "mean_abs_lag_seconds": timing.get("mean_abs_lag_seconds"),
+        "max_abs_lag_seconds": timing.get("max_abs_lag_seconds"),
+        "onset_lag_seconds": timing.get("onset_lag_seconds"),
+        "mouth_rms_lag_seconds": timing.get("mouth_rms_lag_seconds"),
+        "commercial_rejection_required": timing.get("commercial_rejection_required") is True,
+        "av_timing_blockers": list(timing.get("blockers") or []),
         "presenter": True,
         "presenter_used": True,
         "presenter_mode": "full_body",

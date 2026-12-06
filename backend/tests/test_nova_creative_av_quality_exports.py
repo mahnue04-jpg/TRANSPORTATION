@@ -6,11 +6,15 @@ from __future__ import annotations
 
 from app.core.nova.creative_studio.av_quality import (
     apply_av_gate_to_metadata,
+    evaluate_av_timing_and_drift,
     evaluate_caption_alignment,
     evaluate_lip_sync_cues,
     evaluate_motion_and_character,
     evaluate_narration_quality,
     run_av_quality_gate,
+)
+from app.core.nova.creative_studio.short_real_video_acceptance import (
+    prepare_short_real_video_acceptance,
 )
 from app.core.nova.creative_studio.commercial_templates import (
     list_commercial_templates,
@@ -45,8 +49,9 @@ def _cues_for(script: str, duration: float = 5.0) -> list[dict]:
 def _pass_meta(**overrides):
     cues = _cues_for(SCRIPT, 5.0)
     n = 48
-    rms = [0.05 + (0.6 if i % 3 else 0.02) for i in range(n)]
-    mouth = [min(1.0, r * 1.1) for r in rms]
+    # Continuous speech energy with mild variation so lip-sync correlation is defined.
+    rms = [0.42 + (0.28 if i % 4 == 0 else 0.08) for i in range(n)]
+    mouth = [min(1.0, r * 1.05) for r in rms]
     meta = {
         "pipeline": "presenter_30s",
         "presenter_used": True,
@@ -169,19 +174,74 @@ def test_synthetic_fixture_never_commercial():
 
 def test_commercial_templates_cover_required_products():
     listing = list_commercial_templates()
-    assert listing["count"] == 5
+    assert listing["count"] == 8
     for key in (
         "operations_agent",
         "voiceledger_pro",
         "growth_agent",
         "ai_receptionist",
         "work_and_revenue",
+        "nova_today",
+        "amicor_delivery",
+        "amicor_health",
     ):
         prepared = prepare_commercial_template(key)
         assert prepared["status"] == "READY_FOR_OWNER_REVIEW"
         assert prepared["paid_generation_authorized"] is False
         assert prepared["av_requirements"]["lip_sync"] is True
         assert len(prepared["scenes"]) == 6
+
+
+def test_measurable_timing_and_drift_rejects_large_lag():
+    cues = _cues_for(SCRIPT, 5.0)
+    n = 48
+    # Speech energy delayed ~0.5s vs captions → should reject.
+    rms = [0.02] * 12 + [0.7 if i % 3 == 0 else 0.2 for i in range(n - 12)]
+    mouth = [min(1.0, r * 1.05) for r in rms]
+    drift = evaluate_av_timing_and_drift(
+        caption_cues=cues,
+        rms_envelope=rms,
+        mouth_envelope=mouth,
+        fps=24,
+        audio_duration_seconds=5.0,
+        scene_boundaries=[0.0, 2.5, 5.0],
+        max_word_lag_seconds=0.15,
+        max_mean_abs_lag_seconds=0.10,
+    )
+    assert drift["commercial_rejection_required"] is True
+    assert drift["ok"] is False
+    assert drift["mean_abs_lag_seconds"] is not None
+
+
+def test_short_real_video_acceptance_exposes_exact_pricing():
+    from decimal import Decimal
+    from unittest.mock import patch
+
+    def adapter(cap: Decimal):
+        return {
+            "checked_cost_usd": "0.35",
+            "currency": "USD",
+            "network_contacted": False,
+            "unit": "second",
+            "unit_price": "0.07",
+            "endpoint_id": "fal-ai/kling-video/v1/standard/image-to-video",
+        }
+
+    with patch("app.core.nova.creative_studio.private_object_storage.enabled", return_value=True), patch(
+        "app.core.nova.creative_studio.private_object_storage.verify_bucket_ready",
+        return_value=None,
+    ):
+        package = prepare_short_real_video_acceptance(quote_adapter=adapter)
+    assert package["mode"] == "SHORT_REAL_VIDEO_ACCEPTANCE_PREPARE"
+    assert package["status"] == "READY_FOR_OWNER_COST_APPROVAL"
+    pricing = package["exact_provider_pricing"]
+    assert pricing["endpoint_id"].startswith("fal-ai/kling")
+    assert pricing["unit_price_usd"] == "0.07"
+    assert pricing["checked_cost_usd"] == "0.35"
+    assert pricing["max_cost_usd"] == "1.00"
+    assert package["paid_execution_authorized"] is False
+    assert package["full_30s_authorized"] is False
+    assert "Approve one five-second" in package["generation_cost_estimate"]["approval_phrase_required"]
 
 
 def test_platform_exports_cover_all_channels_and_block_on_av_failure():

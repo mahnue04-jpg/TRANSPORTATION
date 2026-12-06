@@ -26,6 +26,9 @@ from app.core.nova.creative_studio.commercial_runbook import (
 )
 from app.core.nova.creative_studio.commercial_templates import list_commercial_templates
 from app.core.nova.creative_studio.platform_exports import prepare_platform_export_package
+from app.core.nova.creative_studio.short_real_video_acceptance import (
+    prepare_short_real_video_acceptance,
+)
 from app.core.nova.creative_studio.studio_checkout import (
     CUSTOMER_PRICE_USD,
     RENDER_COST_CEILING_USD,
@@ -431,6 +434,15 @@ def prepare_amicor_commercial_30s(
         av_quality_ok=av_gate.get("ok") is True,
     )
     templates = list_commercial_templates()
+    short_acceptance = prepare_short_real_video_acceptance(
+        quote_adapter=quote_adapter,
+        asset_metadata=asset_metadata,
+        private_ref=private_ref,
+        owner_id=owner_id,
+        project_id=project_id,
+        sha256=sha256,
+        require_private_storage=True,
+    )
 
     spend_blockers = list(dict.fromkeys([
         *list(cost.get("blockers") or []),
@@ -493,6 +505,8 @@ def prepare_amicor_commercial_30s(
         "playback_validation": playback,
         "platform_exports": platform_exports,
         "commercial_templates": templates,
+        "short_real_video_acceptance": short_acceptance,
+        "requires_short_acceptance_before_full_30s": True,
         "offline_synthetic_fixture": offline_fixture,
         "synthetic_fixture_is_not_commercial": True,
         "owner_approvals": approvals,
