@@ -1,6 +1,7 @@
 AMICOR Nova Operations — supervised customer intake gap fill (#558 Scope B)
 Branch: cursor/operations-intake-entitlement-9c64
 Base: release/operations-live-catalog-20261126 @ deadfa011af3741a068fae6cd3558489723ee2f4
+Head: ebe98d8154e2c696d6c121462cef64a0c714ca01
 Zone: America/Chicago
 Generated: 2026-12-06
 
