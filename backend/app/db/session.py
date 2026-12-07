@@ -119,6 +119,9 @@ def init_platform_db() -> None:
     """
     from app.db import models  # noqa: F401 — registers models with Base.metadata
     from app.core.nova.synapse import models as nova_synapse_models  # noqa: F401
+    from app.core.nova.snap_preview_gate import snap_test_preview_enabled
+    if snap_test_preview_enabled():
+        from app.core.nova.snap import models as nova_snap_models  # noqa: F401
     from app.core.nova.language import models as nova_language_models  # noqa: F401
     from app.core.nova.workspace import models as nova_workspace_models  # noqa: F401
     from app.core.nova.communications import models as nova_communications_models  # noqa: F401
@@ -129,7 +132,9 @@ def init_platform_db() -> None:
     os.makedirs(os.path.dirname(_db_filename), exist_ok=True)
     payment_alembic_only = {"amicor_customer_payments", "amicor_customer_payment_events"}
     tables = omit_casting_tables(
-        table for table in Base.metadata.sorted_tables if table.name not in payment_alembic_only
+        table for table in Base.metadata.sorted_tables
+        if table.name not in payment_alembic_only
+        and (snap_test_preview_enabled() or not table.name.startswith("nova_snap_"))
     )
     Base.metadata.create_all(bind=engine, tables=tables)
     from app.core.nova.freight.schema_ensure import ensure_nova_freight_schema

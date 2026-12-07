@@ -78,6 +78,7 @@ from app import logging_utils                     # type: ignore
 from app.core.nova import router as nova_router, actions_router as nova_actions_router  # type: ignore
 from app.core.nova.freight.router import router as nova_freight_router  # type: ignore
 from app.core.nova.synapse.router import router as nova_synapse_router
+from app.core.nova.snap_preview_gate import snap_test_preview_enabled
 from app.core.nova.language.router import router as nova_language_router
 from app.core.nova.workspace.router import router as nova_workspace_router  # type: ignore
 from app.core.nova.communications.router import router as nova_communications_router  # type: ignore
@@ -485,6 +486,9 @@ app.include_router(assistant_execution_router)
 app.include_router(nova_freight_router)
 app.include_router(nova_workspace_router)
 app.include_router(nova_synapse_router)
+if snap_test_preview_enabled():
+    from app.core.nova.snap.router import router as nova_snap_router
+    app.include_router(nova_snap_router)
 app.include_router(nova_language_router)
 app.include_router(nova_communications_router)
 app.include_router(nova_government_router)
@@ -4006,6 +4010,12 @@ def serve_nova_workspace() -> Response:
 @app.get("/nova/synapse")
 def serve_nova_synapse() -> Response:
     return FileResponse(os.path.join(_static_dir, "nova-synapse", "index.html"), media_type="text/html")
+
+
+if snap_test_preview_enabled():
+    @app.get("/nova/snap")
+    def serve_nova_snap() -> Response:
+        return FileResponse(os.path.join(_static_dir, "nova-snap", "index.html"), media_type="text/html")
 
 
 @app.get("/nova/communications")
