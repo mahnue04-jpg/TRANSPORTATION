@@ -87,6 +87,11 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     })
 
     async def dispatch(self, request: Request, call_next: Callable) -> Response: # type: ignore
+        path = request.url.path.rstrip("/")
+        if path == "/static/nova-snap" or path.startswith("/static/nova-snap/"):
+            from app.core.nova.snap_preview_gate import snap_test_preview_enabled
+            if not snap_test_preview_enabled():
+                return Response(status_code=404, headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
         response = await call_next(request) # type: ignore
         headers = dict(self._HEADERS)
         if request.url.path in self._MASTER_DEMO_FRAME_PATHS:

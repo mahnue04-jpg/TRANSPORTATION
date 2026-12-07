@@ -426,6 +426,8 @@ def _headers(client: TestClient, email: str) -> dict[str, str]:
 @pytest.mark.skipif(not snap_test_preview_enabled(), reason="requires explicit local Snap test preview")
 def test_two_account_synthetic_journey(monkeypatch, tmp_path):
     monkeypatch.setenv("SNAP_MEDIA_DIR", str(tmp_path))
+    from app.db.session import init_platform_db
+    init_platform_db()
     ensure_auth_schema()
     seed_default_users()
     service.reset_limits()
