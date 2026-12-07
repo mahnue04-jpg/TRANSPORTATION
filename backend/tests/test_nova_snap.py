@@ -780,3 +780,31 @@ def test_ice_urls_drop_secrets_and_never_record_a_purchase(monkeypatch):
     assert member["turn_configured"] is True
     assert member["ice_servers"][1]["credential"] == "secret"
     assert "credential" not in status
+
+
+@pytest.mark.skipif(not snap_test_preview_enabled(), reason="requires explicit local Snap test preview")
+def test_snap_login_rejection_and_recovery_with_synthetic_account():
+    """Exercise the actual login failure seen in the hosted preview, locally only."""
+    from app.db.session import init_platform_db
+
+    init_platform_db()
+    ensure_auth_schema()
+    seed_default_users()
+    client = TestClient(app)
+    missing = client.post("/api/auth/login", json={
+        "email": "snap-unregistered@example.invalid", "password": SEED_PASSWORD,
+    })
+    assert missing.status_code == 401
+    incorrect = client.post("/api/auth/login", json={
+        "email": "dispatcher@amicor.local", "password": SEED_PASSWORD + "-incorrect",
+    })
+    assert incorrect.status_code == 401
+    assert missing.json()["detail"] == incorrect.json()["detail"]
+    for rejected in (missing, incorrect):
+        assert "access_token" not in rejected.json()
+        assert "refresh_token" not in rejected.json()
+    assert client.get("/api/nova/snap/conversations").status_code == 401
+    valid = _headers(client, "dispatcher@amicor.local")
+    assert client.get("/api/nova/snap/me", headers=valid).status_code == 200
+    assert client.get("/api/nova/snap/conversations", headers=valid).status_code == 200
+    assert client.get("/api/nova/snap/me", headers={"Authorization": "Bearer invalid-token"}).status_code == 401
