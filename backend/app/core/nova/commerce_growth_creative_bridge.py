@@ -363,6 +363,21 @@ def prepare_creative_commercial_brief_request(
             ),
         },
         "owner_approved": True,
+        "site_url": site_url,
+        "article_briefs": fields["briefs"],
+        "marketing_calendar": fields["calendar"],
+        "director_import": {
+            "compatible_with": "nova_ai_creative_director",
+            "import_endpoint": "/api/nova/creative/director/growth-plan",
+            "recommended_mode": "guided_studio",
+            "duration_seconds": duration_target,
+            "paid_generation_authorized": False,
+            "publication_authorized": False,
+            "note": (
+                "Paste this package into Creative Studio → Nova AI Creative Director "
+                "→ Import approved Growth strategy. Prepare-only; no auto spend."
+            ),
+        },
         "paid_generation_authorized": False,
         "provider_submission_authorized": False,
         "customer_outreach_authorized": False,
