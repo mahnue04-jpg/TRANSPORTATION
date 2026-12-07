@@ -8,6 +8,7 @@ Provides:
   - log_provider_call()      : records provider latency to platform_provider_logs table
 """
 import logging
+import posixpath
 import re
 import time
 import uuid
@@ -87,11 +88,17 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     })
 
     async def dispatch(self, request: Request, call_next: Callable) -> Response: # type: ignore
-        path = request.url.path.rstrip("/")
-        if path == "/static/nova-snap" or path.startswith("/static/nova-snap/"):
+        # Cover both static mounts and the generic SPA fallback, not just the registered routes.
+        path = posixpath.normpath("/" + request.url.path.lstrip("/"))
+        if any(path == root or path.startswith(root + "/") for root in (
+            "/nova/snap", "/api/nova/snap", "/static/nova-snap", "/assets/nova-snap",
+        )):
             from app.core.nova.snap_preview_gate import snap_test_preview_enabled
             if not snap_test_preview_enabled():
-                return Response(status_code=404, headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+                return Response(status_code=404, headers={
+                    "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                    "X-Frame-Options": "DENY", "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+                })
         response = await call_next(request) # type: ignore
         headers = dict(self._HEADERS)
         if request.url.path in self._MASTER_DEMO_FRAME_PATHS:

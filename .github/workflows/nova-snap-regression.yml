@@ -40,12 +40,15 @@ jobs:
           NOVA_SNAP_TEST_PREVIEW: "0"
         run: python -m pytest -q tests/test_nova_snap_preview_gate.py tests/test_nova_snap_disabled.py
       - name: Run existing Snap tests with explicit local gate
+        if: ${{ !cancelled() }}
         env:
           NOVA_SNAP_TEST_PREVIEW: "1"
         run: python -m pytest -q tests/test_nova_snap.py
       - name: Run Snap browser-logic regressions
+        if: ${{ !cancelled() }}
         run: node --test tests/nova_snap_ui.test.cjs
       - name: Check related Home and Synapse modules
+        if: ${{ !cancelled() }}
         env:
           NOVA_SNAP_TEST_PREVIEW: "0"
         run: |
