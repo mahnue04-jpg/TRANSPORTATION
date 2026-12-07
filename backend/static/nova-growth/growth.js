@@ -492,13 +492,24 @@
   if ($("refresh-appointments")) $("refresh-appointments").addEventListener("click", () => refreshAppointments().catch((e) => setBanner(e.message)));
   if ($("refresh-readiness")) $("refresh-readiness").addEventListener("click", () => refreshReadiness().catch((e) => setBanner(e.message)));
   if ($("refresh-ci-products")) $("refresh-ci-products").addEventListener("click", () => refreshCiProducts().catch((e) => setBanner(e.message)));
+  async function runVoiceSimulator(payload) {
+    const out = $("voice-sim-out");
+    out.textContent = "Running labeled simulator…";
+    requireSession();
+    const data = await api("/api/nova/growth-agent/voice/simulator/run", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    out.textContent = JSON.stringify(data, null, 2);
+    setBanner(data.label || "SIMULATED — not proof of live phone operation", "ok");
+    await refreshAll();
+    return data;
+  }
+
   if ($("run-voice-sim")) {
     $("run-voice-sim").addEventListener("click", async () => {
-      const out = $("voice-sim-out");
-      out.textContent = "Running labeled simulator…";
       try {
-        requireSession();
-        const payload = {
+        await runVoiceSimulator({
           called_number: $("voice-called").value.trim(),
           caller_number: $("voice-caller").value.trim(),
           intent: $("voice-intent").value,
@@ -506,16 +517,66 @@
           service_code: $("voice-service").value.trim() || null,
           slot_start: $("voice-slot").value.trim() || null,
           simulated: true,
-        };
-        const data = await api("/api/nova/growth-agent/voice/simulator/run", {
-          method: "POST",
-          body: JSON.stringify(payload),
         });
-        out.textContent = JSON.stringify(data, null, 2);
-        setBanner(data.label || "SIMULATED — not proof of live phone operation", "ok");
-        await refreshAll();
       } catch (err) {
-        out.textContent = err.message;
+        $("voice-sim-out").textContent = err.message;
+        setBanner(err.message, "warn");
+      }
+    });
+  }
+  if ($("run-voice-one-call")) {
+    $("run-voice-one-call").addEventListener("click", async () => {
+      try {
+        const caller = $("voice-caller").value.trim() || "+15555550199";
+        const called = $("voice-called").value.trim() || "+15555550100";
+        const service = $("voice-service").value.trim() || "consult";
+        const slot = $("voice-slot").value.trim() || null;
+        // Controlled one-call acceptance sequence (simulator only — not a live call)
+        await runVoiceSimulator({
+          called_number: called,
+          caller_number: caller,
+          intent: "faq",
+          utterance: "What are your hours?",
+          simulated: true,
+          script: [
+            { event_type: "faq_answer", from_number: caller, question: "What are your hours?", SpeechResult: "What are your hours?" },
+            { event_type: "interrupt", from_number: caller, SpeechResult: "hold on" },
+            { event_type: "listening_complete", from_number: caller, SpeechResult: "done speaking" },
+            {
+              event_type: "capture_lead",
+              from_number: caller,
+              caller_name: "Simulator caller",
+            },
+            { event_type: "check_availability", from_number: caller, service_code: service },
+            {
+              event_type: "book",
+              from_number: caller,
+              service_code: service,
+              ...(slot ? { slot_start: slot } : {}),
+            },
+            { event_type: "create_handoff", from_number: caller, reason: "owner_escalation" },
+          ],
+        });
+      } catch (err) {
+        $("voice-sim-out").textContent = err.message;
+        setBanner(err.message, "warn");
+      }
+    });
+  }
+  if ($("download-export")) {
+    $("download-export").addEventListener("click", async () => {
+      try {
+        requireSession();
+        const data = await api("/api/nova/growth-agent/export");
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `growth-org-export-${new Date().toISOString().slice(0, 10)}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        setBanner("Org export downloaded (redacted). Not proof of live delivery.", "ok");
+      } catch (err) {
         setBanner(err.message, "warn");
       }
     });

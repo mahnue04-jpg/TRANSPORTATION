@@ -596,3 +596,11 @@ def test_interrupt_denied_after_handoff(db):
             growth_ops=ops,
         )
     assert exc.value.code == "VOICE_SESSION_CLOSED"
+
+def test_intent_listen_maps_to_listening_complete():
+    from app.core.nova.growth_agent.voice.ops import intent_to_event_type
+
+    assert intent_to_event_type("listen") == "listening_complete"
+    assert intent_to_event_type("listening") == "listening_complete"
+    assert intent_to_event_type("interrupt", "hold on") == "interrupt"
+    assert intent_to_event_type("missed_call") == "missed_call"

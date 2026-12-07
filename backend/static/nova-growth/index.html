@@ -174,7 +174,7 @@
         <label>Intent
           <select id="voice-intent">
             <option value="faq">FAQ</option>
-            <option value="listen">Natural listening</option>
+            <option value="listen">Natural listening (listening_complete)</option>
             <option value="interrupt">Interrupt</option>
             <option value="missed_call">Missed-call capture</option>
             <option value="book">Book appointment</option>
@@ -187,6 +187,7 @@
       </div>
       <div class="actions">
         <button type="button" id="run-voice-sim">Run simulator</button>
+        <button type="button" id="run-voice-one-call" class="secondary">Run one-call acceptance script</button>
       </div>
       <pre id="voice-sim-out" class="hint" aria-live="polite"></pre>
     </section>
@@ -231,6 +232,7 @@
         <button type="button" id="run-demo">Run synthetic demo</button>
         <button type="button" id="refresh-audit" class="secondary">Refresh audit</button>
         <button type="button" id="refresh-health" class="secondary">Health</button>
+        <button type="button" id="download-export" class="secondary">Download org export JSON</button>
       </div>
       <pre id="demo-out" class="hint" aria-live="polite"></pre>
     </section>

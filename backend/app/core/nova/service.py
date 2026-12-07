@@ -952,6 +952,32 @@ class NovaCoreService:
                 "surface": "dashboard",
                 "default_action": "Reduce non-critical runtime calls while degraded endpoints recover.",
             },
+            # Growth Agent / commercial NCI events (enterprise owner assignment compatible)
+            "growth.handoff.create": {
+                "category": "growth",
+                "surface": "nova_growth",
+                "default_action": "Acknowledge Growth handoff queue and assign an owner response.",
+            },
+            "growth.voice.missed_call": {
+                "category": "growth",
+                "surface": "nova_growth",
+                "default_action": "Review missed-call capture and schedule a consented callback.",
+            },
+            "growth.appointment.book": {
+                "category": "growth",
+                "surface": "nova_growth",
+                "default_action": "Confirm booked appointment appears on owner dashboard.",
+            },
+            "growth.commercial.readiness": {
+                "category": "revenue",
+                "surface": "nova_growth",
+                "default_action": "Review commercial readiness; live payments remain off until approved.",
+            },
+            "growth.revenue_reporting": {
+                "category": "revenue",
+                "surface": "nova_growth",
+                "default_action": "Owner-review revenue reporting stub; do not treat as billed revenue.",
+            },
         }
 
         recommendations: list[dict[str, Any]] = []
@@ -959,9 +985,20 @@ class NovaCoreService:
 
         for event in events:
             event_type = str(event.get("event_type") or "").strip().lower()
-            if not event_type or event_type not in mapping:
+            if not event_type:
                 continue
-            cfg = mapping[event_type]
+            cfg = mapping.get(event_type)
+            if cfg is None and event_type.startswith("growth."):
+                cfg = {
+                    "category": "growth",
+                    "surface": "nova_growth",
+                    "default_action": str(
+                        event.get("recommended_action")
+                        or "Review Growth activity in owner dashboard; no auto outreach."
+                    ),
+                }
+            if cfg is None:
+                continue
             severity = str(event.get("severity") or "info").lower()
             context_snapshot = dict(event.get("operational_context") or {})
             suggested_action = str(event.get("recommended_action") or cfg["default_action"])

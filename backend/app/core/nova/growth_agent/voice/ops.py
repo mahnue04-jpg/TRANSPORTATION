@@ -217,6 +217,8 @@ def intent_to_event_type(intent: str | None, utterance: str | None = None) -> st
         return "interrupt"
     if any(k in text for k in ("missed call", "missed_call", "no answer", "voicemail")):
         return "missed_call"
+    if raw in {"listen", "listening", "listening_complete"}:
+        return "listening_complete"
     if any(
         k in text
         for k in (
@@ -228,7 +230,7 @@ def intent_to_event_type(intent: str | None, utterance: str | None = None) -> st
             "finished",
         )
     ):
-        if "listening" in text or "speaking" in text:
+        if "listening" in text or "speaking" in text or "listen" in text:
             return "listening_complete"
         return "turn_complete"
     if any(k in text for k in ("hour", "faq", "price", "cost", "where", "what", "when", "general")):
