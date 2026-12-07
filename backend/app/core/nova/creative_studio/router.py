@@ -447,6 +447,469 @@ def first_shot_preflight(
         raise
 
 
+@router.get("/projects/{project_id}/commercial-acceptance-prepare")
+def commercial_acceptance_prepare(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Prepare-only commercial acceptance package. Never submits paid generation."""
+    from app.core.nova.creative_studio.commercial_acceptance import prepare_generation_acceptance
+    from app.core.nova.creative_studio.providers import _resolve_creative_media_url
+
+    _require_owner(user)
+    try:
+        service = get_service(db)
+        project = service._project_or_404(user.user_id, project_id)
+        quote = service.preflight_quote(user.user_id, project_id)
+        assets = service.store.list_assets(project_id, user.user_id)
+        scenes = service.store.list_scenes(project_id, user.user_id)
+        meta = dict(project.metadata or {})
+        video_assets = [
+            asset for asset in assets
+            if str(getattr(asset, "kind", "") or "") in {"video", "presenter_video"}
+        ]
+        latest = video_assets[-1] if video_assets else None
+        asset_meta = dict(getattr(latest, "metadata", None) or {}) if latest else {}
+        private_ref = None
+        sha256 = None
+        if latest is not None:
+            url = str(getattr(latest, "url", "") or "")
+            if url.startswith("private-studio-s3://"):
+                private_ref = url
+            sha256 = asset_meta.get("sha256") or asset_meta.get("content_sha256")
+        package = prepare_generation_acceptance(
+            scenes=scenes,
+            assets=assets,
+            provider_status=video_provider().status(),
+            budget_confirmed=quote.get("owner_budget_confirmed") is True,
+            media_resolver=_resolve_creative_media_url,
+            approved_presenter_image_asset_id=meta.get("approved_genova_image_asset_id"),
+            asset_metadata=asset_meta,
+            private_ref=private_ref,
+            owner_id=user.user_id,
+            project_id=project_id,
+            sha256=sha256 if isinstance(sha256, str) else None,
+        )
+        package["project_id"] = project_id
+        package["project_preflight"] = {
+            "owner_budget_confirmed": quote.get("owner_budget_confirmed") is True,
+            "estimated_total_usd": quote.get("estimated_total_usd"),
+            "paid_render_allowed": quote.get("paid_render_allowed"),
+        }
+        return package
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.get("/projects/{project_id}/commercial-pipeline-prepare")
+def commercial_pipeline_prepare(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Prepare-only end-to-end commercial pipeline. Never submits paid generation."""
+    from app.core.nova.creative_studio.commercial_pipeline import prepare_commercial_pipeline
+    from app.core.nova.creative_studio.providers import _resolve_creative_media_url
+
+    _require_owner(user)
+    try:
+        service = get_service(db)
+        project = service._project_or_404(user.user_id, project_id)
+        quote = service.preflight_quote(user.user_id, project_id)
+        assets = service.store.list_assets(project_id, user.user_id)
+        scenes = service.store.list_scenes(project_id, user.user_id)
+        meta = dict(project.metadata or {})
+        jobs = [
+            {"id": j.id, "kind": j.kind, "status": j.status}
+            for j in service.store.list_jobs(project_id, user.user_id)
+        ]
+        video_assets = [
+            asset for asset in assets
+            if str(getattr(asset, "kind", "") or "") in {"video", "presenter_video"}
+        ]
+        latest = video_assets[-1] if video_assets else None
+        asset_meta = dict(getattr(latest, "metadata", None) or {}) if latest else {}
+        project_state = {
+            "brief": meta.get("brief") or True,
+            "script": next((a.content for a in assets if a.kind == "script"), None),
+            "storyboard": next((a.content for a in assets if a.kind == "storyboard"), None),
+            "scenes": scenes,
+            "scene_jobs": jobs,
+            "narration": meta.get("approved_genova_narration") or meta.get("narration"),
+            "voiceover": next((a.content for a in assets if a.kind == "voiceover"), None),
+            "captions": next((a.content for a in assets if a.kind == "caption"), None),
+            "captions_burned_in": asset_meta.get("captions_burned_in"),
+            "subtitle_url": asset_meta.get("subtitle_url"),
+            "captions_sidecar_ready": asset_meta.get("captions_sidecar_ready"),
+            "master_export_ready": asset_meta.get("final_promo") is True,
+            "asset_metadata": asset_meta,
+            "private_ref": (
+                str(getattr(latest, "url", "") or "")
+                if latest and str(getattr(latest, "url", "") or "").startswith("private-studio-s3://")
+                else None
+            ),
+            "sha256": asset_meta.get("sha256") or asset_meta.get("content_sha256"),
+        }
+        return prepare_commercial_pipeline(
+            owner_id=user.user_id,
+            project_id=project_id,
+            project_state=project_state,
+            scenes=scenes,
+            assets=assets,
+            provider_status=video_provider().status(),
+            budget_confirmed=quote.get("owner_budget_confirmed") is True,
+            media_resolver=_resolve_creative_media_url,
+            asset_id=getattr(latest, "id", None),
+            sha256=project_state.get("sha256") if isinstance(project_state.get("sha256"), str) else None,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.get("/projects/{project_id}/commercial-owner-release-bundle")
+def commercial_owner_release_bundle(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Costed acceptance + deploy/rollback runbook. Never deploys or spends."""
+    from app.core.nova.creative_studio.commercial_runbook import build_owner_release_bundle
+
+    _require_owner(user)
+    try:
+        service = get_service(db)
+        service._project_or_404(user.user_id, project_id)
+        bundle = build_owner_release_bundle()
+        bundle["project_id"] = project_id
+        return bundle
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.get("/projects/{project_id}/short-real-video-acceptance")
+def short_real_video_acceptance(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Prepare-only short real-video acceptance with exact pricing. Never pays providers."""
+    from app.core.nova.creative_studio.short_real_video_acceptance import (
+        prepare_short_real_video_acceptance,
+    )
+
+    _require_owner(user)
+    try:
+        service = get_service(db)
+        service._project_or_404(user.user_id, project_id)
+        assets = service.store.list_assets(project_id, user.user_id)
+        video_assets = [
+            asset for asset in assets
+            if str(getattr(asset, "kind", "") or "") in {"video", "presenter_video"}
+        ]
+        latest = video_assets[-1] if video_assets else None
+        asset_meta = dict(getattr(latest, "metadata", None) or {}) if latest else {}
+        private_ref = None
+        sha256 = None
+        if latest is not None:
+            url = str(getattr(latest, "url", "") or "")
+            if url.startswith("private-studio-s3://"):
+                private_ref = url
+            sha256 = asset_meta.get("sha256") or asset_meta.get("content_sha256")
+        package = prepare_short_real_video_acceptance(
+            owner_id=user.user_id,
+            project_id=project_id,
+            asset_metadata=asset_meta,
+            private_ref=private_ref,
+            sha256=sha256 if isinstance(sha256, str) else None,
+        )
+        package["project_id"] = project_id
+        return package
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.get("/projects/{project_id}/amicor-commercial-30s-prepare")
+def amicor_commercial_30s_prepare(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Prepare-only complete 30s AMICOR commercial package. Never pays providers."""
+    from app.core.nova.creative_studio.amicor_commercial_30s import prepare_amicor_commercial_30s
+
+    _require_owner(user)
+    try:
+        service = get_service(db)
+        service._project_or_404(user.user_id, project_id)
+        assets = service.store.list_assets(project_id, user.user_id)
+        video_assets = [
+            asset for asset in assets
+            if str(getattr(asset, "kind", "") or "") in {"video", "presenter_video"}
+        ]
+        latest = video_assets[-1] if video_assets else None
+        asset_meta = dict(getattr(latest, "metadata", None) or {}) if latest else {}
+        private_ref = None
+        sha256 = None
+        if latest is not None:
+            url = str(getattr(latest, "url", "") or "")
+            if url.startswith("private-studio-s3://"):
+                private_ref = url
+            sha256 = asset_meta.get("sha256") or asset_meta.get("content_sha256")
+        package = prepare_amicor_commercial_30s(
+            owner_id=user.user_id,
+            project_id=project_id,
+            asset_metadata=asset_meta,
+            private_ref=private_ref,
+            sha256=sha256 if isinstance(sha256, str) else None,
+        )
+        package["project_id"] = project_id
+        return package
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.get("/projects/{project_id}/av-quality-gate")
+def project_av_quality_gate(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Run automatic AV quality checks. Failures block commercial approval."""
+    from pathlib import Path
+
+    from app.core.nova.creative_studio.media_evidence import run_media_backed_av_gate
+    from app.core.nova.creative_studio.providers import _resolve_creative_media_url
+
+    _require_owner(user)
+    try:
+        service = get_service(db)
+        project = service._project_or_404(user.user_id, project_id)
+        assets = service.store.list_assets(project_id, user.user_id)
+        video_assets = [
+            asset for asset in assets
+            if str(getattr(asset, "kind", "") or "") in {"video", "presenter_video"}
+        ]
+        latest = video_assets[-1] if video_assets else None
+        asset_meta = dict(getattr(latest, "metadata", None) or {}) if latest else {}
+        script = str(
+            asset_meta.get("approved_genova_narration")
+            or asset_meta.get("narration_script")
+            or (asset_meta.get("narration") or {}).get("script")
+            or getattr(project, "script", None)
+            or ""
+        )
+        local_mp4 = None
+        for candidate in (
+            asset_meta.get("local_mp4"),
+            asset_meta.get("video_path"),
+            getattr(latest, "url", None),
+        ):
+            if not candidate:
+                continue
+            resolved = Path(str(candidate)) if Path(str(candidate)).is_file() else _resolve_creative_media_url(str(candidate))
+            if resolved is not None and Path(resolved).is_file():
+                local_mp4 = Path(resolved)
+                break
+        media_gate = run_media_backed_av_gate(
+            script=script,
+            local_mp4=local_mp4,
+            metadata=asset_meta,
+            scene_count=int(asset_meta.get("scene_count") or len(getattr(project, "scenes", []) or []) or 0),
+        )
+        gate = media_gate["gate"]
+        stamped = media_gate["metadata"]
+        return {
+            "project_id": project_id,
+            "av_quality_gate": gate,
+            "media_hydrate": {
+                "media_present": media_gate["hydrate"].get("media_present"),
+                "evidence_source": media_gate["hydrate"].get("evidence_source"),
+                "paths": media_gate["hydrate"].get("paths"),
+                "blockers": media_gate["hydrate"].get("blockers"),
+            },
+            "commercial_approval_allowed": gate.get("commercial_approval_allowed") is True,
+            "stamped_metadata_flags": {
+                "av_quality_ok": stamped.get("av_quality_ok"),
+                "caption_alignment_ok": stamped.get("caption_alignment_ok"),
+                "lip_sync_verified": stamped.get("lip_sync_verified"),
+                "commercial_approval_allowed": stamped.get("commercial_approval_allowed"),
+                "lip_sync_evidence_source": stamped.get("lip_sync_evidence_source"),
+            },
+            "paid_execution_authorized": False,
+            "note": (
+                "AV quality gate re-probes on-disk MP4/WAV/SRT when available. "
+                "Failures block commercial approval. Prepare-only."
+            ),
+        }
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.get("/commercial-templates")
+def commercial_templates_list(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    from app.core.nova.creative_studio.commercial_templates import list_commercial_templates
+
+    _require_owner(user)
+    return list_commercial_templates()
+
+
+@router.get("/commercial-templates/{template_id}")
+def commercial_template_prepare(
+    template_id: str,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    from app.core.nova.creative_studio.commercial_templates import prepare_commercial_template
+
+    _require_owner(user)
+    return prepare_commercial_template(template_id)
+
+
+@router.get("/platform-export-profiles")
+def platform_export_profiles(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    from app.core.nova.creative_studio.platform_exports import list_platform_export_profiles
+
+    _require_owner(user)
+    return list_platform_export_profiles()
+
+
+@router.post("/projects/{project_id}/platform-exports-prepare")
+def platform_exports_prepare(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from pathlib import Path
+
+    from app.core.nova.creative_studio.media_evidence import run_media_backed_av_gate
+    from app.core.nova.creative_studio.platform_exports import prepare_platform_export_package
+    from app.core.nova.creative_studio.providers import _resolve_creative_media_url
+
+    _require_owner(user)
+    try:
+        service = get_service(db)
+        service._project_or_404(user.user_id, project_id)
+        assets = service.store.list_assets(project_id, user.user_id)
+        video_assets = [
+            asset for asset in assets
+            if str(getattr(asset, "kind", "") or "") in {"video", "presenter_video"}
+        ]
+        latest = video_assets[-1] if video_assets else None
+        asset_meta = dict(getattr(latest, "metadata", None) or {}) if latest else {}
+        script = str(
+            asset_meta.get("approved_genova_narration")
+            or asset_meta.get("narration_script")
+            or (asset_meta.get("narration") or {}).get("script")
+            or ""
+        )
+        local_mp4 = None
+        for candidate in (
+            asset_meta.get("local_mp4"),
+            asset_meta.get("video_path"),
+            getattr(latest, "url", None),
+        ):
+            if not candidate:
+                continue
+            resolved = Path(str(candidate)) if Path(str(candidate)).is_file() else _resolve_creative_media_url(str(candidate))
+            if resolved is not None and Path(resolved).is_file():
+                local_mp4 = Path(resolved)
+                break
+        media_gate = run_media_backed_av_gate(
+            script=script,
+            local_mp4=local_mp4,
+            metadata=asset_meta,
+        )
+        gate = media_gate["gate"]
+        package = prepare_platform_export_package(
+            source_metadata=media_gate["metadata"],
+            av_quality_ok=gate.get("ok") is True,
+        )
+        package["project_id"] = project_id
+        package["av_quality_gate"] = gate
+        package["media_hydrate"] = {
+            "media_present": media_gate["hydrate"].get("media_present"),
+            "evidence_source": media_gate["hydrate"].get("evidence_source"),
+            "paths": media_gate["hydrate"].get("paths"),
+        }
+        return package
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+class GrowthCreativeBridgeIn(BaseModel):
+    growth_package: dict[str, Any] = Field(default_factory=dict)
+    owner_approved: bool = False
+
+
+@router.post("/projects/{project_id}/growth-creative-bridge")
+def growth_creative_bridge(
+    project_id: str,
+    payload: GrowthCreativeBridgeIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Turn approved Growth strategies into Creative briefs. Prepare-only."""
+    from app.core.nova.creative_studio.growth_creative_bridge import build_commercial_brief_from_growth
+
+    _require_owner(user)
+    try:
+        service = get_service(db)
+        service._project_or_404(user.user_id, project_id)
+        result = build_commercial_brief_from_growth(
+            growth_package=payload.growth_package,
+            owner_approved=payload.owner_approved,
+        )
+        result["project_id"] = project_id
+        return result
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.get("/projects/{project_id}/project-recovery-plan")
+def project_recovery_plan(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Idempotent recovery plan for interrupted jobs. Never reposts paid work."""
+    from app.core.nova.creative_studio.project_recovery import plan_project_recovery
+
+    _require_owner(user)
+    try:
+        service = get_service(db)
+        service._project_or_404(user.user_id, project_id)
+        jobs = [
+            {
+                "id": getattr(job, "id", None),
+                "kind": getattr(job, "kind", None),
+                "status": getattr(job, "status", None),
+            }
+            for job in service.store.list_jobs(project_id, user.user_id)
+        ]
+        assets = [
+            {"url": getattr(asset, "url", None)}
+            for asset in service.store.list_assets(project_id, user.user_id)
+        ]
+        plan = plan_project_recovery(jobs=jobs, assets=assets)
+        plan["project_id"] = project_id
+        return plan
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
 @router.post("/projects/{project_id}/budget-confirm")
 def confirm_project_render_budget(
     project_id: str,

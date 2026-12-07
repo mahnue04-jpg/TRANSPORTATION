@@ -65,11 +65,24 @@ def _client(monkeypatch, service, tokens: dict[str, UserContext]):
 
 
 def _complete_metadata() -> dict:
+    n = 48
+    rms = [0.42 + (0.28 if i % 4 == 0 else 0.08) for i in range(n)]
+    mouth = [min(1.0, r * 1.05) for r in rms]
     return {
         "pipeline": "presenter_30s",
         "presenter_used": True,
         "presenter": True,
         "lip_sync": True,
+        "lip_sync_verified": True,
+        "lip_sync_evidence_source": "AUDIO_RMS_FROM_MEDIA",
+        "caption_alignment_ok": True,
+        "sync_timing_ok": True,
+        "commercial_rejection_required": False,
+        "quality_score": 90,
+        "quality_score_threshold": 75,
+        "quality_score_reject": False,
+        "av_quality_ok": True,
+        "commercial_approval_allowed": True,
         "render_mode": "local_walking_commercial_30s",
         "quality_state": "OWNER_REVIEW_READY",
         "visual_mode": "provider_motion",
@@ -78,6 +91,10 @@ def _complete_metadata() -> dict:
         "true_ai_motion_synthesis": True,
         "license_status": "GREEN",
         "provider_clearance": True,
+        "audio_present": True,
+        "has_audio": True,
+        "mouth_envelope": mouth,
+        "rms_envelope": rms,
         "narration": {"engine": "nova-neural", "license": "commercial-cleared"},
     }
 

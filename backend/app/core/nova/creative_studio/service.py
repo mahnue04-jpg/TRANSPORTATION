@@ -2677,8 +2677,13 @@ class CreativeStudioService(ShortDramaMixin):
             content=rendered.get("script") or "",
             status="GENERATED",
             metadata={
-                **{key: value for key, value in rendered.items() if key not in {"subtitle_path", "audio_path"}},
+                **dict(rendered),
                 "subtitle_url": subtitle_url,
+                "audio_url": audio_url,
+                # Keep on-disk sidecar paths so media_evidence can re-probe WAV/SRT.
+                "audio_path": rendered.get("audio_path") or str(output_path.with_suffix(".wav")),
+                "subtitle_path": rendered.get("subtitle_path") or str(output_path.with_suffix(".srt")),
+                "local_mp4": str(output_path),
                 "body_lipsync": True,
                 "captions_burned_in": True,
                 "quality_state": "OWNER_REVIEW_READY",
@@ -2852,8 +2857,13 @@ class CreativeStudioService(ShortDramaMixin):
         subtitle_url = public_prefix + "/" + output_path.with_suffix(".srt").name
         video_metadata = {
             "final_promo": True,
-            **{key: value for key, value in rendered.items() if key not in {"subtitle_path", "audio_path"}},
+            **dict(rendered),
             "subtitle_url": subtitle_url,
+            "audio_url": audio_url,
+            # Persist sidecar paths for media-backed AV re-probe (not commercial proof alone).
+            "audio_path": rendered.get("audio_path") or str(output_path.with_suffix(".wav")),
+            "subtitle_path": rendered.get("subtitle_path") or str(output_path.with_suffix(".srt")),
+            "local_mp4": str(output_path),
             "click_destination": click,
             "lip_sync": False,  # Local animation is not verified presenter lip-sync.
             "body_lipsync": False,
@@ -3116,8 +3126,12 @@ class CreativeStudioService(ShortDramaMixin):
             status="GENERATED",
             metadata={
                 "final_promo": True,
-                **{key: value for key, value in rendered.items() if key != "subtitle_path"},
+                **dict(rendered),
                 "subtitle_url": subtitle_url,
+                "audio_url": audio_url,
+                "audio_path": str(audio_path),
+                "subtitle_path": rendered.get("subtitle_path") or str(output_path.with_suffix(".srt")),
+                "local_mp4": str(output_path),
                 "click_destination": click,
                 "external_publishing": False,
                 "quality_state": "PREVIEW_ONLY",
@@ -3216,12 +3230,13 @@ class CreativeStudioService(ShortDramaMixin):
     ):
         """Authorize an owner-scoped remote MP4 download before opening bucket bytes."""
         from app.core.nova.creative_studio import private_object_storage as private_store
-        if part != "media":
-            raise CreativeStudioError("MEDIA_UNAVAILABLE", "Remote captions unavailable.", http_status=404)
         self._project_or_404(owner_id, project_id)
         asset = next((row for row in self.store.list_assets(project_id, owner_id) if row.id == asset_id), None)
         if asset is None or not str(asset.url or "").startswith("private-studio-s3://"):
+            # Local /media assets fall through to open_asset_file (including captions).
             return None
+        if part != "media":
+            raise CreativeStudioError("MEDIA_UNAVAILABLE", "Remote captions unavailable.", http_status=404)
         if asset.kind != "video":
             raise CreativeStudioError(
                 "MEDIA_UNAVAILABLE", "This private asset is not a downloadable video.",

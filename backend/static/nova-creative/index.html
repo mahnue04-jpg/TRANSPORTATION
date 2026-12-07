@@ -348,15 +348,15 @@
         </div>
       </div>
       <div class="actions wrap actions-dense" aria-label="Project generate steps">
-        <button type="button" data-action="script" class="secondary">3. Script</button>
-        <button type="button" data-action="caption" class="secondary">4. Caption</button>
-        <button type="button" data-action="storyboard" class="secondary">5. Storyboard</button>
-        <button type="button" data-action="image-prompt" class="secondary">6. Image prompt</button>
-        <button type="button" data-action="image" class="secondary">7. Image</button>
-        <button type="button" data-action="video" class="secondary">8. Generate Next AI Scene</button>
-        <button type="button" data-action="voice" class="secondary">9. Generate Voice</button>
+        <button type="button" id="action-script" data-action="script" class="secondary">3. Script</button>
+        <button type="button" id="action-caption" data-action="caption" class="secondary">4. Caption</button>
+        <button type="button" id="action-storyboard" data-action="storyboard" class="secondary">5. Storyboard</button>
+        <button type="button" id="action-image-prompt" data-action="image-prompt" class="secondary">6. Image prompt</button>
+        <button type="button" id="action-image" data-action="image" class="secondary">7. Image</button>
+        <button type="button" id="action-video" data-action="video" class="secondary">8. Generate Next AI Scene</button>
+        <button type="button" id="action-voice" data-action="voice" class="secondary">9. Generate Voice</button>
         <button type="button" id="build-final-promo" class="secondary">10. Final promo</button>
-        <button type="button" data-action="export" class="secondary">13. Export</button>
+        <button type="button" id="action-export" data-action="export" class="secondary">13. Export</button>
       </div>
       <pre id="output" class="output" aria-live="polite"></pre>
     </section>
@@ -412,22 +412,6 @@
           <button id="calendar-refresh" type="button" class="secondary">Refresh calendar</button>
         </div>
       </form>
-      <details class="studio-details" id="studio-guide-panel" open>
-        <summary>Nova Studio Guide — Video Creation Assistant</summary>
-        <p class="hint">Tell the Studio Guide what you want to create. It gives an actionable production outline based on your selected length and format. This initial guided assistant does not yet use a conversational AI model, generate footage, or make paid provider requests.</p>
-        <label>What would you like help creating?<textarea id="studio-guide-request" rows="3" maxlength="1000" placeholder="Help me plan a 10-minute educational video about..."></textarea></label>
-        <button type="button" id="studio-guide-help" class="secondary">Help me plan my video</button>
-        <div id="studio-guide-response" class="output" role="status" aria-live="polite"></div>
-        <h4>Ask Nova about your saved video plan</h4>
-        <p class="hint">Select a saved plan to ask Nova for script, chapter or production advice. AI conversation requires owner-enabled model access; otherwise Nova gives basic project guidance without charging a provider.</p>
-        <label>Saved plan<select id="studio-assistant-entry"><option value="">Select a saved plan</option></select></label>
-        <div id="studio-assistant-conversation" class="output" aria-live="polite"></div>
-        <label>Question to Nova<textarea id="studio-assistant-question" rows="2" maxlength="2000" placeholder="How can I improve my opening scene?"></textarea></label>
-        <button type="button" id="studio-assistant-send" class="secondary">Ask Nova Studio</button>
-        <button type="button" id="studio-assistant-propose-chapters" class="secondary">Suggest editable chapters</button>
-        <button type="button" id="studio-assistant-propose-storyboard" class="secondary">Suggest editable storyboard</button>
-        <p id="studio-assistant-feedback" class="hint" role="status"></p>
-      </details>
       <p id="calendar-feedback" class="hint" role="status" aria-live="polite"></p>
       <h3>Saved video plans</h3>
       <div id="calendar-list" class="list" aria-live="polite">Select a project to view its calendar.</div>
@@ -472,6 +456,66 @@
       </details>
       <div id="asset-list" class="list"></div>
     </section>
+      <aside class="creative-director-dock" id="creative-director-panel" aria-label="Nova AI Creative Director">
+        <header class="creative-director-header">
+          <div>
+            <p class="brand-kicker">NOVA AI CREATIVE DIRECTOR</p>
+            <h3>Production workspace assistant</h3>
+          </div>
+          <label class="creative-director-mode">Mode
+            <select id="creative-director-mode">
+              <option value="guided_studio" selected>Guided Studio</option>
+              <option value="automatic_studio">Automatic Studio</option>
+              <option value="professional_studio">Professional Studio</option>
+            </select>
+          </label>
+        </header>
+        <p class="hint">Persistent director beside your workspace. Describe a commercial, drama, movie, or social video. Nova recommends the next authorized step and highlights the matching control. Conversational AI uses owner-enabled model access when configured; otherwise deterministic guidance runs with no provider charge. Paid generation stays blocked without explicit owner approval.</p>
+        <div id="creative-director-next-action" class="creative-director-next" role="status" aria-live="polite">Select or create a project, then ask the Director what to do next.</div>
+        <div id="creative-director-conversation" class="output creative-director-conversation" aria-live="polite"></div>
+        <label>Talk to the Director<textarea id="creative-director-input" rows="3" maxlength="2000" placeholder="Plan a 30-second AMICOR Nova commercial for local service buyers..."></textarea></label>
+        <div class="actions wrap">
+          <button type="button" id="creative-director-send" class="btn-primary">Send to Director</button>
+          <button type="button" id="creative-director-voice" class="secondary" aria-pressed="false">Voice (browser)</button>
+          <button type="button" id="creative-director-plan" class="secondary">Build editable plan</button>
+          <button type="button" id="creative-director-apply-plan" class="secondary">Apply plan to form</button>
+          <button type="button" id="creative-director-execute-stage" class="secondary">Execute recommended stage</button>
+          <button type="button" id="creative-director-recover" class="secondary">Prepare project recovery</button>
+        </div>
+        
+        <details class="studio-details" id="creative-director-growth-panel">
+          <summary>Import approved Growth strategy (prepare-only)</summary>
+          <p class="hint">Paste an owner-approved Growth→Creative package JSON. Nova builds an editable commercial plan. No paid generation, outreach, or LIVE billing.</p>
+          <label>Growth package JSON<textarea id="creative-director-growth-json" rows="4" maxlength="20000" placeholder='{"owner_approved": true, "status": "READY_FOR_CREATIVE_OWNER_REVIEW", "creative_brief_request": {"topic": "..."}}'></textarea></label>
+          <button type="button" id="creative-director-import-growth" class="secondary">Convert Growth strategy to plan</button>
+        </details>
+        <div class="actions wrap">
+          <button type="button" id="creative-director-auto-run" class="secondary">Run Automatic Studio next stage</button>
+          <button type="button" id="creative-director-regen-scene" class="secondary">Prepare selective scene regeneration</button>
+          <button type="button" id="creative-director-short-acceptance" class="secondary">Prepare short real-video acceptance</button>
+          <button type="button" id="creative-director-commercial-30s" class="secondary">Prepare 30s AMICOR commercial package</button>
+          <button type="button" id="creative-director-exports" class="secondary">Prepare social exports &amp; secure downloads</button>
+        </div>
+        <p id="creative-director-auto-status" class="hint" role="status" aria-live="polite"></p>
+        <p id="creative-director-autosave-status" class="hint" role="status" aria-live="polite">Autosave: waiting for a draft.</p>
+        <details class="studio-details" id="studio-guide-panel" open>
+          <summary>Legacy Studio Guide + Ask Nova Studio (still available)</summary>
+          <p class="hint">These controls now route through the Creative Director when possible. Kept for existing workflows and saved calendar plans.</p>
+          <label>What would you like help creating?<textarea id="studio-guide-request" rows="3" maxlength="1000" placeholder="Help me plan a 10-minute educational video about..."></textarea></label>
+          <button type="button" id="studio-guide-help" class="secondary">Help me plan my video</button>
+          <div id="studio-guide-response" class="output" role="status" aria-live="polite"></div>
+          <h4>Ask Nova about your saved video plan</h4>
+          <label>Saved plan<select id="studio-assistant-entry"><option value="">Select a saved plan</option></select></label>
+          <div id="studio-assistant-conversation" class="output" aria-live="polite"></div>
+          <label>Question to Nova<textarea id="studio-assistant-question" rows="2" maxlength="2000" placeholder="How can I improve my opening scene?"></textarea></label>
+          <button type="button" id="studio-assistant-send" class="secondary">Ask Nova Studio</button>
+          <button type="button" id="studio-assistant-propose-chapters" class="secondary">Suggest editable chapters</button>
+          <button type="button" id="studio-assistant-propose-storyboard" class="secondary">Suggest editable storyboard</button>
+        </details>
+        <p id="studio-assistant-feedback" class="hint" role="status"></p>
+        <p id="creative-director-feedback" class="hint" role="status" aria-live="polite"></p>
+      </aside>
+      
   </main>
 
   <script src="/static/ux/sessionManager.js"></script>
@@ -486,6 +530,8 @@
   </script>
   <script src="/static/nova-creative/creative.js?v=project-open-after-create-20261113"></script>
   <script src="/static/nova-creative/calendar.js?v=20261108"></script>
+  <script src="/static/nova-creative/director.js?v=creative-director-acceptance-20261207"></script>
+  <a href="#creative-director-panel" id="creative-director-jump" class="creative-director-jump">Director</a>
 </body>
 </html>
 

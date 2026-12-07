@@ -63,6 +63,49 @@ def commercial_complete_allowed(metadata: dict[str, Any] | None) -> bool:
         return False
     if meta.get("provider_clearance") is not True:
         return False
+    # Automatic AV quality gate — fail closed until lip/caption/narration checks pass.
+    if meta.get("av_quality_ok") is not True:
+        return False
+    if meta.get("commercial_approval_allowed") is not True:
+        return False
+    if meta.get("fixture_kind") == "SYNTHETIC_OFFLINE_NOT_PROVIDER":
+        return False
+    if meta.get("lip_sync_verified") is not True:
+        return False
+    if meta.get("caption_alignment_ok") is not True:
+        return False
+    if meta.get("sync_timing_ok") is not True:
+        return False
+    if meta.get("commercial_rejection_required") is True:
+        return False
+    if meta.get("quality_score_reject") is True:
+        return False
+    evidence = str(meta.get("lip_sync_evidence_source") or "").strip().upper()
+    if evidence not in {"AUDIO_RMS_FROM_MEDIA", "PIXEL_FACE_FROM_MEDIA"}:
+        return False
+    mouth = meta.get("mouth_envelope")
+    rms = meta.get("rms_envelope")
+    if evidence == "AUDIO_RMS_FROM_MEDIA":
+        if not isinstance(mouth, list) or not isinstance(rms, list) or min(len(mouth), len(rms)) < 8:
+            return False
+    # Estimated word timing alone is never commercial lip-sync proof.
+    if (
+        meta.get("word_timestamps_verified") is not True
+        and str(meta.get("word_timing_mode") or "").casefold() in {
+            "estimated_char_weighted",
+            "estimated",
+        }
+        and evidence != "PIXEL_FACE_FROM_MEDIA"
+        and not (isinstance(mouth, list) and isinstance(rms, list) and min(len(mouth), len(rms)) >= 8)
+    ):
+        return False
+    score = meta.get("quality_score")
+    threshold = meta.get("quality_score_threshold")
+    try:
+        if score is None or float(score) < float(threshold if threshold is not None else 75):
+            return False
+    except (TypeError, ValueError):
+        return False
     return True
 
 

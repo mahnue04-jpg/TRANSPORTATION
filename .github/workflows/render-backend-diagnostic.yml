@@ -85,7 +85,8 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11.9"
+          # Pin minor series only — exact 3.11.9 builds are unavailable on ubuntu-26.04 runners.
+          python-version: "3.11"
 
       - name: Install backend dependencies
         run: |

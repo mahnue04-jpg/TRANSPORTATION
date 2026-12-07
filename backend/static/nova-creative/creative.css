@@ -346,3 +346,106 @@ button.btn-primary {
   margin-left: auto;
   white-space: nowrap;
 }
+
+/* Nova AI Creative Director — sticky side rail beside workspace */
+.studio-main {
+  max-width: 1280px;
+}
+@media (min-width: 1100px) {
+  .studio-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
+    gap: 1rem 1.25rem;
+    align-items: start;
+  }
+  .studio-main > *:not(.creative-director-dock) {
+    grid-column: 1;
+  }
+  .creative-director-dock {
+    grid-column: 2;
+    grid-row: 1 / span 80;
+  }
+}
+.creative-director-dock {
+  position: sticky;
+  top: 0.75rem;
+  z-index: 6;
+  background: linear-gradient(165deg, #f7f1e4 0%, #fffdf8 48%, #f3f7f5 100%);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 1rem;
+  margin: 1rem 0;
+  box-shadow: 0 12px 30px rgba(28, 25, 20, 0.07);
+  max-height: calc(100vh - 1.5rem);
+  overflow: auto;
+}
+.creative-director-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  justify-content: space-between;
+  align-items: end;
+  margin-bottom: 0.5rem;
+}
+.creative-director-header h3 {
+  margin: 0.15rem 0 0;
+}
+.creative-director-mode {
+  min-width: 180px;
+}
+.creative-director-next {
+  border: 1px solid #c9b896;
+  background: #fff8e8;
+  border-radius: 10px;
+  padding: 0.75rem 0.85rem;
+  margin: 0.65rem 0;
+  color: #3f3215;
+}
+.creative-director-conversation {
+  min-height: 7rem;
+  max-height: 14rem;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.director-highlight {
+  outline: 3px solid #0f5c4c !important;
+  outline-offset: 3px;
+  animation: director-pulse 1.4s ease-in-out 3;
+  box-shadow: 0 0 0 4px rgba(15, 92, 76, 0.15);
+}
+@keyframes director-pulse {
+  0%, 100% { outline-color: #0f5c4c; transform: translateY(0); }
+  50% { outline-color: #c9b896; transform: translateY(-1px); }
+}
+.creative-director-jump {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 20;
+  display: none;
+  padding: 0.65rem 0.95rem;
+  border-radius: 999px;
+  background: #0f5c4c;
+  color: #fff;
+  text-decoration: none;
+  font-weight: 600;
+  box-shadow: 0 8px 20px rgba(15, 92, 76, 0.28);
+}
+@media (max-width: 1099px) {
+  .creative-director-jump {
+    display: inline-block;
+  }
+  .creative-director-dock {
+    position: sticky;
+    top: 0.5rem;
+    max-height: none;
+  }
+  .creative-director-conversation {
+    max-height: 12rem;
+  }
+}
+@media (max-width: 720px) {
+  .creative-director-dock {
+    padding: 0.85rem;
+  }
+}
