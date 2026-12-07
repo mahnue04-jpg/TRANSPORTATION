@@ -96,6 +96,34 @@ test("growth authenticated read-only request",async()=>{
   for(const [k,v] of Object.entries({method:"GET",credentials:"same-origin",cache:"no-store",redirect:"error"}))assert.equal(h.calls[0].opts[k],v);
   assert.equal(h.calls[0].opts.headers.Authorization,"Bearer synthetic");
   assert.match(h.output.textContent,/Completed: 2/);assert.match(h.output.textContent,/scheduler activation are not verified/);
+  assert.match(h.output.textContent,/Creative Director import: Unavailable/);
+});
+test("growth surfaces Creative Director import when readiness payload is prepare-only",async()=>{
+  const director={
+    import_endpoint:"/api/nova/creative/director/growth-plan",
+    compatible_with:"nova_ai_creative_director",
+    status:"STAGING_PREPARE_ONLY",
+    paid_generation_authorized:false,
+    publication_authorized:false,
+  };
+  const h=growthHarness({body:{
+    ...growthData,
+    commercial_readiness:{
+      independently_verified:false,
+      production_ready:false,
+      stripe_live_authorized:false,
+      billing_authorized:false,
+      stripe_mode:"TEST",
+      status:"STAGING_PREPARE_ONLY",
+      creative_director_integration:director,
+    },
+    growth_creative_bridge_status:"RECORDED_UNVERIFIED",
+    growth_hosted_audit_delivery_status:"UNAVAILABLE",
+  }});
+  await h.click();
+  assert.match(h.output.textContent,/Creative Director import: STAGING_PREPARE_ONLY → \/api\/nova\/creative\/director\/growth-plan \(prepare-only\)/);
+  assert.match(h.output.textContent,/Growth→Creative bridge: RECORDED_UNVERIFIED/);
+  assert.match(h.output.textContent,/Hosted audit delivery: UNAVAILABLE/);
 });
 test("growth without login makes no request",async()=>{const h=growthHarness({auth:false});await h.click();assert.equal(h.calls.length,0);assert.match(h.output.textContent,/Sign in/);});
 for(const status of [401,403,404,503])test("growth unavailable "+status,async()=>{const h=growthHarness({status});await h.click();assert.match(h.output.textContent,/No counts shown/);assert.equal(h.button.disabled,false);});

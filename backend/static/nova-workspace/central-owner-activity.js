@@ -209,6 +209,19 @@
         if (hostedStatus === "RECORDED_UNVERIFIED" || hostedStatus === "UNAVAILABLE") {
           hostedLine = "Hosted audit delivery: " + hostedStatus + " (prepare-only)";
         }
+        const director = (data.commercial_readiness && data.commercial_readiness.creative_director_integration)
+          || (data.customer_acceptance_dashboard && data.customer_acceptance_dashboard.creative_director_integration)
+          || null;
+        let directorLine = "Creative Director import: Unavailable";
+        if (director && typeof director === "object" && !Array.isArray(director) &&
+            director.paid_generation_authorized === false &&
+            director.publication_authorized === false &&
+            typeof director.import_endpoint === "string" &&
+            director.compatible_with === "nova_ai_creative_director") {
+          directorLine = "Creative Director import: " +
+            (director.status || "prepare-only") +
+            " → " + director.import_endpoint + " (prepare-only)";
+        }
         setActivityStatus([
           "Commerce & Growth — authenticated staging records",
           "Recent records: " + data.recent_record_count,
@@ -219,6 +232,7 @@
           readinessLine,
           bridgeLine,
           hostedLine,
+          directorLine,
           "Records may be simulated. Live activity, payments and scheduler activation are not verified."
         ].join("\n"));
       } catch (_) {
