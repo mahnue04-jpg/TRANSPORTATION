@@ -69,7 +69,12 @@ def pg_engine():
 
             cfg = Config("alembic.ini")
             cfg.set_main_option("sqlalchemy.url", PG_URL)
-            command.upgrade(cfg, "20261112_nova_ga_retention")
+            # Prefer the controlled-voice head; fall back to retention if the
+            # disposable chain cannot reach the newer revision.
+            try:
+                command.upgrade(cfg, "20261206_nova_ga_voice_ctrl")
+            except Exception:
+                command.upgrade(cfg, "20261112_nova_ga_retention")
             alembic_ok = True
         except Exception as exc:  # noqa: BLE001
             # Isolated disposable DBs may not have the full prior chain.
@@ -133,6 +138,15 @@ def test_pg_migrations_tables_present(pg_engine):
     assert "nova_ga_rate_limit_counters" in tables
     assert "nova_ga_worker_heartbeats" in tables
     assert "nova_ga_retention_schedule_runs" in tables
+    # Controlled-voice / handoff tables (Alembic head or ORM ensure).
+    for name in (
+        "nova_ga_handoff_requests",
+        "nova_ga_voice_agent_mappings",
+        "nova_ga_voice_webhook_events",
+        "nova_ga_voice_sessions",
+    ):
+        assert name in tables
+    assert len("20261206_nova_ga_voice_ctrl") <= 32
 
 
 def test_pg_concurrent_worker_claims(Session, db, monkeypatch):

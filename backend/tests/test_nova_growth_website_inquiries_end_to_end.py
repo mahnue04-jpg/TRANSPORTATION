@@ -89,6 +89,7 @@ def test_website_inquiry_from_fake_cloudflare_kv_to_owner_http(monkeypatch):
         assert conversation["handler"] == "human"
         assert conversation["status"] == "handed_off"
         assert conversation["is_synthetic_demo"] is True
+        assert conversation["contact_id"]
         assert lead["source_key"] in conversation["messages"][0]["content"]
         assert len(conversation["messages"]) == 2
         assert client.post(handoff, json=payload).json() == conversation
@@ -111,6 +112,7 @@ def test_website_inquiry_from_fake_cloudflare_kv_to_owner_http(monkeypatch):
         assert customer.status_code == 200, customer.text
         assert customer.json()["is_synthetic_demo"] is False
         assert customer.json()["status"] == "handed_off"
+        assert customer.json()["contact_id"]
         assert key in customer.json()["messages"][0]["content"]
         assert client.post(handoff, json=payload).json() == customer.json()
         record["is_synthetic"] = True

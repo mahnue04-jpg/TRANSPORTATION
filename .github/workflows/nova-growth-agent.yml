@@ -5,7 +5,7 @@ name: Nova Growth Agent
 
 on:
   pull_request:
-    branches: [main, cursor/nova-growth-agent-mvp-1565, feature/workspace-growth-readonly-20261114, feature/growth-owner-website-inbox-api-20261115]
+    branches: [main, cursor/nova-growth-agent-mvp-1565, feature/workspace-growth-readonly-20261114, feature/growth-owner-website-inbox-api-20261115, feature/growth-consented-website-handoff-20261123]
     paths:
       - "backend/app/core/nova/growth_agent/**"
       - "backend/static/nova-growth/**"
@@ -16,11 +16,16 @@ on:
       - "backend/migrations/versions/20261112_nova_growth_agent_worker.py"
       - "backend/migrations/versions/20261112_nova_growth_agent_retention_schedule.py"
       - "backend/migrations/versions/20261118_nova_ga_campaign_review.py"
+      - "backend/migrations/versions/20261206_nova_ga_voice_ctrl.py"
       - "backend/tests/test_nova_growth_agent_*.py"
       - "backend/tests/test_nova_growth_campaign_migration_schema.py"
+      - "backend/tests/test_nova_growth_voice_migration_schema.py"
       - "backend/tests/test_nova_growth_owner_gate.py"
       - "backend/tests/test_nova_growth_website_inquiries_http.py"
       - "backend/tests/test_nova_growth_website_kv_source.py"
+      - "backend/tests/test_nova_growth_website_inquiries_end_to_end.py"
+      - "backend/tests/test_nova_growth_inquiry_crm_booking_journey.py"
+      - "backend/tests/test_nova_growth_voice_router_gates.py"
       - "backend/tests/test_nova_growth_staging_preflight.py"
       - "backend/tests/test_nova_growth_staging_start.py"
       - "backend/tests/test_nova_growth_isolated_lifespan.py"
@@ -83,11 +88,15 @@ jobs:
             tests/test_nova_growth_agent_worker_retention.py \
             tests/test_nova_growth_agent_campaign_preview.py \
             tests/test_nova_growth_agent_campaign_registry.py \
+            tests/test_nova_growth_agent_voice.py \
             tests/test_nova_growth_campaign_migration_schema.py \
+            tests/test_nova_growth_voice_migration_schema.py \
             tests/test_nova_growth_owner_gate.py \
             tests/test_nova_growth_website_inquiries_http.py \
             tests/test_nova_growth_website_kv_source.py \
             tests/test_nova_growth_website_inquiries_end_to_end.py \
+            tests/test_nova_growth_inquiry_crm_booking_journey.py \
+            tests/test_nova_growth_voice_router_gates.py \
             tests/test_nova_growth_staging_preflight.py \
             tests/test_nova_growth_private_schema_inventory.py \
             tests/test_nova_growth_staging_start.py \

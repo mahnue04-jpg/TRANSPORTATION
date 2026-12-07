@@ -952,6 +952,32 @@ class NovaCoreService:
                 "surface": "dashboard",
                 "default_action": "Reduce non-critical runtime calls while degraded endpoints recover.",
             },
+            # Growth Agent / commercial NCI events (enterprise owner assignment compatible)
+            "growth.handoff.create": {
+                "category": "growth",
+                "surface": "nova_growth",
+                "default_action": "Acknowledge Growth handoff queue and assign an owner response.",
+            },
+            "growth.voice.missed_call": {
+                "category": "growth",
+                "surface": "nova_growth",
+                "default_action": "Review missed-call capture and schedule a consented callback.",
+            },
+            "growth.appointment.book": {
+                "category": "growth",
+                "surface": "nova_growth",
+                "default_action": "Confirm booked appointment appears on owner dashboard.",
+            },
+            "growth.commercial.readiness": {
+                "category": "revenue",
+                "surface": "nova_growth",
+                "default_action": "Review commercial readiness; live payments remain off until approved.",
+            },
+            "growth.revenue_reporting": {
+                "category": "revenue",
+                "surface": "nova_growth",
+                "default_action": "Owner-review revenue reporting stub; do not treat as billed revenue.",
+            },
         }
 
         recommendations: list[dict[str, Any]] = []
@@ -959,9 +985,20 @@ class NovaCoreService:
 
         for event in events:
             event_type = str(event.get("event_type") or "").strip().lower()
-            if not event_type or event_type not in mapping:
+            if not event_type:
                 continue
-            cfg = mapping[event_type]
+            cfg = mapping.get(event_type)
+            if cfg is None and event_type.startswith("growth."):
+                cfg = {
+                    "category": "growth",
+                    "surface": "nova_growth",
+                    "default_action": str(
+                        event.get("recommended_action")
+                        or "Review Growth activity in owner dashboard; no auto outreach."
+                    ),
+                }
+            if cfg is None:
+                continue
             severity = str(event.get("severity") or "info").lower()
             context_snapshot = dict(event.get("operational_context") or {})
             suggested_action = str(event.get("recommended_action") or cfg["default_action"])
@@ -1025,6 +1062,24 @@ class NovaCoreService:
                 metadata={"workflow_success_target": workflow_target},
             ))
 
+        # Prefer Growth/commercial signals so enterprise owner assignment work is not
+        # crowded out by generic ops noise when truncating.
+        def _priority(rec: dict[str, Any]) -> tuple[int, int]:
+            category = str(rec.get("category") or "").lower()
+            event_types = " ".join(
+                str(x) for x in ((rec.get("metadata") or {}).get("event_type"),)
+            ).lower()
+            growthish = 0 if (
+                category in {"growth", "revenue"}
+                or event_types.startswith("growth.")
+                or "growth" in str(rec.get("impacted_surface") or "").lower()
+            ) else 1
+            sev = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}.get(
+                str(rec.get("operational_risk") or "").lower(), 5
+            )
+            return (growthish, sev)
+
+        recommendations.sort(key=_priority)
         return recommendations[:10]
 
     @classmethod
@@ -1034,7 +1089,21 @@ class NovaCoreService:
 
         detected_events = build_operational_events(context, fabric)
         published = nova_event_bus.publish_events(organization_id, detected_events)
-        live_events = list(published.get("events") or [])
+        # Include replayed verified product events (e.g. growth.*) already on the fabric,
+        # not only Health-detector publishes from this call.
+        published_batch = list(published.get("events") or [])
+        replayed = list(nova_event_bus.replay_events(organization_id, limit=80) or [])
+        seen_ids: set[str] = set()
+        live_events: list[dict[str, Any]] = []
+        for event in published_batch + replayed:
+            if not isinstance(event, dict):
+                continue
+            event_id = str(event.get("event_id") or "")
+            if event_id and event_id in seen_ids:
+                continue
+            if event_id:
+                seen_ids.add(event_id)
+            live_events.append(event)
         recommendations = cls._build_operational_recommendations(context, fabric, live_events)
 
         summary = (

@@ -36,6 +36,15 @@ def test_growth_page_served(client: TestClient) -> None:
     assert res.status_code == 200
     assert "Growth Agent" in res.text
     assert "Synthetic" in res.text or "synthetic" in res.text.lower()
+    # Customer-acceptance surfaces shipped on tip (not hosted until pin)
+    assert "AI Receptionist (simulator)" in res.text
+    assert "Commercial readiness" in res.text
+    assert "Handoff queue" in res.text
+    assert "Appointments" in res.text
+    assert "demo-report.js" in res.text
+    assert "Execute reminder (dry-run only)" in res.text
+    assert "Run one-call acceptance script" in res.text
+    assert "Download org export JSON" in res.text
 
 
 def test_flags_and_plans_authenticated(client: TestClient) -> None:

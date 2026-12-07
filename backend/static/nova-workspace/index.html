@@ -121,9 +121,11 @@
 </form>
 </article>
 </section>
+<section class="card" aria-label="Central Intelligence owner activity"><h2>Central Intelligence · Owner activity</h2><p class="hint">Read-only Work &amp; Revenue summary. Requires an authorized owner session. Recorded activity may include simulated entries.</p><button type="button" id="central-activity-refresh" class="secondary">Refresh owner activity</button><pre id="central-activity-output" role="status" aria-live="polite">No activity requested.</pre><h3>Cross-agent handoff rehearsal</h3><p class="hint">Synthetic staging demonstration only. No actual approvals, customer tasks or payment activity.</p><button type="button" id="central-handoff-refresh" class="secondary">Check synthetic handoff</button><pre id="central-handoff-output" role="status" aria-live="polite">No rehearsal requested.</pre></section>
 <section aria-label="Growth Agent read-only status" class="card" id="growth-readonly-panel">
-<h2>Growth Agent · Read-only status</h2>
-<p class="hint">Owner review preview. Checks authenticated Growth Agent API availability and record counts only. This does not enable customer chat, delivery, approvals, or agent-to-agent handoffs.</p>
+<h2>Growth Agent · Verified commercial progress</h2>
+<p class="hint">Owner review of authenticated Growth health, CRM counts, durable handoffs, commercial readiness, NCI growth.* events, and Central Intelligence commercial-products. Separate from the synthetic handoff rehearsal above. Does not enable live payments, telephony, or outbound delivery. Full CRM, booking, notes, and AI Receptionist simulator live in the Growth workspace.</p>
+<p class="hint"><a href="/nova/growth">Open Growth workspace</a> · Website inquiries stay on this page for owner review.</p>
 <button id="growth-readonly-refresh" class="secondary" type="button">Check Growth Agent status</button>
 <pre id="growth-readonly-result" role="status" aria-live="polite">Sign in and press Check Growth Agent status. No requests have been made.</pre>
 </section>
@@ -171,9 +173,10 @@
 <script src="/static/nova-workspace/languages.js?v=20261022.2"></script>
 <script src="/static/nova-workspace/speech.js?v=20261010.1"></script>
 <script src="/static/nova-workspace/workspace.js?v=20261010.1"></script>
-<script src="/static/nova-workspace/growth-readonly.js?v=20261114.1"></script>
+<script src="/static/nova-workspace/growth-readonly.js?v=20261207.1"></script>
 <script src="/static/nova-workspace/growth-website-inquiries.js?v=20261115.1"></script>
 
 <script src="/static/ux/novaVoiceControls.js?v=20261010.1"></script>
+<script src="/static/nova-workspace/central-owner-activity.js?v=20261124.2"></script>
 </body>
 </html>
