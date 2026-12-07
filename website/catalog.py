@@ -57,12 +57,51 @@ SERVICES = [
 
 PRODUCTS = [
     _item(
+        id="voiceledger-pro",
+        name="VoiceLedger Pro",
+        status="Free working preview",
+        table_status="FREE WORKING PREVIEW",
+        summary="Record income, expenses and business mileage in a browser-local ledger. Free hosted preview; paid standalone delivery is not enabled.",
+        claim="Working free browser preview. Entries stay on-device unless the user exports; browser voice support varies. No paid checkout or automatic cloud sync.",
+        href="https://voiceledger-pro-staging-v15.onrender.com/",
+        art="card-voiceledger.svg",
+        alt="Illustration of a ledger, mileage route and microphone controls. Conceptual artwork, not customer financial data.",
+        lead="VoiceLedger Pro",
+        group="software",
+    ),
+    _item(
+        id="cfss-budget-copilot",
+        name="CFSS Budget Co-Pilot",
+        status="Fictional-data preview",
+        table_status="FICTIONAL-DATA EVALUATION",
+        summary="Compare CFSS budget-model scenarios and monthly FMS spending using fictional figures only. Independent program review pending.",
+        claim="Working planning preview, not approved by Minnesota DHS or FMS. No actual participant data, eligibility decisions, payroll or payments.",
+        href="https://deploy-preview-564--grand-beignet-6447ea.netlify.app/cfss-copilot/",
+        art="card-cfss-copilot.svg",
+        alt="Illustration of a budget chart, document checklist and planning figures; not an official DHS or FMS statement.",
+        lead="CFSS Budget Co-Pilot",
+        group="software",
+    ),
+    _item(
+        id="nova-growth-agent",
+        name="Nova Growth Agent",
+        status="Development staging",
+        table_status="DEVELOPMENT STAGING",
+        summary="Owner CRM, consent-aware chat and booking prototypes in staging. No autonomous customer outreach or live messaging.",
+        claim="Working staging components under review; not a customer-live growth service. Paid providers and autonomous outreach are disabled.",
+        href="/early-access/?product=Nova%20Growth%20Agent",
+        art="card-growth-agent.svg",
+        alt="Conceptual growth workflow illustration with contact pipeline and appointment calendar. Not actual customer records.",
+        lead="Nova Growth Agent",
+        group="software",
+    ),
+    _item(
         id="nova-operations-agent",
         name="Nova Operations Agent",
-        status="Supervised release",
-        table_status="SUPERVISED RELEASE",
-        summary="Digital operations, research and task support with human review.",
-        claim="Public demo, account trial, and scoped digital work requests.",
+        status="Paid plans available",
+        table_status="PAID PLANS AVAILABLE",
+        summary="Self-service workspace from $9.99/month, plus scoped digital operations, research and managed task support with human review. No free trial.",
+        claim="Free scope check and four paid packages. Sign in to purchase; no free trial.",
         href="/nova-operations/",
         art="card-operations.jpg",
         alt="Conceptual illustration of a digital operations workspace with people reviewing a workflow. Not a live screenshot.",
@@ -222,9 +261,14 @@ def by_id(product_id: str) -> dict:
     raise KeyError(product_id)
 
 
+# Both tools now have canonical catalog cards and must not appear twice in lead dropdowns.
+INQUIRY_ONLY_LEAD_NAMES = ()
+
+
 def lead_names() -> list[str]:
     names = ["Business Services"]
     names.extend(product["lead"] for product in PRODUCTS)
+    names.extend(INQUIRY_ONLY_LEAD_NAMES)
     names.extend(OTHER_INQUIRIES)
     return names
 
@@ -241,6 +285,14 @@ def card_action(product: dict) -> tuple[str, str]:
     """Public card CTA. Available is not used until a product is independently verified as generally usable."""
     status = product["status"].lower()
     table = product["table_status"].lower()
+    if product["id"] == "voiceledger-pro":
+        return ("Try free preview", product["href"])
+    if product["id"] == "cfss-budget-copilot":
+        return ("Try fictional demo", product["href"])
+    if product["id"] == "nova-operations-agent":
+        return ("Compare plans and purchase", product["href"] + "#plans")
+    if product["id"] == "nova-growth-agent":
+        return ("Request early access", product["href"])
     unfinished = any(token in status for token in ("in development", "future hardware", "coming soon")) or "coming soon" in table
     if unfinished:
         return ("Join waitlist", "/early-access/?product=" + quote(product["lead"]))
@@ -351,6 +403,7 @@ def status_table() -> str:
 def inquiry_options() -> str:
     service = '<optgroup label="Business services"><option>Business Services</option></optgroup>'
     products = "".join("<option>" + _esc(product["lead"]) + "</option>" for product in PRODUCTS)
+    products += "".join("<option>" + _esc(name) + "</option>" for name in INQUIRY_ONLY_LEAD_NAMES)
     other = "".join("<option>" + _esc(name) + "</option>" for name in OTHER_INQUIRIES)
     return (
         service

@@ -1071,7 +1071,21 @@ class NovaCoreService:
 
         detected_events = build_operational_events(context, fabric)
         published = nova_event_bus.publish_events(organization_id, detected_events)
-        live_events = list(published.get("events") or [])
+        # Include replayed verified product events (e.g. growth.*) already on the fabric,
+        # not only Health-detector publishes from this call.
+        published_batch = list(published.get("events") or [])
+        replayed = list(nova_event_bus.replay_events(organization_id, limit=80) or [])
+        seen_ids: set[str] = set()
+        live_events: list[dict[str, Any]] = []
+        for event in published_batch + replayed:
+            if not isinstance(event, dict):
+                continue
+            event_id = str(event.get("event_id") or "")
+            if event_id and event_id in seen_ids:
+                continue
+            if event_id:
+                seen_ids.add(event_id)
+            live_events.append(event)
         recommendations = cls._build_operational_recommendations(context, fabric, live_events)
 
         summary = (

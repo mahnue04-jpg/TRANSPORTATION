@@ -968,7 +968,19 @@
   function mapNovaRecommendation(recommendation, surface) {
     const rec = recommendation && typeof recommendation === "object" ? recommendation : {};
     const targetSurface = String((rec.impacted_surface || rec.category || "")).toLowerCase();
-    if (surface && targetSurface && targetSurface.indexOf(String(surface).toLowerCase()) === -1 && targetSurface !== "operational_summaries") {
+    // Keep Growth / commercial NCI recommendations visible on enterprise owner boards.
+    const alwaysShow =
+      targetSurface === "operational_summaries" ||
+      targetSurface === "nova_growth" ||
+      targetSurface.indexOf("growth") !== -1 ||
+      String(rec.category || "").toLowerCase() === "growth" ||
+      String(rec.category || "").toLowerCase() === "revenue";
+    if (
+      surface &&
+      targetSurface &&
+      targetSurface.indexOf(String(surface).toLowerCase()) === -1 &&
+      !alwaysShow
+    ) {
       return null;
     }
     const reason = firstDefined(rec.reason, rec.summary, rec.suggested_action, "Operational recommendation");
