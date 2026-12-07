@@ -104,8 +104,9 @@ a{color:#087569}small{color:#566978}</style></head><body>
 <p>This is a Stripe <strong>test-mode</strong> transaction, not a real purchase.</p>
 <p id="status" role="status" aria-live="polite">Checking your test order status…</p>
 <p>If you paid successfully in test mode, the download is released only after
-our server verifies payment with Stripe. The current staging system queues
-delivery for manual review; it does not email files automatically.</p>
+our server verifies payment with Stripe. Delivery stays in the private TEST
+operator outbox (<code>python3 operator_outbox.py list|fulfill|recover</code>);
+this page never emails files or shows a download token.</p>
 <p><a href="https://voiceledger-pro-staging-v15.onrender.com/">Back to VoiceLedger free preview</a> <small>(hosted preview may lag the release candidate until redeployed)</small></p>
 <small>No customer finances are uploaded by this page. Keep your local ledger backup safe.</small>
 </main><script>

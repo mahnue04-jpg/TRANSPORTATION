@@ -434,9 +434,30 @@ class Commerce:
             raise CheckoutError("Unknown TEST checkout session.")
         with self.db() as db:
             row = db.execute("SELECT state FROM orders WHERE session_id=?", (session_id,)).fetchone()
+            outbox = db.execute(
+                "SELECT state, token FROM delivery_outbox WHERE session_id=?",
+                (session_id,),
+            ).fetchone()
         if not row:
             raise CheckoutError("Unknown TEST checkout session.")
-        return {"status": row["state"], "delivery": "manual_test_outbox_only"}
+        payload = {
+            "status": row["state"],
+            "delivery": "manual_test_outbox_only",
+            "outbox_state": outbox["state"] if outbox else None,
+            "needs_operator_recovery": bool(
+                outbox
+                and (
+                    outbox["state"] == "needs_operator_recovery"
+                    or (outbox["state"] == "queued" and not outbox["token"])
+                )
+            ),
+            "token_fingerprint": (
+                hashlib.sha256(outbox["token"].encode()).hexdigest()[:12]
+                if outbox and outbox["token"]
+                else None
+            ),
+        }
+        return payload
 
     def download(self, token: str) -> bytes:
         if not isinstance(token, str) or len(token) < 35 or len(token) > 128:
