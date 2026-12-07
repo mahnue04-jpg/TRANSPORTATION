@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 from sqlalchemy import and_, func, or_, text, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.auth import UserContext
@@ -107,8 +107,10 @@ def _label(db: Session, user_id: str) -> str:
     try:
         from app.db.models import User as PlatformUser
 
-        row = db.query(PlatformUser).filter(PlatformUser.id == user_id).one_or_none()
-    except Exception:
+        # A failed optional lookup must not poison the outer PostgreSQL transaction.
+        with db.begin_nested():
+            row = db.query(PlatformUser).filter(PlatformUser.id == user_id).one_or_none()
+    except SQLAlchemyError:
         return "Member"
     if row is None:
         return "Member"

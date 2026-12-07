@@ -15,6 +15,7 @@ from app.auth import UserContext
 from app.core.nova.snap import service
 from app.core.nova.snap.models import SnapMessage, SnapSignal
 from app.db.session import Base
+from app.db.models import User as PlatformUser
 
 _CI_URL = "postgresql+psycopg2://snapci:snapci@127.0.0.1:5432/snapci"
 
@@ -26,12 +27,16 @@ def pg_sessions(monkeypatch):
     engine = create_engine(_CI_URL, pool_size=8, max_overflow=0, connect_args={"options": "-c statement_timeout=10000 -c lock_timeout=5000"})
     tables = [table for table in Base.metadata.sorted_tables if table.name.startswith("nova_snap_")]
     assert tables
+    tables = [PlatformUser.__table__, *tables]
     Base.metadata.create_all(engine, tables=tables)
     service.reset_limits()
     monkeypatch.setattr(service, "_seq_indexes_ready", False)
     sessions = sessionmaker(bind=engine, autoflush=False)
     try:
         with sessions() as db:
+            for uid in ("owner", "peer"):
+                db.add(PlatformUser(id=uid, email=f"{uid}@example.invalid", hashed_password="not-a-login-hash", display_name=uid, organization_id="snap-ci-org", role="dispatcher"))
+            db.commit()
             service._ensure_seq_indexes(db)
         yield sessions
     finally:
@@ -107,3 +112,12 @@ def test_postgres_concurrent_call_signals_have_unique_order(pg_sessions):
     with pg_sessions() as db:
         rows = db.query(SnapSignal).filter_by(call_id=call_id).order_by(SnapSignal.seq).all()
         assert [row.seq for row in rows] == [1, 2, 3, 4, 5]
+
+
+def test_postgres_missing_optional_label_table_does_not_poison_transaction(pg_sessions):
+    from sqlalchemy import text
+    with pg_sessions() as db:
+        db.execute(text("DROP TABLE platform_users"))
+        db.commit()
+        assert service._label(db, "owner") == "Member"
+        assert db.execute(text("SELECT 1")).scalar_one() == 1
