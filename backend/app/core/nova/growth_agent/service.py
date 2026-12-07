@@ -1943,7 +1943,7 @@ class GrowthAgentService:
 
             handoffs_open = (
                 self._org_query(GaHandoffRequest, org_id)
-                .filter(GaHandoffRequest.status.in_(["open", "acked", "pending"]))
+                .filter(GaHandoffRequest.status.in_(["open", "acknowledged", "pending"]))
                 .count()
             )
         except Exception:  # noqa: BLE001

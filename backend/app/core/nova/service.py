@@ -1062,6 +1062,24 @@ class NovaCoreService:
                 metadata={"workflow_success_target": workflow_target},
             ))
 
+        # Prefer Growth/commercial signals so enterprise owner assignment work is not
+        # crowded out by generic ops noise when truncating.
+        def _priority(rec: dict[str, Any]) -> tuple[int, int]:
+            category = str(rec.get("category") or "").lower()
+            event_types = " ".join(
+                str(x) for x in ((rec.get("metadata") or {}).get("event_type"),)
+            ).lower()
+            growthish = 0 if (
+                category in {"growth", "revenue"}
+                or event_types.startswith("growth.")
+                or "growth" in str(rec.get("impacted_surface") or "").lower()
+            ) else 1
+            sev = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}.get(
+                str(rec.get("operational_risk") or "").lower(), 5
+            )
+            return (growthish, sev)
+
+        recommendations.sort(key=_priority)
         return recommendations[:10]
 
     @classmethod

@@ -72,8 +72,67 @@ def _classify_growth_events(events: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _assignment_progress(db: Session, organization_id: str) -> dict[str, Any]:
+    """Durable handoff + workflow approval counts (no PII)."""
+    from app.core.nova.growth_agent.models import GaHandoffRequest, GaWorkflowRun
+
+    handoffs = (
+        db.query(GaHandoffRequest)
+        .filter(GaHandoffRequest.organization_id == organization_id)
+        .all()
+    )
+    by_status: dict[str, int] = {}
+    for row in handoffs:
+        key = str(row.status or "unknown")
+        by_status[key] = by_status.get(key, 0) + 1
+    open_handoffs = sum(
+        by_status.get(status, 0) for status in ("open", "acknowledged", "pending")
+    )
+    awaiting = 0
+    try:
+        awaiting = (
+            db.query(GaWorkflowRun)
+            .filter(
+                GaWorkflowRun.organization_id == organization_id,
+                GaWorkflowRun.status == "awaiting_approval",
+            )
+            .count()
+        )
+    except Exception:  # noqa: BLE001
+        awaiting = 0
+    notes_with_text = 0
+    try:
+        from app.core.nova.growth_agent.models import GaContact
+
+        notes_with_text = (
+            db.query(GaContact)
+            .filter(
+                GaContact.organization_id == organization_id,
+                GaContact.notes.isnot(None),
+                GaContact.notes != "",
+            )
+            .count()
+        )
+    except Exception:  # noqa: BLE001
+        notes_with_text = 0
+    return {
+        "open_handoffs": open_handoffs,
+        "handoffs_by_status": by_status,
+        "handoffs_total": len(handoffs),
+        "workflow_runs_awaiting_approval": awaiting,
+        "leads_with_owner_notes": notes_with_text,
+        "synthetic": False,
+        "verified_records": True,
+    }
+
+
 def _durable_growth_records(db: Session, organization_id: str) -> dict[str, Any] | None:
     """Pull verified org-scoped counts from durable Growth tables (not simulations)."""
+    assignments: dict[str, Any] | None = None
+    try:
+        assignments = _assignment_progress(db, organization_id)
+    except Exception:  # noqa: BLE001
+        assignments = None
     try:
         from app.core.nova.growth_agent.service import GrowthAgentService
 
@@ -89,12 +148,23 @@ def _durable_growth_records(db: Session, organization_id: str) -> dict[str, Any]
                 "agent_disabled": health.get("agent_disabled"),
                 "live_flags": health.get("live_flags"),
             },
+            "assignments": assignments,
             "billed": False,
             "is_attribution": False,
             "verified_records": True,
         }
-    except Exception:  # noqa: BLE001 — fall back to event-bus-only view
-        return None
+    except Exception:  # noqa: BLE001 — still surface assignment progress when available
+        if assignments is None:
+            return None
+        return {
+            "source": "durable_postgres_or_sqlite_partial",
+            "analytics": None,
+            "health": None,
+            "assignments": assignments,
+            "billed": False,
+            "is_attribution": False,
+            "verified_records": True,
+        }
 
 
 def commercial_products_report(

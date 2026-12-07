@@ -73,3 +73,58 @@ def test_commercial_products_aggregates_growth_and_optional_vl(memory, monkeypat
     blob = json.dumps(report)
     assert "sk_live_" not in blob
     assert "whsec_" not in blob
+
+
+def test_commercial_products_includes_assignment_progress(memory, monkeypatch):
+    """Durable handoff/approval counts appear under growth durable_customer_records."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import StaticPool
+
+    from app.core.nova.growth_agent.handoff_queue import create_handoff
+    from app.core.nova.growth_agent.models import GaContact
+    from app.core.nova.growth_agent.schema_ensure import ensure_growth_agent_schema
+    from app.db.session import Base
+
+    monkeypatch.setenv("NOVA_GROWTH_AGENT_ENABLED", "true")
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    ensure_growth_agent_schema(bind=engine)
+    Session = sessionmaker(bind=engine)
+    db = Session()
+    org = "org-assign-ci"
+    try:
+        contact = GaContact(
+            id="ct-assign-1",
+            organization_id=org,
+            display_name="Owner Note Lead",
+            notes="Follow up Monday — owner instruction",
+            lead_state="new",
+        )
+        db.add(contact)
+        db.commit()
+        create_handoff(
+            db,
+            org_id=org,
+            contact_id="ct-assign-1",
+            reason="owner review",
+            summary="Needs owner decision",
+        )
+        db.commit()
+        report = commercial_products_report(db, org, limit=40)
+        durable = report["products"]["growth_agent"]["durable_customer_records"]
+        assert durable is not None
+        assignments = durable["assignments"]
+        assert assignments["synthetic"] is False
+        assert assignments["verified_records"] is True
+        assert assignments["open_handoffs"] >= 1
+        assert assignments["handoffs_total"] >= 1
+        assert assignments["leads_with_owner_notes"] >= 1
+        assert "workflow_runs_awaiting_approval" in assignments
+        assert report["commercial_sale"] == "BLOCKED"
+    finally:
+        db.close()
