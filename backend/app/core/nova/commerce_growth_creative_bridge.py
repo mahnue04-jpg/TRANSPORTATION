@@ -420,6 +420,11 @@ def commercial_readiness_summary(
         "creative_bridge": bridge_status or "UNAVAILABLE",
         "hosted_delivery": hosted_delivery_status or "UNAVAILABLE",
         "acceptance": acceptance_status or "UNAVAILABLE",
+        "creative_director": (
+            "RECORDED_UNVERIFIED"
+            if (bridge_status or "") == "RECORDED_UNVERIFIED"
+            else (bridge_status or "UNAVAILABLE")
+        ),
     }
     recorded = any(v == "RECORDED_UNVERIFIED" for v in labels.values())
     return {
@@ -433,6 +438,17 @@ def commercial_readiness_summary(
                 "proposed_price_minor": MONTHLY_MARKETING_MINOR,
                 "activation_status": "OWNER_REVIEW_REQUIRED",
             },
+        },
+        "creative_director_integration": {
+            "import_endpoint": "/api/nova/creative/director/growth-plan",
+            "compatible_with": "nova_ai_creative_director",
+            "status": labels["creative_director"],
+            "paid_generation_authorized": False,
+            "publication_authorized": False,
+            "note": (
+                "Approved Growth strategies import into Creative Director as editable "
+                "commercial plans only. No auto spend or outreach."
+            ),
         },
         "pipeline_labels": labels,
         "stripe_mode": "TEST",

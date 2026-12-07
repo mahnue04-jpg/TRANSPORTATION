@@ -119,7 +119,10 @@ def central_growth_summary(ledger, *, authorized_scope, now, limit=20):
                 "review": review_status,
                 "creative_bridge": bridge_status,
                 "hosted_delivery": hosted_status,
+                "creative_director": readiness.get("pipeline_labels", {}).get("creative_director")
+                or bridge_status,
             },
+            "creative_director_integration": readiness.get("creative_director_integration"),
             "independently_verified": False,
             "production_ready": False,
             "billing_authorized": False,
@@ -127,6 +130,7 @@ def central_growth_summary(ledger, *, authorized_scope, now, limit=20):
             "paid_generation_authorized": False,
             "note": (
                 "Staging customer-acceptance summary derived from ledger snapshots. "
+                "Creative Director import remains prepare-only. "
                 "Not live customer or payment metrics."
             ),
         },
