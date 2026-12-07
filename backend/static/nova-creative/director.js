@@ -48,6 +48,8 @@
   var listening = false;
   var autoRunning = false;
   var MODE_KEY = "amicor_nova_creative_director_mode";
+  var DRAFT_KEY = "amicor_nova_creative_director_draft_v1";
+  var autosaveTimer = null;
 
   function setFeedback(text) {
     var node = $("creative-director-feedback") || $("studio-assistant-feedback");
@@ -112,6 +114,67 @@
         select.value = saved;
       }
     } catch (_) {}
+  }
+
+  function setAutosaveStatus(text) {
+    var node = $("creative-director-autosave-status");
+    if (node) node.textContent = text || "";
+  }
+
+  function saveDraft(reason) {
+    try {
+      var payload = {
+        savedAt: new Date().toISOString(),
+        reason: reason || "interval",
+        mode: modeValue(),
+        history: history,
+        lastPlan: lastPlan,
+        lastNextAction: lastNextAction,
+        conversation: (($("creative-director-conversation") || {}).textContent || "").slice(0, 12000),
+        input: (($("creative-director-input") || {}).value || "").slice(0, 2000),
+        growthJson: (($("creative-director-growth-json") || {}).value || "").slice(0, 20000),
+        projectId: activeProjectId() || null
+      };
+      localStorage.setItem(DRAFT_KEY, JSON.stringify(payload));
+      setAutosaveStatus("Autosaved " + new Date().toLocaleTimeString() + " · draft only · not published");
+    } catch (_) {
+      setAutosaveStatus("Autosave unavailable in this browser session.");
+    }
+  }
+
+  function restoreDraft() {
+    try {
+      var raw = localStorage.getItem(DRAFT_KEY);
+      if (!raw) return;
+      var draft = JSON.parse(raw);
+      if (!draft || typeof draft !== "object") return;
+      if (draft.mode && $("creative-director-mode")) {
+        if ([].some.call($("creative-director-mode").options, function (opt) { return opt.value === draft.mode; })) {
+          $("creative-director-mode").value = draft.mode;
+          persistMode();
+        }
+      }
+      if (Array.isArray(draft.history)) history = draft.history.slice(-8);
+      if (draft.lastPlan) lastPlan = draft.lastPlan;
+      if (draft.lastNextAction) renderNextAction(draft.lastNextAction);
+      if (draft.conversation && $("creative-director-conversation") && !$("creative-director-conversation").textContent) {
+        $("creative-director-conversation").textContent = draft.conversation;
+      }
+      if (draft.input && $("creative-director-input") && !$("creative-director-input").value) {
+        $("creative-director-input").value = draft.input;
+      }
+      if (draft.growthJson && $("creative-director-growth-json") && !$("creative-director-growth-json").value) {
+        $("creative-director-growth-json").value = draft.growthJson;
+      }
+      setAutosaveStatus("Restored draft from " + (draft.savedAt || "previous session") + ". Review before executing stages.");
+    } catch (_) {
+      setAutosaveStatus("Could not restore draft.");
+    }
+  }
+
+  function scheduleAutosave(reason) {
+    if (autosaveTimer) clearTimeout(autosaveTimer);
+    autosaveTimer = setTimeout(function () { saveDraft(reason || "change"); }, 700);
   }
 
   function speak(text) {
@@ -302,6 +365,7 @@
       if (modeValue() === "automatic_studio" && data.next_action && data.next_action.automatic_execution_allowed) {
         await runAutomaticStudio({ force: true });
       }
+      scheduleAutosave("turn");
     } catch (err) {
       setFeedback(err.message || "Director could not answer.");
     } finally {
@@ -409,6 +473,82 @@
     }
   }
 
+  async function prepareShortAcceptance() {
+    var projectId = activeProjectId();
+    if (!projectId) {
+      setFeedback("Select a project before short real-video acceptance prepare.");
+      highlightButton("project-create-btn");
+      return;
+    }
+    try {
+      var packageJson = await api(
+        "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/short-real-video-acceptance"
+      );
+      appendConversation(
+        "Director",
+        "Short real-video acceptance prepared · status " + (packageJson.status || "READY") +
+        " · max $" + (((packageJson.generation_cost_estimate || {}).max_cost_usd) ||
+          ((packageJson.exact_pricing || {}).max_cost_usd) || "1.00") +
+        ". Exact owner phrase required before any paid staging shot. No provider submit."
+      );
+      setFeedback(packageJson.note || "Short acceptance prepare-only package ready.");
+      highlightButton("creative-director-short-acceptance");
+      scheduleAutosave("short-acceptance");
+    } catch (err) {
+      setFeedback(err.message || "Short acceptance prepare failed.");
+    }
+  }
+
+  async function prepareCommercial30s() {
+    var projectId = activeProjectId();
+    if (!projectId) {
+      setFeedback("Select a project before the 30s commercial package.");
+      highlightButton("project-create-btn");
+      return;
+    }
+    try {
+      var packageJson = await api(
+        "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/amicor-commercial-30s-prepare"
+      );
+      appendConversation(
+        "Director",
+        "30s AMICOR commercial package prepared · status " + (packageJson.status || "") +
+        " · paid generation " + (packageJson.paid_generation_authorized === true ? "AUTHORIZED" : "blocked") +
+        ". Media AV gates still enforce commercial approval."
+      );
+      setFeedback(packageJson.note || "30s commercial prepare-only package ready.");
+      highlightButton("creative-director-commercial-30s");
+      scheduleAutosave("commercial-30s");
+    } catch (err) {
+      setFeedback(err.message || "30s commercial prepare failed.");
+    }
+  }
+
+  async function prepareExports() {
+    var projectId = activeProjectId();
+    if (!projectId) {
+      setFeedback("Select a project before export prepare.");
+      highlightButton("project-create-btn");
+      return;
+    }
+    try {
+      var packageJson = await api(
+        "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/platform-exports-prepare",
+        { method: "POST", body: {} }
+      );
+      appendConversation(
+        "Director",
+        "Platform exports / secure download package prepared · status " + (packageJson.status || "READY") +
+        ". Publishing remains OFF."
+      );
+      setFeedback(packageJson.note || "Exports prepare-only package ready.");
+      highlightButton("creative-director-exports");
+      scheduleAutosave("exports");
+    } catch (err) {
+      setFeedback(err.message || "Export prepare failed.");
+    }
+  }
+
   async function regenScene() {
     var projectId = activeProjectId();
     if (!projectId) {
@@ -478,15 +618,23 @@
   function wire() {
     if (!$("creative-director-panel")) return;
     restoreMode();
+    restoreDraft();
     if ($("creative-director-mode")) {
       $("creative-director-mode").addEventListener("change", function () {
         persistMode();
+        scheduleAutosave("mode");
         refreshContext().then(function (data) {
           if (modeValue() === "automatic_studio" && data && data.next_action && data.next_action.automatic_execution_allowed) {
             runAutomaticStudio({ force: true });
           }
         });
       });
+    }
+    if ($("creative-director-input")) {
+      $("creative-director-input").addEventListener("input", function () { scheduleAutosave("input"); });
+    }
+    if ($("creative-director-growth-json")) {
+      $("creative-director-growth-json").addEventListener("input", function () { scheduleAutosave("growth"); });
     }
     if ($("creative-director-send")) {
       $("creative-director-send").addEventListener("click", function () {
@@ -502,6 +650,7 @@
         }
         applyPlanToForms(lastPlan);
         highlightButton("project-create-btn");
+        scheduleAutosave("apply-plan");
       });
     }
     if ($("creative-director-execute-stage")) {
@@ -515,6 +664,15 @@
     }
     if ($("creative-director-regen-scene")) {
       $("creative-director-regen-scene").addEventListener("click", regenScene);
+    }
+    if ($("creative-director-short-acceptance")) {
+      $("creative-director-short-acceptance").addEventListener("click", prepareShortAcceptance);
+    }
+    if ($("creative-director-commercial-30s")) {
+      $("creative-director-commercial-30s").addEventListener("click", prepareCommercial30s);
+    }
+    if ($("creative-director-exports")) {
+      $("creative-director-exports").addEventListener("click", prepareExports);
     }
     if ($("creative-director-recover")) $("creative-director-recover").addEventListener("click", recover);
     if ($("creative-director-voice")) $("creative-director-voice").addEventListener("click", toggleVoice);
@@ -539,7 +697,10 @@
     }
     window.addEventListener("nova-studio-project-selected", function () {
       refreshContext();
+      scheduleAutosave("project");
     });
+    window.addEventListener("beforeunload", function () { saveDraft("unload"); });
+    setInterval(function () { saveDraft("interval"); }, 20000);
     refreshContext();
   }
 

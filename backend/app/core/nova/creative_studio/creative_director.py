@@ -411,6 +411,87 @@ BUTTON_AUDIT: tuple[dict[str, Any], ...] = (
         "paid": False,
         "error_handling": "LIVE Stripe blocked; TEST only",
     },
+    {
+        "button_id": "creative-director-short-acceptance",
+        "label": "Prepare short real-video acceptance",
+        "intended_function": "Prepare ≤$1 five-second acceptance quote with exact owner phrase",
+        "destination": "#creative-director-feedback",
+        "stage": "short_acceptance_prepare",
+        "paid": False,
+        "error_handling": "Never submits provider; requires exact phrase before any paid shot",
+    },
+    {
+        "button_id": "creative-director-commercial-30s",
+        "label": "Prepare 30s AMICOR commercial package",
+        "intended_function": "Prepare-only 30s commercial acceptance + export gates",
+        "destination": "#creative-director-feedback",
+        "stage": "amicor_commercial_30s_prepare",
+        "paid": False,
+        "error_handling": "Media AV gate blocks commercial_complete on quality failure",
+    },
+    {
+        "button_id": "creative-director-exports",
+        "label": "Prepare social exports & secure downloads",
+        "intended_function": "Prepare platform exports, protected playback, secure downloads",
+        "destination": "#creative-director-feedback",
+        "stage": "platform_exports_prepare",
+        "paid": False,
+        "error_handling": "Prepare-only; publishing remains OFF",
+    },
+    {
+        "button_id": "select-second-commercial",
+        "label": "Select Second Commercial",
+        "intended_function": "Select or focus the 30s walking commercial project",
+        "destination": "#build-walking-commercial-30s",
+        "stage": "select_second_commercial",
+        "paid": False,
+        "error_handling": "Creates/selects project without spend",
+    },
+    {
+        "button_id": "accept-voice-license",
+        "label": "Accept voice license",
+        "intended_function": "Record voice license acceptance for the active project",
+        "destination": "voice license status",
+        "stage": "accept_voice_license",
+        "paid": False,
+        "error_handling": "Required before licensed narration paths",
+    },
+    {
+        "button_id": "generate-presenter-voice",
+        "label": "Generate presenter voice",
+        "intended_function": "Generate narration audio for presenter script",
+        "destination": "#output",
+        "stage": "generate_presenter_voice",
+        "paid": True,
+        "error_handling": "Blocked without license/budget",
+    },
+    {
+        "button_id": "preview-talking-presenter",
+        "label": "Preview talking presenter",
+        "intended_function": "Local/provider talking presenter preview",
+        "destination": "#output",
+        "stage": "preview_talking_presenter",
+        "paid": False,
+        "error_handling": "Surfaces provider/config blockers",
+    },
+    {
+        "button_id": "project-save-settings",
+        "label": "Save project settings",
+        "intended_function": "Persist project settings / autosave target",
+        "destination": "project workspace",
+        "stage": "save_project_settings",
+        "paid": False,
+        "error_handling": "Inline validation; API errors in banner",
+    },
+    {
+        "button_id": "calendar-save",
+        "label": "Save video plan",
+        "intended_function": "Persist calendar content plan for selected project",
+        "destination": "#calendar-list",
+        "stage": "calendar_save",
+        "paid": False,
+        "error_handling": "Requires project + topic + datetime",
+    },
 )
 
 # Prepare-only stages Automatic Studio may advance without extra clicks.
@@ -433,6 +514,13 @@ AUTOMATIC_SAFE_STAGES: frozenset[str] = frozenset(
         "drama_plan",
         "drama_sample",
         "prepare_nova_links",
+        "short_acceptance_prepare",
+        "amicor_commercial_30s_prepare",
+        "platform_exports_prepare",
+        "select_second_commercial",
+        "accept_voice_license",
+        "save_project_settings",
+        "calendar_save",
     }
 )
 
@@ -551,6 +639,11 @@ def build_project_context(
                 else meta.get("commercial_approval_allowed")
             ),
             "publish_ready": meta.get("publish_ready") is True,
+            "short_acceptance_prepared": meta.get("short_acceptance_prepared") is True,
+            "commercial_30s_prepared": meta.get("commercial_30s_prepared") is True
+            or meta.get("amicor_commercial_30s_prepared") is True,
+            "platform_exports_prepared": meta.get("platform_exports_prepared") is True,
+            "autosave_available": True,
         },
         "brand": {
             "name": (brand or {}).get("name") or "AMICOR",
@@ -561,6 +654,10 @@ def build_project_context(
             "present": bool(growth_package),
             "status": (growth_package or {}).get("status"),
             "owner_approved": (growth_package or {}).get("owner_approved") is True,
+            "director_import_compatible": bool(
+                (growth_package or {}).get("director_import")
+                or (growth_package or {}).get("creative_brief_request")
+            ),
         },
         "latest_video_asset_id": (latest_video or {}).get("id"),
     }
@@ -665,10 +762,31 @@ def recommend_next_action(
             "preflight_quote",
             "AV gate still blocks commercial approval. Run preflight and keep export prepare-only.",
         )
+    if production.get("short_acceptance_prepared") is not True:
+        return _action(
+            "creative-director-short-acceptance",
+            "short_acceptance_prepare",
+            "Prepare the capped five-second real-video acceptance package (exact pricing; no provider submit).",
+            auto=production_mode == "automatic_studio",
+        )
+    if production.get("commercial_30s_prepared") is not True:
+        return _action(
+            "creative-director-commercial-30s",
+            "amicor_commercial_30s_prepare",
+            "Prepare the professional 30-second AMICOR commercial owner-review package.",
+            auto=production_mode == "automatic_studio",
+        )
+    if production.get("platform_exports_prepared") is not True:
+        return _action(
+            "creative-director-exports",
+            "platform_exports_prepare",
+            "Prepare secure downloads, mobile playback grants, and social export packages. Publishing stays OFF.",
+            auto=production_mode == "automatic_studio",
+        )
     return _action(
         "creative-director-execute-stage",
-        "platform_exports_prepare",
-        "Core media looks ready for owner review. Prepare platform exports; publishing stays OFF.",
+        "owner_review_complete",
+        "Prepare packages are ready for owner review. Paid generation, LIVE billing, and publish remain blocked.",
         auto=False,
     )
 
@@ -852,6 +970,13 @@ def plan_stage_execution(
         "final_promo": "final_promo",
         "drama_plan": "drama_plan",
         "drama_sample": "drama_sample",
+        "short_acceptance_prepare": "short_acceptance_prepare",
+        "amicor_commercial_30s_prepare": "amicor_commercial_30s_prepare",
+        "owner_review_complete": "owner_review_complete",
+        "select_second_commercial": "select_second_commercial",
+        "accept_voice_license": "accept_voice_license",
+        "calendar_save": "calendar_save",
+        "save_project_settings": "save_project_settings",
     }
     resolved = aliases.get(stage_key, stage_key)
     button = catalog.get(resolved) or next(
@@ -899,6 +1024,15 @@ def plan_stage_execution(
         "load_pricing",
         "test_checkout",
         "media_quality_gate",
+        "short_acceptance_prepare",
+        "amicor_commercial_30s_prepare",
+        "owner_review_complete",
+        "select_second_commercial",
+        "accept_voice_license",
+        "generate_presenter_voice",
+        "preview_talking_presenter",
+        "calendar_save",
+        "save_project_settings",
     }
     if button is None and resolved not in known_stages:
         raise ValueError("Unknown production stage")
@@ -971,6 +1105,27 @@ def plan_stage_execution(
             "path": "/api/nova/creative/projects/{project_id}/platform-exports-prepare",
             "api": "platform_exports",
         },
+        "short_acceptance_prepare": {
+            "method": "GET",
+            "path": "/api/nova/creative/projects/{project_id}/short-real-video-acceptance",
+            "api": "short_acceptance_prepare",
+        },
+        "amicor_commercial_30s_prepare": {
+            "method": "GET",
+            "path": "/api/nova/creative/projects/{project_id}/amicor-commercial-30s-prepare",
+            "api": "amicor_commercial_30s_prepare",
+        },
+        "owner_review_complete": {
+            "method": "UI",
+            "path": "#creative-director-panel",
+            "api": None,
+        },
+        "select_second_commercial": {"method": "UI", "path": "#select-second-commercial", "api": None},
+        "accept_voice_license": {"method": "UI", "path": "#accept-voice-license", "api": None},
+        "generate_presenter_voice": {"method": "UI", "path": "#generate-presenter-voice", "api": None},
+        "preview_talking_presenter": {"method": "UI", "path": "#preview-talking-presenter", "api": None},
+        "calendar_save": {"method": "UI", "path": "#calendar-save", "api": None},
+        "save_project_settings": {"method": "UI", "path": "#project-save-settings", "api": None},
         "generate_script": {"method": "UI", "path": "#action-script", "api": None},
         "generate_caption": {"method": "UI", "path": "#action-caption", "api": None},
         "generate_storyboard": {"method": "UI", "path": "#action-storyboard", "api": None},
@@ -1327,3 +1482,168 @@ def _optional_model_reply(
         return answer or None
     except Exception:
         return None
+
+
+def audit_workspace_buttons(*, html: str, javascript: str) -> dict[str, Any]:
+    """Verify audited button IDs exist in Studio HTML and are referenced in JS."""
+    import re
+
+    html_ids = set(re.findall(r'<button[^>]*\bid=["\']([^"\']+)["\']', html or ""))
+    # data-action buttons may use id="action-*"
+    missing_html: list[str] = []
+    unwired: list[str] = []
+    for row in BUTTON_AUDIT:
+        button_id = str(row["button_id"])
+        if button_id == "brief-form":
+            # Form submit control, not a button id.
+            continue
+        if button_id not in html_ids:
+            missing_html.append(button_id)
+            continue
+        if button_id not in (javascript or ""):
+            # Drama controls are wired via "drama-" + action composition.
+            if button_id.startswith("drama-") and button_id.split("-", 1)[-1] in {
+                "plan", "motion", "voices", "render", "sample"
+            }:
+                continue
+            # Generate-step buttons are bound through data-action handlers.
+            if button_id.startswith("action-"):
+                action = button_id.split("action-", 1)[-1]
+                if f'data-action="{action}"' in (html or "") and (
+                    "data-action" in (javascript or "")
+                ):
+                    continue
+            unwired.append(button_id)
+    return {
+        "schema_version": 1,
+        "audit_type": "nova_creative_workspace_button_wiring",
+        "audited_count": len(BUTTON_AUDIT),
+        "html_button_count": len(html_ids),
+        "missing_html_ids": missing_html,
+        "unreferenced_in_javascript": unwired,
+        "ok": not missing_html and not unwired,
+        "paid_generation_authorized": False,
+        "note": "Static wiring audit only. Does not execute paid providers.",
+    }
+
+
+def validate_production_journeys() -> dict[str, Any]:
+    """Simulate Automatic / Guided / Professional journeys from idea → owner review."""
+
+    def _advance(ctx: dict[str, Any], stage: str) -> None:
+        if stage == "create_project":
+            ctx["project_id"] = "proj-journey"
+        elif stage in {"plan_production", "apply_plan", "save_script"}:
+            ctx["script_present"] = True
+        elif stage == "propose_storyboard":
+            ctx["scene_count"] = 6
+        elif stage == "approve_presenter":
+            ctx["actors"] = {"presenter_images": 1}
+        elif stage in {"local_5s_preview", "first_shot_readiness"}:
+            ctx["timeline"] = {"video_count": 1, "interrupted_jobs": 0}
+            ctx["actors"] = {"presenter_images": max(1, int((ctx.get("actors") or {}).get("presenter_images") or 0))}
+        elif stage == "media_quality_gate":
+            ctx["narration"] = {"lip_sync_verified": True}
+            ctx["production_status"] = {
+                **dict(ctx.get("production_status") or {}),
+                "av_quality_ok": True,
+                "commercial_approval_allowed": True,
+            }
+        elif stage == "preflight_quote":
+            ctx["production_status"] = {
+                **dict(ctx.get("production_status") or {}),
+                "commercial_approval_allowed": True,
+            }
+        elif stage == "short_acceptance_prepare":
+            ctx["production_status"] = {
+                **dict(ctx.get("production_status") or {}),
+                "short_acceptance_prepared": True,
+            }
+        elif stage == "amicor_commercial_30s_prepare":
+            ctx["production_status"] = {
+                **dict(ctx.get("production_status") or {}),
+                "commercial_30s_prepared": True,
+            }
+        elif stage == "platform_exports_prepare":
+            ctx["production_status"] = {
+                **dict(ctx.get("production_status") or {}),
+                "platform_exports_prepared": True,
+            }
+        elif stage == "project_recovery":
+            ctx["timeline"] = {**dict(ctx.get("timeline") or {}), "interrupted_jobs": 0}
+
+    journeys: dict[str, Any] = {}
+    required_final = {
+        "short_acceptance_prepare",
+        "amicor_commercial_30s_prepare",
+        "platform_exports_prepare",
+        "owner_review_complete",
+    }
+    for mode in PRODUCTION_MODES:
+        ctx: dict[str, Any] = {
+            "project_id": None,
+            "script_present": False,
+            "scene_count": 0,
+            "duration_seconds": 30,
+            "timeline": {"video_count": 0, "interrupted_jobs": 0},
+            "actors": {"presenter_images": 0},
+            "narration": {},
+            "production_status": {},
+        }
+        steps: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for _ in range(12):
+            action = recommend_next_action(context=ctx, mode=mode)
+            stage = str(action["stage"])
+            steps.append(
+                {
+                    "stage": stage,
+                    "highlight_button_id": action.get("highlight_button_id"),
+                    "automatic_execution_allowed": action.get("automatic_execution_allowed"),
+                    "paid_generation_authorized": action.get("paid_generation_authorized"),
+                }
+            )
+            if stage in seen and stage == "owner_review_complete":
+                break
+            seen.add(stage)
+            if stage == "owner_review_complete":
+                break
+            _advance(ctx, stage)
+        stage_names = [row["stage"] for row in steps]
+        journeys[mode] = {
+            "steps": steps,
+            "reaches_owner_review": "owner_review_complete" in stage_names,
+            "includes_media_or_preview": any(
+                s in stage_names
+                for s in ("local_5s_preview", "first_shot_readiness", "media_quality_gate")
+            ),
+            "includes_acceptance_prepare": "short_acceptance_prepare" in stage_names,
+            "includes_commercial_prepare": "amicor_commercial_30s_prepare" in stage_names,
+            "includes_exports_prepare": "platform_exports_prepare" in stage_names,
+            "never_authorizes_paid_generation": all(
+                row.get("paid_generation_authorized") is False for row in steps
+            ),
+        }
+
+    ok = all(
+        journey["reaches_owner_review"]
+        and journey["includes_acceptance_prepare"]
+        and journey["includes_commercial_prepare"]
+        and journey["includes_exports_prepare"]
+        and journey["never_authorizes_paid_generation"]
+        for journey in journeys.values()
+    )
+    return {
+        "schema_version": 1,
+        "package_type": "nova_creative_director_journey_validation",
+        "status": "PASS" if ok else "FAIL",
+        "modes": list(PRODUCTION_MODES),
+        "journeys": journeys,
+        "required_terminal_stages": sorted(required_final),
+        "paid_generation_authorized": False,
+        "publication_authorized": False,
+        "note": (
+            "Deterministic journey simulation for Automatic, Guided, and Professional Studio. "
+            "Does not call paid providers or LIVE Stripe."
+        ),
+    }

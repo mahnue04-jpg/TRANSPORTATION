@@ -683,6 +683,35 @@ def creative_director_button_audit(
     return list_button_audit()
 
 
+@router.get("/director/journeys")
+def creative_director_journeys(
+    user: UserContext = Depends(get_current_user_context),
+):
+    from app.core.nova.creative_studio.creative_director import validate_production_journeys
+
+    _ = user
+    return validate_production_journeys()
+
+
+@router.get("/director/workspace-button-audit")
+def creative_director_workspace_button_audit(
+    user: UserContext = Depends(get_current_user_context),
+):
+    from pathlib import Path
+
+    from app.core.nova.creative_studio.creative_director import audit_workspace_buttons
+
+    _ = user
+    root = Path(__file__).resolve().parents[4] / "static" / "nova-creative"
+    html = (root / "index.html").read_text(encoding="utf-8")
+    javascript = "\n".join(
+        (root / name).read_text(encoding="utf-8")
+        for name in ("creative.js", "calendar.js", "director.js")
+        if (root / name).exists()
+    )
+    return audit_workspace_buttons(html=html, javascript=javascript)
+
+
 @router.post("/director/plan")
 def creative_director_plan(
     payload: DirectorPlanRequest,

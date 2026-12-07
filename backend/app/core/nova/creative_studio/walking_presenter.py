@@ -476,10 +476,12 @@ def gesture_intensity_envelope(*, fps: int, frame_count: int, rms: list[float]) 
     for index in range(frame_count):
         t = index / max(1, fps)
         energy = rms[index] if index < len(rms) else 0.0
-        walk = 0.35 + 0.25 * abs(((t * 1.7) % 2.0) - 1.0)
-        gesture = max(0.15, min(1.0, 0.45 * walk + 0.7 * energy))
+        walk = 0.38 + 0.28 * abs(((t * 1.85) % 2.0) - 1.0)
+        # Light arm/shoulder pulse on strong phoneme energy for more natural gestures.
+        pulse = 0.12 * max(0.0, energy - 0.2) * (0.5 + 0.5 * math.sin(t * 6.2))
+        gesture = max(0.18, min(1.0, 0.48 * walk + 0.72 * energy + pulse))
         if energy < 0.06:
-            gesture = min(gesture, 0.4)
+            gesture = min(gesture, 0.42)
         out.append(round(gesture, 4))
     return out
 
@@ -599,11 +601,13 @@ def expression_intensity_envelope(*, fps: int, frame_count: int, rms: list[float
     """Subtle facial expression energy that rises with speech."""
     out: list[float] = []
     for index in range(frame_count):
+        t = index / max(1, fps)
         energy = rms[index] if index < len(rms) else 0.0
-        smile = 0.2 + 0.55 * energy + 0.08 * abs(math.sin((index / max(1, fps)) * 1.3))
+        # Soft brow/smile variation locked to speech energy — never a static face.
+        smile = 0.22 + 0.58 * energy + 0.1 * abs(math.sin(t * 1.45)) + 0.05 * abs(math.sin(t * 3.1))
         if energy < 0.08:
-            smile = min(smile, 0.28)
-        out.append(round(max(0.05, min(1.0, smile)), 4))
+            smile = min(smile, 0.3)
+        out.append(round(max(0.06, min(1.0, smile)), 4))
     return out
 
 

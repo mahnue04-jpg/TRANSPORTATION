@@ -6,9 +6,12 @@ from __future__ import annotations
 
 import pytest
 
+from pathlib import Path
+
 from app.core.nova.creative_studio.creative_director import (
     AUTOMATIC_SAFE_STAGES,
     BUTTON_AUDIT,
+    audit_workspace_buttons,
     build_production_plan,
     build_project_context,
     director_turn,
@@ -17,6 +20,7 @@ from app.core.nova.creative_studio.creative_director import (
     plan_stage_execution,
     prepare_selective_scene_regeneration,
     recommend_next_action,
+    validate_production_journeys,
 )
 
 
@@ -238,6 +242,54 @@ def test_director_turn_builds_plan_and_highlights_control():
 def test_invalid_mode_rejected():
     with pytest.raises(ValueError):
         recommend_next_action(context={}, mode="chaos_mode")
+
+
+def test_production_journeys_reach_owner_review_for_all_modes():
+    report = validate_production_journeys()
+    assert report["status"] == "PASS"
+    assert report["paid_generation_authorized"] is False
+    for mode in ("automatic_studio", "guided_studio", "professional_studio"):
+        journey = report["journeys"][mode]
+        assert journey["reaches_owner_review"] is True
+        assert journey["includes_acceptance_prepare"] is True
+        assert journey["includes_commercial_prepare"] is True
+        assert journey["includes_exports_prepare"] is True
+        assert journey["never_authorizes_paid_generation"] is True
+
+
+def test_workspace_button_audit_finds_director_controls():
+    root = Path(__file__).resolve().parents[1] / "static" / "nova-creative"
+    html = (root / "index.html").read_text(encoding="utf-8")
+    javascript = "\n".join(
+        (root / name).read_text(encoding="utf-8")
+        for name in ("creative.js", "calendar.js", "director.js")
+    )
+    audit = audit_workspace_buttons(html=html, javascript=javascript)
+    assert "creative-director-short-acceptance" not in audit["missing_html_ids"]
+    assert "creative-director-commercial-30s" not in audit["missing_html_ids"]
+    assert "creative-director-exports" not in audit["missing_html_ids"]
+    assert audit["ok"] is True
+
+
+def test_quality_ready_path_recommends_short_acceptance_before_exports():
+    action = recommend_next_action(
+        context={
+            "project_id": "proj-1",
+            "script_present": True,
+            "scene_count": 6,
+            "duration_seconds": 30,
+            "timeline": {"video_count": 1, "interrupted_jobs": 0},
+            "actors": {"presenter_images": 1},
+            "narration": {"lip_sync_verified": True},
+            "production_status": {
+                "av_quality_ok": True,
+                "commercial_approval_allowed": True,
+            },
+        },
+        mode="guided_studio",
+    )
+    assert action["stage"] == "short_acceptance_prepare"
+    assert action["highlight_button_id"] == "creative-director-short-acceptance"
 
 
 def test_growth_package_attaches_to_editable_director_plan():
