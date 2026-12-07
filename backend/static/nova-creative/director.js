@@ -1,4 +1,4 @@
-/* Nova AI Creative Director — workspace dock beside production controls. */
+/* Nova AI Creative Director — sticky workspace dock + Automatic Studio runner. */
 (function () {
   function $(id) { return document.getElementById(id); }
   function activeProjectId() {
@@ -32,6 +32,9 @@
     try { data = await response.json(); } catch (_) { data = null; }
     if (!response.ok) {
       var detail = data && (data.detail || data.message);
+      if (detail && typeof detail === "object") {
+        detail = detail.message || JSON.stringify(detail.blockers || detail);
+      }
       throw new Error(typeof detail === "string" ? detail : ("Director request failed (" + response.status + ")"));
     }
     return data;
@@ -43,9 +46,15 @@
   var highlighted = null;
   var recognition = null;
   var listening = false;
+  var autoRunning = false;
+  var MODE_KEY = "amicor_nova_creative_director_mode";
 
   function setFeedback(text) {
     var node = $("creative-director-feedback") || $("studio-assistant-feedback");
+    if (node) node.textContent = text || "";
+  }
+  function setAutoStatus(text) {
+    var node = $("creative-director-auto-status");
     if (node) node.textContent = text || "";
   }
 
@@ -90,6 +99,21 @@
     return select ? select.value : "guided_studio";
   }
 
+  function persistMode() {
+    try { localStorage.setItem(MODE_KEY, modeValue()); } catch (_) {}
+  }
+
+  function restoreMode() {
+    var select = $("creative-director-mode");
+    if (!select) return;
+    try {
+      var saved = localStorage.getItem(MODE_KEY);
+      if (saved && [].some.call(select.options, function (opt) { return opt.value === saved; })) {
+        select.value = saved;
+      }
+    } catch (_) {}
+  }
+
   function speak(text) {
     if (!window.speechSynthesis || !text) return;
     try {
@@ -102,7 +126,6 @@
 
   function applyPlanToForms(plan) {
     if (!plan) return;
-    var topic = $("calendar-topic") || $("project-title") || $("brief-topic");
     if ($("calendar-topic") && plan.topic) $("calendar-topic").value = plan.topic;
     if ($("project-title") && plan.topic) $("project-title").value = plan.topic;
     if ($("brief-topic") && plan.topic) $("brief-topic").value = plan.topic;
@@ -117,6 +140,7 @@
     }
     if ($("calendar-mode") && plan.content_mode) $("calendar-mode").value = plan.content_mode;
     if ($("presenter-script") && plan.script_outline) $("presenter-script").value = plan.script_outline;
+    if ($("calendar-script") && plan.script_outline) $("calendar-script").value = plan.script_outline;
     if ($("studio-guide-response")) {
       $("studio-guide-response").textContent = [
         "Applied Creative Director plan (" + (plan.mode_label || "") + ")",
@@ -134,12 +158,111 @@
     var projectId = activeProjectId();
     if (!projectId) return null;
     try {
-      var data = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/director/context");
+      var data = await api(
+        "/api/nova/creative/projects/" + encodeURIComponent(projectId) +
+        "/director/context?mode=" + encodeURIComponent(modeValue())
+      );
       renderNextAction(data.next_action);
       return data;
     } catch (err) {
       setFeedback(err.message || "Could not load director context.");
       return null;
+    }
+  }
+
+  async function clickAuthorizedButton(buttonId, paidStage) {
+    if (!buttonId || paidStage) return false;
+    var button = $(buttonId);
+    if (!button) return false;
+    highlightButton(buttonId);
+    button.click();
+    return true;
+  }
+
+  async function executeStage(options) {
+    var opts = options || {};
+    var projectId = activeProjectId();
+    if (!projectId) {
+      highlightButton("project-create-btn");
+      setFeedback("Create a project first, then execute a stage.");
+      return null;
+    }
+    var stage = opts.stage || (lastNextAction && lastNextAction.stage) || "project_recovery";
+    try {
+      var result = await api(
+        "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/director/execute-stage",
+        {
+          method: "POST",
+          body: {
+            stage: stage,
+            owner_approval_phrase: opts.owner_approval_phrase || null
+          }
+        }
+      );
+      if (result.status === "BLOCKED") {
+        setFeedback("Stage blocked: " + ((result.blockers || []).join(", ") || "owner action required"));
+        if (result.button_id) highlightButton(result.button_id);
+        return result;
+      }
+      if (result.button_id) {
+        var clicked = await clickAuthorizedButton(result.button_id, result.paid_stage);
+        if (clicked) {
+          setFeedback("Executed prepare-only stage via " + result.button_id + ". Review the result.");
+          return result;
+        }
+        highlightButton(result.button_id);
+      }
+      setFeedback("Stage mapped. Follow the highlighted control. Paid stages stay owner-gated.");
+      return result;
+    } catch (err) {
+      setFeedback(err.message || "Could not execute stage.");
+      return null;
+    }
+  }
+
+  async function runAutomaticStudio(options) {
+    var opts = options || {};
+    if (autoRunning) return null;
+    if (modeValue() !== "automatic_studio" && !opts.force) {
+      setAutoStatus("Switch mode to Automatic Studio to auto-run prepare-only stages.");
+      return null;
+    }
+    var projectId = activeProjectId();
+    if (!projectId) {
+      highlightButton("project-create-btn");
+      setAutoStatus("Create a project before Automatic Studio can advance.");
+      return null;
+    }
+    autoRunning = true;
+    setAutoStatus("Automatic Studio: checking next prepare-only stage…");
+    try {
+      var result = await api(
+        "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/director/automatic-run",
+        { method: "POST", body: { mode: "automatic_studio" } }
+      );
+      if (result.next_action) renderNextAction(result.next_action);
+      if (result.status === "BLOCKED") {
+        setAutoStatus(
+          "Automatic Studio paused: " +
+          ((result.blockers || []).join(", ") || "owner decision required") +
+          ". Paid generation and publish remain blocked."
+        );
+        return result;
+      }
+      var buttonId = result.auto_click_button_id ||
+        (result.stage_execution && result.stage_execution.button_id);
+      var clicked = await clickAuthorizedButton(buttonId, false);
+      setAutoStatus(
+        clicked
+          ? ("Automatic Studio advanced via " + buttonId + " (one prepare-only stage).")
+          : ("Automatic Studio ready — highlight " + (buttonId || "next control") + ".")
+      );
+      return result;
+    } catch (err) {
+      setAutoStatus(err.message || "Automatic Studio could not run.");
+      return null;
+    } finally {
+      autoRunning = false;
     }
   }
 
@@ -154,7 +277,7 @@
       ? "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/director/turn"
       : "/api/nova/creative/director/turn";
     setFeedback("Director is thinking…");
-    $("creative-director-send").disabled = true;
+    if ($("creative-director-send")) $("creative-director-send").disabled = true;
     try {
       var data = await api(path, {
         method: "POST",
@@ -176,15 +299,13 @@
         ? "AI director reply. No changes saved or published."
         : "Guided director reply (model disabled or unused). No provider charged.");
       speak(data.reply);
-      if (data.next_action && data.next_action.automatic_execution_allowed) {
-        // Automatic Studio only auto-runs prepare-only stages via highlight/execute.
-        setFeedback((($("creative-director-feedback") || {}).textContent || "") +
-          " Automatic Studio: prepare-only next stage is ready — press Execute recommended stage.");
+      if (modeValue() === "automatic_studio" && data.next_action && data.next_action.automatic_execution_allowed) {
+        await runAutomaticStudio({ force: true });
       }
     } catch (err) {
       setFeedback(err.message || "Director could not answer.");
     } finally {
-      $("creative-director-send").disabled = false;
+      if ($("creative-director-send")) $("creative-director-send").disabled = false;
     }
   }
 
@@ -223,42 +344,51 @@
         ].join("\n");
       }
       setFeedback("Editable plan ready. Apply it to the form when you want.");
+      if (modeValue() === "automatic_studio") {
+        applyPlanToForms(plan);
+        setFeedback("Automatic Studio applied the editable plan to Studio fields. Save explicitly when ready.");
+      }
     } catch (err) {
       setFeedback(err.message || "Could not build plan.");
     }
   }
 
-  async function executeStage() {
-    var projectId = activeProjectId();
-    if (!projectId) {
-      highlightButton("project-create-btn");
-      setFeedback("Create a project first, then execute a stage.");
+  async function importGrowth() {
+    var raw = (($("creative-director-growth-json") || {}).value || "").trim();
+    if (!raw) {
+      setFeedback("Paste an owner-approved Growth package JSON first.");
       return;
     }
-    var stage = (lastNextAction && lastNextAction.stage) || "project_recovery";
+    var packageJson;
     try {
-      var result = await api(
-        "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/director/execute-stage",
-        { method: "POST", body: { stage: stage } }
-      );
-      if (result.status === "BLOCKED") {
-        setFeedback("Stage blocked: " + ((result.blockers || []).join(", ") || "owner action required"));
-        if (result.button_id) highlightButton(result.button_id);
-        return;
-      }
-      if (result.button_id) {
-        highlightButton(result.button_id);
-        var button = $(result.button_id);
-        if (button && !result.paid_stage) {
-          // Click the authorized prepare-only control; never force paid submit.
-          button.click();
-          setFeedback("Executed prepare-only stage via " + result.button_id + ". Review the result.");
-          return;
+      packageJson = JSON.parse(raw);
+    } catch (_) {
+      setFeedback("Growth package must be valid JSON.");
+      return;
+    }
+    try {
+      var plan = await api("/api/nova/creative/director/growth-plan", {
+        method: "POST",
+        body: {
+          description: "Create a professional advertisement from this approved Growth marketing strategy.",
+          mode: modeValue(),
+          duration_seconds: 30,
+          format_hint: "presenter",
+          growth_package: packageJson
         }
-      }
-      setFeedback("Stage mapped. Follow the highlighted control. Paid stages stay owner-gated.");
+      });
+      lastPlan = plan;
+      renderNextAction(plan.next_action);
+      applyPlanToForms(plan);
+      appendConversation(
+        "Director",
+        "Growth strategy converted to Creative plan: " + plan.topic +
+        " · bridge " + ((plan.growth_bridge && plan.growth_bridge.status) || "ready") +
+        ". No paid generation."
+      );
+      setFeedback("Growth→Creative plan ready and applied to form fields. Review before any render.");
     } catch (err) {
-      setFeedback(err.message || "Could not execute stage.");
+      setFeedback(err.message || "Could not convert Growth strategy.");
     }
   }
 
@@ -276,6 +406,33 @@
       highlightButton("creative-director-recover");
     } catch (err) {
       setFeedback(err.message || "Recovery plan failed.");
+    }
+  }
+
+  async function regenScene() {
+    var projectId = activeProjectId();
+    if (!projectId) {
+      setFeedback("Select a project before scene regeneration.");
+      return;
+    }
+    try {
+      var result = await api(
+        "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/director/selective-scene-regeneration",
+        { method: "POST", body: { scene_index: 1 } }
+      );
+      if (result.status === "BLOCKED") {
+        setFeedback("Scene regeneration blocked: " + ((result.blockers || []).join(", ") || "owner action"));
+        return;
+      }
+      appendConversation(
+        "Director",
+        "Selective scene regeneration prepared for scene " + result.scene_index +
+        ". Media-backed AV gate still required before commercial approval."
+      );
+      if (result.highlight_button_id) highlightButton(result.highlight_button_id);
+      setFeedback(result.note || "Scene regeneration prepared. No provider charged.");
+    } catch (err) {
+      setFeedback(err.message || "Could not prepare scene regeneration.");
     }
   }
 
@@ -320,6 +477,17 @@
 
   function wire() {
     if (!$("creative-director-panel")) return;
+    restoreMode();
+    if ($("creative-director-mode")) {
+      $("creative-director-mode").addEventListener("change", function () {
+        persistMode();
+        refreshContext().then(function (data) {
+          if (modeValue() === "automatic_studio" && data && data.next_action && data.next_action.automatic_execution_allowed) {
+            runAutomaticStudio({ force: true });
+          }
+        });
+      });
+    }
     if ($("creative-director-send")) {
       $("creative-director-send").addEventListener("click", function () {
         sendTurn(($("creative-director-input") || {}).value || "");
@@ -337,13 +505,21 @@
       });
     }
     if ($("creative-director-execute-stage")) {
-      $("creative-director-execute-stage").addEventListener("click", executeStage);
+      $("creative-director-execute-stage").addEventListener("click", function () { executeStage({}); });
+    }
+    if ($("creative-director-auto-run")) {
+      $("creative-director-auto-run").addEventListener("click", function () { runAutomaticStudio({}); });
+    }
+    if ($("creative-director-import-growth")) {
+      $("creative-director-import-growth").addEventListener("click", importGrowth);
+    }
+    if ($("creative-director-regen-scene")) {
+      $("creative-director-regen-scene").addEventListener("click", regenScene);
     }
     if ($("creative-director-recover")) $("creative-director-recover").addEventListener("click", recover);
     if ($("creative-director-voice")) $("creative-director-voice").addEventListener("click", toggleVoice);
     if ($("studio-guide-help")) {
       $("studio-guide-help").addEventListener("click", function (event) {
-        // Prefer Director plan path; keep legacy outline as fallback if API fails.
         var request = ($("studio-guide-request") || {}).value || "";
         if (request.trim()) {
           if ($("creative-director-input")) $("creative-director-input").value = request.trim();

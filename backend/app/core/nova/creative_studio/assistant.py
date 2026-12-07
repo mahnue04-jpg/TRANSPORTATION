@@ -604,6 +604,14 @@ class DirectorExecuteRequest(BaseModel):
     owner_approval_phrase: str | None = Field(default=None, max_length=200)
 
 
+class DirectorAutomaticRunRequest(BaseModel):
+    mode: str = Field(default="automatic_studio", max_length=40)
+
+
+class DirectorSceneRegenRequest(BaseModel):
+    scene_index: int | None = Field(default=None, ge=1, le=24)
+
+
 def _director_context_for_project(
     db: Session,
     owner_id: str,
@@ -700,6 +708,7 @@ def creative_director_plan(
 def creative_director_context(
     project_id: str,
     entry_id: str | None = None,
+    mode: str = "guided_studio",
     user: UserContext = Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ):
@@ -708,10 +717,16 @@ def creative_director_context(
     context = _director_context_for_project(
         db, user.user_id, project_id, entry_id=entry_id
     )
+    try:
+        next_action = recommend_next_action(context=context, mode=mode)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {
         "context": context,
-        "next_action": recommend_next_action(context=context, mode="guided_studio"),
+        "mode": next_action.get("mode") or mode,
+        "next_action": next_action,
         "paid_generation_authorized": False,
+        "model_enabled": os.getenv("NOVA_STUDIO_ASSISTANT_ENABLED", "").lower() in {"1", "true", "yes"},
     }
 
 
@@ -790,3 +805,91 @@ def creative_director_execute_stage(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     result["project_id"] = project_id
     return result
+
+
+@router.post("/projects/{project_id}/director/automatic-run")
+def creative_director_automatic_run(
+    project_id: str,
+    payload: DirectorAutomaticRunRequest | None = None,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    from app.core.nova.creative_studio.creative_director import plan_automatic_studio_run
+
+    body = payload or DirectorAutomaticRunRequest()
+    context = _director_context_for_project(db, user.user_id, project_id)
+    result = plan_automatic_studio_run(context=context, mode=body.mode)
+    result["project_id"] = project_id
+    return result
+
+
+@router.post("/projects/{project_id}/director/selective-scene-regeneration")
+def creative_director_selective_scene_regeneration(
+    project_id: str,
+    payload: DirectorSceneRegenRequest | None = None,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    from app.core.nova.creative_studio.creative_director import (
+        prepare_selective_scene_regeneration,
+    )
+
+    body = payload or DirectorSceneRegenRequest()
+    context = _director_context_for_project(db, user.user_id, project_id)
+    result = prepare_selective_scene_regeneration(
+        context=context,
+        scene_index=body.scene_index,
+    )
+    result["project_id"] = project_id
+    return result
+
+
+@router.post("/director/growth-plan")
+def creative_director_growth_plan(
+    payload: DirectorPlanRequest,
+    user: UserContext = Depends(get_current_user_context),
+):
+    """Convert an owner-approved Growth package into an editable Creative plan."""
+    from app.core.nova.creative_studio.creative_director import build_production_plan
+    from app.core.nova.creative_studio.growth_creative_bridge import (
+        build_commercial_brief_from_growth,
+    )
+
+    _ = user
+    package = payload.growth_package or {}
+    bridge = build_commercial_brief_from_growth(
+        growth_package=package,
+        owner_approved=bool(package.get("owner_approved")),
+    )
+    if bridge.get("status") == "BLOCKED":
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message": "Growth package blocked before Creative plan",
+                "blockers": bridge.get("blockers") or [],
+                "bridge": bridge,
+            },
+        )
+    brief = bridge.get("brief") or {}
+    description = payload.description
+    if brief.get("topic") or brief.get("narration"):
+        description = (
+            f"{brief.get('topic') or 'Growth commercial'}. "
+            f"{brief.get('narration') or description}"
+        )[:4000]
+    try:
+        plan = build_production_plan(
+            description=description if len(description) >= 8 else (
+                "Create a 30-second AMICOR commercial from an approved Growth strategy."
+            ),
+            mode=payload.mode,
+            duration_seconds=payload.duration_seconds or brief.get("duration_target") or 30,
+            format_hint=payload.format_hint or "presenter",
+            brand_name=payload.brand_name,
+            growth_package=package,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    plan["growth_bridge"] = bridge
+    plan["nci_summary"] = bridge.get("nci_summary")
+    return plan

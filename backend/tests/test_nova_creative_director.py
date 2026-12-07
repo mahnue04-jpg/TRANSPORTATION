@@ -7,33 +7,48 @@ from __future__ import annotations
 import pytest
 
 from app.core.nova.creative_studio.creative_director import (
+    AUTOMATIC_SAFE_STAGES,
     BUTTON_AUDIT,
     build_production_plan,
     build_project_context,
     director_turn,
     list_button_audit,
+    plan_automatic_studio_run,
     plan_stage_execution,
+    prepare_selective_scene_regeneration,
     recommend_next_action,
 )
 
 
 def test_production_modes_and_button_audit_cover_journey_controls():
     audit = list_button_audit()
-    assert audit["count"] >= 15
+    assert audit["count"] >= 35
     ids = {row["button_id"] for row in audit["buttons"]}
     for required in (
         "project-create-btn",
         "creative-director-apply-plan",
         "creative-director-execute-stage",
+        "creative-director-auto-run",
+        "creative-director-import-growth",
+        "creative-director-regen-scene",
         "build-walking-presenter",
         "build-walking-commercial-30s",
         "submit-first-shot",
         "studio-assistant-send",
+        "action-script",
+        "drama-plan",
+        "genova-upload-image",
     ):
         assert required in ids
     assert audit["paid_generation_authorized"] is False
+    assert "local_5s_preview" in audit["automatic_safe_stages"]
     paid = [row for row in BUTTON_AUDIT if row["paid"] is True]
-    assert paid and all(row["button_id"] == "submit-first-shot" for row in paid)
+    assert any(row["button_id"] == "submit-first-shot" for row in paid)
+    assert all(row["button_id"] not in {
+        "build-walking-presenter",
+        "creative-director-auto-run",
+        "creative-director-import-growth",
+    } for row in paid)
 
 
 def test_production_plan_from_commercial_description():
@@ -140,6 +155,70 @@ def test_paid_stage_requires_exact_owner_phrase():
     assert ready["publication_authorized"] is False
 
 
+def test_approve_presenter_maps_to_genova_upload():
+    mapped = plan_stage_execution(
+        stage="approve_presenter",
+        context={"project_id": "proj-1"},
+    )
+    assert mapped["status"] == "READY"
+    assert mapped["button_id"] == "genova-upload-image"
+    assert mapped["target"]["path"] == "#genova-upload-image"
+
+
+def test_automatic_studio_runs_only_safe_prepare_stages():
+    context = {
+        "project_id": "proj-1",
+        "script_present": True,
+        "scene_count": 0,
+        "duration_seconds": 30,
+        "timeline": {"video_count": 0, "interrupted_jobs": 0},
+        "actors": {"presenter_images": 1},
+        "narration": {},
+        "production_status": {},
+    }
+    blocked_mode = plan_automatic_studio_run(context=context, mode="guided_studio")
+    assert blocked_mode["status"] == "BLOCKED"
+    assert "AUTOMATIC_MODE_REQUIRED" in blocked_mode["blockers"]
+
+    ready = plan_automatic_studio_run(context=context, mode="automatic_studio")
+    assert ready["status"] == "READY"
+    assert ready["paid_generation_authorized"] is False
+    assert ready["publication_authorized"] is False
+    assert ready["max_stages_per_invocation"] == 1
+    assert ready["next_action"]["stage"] in AUTOMATIC_SAFE_STAGES
+    assert ready["auto_click_button_id"] == "build-walking-presenter"
+
+    paid_context = {
+        **context,
+        "timeline": {"video_count": 1, "interrupted_jobs": 0},
+        "narration": {"lip_sync_verified": True},
+        "production_status": {
+            "av_quality_ok": True,
+            "commercial_approval_allowed": True,
+        },
+    }
+    # Export prepare is safe; still not publish.
+    export_run = plan_automatic_studio_run(context=paid_context, mode="automatic_studio")
+    assert export_run["publication_authorized"] is False
+    assert export_run["paid_generation_authorized"] is False
+
+
+def test_selective_scene_regeneration_is_prepare_only():
+    blocked = prepare_selective_scene_regeneration(context={})
+    assert blocked["status"] == "BLOCKED"
+    ready = prepare_selective_scene_regeneration(
+        context={
+            "project_id": "proj-1",
+            "scenes": [{"index": 1, "heading": "Hook"}],
+        },
+        scene_index=1,
+    )
+    assert ready["status"] == "READY_FOR_OWNER_REVIEW"
+    assert ready["paid_generation_authorized"] is False
+    assert ready["provider_submission_authorized"] is False
+    assert ready["quality_requirements"]["media_backed_validation"] is True
+
+
 def test_director_turn_builds_plan_and_highlights_control():
     context = build_project_context()
     turn = director_turn(
@@ -159,3 +238,41 @@ def test_director_turn_builds_plan_and_highlights_control():
 def test_invalid_mode_rejected():
     with pytest.raises(ValueError):
         recommend_next_action(context={}, mode="chaos_mode")
+
+
+def test_growth_package_attaches_to_editable_director_plan():
+    from app.core.nova.creative_studio.growth_creative_bridge import (
+        build_commercial_brief_from_growth,
+    )
+
+    package = {
+        "owner_approved": True,
+        "status": "READY_FOR_CREATIVE_OWNER_REVIEW",
+        "creative_brief_request": {
+            "topic": "Convert website audit findings into booked demos",
+            "objective": "Supervised 30s Growth commercial",
+            "duration_target": 30,
+            "cta": "Request a supervised Nova Growth review",
+        },
+        "seo_recommendations": [{"title": "Clarify service pages"}],
+        "article_briefs": [{"title": "Local trust content outline"}],
+        "marketing_calendar": [{"day": 1, "task": "Publish audit summary"}],
+        "site_url": "https://example.com",
+        "paid_generation_authorized": False,
+        "publication_authorized": False,
+    }
+    bridge = build_commercial_brief_from_growth(
+        growth_package=package, owner_approved=True
+    )
+    assert bridge["status"].startswith("READY")
+    assert bridge["nci_summary"]["paid_execution_authorized"] is False
+    plan = build_production_plan(
+        description=f"{bridge['brief']['topic']}. {bridge['brief']['narration']}",
+        mode="automatic_studio",
+        duration_seconds=30,
+        growth_package=package,
+    )
+    assert plan["growth_strategy_attached"] is True
+    assert plan["paid_generation_authorized"] is False
+    assert plan["publication_authorized"] is False
+    assert plan["next_action"]["highlight_button_id"] == "creative-director-apply-plan"

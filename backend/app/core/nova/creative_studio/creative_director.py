@@ -204,19 +204,253 @@ BUTTON_AUDIT: tuple[dict[str, Any], ...] = (
         "paid": False,
         "error_handling": "Never reposts paid provider work",
     },
+    {
+        "button_id": "creative-director-send",
+        "label": "Send to Director",
+        "intended_function": "Conversational Director turn with project context",
+        "destination": "#creative-director-conversation",
+        "stage": "director_chat",
+        "paid": False,
+        "error_handling": "Falls back to deterministic guidance when model disabled",
+    },
+    {
+        "button_id": "creative-director-voice",
+        "label": "Voice (browser)",
+        "intended_function": "Browser SpeechRecognition into Director input",
+        "destination": "#creative-director-input",
+        "stage": "director_voice",
+        "paid": False,
+        "error_handling": "Shows type-instead message when STT unavailable",
+    },
+    {
+        "button_id": "creative-director-plan",
+        "label": "Build editable plan",
+        "intended_function": "Create editable production plan from description",
+        "destination": "#creative-director-panel",
+        "stage": "plan_production",
+        "paid": False,
+        "error_handling": "Requires ≥8 character description",
+    },
+    {
+        "button_id": "creative-director-import-growth",
+        "label": "Convert Growth strategy to plan",
+        "intended_function": "Map owner-approved Growth package into Creative plan",
+        "destination": "#creative-director-panel",
+        "stage": "growth_to_creative",
+        "paid": False,
+        "error_handling": "Requires owner_approved Growth package; never auto-publishes",
+    },
+    {
+        "button_id": "creative-director-auto-run",
+        "label": "Run Automatic Studio next stage",
+        "intended_function": "Execute next prepare-only Automatic Studio stage",
+        "destination": "highlighted prepare-only control",
+        "stage": "automatic_run",
+        "paid": False,
+        "error_handling": "Refuses paid/publish stages; one stage per invocation",
+    },
+    {
+        "button_id": "creative-director-regen-scene",
+        "label": "Prepare selective scene regeneration",
+        "intended_function": "Prepare-only selective scene regen plan without provider submit",
+        "destination": "#creative-director-feedback",
+        "stage": "selective_scene_regeneration",
+        "paid": False,
+        "error_handling": "Requires project + scene index; never recharges providers",
+    },
+    {
+        "button_id": "action-script",
+        "label": "3. Script",
+        "intended_function": "Generate/save script stage for active project",
+        "destination": "#output",
+        "stage": "generate_script",
+        "paid": False,
+        "error_handling": "Uses active project; banners API errors",
+    },
+    {
+        "button_id": "action-caption",
+        "label": "4. Caption",
+        "intended_function": "Build word-level captions for narration",
+        "destination": "#output",
+        "stage": "generate_caption",
+        "paid": False,
+        "error_handling": "Requires script; banners API errors",
+    },
+    {
+        "button_id": "action-storyboard",
+        "label": "5. Storyboard",
+        "intended_function": "Create editable storyboard scenes",
+        "destination": "#output",
+        "stage": "generate_storyboard",
+        "paid": False,
+        "error_handling": "Requires script; banners API errors",
+    },
+    {
+        "button_id": "action-image-prompt",
+        "label": "6. Image prompt",
+        "intended_function": "Prepare image prompt for next scene",
+        "destination": "#output",
+        "stage": "generate_image_prompt",
+        "paid": False,
+        "error_handling": "Requires storyboard scene",
+    },
+    {
+        "button_id": "action-image",
+        "label": "7. Image",
+        "intended_function": "Owner-gated image generation for next scene",
+        "destination": "#output",
+        "stage": "generate_image",
+        "paid": True,
+        "error_handling": "Blocked without owner image budget/approval",
+    },
+    {
+        "button_id": "action-video",
+        "label": "8. Generate Next AI Scene",
+        "intended_function": "Owner-gated next scene video generation",
+        "destination": "#output",
+        "stage": "generate_video_scene",
+        "paid": True,
+        "error_handling": "Blocked without provider authorization",
+    },
+    {
+        "button_id": "action-voice",
+        "label": "9. Generate Voice",
+        "intended_function": "Narration voice generation for project",
+        "destination": "#output",
+        "stage": "generate_voice",
+        "paid": True,
+        "error_handling": "Blocked without voice license / budget",
+    },
+    {
+        "button_id": "build-final-promo",
+        "label": "10. Final promo",
+        "intended_function": "Assemble final promo from approved assets",
+        "destination": "#output",
+        "stage": "final_promo",
+        "paid": False,
+        "error_handling": "Disabled for short_drama projects; requires assets",
+    },
+    {
+        "button_id": "action-export",
+        "label": "13. Export",
+        "intended_function": "Prepare platform exports / secure download package",
+        "destination": "#output",
+        "stage": "platform_exports_prepare",
+        "paid": False,
+        "error_handling": "Prepare-only; publishing remains OFF",
+    },
+    {
+        "button_id": "drama-sample",
+        "label": "Load The Envelope sample",
+        "intended_function": "Load sample drama cast/dialogue into form",
+        "destination": "#drama-setting",
+        "stage": "drama_sample",
+        "paid": False,
+        "error_handling": "Read-only sample fetch",
+    },
+    {
+        "button_id": "drama-plan",
+        "label": "1. Save cast & dialogue",
+        "intended_function": "Persist short drama plan for active project",
+        "destination": "#drama-progress",
+        "stage": "drama_plan",
+        "paid": False,
+        "error_handling": "Requires short_drama project",
+    },
+    {
+        "button_id": "drama-motion",
+        "label": "2. Generate next motion shot",
+        "intended_function": "Generate next drama motion shot via configured provider",
+        "destination": "#drama-progress",
+        "stage": "drama_motion",
+        "paid": True,
+        "error_handling": "Failed motion stays failed; no silent retry billing",
+    },
+    {
+        "button_id": "drama-voices",
+        "label": "3. Generate character voices",
+        "intended_function": "Generate character dialogue voices",
+        "destination": "#drama-progress",
+        "stage": "drama_voices",
+        "paid": True,
+        "error_handling": "Requires saved plan; provider errors surfaced",
+    },
+    {
+        "button_id": "drama-render",
+        "label": "4. Render captioned preview",
+        "intended_function": "Assemble captioned drama preview for review",
+        "destination": "#drama-progress",
+        "stage": "drama_render",
+        "paid": False,
+        "error_handling": "Preview only; publishing stays OFF",
+    },
+    {
+        "button_id": "prepare-nova-links",
+        "label": "Prepare Nova profile links",
+        "intended_function": "Prepare first-party social click destinations",
+        "destination": "link status",
+        "stage": "prepare_nova_links",
+        "paid": False,
+        "error_handling": "Rejects aggregators and platform homes",
+    },
+    {
+        "button_id": "load-studio-pricing",
+        "label": "Load studio pricing",
+        "intended_function": "Show TEST pricing catalog",
+        "destination": "pricing panel",
+        "stage": "load_pricing",
+        "paid": False,
+        "error_handling": "Read-only; LIVE mode never implied",
+    },
+    {
+        "button_id": "complete-studio-test-checkout",
+        "label": "Complete studio TEST checkout",
+        "intended_function": "Supervised TEST-mode checkout only",
+        "destination": "orders panel",
+        "stage": "test_checkout",
+        "paid": False,
+        "error_handling": "LIVE Stripe blocked; TEST only",
+    },
+)
+
+# Prepare-only stages Automatic Studio may advance without extra clicks.
+AUTOMATIC_SAFE_STAGES: frozenset[str] = frozenset(
+    {
+        "create_project",
+        "plan_production",
+        "apply_plan",
+        "project_recovery",
+        "propose_storyboard",
+        "propose_chapters",
+        "local_5s_preview",
+        "amicor_commercial_30s",
+        "first_shot_readiness",
+        "preflight_quote",
+        "platform_exports_prepare",
+        "growth_to_creative",
+        "selective_scene_regeneration",
+        "offline_montage_preview",
+        "drama_plan",
+        "drama_sample",
+        "prepare_nova_links",
+    }
 )
 
 
 def list_button_audit() -> dict[str, Any]:
+    paid_ids = [row["button_id"] for row in BUTTON_AUDIT if row.get("paid") is True]
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "audit_type": "nova_creative_director_button_audit",
         "count": len(BUTTON_AUDIT),
         "buttons": list(BUTTON_AUDIT),
+        "paid_button_ids": paid_ids,
+        "automatic_safe_stages": sorted(AUTOMATIC_SAFE_STAGES),
         "paid_generation_authorized": False,
         "note": (
-            "Audit of primary Creative Studio controls used by the Director. "
-            "Paid stages remain disabled until explicit owner authorization."
+            "Full Creative Studio control audit for the Director. "
+            "Paid stages remain disabled until explicit owner authorization. "
+            "Automatic Studio only auto-runs prepare-only safe stages."
         ),
     }
 
@@ -602,21 +836,31 @@ def plan_stage_execution(
     # Allow aliases from recommend_next_action.
     aliases = {
         "media_quality_gate": "amicor_commercial_30s",
-        "approve_presenter": "import_finished_video",
-        "platform_exports_prepare": "execute_next_stage",
+        "approve_presenter": "approve_presenter",
+        "platform_exports_prepare": "platform_exports_prepare",
         "plan_production": "apply_plan",
         "director_chat": "director_chat",
         "save_brief": "save_brief",
         "save_script": "save_script",
         "create_project": "create_project",
+        "automatic_run": "automatic_run",
+        "growth_to_creative": "growth_to_creative",
+        "selective_scene_regeneration": "selective_scene_regeneration",
+        "generate_script": "generate_script",
+        "generate_caption": "generate_caption",
+        "generate_storyboard": "generate_storyboard",
+        "final_promo": "final_promo",
+        "drama_plan": "drama_plan",
+        "drama_sample": "drama_sample",
     }
     resolved = aliases.get(stage_key, stage_key)
     button = catalog.get(resolved) or next(
         (row for row in BUTTON_AUDIT if row["button_id"] == stage_key),
         None,
     )
-    if button is None and resolved not in {
+    known_stages = {
         "director_chat",
+        "director_voice",
         "save_brief",
         "save_script",
         "create_project",
@@ -633,7 +877,30 @@ def plan_stage_execution(
         "execute_next_stage",
         "apply_plan",
         "project_recovery",
-    }:
+        "approve_presenter",
+        "automatic_run",
+        "growth_to_creative",
+        "selective_scene_regeneration",
+        "generate_script",
+        "generate_caption",
+        "generate_storyboard",
+        "generate_image_prompt",
+        "generate_image",
+        "generate_video_scene",
+        "generate_voice",
+        "final_promo",
+        "platform_exports_prepare",
+        "drama_sample",
+        "drama_plan",
+        "drama_motion",
+        "drama_voices",
+        "drama_render",
+        "prepare_nova_links",
+        "load_pricing",
+        "test_checkout",
+        "media_quality_gate",
+    }
+    if button is None and resolved not in known_stages:
         raise ValueError("Unknown production stage")
 
     paid = bool(button and button.get("paid"))
@@ -647,11 +914,12 @@ def plan_stage_execution(
         else True
     )
     endpoint_map = {
-        "create_project": {"method": "UI", "path": "#project-form", "api": None},
+        "create_project": {"method": "UI", "path": "#project-create-btn", "api": None},
         "save_brief": {"method": "UI", "path": "#brief-form", "api": None},
         "save_script": {"method": "UI", "path": "#save-presenter-script", "api": None},
         "plan_production": {"method": "POST", "path": "/api/nova/creative/director/plan", "api": "director_plan"},
         "apply_plan": {"method": "UI", "path": "#creative-director-apply-plan", "api": None},
+        "approve_presenter": {"method": "UI", "path": "#genova-upload-image", "api": None},
         "propose_chapters": {
             "method": "POST",
             "path": "/api/nova/creative/projects/{project_id}/calendar/{entry_id}/assistant/chapter-proposal",
@@ -684,7 +952,15 @@ def plan_stage_execution(
             "api": "project_recovery",
         },
         "execute_next_stage": {"method": "UI", "path": "#creative-director-execute-stage", "api": None},
+        "automatic_run": {"method": "POST", "path": "/api/nova/creative/projects/{project_id}/director/automatic-run", "api": "automatic_run"},
+        "growth_to_creative": {"method": "POST", "path": "/api/nova/creative/director/plan", "api": "growth_plan"},
+        "selective_scene_regeneration": {
+            "method": "POST",
+            "path": "/api/nova/creative/projects/{project_id}/director/selective-scene-regeneration",
+            "api": "selective_scene_regeneration",
+        },
         "director_chat": {"method": "POST", "path": "/api/nova/creative/director/turn", "api": "director_turn"},
+        "director_voice": {"method": "UI", "path": "#creative-director-voice", "api": None},
         "media_quality_gate": {
             "method": "GET",
             "path": "/api/nova/creative/projects/{project_id}/av-quality-gate",
@@ -695,6 +971,22 @@ def plan_stage_execution(
             "path": "/api/nova/creative/projects/{project_id}/platform-exports-prepare",
             "api": "platform_exports",
         },
+        "generate_script": {"method": "UI", "path": "#action-script", "api": None},
+        "generate_caption": {"method": "UI", "path": "#action-caption", "api": None},
+        "generate_storyboard": {"method": "UI", "path": "#action-storyboard", "api": None},
+        "generate_image_prompt": {"method": "UI", "path": "#action-image-prompt", "api": None},
+        "generate_image": {"method": "UI", "path": "#action-image", "api": None},
+        "generate_video_scene": {"method": "UI", "path": "#action-video", "api": None},
+        "generate_voice": {"method": "UI", "path": "#action-voice", "api": None},
+        "final_promo": {"method": "UI", "path": "#build-final-promo", "api": None},
+        "drama_sample": {"method": "UI", "path": "#drama-sample", "api": None},
+        "drama_plan": {"method": "UI", "path": "#drama-plan", "api": None},
+        "drama_motion": {"method": "UI", "path": "#drama-motion", "api": None},
+        "drama_voices": {"method": "UI", "path": "#drama-voices", "api": None},
+        "drama_render": {"method": "UI", "path": "#drama-render", "api": None},
+        "prepare_nova_links": {"method": "UI", "path": "#prepare-nova-links", "api": None},
+        "load_pricing": {"method": "UI", "path": "#load-studio-pricing", "api": None},
+        "test_checkout": {"method": "UI", "path": "#complete-studio-test-checkout", "api": None},
     }
     target = endpoint_map.get(resolved) or endpoint_map.get(stage_key) or {
         "method": "UI",
@@ -726,6 +1018,105 @@ def plan_stage_execution(
         "note": (
             "One-click stage map only. Paid provider submission stays blocked unless the "
             "exact short-acceptance owner phrase is supplied on staging."
+        ),
+    }
+
+
+def plan_automatic_studio_run(
+    *,
+    context: Mapping[str, Any] | None = None,
+    mode: str | None = "automatic_studio",
+) -> dict[str, Any]:
+    """Advance one prepare-only Automatic Studio stage with spend safeguards."""
+    production_mode = _mode(mode)
+    if production_mode != "automatic_studio":
+        return {
+            "status": "BLOCKED",
+            "blockers": ["AUTOMATIC_MODE_REQUIRED"],
+            "paid_generation_authorized": False,
+            "publication_authorized": False,
+            "note": "Switch to Automatic Studio to auto-run prepare-only stages.",
+        }
+    next_action = recommend_next_action(context=context or {}, mode=production_mode)
+    stage = str(next_action.get("stage") or "")
+    execution = plan_stage_execution(stage=stage, context=context or {})
+    safe = stage in AUTOMATIC_SAFE_STAGES and next_action.get("automatic_execution_allowed") is True
+    blockers = list(execution.get("blockers") or [])
+    if not safe:
+        blockers.append("AUTOMATIC_STAGE_NOT_SAFE")
+    if execution.get("paid_stage") is True:
+        blockers.append("AUTOMATIC_PAID_STAGE_FORBIDDEN")
+    if execution.get("publication_authorized") is True:
+        blockers.append("AUTOMATIC_PUBLISH_FORBIDDEN")
+    status = "READY" if not blockers and execution.get("status") == "READY" else "BLOCKED"
+    return {
+        "status": status,
+        "mode": production_mode,
+        "next_action": next_action,
+        "stage_execution": execution,
+        "auto_click_button_id": execution.get("button_id") if status == "READY" else None,
+        "autosave": True,
+        "max_stages_per_invocation": 1,
+        "paid_generation_authorized": False,
+        "provider_submission_authorized": False,
+        "publication_authorized": False,
+        "blockers": blockers,
+        "note": (
+            "Automatic Studio runs one prepare-only stage per request. "
+            "Paid generation, LIVE billing, outreach, and publish stay blocked."
+        ),
+    }
+
+
+def prepare_selective_scene_regeneration(
+    *,
+    context: Mapping[str, Any] | None = None,
+    scene_index: int | None = None,
+) -> dict[str, Any]:
+    """Prepare-only selective scene regeneration brief. Never submits providers."""
+    ctx = dict(context or {})
+    scenes = list(ctx.get("scenes") or [])
+    blockers: list[str] = []
+    if not ctx.get("project_id"):
+        blockers.append("PROJECT_REQUIRED")
+    index = scene_index
+    if index is None:
+        index = 1 if scenes else None
+    if index is None:
+        blockers.append("SCENE_INDEX_REQUIRED")
+    elif not isinstance(index, int) or index < 1 or index > 24:
+        blockers.append("SCENE_INDEX_OUT_OF_RANGE")
+    target = None
+    if scenes and isinstance(index, int) and 1 <= index <= len(scenes):
+        target = scenes[index - 1]
+    elif scenes and isinstance(index, int):
+        blockers.append("SCENE_NOT_FOUND")
+    return {
+        "status": "READY_FOR_OWNER_REVIEW" if not blockers else "BLOCKED",
+        "package_type": "nova_creative_selective_scene_regeneration",
+        "project_id": ctx.get("project_id"),
+        "scene_index": index,
+        "scene": target,
+        "regenerate": {
+            "script": True,
+            "captions": True,
+            "motion": True,
+            "lip_sync_media_gate": True,
+            "character_consistency": True,
+        },
+        "quality_requirements": {
+            "media_backed_validation": True,
+            "synthetic_fixture_not_acceptance": True,
+            "commercial_approval_requires_av_pass": True,
+        },
+        "paid_generation_authorized": False,
+        "provider_submission_authorized": False,
+        "publication_authorized": False,
+        "blockers": blockers,
+        "highlight_button_id": "build-walking-presenter" if not blockers else "creative-director-plan",
+        "note": (
+            "Selective scene regeneration is prepared only. Owner must explicitly "
+            "run a free local preview or an authorized paid stage afterward."
         ),
     }
 
@@ -847,10 +1238,16 @@ def _deterministic_reply(
     if button.get("label"):
         lines.append(f"Highlighted control: {button['label']}.")
     if mode == "automatic_studio":
-        lines.append(
-            "Automatic Studio will advance prepare-only stages you approve. "
-            "Paid generation stays blocked without the exact owner phrase."
-        )
+        if next_action.get("automatic_execution_allowed"):
+            lines.append(
+                "Automatic Studio can run the highlighted prepare-only stage now "
+                "(one stage per run). Paid generation stays blocked without the exact owner phrase."
+            )
+        else:
+            lines.append(
+                "Automatic Studio is waiting on an owner decision for this step. "
+                "Paid generation stays blocked without the exact owner phrase."
+            )
     elif mode == "professional_studio":
         lines.append(
             "Professional Studio emphasizes script accuracy, media-backed lip sync, "
