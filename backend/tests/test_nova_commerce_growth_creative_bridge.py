@@ -62,6 +62,13 @@ def test_bridge_builds_brief_storyboard_captions_cta():
     assert "example.org" in bridge["cta"]["primary"] or "getamicor.com" in bridge["cta"]["on_screen"]
     assert bridge["nci_summary"]["lane"] == "growth_to_creative_bridge"
     assert bridge["nci_summary"]["paid_generation_authorized"] is False
+    assert bridge["site_url"] == SITE.rstrip("/") or bridge["site_url"] == SITE
+    assert bridge["director_import"]["compatible_with"] == "nova_ai_creative_director"
+    assert bridge["director_import"]["import_endpoint"] == "/api/nova/creative/director/growth-plan"
+    assert bridge["director_import"]["paid_generation_authorized"] is False
+    assert bridge["director_import"]["publication_authorized"] is False
+    assert isinstance(bridge["article_briefs"], list) and bridge["article_briefs"]
+    assert isinstance(bridge["marketing_calendar"], list) and bridge["marketing_calendar"]
 
 
 def test_bridge_requires_owner_approval_and_known_offer():
