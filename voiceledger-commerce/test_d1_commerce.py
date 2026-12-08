@@ -190,3 +190,52 @@ class D1Tests(unittest.TestCase):
                 self.store.customer_download(self.store.customer_purchase(self.recovery_code))
         self.assertEqual(self.store.customer_purchase(self.recovery_code)["download_count"], 0)
         self.assertEqual(self.store.customer_download(self.store.customer_purchase(self.recovery_code)), b"test")
+
+    def test_support_recovery_restores_exhausted_download_and_preserves_license(self):
+        self.complete()
+        original = self.store.customer_purchase(self.recovery_code)
+        license_record = self.store.customer_license(original)
+        self.assertEqual(self.store.customer_download(original), b"test")
+        with self.assertRaises(CheckoutError):
+            self.store.customer_download(original)
+
+        code = self.store.recover_customer_access(self.sid, "test@example.invalid", "case_001")
+        reopened = self.new_store()
+        recovered = reopened.customer_purchase(code)
+        self.assertEqual(recovered["download_count"], 0)
+        self.assertEqual(reopened.customer_license(recovered), license_record)
+        self.assertEqual(reopened.customer_download(recovered), b"test")
+        self.assertNotIn(code, str(self.db.execute("SELECT * FROM vl_test_handoffs").fetchone()[:]))
+        with self.assertRaises(CheckoutError):
+            reopened.customer_purchase(self.recovery_code)
+        with self.assertRaises(CheckoutError):
+            reopened.customer_download(original)
+        with self.assertRaises(CheckoutError):
+            reopened.recover_customer_access(self.sid, "test@example.invalid", "case_001")
+        with self.assertRaises(CheckoutError):
+            reopened.private_handoff(self.sid, "test@example.invalid", "legacy_002")
+
+        next_code = reopened.recover_customer_access(self.sid, "test@example.invalid", "case_002")
+        with self.assertRaises(CheckoutError):
+            reopened.customer_purchase(code)
+        self.assertEqual(reopened.customer_license(reopened.customer_purchase(next_code)), license_record)
+
+    def test_support_reissue_checks_customer_and_stripe_reversal(self):
+        self.complete()
+        for email, disputed in [("wrong@example.invalid", False), ("test@example.invalid", True)]:
+            with self.subTest(email=email, disputed=disputed):
+                self.gateway.session["payment_intent"]["latest_charge"]["disputed"] = disputed
+                with self.assertRaises(CheckoutError):
+                    self.store.recover_customer_access(self.sid, email, "case_003")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM vl_test_handoffs").fetchone()[0], 0)
+
+    def test_reissue_during_package_read_blocks_old_grant_and_preserves_new_allowance(self):
+        self.complete()
+        original = self.store.customer_purchase(self.recovery_code)
+        def rotate_during_read():
+            self.store.recover_customer_access(self.sid, "test@example.invalid", "case_004")
+            return b"test"
+        with patch.object(self.store.hosted, "fetch_verified_package", side_effect=rotate_during_read):
+            with self.assertRaises(CheckoutError):
+                self.store.customer_download(original)
+        self.assertEqual(self.db.execute("SELECT download_count FROM vl_test_outbox").fetchone()[0], 0)

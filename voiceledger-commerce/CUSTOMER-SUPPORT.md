@@ -21,3 +21,15 @@ https://getamicor.com/contact
 https://getamicor.com
 
 Do not send a delivery token in a public message. Minnesota sales-tax registration for a paid release is scheduled for January 1, 2027. Purchase buttons stay disabled.
+
+## TEST support procedure
+
+Have the requester provide the TEST order reference and purchase email privately. Establish control of the purchase email using an independent verification channel, record a unique private case reference, and confirm the order is eligible before reissuing access. A customer-supplied email address or Stripe session reference alone does not establish identity.
+
+From an authenticated private operator environment with the existing VoiceLedger TEST credentials and D1 bindings, run:
+
+```sh
+python d1_operator.py recover-customer cs_test_EXAMPLE case_reference
+```
+
+The command checks the purchase against Stripe and displays the replacement code once. Share the code only through the verified private channel. The customer can enter it on the TEST recovery page. Issuing a replacement immediately retires the previous code and refreshes the download allowance for the original license and purchased version. A repeated case reference cannot issue another code. Refunds and disputes still revoke access.

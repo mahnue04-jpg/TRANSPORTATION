@@ -21,6 +21,9 @@ class PaymentReversed(CheckoutError):
     """A verified order can no longer be fulfilled."""
 
 
+CUSTOMER_RECOVERY_PREFIX = "portal:"
+
+
 class D1Commerce(Commerce):
     def __init__(self, settings, gateway=None, hosted=None, query=None, today=None):
         settings.validate(cloud=True)
@@ -171,9 +174,47 @@ class D1Commerce(Commerce):
         stamp=int(time.time()) if now is None else int(now)
         token=secrets.token_urlsafe(32)
         digest=hashlib.sha256(token.encode()).hexdigest()
-        rows=self._rows("INSERT INTO vl_test_handoffs VALUES(?,?,?,?,?) ON CONFLICT(reference) DO NOTHING RETURNING reference",[reference,sid,digest,stamp,stamp+self.settings.token_ttl_seconds])
-        if not rows: raise CheckoutError("Review reference already used; no token issued.")
+        rows = self._rows("""
+            INSERT INTO vl_test_handoffs
+            SELECT ?,?,?,?,? WHERE NOT EXISTS (
+                SELECT 1 FROM vl_test_handoffs WHERE session_id=? AND reference GLOB ?
+            )
+            ON CONFLICT(reference) DO NOTHING RETURNING reference
+        """, [reference,sid,digest,stamp,stamp+self.settings.token_ttl_seconds,
+              sid,CUSTOMER_RECOVERY_PREFIX + "*"])
+        if not rows: raise CheckoutError("Review reference already used or portal recovery active; no token issued.")
         return token
+    def recover_customer_access(self, sid, verified_email, reference):
+        """Rotate a customer code after an independent, private support review."""
+        if not re.fullmatch(r"[A-Za-z0-9_-]{8,74}", reference):
+            raise CheckoutError("A unique private support reference is required.")
+        row = self._order(sid)
+        if row["state"] != "paid" or row["email"] != email_normalized(verified_email):
+            raise CheckoutError("Purchase access unavailable.")
+        active = self._rows("""
+            SELECT token_hash FROM entitlements
+            WHERE session_id=? AND sku=? AND state='active'
+        """, [sid, SKU])
+        if len(active) != 1:
+            raise CheckoutError("Purchase access unavailable.")
+        session = self.gateway.retrieve(sid)
+        self._validate_paid_session(session, row)
+        self._verify_unrefunded(session)
+        code = secrets.token_hex(32)
+        now = int(time.time())
+        # The existing trigger rotates the entitlement and resets the download
+        # allowance in the same write. The expected hash rejects stale reviews.
+        inserted = self._rows("""
+            INSERT INTO vl_test_handoffs(reference,session_id,token_hash,created_at,expires_at)
+            SELECT ?,e.session_id,?,?,? FROM entitlements e
+            WHERE e.session_id=? AND e.sku=? AND e.state='active' AND e.token_hash=?
+            ON CONFLICT(reference) DO NOTHING RETURNING reference
+        """, [CUSTOMER_RECOVERY_PREFIX + reference, self.customer_code_digest(code),
+              now, now + self.settings.token_ttl_seconds, sid, SKU, active[0]["token_hash"]])
+        if len(inserted) != 1:
+            raise CheckoutError("Support reference already used or purchase changed. No code was issued.")
+        return code
+
     def download(self,token):
         if not isinstance(token,str) or not 35<=len(token)<=128: raise CheckoutError("Delivery unavailable.")
         digest=hashlib.sha256(token.encode()).hexdigest()
@@ -195,14 +236,30 @@ class D1Commerce(Commerce):
             raise CheckoutError("Purchase access unavailable.")
         return hashlib.sha256(b"voiceledger-recovery-v1:" + bytes.fromhex(code)).hexdigest()[:32]
 
+    @staticmethod
+    def customer_code_digest(code):
+        return hashlib.sha256(b"voiceledger-support-recovery-v1:" + bytes.fromhex(code)).hexdigest()
+
     def customer_purchase(self, code):
+        order_id = self.customer_order_id(code)
         rows = self._rows("""
-            SELECT o.*, e.entitlement_id, e.version, e.support_until, b.download_count
+            SELECT o.*, e.entitlement_id, e.version, e.support_until, e.token_hash, b.download_count
             FROM vl_test_orders o
             LEFT JOIN entitlements e ON e.session_id=o.session_id AND e.sku=? AND e.state='active'
             LEFT JOIN vl_test_outbox b ON b.session_id=o.session_id
-            WHERE o.order_id=?
-        """, [SKU, self.customer_order_id(code)])
+            WHERE o.session_id IN (
+                SELECT original.session_id FROM vl_test_orders original
+                WHERE original.order_id=? AND NOT EXISTS (
+                    SELECT 1 FROM vl_test_handoffs h
+                    WHERE h.session_id=original.session_id AND h.reference GLOB ?
+                )
+                UNION ALL
+                SELECT h.session_id FROM vl_test_handoffs h
+                JOIN entitlements active ON active.session_id=h.session_id AND active.token_hash=h.token_hash
+                WHERE h.token_hash=? AND h.reference GLOB ? AND active.sku=? AND active.state='active'
+            )
+        """, [SKU, order_id, CUSTOMER_RECOVERY_PREFIX + "*",
+              self.customer_code_digest(code), CUSTOMER_RECOVERY_PREFIX + "*", SKU])
         if len(rows) != 1:
             raise CheckoutError("Purchase access unavailable.")
         return rows[0]
@@ -213,6 +270,8 @@ class D1Commerce(Commerce):
         session = self.gateway.retrieve(row["session_id"])
         self._validate_paid_session(session, row)
         self._verify_unrefunded(session)
+        if not self._active_customer_grant(row):
+            raise CheckoutError("Purchase access unavailable.")
         return {
             "product": "VoiceLedger Pro",
             "license_id": row["entitlement_id"],
@@ -223,6 +282,14 @@ class D1Commerce(Commerce):
             "mode": "TEST",
         }
 
+    def _active_customer_grant(self, row):
+        return self._rows("""
+            SELECT e.entitlement_id FROM entitlements e
+            JOIN vl_test_orders o ON o.session_id=e.session_id
+            WHERE e.session_id=? AND e.sku=? AND e.state='active'
+              AND e.token_hash=? AND o.state='paid'
+        """, [row["session_id"], SKU, row["token_hash"]])
+
     def customer_download(self, row):
         self.customer_license(row)
         rows = self._rows("""
@@ -231,22 +298,29 @@ class D1Commerce(Commerce):
               AND EXISTS (
                 SELECT 1 FROM vl_test_orders o JOIN entitlements e ON e.session_id=o.session_id
                 WHERE o.session_id=vl_test_outbox.session_id
-                  AND o.state='paid' AND e.sku=? AND e.state='active'
+                  AND o.state='paid' AND e.sku=? AND e.state='active' AND e.token_hash=?
               )
             RETURNING session_id
-        """, [row["session_id"], self.settings.max_downloads, SKU])
+        """, [row["session_id"], self.settings.max_downloads, SKU, row["token_hash"]])
         if len(rows) != 1:
             raise CheckoutError("Download limit reached or purchase access unavailable.")
         try:
             if row["version"] != _package_version(self.hosted.package["key"]):
                 raise DeliveryError("The purchased package version is unavailable.")
-            return self.hosted.fetch_verified_package()
+            package = self.hosted.fetch_verified_package()
+            if not self._active_customer_grant(row):
+                raise CheckoutError("Purchase access unavailable.")
+            return package
         except (DeliveryError, OSError):
             # Release only this reservation. A concurrently revoked row stays revoked.
             self._rows("""
                 UPDATE vl_test_outbox SET download_count=download_count-1
                 WHERE session_id=? AND state<>'revoked' AND download_count>0
-            """, [row["session_id"]])
+                  AND EXISTS (
+                    SELECT 1 FROM entitlements e
+                    WHERE e.session_id=vl_test_outbox.session_id AND e.sku=? AND e.token_hash=?
+                  )
+            """, [row["session_id"], SKU, row["token_hash"]])
             raise CheckoutError("The download is temporarily unavailable.") from None
 
     def db(self):

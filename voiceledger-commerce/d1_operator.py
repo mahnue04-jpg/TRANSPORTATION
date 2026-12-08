@@ -1,4 +1,4 @@
-"""Private terminal only. Apply reviewed TEST schema or issue one private token.
+"""Private terminal only. Apply reviewed TEST schema or reissue private purchase access.
 
 Never run via public HTTP route. No real Stripe transactions or email.
 """
@@ -35,9 +35,10 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     sub=parser.add_subparsers(dest="cmd",required=True)
     sub.add_parser("migrate")
-    h=sub.add_parser("handoff")
-    h.add_argument("session_id")
-    h.add_argument("review_reference")
+    for action in ("handoff", "recover-customer"):
+        command = sub.add_parser(action)
+        command.add_argument("session_id")
+        command.add_argument("review_reference")
     args=parser.parse_args()
     try:
         if args.cmd=="migrate":
@@ -51,8 +52,12 @@ def main():
             email=getpass("Independently verified TEST customer email: ")
             if input("Confirmed no refund/dispute and private identity review? Type VERIFIED: ")!="VERIFIED":
                 raise CheckoutError("Review not confirmed.")
-            token=store.private_handoff(args.session_id,email,args.review_reference)
-            print("Private TEST token (shown once):",token)
+            if args.cmd == "recover-customer":
+                code = store.recover_customer_access(args.session_id, email, args.review_reference)
+                print("Replacement TEST recovery code (shown once):", code)
+            else:
+                token = store.private_handoff(args.session_id, email, args.review_reference)
+                print("Private TEST token (shown once):", token)
     except (CheckoutError,DeliveryError) as exc:
         print(str(exc),file=sys.stderr)
         return 1
