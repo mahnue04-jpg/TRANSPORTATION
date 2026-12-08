@@ -25,3 +25,11 @@ class RehearsalTests(unittest.TestCase):
     def test_public_enabled_configuration_rejected(self):
         with patch.dict(os.environ,{"VL_CHECKOUT_MODE":"test"}):
             with self.assertRaises(CheckoutError):r.identity("personal")
+    def test_full_refund_requires_test_mode_and_exact_amount(self):
+        session={"id":"cs_test_sample","livemode":False,"amount_total":3900,"payment_intent":{"id":"pi_sample","livemode":False,"latest_charge":{"id":"ch_sample","livemode":False,"payment_intent":"pi_sample","paid":True,"currency":"usd","amount":3900,"refunded":True,"amount_refunded":3900,"disputed":False}}}
+        self.assertEqual(r.refunded_charge(session)["id"],"ch_sample")
+        session["payment_intent"]["latest_charge"]["amount_refunded"]=100
+        with self.assertRaises(CheckoutError):r.refunded_charge(session)
+        session["payment_intent"]["latest_charge"]["amount_refunded"]=3900
+        session["livemode"]=True
+        with self.assertRaises(CheckoutError):r.refunded_charge(session)
