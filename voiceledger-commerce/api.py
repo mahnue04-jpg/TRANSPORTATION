@@ -1,11 +1,15 @@
 """Standalone test-only API; not mounted in production AMICOR services."""
 from __future__ import annotations
 
+import hmac
 import os
 from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import Response, HTMLResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
+from d1_commerce import D1Commerce, PaymentReversed
+from customer_pages import customer_page
 from flow import CheckoutError, Commerce, Settings
 from credential_safety import assert_safe_payload, credential_inventory, verify_binding
 from staging_runtime import cloud_delivery_status
@@ -24,13 +28,17 @@ class CheckoutInput(BaseModel):
 
 def service() -> Commerce:
     global _service
+    if os.getenv("VL_CHECKOUT_MODE") != "test":
+        raise HTTPException(503, "Digital checkout is disabled.")
     if _service is None:
-        if os.getenv("VL_CHECKOUT_MODE") != "test":
-            raise HTTPException(503, "Digital checkout is disabled.")
         if cloud_delivery_status() == "incomplete":
             raise HTTPException(503, "Software delivery credentials are incomplete.")
         try:
-            _service = Commerce(Settings.from_env())
+            settings = Settings.from_env()
+            if os.getenv("VL_STORAGE_BACKEND") == "d1":
+                _service = D1Commerce(settings)
+            else:
+                _service = Commerce(settings)
         except CheckoutError:
             raise HTTPException(503, "TEST checkout configuration is incomplete.") from None
     return _service
@@ -42,7 +50,10 @@ def health():
     binding = verify_binding(probe_network=False)
     payload = {
         "mode": "test_only",
-        "checkout_enabled": os.getenv("VL_CHECKOUT_MODE") == "test",
+        "checkout_enabled": (
+            customer_checkout_enabled() if os.getenv("VL_STORAGE_BACKEND") == "d1"
+            else os.getenv("VL_CHECKOUT_MODE") == "test"
+        ),
         "production_checkout": False,
         "commercial_sale": "BLOCKED",
         "cloud_delivery": inventory["cloud_delivery"],
@@ -50,7 +61,9 @@ def health():
         "cloud_delivery_variables_present": sum(1 for item in inventory["variables"] if item["present"]),
         "cloud_delivery_variables_required": len(inventory["variables"]),
         "values_exposed": False,
-        "email_delivery": "manual_test_outbox_only",
+        "email_delivery": "unconfigured",
+        "customer_checkout_enabled": customer_checkout_enabled(),
+        "customer_delivery": "verified_purchase_portal",
     }
     assert_safe_payload(payload)
     return payload
@@ -59,7 +72,10 @@ def health():
 @app.post("/api/voiceledger/checkout")
 def checkout(body: CheckoutInput):
     try:
-        return service().start_checkout(body.email, body.customer_use)
+        store = service()
+        if isinstance(store, D1Commerce):
+            raise HTTPException(503, "Use the VoiceLedger TEST checkout page.")
+        return store.start_checkout(body.email, body.customer_use)
     except CheckoutError as exc:
         raise HTTPException(400, str(exc)) from None
 
@@ -72,8 +88,23 @@ async def webhook(request: Request, stripe_signature: str | None = Header(None, 
     if len(raw) > 1024 * 1024:
         raise HTTPException(413, "Payload too large.")
     try:
-        result = service().receive_webhook(raw, stripe_signature)
+        if os.getenv("VL_CHECKOUT_MODE") == "disabled" and os.getenv("VL_REFUNDED_EVENT_RECOVERY"):
+            from refunded_event_recovery import reconcile
+            try:
+                result = reconcile(raw, stripe_signature)
+            except CheckoutError:
+                if not os.getenv("VL_REHEARSAL_RUN"): raise
+                from private_rehearsal import receive
+                result = receive(raw, stripe_signature)
+        elif os.getenv("VL_CHECKOUT_MODE") == "disabled" and os.getenv("VL_REHEARSAL_RUN"):
+            from private_rehearsal import receive
+            result = receive(raw, stripe_signature)
+        else:
+            result = await run_in_threadpool(lambda: service().receive_webhook(raw, stripe_signature))
         return {"processed": result}
+    except PaymentReversed:
+        # A paid completion can arrive on either side of its reversal event.
+        return {"processed": "payment_reversed"}
     except CheckoutError:
         # Keep sensitive internal state out of public error responses.
         raise HTTPException(400, "Webhook was not accepted.") from None
@@ -89,60 +120,105 @@ def order_status(session_id: str):
 
 
 
-# This page is deliberately informational. Stripe's redirect does not confer
-# an entitlement or send a license.
+class PurchaseAccess(BaseModel):
+    recovery_code: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class CustomerCheckout(PurchaseAccess):
+    gate: str = Field(min_length=1, max_length=128)
+    email: str = Field(max_length=254)
+    customer_use: str = Field(pattern=r"^(personal|business)$")
+
+
+PRIVATE_HEADERS = {
+    "Cache-Control": "no-store",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+}
+
+
+def customer_checkout_enabled():
+    return (
+        os.getenv("VL_CHECKOUT_MODE") == "test"
+        and os.getenv("VL_STORAGE_BACKEND") == "d1"
+        and len(os.getenv("VL_CUSTOMER_TEST_GATE", "")) >= 32
+    )
+
+
+def customer_store():
+    if os.getenv("VL_STORAGE_BACKEND") != "d1":
+        raise HTTPException(503, "Customer delivery is unavailable.")
+    return service()
+
+
+@app.post("/api/voiceledger/customer/checkout")
+def customer_checkout(body: CustomerCheckout, response: Response):
+    response.headers.update(PRIVATE_HEADERS)
+    if not customer_checkout_enabled():
+        raise HTTPException(503, "TEST checkout is closed.")
+    gate = os.environ["VL_CUSTOMER_TEST_GATE"]
+    if not hmac.compare_digest(body.gate.encode(), gate.encode()):
+        raise HTTPException(403, "Invalid staging access code.")
+    if not body.email.strip().lower().endswith("@example.com"):
+        raise HTTPException(400, "Use a synthetic @example.com email address.")
+    store = customer_store()
+    try:
+        result = store.start_checkout(body.email, body.customer_use, order_id=store.customer_order_id(body.recovery_code))
+        return {"url": result["url"]}
+    except CheckoutError:
+        raise HTTPException(409, "Unable to start this TEST order.") from None
+
+
+@app.post("/api/voiceledger/customer/purchase")
+def customer_purchase(body: PurchaseAccess, response: Response):
+    response.headers.update(PRIVATE_HEADERS)
+    store = customer_store()
+    try:
+        row = store.customer_purchase(body.recovery_code)
+        if row["state"] != "paid":
+            return {"status": row["state"]}
+        return {
+            "status": "paid",
+            "license": store.customer_license(row),
+            "downloads_remaining": max(0, store.settings.max_downloads - row["download_count"]),
+        }
+    except CheckoutError:
+        raise HTTPException(404, "Purchase access unavailable.") from None
+
+
+@app.post("/api/voiceledger/customer/download")
+def customer_download(body: PurchaseAccess):
+    store = customer_store()
+    try:
+        payload = store.customer_download(store.customer_purchase(body.recovery_code))
+    except CheckoutError:
+        raise HTTPException(404, "Delivery unavailable.") from None
+    return Response(payload, media_type="application/zip", headers={
+        **PRIVATE_HEADERS,
+        "Content-Disposition": 'attachment; filename="VoiceLedger-Pro-TEST.zip"',
+    })
+
+
+@app.get("/", response_class=HTMLResponse)
+@app.get("/checkout", response_class=HTMLResponse)
+def checkout_page():
+    return customer_page("checkout", checkout_enabled=customer_checkout_enabled())
+
+
 @app.get("/complete", response_class=HTMLResponse)
 def complete_page():
-    page = """<!doctype html><html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow"><title>VoiceLedger Pro — Test Checkout</title>
-<style>body{font-family:system-ui,sans-serif;background:#f4f8fb;color:#10283f;padding:24px}
-main{max-width:640px;background:white;padding:28px;margin:40px auto;border-radius:15px}
-h1{margin-top:0}#status{padding:16px;background:#edf5f6;border-radius:8px}
-a{color:#087569}small{color:#566978}</style></head><body>
-<main><h1>VoiceLedger Pro — test checkout</h1>
-<p>This is a Stripe <strong>test-mode</strong> transaction, not a real purchase.</p>
-<p id="status" role="status" aria-live="polite">Checking your test order status…</p>
-<p>If you paid successfully in test mode, the download is released only after
-our server verifies payment with Stripe. Delivery stays in the private TEST
-operator outbox (<code>python3 operator_outbox.py list|fulfill|recover</code>);
-this page never emails files or shows a download token.</p>
-<p><a href="https://voiceledger-pro-staging-v15.onrender.com/">Back to VoiceLedger free preview</a> <small>(hosted preview may lag the release candidate until redeployed)</small></p>
-<small>No customer finances are uploaded by this page. Keep your local ledger backup safe.</small>
-</main><script>
-(function(){
-const id=new URLSearchParams(location.search).get('session_id')||'';
-const out=document.getElementById('status');
-if(!/^cs_test_[A-Za-z0-9_]{1,160}$/.test(id)){
- out.textContent='No valid test checkout session was supplied. Nothing has been delivered.';
- return;
-}
-fetch('/api/voiceledger/orders/'+encodeURIComponent(id),{credentials:'omit',cache:'no-store'})
- .then(r=>r.ok?r.json():Promise.reject(new Error('lookup')))
- .then(data=>{
-  if(data.status==='paid')out.textContent='Test payment verified. Delivery is queued for manual staging review.';
-  else out.textContent='Test payment not yet verified. No download has been released.';
- })
- .catch(()=>{out.textContent='Cannot confirm test payment. No download has been released. Please contact the test operator.';});
-})();
-</script></body></html>"""
-    return HTMLResponse(
-        content=page,
-        headers={
-            "Cache-Control": "no-store",
-            "Referrer-Policy": "no-referrer",
-            "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-        },
-    )
+    return customer_page("complete")
+
+
+@app.get("/recover", response_class=HTMLResponse)
+def recover_page():
+    return customer_page("recover")
 
 
 @app.get("/cancel", response_class=HTMLResponse)
 def cancel_page():
-    return HTMLResponse(
-        content='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><title>VoiceLedger test checkout cancelled</title></head><body><main><h1>Test checkout cancelled</h1><p>No file was delivered. Return to the <a href="https://voiceledger-pro-staging-v15.onrender.com/">free VoiceLedger preview</a> <small>(hosted preview may lag the release candidate until redeployed)</small>.</p></main></body></html>',
-        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
-    )
+    return customer_page("cancel")
+
 
 @app.get("/api/voiceledger/download/{token}")
 def download(token: str):
@@ -160,3 +236,4 @@ def download(token: str):
             "Referrer-Policy": "no-referrer",
         },
     )
+

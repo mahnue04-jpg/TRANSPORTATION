@@ -8,6 +8,7 @@ import json
 import tempfile
 import time
 from pathlib import Path
+from unittest.mock import patch
 import sys
 import unittest
 
@@ -19,6 +20,9 @@ from test_flow import FakeStripe
 
 class CheckoutHttpTests(unittest.TestCase):
     def setUp(self):
+        mode = patch.dict("os.environ", {"VL_CHECKOUT_MODE": "test"})
+        mode.start()
+        self.addCleanup(mode.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._close_temp)
         folder = Path(self.tmp.name)

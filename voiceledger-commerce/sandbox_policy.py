@@ -56,13 +56,22 @@ def validate_paid(session, *, use, order_id, email, session_id, allow_zero_tax=F
     Caller must verify webhook signature and independently authorize any
     zero-tax exception. No entitlement is created here.
     """
-    v = variant(use)
     require(isinstance(session_id, str) and session_id.startswith("cs_test_"),
             "TEST session required")
-    require(session.get("id") == session_id and session.get("livemode") is False,
+    require(session.get("payment_status") == "paid", "Unpaid session")
+    return validate_session_details(
+        session, catalog=variant(use), livemode=False, use=use, order_id=order_id,
+        email=email, session_id=session_id, allow_zero_tax=allow_zero_tax,
+    )
+
+
+def validate_session_details(session, *, catalog, livemode, use, order_id, email,
+                             session_id, allow_zero_tax=False):
+    """Validate immutable checkout details for the expected order and Stripe mode."""
+    require(session.get("id") == session_id and session.get("livemode") is livemode,
             "Wrong session or mode")
-    require(session.get("mode") == "payment" and session.get("status") == "complete"
-            and session.get("payment_status") == "paid", "Unpaid session")
+    require(session.get("mode") == "payment" and session.get("status") == "complete",
+            "Incomplete Checkout Session")
     require(session.get("currency") == "usd", "Wrong currency")
     require(session.get("client_reference_id") == order_id, "Wrong order")
     meta = session.get("metadata") or {}
@@ -85,8 +94,8 @@ def validate_paid(session, *, use, order_id, email, session_id, allow_zero_tax=F
             "Expected one license")
     item = items[0]
     price = item.get("price") or {}
-    require(price.get("id") == v.price and price.get("product") == v.product
-            and price.get("livemode") is False and price.get("currency") == "usd"
+    require(price.get("id") == catalog.price and price.get("product") == catalog.product
+            and price.get("livemode") is livemode and price.get("currency") == "usd"
             and price.get("type") == "one_time" and price.get("tax_behavior") == "exclusive"
             and price.get("unit_amount") == BASE_CENTS, "Wrong price")
     details = session.get("total_details") or {}

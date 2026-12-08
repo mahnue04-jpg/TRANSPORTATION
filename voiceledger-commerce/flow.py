@@ -84,7 +84,9 @@ class Settings:
             raise CheckoutError("A private licensed delivery package (up to 30 MB) is required.")
 
     @classmethod
-    def from_env(cls) -> "Settings":
+    def from_env(cls, *, private_rehearsal=False) -> "Settings":
+        if private_rehearsal and (os.getenv("VL_CHECKOUT_MODE") != "disabled" or os.getenv("VL_STORAGE_BACKEND") != "d1" or not re.fullmatch(r"[a-z0-9]{8,32}", os.getenv("VL_REHEARSAL_RUN", ""))):
+            raise CheckoutError("Private rehearsal is not authorized.")
         cloud = cloud_delivery_status()
         if cloud == "incomplete":
             raise CheckoutError("Software delivery credentials are incomplete.")
@@ -94,12 +96,16 @@ class Settings:
         )
         # Durable local order/outbox store is always required — never fall back to
         # tempfile (ephemeral Render disks would lose entitlements on restart).
-        required += ("VL_DATABASE_PATH",)
+        d1 = os.getenv("VL_STORAGE_BACKEND") == "d1"
+        if d1 and cloud != "ready":
+            raise CheckoutError("D1 storage requires hosted delivery credentials.")
+        if not d1:
+            required += ("VL_DATABASE_PATH",)
         if cloud != "ready":
             required += ("VL_PRIVATE_PACKAGE_PATH",)
         if any(not os.getenv(k, "").strip() for k in required):
             raise CheckoutError("VoiceLedger commerce is disabled: explicit TEST configuration is required.")
-        database = os.environ["VL_DATABASE_PATH"].strip()
+        database = "unused-d1-path" if d1 else os.environ["VL_DATABASE_PATH"].strip()
         db_path = Path(database)
         # Block the historical ephemeral default that free Render disks used to
         # auto-select; operators must point at a persistent volume path.
@@ -123,7 +129,7 @@ class Settings:
             package_path=Path(package),
             success_url=os.environ["VL_CHECKOUT_SUCCESS_URL"].strip(),
             cancel_url=os.environ["VL_CHECKOUT_CANCEL_URL"].strip(),
-            mode=os.getenv("VL_CHECKOUT_MODE", "disabled"),
+            mode="test" if private_rehearsal else os.getenv("VL_CHECKOUT_MODE", "disabled"),
         )
         config.validate(cloud=cloud == "ready")
         return config
@@ -132,8 +138,8 @@ class Settings:
 class StripeGateway:
     """Small dedicated Stripe TEST API client. Never falls back to a live key."""
 
-    def __init__(self, config: Settings):
-        config.validate()
+    def __init__(self, config: Settings, *, cloud: bool = False):
+        config.validate(cloud=cloud)
         self.config = config
 
     def _request(self, method: str, path: str, params: dict[str, str] | None = None) -> dict:
@@ -143,10 +149,10 @@ class StripeGateway:
             url += "?" + urlencode(params)
         elif method == "POST":
             data = urlencode(params or {}).encode("utf-8")
-        req = Request(url, data=data, method=method, headers={
-            "Authorization": "Bearer " + self.config.secret_key,
-            "Content-Type": "application/x-www-form-urlencoded",
-        })
+        headers = {"Authorization": "Bearer " + self.config.secret_key, "Content-Type": "application/x-www-form-urlencoded"}
+        if method == "POST" and path == "checkout/sessions" and params and params.get("client_reference_id"):
+            headers["Idempotency-Key"] = "voiceledger-test-" + params["client_reference_id"]
+        req = Request(url, data=data, method=method, headers=headers)
         try:
             with urlopen(req, timeout=15) as response:
                 result = json.loads(response.read(512 * 1024))
@@ -172,10 +178,12 @@ class StripeGateway:
     def retrieve(self, session_id: str) -> dict:
         return self._request("GET", "checkout/sessions/" + session_id, {
             "expand[0]": "line_items",
+            "expand[1]": "payment_intent.latest_charge",
         })
 
 
-def validate_webhook(raw: bytes, signature: str, secret: str, *, now: int | None = None) -> dict:
+def validate_webhook(raw: bytes, signature: str, secret: str, *, now: int | None = None,
+                     expected_livemode: bool = False) -> dict:
     if len(raw) > 1024 * 1024:
         raise CheckoutError("Webhook payload too large.")
     fields = {}
@@ -202,8 +210,8 @@ def validate_webhook(raw: bytes, signature: str, secret: str, *, now: int | None
         raise CheckoutError("Malformed webhook JSON.") from None
     if not isinstance(event, dict) or not isinstance(event.get("id"), str):
         raise CheckoutError("Malformed Stripe event.")
-    if event.get("livemode") is not False:
-        raise CheckoutError("Live Stripe events are forbidden.")
+    if event.get("livemode") is not expected_livemode:
+        raise CheckoutError("Unexpected Stripe event mode.")
     return event
 
 
@@ -227,7 +235,7 @@ class Commerce:
             raise CheckoutError("Software delivery credentials are incomplete.")
         settings.validate(cloud=status == "ready")
         self.settings = settings
-        self.gateway = gateway if gateway is not None else StripeGateway(settings)
+        self.gateway = gateway if gateway is not None else StripeGateway(settings, cloud=status == "ready")
         self.today = today or (lambda: datetime.now(timezone.utc).date())
         self.hosted = hosted if hosted is not None else (HostedDelivery(SKU) if status == "ready" else None)
         settings.db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -532,3 +540,4 @@ class Commerce:
         except Exception:  # noqa: BLE001 — NCI reporting must never block revoke
             pass
         return effect
+

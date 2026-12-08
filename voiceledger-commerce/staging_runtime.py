@@ -400,6 +400,10 @@ class HostedDelivery:
         authorize_download(row, token, self.package["sha256"], self.package["sha256"])
         if not row or row.get("sku") != self.sku:
             raise DeliveryError("Delivery access expired or unavailable.")
+        return self.fetch_verified_package()
+
+    def fetch_verified_package(self) -> bytes:
+        """Read the private package after commerce has authorized the request."""
         body = self._fetch(self.package["key"])
         if hashlib.sha256(body).hexdigest() != self.package["sha256"] or len(body) != self.package["size_bytes"]:
             raise DeliveryError("Package integrity check failed.")

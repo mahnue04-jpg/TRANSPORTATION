@@ -70,7 +70,9 @@ try {
   {
     const { context, page } = await openPage();
     try {
+      await page.locator('button.tab[data-page="settings"]').click();
       await page.locator("#voiceLanguageSelect").selectOption("es-ES");
+      await page.locator('button.tab[data-page="voice"]').click();
       await page.locator("#voiceTranscript").fill("Ingreso 250 por servicios");
       await page.locator("#parseVoiceBtn").click();
       assert.match(await page.locator("#voicePreview").innerText(), /Financial interpretation for this speech language is not yet verified/);
@@ -93,7 +95,9 @@ try {
       await page.locator("#voiceConfirmSave").click();
       assert.match(await accepted, /Save this income/);
       assert.equal(await count(), 1);
+      await page.locator('button.tab[data-page="settings"]').click();
       await page.locator("#voiceLanguageSelect").selectOption("es-ES");
+      await page.locator('button.tab[data-page="voice"]').click();
       await page.locator("#voiceTranscript").fill("Ingreso 250 por servicios");
       await page.locator("#parseVoiceBtn").click();
       await page.locator("#voiceConfirmAmount").fill("250");
