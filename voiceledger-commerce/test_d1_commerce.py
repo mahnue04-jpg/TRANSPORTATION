@@ -27,6 +27,8 @@ class D1Tests(unittest.TestCase):
         self.store=self.new_store()
         self.sid=self.store.start_checkout("test@example.invalid","personal")["session_id"]
         self.gateway.session.update(status="complete",payment_status="paid")
+        amount=self.gateway.session["amount_total"]
+        self.gateway.session["payment_intent"]={"id":"pi_test","livemode":False,"status":"succeeded","currency":"usd","amount_received":amount,"latest_charge":{"livemode":False,"payment_intent":"pi_test","paid":True,"status":"succeeded","currency":"usd","amount":amount,"refunded":False,"amount_refunded":0,"disputed":False}}
     def tearDown(self):
         self.db.close()
         self.temp.cleanup()
@@ -85,3 +87,19 @@ class D1Tests(unittest.TestCase):
     def test_unknown_session_rejected(self):
         raw,signature=signed_event(self.config.webhook_secret,sid="cs_test_unknown")
         with self.assertRaises(CheckoutError): self.store.receive_webhook(raw,signature)
+
+    def test_refunded_charge_blocks_fulfillment(self):
+        self.gateway.session["payment_intent"]["latest_charge"]["amount_refunded"]=100
+        with self.assertRaises(CheckoutError): self.complete()
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM entitlements").fetchone()[0],0)
+    def test_disputed_charge_blocks_private_handoff(self):
+        self.complete()
+        self.gateway.session["payment_intent"]["latest_charge"]["disputed"]=True
+        with self.assertRaises(CheckoutError): self.store.private_handoff(self.sid,"test@example.invalid","review_12345")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM vl_test_handoffs").fetchone()[0],0)
+
+    def test_refund_after_handoff_denies_download(self):
+        self.complete()
+        token=self.store.private_handoff(self.sid,"test@example.invalid","review_12345")
+        self.gateway.session["payment_intent"]["latest_charge"]["refunded"]=True
+        with self.assertRaises(CheckoutError): self.store.download(token)
