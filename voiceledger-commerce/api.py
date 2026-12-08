@@ -24,13 +24,18 @@ class CheckoutInput(BaseModel):
 
 def service() -> Commerce:
     global _service
+    if os.getenv("VL_CHECKOUT_MODE") != "test":
+        raise HTTPException(503, "Digital checkout is disabled.")
     if _service is None:
-        if os.getenv("VL_CHECKOUT_MODE") != "test":
-            raise HTTPException(503, "Digital checkout is disabled.")
         if cloud_delivery_status() == "incomplete":
             raise HTTPException(503, "Software delivery credentials are incomplete.")
         try:
-            _service = Commerce(Settings.from_env())
+            settings = Settings.from_env()
+            if os.getenv("VL_STORAGE_BACKEND") == "d1":
+                from d1_commerce import D1Commerce
+                _service = D1Commerce(settings)
+            else:
+                _service = Commerce(settings)
         except CheckoutError:
             raise HTTPException(503, "TEST checkout configuration is incomplete.") from None
     return _service
@@ -160,3 +165,4 @@ def download(token: str):
             "Referrer-Policy": "no-referrer",
         },
     )
+
