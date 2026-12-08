@@ -75,8 +75,62 @@ def verify_downloads():
         # The token never leaves this private process.
         del token,payload
 
+def refunded_charge(session):
+    intent=session.get("payment_intent") or {}
+    charge=intent.get("latest_charge") or {}
+    if (session.get("livemode") is not False or not str(session.get("id","")).startswith("cs_test_")
+        or intent.get("livemode") is not False or not re.fullmatch(r"pi_[A-Za-z0-9]+",str(intent.get("id","")))
+        or charge.get("livemode") is not False or charge.get("payment_intent")!=intent.get("id")
+        or not re.fullmatch(r"ch_[A-Za-z0-9]+",str(charge.get("id","")))
+        or charge.get("paid") is not True or charge.get("currency")!="usd"
+        or charge.get("amount")!=session.get("amount_total") or charge.get("refunded") is not True
+        or charge.get("amount_refunded")!=charge.get("amount") or charge.get("disputed") is not False):
+        raise CheckoutError("Full TEST refund was not independently verified.")
+    return charge
+
+def refund_and_revoke():
+    s=store()
+    for use in ("personal","business"):
+        sid,email,row=reviewed_order(s,use)
+        if row["state"]!="paid" or s.status(sid)["outbox_state"]!="delivered":
+            raise CheckoutError("Rehearsal must pass private delivery before refund.")
+        session=s.gateway.retrieve(sid)
+        s._validate_paid_session(session,row)
+        s._verify_unrefunded(session)
+        token=s.private_handoff(sid,email,"refundtest_"+os.environ["VL_REHEARSAL_RUN"]+"_"+use)
+        try:
+            pi=session["payment_intent"]["id"]
+            if not re.fullmatch(r"pi_[A-Za-z0-9]+",pi): raise CheckoutError("Invalid TEST payment intent.")
+            refund=s.gateway._request("POST","refunds",{"payment_intent":pi,"reason":"requested_by_customer"})
+            if refund.get("livemode") is not False or refund.get("payment_intent")!=pi or refund.get("status")!="succeeded" or refund.get("amount")!=session["amount_total"]:
+                raise CheckoutError("Unexpected refund result.")
+            charge=refunded_charge(s.gateway.retrieve(sid))
+            try: s.download(token)
+            except CheckoutError: print("POST_REFUND_DOWNLOAD_DENIED",use,flush=True)
+            else: raise CheckoutError("Refunded TEST access was not blocked.")
+            # Reconcile the actual event from Stripe's authenticated TEST API.
+            event=None
+            for _ in range(5):
+                events=s.gateway._request("GET","events",{"type":"charge.refunded","limit":"20"})
+                for item in events.get("data",[]):
+                    obj=(item.get("data") or {}).get("object") or {}
+                    if item.get("livemode") is False and item.get("type")=="charge.refunded" and obj.get("id")==charge["id"] and obj.get("payment_intent")==pi and re.fullmatch(r"evt_[A-Za-z0-9]+",str(item.get("id",""))):
+                        event=item; break
+                if event: break
+                time.sleep(2)
+            if not event: raise CheckoutError("Stripe refund event not yet visible; private recovery required.")
+            cleared=hashlib.sha256(secrets.token_bytes(32)).hexdigest()
+            s._rows("INSERT INTO vl_test_revocations VALUES(?,?,?,?,?) ON CONFLICT(event_id) DO NOTHING RETURNING event_id",[event["id"],sid,"refund_reconciled_api",int(time.time()),cleared])
+            data=s._rows("SELECT o.state AS order_state,e.state AS entitlement_state,b.state AS delivery_state FROM vl_test_orders o JOIN entitlements e ON e.session_id=o.session_id JOIN vl_test_outbox b ON b.session_id=o.session_id WHERE o.session_id=? AND e.sku='voiceledger_pro'",[sid])
+            if data != [{"order_state":"revoked","entitlement_state":"revoked","delivery_state":"revoked"}]:
+                raise CheckoutError("Durable TEST revocation was not verified.")
+            print("FULL_TEST_REFUND_AND_REVOCATION_OK",use,event["id"],flush=True)
+        finally:
+            s._rows("UPDATE vl_test_outbox SET expires_at=0 WHERE session_id=? AND state='delivered'",[sid])
+            del token
+
 if __name__=="__main__":
-    actions={"create":create_orders,"verify":verify_downloads}
+    actions={"create":create_orders,"verify":verify_downloads,"refund":refund_and_revoke}
     if len(sys.argv)!=2 or sys.argv[1] not in actions: raise SystemExit("Explicit private rehearsal action required.")
     try: actions[sys.argv[1]]()
     except CheckoutError as exc: raise SystemExit(str(exc))
