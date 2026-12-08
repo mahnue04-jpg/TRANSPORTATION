@@ -55,10 +55,12 @@ class CredentialSafetyTests(unittest.TestCase):
             self.assertFalse(result["ok"])
             blob = (
                 "leak sk_test_abcdefghijklmnopqrstuvwxyz "
+                "and rk_test_abcdefghijklmnopqrstuvwxyz "
                 + env["SOFTWARE_DELIVERY_R2_SECRET_ACCESS_KEY"]
             )
             cleaned = redact_text(blob)
             self.assertNotIn("sk_test_", cleaned)
+            self.assertNotIn("rk_test_", cleaned)
             self.assertNotIn(env["SOFTWARE_DELIVERY_R2_SECRET_ACCESS_KEY"], cleaned)
             self.assertTrue(contains_secret_material(blob))
             self.assertFalse(contains_secret_material(cleaned))

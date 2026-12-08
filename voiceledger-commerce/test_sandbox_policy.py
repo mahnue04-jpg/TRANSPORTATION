@@ -1,6 +1,14 @@
 import copy
 import unittest
-from sandbox_policy import BASE_CENTS, SKU, VARIANTS, PolicyError, checkout_fields, validate_paid
+from sandbox_policy import (
+    BASE_CENTS,
+    SKU,
+    VARIANTS,
+    PolicyError,
+    checkout_fields,
+    is_test_stripe_secret,
+    validate_paid,
+)
 
 class SandboxPolicyTests(unittest.TestCase):
     def fixture(self, use="business"):
@@ -34,6 +42,26 @@ class SandboxPolicyTests(unittest.TestCase):
     def test_live_key(self):
         with self.assertRaises(PolicyError):
             checkout_fields("business","order1","sk_live_fixture")
+        with self.assertRaises(PolicyError):
+            checkout_fields("business","order1","rk_live_fixture")
+    def test_restricted_test_key_accepted(self):
+        self.assertTrue(is_test_stripe_secret("sk_test_fixture"))
+        self.assertTrue(is_test_stripe_secret("rk_test_fixture_key"))
+        self.assertFalse(is_test_stripe_secret("sk_live_fixture"))
+        self.assertFalse(is_test_stripe_secret("rk_live_fixture"))
+        self.assertFalse(is_test_stripe_secret("rk_test_"))  # too short
+        fields = checkout_fields("personal", "order1", "rk_test_fixture_key")
+        self.assertEqual(fields["line_items[0][price]"], VARIANTS["personal"].price)
+        self.assertEqual(fields["metadata[customer_use]"], "personal")
+        self.assertEqual(fields["automatic_tax[enabled]"], "true")
+    def test_personal_and_business_paid_sessions(self):
+        for use in ("personal", "business"):
+            with self.subTest(use=use):
+                result = self.check(self.fixture(use), use=use)
+                self.assertEqual(result["customer_use"], use)
+                self.assertEqual(result["subtotal"], BASE_CENTS)
+                self.assertGreater(result["tax"], 0)
+                self.assertEqual(result["total"], BASE_CENTS + result["tax"])
     def test_invalid_session_fields(self):
         mutations=[
             ("live",lambda s:s.update(livemode=True)),

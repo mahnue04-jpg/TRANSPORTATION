@@ -43,6 +43,8 @@ _SECRETISH = re.compile(
     r"(?i)("
     r"sk_live_[A-Za-z0-9]+|"
     r"sk_test_[A-Za-z0-9]+|"
+    r"rk_live_[A-Za-z0-9]+|"
+    r"rk_test_[A-Za-z0-9]+|"
     r"whsec_[A-Za-z0-9]+|"
     r"cfut_[A-Za-z0-9_-]+|"
     r"\bAKIA[0-9A-Z]{16}\b"
@@ -67,7 +69,7 @@ def redact_text(text: str) -> str:
         raw = os.environ.get(name, "")
         if raw and raw in redacted:
             redacted = redacted.replace(raw, f"[{name}_REDACTED]")
-    redacted = re.sub(r"(?i)sk_(?:live|test)_[A-Za-z0-9]+", "[STRIPE_SECRET_REDACTED]", redacted)
+    redacted = re.sub(r"(?i)[sr]k_(?:live|test)_[A-Za-z0-9]+", "[STRIPE_SECRET_REDACTED]", redacted)
     redacted = re.sub(r"(?i)whsec_[A-Za-z0-9]+", "[WEBHOOK_SECRET_REDACTED]", redacted)
     redacted = re.sub(r"(?i)cfut_[A-Za-z0-9_-]+", "[D1_TOKEN_REDACTED]", redacted)
     redacted = re.sub(r"\bAKIA[0-9A-Z]{16}\b", "[ACCESS_KEY_REDACTED]", redacted)

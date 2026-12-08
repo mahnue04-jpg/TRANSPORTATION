@@ -25,9 +25,17 @@ def variant(use):
     require(isinstance(use, str) and use in VARIANTS, "Unknown customer use")
     return VARIANTS[use]
 
+def is_test_stripe_secret(secret_key: str) -> bool:
+    """Accept Stripe TEST secret or restricted keys only. Never live keys."""
+    if not isinstance(secret_key, str) or len(secret_key) < 12:
+        return False
+    if secret_key.startswith(("sk_live_", "rk_live_")):
+        return False
+    return secret_key.startswith(("sk_test_", "rk_test_"))
+
+
 def checkout_fields(use, order_id, secret_key):
-    require(isinstance(secret_key, str) and secret_key.startswith("sk_test_"),
-            "TEST key required")
+    require(is_test_stripe_secret(secret_key), "TEST key required")
     require(isinstance(order_id, str) and bool(order_id.strip()), "Order required")
     v = variant(use)
     return {

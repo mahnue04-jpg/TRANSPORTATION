@@ -20,7 +20,7 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
-from sandbox_policy import PolicyError, checkout_fields, validate_paid
+from sandbox_policy import PolicyError, checkout_fields, is_test_stripe_secret, validate_paid
 from staging_runtime import DeliveryError, HostedDelivery, cloud_delivery_status
 
 SKU = "voiceledger_pro"
@@ -65,8 +65,9 @@ class Settings:
     def validate(self, *, cloud: bool = False) -> None:
         if self.mode != "test":
             raise CheckoutError("VoiceLedger checkout is TEST-only.")
-        if not self.secret_key.startswith("sk_test_") or len(self.secret_key) < 12:
-            raise CheckoutError("Only Stripe TEST secret keys are accepted.")
+        # Prefer restricted TEST keys (rk_test_); still allow sk_test_. Never live.
+        if not is_test_stripe_secret(self.secret_key):
+            raise CheckoutError("Only Stripe TEST secret or restricted keys are accepted.")
         if not self.webhook_secret.startswith("whsec_") or len(self.webhook_secret) < 12:
             raise CheckoutError("A dedicated Stripe webhook secret is required.")
         if not re.fullmatch(r"price_[a-zA-Z0-9_]+", self.price_id):

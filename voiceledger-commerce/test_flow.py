@@ -174,9 +174,16 @@ class CommerceTests(unittest.TestCase):
         bad = Settings(**{**vars(self.config), "secret_key": "sk_live_unsafe"})
         with self.assertRaises(CheckoutError):
             bad.validate()
+        bad_rk = Settings(**{**vars(self.config), "secret_key": "rk_live_unsafe"})
+        with self.assertRaises(CheckoutError):
+            bad_rk.validate()
         bad_mode = Settings(**{**vars(self.config), "mode": "live"})
         with self.assertRaises(CheckoutError):
             bad_mode.validate()
+
+    def test_restricted_test_key_accepted_for_settings(self):
+        ok = Settings(**{**vars(self.config), "secret_key": "rk_test_restricted_ok"})
+        ok.validate()
 
     def test_registration_date_controls_zero_tax(self):
         self.assertEqual(REGISTRATION_EFFECTIVE, date(2027, 1, 1))
@@ -186,12 +193,18 @@ class CommerceTests(unittest.TestCase):
         self.fake.session["total_details"]["amount_tax"] = 0
         self.fake.session["amount_total"] = 3900
         raw, sig = signed_event(self.config.webhook_secret)
-        self.store.today = lambda: date(2026, 12, 3)
+        # Day before registration: zero tax may be authorized for TEST fulfillment.
+        self.store.today = lambda: date(2026, 12, 31)
         self.assertEqual(self.store.receive_webhook(raw, sig), "queued_for_delivery")
-        self.store.today = lambda: date(2027, 1, 1)
-        raw2, sig2 = signed_event(self.config.webhook_secret, "evt_after_registration")
-        with self.assertRaises(CheckoutError):
-            self.store.receive_webhook(raw2, sig2)
+        # Effective date and after: zero tax must fail closed.
+        for day in (date(2027, 1, 1), date(2027, 1, 2)):
+            with self.subTest(day=str(day)):
+                self.store.today = lambda d=day: d
+                raw2, sig2 = signed_event(
+                    self.config.webhook_secret, f"evt_after_registration_{day.isoformat()}"
+                )
+                with self.assertRaises(CheckoutError):
+                    self.store.receive_webhook(raw2, sig2)
 
     def test_personal_price_is_isolated_from_business(self):
         with self.store.db() as db:
@@ -206,6 +219,52 @@ class CommerceTests(unittest.TestCase):
         raw, sig = signed_event(self.config.webhook_secret)
         with self.assertRaises(CheckoutError):
             self.store.receive_webhook(raw, sig)
+
+    def test_personal_and_business_fulfillment_download(self):
+        """Offline FakeStripe: personal and business each get entitlement + one download."""
+        for use in ("personal", "business"):
+            with self.subTest(use=use):
+                root = Path(self.tmp.name) / use
+                root.mkdir(exist_ok=True)
+                package = root / "licensed.zip"
+                package.write_bytes(f"fake-{use}-zip".encode())
+                config = Settings(
+                    secret_key="rk_test_restricted_fulfillment",
+                    webhook_secret="whsec_testing_only",
+                    price_id="price_test_voiceledger",
+                    db_path=root / "orders.sqlite3",
+                    package_path=package,
+                    success_url="https://staging.example.com/complete",
+                    cancel_url="https://staging.example.com/cancel",
+                    max_downloads=1,
+                )
+                fake = FakeStripe(config)
+                store = Commerce(config, fake)
+                order = store.start_checkout(f"{use}@example.com", use)
+                self.assertEqual(order["mode"], "test")
+                with store.db() as db:
+                    row = db.execute(
+                        "SELECT customer_use, price_id, email FROM orders WHERE session_id=?",
+                        (order["session_id"],),
+                    ).fetchone()
+                self.assertEqual(row["customer_use"], use)
+                self.assertEqual(row["price_id"], VARIANTS[use].price)
+                fake.session["status"] = "complete"
+                fake.session["payment_status"] = "paid"
+                raw, sig = signed_event(
+                    config.webhook_secret,
+                    event_id=f"evt_{use}_paid",
+                    sid=order["session_id"],
+                )
+                self.assertEqual(store.receive_webhook(raw, sig), "queued_for_delivery")
+                with store.db() as db:
+                    outbox = db.execute(
+                        "SELECT token, state FROM delivery_outbox WHERE session_id=?",
+                        (order["session_id"],),
+                    ).fetchone()
+                self.assertEqual(outbox["state"], "queued")
+                payload = store.download(outbox["token"])
+                self.assertEqual(payload, f"fake-{use}-zip".encode())
 
     def test_unknown_checkout_rejected(self):
         self.paid()
