@@ -77,7 +77,11 @@ async def webhook(request: Request, stripe_signature: str | None = Header(None, 
     if len(raw) > 1024 * 1024:
         raise HTTPException(413, "Payload too large.")
     try:
-        result = service().receive_webhook(raw, stripe_signature)
+        if os.getenv("VL_CHECKOUT_MODE") == "disabled" and os.getenv("VL_REFUNDED_EVENT_RECOVERY"):
+            from refunded_event_recovery import reconcile
+            result = reconcile(raw, stripe_signature)
+        else:
+            result = service().receive_webhook(raw, stripe_signature)
         return {"processed": result}
     except CheckoutError:
         # Keep sensitive internal state out of public error responses.
