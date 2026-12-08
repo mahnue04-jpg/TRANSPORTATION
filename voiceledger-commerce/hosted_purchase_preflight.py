@@ -22,10 +22,43 @@ from delivery_manifest import package_manifest
 from sandbox_policy import VARIANTS
 
 COMMERCIAL_SALE = "BLOCKED"
-APPROVED_TIP_SHA = "625d39f217cc174815fb0eedc052da43343467e2"
+APPROVED_TIP_SHA = "RECONCILE_TIP_SHA_PLACEHOLDER"
 RENDER_STARTER_SERVICE_ID = "srv-dcbo2ak9v7es73c0bcfg"
 D1_DATABASE_ID = "eafd86a8-3200-4b7d-b740-a0af4217c24e"
 D1_DATABASE_NAME = "amicor-software-entitlements"
+# Tip TEST env names (never print values). Production uses separate VL_PROD_* and stays disabled.
+TIP_TEST_ENV_NAMES = (
+    "VL_CHECKOUT_MODE",
+    "VL_STRIPE_TEST_SECRET",
+    "VL_STRIPE_WEBHOOK_SECRET",
+    "VL_STRIPE_TEST_PRICE_ID",
+    "VL_CHECKOUT_SUCCESS_URL",
+    "VL_CHECKOUT_CANCEL_URL",
+    "VL_DATABASE_PATH",
+    "VL_PRIVATE_PACKAGE_PATH",
+    "VL_STORAGE_BACKEND",
+    "VL_CUSTOMER_TEST_GATE",
+    "SOFTWARE_DELIVERY_R2_ACCESS_KEY_ID",
+    "SOFTWARE_DELIVERY_R2_SECRET_ACCESS_KEY",
+    "SOFTWARE_DELIVERY_R2_ENDPOINT",
+    "SOFTWARE_DELIVERY_R2_BUCKET",
+    "SOFTWARE_DELIVERY_D1_ACCOUNT_ID",
+    "SOFTWARE_DELIVERY_D1_DATABASE_ID",
+    "SOFTWARE_DELIVERY_D1_API_TOKEN",
+)
+PRODUCTION_ENV_NAMES_KEEP_DISABLED = (
+    "VL_PROD_NEW_SALES",
+    "VL_PROD_STRIPE_KEY",
+    "VL_PROD_SIGNING_SECRET",
+    "VL_PROD_TAX_REGISTRATION",
+    "VL_PROD_D1_ACCOUNT",
+    "VL_PROD_D1_DATABASE",
+    "VL_PROD_D1_TOKEN",
+    "VL_PROD_ORIGIN",
+    "VL_PROD_PACKAGE_FILE",
+    "VL_PROD_PACKAGE_SHA256",
+    "VL_PROD_PACKAGE_VERSION",
+)
 
 
 def _get_json(url: str, timeout: float = 25.0) -> tuple[int, dict[str, Any] | None, str]:
@@ -71,6 +104,19 @@ def owner_binding_checklist() -> dict[str, Any]:
     return {
         "render_service_id": RENDER_STARTER_SERVICE_ID,
         "tip_sha_expected": APPROVED_TIP_SHA,
+        "tip_test_env_names": list(TIP_TEST_ENV_NAMES),
+        "production_env_names_keep_disabled": list(PRODUCTION_ENV_NAMES_KEEP_DISABLED),
+        "keep_vl_prod_new_sales": "disabled",
+        "d1_customer_test_notes": (
+            "When VL_STORAGE_BACKEND=d1, health checkout_enabled requires "
+            "VL_CHECKOUT_MODE=test and VL_CUSTOMER_TEST_GATE (length >= 32). "
+            "API POST /api/voiceledger/checkout stays closed; use /api/voiceledger/customer/checkout "
+            "with gate + synthetic @example.com email."
+        ),
+        "revoke_temporary_d1_token_after_test": (
+            "Owner must revoke/replace the temporary seven-day D1 Edit token after TEST purchases; "
+            "do not leave temporary Edit as permanent posture. Prefer database-scoped token only."
+        ),
         "keep_vl_checkout_mode": "disabled",
         "stripe_test_restricted_key": {
             "prefer_prefix": "rk_test_",
