@@ -93,12 +93,16 @@ class Settings:
         )
         # Durable local order/outbox store is always required — never fall back to
         # tempfile (ephemeral Render disks would lose entitlements on restart).
-        required += ("VL_DATABASE_PATH",)
+        d1 = os.getenv("VL_STORAGE_BACKEND") == "d1"
+        if d1 and cloud != "ready":
+            raise CheckoutError("D1 storage requires hosted delivery credentials.")
+        if not d1:
+            required += ("VL_DATABASE_PATH",)
         if cloud != "ready":
             required += ("VL_PRIVATE_PACKAGE_PATH",)
         if any(not os.getenv(k, "").strip() for k in required):
             raise CheckoutError("VoiceLedger commerce is disabled: explicit TEST configuration is required.")
-        database = os.environ["VL_DATABASE_PATH"].strip()
+        database = "unused-d1-path" if d1 else os.environ["VL_DATABASE_PATH"].strip()
         db_path = Path(database)
         # Block the historical ephemeral default that free Render disks used to
         # auto-select; operators must point at a persistent volume path.
