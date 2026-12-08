@@ -83,7 +83,9 @@ class Settings:
             raise CheckoutError("A private licensed delivery package (up to 30 MB) is required.")
 
     @classmethod
-    def from_env(cls) -> "Settings":
+    def from_env(cls, *, private_rehearsal=False) -> "Settings":
+        if private_rehearsal and (os.getenv("VL_CHECKOUT_MODE") != "disabled" or os.getenv("VL_STORAGE_BACKEND") != "d1" or not re.fullmatch(r"[a-z0-9]{8,32}", os.getenv("VL_REHEARSAL_RUN", ""))):
+            raise CheckoutError("Private rehearsal is not authorized.")
         cloud = cloud_delivery_status()
         if cloud == "incomplete":
             raise CheckoutError("Software delivery credentials are incomplete.")
@@ -126,7 +128,7 @@ class Settings:
             package_path=Path(package),
             success_url=os.environ["VL_CHECKOUT_SUCCESS_URL"].strip(),
             cancel_url=os.environ["VL_CHECKOUT_CANCEL_URL"].strip(),
-            mode=os.getenv("VL_CHECKOUT_MODE", "disabled"),
+            mode="test" if private_rehearsal else os.getenv("VL_CHECKOUT_MODE", "disabled"),
         )
         config.validate(cloud=cloud == "ready")
         return config
@@ -146,10 +148,10 @@ class StripeGateway:
             url += "?" + urlencode(params)
         elif method == "POST":
             data = urlencode(params or {}).encode("utf-8")
-        req = Request(url, data=data, method=method, headers={
-            "Authorization": "Bearer " + self.config.secret_key,
-            "Content-Type": "application/x-www-form-urlencoded",
-        })
+        headers = {"Authorization": "Bearer " + self.config.secret_key, "Content-Type": "application/x-www-form-urlencoded"}
+        if method == "POST" and path == "checkout/sessions" and params and params.get("client_reference_id"):
+            headers["Idempotency-Key"] = "voiceledger-test-" + params["client_reference_id"]
+        req = Request(url, data=data, method=method, headers=headers)
         try:
             with urlopen(req, timeout=15) as response:
                 result = json.loads(response.read(512 * 1024))
@@ -175,6 +177,7 @@ class StripeGateway:
     def retrieve(self, session_id: str) -> dict:
         return self._request("GET", "checkout/sessions/" + session_id, {
             "expand[0]": "line_items",
+            "expand[1]": "payment_intent.latest_charge",
         })
 
 
