@@ -53,9 +53,10 @@ class D1Commerce(Commerce):
         rows=self._rows("SELECT * FROM vl_test_orders WHERE session_id=?",[sid])
         if len(rows)!=1: raise CheckoutError("Unknown TEST order.")
         return rows[0]
-    def start_checkout(self,email,customer_use):
+    def start_checkout(self,email,customer_use,*,order_id=None):
         email=email_normalized(email)
-        oid=uuid4().hex
+        oid=order_id or uuid4().hex
+        if not re.fullmatch(r"[a-f0-9]{32}",oid): raise CheckoutError("Invalid order reference.")
         try: chosen=checkout_fields(customer_use,oid,self.settings.secret_key)
         except PolicyError as exc: raise CheckoutError(str(exc)) from None
         session=self.gateway.create(email,oid,customer_use)
@@ -66,6 +67,20 @@ class D1Commerce(Commerce):
             raise CheckoutError("Invalid TEST checkout.")
         self._rows("INSERT INTO vl_test_orders(session_id,order_id,email,customer_use,price_id,created_at) VALUES(?,?,?,?,?,?)",[sid,oid,email,customer_use,chosen["line_items[0][price]"],int(time.time())])
         return {"session_id":sid,"url":url,"mode":"test"}
+    def _verify_unrefunded(self, session):
+        intent = session.get("payment_intent")
+        if not isinstance(intent, dict):
+            raise CheckoutError("Missing independently verified TEST payment intent.")
+        charge = intent.get("latest_charge")
+        if (intent.get("livemode") is not False or intent.get("status") != "succeeded"
+            or intent.get("currency") != "usd" or intent.get("amount_received") != session.get("amount_total")
+            or not isinstance(charge,dict) or charge.get("livemode") is not False
+            or charge.get("payment_intent") != intent.get("id") or charge.get("paid") is not True
+            or charge.get("status") != "succeeded" or charge.get("currency") != "usd"
+            or charge.get("amount") != session.get("amount_total")
+            or charge.get("refunded") is not False or charge.get("amount_refunded") != 0
+            or charge.get("disputed") is not False):
+            raise CheckoutError("TEST payment is refunded, disputed, or unverifiable.")
     def receive_webhook(self,raw,header,*,now=None):
         event=validate_webhook(raw,header,self.settings.webhook_secret,now=now)
         kind=event.get("type","")
@@ -89,6 +104,7 @@ class D1Commerce(Commerce):
         session=self.gateway.retrieve(sid)
         if session.get("payment_status")!="paid": return "awaiting_payment"
         self._validate_paid_session(session,row)
+        self._verify_unrefunded(session)
         # Placeholder digest is not a usable token. Operator later issues one.
         digest=hashlib.sha256(secrets.token_bytes(32)).hexdigest()
         rows=self._rows("INSERT INTO vl_test_events VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(event_id) DO NOTHING RETURNING event_id",[event["id"],sid,kind,stamp,secrets.token_hex(16),digest,_package_version(self.hosted.package["key"]),add_months(stamp,SUPPORT_MONTHS),stamp+REFUND_WINDOW_DAYS*86400])
@@ -102,7 +118,9 @@ class D1Commerce(Commerce):
         if not re.fullmatch(r"[A-Za-z0-9_-]{8,80}",str(reference)): raise CheckoutError("Private review required.")
         row=self._order(sid)
         if row["state"]!="paid" or row["email"]!=email_normalized(verified_email): raise CheckoutError("Order not deliverable.")
-        self._validate_paid_session(self.gateway.retrieve(sid),row)
+        session=self.gateway.retrieve(sid)
+        self._validate_paid_session(session,row)
+        self._verify_unrefunded(session)
         stamp=int(time.time()) if now is None else int(now)
         token=secrets.token_urlsafe(32)
         digest=hashlib.sha256(token.encode()).hexdigest()
@@ -120,6 +138,8 @@ class D1Commerce(Commerce):
           WHERE o.state='paid' AND e.sku='voiceledger_pro' AND e.state='active' AND e.token_hash=?)
           RETURNING session_id""",[int(time.time()),self.settings.max_downloads,digest])
         if len(rows)!=1: raise CheckoutError("Delivery access expired or unavailable.")
+        session=self.gateway.retrieve(rows[0]["session_id"])
+        self._verify_unrefunded(session)
         try: return self.hosted.deliver(token)
         except DeliveryError: raise CheckoutError("Delivery access expired or unavailable.") from None
     def db(self):
