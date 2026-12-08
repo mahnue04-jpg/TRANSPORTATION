@@ -131,8 +131,8 @@ class Settings:
 class StripeGateway:
     """Small dedicated Stripe TEST API client. Never falls back to a live key."""
 
-    def __init__(self, config: Settings):
-        config.validate()
+    def __init__(self, config: Settings, *, cloud: bool = False):
+        config.validate(cloud=cloud)
         self.config = config
 
     def _request(self, method: str, path: str, params: dict[str, str] | None = None) -> dict:
@@ -226,7 +226,7 @@ class Commerce:
             raise CheckoutError("Software delivery credentials are incomplete.")
         settings.validate(cloud=status == "ready")
         self.settings = settings
-        self.gateway = gateway if gateway is not None else StripeGateway(settings)
+        self.gateway = gateway if gateway is not None else StripeGateway(settings, cloud=status == "ready")
         self.today = today or (lambda: datetime.now(timezone.utc).date())
         self.hosted = hosted if hosted is not None else (HostedDelivery(SKU) if status == "ready" else None)
         settings.db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -531,3 +531,4 @@ class Commerce:
         except Exception:  # noqa: BLE001 — NCI reporting must never block revoke
             pass
         return effect
+
