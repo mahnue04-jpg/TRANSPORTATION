@@ -13,7 +13,11 @@ Bind the owner-created restricted R2 credential and a separate D1 query token to
 | R2 bucket | `amicor-software-delivery` |
 | D1 database | `amicor-software-entitlements` (`eafd86a8-3200-4b7d-b740-a0af4217c24e`) |
 | Validation service only | `voiceledger-checkout-validation-562` |
+| Render service id (Starter $7) | `srv-dcbo2ak9v7es73c0bcfg` |
+| Public host | `https://voiceledger-checkout-validation-562.onrender.com` |
 | Endpoint | `https://57e1b0605e486e74e990e23fbf815276.r2.cloudflarestorage.com` |
+
+Pin tip commit **`d3007076`** (or newer #611 HEAD) on this Starter only. Env **names** for Dashboard binding: see `RENDER-ENV-NAMES.md` (never paste secret values into git/chat).
 
 Do **not** bind these variables on Operations, Receptionist, Studio, or production services. Do **not** reuse Operations/Studio/`amicor-prod` buckets.
 

@@ -48,6 +48,9 @@ def service() -> Commerce:
 def health():
     inventory = credential_inventory()
     binding = verify_binding(probe_network=False)
+    # Render injects non-secret deploy identity; expose for pin verification only.
+    deploy_commit = (os.getenv("RENDER_GIT_COMMIT") or "").strip()[:40] or None
+    render_service = (os.getenv("RENDER_SERVICE_ID") or "").strip() or None
     payload = {
         "mode": "test_only",
         "checkout_enabled": (
@@ -64,6 +67,10 @@ def health():
         "email_delivery": "unconfigured",
         "customer_checkout_enabled": customer_checkout_enabled(),
         "customer_delivery": "verified_purchase_portal",
+        "deploy_commit": deploy_commit,
+        "render_service_id": render_service,
+        "storage_backend": (os.getenv("VL_STORAGE_BACKEND") or "sqlite").strip().lower() or "sqlite",
+        "customer_gate_configured": len(os.getenv("VL_CUSTOMER_TEST_GATE", "")) >= 32,
     }
     assert_safe_payload(payload)
     return payload
