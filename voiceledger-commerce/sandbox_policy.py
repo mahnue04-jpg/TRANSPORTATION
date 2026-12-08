@@ -48,6 +48,11 @@ def checkout_fields(use, order_id, secret_key):
         "metadata[sku]": SKU,
         "metadata[order_id]": order_id,
         "metadata[customer_use]": use,
+        # Checkout Session metadata stays on the session. PaymentIntent metadata
+        # is copied onto the Charge, which is what refund webhooks actually send.
+        "payment_intent_data[metadata][sku]": SKU,
+        "payment_intent_data[metadata][order_id]": order_id,
+        "payment_intent_data[metadata][customer_use]": use,
     }
 
 def validate_paid(session, *, use, order_id, email, session_id, allow_zero_tax=False):

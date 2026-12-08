@@ -48,13 +48,7 @@ def recover_delivery(store, session_id, verified_email, *, review_reference):
         active = store.hosted.active_entitlement(session_id)
         if active is None:
             raise CheckoutError("Order is not recoverable.")
-    token = secrets.token_urlsafe(32)
     now = int(time.time())
-    if getattr(store, "hosted", None) is not None:
-        try:
-            store.hosted.rotate_token(session_id, token, now=now)
-        except Exception as exc:  # noqa: BLE001
-            raise CheckoutError("Order is not recoverable.") from exc
     with store.db() as db:
         db.execute("BEGIN IMMEDIATE")
         db.execute(
@@ -77,6 +71,15 @@ def recover_delivery(store, session_id, verified_email, *, review_reference):
         if not current or current["state"] not in ("pending", "paid"):
             db.rollback()
             raise CheckoutError("Order is not recoverable.")
+        # Replay returns above, before any hosted write. Rotating earlier would
+        # replace the live D1 hash with a token this call then discards.
+        token = secrets.token_urlsafe(32)
+        if getattr(store, "hosted", None) is not None:
+            try:
+                store.hosted.rotate_token(session_id, token, now=now)
+            except Exception as exc:  # noqa: BLE001
+                db.rollback()
+                raise CheckoutError("Order is not recoverable.") from exc
         db.execute(
             "INSERT INTO recovery_reviews VALUES (?,?,?)",
             (review_reference, session_id, now),

@@ -36,6 +36,9 @@ class SandboxPolicyTests(unittest.TestCase):
                 self.assertEqual(fields["line_items[0][price]"],VARIANTS[use].price)
                 self.assertEqual(fields["automatic_tax[enabled]"],"true")
                 self.assertEqual(fields["billing_address_collection"],"required")
+                self.assertEqual(fields["payment_intent_data[metadata][order_id]"],"order1")
+                self.assertEqual(fields["payment_intent_data[metadata][sku]"],SKU)
+                self.assertEqual(fields["payment_intent_data[metadata][customer_use]"],use)
     def test_unknown_variant(self):
         with self.assertRaises(PolicyError):
             checkout_fields("other","order1","sk_test_fixture")

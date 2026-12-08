@@ -349,6 +349,33 @@ class HostedCheckoutPathTests(unittest.TestCase):
                     )
                     with commerce.db() as db:
                         token = db.execute("SELECT token FROM delivery_outbox").fetchone()["token"]
+                    issued_hash = next(
+                        row["token_hash"]
+                        for row in memory.rows
+                        if row["session_id"] == fake.session["id"]
+                    )
+                    self.assertEqual(
+                        recover_delivery(
+                            commerce,
+                            fake.session["id"],
+                            "buyer@example.com",
+                            review_reference="hosted_recover_001",
+                        ),
+                        "already_reviewed",
+                    )
+                    self.assertEqual(
+                        next(
+                            row["token_hash"]
+                            for row in memory.rows
+                            if row["session_id"] == fake.session["id"]
+                        ),
+                        issued_hash,
+                    )
+                    with commerce.db() as db:
+                        self.assertEqual(
+                            db.execute("SELECT token FROM delivery_outbox").fetchone()["token"],
+                            token,
+                        )
                     self.assertEqual(commerce.download(token), payload)
                     with self.assertRaises(CheckoutError):
                         commerce.download(prior)

@@ -21,6 +21,7 @@ from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from sandbox_policy import PolicyError, checkout_fields, is_test_stripe_secret, validate_paid
+from staging_delivery import REFUND_WINDOW_DAYS, VOLUNTARY_REFUND_REASON
 from staging_runtime import DeliveryError, HostedDelivery, cloud_delivery_status
 
 SKU = "voiceledger_pro"
@@ -174,6 +175,11 @@ class StripeGateway:
             "expand[0]": "line_items",
         })
 
+    def retrieve_payment_intent(self, payment_intent_id: str) -> dict:
+        if not isinstance(payment_intent_id, str) or not re.fullmatch(r"pi_[A-Za-z0-9_]{8,255}", payment_intent_id):
+            raise CheckoutError("Unexpected payment intent.")
+        return self._request("GET", "payment_intents/" + payment_intent_id)
+
 
 def validate_webhook(raw: bytes, signature: str, secret: str, *, now: int | None = None) -> dict:
     if len(raw) > 1024 * 1024:
@@ -205,6 +211,48 @@ def validate_webhook(raw: bytes, signature: str, secret: str, *, now: int | None
     if event.get("livemode") is not False:
         raise CheckoutError("Live Stripe events are forbidden.")
     return event
+
+
+def _cs_test_id(value) -> str | None:
+    if isinstance(value, str) and re.fullmatch(r"cs_test_[a-zA-Z0-9_]+", value):
+        return value
+    return None
+
+
+def _payment_intent_id(value) -> str | None:
+    if isinstance(value, dict):
+        value = value.get("id")
+    if isinstance(value, str) and re.fullmatch(r"pi_[A-Za-z0-9_]{8,255}", value):
+        return value
+    return None
+
+
+def _order_id_from_metadata(meta) -> str | None:
+    if not isinstance(meta, dict):
+        return None
+    sku = meta.get("sku")
+    if sku is not None and sku != SKU:
+        return None
+    order_id = meta.get("order_id")
+    if isinstance(order_id, str) and 1 <= len(order_id) <= 80:
+        return order_id
+    return None
+
+
+def _session_id_from_metadata(*sources) -> str | None:
+    for source in sources:
+        if not isinstance(source, dict):
+            continue
+        for key in ("checkout_session_id", "session_id", "cs_id"):
+            found = _cs_test_id(source.get(key))
+            if found:
+                return found
+    return None
+
+
+def _voluntary_refund_closed(paid_at, created_at, now: int) -> bool:
+    purchased = int(paid_at or created_at or now)
+    return int(now) > purchased + REFUND_WINDOW_DAYS * 24 * 3600
 
 
 class _ClosingConnection:
@@ -247,7 +295,8 @@ class Commerce:
                     session_id TEXT PRIMARY KEY, order_id TEXT NOT NULL UNIQUE,
                     email TEXT NOT NULL, customer_use TEXT NOT NULL,
                     price_id TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending',
-                    created_at INTEGER NOT NULL, paid_at INTEGER);
+                    created_at INTEGER NOT NULL, paid_at INTEGER,
+                    payment_intent_id TEXT);
                 CREATE TABLE IF NOT EXISTS webhook_events (
                     event_id TEXT PRIMARY KEY, event_type TEXT NOT NULL, processed_at INTEGER NOT NULL);
                 CREATE TABLE IF NOT EXISTS entitlements (
@@ -259,6 +308,12 @@ class Commerce:
                     email TEXT NOT NULL, token TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'queued',
                     created_at INTEGER NOT NULL);
             """)
+            columns = {row[1] for row in db.execute("PRAGMA table_info(orders)")}
+            if "payment_intent_id" not in columns:
+                db.execute("ALTER TABLE orders ADD COLUMN payment_intent_id TEXT")
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS orders_payment_intent_id ON orders(payment_intent_id)"
+            )
 
     def start_checkout(self, email: str, customer_use: str) -> dict:
         email = email_normalized(email)
@@ -277,8 +332,16 @@ class Commerce:
             raise CheckoutError("Stripe did not return a trusted hosted Checkout URL.")
         with self.db() as db:
             db.execute(
-                "INSERT INTO orders (session_id,order_id,email,customer_use,price_id,created_at) VALUES (?,?,?,?,?,?)",
-                (sid, order_id, email, customer_use, chosen["line_items[0][price]"], int(time.time())),
+                "INSERT INTO orders (session_id,order_id,email,customer_use,price_id,created_at,payment_intent_id) VALUES (?,?,?,?,?,?,?)",
+                (
+                    sid,
+                    order_id,
+                    email,
+                    customer_use,
+                    chosen["line_items[0][price]"],
+                    int(time.time()),
+                    _payment_intent_id(session.get("payment_intent")),
+                ),
             )
         return {"session_id": sid, "url": url, "mode": "test"}
 
@@ -310,21 +373,81 @@ class Commerce:
         except PolicyError as exc:
             raise CheckoutError(str(exc)) from None
 
-    @staticmethod
-    def _session_id_from_revocation_object(obj: dict) -> str:
-        """Map TEST charge/dispute payloads back to a Checkout Session id."""
-        meta = obj.get("metadata") or {}
-        for key in ("checkout_session_id", "session_id", "cs_id"):
-            value = meta.get(key) or obj.get(key)
-            if isinstance(value, str) and re.fullmatch(r"cs_test_[a-zA-Z0-9_]+", value):
-                return value
+    def _session_id_from_revocation_object(self, obj: dict) -> str:
+        """Map a TEST charge or dispute back to the Checkout Session id orders use."""
+        meta = obj.get("metadata") if isinstance(obj.get("metadata"), dict) else {}
         payment = obj.get("payment_intent")
-        if isinstance(payment, dict):
-            nested = payment.get("metadata") or {}
-            value = nested.get("checkout_session_id") or nested.get("session_id")
-            if isinstance(value, str) and re.fullmatch(r"cs_test_[a-zA-Z0-9_]+", value):
-                return value
+        nested = payment.get("metadata") if isinstance(payment, dict) and isinstance(payment.get("metadata"), dict) else {}
+        session_id = _session_id_from_metadata(meta, obj, nested)
+        if session_id:
+            return session_id
+        order_id = _order_id_from_metadata(meta) or _order_id_from_metadata(nested)
+        payment_intent_id = _payment_intent_id(payment)
+        with self.db() as db:
+            if order_id:
+                row = db.execute(
+                    "SELECT session_id FROM orders WHERE order_id=?",
+                    (order_id,),
+                ).fetchone()
+                if row:
+                    return row["session_id"]
+            if payment_intent_id:
+                row = db.execute(
+                    "SELECT session_id FROM orders WHERE payment_intent_id=?",
+                    (payment_intent_id,),
+                ).fetchone()
+                if row:
+                    return row["session_id"]
+        remote_order_id = self._order_id_from_payment_intent(payment_intent_id)
+        if remote_order_id:
+            with self.db() as db:
+                row = db.execute(
+                    "SELECT session_id FROM orders WHERE order_id=?",
+                    (remote_order_id,),
+                ).fetchone()
+            if row:
+                return row["session_id"]
         raise CheckoutError("Revocation event is missing a TEST checkout session id.")
+
+    def _order_id_from_payment_intent(self, payment_intent_id: str | None) -> str | None:
+        """Read order_id from PaymentIntent metadata when the webhook left it unexpanded."""
+        if not payment_intent_id:
+            return None
+        retrieve = getattr(self.gateway, "retrieve_payment_intent", None)
+        if not callable(retrieve):
+            return None
+        try:
+            payload = retrieve(payment_intent_id)
+        except CheckoutError:
+            return None
+        if not isinstance(payload, dict) or payload.get("livemode") is not False:
+            return None
+        return _order_id_from_metadata(payload.get("metadata"))
+
+    def _refund_window_closed(self, session_id: str, now: int) -> bool:
+        with self.db() as db:
+            row = db.execute(
+                "SELECT paid_at, created_at FROM orders WHERE session_id=?",
+                (session_id,),
+            ).fetchone()
+        if not row:
+            return False
+        return _voluntary_refund_closed(row["paid_at"], row["created_at"], now)
+
+    def _acknowledge_closed_refund(self, event_id: str, event_type: str, now: int) -> str:
+        """Record a voluntary refund that arrived after the window, without revoking."""
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                db.execute(
+                    "INSERT INTO webhook_events VALUES (?,?,?)",
+                    (event_id, event_type, now),
+                )
+            except sqlite3.IntegrityError:
+                db.rollback()
+                return "duplicate_event"
+            db.commit()
+        return "refund_window_closed"
 
     def _receive_revocation_webhook(self, event: dict, *, now: int) -> str:
         event_type = event.get("type", "")
@@ -332,20 +455,29 @@ class Commerce:
         if not isinstance(obj, dict):
             raise CheckoutError("Malformed revocation object.")
         session_id = self._session_id_from_revocation_object(obj)
-        reason = "dispute" if event_type == "charge.dispute.created" else "refund"
+        reason = "dispute" if event_type == "charge.dispute.created" else VOLUNTARY_REFUND_REASON
         with self.db() as db:
-            db.execute("BEGIN IMMEDIATE")
-            if db.execute("SELECT 1 FROM webhook_events WHERE event_id=?", (event["id"],)).fetchone():
-                db.rollback()
-                return "duplicate_event"
-            db.execute("INSERT INTO webhook_events VALUES (?,?,?)", (event["id"], event_type, now))
-            row = db.execute("SELECT state FROM orders WHERE session_id=?", (session_id,)).fetchone()
-            if not row:
-                db.rollback()
-                raise CheckoutError("Checkout session was not created by this service.")
-            db.commit()
-        # Reuse the unified revoke path (SQLite + optional hosted D1).
-        return self.revoke_entitlement(session_id, reason, now=now)
+            seen = db.execute(
+                "SELECT 1 FROM webhook_events WHERE event_id=?",
+                (event["id"],),
+            ).fetchone()
+            row = db.execute(
+                "SELECT paid_at, created_at FROM orders WHERE session_id=?",
+                (session_id,),
+            ).fetchone()
+        if seen:
+            return "duplicate_event"
+        if not row:
+            raise CheckoutError("Checkout session was not created by this service.")
+        if reason == VOLUNTARY_REFUND_REASON and _voluntary_refund_closed(row["paid_at"], row["created_at"], now):
+            return self._acknowledge_closed_refund(event["id"], event_type, now)
+        # Record the webhook id only after revoke succeeds. A failure must stay retryable.
+        return self.revoke_entitlement(
+            session_id,
+            reason,
+            now=now,
+            webhook_event=(event["id"], event_type),
+        )
 
     def receive_webhook(self, raw: bytes, header: str, *, now: int | None = None) -> str:
         event = validate_webhook(raw, header, self.settings.webhook_secret, now=now)
@@ -371,10 +503,20 @@ class Commerce:
         self._validate_paid_session(session, row)
         token = secrets.token_urlsafe(32)
         token_hash = hashlib.sha256(token.encode()).hexdigest()
+        payment_intent_id = _payment_intent_id(session.get("payment_intent"))
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
+            # Disputes carry this id and not Checkout Session metadata.
+            if payment_intent_id:
+                db.execute(
+                    "UPDATE orders SET payment_intent_id=COALESCE(payment_intent_id, ?) WHERE session_id=?",
+                    (payment_intent_id, session_id),
+                )
             if db.execute("SELECT 1 FROM webhook_events WHERE event_id=?", (event["id"],)).fetchone():
-                db.rollback()
+                if payment_intent_id:
+                    db.commit()
+                else:
+                    db.rollback()
                 return "duplicate_event"
             db.execute("INSERT INTO webhook_events VALUES (?,?,?)", (event["id"], event_type, timestamp))
             current = db.execute("SELECT state FROM orders WHERE session_id=?", (session_id,)).fetchone()
@@ -499,8 +641,17 @@ class Commerce:
             pass
         return content
 
-    def revoke_entitlement(self, session_id: str, reason: str, *, now: int) -> str:
+    def revoke_entitlement(
+        self,
+        session_id: str,
+        reason: str,
+        *,
+        now: int,
+        webhook_event: tuple[str, str] | None = None,
+    ) -> str:
         """Revoke D1 + local SQLite together. Prefer entitlement_admin for review refs."""
+        if reason == VOLUNTARY_REFUND_REASON and self._refund_window_closed(session_id, now):
+            raise CheckoutError("Voluntary refund window closed.")
         effect = "revoked"
         if self.hosted is not None:
             try:
@@ -509,6 +660,16 @@ class Commerce:
                 raise CheckoutError(str(exc)) from None
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
+            if webhook_event is not None:
+                event_id, event_type = webhook_event
+                try:
+                    db.execute(
+                        "INSERT INTO webhook_events VALUES (?,?,?)",
+                        (event_id, event_type, now),
+                    )
+                except sqlite3.IntegrityError:
+                    db.rollback()
+                    return "duplicate_event"
             row = db.execute("SELECT state FROM orders WHERE session_id=?", (session_id,)).fetchone()
             if not row:
                 db.rollback()

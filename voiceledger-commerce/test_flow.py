@@ -12,6 +12,7 @@ from datetime import date
 
 from flow import REGISTRATION_EFFECTIVE, CheckoutError, Commerce, Settings, validate_webhook
 from sandbox_policy import VARIANTS
+from staging_runtime import DeliveryError
 
 
 class FakeStripe:
@@ -373,6 +374,207 @@ class CommerceTests(unittest.TestCase):
         with self.assertRaises(CheckoutError):
             self.store.download(token_b)
         self.assertEqual(store_b.download(token_b), b"other account package")
+
+    def _order_id(self):
+        with self.store.db() as db:
+            return db.execute(
+                "SELECT order_id FROM orders WHERE session_id=?",
+                (self.order["session_id"],),
+            ).fetchone()[0]
+
+    def test_refund_webhook_finds_session_from_charge_metadata(self):
+        token = self._fulfill()
+        raw, sig = signed_event(
+            self.config.webhook_secret,
+            event_id="evt_refund_order_meta",
+            event_type="charge.refunded",
+            obj={
+                "id": "ch_test_real_refund",
+                "object": "charge",
+                "payment_intent": "pi_test_unexpanded_refund",
+                "metadata": {
+                    "order_id": self._order_id(),
+                    "sku": "voiceledger_pro",
+                    "customer_use": "business",
+                },
+            },
+        )
+        self.assertEqual(self.store.receive_webhook(raw, sig), "revoked")
+        with self.assertRaises(CheckoutError):
+            self.store.download(token)
+        self.assertEqual(self.store.receive_webhook(raw, sig), "duplicate_event")
+
+    def test_dispute_webhook_finds_session_from_stored_payment_intent(self):
+        self.fake.session["payment_intent"] = "pi_test_stored_dispute_1"
+        token = self._fulfill()
+        with self.store.db() as db:
+            stored = db.execute(
+                "SELECT payment_intent_id FROM orders WHERE session_id=?",
+                (self.order["session_id"],),
+            ).fetchone()[0]
+        self.assertEqual(stored, "pi_test_stored_dispute_1")
+        raw, sig = signed_event(
+            self.config.webhook_secret,
+            event_id="evt_dispute_pi",
+            event_type="charge.dispute.created",
+            obj={
+                "id": "dp_test_real",
+                "object": "dispute",
+                "charge": "ch_test_real",
+                "payment_intent": "pi_test_stored_dispute_1",
+                "metadata": {},
+            },
+        )
+        self.assertEqual(self.store.receive_webhook(raw, sig), "revoked")
+        with self.assertRaises(CheckoutError):
+            self.store.download(token)
+
+    def test_dispute_webhook_reads_unexpanded_payment_intent(self):
+        token = self._fulfill()
+        order_id = self._order_id()
+
+        def retrieve_payment_intent(payment_intent_id):
+            self.assertEqual(payment_intent_id, "pi_test_remote_dispute_1")
+            return {
+                "id": payment_intent_id,
+                "livemode": False,
+                "metadata": {"order_id": order_id, "sku": "voiceledger_pro"},
+            }
+
+        self.fake.retrieve_payment_intent = retrieve_payment_intent
+        raw, sig = signed_event(
+            self.config.webhook_secret,
+            event_id="evt_dispute_remote",
+            event_type="charge.dispute.created",
+            obj={
+                "id": "dp_test_remote",
+                "object": "dispute",
+                "payment_intent": "pi_test_remote_dispute_1",
+                "metadata": {},
+            },
+        )
+        self.assertEqual(self.store.receive_webhook(raw, sig), "revoked")
+        with self.assertRaises(CheckoutError):
+            self.store.download(token)
+
+    def test_unmapped_revocation_does_not_stick(self):
+        self._fulfill()
+        raw, sig = signed_event(
+            self.config.webhook_secret,
+            event_id="evt_refund_unknown",
+            event_type="charge.refunded",
+            obj={"id": "ch_unknown", "object": "charge", "payment_intent": "pi_unknown_value", "metadata": {}},
+        )
+        with self.assertRaises(CheckoutError):
+            self.store.receive_webhook(raw, sig)
+        with self.store.db() as db:
+            self.assertIsNone(
+                db.execute(
+                    "SELECT 1 FROM webhook_events WHERE event_id=?",
+                    ("evt_refund_unknown",),
+                ).fetchone()
+            )
+            self.assertEqual(
+                db.execute(
+                    "SELECT state FROM orders WHERE session_id=?",
+                    (self.order["session_id"],),
+                ).fetchone()[0],
+                "paid",
+            )
+
+    def test_failed_hosted_revoke_stays_retryable(self):
+        token = self._fulfill()
+
+        class FailHosted:
+            def revoke(self, session_id, reason, now):
+                raise DeliveryError("D1 query failed (500).")
+
+        self.store.hosted = FailHosted()
+        raw, sig = signed_event(
+            self.config.webhook_secret,
+            event_id="evt_revoke_fail",
+            event_type="charge.refunded",
+            obj={
+                "id": "ch_fail",
+                "object": "charge",
+                "metadata": {"checkout_session_id": self.order["session_id"]},
+            },
+        )
+        with self.assertRaises(CheckoutError):
+            self.store.receive_webhook(raw, sig)
+        with self.store.db() as db:
+            self.assertIsNone(
+                db.execute(
+                    "SELECT 1 FROM webhook_events WHERE event_id=?",
+                    ("evt_revoke_fail",),
+                ).fetchone()
+            )
+            self.assertEqual(
+                db.execute(
+                    "SELECT state FROM orders WHERE session_id=?",
+                    (self.order["session_id"],),
+                ).fetchone()[0],
+                "paid",
+            )
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM entitlements").fetchone()[0], 1)
+        self.store.hosted = None
+        self.assertEqual(self.store.receive_webhook(raw, sig), "revoked")
+        with self.assertRaises(CheckoutError):
+            self.store.download(token)
+
+    def test_late_refund_webhook_keeps_entitlement(self):
+        self._fulfill()
+        paid_at = 1_700_000_000
+        late = paid_at + 15 * 24 * 3600
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE orders SET paid_at=? WHERE session_id=?",
+                (paid_at, self.order["session_id"]),
+            )
+            db.commit()
+            token = db.execute("SELECT token FROM delivery_outbox").fetchone()[0]
+        with self.assertRaises(CheckoutError) as ctx:
+            self.store.revoke_entitlement(self.order["session_id"], "refund", now=late)
+        self.assertIn("window", str(ctx.exception).lower())
+        raw, sig = signed_event(
+            self.config.webhook_secret,
+            event_id="evt_late_refund",
+            event_type="charge.refunded",
+            ts=late,
+            obj={
+                "id": "ch_late",
+                "object": "charge",
+                "metadata": {"checkout_session_id": self.order["session_id"]},
+            },
+        )
+        self.assertEqual(self.store.receive_webhook(raw, sig, now=late), "refund_window_closed")
+        self.assertEqual(self.store.receive_webhook(raw, sig, now=late), "duplicate_event")
+        with self.store.db() as db:
+            self.assertEqual(
+                db.execute(
+                    "SELECT state FROM orders WHERE session_id=?",
+                    (self.order["session_id"],),
+                ).fetchone()[0],
+                "paid",
+            )
+            self.assertEqual(db.execute("SELECT token FROM delivery_outbox").fetchone()[0], token)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM entitlements").fetchone()[0], 1)
+        self.assertEqual(self.store.download(token), b"fake licensed ZIP for local tests only")
+        raw_d, sig_d = signed_event(
+            self.config.webhook_secret,
+            event_id="evt_late_dispute",
+            event_type="charge.dispute.created",
+            ts=late,
+            obj={
+                "id": "dp_late",
+                "object": "dispute",
+                "metadata": {"session_id": self.order["session_id"]},
+            },
+        )
+        self.assertEqual(self.store.receive_webhook(raw_d, sig_d, now=late), "revoked")
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM entitlements").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT token FROM delivery_outbox").fetchone()[0], "")
 
 
 if __name__ == "__main__":
