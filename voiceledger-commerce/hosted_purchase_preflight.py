@@ -22,7 +22,7 @@ from delivery_manifest import package_manifest
 from sandbox_policy import VARIANTS
 
 COMMERCIAL_SALE = "BLOCKED"
-APPROVED_TIP_SHA = "ecdf1fcdc28d7fda6b7918bd78439f0c531d8349"
+APPROVED_TIP_SHA = "6d8c51345eb85d5cd40ffc044d6608cc0e4b127b"
 RENDER_STARTER_SERVICE_ID = "srv-dcbo2ak9v7es73c0bcfg"
 D1_DATABASE_ID = "eafd86a8-3200-4b7d-b740-a0af4217c24e"
 D1_DATABASE_NAME = "amicor-software-entitlements"
