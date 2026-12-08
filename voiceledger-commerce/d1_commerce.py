@@ -17,6 +17,10 @@ from sandbox_policy import checkout_fields, PolicyError
 from staging_runtime import HostedDelivery, DeliveryError, d1_query, _d1_rows, _package_version
 from staging_delivery import add_months, SUPPORT_MONTHS, REFUND_WINDOW_DAYS
 
+class PaymentReversed(CheckoutError):
+    """A verified order can no longer be fulfilled."""
+
+
 class D1Commerce(Commerce):
     def __init__(self, settings, gateway=None, hosted=None, query=None, today=None):
         settings.validate(cloud=True)
@@ -78,10 +82,14 @@ class D1Commerce(Commerce):
             or not isinstance(charge,dict) or charge.get("livemode") is not False
             or charge.get("payment_intent") != intent.get("id") or charge.get("paid") is not True
             or charge.get("status") != "succeeded" or charge.get("currency") != "usd"
-            or charge.get("amount") != session.get("amount_total")
-            or charge.get("refunded") is not False or charge.get("amount_refunded") != 0
-            or charge.get("disputed") is not False):
-            raise CheckoutError("TEST payment is refunded, disputed, or unverifiable.")
+            or charge.get("amount") != session.get("amount_total")):
+            raise CheckoutError("TEST payment is unverifiable.")
+        refunded = charge.get("amount_refunded")
+        if (charge.get("refunded") is True or charge.get("disputed") is True
+            or (type(refunded) is int and refunded > 0)):
+            raise PaymentReversed("TEST payment is refunded or disputed.")
+        if charge.get("refunded") is not False or charge.get("disputed") is not False or refunded != 0:
+            raise CheckoutError("TEST payment reversal status is unverifiable.")
     def _revocation_session(self, kind, obj):
         payment = obj.get("payment_intent")
         charge = obj.get("id") if kind == "charge.refunded" else obj.get("charge")
@@ -130,13 +138,16 @@ class D1Commerce(Commerce):
             cleared=hashlib.sha256(secrets.token_bytes(32)).hexdigest()
             rows=self._rows("INSERT INTO vl_test_revocations VALUES(?,?,?,?,?) ON CONFLICT(event_id) DO NOTHING RETURNING event_id",[event["id"],sid,"refund" if kind=="charge.refunded" else "dispute",stamp,cleared])
             return "revoked" if rows else "duplicate_event"
+        metadata = obj.get("metadata")
+        if isinstance(metadata, dict) and metadata.get("sku") != SKU:
+            return "ignored"
         sid=obj.get("id","")
         row=self._order(sid)
         duplicate=self._rows("SELECT session_id FROM vl_test_events WHERE event_id=?",[event["id"]])
         if duplicate:
             if duplicate[0]["session_id"]!=sid: raise CheckoutError("Event/session mismatch.")
             return "duplicate_event"
-        if row["state"]=="revoked": raise CheckoutError("Order revoked.")
+        if row["state"]=="revoked": raise PaymentReversed("Order revoked.")
         session=self.gateway.retrieve(sid)
         if session.get("payment_status")!="paid": return "awaiting_payment"
         self._validate_paid_session(session,row)
@@ -227,8 +238,10 @@ class D1Commerce(Commerce):
         if len(rows) != 1:
             raise CheckoutError("Download limit reached or purchase access unavailable.")
         try:
+            if row["version"] != _package_version(self.hosted.package["key"]):
+                raise DeliveryError("The purchased package version is unavailable.")
             return self.hosted.fetch_verified_package()
-        except DeliveryError:
+        except (DeliveryError, OSError):
             # Release only this reservation. A concurrently revoked row stays revoked.
             self._rows("""
                 UPDATE vl_test_outbox SET download_count=download_count-1

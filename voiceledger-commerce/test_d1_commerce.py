@@ -172,3 +172,21 @@ class D1Tests(unittest.TestCase):
                 self.assertEqual(client.post(path, json=payload).status_code, 503)
                 self.assertNotIn("Continue to Stripe TEST checkout", client.get("/checkout").text)
                 self.assertEqual(client.post("/api/voiceledger/customer/purchase", json={"recovery_code": self.recovery_code}).status_code, 200)
+
+    def test_reversed_payment_completion_is_acknowledged_without_fulfillment(self):
+        settings = {"VL_CHECKOUT_MODE": "test", "VL_STORAGE_BACKEND": "d1"}
+        self.gateway.session["payment_intent"]["latest_charge"]["disputed"] = True
+        raw, signature = self.event()
+        with patch.dict("os.environ", settings), patch.object(api, "_service", self.store), TestClient(api.app) as client:
+            response = client.post("/api/voiceledger/stripe/webhook", content=raw, headers={"Stripe-Signature": signature})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"processed": "payment_reversed"})
+        self.assertEqual(self.store.customer_purchase(self.recovery_code)["state"], "pending")
+
+    def test_package_read_failure_releases_reservation(self):
+        self.complete()
+        with patch.object(self.store.hosted, "fetch_verified_package", side_effect=OSError):
+            with self.assertRaises(CheckoutError):
+                self.store.customer_download(self.store.customer_purchase(self.recovery_code))
+        self.assertEqual(self.store.customer_purchase(self.recovery_code)["download_count"], 0)
+        self.assertEqual(self.store.customer_download(self.store.customer_purchase(self.recovery_code)), b"test")

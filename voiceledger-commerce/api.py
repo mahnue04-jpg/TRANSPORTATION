@@ -8,7 +8,7 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import Response, HTMLResponse
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
-from d1_commerce import D1Commerce
+from d1_commerce import D1Commerce, PaymentReversed
 from customer_pages import customer_page
 from flow import CheckoutError, Commerce, Settings
 from credential_safety import assert_safe_payload, credential_inventory, verify_binding
@@ -50,7 +50,10 @@ def health():
     binding = verify_binding(probe_network=False)
     payload = {
         "mode": "test_only",
-        "checkout_enabled": os.getenv("VL_CHECKOUT_MODE") == "test",
+        "checkout_enabled": (
+            customer_checkout_enabled() if os.getenv("VL_STORAGE_BACKEND") == "d1"
+            else os.getenv("VL_CHECKOUT_MODE") == "test"
+        ),
         "production_checkout": False,
         "commercial_sale": "BLOCKED",
         "cloud_delivery": inventory["cloud_delivery"],
@@ -99,6 +102,9 @@ async def webhook(request: Request, stripe_signature: str | None = Header(None, 
         else:
             result = await run_in_threadpool(lambda: service().receive_webhook(raw, stripe_signature))
         return {"processed": result}
+    except PaymentReversed:
+        # A paid completion can arrive on either side of its reversal event.
+        return {"processed": "payment_reversed"}
     except CheckoutError:
         # Keep sensitive internal state out of public error responses.
         raise HTTPException(400, "Webhook was not accepted.") from None
