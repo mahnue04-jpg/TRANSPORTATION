@@ -576,3 +576,8 @@ body { font-size: 1rem; }
   h2 { font-size: 17pt; }
   .card { break-inside: avoid; }
 }
+
+/* High-contrast commercial homepage actions, including visited links. */
+body.theme-corporate .btn-primary, body.theme-corporate .nav .btn-primary, body.theme-corporate .nav-cta { background: #075ca8; color: #fff; }
+body.theme-corporate .btn-primary:hover, body.theme-corporate .nav-cta:hover { background: #064b88; color: #fff; }
+body.theme-corporate .btn-primary:visited, body.theme-corporate .nav-cta:visited { color: #fff; }
