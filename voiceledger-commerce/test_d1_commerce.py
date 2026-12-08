@@ -5,6 +5,10 @@ import tempfile
 import unittest
 from pathlib import Path
 from datetime import date
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+import api
 from flow import Settings, CheckoutError
 from d1_commerce import D1Commerce
 from test_flow import FakeStripe, signed_event
@@ -13,22 +17,31 @@ HERE=Path(__file__).parent
 class FakeHosted:
     package={"key":"voiceledger-pro/1.7.0-rc.1.zip"}
     def deliver(self,token): return b"test"
+    def fetch_verified_package(self): return b"test"
+
+class D1Stripe(FakeStripe):
+    def _request(self, method, path, params=None):
+        if method == "GET" and path == "checkout/sessions" and params["payment_intent"] == "pi_test":
+            return {"data": [self.session], "has_more": False}
+        raise CheckoutError("Unexpected Stripe lookup")
 
 class D1Tests(unittest.TestCase):
+    recovery_code = "a3" * 32
+
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory()
-        self.db=sqlite3.connect(Path(self.temp.name)/"orders.db")
+        self.db=sqlite3.connect(Path(self.temp.name)/"orders.db", check_same_thread=False)
         self.db.row_factory=sqlite3.Row
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.executescript((HERE/"software-delivery-schema.sql").read_text())
         self.db.executescript((HERE/"d1-commerce-schema.sql").read_text())
         self.config=Settings(secret_key="sk_test_testing_only",webhook_secret="whsec_testing_only",price_id="price_test",db_path=Path("unused"),package_path=Path("unused"),success_url="https://example.com/success",cancel_url="https://example.com/cancel",max_downloads=1)
-        self.gateway=FakeStripe(self.config)
+        self.gateway=D1Stripe(self.config)
         self.store=self.new_store()
-        self.sid=self.store.start_checkout("test@example.invalid","personal")["session_id"]
+        self.sid=self.store.start_checkout("test@example.invalid","personal",order_id=self.store.customer_order_id(self.recovery_code))["session_id"]
         self.gateway.session.update(status="complete",payment_status="paid")
         amount=self.gateway.session["amount_total"]
-        self.gateway.session["payment_intent"]={"id":"pi_test","livemode":False,"status":"succeeded","currency":"usd","amount_received":amount,"latest_charge":{"livemode":False,"payment_intent":"pi_test","paid":True,"status":"succeeded","currency":"usd","amount":amount,"refunded":False,"amount_refunded":0,"disputed":False}}
+        self.gateway.session["payment_intent"]={"id":"pi_test","livemode":False,"status":"succeeded","currency":"usd","amount_received":amount,"latest_charge":{"id":"ch_test","livemode":False,"payment_intent":"pi_test","paid":True,"status":"succeeded","currency":"usd","amount":amount,"refunded":False,"amount_refunded":0,"disputed":False}}
     def tearDown(self):
         self.db.close()
         self.temp.cleanup()
@@ -65,7 +78,7 @@ class D1Tests(unittest.TestCase):
     def test_revocation_blocks_new_paid_event(self):
         self.complete()
         token=self.store.private_handoff(self.sid,"test@example.invalid","review_12345")
-        self.assertEqual(self.store.receive_webhook(*self.event("evt_refund","charge.refunded",obj={"metadata":{"checkout_session_id":self.sid}})),"revoked")
+        self.assertEqual(self.store.receive_webhook(*self.event("evt_refund","charge.refunded",obj={"id":"ch_test","payment_intent":"pi_test"})),"revoked")
         self.assertEqual(self.store.status(self.sid)["status"],"revoked")
         with self.assertRaises(CheckoutError): self.store.download(token)
         with self.assertRaises(CheckoutError): self.complete("evt_new")
@@ -103,3 +116,59 @@ class D1Tests(unittest.TestCase):
         token=self.store.private_handoff(self.sid,"test@example.invalid","review_12345")
         self.gateway.session["payment_intent"]["latest_charge"]["refunded"]=True
         with self.assertRaises(CheckoutError): self.store.download(token)
+
+    def test_signed_dispute_duplicate_cannot_restore_access(self):
+        self.complete()
+        event = self.event("evt_dispute", "charge.dispute.created", obj={"id":"dp_test","charge":"ch_test","payment_intent":"pi_test"})
+        self.assertEqual(self.store.receive_webhook(*event), "revoked")
+        self.store = self.new_store()
+        self.assertEqual(self.store.receive_webhook(*event), "duplicate_event")
+        row = self.store.customer_purchase(self.recovery_code)
+        self.assertEqual(row["state"], "revoked")
+        with self.assertRaises(CheckoutError):
+            self.store.customer_license(row)
+
+    def test_signed_revocation_must_match_the_original_charge(self):
+        self.complete()
+        event = self.event("evt_mismatch", "charge.refunded", obj={"id":"ch_wrong","payment_intent":"pi_test"})
+        with self.assertRaises(CheckoutError):
+            self.store.receive_webhook(*event)
+        self.assertEqual(self.store.customer_purchase(self.recovery_code)["state"], "paid")
+
+    def test_customer_delivery_and_recovery_survive_restart(self):
+        settings = {"VL_CHECKOUT_MODE": "test", "VL_STORAGE_BACKEND": "d1"}
+        with patch.dict("os.environ", settings), patch.object(api, "_service", self.store), TestClient(api.app) as client:
+            claim = {"recovery_code": self.recovery_code}
+            path = "/api/voiceledger/customer/"
+            self.assertEqual(client.post(path + "purchase", json=claim).json(), {"status": "pending"})
+            self.assertEqual(client.post(path + "download", json=claim).status_code, 404)
+            self.complete()
+            api._service = self.new_store()
+            response = client.post(path + "purchase", json=claim)
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            purchase = response.json()
+            self.assertEqual(purchase["license"]["license_type"], "personal")
+            self.assertNotIn(self.recovery_code, response.text)
+            self.assertNotIn(self.sid, response.text)
+            self.assertEqual(client.post(path + "purchase", json={"recovery_code":"0"*64}).status_code, 404)
+            archive = client.post(path + "download", json=claim)
+            self.assertEqual(archive.content, b"test")
+            self.assertIn("attachment", archive.headers["content-disposition"])
+            self.assertEqual(client.post(path + "download", json=claim).status_code, 404)
+            self.assertEqual(client.post(path + "purchase", json=claim).json()["license"], purchase["license"])
+
+    def test_checkout_uses_gate_and_closes_independently_of_recovery(self):
+        path = "/api/voiceledger/customer/checkout"
+        payload = {"gate": "g" * 32, "customer_use": "business", "email": "test@example.com", "recovery_code": "b4" * 32}
+        settings = {"VL_CHECKOUT_MODE": "test", "VL_STORAGE_BACKEND": "d1", "VL_CUSTOMER_TEST_GATE": payload["gate"]}
+        with patch.dict("os.environ", settings), patch.object(api, "_service", self.store), TestClient(api.app) as client:
+            self.assertIn("Continue to Stripe TEST checkout", client.get("/checkout").text)
+            self.assertEqual(client.post(path, json={**payload, "gate": "wrong"}).status_code, 403)
+            self.assertEqual(client.post(path, json={**payload, "email": "real@elsewhere.test"}).status_code, 400)
+            with patch.object(self.store, "start_checkout", return_value={"url":"https://checkout.stripe.com/c/pay/cs_test_new"}) as start:
+                self.assertEqual(client.post(path, json=payload).status_code, 200)
+                start.assert_called_once_with(payload["email"], "business", order_id=self.store.customer_order_id(payload["recovery_code"]))
+            with patch.dict("os.environ", {"VL_CUSTOMER_TEST_GATE": ""}):
+                self.assertEqual(client.post(path, json=payload).status_code, 503)
+                self.assertNotIn("Continue to Stripe TEST checkout", client.get("/checkout").text)
+                self.assertEqual(client.post("/api/voiceledger/customer/purchase", json={"recovery_code": self.recovery_code}).status_code, 200)

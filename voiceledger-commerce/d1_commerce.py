@@ -6,11 +6,9 @@ stores raw tokens or sends mail. All writes are scoped to VoiceLedger TEST.
 from __future__ import annotations
 from datetime import datetime, timezone
 import hashlib
-import os
 import re
 import secrets
 import time
-from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -65,7 +63,10 @@ class D1Commerce(Commerce):
         parsed=urlsplit(str(url))
         if not isinstance(sid,str) or not re.fullmatch(r"cs_test_[A-Za-z0-9_]+",sid) or parsed.scheme!="https" or parsed.hostname!="checkout.stripe.com":
             raise CheckoutError("Invalid TEST checkout.")
-        self._rows("INSERT INTO vl_test_orders(session_id,order_id,email,customer_use,price_id,created_at) VALUES(?,?,?,?,?,?)",[sid,oid,email,customer_use,chosen["line_items[0][price]"],int(time.time())])
+        self._rows("INSERT INTO vl_test_orders(session_id,order_id,email,customer_use,price_id,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT(session_id) DO NOTHING",[sid,oid,email,customer_use,chosen["line_items[0][price]"],int(time.time())])
+        row = self._order(sid)
+        if (row["order_id"], row["email"], row["customer_use"]) != (oid, email, customer_use):
+            raise CheckoutError("Checkout session already belongs to a different order.")
         return {"session_id":sid,"url":url,"mode":"test"}
     def _verify_unrefunded(self, session):
         intent = session.get("payment_intent")
@@ -81,16 +82,51 @@ class D1Commerce(Commerce):
             or charge.get("refunded") is not False or charge.get("amount_refunded") != 0
             or charge.get("disputed") is not False):
             raise CheckoutError("TEST payment is refunded, disputed, or unverifiable.")
+    def _revocation_session(self, kind, obj):
+        payment = obj.get("payment_intent")
+        charge = obj.get("id") if kind == "charge.refunded" else obj.get("charge")
+        if not isinstance(charge, str) or not re.fullmatch(r"ch_[A-Za-z0-9]+", charge):
+            raise CheckoutError("Invalid Stripe charge reference.")
+        if not payment:
+            payment = self.gateway._request("GET", "charges/" + charge).get("payment_intent")
+        if not isinstance(payment, str) or not re.fullmatch(r"pi_[A-Za-z0-9]+", payment):
+            raise CheckoutError("Invalid Stripe payment reference.")
+        listing = self.gateway._request("GET", "checkout/sessions", {"payment_intent": payment, "limit": "2"})
+        sessions = listing.get("data")
+        if not isinstance(sessions, list) or listing.get("has_more") is not False:
+            raise CheckoutError("Unexpected Stripe Checkout lookup response.")
+        if not sessions:
+            return None
+        if len(sessions) != 1 or not isinstance(sessions[0], dict):
+            raise CheckoutError("Ambiguous Stripe Checkout lookup response.")
+        match = sessions[0]
+        if (match.get("metadata") or {}).get("sku") != SKU:
+            return None
+        sid = match.get("id", "")
+        row = self._order(sid)
+        session = self.gateway.retrieve(sid)
+        self._validate_paid_session(session, row)
+        intent = session.get("payment_intent") or {}
+        latest = intent.get("latest_charge") or {}
+        if (intent.get("id") != payment or intent.get("livemode") is not False
+            or latest.get("id") != charge or latest.get("livemode") is not False
+            or latest.get("payment_intent") != payment):
+            raise CheckoutError("Event charge does not match the verified TEST purchase.")
+        return sid
+
     def receive_webhook(self,raw,header,*,now=None):
         event=validate_webhook(raw,header,self.settings.webhook_secret,now=now)
+        if not re.fullmatch(r"evt_[A-Za-z0-9_]+", event["id"]):
+            raise CheckoutError("Invalid Stripe event reference.")
         kind=event.get("type","")
         if kind not in EVENTS: return "ignored"
         stamp=int(time.time()) if now is None else int(now)
         obj=((event.get("data") or {}).get("object") or {})
         if not isinstance(obj,dict): raise CheckoutError("Malformed TEST event.")
         if kind in REVOCATION_EVENTS:
-            sid=self._session_id_from_revocation_object(obj)
-            self._order(sid)
+            sid = self._revocation_session(kind, obj)
+            if sid is None:
+                return "ignored"
             cleared=hashlib.sha256(secrets.token_bytes(32)).hexdigest()
             rows=self._rows("INSERT INTO vl_test_revocations VALUES(?,?,?,?,?) ON CONFLICT(event_id) DO NOTHING RETURNING event_id",[event["id"],sid,"refund" if kind=="charge.refunded" else "dispute",stamp,cleared])
             return "revoked" if rows else "duplicate_event"
@@ -142,6 +178,64 @@ class D1Commerce(Commerce):
         self._verify_unrefunded(session)
         try: return self.hosted.deliver(token)
         except DeliveryError: raise CheckoutError("Delivery access expired or unavailable.") from None
+    @staticmethod
+    def customer_order_id(code):
+        if not re.fullmatch(r"[0-9a-f]{64}", code):
+            raise CheckoutError("Purchase access unavailable.")
+        return hashlib.sha256(b"voiceledger-recovery-v1:" + bytes.fromhex(code)).hexdigest()[:32]
+
+    def customer_purchase(self, code):
+        rows = self._rows("""
+            SELECT o.*, e.entitlement_id, e.version, e.support_until, b.download_count
+            FROM vl_test_orders o
+            LEFT JOIN entitlements e ON e.session_id=o.session_id AND e.sku=? AND e.state='active'
+            LEFT JOIN vl_test_outbox b ON b.session_id=o.session_id
+            WHERE o.order_id=?
+        """, [SKU, self.customer_order_id(code)])
+        if len(rows) != 1:
+            raise CheckoutError("Purchase access unavailable.")
+        return rows[0]
+
+    def customer_license(self, row):
+        if row["state"] != "paid" or not row["entitlement_id"]:
+            raise CheckoutError("Purchase access unavailable.")
+        session = self.gateway.retrieve(row["session_id"])
+        self._validate_paid_session(session, row)
+        self._verify_unrefunded(session)
+        return {
+            "product": "VoiceLedger Pro",
+            "license_id": row["entitlement_id"],
+            "license_type": row["customer_use"],
+            "version": row["version"],
+            "issued_at": row["paid_at"],
+            "support_until": row["support_until"],
+            "mode": "TEST",
+        }
+
+    def customer_download(self, row):
+        self.customer_license(row)
+        rows = self._rows("""
+            UPDATE vl_test_outbox SET download_count=download_count+1
+            WHERE session_id=? AND state<>'revoked' AND download_count<?
+              AND EXISTS (
+                SELECT 1 FROM vl_test_orders o JOIN entitlements e ON e.session_id=o.session_id
+                WHERE o.session_id=vl_test_outbox.session_id
+                  AND o.state='paid' AND e.sku=? AND e.state='active'
+              )
+            RETURNING session_id
+        """, [row["session_id"], self.settings.max_downloads, SKU])
+        if len(rows) != 1:
+            raise CheckoutError("Download limit reached or purchase access unavailable.")
+        try:
+            return self.hosted.fetch_verified_package()
+        except DeliveryError:
+            # Release only this reservation. A concurrently revoked row stays revoked.
+            self._rows("""
+                UPDATE vl_test_outbox SET download_count=download_count-1
+                WHERE session_id=? AND state<>'revoked' AND download_count>0
+            """, [row["session_id"]])
+            raise CheckoutError("The download is temporarily unavailable.") from None
+
     def db(self):
         raise CheckoutError("Local SQLite operator commands are not supported for D1.")
     def revoke_entitlement(self,*args,**kwargs):
