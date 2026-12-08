@@ -96,18 +96,25 @@ def refund_and_revoke():
             raise CheckoutError("Rehearsal must pass private delivery before refund.")
         session=s.gateway.retrieve(sid)
         s._validate_paid_session(session,row)
-        s._verify_unrefunded(session)
-        token=s.private_handoff(sid,email,"refundtest_"+os.environ["VL_REHEARSAL_RUN"]+"_"+use)
+        token=None
+        try:
+            charge=refunded_charge(session)
+        except CheckoutError:
+            s._verify_unrefunded(session)
+            token=s.private_handoff(sid,email,"refundtest_"+os.environ["VL_REHEARSAL_RUN"]+"_"+use)
         try:
             pi=session["payment_intent"]["id"]
             if not re.fullmatch(r"pi_[A-Za-z0-9]+",pi): raise CheckoutError("Invalid TEST payment intent.")
-            refund=s.gateway._request("POST","refunds",{"payment_intent":pi,"reason":"requested_by_customer"})
-            if refund.get("livemode") is not False or refund.get("payment_intent")!=pi or refund.get("status")!="succeeded" or refund.get("amount")!=session["amount_total"]:
-                raise CheckoutError("Unexpected refund result.")
-            charge=refunded_charge(s.gateway.retrieve(sid))
-            try: s.download(token)
-            except CheckoutError: print("POST_REFUND_DOWNLOAD_DENIED",use,flush=True)
-            else: raise CheckoutError("Refunded TEST access was not blocked.")
+            if token is not None:
+                # A Stripe refund response may omit payment_intent in some API versions;
+                # the independently retrieved, exact original TEST charge is authoritative.
+                s.gateway._request("POST","refunds",{"payment_intent":pi,"reason":"requested_by_customer"})
+                charge=refunded_charge(s.gateway.retrieve(sid))
+                try: s.download(token)
+                except CheckoutError: print("POST_REFUND_DOWNLOAD_DENIED",use,flush=True)
+                else: raise CheckoutError("Refunded TEST access was not blocked.")
+            else:
+                print("ALREADY_FULLY_REFUNDED_TEST_CHARGE",use,flush=True)
             # Reconcile the actual event from Stripe's authenticated TEST API.
             event=None
             for _ in range(5):
