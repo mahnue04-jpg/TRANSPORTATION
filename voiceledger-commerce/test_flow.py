@@ -49,10 +49,20 @@ class FakeStripe:
         return dict(self.session)
 
 
-def signed_event(secret, event_id="evt_test_paid", sid="cs_test_voiceledger_purchase_1", event_type="checkout.session.completed", ts=None, livemode=False):
+def signed_event(
+    secret,
+    event_id="evt_test_paid",
+    sid="cs_test_voiceledger_purchase_1",
+    event_type="checkout.session.completed",
+    ts=None,
+    livemode=False,
+    obj=None,
+):
     ts = ts or int(time.time())
-    raw = json.dumps({"id": event_id, "type": event_type, "livemode": livemode,
-                      "data": {"object": {"id": sid}}}).encode()
+    payload_obj = obj if obj is not None else {"id": sid}
+    raw = json.dumps(
+        {"id": event_id, "type": event_type, "livemode": livemode, "data": {"object": payload_obj}}
+    ).encode()
     sig = hmac.new(secret.encode(), str(ts).encode() + b"." + raw, hashlib.sha256).hexdigest()
     return raw, f"t={ts},v1={sig}"
 
@@ -164,9 +174,16 @@ class CommerceTests(unittest.TestCase):
         bad = Settings(**{**vars(self.config), "secret_key": "sk_live_unsafe"})
         with self.assertRaises(CheckoutError):
             bad.validate()
+        bad_rk = Settings(**{**vars(self.config), "secret_key": "rk_live_unsafe"})
+        with self.assertRaises(CheckoutError):
+            bad_rk.validate()
         bad_mode = Settings(**{**vars(self.config), "mode": "live"})
         with self.assertRaises(CheckoutError):
             bad_mode.validate()
+
+    def test_restricted_test_key_accepted_for_settings(self):
+        ok = Settings(**{**vars(self.config), "secret_key": "rk_test_restricted_ok"})
+        ok.validate()
 
     def test_registration_date_controls_zero_tax(self):
         self.assertEqual(REGISTRATION_EFFECTIVE, date(2027, 1, 1))
@@ -176,12 +193,18 @@ class CommerceTests(unittest.TestCase):
         self.fake.session["total_details"]["amount_tax"] = 0
         self.fake.session["amount_total"] = 3900
         raw, sig = signed_event(self.config.webhook_secret)
-        self.store.today = lambda: date(2026, 12, 3)
+        # Day before registration: zero tax may be authorized for TEST fulfillment.
+        self.store.today = lambda: date(2026, 12, 31)
         self.assertEqual(self.store.receive_webhook(raw, sig), "queued_for_delivery")
-        self.store.today = lambda: date(2027, 1, 1)
-        raw2, sig2 = signed_event(self.config.webhook_secret, "evt_after_registration")
-        with self.assertRaises(CheckoutError):
-            self.store.receive_webhook(raw2, sig2)
+        # Effective date and after: zero tax must fail closed.
+        for day in (date(2027, 1, 1), date(2027, 1, 2)):
+            with self.subTest(day=str(day)):
+                self.store.today = lambda d=day: d
+                raw2, sig2 = signed_event(
+                    self.config.webhook_secret, f"evt_after_registration_{day.isoformat()}"
+                )
+                with self.assertRaises(CheckoutError):
+                    self.store.receive_webhook(raw2, sig2)
 
     def test_personal_price_is_isolated_from_business(self):
         with self.store.db() as db:
@@ -197,11 +220,159 @@ class CommerceTests(unittest.TestCase):
         with self.assertRaises(CheckoutError):
             self.store.receive_webhook(raw, sig)
 
+    def test_personal_and_business_fulfillment_download(self):
+        """Offline FakeStripe: personal and business each get entitlement + one download."""
+        for use in ("personal", "business"):
+            with self.subTest(use=use):
+                root = Path(self.tmp.name) / use
+                root.mkdir(exist_ok=True)
+                package = root / "licensed.zip"
+                package.write_bytes(f"fake-{use}-zip".encode())
+                config = Settings(
+                    secret_key="rk_test_restricted_fulfillment",
+                    webhook_secret="whsec_testing_only",
+                    price_id="price_test_voiceledger",
+                    db_path=root / "orders.sqlite3",
+                    package_path=package,
+                    success_url="https://staging.example.com/complete",
+                    cancel_url="https://staging.example.com/cancel",
+                    max_downloads=1,
+                )
+                fake = FakeStripe(config)
+                store = Commerce(config, fake)
+                order = store.start_checkout(f"{use}@example.com", use)
+                self.assertEqual(order["mode"], "test")
+                with store.db() as db:
+                    row = db.execute(
+                        "SELECT customer_use, price_id, email FROM orders WHERE session_id=?",
+                        (order["session_id"],),
+                    ).fetchone()
+                self.assertEqual(row["customer_use"], use)
+                self.assertEqual(row["price_id"], VARIANTS[use].price)
+                fake.session["status"] = "complete"
+                fake.session["payment_status"] = "paid"
+                raw, sig = signed_event(
+                    config.webhook_secret,
+                    event_id=f"evt_{use}_paid",
+                    sid=order["session_id"],
+                )
+                self.assertEqual(store.receive_webhook(raw, sig), "queued_for_delivery")
+                with store.db() as db:
+                    outbox = db.execute(
+                        "SELECT token, state FROM delivery_outbox WHERE session_id=?",
+                        (order["session_id"],),
+                    ).fetchone()
+                self.assertEqual(outbox["state"], "queued")
+                payload = store.download(outbox["token"])
+                self.assertEqual(payload, f"fake-{use}-zip".encode())
+
     def test_unknown_checkout_rejected(self):
         self.paid()
         raw, sig = signed_event(self.config.webhook_secret, sid="cs_test_other")
         with self.assertRaises(CheckoutError):
             self.store.receive_webhook(raw, sig)
+
+    def _fulfill(self):
+        self.paid()
+        raw, sig = signed_event(self.config.webhook_secret)
+        self.assertEqual(self.store.receive_webhook(raw, sig), "queued_for_delivery")
+        with self.store.db() as db:
+            token = db.execute("SELECT token FROM delivery_outbox").fetchone()[0]
+        return token
+
+    def test_signed_refund_webhook_revokes_and_replays(self):
+        token = self._fulfill()
+        self.assertEqual(self.store.download(token), b"fake licensed ZIP for local tests only")
+        refund_obj = {
+            "id": "ch_test_refund_1",
+            "object": "charge",
+            "metadata": {"checkout_session_id": self.order["session_id"]},
+        }
+        raw, sig = signed_event(
+            self.config.webhook_secret,
+            event_id="evt_refund_1",
+            event_type="charge.refunded",
+            obj=refund_obj,
+        )
+        self.assertEqual(self.store.receive_webhook(raw, sig), "revoked")
+        with self.assertRaises(CheckoutError):
+            self.store.download(token)
+        with self.store.db() as db:
+            self.assertEqual(
+                db.execute("SELECT state FROM orders WHERE session_id=?", (self.order["session_id"],)).fetchone()[0],
+                "revoked",
+            )
+            self.assertEqual(
+                db.execute("SELECT COUNT(*) FROM entitlements WHERE session_id=?", (self.order["session_id"],)).fetchone()[0],
+                0,
+            )
+        # Replay is idempotent at the webhook event layer.
+        self.assertEqual(self.store.receive_webhook(raw, sig), "duplicate_event")
+
+    def test_signed_dispute_webhook_revokes_download(self):
+        token = self._fulfill()
+        dispute_obj = {
+            "id": "dp_test_1",
+            "object": "dispute",
+            "metadata": {"session_id": self.order["session_id"]},
+        }
+        raw, sig = signed_event(
+            self.config.webhook_secret,
+            event_id="evt_dispute_1",
+            event_type="charge.dispute.created",
+            obj=dispute_obj,
+        )
+        self.assertEqual(self.store.receive_webhook(raw, sig), "revoked")
+        with self.assertRaises(CheckoutError):
+            self.store.download(token)
+
+    def test_expired_token_ttl_denies_download(self):
+        token = self._fulfill()
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE entitlements SET expires_at=? WHERE session_id=?",
+                (int(time.time()) - 10, self.order["session_id"]),
+            )
+            db.commit()
+        with self.assertRaises(CheckoutError) as ctx:
+            self.store.download(token)
+        self.assertIn("expired", str(ctx.exception).lower())
+
+    def test_cross_account_token_denied(self):
+        token_a = self._fulfill()
+        # Second isolated store = second account boundary (separate SQLite + package).
+        root_b = Path(self.tmp.name) / "acct-b"
+        root_b.mkdir()
+        package_b = root_b / "licensed.zip"
+        package_b.write_bytes(b"other account package")
+        config_b = Settings(
+            secret_key="sk_test_testing_only",
+            webhook_secret="whsec_testing_only",
+            price_id="price_test_voiceledger",
+            db_path=root_b / "orders.sqlite3",
+            package_path=package_b,
+            success_url="https://staging.example.com/complete",
+            cancel_url="https://staging.example.com/cancel",
+            max_downloads=1,
+        )
+        fake_b = FakeStripe(config_b)
+        store_b = Commerce(config_b, fake_b)
+        order_b = store_b.start_checkout("other@example.com", "business")
+        fake_b.session["payment_status"] = "paid"
+        fake_b.session["status"] = "complete"
+        raw_b, sig_b = signed_event(
+            config_b.webhook_secret,
+            event_id="evt_b_paid",
+            sid=order_b["session_id"],
+        )
+        self.assertEqual(store_b.receive_webhook(raw_b, sig_b), "queued_for_delivery")
+        with store_b.db() as db:
+            token_b = db.execute("SELECT token FROM delivery_outbox").fetchone()[0]
+        with self.assertRaises(CheckoutError):
+            store_b.download(token_a)
+        with self.assertRaises(CheckoutError):
+            self.store.download(token_b)
+        self.assertEqual(store_b.download(token_b), b"other account package")
 
 
 if __name__ == "__main__":

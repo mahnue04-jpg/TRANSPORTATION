@@ -1,0 +1,17 @@
+<h1>Recover your purchase</h1>
+<p>Enter the recovery code you saved at checkout to retrieve your{{mode_suffix}} license and any remaining downloads.</p>
+<form id="recover">
+<label for="recovery-code">Purchase recovery code</label>
+<input id="recovery-code" name="recovery_code" maxlength="64" autocomplete="off" spellcheck="false" required>
+<button type="submit">Find my purchase</button>
+</form>
+<p id="status" role="status" aria-live="polite"></p>
+<section id="delivery" hidden aria-labelledby="download-heading">
+<h2 id="download-heading">Download and license</h2>
+<dl><dt>License</dt><dd id="license-type"></dd><dt>Version</dt><dd id="version"></dd><dt>Downloads left</dt><dd id="downloads"></dd></dl>
+<div class="actions">
+<button type="button" id="package">Download VoiceLedger Pro</button>
+<button type="button" class="secondary" id="license">Save license record</button>
+</div>
+</section>
+<p>Lost your code or used your available downloads? <a href="https://getamicor.com/contact">Contact AMICOR support</a> for a purchase review. Keep recovery codes private.</p>

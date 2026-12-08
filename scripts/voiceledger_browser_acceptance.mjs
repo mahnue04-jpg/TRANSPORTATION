@@ -22,11 +22,13 @@ try {
     Object.defineProperty(window,"SpeechSynthesisUtterance",{configurable:true,value:class{constructor(text){this.text=text;}}});
    });
    await page.goto("http://127.0.0.1:8765/");
+   const tab=(section)=>page.locator(`button.tab[data-page="${section}"]`).click();
    const count=()=>page.evaluate(()=>JSON.parse(localStorage.getItem("voiceledger-pro-local-v1")).transactions.length);
    assert.equal(await count(),0,"Fresh ledger must be empty");
 
    const locales=["en-US","so-SO","ar-SA","fr-FR","es-ES","pt-BR","zh-CN","de-DE","hi-IN","ja-JP","it-IT","ru-RU","el-GR","ko-KR","tr-TR"];
    assert.deepEqual(await page.locator("#voiceLanguageSelect option").evaluateAll(options=>options.map(o=>o.value)),locales);
+   await tab("settings");
    for(const locale of locales){
     await page.locator("#voiceLanguageSelect").selectOption(locale);
     assert.equal(await page.evaluate(()=>window.__speechEvidence.session.lang),locale);
@@ -34,27 +36,38 @@ try {
     assert.equal(await page.locator("#voiceTranscript").getAttribute("dir"),locale==="ar-SA"?"rtl":"ltr");
    }
    await page.locator("#voiceLanguageSelect").selectOption("es-ES");
+   await tab("voice");
    await page.locator("#voiceBtn").click();
    assert.equal(await page.evaluate(()=>window.__speechEvidence.starts),1);
    await page.evaluate(()=>window.__speechEvidence.session.onresult({results:[[{transcript:"Ingreso 250 por servicios"}]]}));
    assert.equal(await page.locator("#voiceTranscript").inputValue(),"Ingreso 250 por servicios");
    assert.equal(await count(),0,"Speech alone must not write ledger");
+   await tab("settings");
    await page.locator("#voiceLanguageSelect").selectOption("fr-FR");
    assert.equal(await page.locator("#voiceLanguageSelect").inputValue(),"es-ES","Language cannot change during capture");
+   await tab("voice");
    await page.locator("#doneSpeakingBtn").click();
    assert.match(await page.locator("#voicePreview").innerText(),/Financial interpretation for this speech language is not yet verified/);
    assert.equal(await page.locator("#quickSaveVoice").count(),0);
    assert.equal(await count(),0);
+   await tab("settings");
    await page.locator("#voiceLanguageRead").click();
    assert.deepEqual(await page.evaluate(()=>window.__speechEvidence.spoken),[{text:"Ingreso 250 por servicios",lang:"es-ES",local:true}]);
+   await tab("voice");
    await page.locator("#clearVoiceBtn").click();
+   await tab("settings");
    await page.locator("#voiceLanguageSelect").selectOption("so-SO");
+   await tab("voice");
    await page.locator("#voiceTranscript").fill("Tijaabo");
+   await tab("settings");
    await page.locator("#voiceLanguageRead").click();
    assert.match(await page.locator("#voiceLanguageStatus").innerText(),/No local voice/);
    assert.equal(await page.evaluate(()=>window.__speechEvidence.spoken.length),1);
+   await tab("voice");
    await page.locator("#clearVoiceBtn").click();
+   await tab("settings");
    await page.locator("#voiceLanguageSelect").selectOption("en-US");
+   await tab("voice");
    assert.equal(await count(),0);
    console.log("VoiceLedger multilingual safeguards passed at "+width);
 
@@ -68,11 +81,13 @@ try {
    await page.reload();
    assert.equal(await count(),1,"Entry persists after reload");
    const ask=async(question)=>{
+    await tab("settings");
     await page.locator("#localInsightsQuestion").fill(question);
     await page.locator("#localInsightsForm button[type=submit]").click();
     return await page.locator("#localInsightsAnswer").textContent();
    };
 
+   await tab("settings");
    const localizedTopics=page.locator("#localizedFinancialTopic");
    const allLocales=await page.locator("#voiceLanguageSelect option").evaluateAll(options=>options.map(o=>o.value));
    const ledgerBefore=await page.evaluate(()=>localStorage.getItem("voiceledger-pro-local-v1"));
@@ -120,6 +135,7 @@ try {
      const exportPage=await exportContext.newPage();
      const errors=[];exportPage.on("pageerror",err=>errors.push(String(err)));
      await exportPage.goto("http://127.0.0.1:8765/");
+     await exportPage.locator('button.tab[data-page="settings"]').click();
      await exportPage.locator("#voiceLanguageSelect").selectOption(locale);
      await exportPage.locator('button.tab[data-page="taxes"]').click();
      console.log("Testing bilingual report download "+locale);
@@ -141,7 +157,7 @@ try {
      assert.equal(await exportPage.evaluate(()=>localStorage.getItem("voiceledger-pro-local-v1")),beforeReportExport);
      }finally{await exportContext.close();}
     }
-    await page.locator('button.tab[data-page="voice"]').click();
+    await tab("settings");
     await page.locator("#voiceLanguageSelect").selectOption("en-US");
     assert.equal(await page.evaluate(()=>localStorage.getItem("voiceledger-pro-local-v1")),beforeReportExport);
     console.log("VoiceLedger fifteen bilingual report downloads passed");
@@ -201,6 +217,7 @@ try {
    assert.equal(await count(),1,"Prepared receipt draft must not save");
    await page.locator("#txSubmit").click();
    assert.equal(await count(),2,"Explicit expense confirmation saves one new record");
+   await tab("settings");
    await page.locator("#receiptMerchant").fill("Synthetic office store");
    await page.locator("#receiptDate").fill(date);
    await page.locator("#receiptAmount").fill("21.25");
@@ -246,18 +263,22 @@ try {
    await page.locator("#receiptDraftForm button[type=submit]").click();
    await page.locator("#txSubmit").click();
    assert.equal(await count(),3);
+   await tab("settings");
    page.once("dialog",dialog=>dialog.accept());
    assert.match(await open(password,encoded),/restored/i);
    assert.equal(await count(),2,"Correct password restores encrypted snapshot");
    assert.equal(await page.locator("#encryptedBackupPassword").inputValue(),"");
    console.log("Encrypted VoiceLedger backup acceptance passed at "+width);
    const mainSnapshot=await page.evaluate(()=>localStorage.getItem("voiceledger-pro-local-v1"));
+   await tab("settings");
    await page.locator("#businessProfileName").fill("Synthetic second business");
+   page.once("dialog",dialog=>dialog.dismiss());
    await page.locator("#businessProfileCreate").click();
    const second=await page.locator("#businessProfileSelect").inputValue();
    assert.match(second,/^[a-f0-9]{32}$/);
    page.once("dialog",dialog=>dialog.accept());
    await page.locator("#businessProfileSwitch").click();
+   await tab("settings");
    assert.match(await page.locator("#businessProfileStatus").innerText(),/Active profile: Synthetic second business/);
    assert.match(await ask("What is my income?"),/Recorded income: \$0\.00/);
    await page.locator('button.tab[data-page="voice"]').click();
@@ -275,6 +296,7 @@ try {
    assert.equal(await count(),2);
    await page.reload();
    assert.equal(await count(),2);
+   await tab("settings");
    await page.locator("#businessProfileSelect").selectOption(second);
    page.once("dialog",dialog=>dialog.accept());
    await page.locator("#businessProfileSwitch").click();
@@ -338,6 +360,7 @@ try {
     localStorage.setItem(key,JSON.stringify(s));
    });
    await page.reload();
+   await tab("settings");
    await page.locator("#forecastOpening").fill("1000");
    await page.locator("#forecastMonths").selectOption("3");
    await page.locator("#forecastRun").click();

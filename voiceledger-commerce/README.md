@@ -6,7 +6,13 @@
 
 - `flow.py`: a dedicated **test-key-only** Stripe Checkout client, verified webhook path, local SQLite order/event/entitlement/outbox tables, expiring download token checks.
 - `api.py`: optional standalone FastAPI endpoint. It is not imported into the current AMICOR application. All routes requiring payment fail closed unless `VL_CHECKOUT_MODE=test` plus all mandatory settings are explicitly configured.
-- `test_flow.py`: no-network offline test doubles for purchase validation, duplicate webhooks, wrong-price rejection, invalid webhook signatures and private-download limits.
+- `test_flow.py`: no-network offline test doubles for purchase validation, duplicate webhooks, wrong-price rejection, invalid webhook signatures, private-download limits, signed refund/dispute revocation, expired TTL, and cross-account denial.
+- `delivery_manifest.py` / `test_delivery_manifest.py`: versioned private ZIP identity (SHA-256, size, download cap) with fail-closed local verification.
+- `test_offline_multilingual_regression.py`: evaluation package build + 15-language speech catalog regression (English parse only).
+- `OPERATOR-MIGRATION-ROLLBACK.md`: operator migration/rollback and guarded isolation-probe instructions (no secrets; no invented hosted success).
+- `verify_release_prep.py`: offline release prep (isolation probe + manifest + evaluation package).
+- `CUSTOMER-ACCEPTANCE.md` / `SECURITY-RELEASE-PREP.md`: customer and security acceptance prep.
+- `OWNER-COMMERCIAL-RELEASE-CHECKLIST.md`: consolidated owner actions for VoiceLedger + Growth (deduped).
 
 ## Required environment for a future *isolated* staging service
 
@@ -28,7 +34,7 @@ This requires appropriate staging resources before deployment. **No resources, s
 3. Stripe signs webhook; server checks signature, event freshness, `livemode=false`, and retrieves Checkout Session from Stripe.
 4. Server verifies `payment_status=paid`, status=complete, price ID, currency, amount, quantity, metadata and original order/email before committing a paid entitlement.
 5. An outbox record is queued. **No email is sent automatically.** An authorized staging operator must inspect secure outbox and securely deliver the expiring token; do not expose the outbox on a public route.
-6. Customer redemption is capped, token-checked, and private. Lost token / refunds / disputes / resend flows remain incomplete.
+6. Customer redemption is capped, token-checked, and private. Lost/consumed tokens are recoverable only via private operator review (`recovery.py`). Voluntary refunds revoke only inside the 14-day window; dispute/chargeback/security/legal_refund revoke at any time (`entitlement_admin.py` + hosted `HostedDelivery.revoke`).
 
 ## Test checkout return experience
 
@@ -51,8 +57,20 @@ This requires appropriate staging resources before deployment. **No resources, s
 ## Offline checks
 
 ```bash
-python -m compileall -q voiceledger-commerce
-python -m unittest discover -s voiceledger-commerce -p 'test_*.py' -v
+python3 -m compileall -q voiceledger-commerce
+python3 -m unittest discover -s voiceledger-commerce -p 'test_*.py' -v
+python3 voiceledger-commerce/isolation_probe.py
+python3 voiceledger-commerce/verify_delivery_credentials.py
 ```
 
-Review-only PR: https://github.com/mahnue04-jpg/TRANSPORTATION/pull/562
+Credential binding without exposing secret values: see `CREDENTIAL-BINDING.md` and `verify_delivery_credentials.py`. Health reports presence/fingerprints only (`values_exposed: false`). Commercial sale remains **BLOCKED**. Offline isolation denials: `isolation_probe.py`.
+
+## Owner-only remaining actions (not done by code)
+
+1. Bind the seven software-delivery secrets on `voiceledger-checkout-validation-562` only (never paste into chat/git). Keep `VL_CHECKOUT_MODE=disabled`.
+2. Hosted isolation probe with the restricted credential: private ZIP reads OK; 403 on Operations/Studio/`amicor-prod`.
+3. Explicit owner approval before TEST checkout enablement, live Stripe objects, or commercial activation.
+4. Minnesota tax registration effective **2027-01-01**; remote seller attribute still unresolved.
+5. CFSS still requires independent professional review.
+
+Review-only PRs: https://github.com/mahnue04-jpg/TRANSPORTATION/pull/562 · https://github.com/mahnue04-jpg/TRANSPORTATION/pull/604 · https://github.com/mahnue04-jpg/TRANSPORTATION/pull/611

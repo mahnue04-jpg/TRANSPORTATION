@@ -20,14 +20,22 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
-from sandbox_policy import PolicyError, checkout_fields, validate_paid
+from sandbox_policy import PolicyError, checkout_fields, is_test_stripe_secret, validate_paid
 from staging_runtime import DeliveryError, HostedDelivery, cloud_delivery_status
 
 SKU = "voiceledger_pro"
 PRICE_CENTS = 3900  # approved sandbox subtotal, tax exclusive; not a live charge
 # Owner-approved Minnesota sales-tax registration. Do not move this date earlier.
 REGISTRATION_EFFECTIVE = date(2027, 1, 1)
-EVENTS = frozenset({"checkout.session.completed", "checkout.session.async_payment_succeeded"})
+FULFILLMENT_EVENTS = frozenset({
+    "checkout.session.completed",
+    "checkout.session.async_payment_succeeded",
+})
+REVOCATION_EVENTS = frozenset({
+    "charge.refunded",
+    "charge.dispute.created",
+})
+EVENTS = FULFILLMENT_EVENTS | REVOCATION_EVENTS
 
 
 class CheckoutError(RuntimeError):
@@ -57,8 +65,9 @@ class Settings:
     def validate(self, *, cloud: bool = False) -> None:
         if self.mode != "test":
             raise CheckoutError("VoiceLedger checkout is TEST-only.")
-        if not self.secret_key.startswith("sk_test_") or len(self.secret_key) < 12:
-            raise CheckoutError("Only Stripe TEST secret keys are accepted.")
+        # Prefer restricted TEST keys (rk_test_); still allow sk_test_. Never live.
+        if not is_test_stripe_secret(self.secret_key):
+            raise CheckoutError("Only Stripe TEST secret or restricted keys are accepted.")
         if not self.webhook_secret.startswith("whsec_") or len(self.webhook_secret) < 12:
             raise CheckoutError("A dedicated Stripe webhook secret is required.")
         if not re.fullmatch(r"price_[a-zA-Z0-9_]+", self.price_id):
@@ -75,7 +84,9 @@ class Settings:
             raise CheckoutError("A private licensed delivery package (up to 30 MB) is required.")
 
     @classmethod
-    def from_env(cls) -> "Settings":
+    def from_env(cls, *, private_rehearsal=False) -> "Settings":
+        if private_rehearsal and (os.getenv("VL_CHECKOUT_MODE") != "disabled" or os.getenv("VL_STORAGE_BACKEND") != "d1" or not re.fullmatch(r"[a-z0-9]{8,32}", os.getenv("VL_REHEARSAL_RUN", ""))):
+            raise CheckoutError("Private rehearsal is not authorized.")
         cloud = cloud_delivery_status()
         if cloud == "incomplete":
             raise CheckoutError("Software delivery credentials are incomplete.")
@@ -83,27 +94,42 @@ class Settings:
             "VL_STRIPE_TEST_SECRET", "VL_STRIPE_WEBHOOK_SECRET", "VL_STRIPE_TEST_PRICE_ID",
             "VL_CHECKOUT_SUCCESS_URL", "VL_CHECKOUT_CANCEL_URL",
         )
+        # Durable local order/outbox store is always required — never fall back to
+        # tempfile (ephemeral Render disks would lose entitlements on restart).
+        d1 = os.getenv("VL_STORAGE_BACKEND") == "d1"
+        if d1 and cloud != "ready":
+            raise CheckoutError("D1 storage requires hosted delivery credentials.")
+        if not d1:
+            required += ("VL_DATABASE_PATH",)
         if cloud != "ready":
-            required += ("VL_DATABASE_PATH", "VL_PRIVATE_PACKAGE_PATH")
+            required += ("VL_PRIVATE_PACKAGE_PATH",)
         if any(not os.getenv(k, "").strip() for k in required):
             raise CheckoutError("VoiceLedger commerce is disabled: explicit TEST configuration is required.")
+        database = "unused-d1-path" if d1 else os.environ["VL_DATABASE_PATH"].strip()
+        db_path = Path(database)
+        # Block the historical ephemeral default that free Render disks used to
+        # auto-select; operators must point at a persistent volume path.
+        ephemeral_default = Path(tempfile.gettempdir()) / "voiceledger-commerce-staging.sqlite3"
+        try:
+            if db_path.resolve() == ephemeral_default.resolve():
+                raise CheckoutError(
+                    "VL_DATABASE_PATH cannot use the ephemeral default under the system temp directory."
+                )
+        except OSError:
+            pass
         if cloud == "ready":
-            database = os.getenv("VL_DATABASE_PATH", "").strip() or str(
-                Path(tempfile.gettempdir()) / "voiceledger-commerce-staging.sqlite3"
-            )
             package = os.getenv("VL_PRIVATE_PACKAGE_PATH", "").strip() or "cloud-package"
         else:
-            database = os.environ["VL_DATABASE_PATH"]
             package = os.environ["VL_PRIVATE_PACKAGE_PATH"]
         config = cls(
             secret_key=os.environ["VL_STRIPE_TEST_SECRET"].strip(),
             webhook_secret=os.environ["VL_STRIPE_WEBHOOK_SECRET"].strip(),
             price_id=os.environ["VL_STRIPE_TEST_PRICE_ID"].strip(),
-            db_path=Path(database),
+            db_path=db_path,
             package_path=Path(package),
             success_url=os.environ["VL_CHECKOUT_SUCCESS_URL"].strip(),
             cancel_url=os.environ["VL_CHECKOUT_CANCEL_URL"].strip(),
-            mode=os.getenv("VL_CHECKOUT_MODE", "disabled"),
+            mode="test" if private_rehearsal else os.getenv("VL_CHECKOUT_MODE", "disabled"),
         )
         config.validate(cloud=cloud == "ready")
         return config
@@ -112,8 +138,8 @@ class Settings:
 class StripeGateway:
     """Small dedicated Stripe TEST API client. Never falls back to a live key."""
 
-    def __init__(self, config: Settings):
-        config.validate()
+    def __init__(self, config: Settings, *, cloud: bool = False):
+        config.validate(cloud=cloud)
         self.config = config
 
     def _request(self, method: str, path: str, params: dict[str, str] | None = None) -> dict:
@@ -123,10 +149,10 @@ class StripeGateway:
             url += "?" + urlencode(params)
         elif method == "POST":
             data = urlencode(params or {}).encode("utf-8")
-        req = Request(url, data=data, method=method, headers={
-            "Authorization": "Bearer " + self.config.secret_key,
-            "Content-Type": "application/x-www-form-urlencoded",
-        })
+        headers = {"Authorization": "Bearer " + self.config.secret_key, "Content-Type": "application/x-www-form-urlencoded"}
+        if method == "POST" and path == "checkout/sessions" and params and params.get("client_reference_id"):
+            headers["Idempotency-Key"] = "voiceledger-test-" + params["client_reference_id"]
+        req = Request(url, data=data, method=method, headers=headers)
         try:
             with urlopen(req, timeout=15) as response:
                 result = json.loads(response.read(512 * 1024))
@@ -152,10 +178,12 @@ class StripeGateway:
     def retrieve(self, session_id: str) -> dict:
         return self._request("GET", "checkout/sessions/" + session_id, {
             "expand[0]": "line_items",
+            "expand[1]": "payment_intent.latest_charge",
         })
 
 
-def validate_webhook(raw: bytes, signature: str, secret: str, *, now: int | None = None) -> dict:
+def validate_webhook(raw: bytes, signature: str, secret: str, *, now: int | None = None,
+                     expected_livemode: bool = False) -> dict:
     if len(raw) > 1024 * 1024:
         raise CheckoutError("Webhook payload too large.")
     fields = {}
@@ -182,8 +210,8 @@ def validate_webhook(raw: bytes, signature: str, secret: str, *, now: int | None
         raise CheckoutError("Malformed webhook JSON.") from None
     if not isinstance(event, dict) or not isinstance(event.get("id"), str):
         raise CheckoutError("Malformed Stripe event.")
-    if event.get("livemode") is not False:
-        raise CheckoutError("Live Stripe events are forbidden.")
+    if event.get("livemode") is not expected_livemode:
+        raise CheckoutError("Unexpected Stripe event mode.")
     return event
 
 
@@ -207,7 +235,7 @@ class Commerce:
             raise CheckoutError("Software delivery credentials are incomplete.")
         settings.validate(cloud=status == "ready")
         self.settings = settings
-        self.gateway = gateway if gateway is not None else StripeGateway(settings)
+        self.gateway = gateway if gateway is not None else StripeGateway(settings, cloud=status == "ready")
         self.today = today or (lambda: datetime.now(timezone.utc).date())
         self.hosted = hosted if hosted is not None else (HostedDelivery(SKU) if status == "ready" else None)
         settings.db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -290,11 +318,51 @@ class Commerce:
         except PolicyError as exc:
             raise CheckoutError(str(exc)) from None
 
+    @staticmethod
+    def _session_id_from_revocation_object(obj: dict) -> str:
+        """Map TEST charge/dispute payloads back to a Checkout Session id."""
+        meta = obj.get("metadata") or {}
+        for key in ("checkout_session_id", "session_id", "cs_id"):
+            value = meta.get(key) or obj.get(key)
+            if isinstance(value, str) and re.fullmatch(r"cs_test_[a-zA-Z0-9_]+", value):
+                return value
+        payment = obj.get("payment_intent")
+        if isinstance(payment, dict):
+            nested = payment.get("metadata") or {}
+            value = nested.get("checkout_session_id") or nested.get("session_id")
+            if isinstance(value, str) and re.fullmatch(r"cs_test_[a-zA-Z0-9_]+", value):
+                return value
+        raise CheckoutError("Revocation event is missing a TEST checkout session id.")
+
+    def _receive_revocation_webhook(self, event: dict, *, now: int) -> str:
+        event_type = event.get("type", "")
+        obj = ((event.get("data") or {}).get("object") or {})
+        if not isinstance(obj, dict):
+            raise CheckoutError("Malformed revocation object.")
+        session_id = self._session_id_from_revocation_object(obj)
+        reason = "dispute" if event_type == "charge.dispute.created" else "refund"
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM webhook_events WHERE event_id=?", (event["id"],)).fetchone():
+                db.rollback()
+                return "duplicate_event"
+            db.execute("INSERT INTO webhook_events VALUES (?,?,?)", (event["id"], event_type, now))
+            row = db.execute("SELECT state FROM orders WHERE session_id=?", (session_id,)).fetchone()
+            if not row:
+                db.rollback()
+                raise CheckoutError("Checkout session was not created by this service.")
+            db.commit()
+        # Reuse the unified revoke path (SQLite + optional hosted D1).
+        return self.revoke_entitlement(session_id, reason, now=now)
+
     def receive_webhook(self, raw: bytes, header: str, *, now: int | None = None) -> str:
         event = validate_webhook(raw, header, self.settings.webhook_secret, now=now)
         event_type = event.get("type", "")
         if event_type not in EVENTS:
             return "ignored"
+        timestamp = int(time.time()) if now is None else now
+        if event_type in REVOCATION_EVENTS:
+            return self._receive_revocation_webhook(event, now=timestamp)
         obj = ((event.get("data") or {}).get("object") or {})
         session_id = obj.get("id", "")
         if not isinstance(session_id, str) or not re.fullmatch(r"cs_test_[a-zA-Z0-9_]+", session_id):
@@ -311,7 +379,6 @@ class Commerce:
         self._validate_paid_session(session, row)
         token = secrets.token_urlsafe(32)
         token_hash = hashlib.sha256(token.encode()).hexdigest()
-        timestamp = int(time.time()) if now is None else now
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             if db.execute("SELECT 1 FROM webhook_events WHERE event_id=?", (event["id"],)).fetchone():
@@ -329,26 +396,77 @@ class Commerce:
                         self.hosted.persist(
                             session_id=session_id, email=row["email"], token=token, now=timestamp,
                         )
-                    except DeliveryError:
-                        db.rollback()
-                        raise CheckoutError("Entitlement was not persisted.") from None
+                    except DeliveryError as exc:
+                        # Idempotent resume: D1 may already hold the row from a prior
+                        # attempt where SQLite failed after HostedDelivery.persist.
+                        existing = self.hosted.active_entitlement(session_id)
+                        if existing is None:
+                            db.rollback()
+                            raise CheckoutError("Entitlement was not persisted.") from None
+                        resume_hash = str(existing.get("token_hash") or "")
+                        if not resume_hash:
+                            db.rollback()
+                            raise CheckoutError("Entitlement was not persisted.") from None
+                        token_hash = resume_hash
+                        token = ""  # outbox cannot reconstruct plaintext; operator recovery required
                 db.execute("UPDATE orders SET state='paid',paid_at=? WHERE session_id=?",
                            (timestamp, session_id))
                 db.execute("INSERT INTO entitlements (session_id,token_hash,expires_at) VALUES (?,?,?)",
                            (session_id, token_hash, timestamp + self.settings.token_ttl_seconds))
-                db.execute("INSERT INTO delivery_outbox (session_id,email,token,created_at) VALUES (?,?,?,?)",
-                           (session_id, row["email"], token, timestamp))
+                db.execute(
+                    "INSERT INTO delivery_outbox (session_id,email,token,created_at,state) VALUES (?,?,?,?,?)",
+                    (
+                        session_id,
+                        row["email"],
+                        token,
+                        timestamp,
+                        "queued" if token else "needs_operator_recovery",
+                    ),
+                )
             db.commit()
-        return "already_fulfilled" if already else "queued_for_delivery"
+        outcome = "already_fulfilled" if already else "queued_for_delivery"
+        if outcome == "queued_for_delivery":
+            try:
+                from nci_bridge import publish_commerce_event
+
+                publish_commerce_event(
+                    "voiceledger.entitlement_issued",
+                    session_id=session_id,
+                    detail={"outcome": outcome, "sku": "voiceledger_pro"},
+                )
+            except Exception:  # noqa: BLE001 — NCI reporting must never block fulfillment
+                pass
+        return outcome
 
     def status(self, session_id: str) -> dict:
         if not re.fullmatch(r"cs_test_[a-zA-Z0-9_]+", session_id):
             raise CheckoutError("Unknown TEST checkout session.")
         with self.db() as db:
             row = db.execute("SELECT state FROM orders WHERE session_id=?", (session_id,)).fetchone()
+            outbox = db.execute(
+                "SELECT state, token FROM delivery_outbox WHERE session_id=?",
+                (session_id,),
+            ).fetchone()
         if not row:
             raise CheckoutError("Unknown TEST checkout session.")
-        return {"status": row["state"], "delivery": "manual_test_outbox_only"}
+        payload = {
+            "status": row["state"],
+            "delivery": "manual_test_outbox_only",
+            "outbox_state": outbox["state"] if outbox else None,
+            "needs_operator_recovery": bool(
+                outbox
+                and (
+                    outbox["state"] == "needs_operator_recovery"
+                    or (outbox["state"] == "queued" and not outbox["token"])
+                )
+            ),
+            "token_fingerprint": (
+                hashlib.sha256(outbox["token"].encode()).hexdigest()[:12]
+                if outbox and outbox["token"]
+                else None
+            ),
+        }
+        return payload
 
     def download(self, token: str) -> bytes:
         if not isinstance(token, str) or len(token) < 35 or len(token) > 128:
@@ -370,13 +488,56 @@ class Commerce:
                 content = self.settings.package_path.read_bytes()
             db.execute("UPDATE entitlements SET download_count=download_count+1 WHERE token_hash=?",
                        (token_hash,))
+            session_id = row["session_id"]
+            download_count = int(row["download_count"] or 0) + 1
             db.commit()
+        try:
+            from nci_bridge import publish_commerce_event
+
+            publish_commerce_event(
+                "voiceledger.download_fulfilled",
+                session_id=session_id,
+                detail={
+                    "download_count": download_count,
+                    "bytes": len(content),
+                    "sku": "voiceledger_pro",
+                },
+            )
+        except Exception:  # noqa: BLE001 — NCI must never block download
+            pass
         return content
 
     def revoke_entitlement(self, session_id: str, reason: str, *, now: int) -> str:
-        if self.hosted is None:
-            raise CheckoutError("Cloud delivery is not configured.")
+        """Revoke D1 + local SQLite together. Prefer entitlement_admin for review refs."""
+        effect = "revoked"
+        if self.hosted is not None:
+            try:
+                effect = self.hosted.revoke(session_id, reason, now)
+            except DeliveryError as exc:
+                raise CheckoutError(str(exc)) from None
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT state FROM orders WHERE session_id=?", (session_id,)).fetchone()
+            if not row:
+                db.rollback()
+                raise CheckoutError("Unknown test order.")
+            db.execute("UPDATE orders SET state='revoked' WHERE session_id=?", (session_id,))
+            db.execute("DELETE FROM entitlements WHERE session_id=?", (session_id,))
+            db.execute(
+                "UPDATE delivery_outbox SET state='revoked',token='' WHERE session_id=?",
+                (session_id,),
+            )
+            db.commit()
         try:
-            return self.hosted.revoke(session_id, reason, now)
-        except DeliveryError as exc:
-            raise CheckoutError(str(exc)) from None
+            from nci_bridge import publish_commerce_event
+
+            publish_commerce_event(
+                "voiceledger.entitlement_revoked",
+                session_id=session_id,
+                detail={"reason": reason, "effect": effect},
+                severity="medium",
+            )
+        except Exception:  # noqa: BLE001 — NCI reporting must never block revoke
+            pass
+        return effect
+

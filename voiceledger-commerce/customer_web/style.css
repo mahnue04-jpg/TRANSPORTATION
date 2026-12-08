@@ -1,0 +1,36 @@
+:root { font: 16px/1.55 system-ui, sans-serif; color: #172c32; background: #edf3f1; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; }
+header { background: #0f2929; }
+nav { max-width: 860px; margin: auto; display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 19px 24px; }
+nav a { color: #d3f0e7; }
+.brand { font-weight: 800; text-decoration: none; letter-spacing: .065em; }
+.brand span { color: #81e0bd; letter-spacing: 0; }
+main { max-width: 680px; margin: clamp(20px, 6vw, 60px) auto 18px; padding: clamp(20px, 5vw, 44px); background: #fff; border: 1px solid #ccddd8; border-radius: 16px; box-shadow: 0 10px 32px #173e3510; }
+h1 { font-size: clamp(2rem, 5vw, 2.9rem); line-height: 1.12; letter-spacing: -.035em; margin: 12px 0; }
+h2 { margin-top: 0; font-size: 1.3rem; }
+.environment { color: #336259; font-size: .85rem; font-weight: 700; margin: 0; }
+.price { border-bottom: 1px solid #ccddd8; padding-bottom: 16px; }
+.price strong { display: inline-block; font-size: 1.5rem; margin-right: 8px; }
+.price span, .hint, footer { color: #45635e; font-size: .9rem; }
+.notice, section { padding: 18px; background: #edf6f3; border-radius: 10px; }
+a { color: #07594b; }
+label, legend { font-weight: 650; }
+fieldset { margin: 0 0 12px; padding: 4px 0; border: 0; }
+label { display: block; }
+label.option { display: inline-flex; align-items: center; gap: 6px; margin: 4px 12px 12px 0; }
+input:not([type="radio"]):not([type="checkbox"]) { width: 100%; padding: 9px 12px; border: 1px solid #6d9188; border-radius: 7px; margin: 4px 0 14px; color: inherit; font: inherit; }
+input[type="radio"], input[type="checkbox"] { accent-color: #07594b; }
+.hint { margin: 2px 0 4px; }
+button, .button { display: inline-block; padding: 10px 15px; background: #07594b; color: white; border: 1px solid #07594b; border-radius: 8px; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
+form button { display: block; }
+button:disabled { opacity: .55; cursor: default; }
+button.secondary { color: #07594b; background: #fff; }
+:focus-visible { outline: 3px solid #22756b; outline-offset: 3px; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 18px; }
+dt { font-weight: 700; }
+dd { margin: 0; overflow-wrap: anywhere; }
+.actions { display: flex; gap: 10px; flex-wrap: wrap; }
+footer { text-align: center; padding: 0 12px 24px; }
+@media (max-width: 740px) { main { margin-inline: 12px; } }

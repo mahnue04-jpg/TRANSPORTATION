@@ -45,3 +45,44 @@ class EntitlementTests(test_flow.CommerceTests):
         raw,sig=test_flow.signed_event(self.config.webhook_secret)
         self.assertEqual(self.store.receive_webhook(raw,sig),"blocked_order")
         self.assertEqual(self.store.status(self.order["session_id"])["status"],"revoked")
+
+    def test_voluntary_refund_window_and_chargeback_reasons(self):
+        self.paid()
+        recover_delivery(
+            self.store,
+            self.order["session_id"],
+            "customer@example.com",
+            review_reference="window_review_001",
+        )
+        with self.store.db() as db:
+            paid_at = db.execute(
+                "SELECT paid_at FROM orders WHERE session_id=?",
+                (self.order["session_id"],),
+            ).fetchone()[0]
+        # Outside 14-day voluntary window: refuse
+        with self.assertRaises(CheckoutError):
+            revoke_delivery(
+                self.store,
+                self.order["session_id"],
+                reason="refund",
+                review_reference="late_refund_001",
+                now=paid_at + 15 * 24 * 3600,
+            )
+        # Chargeback always revokes
+        self.assertEqual(
+            revoke_delivery(
+                self.store,
+                self.order["session_id"],
+                reason="chargeback",
+                review_reference="chargeback_review_001",
+                now=paid_at + 40 * 24 * 3600,
+            ),
+            "revoked",
+        )
+        with self.assertRaises(CheckoutError):
+            recover_delivery(
+                self.store,
+                self.order["session_id"],
+                "customer@example.com",
+                review_reference="after_chargeback_001",
+            )

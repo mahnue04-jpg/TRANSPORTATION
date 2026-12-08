@@ -1,0 +1,23 @@
+<h1>Get VoiceLedger Pro</h1>
+<p>Track income, expenses and mileage in an offline ledger with voice entry and local backups.</p>
+<p class="price"><strong>$39 USD</strong> <span>one-time{{mode_suffix}} purchase, plus applicable tax</span></p>
+<!-- checkout form -->
+<form id="checkout">
+<fieldset>
+<legend>License type</legend>
+<label class="option"><input type="radio" name="customer_use" value="personal" checked> Personal</label>
+<label class="option"><input type="radio" name="customer_use" value="business"> Business</label>
+</fieldset>
+<label for="email">{{email_label}}</label>
+<input id="email" name="email" type="email" maxlength="254" placeholder="buyer@example.com" required>
+<!-- staging access -->
+<label for="gate">Staging access code</label>
+<input id="gate" name="gate" type="password" required maxlength="128" autocomplete="off">
+<!-- /staging access -->
+<label for="new-code">Purchase recovery code</label>
+<p class="hint" id="code-hint">Copy this code somewhere private before paying. You’ll need it to recover the purchase on another browser.</p>
+<input id="new-code" type="text" readonly aria-describedby="code-hint" spellcheck="false">
+<label class="option"><input type="checkbox" required> I saved my recovery code</label>
+<button type="submit">Continue to Stripe{{mode_suffix}} checkout</button>
+<p id="status" role="status" aria-live="polite"></p>
+</form>
