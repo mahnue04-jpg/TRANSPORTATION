@@ -7,6 +7,7 @@ import os
 import re
 from urllib.request import Request, urlopen
 from flow import CheckoutError, validate_webhook
+from sandbox_policy import BASE_CENTS
 from staging_runtime import d1_query, _d1_rows
 
 
@@ -46,14 +47,17 @@ def reconcile(raw, signature, *, read=None, query=None, now=None):
     session = read('checkout/sessions/' + sid)
     meta = session.get('metadata') or {}
     pi = session.get('payment_intent')
-    if session.get('id') != sid or session.get('livemode') is not False or session.get('payment_status') != 'paid' or meta.get('sku') != 'voiceledger_pro' or session.get('currency') != 'usd' or session.get('amount_total') != 3900 or not isinstance(pi, str) or not re.fullmatch(r'pi_[A-Za-z0-9]+',pi):
+    details = session.get('total_details')
+    tax = details.get('amount_tax') if isinstance(details, dict) else None
+    total = session.get('amount_total')
+    if session.get('id') != sid or session.get('livemode') is not False or session.get('payment_status') != 'paid' or meta.get('sku') != 'voiceledger_pro' or session.get('currency') != 'usd' or session.get('amount_subtotal') != BASE_CENTS or type(tax) is not int or tax < 0 or total != BASE_CENTS + tax or not isinstance(pi, str) or not re.fullmatch(r'pi_[A-Za-z0-9]+',pi):
         raise CheckoutError('TEST session reconciliation mismatch.')
     intent = read('payment_intents/' + pi)
     charge_id = intent.get('latest_charge')
-    if intent.get('id') != pi or intent.get('livemode') is not False or intent.get('status') != 'succeeded' or intent.get('amount_received') != 3900 or not isinstance(charge_id,str) or not re.fullmatch(r'ch_[A-Za-z0-9]+',charge_id):
+    if intent.get('id') != pi or intent.get('livemode') is not False or intent.get('status') != 'succeeded' or intent.get('amount_received') != total or not isinstance(charge_id,str) or not re.fullmatch(r'ch_[A-Za-z0-9]+',charge_id):
         raise CheckoutError('TEST payment reconciliation mismatch.')
     charge = read('charges/' + charge_id)
-    if charge.get('id') != charge_id or charge.get('livemode') is not False or charge.get('payment_intent') != pi or charge.get('paid') is not True or charge.get('refunded') is not True or charge.get('amount_refunded') != 3900 or charge.get('amount') != 3900 or charge.get('disputed') is not False:
+    if charge.get('id') != charge_id or charge.get('livemode') is not False or charge.get('payment_intent') != pi or charge.get('paid') is not True or charge.get('refunded') is not True or charge.get('amount_refunded') != total or charge.get('amount') != total or charge.get('disputed') is not False:
         raise CheckoutError('Payment is not a fully refunded TEST charge.')
     for table in ('entitlements','vl_test_orders'):
         try:

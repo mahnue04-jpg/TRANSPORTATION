@@ -104,14 +104,25 @@ if (delivery) {
     byId("package").addEventListener("click", async () => {
         const button = byId("package");
         const code = currentCode;
+        const license = currentLicense;
+        let generation;
         button.disabled = true;
         try {
             const response = await api("download", { recovery_code: code });
             if (!response.ok) throw new Error("download");
             save(await response.blob(), "VoiceLedger-Pro" + fileSuffix + ".zip");
-            if (code === currentCode) await loadPurchase(code);
+            if (code !== currentCode) return;
+            generation = ++purchaseGeneration;
+            await loadPurchase(code, 1, generation);
         } catch {
+            if (generation === purchaseGeneration && currentCode === undefined && code) {
+                currentCode = code;
+                currentLicense = license;
+                delivery.hidden = false;
+            }
             if (code === currentCode) report("The download is unavailable. Reopen your purchase to check its status.");
+        } finally {
+            if (code === currentCode) button.disabled = !Number(byId("downloads").textContent);
         }
     });
     byId("license").addEventListener("click", async () => {

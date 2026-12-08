@@ -191,6 +191,41 @@ class D1Tests(unittest.TestCase):
         self.assertEqual(self.store.customer_purchase(self.recovery_code)["download_count"], 0)
         self.assertEqual(self.store.customer_download(self.store.customer_purchase(self.recovery_code)), b"test")
 
+    def test_grant_recheck_failure_releases_reservation(self):
+        self.complete()
+        real = self.store._active_customer_grant
+        def grant(row):
+            grant.calls += 1
+            if grant.calls > 1:
+                if grant.mode == "error":
+                    raise CheckoutError("Durable TEST storage unavailable.")
+                return []
+            return real(row)
+        for mode in ("error", "empty"):
+            with self.subTest(mode=mode):
+                grant.calls = 0
+                grant.mode = mode
+                self.db.execute("UPDATE vl_test_outbox SET download_count=0 WHERE session_id=?", (self.sid,))
+                self.db.commit()
+                with patch.object(self.store, "_active_customer_grant", side_effect=grant):
+                    with self.assertRaises(CheckoutError):
+                        self.store.customer_download(self.store.customer_purchase(self.recovery_code))
+                self.assertEqual(self.db.execute("SELECT download_count FROM vl_test_outbox").fetchone()[0], 0)
+
+    def test_revocation_during_package_read_keeps_reservation(self):
+        self.complete()
+        def revoke():
+            self.db.execute("UPDATE entitlements SET state='revoked', token_hash=? WHERE session_id=?", ("f" * 64, self.sid))
+            self.db.execute("UPDATE vl_test_orders SET state='revoked' WHERE session_id=?", (self.sid,))
+            self.db.execute("UPDATE vl_test_outbox SET state='revoked', expires_at=NULL WHERE session_id=?", (self.sid,))
+            self.db.commit()
+            return b"test"
+        with patch.object(self.store.hosted, "fetch_verified_package", side_effect=revoke):
+            with self.assertRaises(CheckoutError):
+                self.store.customer_download(self.store.customer_purchase(self.recovery_code))
+        state, count = self.db.execute("SELECT state, download_count FROM vl_test_outbox").fetchone()
+        self.assertEqual((state, count), ("revoked", 1))
+
     def test_support_recovery_restores_exhausted_download_and_preserves_license(self):
         self.complete()
         original = self.store.customer_purchase(self.recovery_code)

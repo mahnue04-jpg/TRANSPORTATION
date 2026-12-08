@@ -311,7 +311,7 @@ class D1Commerce(Commerce):
             if not self._active_customer_grant(row):
                 raise CheckoutError("Purchase access unavailable.")
             return package
-        except (DeliveryError, OSError):
+        except (DeliveryError, OSError, CheckoutError) as exc:
             # Release only this reservation. A concurrently revoked row stays revoked.
             self._rows("""
                 UPDATE vl_test_outbox SET download_count=download_count-1
@@ -321,6 +321,8 @@ class D1Commerce(Commerce):
                     WHERE e.session_id=vl_test_outbox.session_id AND e.sku=? AND e.token_hash=?
                   )
             """, [row["session_id"], SKU, row["token_hash"]])
+            if isinstance(exc, CheckoutError):
+                raise
             raise CheckoutError("The download is temporarily unavailable.") from None
 
     def db(self):
