@@ -79,7 +79,15 @@ async def webhook(request: Request, stripe_signature: str | None = Header(None, 
     try:
         if os.getenv("VL_CHECKOUT_MODE") == "disabled" and os.getenv("VL_REFUNDED_EVENT_RECOVERY"):
             from refunded_event_recovery import reconcile
-            result = reconcile(raw, stripe_signature)
+            try:
+                result = reconcile(raw, stripe_signature)
+            except CheckoutError:
+                if not os.getenv("VL_REHEARSAL_RUN"): raise
+                from private_rehearsal import receive
+                result = receive(raw, stripe_signature)
+        elif os.getenv("VL_CHECKOUT_MODE") == "disabled" and os.getenv("VL_REHEARSAL_RUN"):
+            from private_rehearsal import receive
+            result = receive(raw, stripe_signature)
         else:
             result = service().receive_webhook(raw, stripe_signature)
         return {"processed": result}
