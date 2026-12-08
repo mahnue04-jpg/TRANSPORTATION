@@ -181,7 +181,8 @@ class StripeGateway:
         })
 
 
-def validate_webhook(raw: bytes, signature: str, secret: str, *, now: int | None = None) -> dict:
+def validate_webhook(raw: bytes, signature: str, secret: str, *, now: int | None = None,
+                     expected_livemode: bool = False) -> dict:
     if len(raw) > 1024 * 1024:
         raise CheckoutError("Webhook payload too large.")
     fields = {}
@@ -208,8 +209,8 @@ def validate_webhook(raw: bytes, signature: str, secret: str, *, now: int | None
         raise CheckoutError("Malformed webhook JSON.") from None
     if not isinstance(event, dict) or not isinstance(event.get("id"), str):
         raise CheckoutError("Malformed Stripe event.")
-    if event.get("livemode") is not False:
-        raise CheckoutError("Live Stripe events are forbidden.")
+    if event.get("livemode") is not expected_livemode:
+        raise CheckoutError("Unexpected Stripe event mode.")
     return event
 
 
