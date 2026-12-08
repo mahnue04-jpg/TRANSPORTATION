@@ -1,0 +1,87 @@
+"""Local SQLite translation of D1 REST result shape; never calls cloud."""
+import hashlib
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+from datetime import date
+from flow import Settings, CheckoutError
+from d1_commerce import D1Commerce
+from test_flow import FakeStripe, signed_event
+
+HERE=Path(__file__).parent
+class FakeHosted:
+    package={"key":"voiceledger-pro/1.7.0-rc.1.zip"}
+    def deliver(self,token): return b"test"
+
+class D1Tests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.db=sqlite3.connect(Path(self.temp.name)/"orders.db")
+        self.db.row_factory=sqlite3.Row
+        self.db.execute("PRAGMA foreign_keys=ON")
+        self.db.executescript((HERE/"software-delivery-schema.sql").read_text())
+        self.db.executescript((HERE/"d1-commerce-schema.sql").read_text())
+        self.config=Settings(secret_key="sk_test_testing_only",webhook_secret="whsec_testing_only",price_id="price_test",db_path=Path("unused"),package_path=Path("unused"),success_url="https://example.com/success",cancel_url="https://example.com/cancel",max_downloads=1)
+        self.gateway=FakeStripe(self.config)
+        self.store=self.new_store()
+        self.sid=self.store.start_checkout("test@example.invalid","personal")["session_id"]
+        self.gateway.session.update(status="complete",payment_status="paid")
+    def tearDown(self):
+        self.db.close()
+        self.temp.cleanup()
+    def query(self,sql,params):
+        try:
+            cur=self.db.execute(sql,params)
+            rows=[dict(r) for r in cur.fetchall()]
+            self.db.commit()
+            return {"success":True,"result":[{"success":True,"results":rows}]}
+        except Exception:
+            self.db.rollback()
+            raise
+    def new_store(self):
+        return D1Commerce(self.config,self.gateway,FakeHosted(),self.query,today=lambda:date(2026,12,7))
+    def event(self,eid="evt_paid",kind="checkout.session.completed",**kwargs):
+        return signed_event(self.config.webhook_secret,event_id=eid,sid=self.sid,event_type=kind,**kwargs)
+    def complete(self,eid="evt_paid"):
+        return self.store.receive_webhook(*self.event(eid))
+    def test_durable_event_duplicate_and_restart(self):
+        self.assertEqual(self.complete(),"queued_for_delivery")
+        self.store=self.new_store()
+        self.assertEqual(self.complete(),"duplicate_event")
+        self.complete("evt_another")
+        self.assertEqual(self.store.status(self.sid)["outbox_state"],"needs_private_handoff")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM entitlements").fetchone()[0],1)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM vl_test_outbox").fetchone()[0],1)
+    def test_private_handoff_and_limit(self):
+        self.complete()
+        token=self.store.private_handoff(self.sid,"test@example.invalid","review_12345")
+        self.assertEqual(self.db.execute("SELECT token_hash FROM entitlements").fetchone()[0],hashlib.sha256(token.encode()).hexdigest())
+        with self.assertRaises(CheckoutError): self.store.private_handoff(self.sid,"test@example.invalid","review_12345")
+        self.assertEqual(self.store.download(token),b"test")
+        with self.assertRaises(CheckoutError): self.store.download(token)
+    def test_revocation_blocks_new_paid_event(self):
+        self.complete()
+        token=self.store.private_handoff(self.sid,"test@example.invalid","review_12345")
+        self.assertEqual(self.store.receive_webhook(*self.event("evt_refund","charge.refunded",obj={"metadata":{"checkout_session_id":self.sid}})),"revoked")
+        self.assertEqual(self.store.status(self.sid)["status"],"revoked")
+        with self.assertRaises(CheckoutError): self.store.download(token)
+        with self.assertRaises(CheckoutError): self.complete("evt_new")
+    def test_reject_live_or_invalid_signature(self):
+        with self.assertRaises(CheckoutError): self.store.receive_webhook(*self.event(livemode=True))
+        raw,signature=self.event()
+        with self.assertRaises(CheckoutError): self.store.receive_webhook(raw,signature+"broken")
+        self.assertEqual(self.store.status(self.sid)["status"],"pending")
+    def test_unpaid_no_entitlement(self):
+        self.gateway.session["payment_status"]="unpaid"
+        self.assertEqual(self.complete(),"awaiting_payment")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM entitlements").fetchone()[0],0)
+    def test_cross_product_collision_rollback(self):
+        self.db.execute("INSERT INTO entitlements VALUES(?,?,?,?,?,?,?,?,?,?)",("x","cfss_budget_copilot",self.sid,"test@example.invalid","1",1,2,3,"active","hash"))
+        self.db.commit()
+        with self.assertRaises(CheckoutError): self.complete()
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM vl_test_events").fetchone()[0],0)
+        self.assertEqual(self.store.status(self.sid)["status"],"pending")
+    def test_unknown_session_rejected(self):
+        raw,signature=signed_event(self.config.webhook_secret,sid="cs_test_unknown")
+        with self.assertRaises(CheckoutError): self.store.receive_webhook(raw,signature)
