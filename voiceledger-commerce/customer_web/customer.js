@@ -1,7 +1,10 @@
 "use strict";
 
 const byId = (id) => document.getElementById(id);
-const storageKey = "voiceledger-checkout-recovery";
+const isTest = document.body.dataset.mode !== "live";
+const storageKey = isTest ? "voiceledger-checkout-recovery" : "voiceledger-live-checkout-recovery";
+const paymentLabel = isTest ? "TEST payment" : "Payment";
+const fileSuffix = isTest ? "-TEST" : "";
 const report = (message) => { byId("status").textContent = message; };
 const api = (path, body) => fetch("/api/voiceledger/customer/" + path, {
     method: "POST",
@@ -34,7 +37,7 @@ if (checkout) {
         report("Opening secure Stripe checkout…");
         try {
             const response = await api("checkout", { ...fields, recovery_code });
-            if (response.status === 403) {
+            if (response.status === 403 && isTest) {
                 report("Check your staging access code and try again.");
                 return;
             }
@@ -45,7 +48,7 @@ if (checkout) {
             try { sessionStorage.setItem(storageKey, recovery_code); } catch { /* A saved code also works. */ }
             location.assign(target.href);
         } catch {
-            report("Couldn’t start checkout. Check your TEST email and try again.");
+            report(isTest ? "Couldn’t start checkout. Check your TEST email and try again." : "Couldn’t start checkout. Check your purchase email and try again.");
         } finally {
             button.disabled = false;
         }
@@ -72,19 +75,19 @@ async function loadPurchase(code, attempts = 1, generation = ++purchaseGeneratio
         if (data.status === "paid") {
             currentCode = code;
             currentLicense = data.license;
-            byId("license-type").textContent = data.license.license_type === "business" ? "Business · TEST" : "Personal · TEST";
+            byId("license-type").textContent = (data.license.license_type === "business" ? "Business" : "Personal") + (isTest ? " · TEST" : "");
             byId("version").textContent = data.license.version;
             byId("downloads").textContent = data.downloads_remaining;
             byId("package").disabled = !data.downloads_remaining;
             delivery.hidden = false;
-            report("TEST payment verified.");
+            report(paymentLabel + " verified.");
             return;
         }
         if (data.status === "revoked") {
             report("This purchase no longer has download or license access.");
             return;
         }
-        report("The TEST payment is awaiting verification. No download has been released.");
+        report(paymentLabel + " is awaiting verification. No download has been released.");
         if (attempt + 1 < attempts) await new Promise((resolve) => setTimeout(resolve, 2500));
     }
 }
@@ -105,7 +108,7 @@ if (delivery) {
         try {
             const response = await api("download", { recovery_code: code });
             if (!response.ok) throw new Error("download");
-            save(await response.blob(), "VoiceLedger-Pro-TEST.zip");
+            save(await response.blob(), "VoiceLedger-Pro" + fileSuffix + ".zip");
             if (code === currentCode) await loadPurchase(code);
         } catch {
             if (code === currentCode) report("The download is unavailable. Reopen your purchase to check its status.");
@@ -119,7 +122,7 @@ if (delivery) {
             if (!response.ok) throw new Error("license");
             const data = await response.json();
             if (data.status !== "paid") throw new Error("license");
-            save(new Blob([JSON.stringify(data.license, null, 2)], { type: "application/json" }), "VoiceLedger-Pro-TEST-license.json");
+            save(new Blob([JSON.stringify(data.license, null, 2)], { type: "application/json" }), "VoiceLedger-Pro" + fileSuffix + "-license.json");
         } catch {
             report("This license is currently unavailable.");
         }
