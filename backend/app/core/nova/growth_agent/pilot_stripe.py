@@ -40,6 +40,10 @@ def set_growth_pilot_stripe_override(client: GrowthPilotStripeClient | None) -> 
     _CLIENT_OVERRIDE = client
 
 
+def get_growth_pilot_stripe_override() -> GrowthPilotStripeClient | None:
+    return _CLIENT_OVERRIDE
+
+
 def stripe_secret_key() -> str:
     return (os.getenv("STRIPE_SECRET_KEY") or os.getenv("NOVA_GROWTH_STRIPE_SECRET_KEY") or "").strip()
 
@@ -60,9 +64,10 @@ def is_live_stripe_key(secret: str) -> bool:
 class FakeGrowthPilotStripeClient:
     """In-process TEST double. Never contacts Stripe and never charges."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, webhook_secret: str | None = None) -> None:
         self.sessions: dict[str, dict[str, Any]] = {}
-        self.webhook_secret = "whsec_test_growth_pilot_fake"
+        # Ephemeral per-instance secret; never a shipped production fallback.
+        self.webhook_secret = webhook_secret or f"whsec_unit_{uuid4().hex}"
         self.created_count = 0
 
     def create_checkout_session(self, *, payload: dict[str, Any]) -> dict[str, Any]:

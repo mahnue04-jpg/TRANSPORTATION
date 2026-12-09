@@ -1,8 +1,18 @@
 import crypto from "node:crypto";
 import { sql } from "./db.js";
-import { createTestCheckoutSession, OFFER_PRICES } from "./stripe.js";
+import { createTestCheckoutSession, isKnownOffer } from "./stripe.js";
 
 const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
+const LIMITS = Object.freeze({
+  leads: 200,
+  appointments: 200,
+  feedback: 200,
+  followups: 500,
+  acceptance: 50,
+  checkouts: 100,
+  activity: 300,
+  runs: 200,
+});
 
 function id(prefix = "id") {
   return `${prefix}_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
@@ -12,7 +22,36 @@ function orgIdFor(sub) {
   return `pilot-org-${crypto.createHash("sha256").update(sub).digest("hex").slice(0, 16)}`;
 }
 
+async function assertUnderLimit(orgId, table, limit) {
+  const allowed = {
+    pilot_leads: true,
+    pilot_appointments: true,
+    pilot_feedback: true,
+    pilot_followups: true,
+    pilot_acceptance: true,
+    pilot_checkouts: true,
+    pilot_activity: true,
+    pilot_runs: true,
+  };
+  if (!allowed[table]) throw new Error("Invalid limit table");
+  const rows = await sql(`select count(*)::int as n from ${table} where org_id=$1`, [orgId]);
+  if ((rows[0]?.n || 0) >= limit) {
+    const err = new Error(`Tenant limit reached for ${table}`);
+    err.status = 429;
+    throw err;
+  }
+}
+
 async function addActivity(orgId, kind, title, detail = {}) {
+  const countRows = await sql(`select count(*)::int as n from pilot_activity where org_id=$1`, [orgId]);
+  if ((countRows[0]?.n || 0) >= LIMITS.activity) {
+    await sql(
+      `delete from pilot_activity where id in (
+         select id from pilot_activity where org_id=$1 order by created_at asc limit 25
+       )`,
+      [orgId],
+    );
+  }
   await sql(
     `insert into pilot_activity (id, org_id, kind, title, detail_json) values ($1,$2,$3,$4,$5::jsonb)`,
     [id("act"), orgId, kind, title, JSON.stringify(detail)],
@@ -122,7 +161,9 @@ export async function dashboard(identity) {
       nci_lane: "growth.customer_pilot",
       commercial_products_path: "/api/nova/commercial-products",
       workspace_growth_panel: "/nova/workspace#growth-readonly-panel",
-      connected: true,
+      // Paths are documented for Growth API hosts; this Cursor app does not claim a live link.
+      connected: false,
+      paths_configured: true,
     },
     live_outreach_authorized: false,
     stripe_live_authorized: false,
@@ -144,6 +185,7 @@ export async function discoverLead(identity, { name, email, company = "", consen
     if (existing[0].do_not_contact) return { discovered_count: 0, opted_out_count: 1, duplicate_count: 0, leads: [] };
     return { discovered_count: 0, opted_out_count: 0, duplicate_count: 1, leads: [] };
   }
+  await assertUnderLimit(org, "pilot_leads", LIMITS.leads);
   const leadId = id("lead");
   const defaultSynthetic = ["pilot_discovery", "demo", "synthetic"].includes(source);
   const synthetic = Boolean(isSynthetic) || defaultSynthetic;
@@ -198,6 +240,7 @@ export async function runWindow(identity, windowKind, { scheduled = false } = {}
     throw err;
   }
   const org = account.org_id;
+  await assertUnderLimit(org, "pilot_runs", LIMITS.runs);
   const leads = await sql(
     `select id from pilot_leads where org_id=$1 and do_not_contact=false
      and lead_state in ('new','qualified','contacted') order by created_at asc limit 25`,
@@ -205,6 +248,7 @@ export async function runWindow(identity, windowKind, { scheduled = false } = {}
   );
   let followups = 0;
   for (const lead of leads) {
+    await assertUnderLimit(org, "pilot_followups", LIMITS.followups);
     await sql(
       `insert into pilot_followups (id, org_id, contact_id, due_at, status, reason)
        values ($1,$2,$3, now() + interval '24 hours', 'scheduled', $4)`,
@@ -300,6 +344,7 @@ export async function bookAppointment(identity, { contactId, startsAt }) {
     err.status = 404;
     throw err;
   }
+  await assertUnderLimit(account.org_id, "pilot_appointments", LIMITS.appointments);
   const start = new Date(startsAt);
   const end = new Date(start.getTime() + 30 * 60 * 1000);
   const overlap = await sql(
@@ -345,6 +390,7 @@ export async function saveFeedback(identity, { contactId, score, comment = "", r
     err.status = 404;
     throw err;
   }
+  await assertUnderLimit(account.org_id, "pilot_feedback", LIMITS.feedback);
   const fbId = id("fb");
   await sql(
     `insert into pilot_feedback (id, org_id, contact_id, score, comment, repeat_intent)
@@ -354,6 +400,7 @@ export async function saveFeedback(identity, { contactId, score, comment = "", r
   const days = repeatIntent && n >= 4 ? 7 : 14;
   const fuId = id("fu");
   const dueAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+  await assertUnderLimit(account.org_id, "pilot_followups", LIMITS.followups);
   await sql(
     `insert into pilot_followups (id, org_id, contact_id, due_at, status, reason)
      values ($1,$2,$3,$4,'scheduled','post_feedback_retention')`,
@@ -368,9 +415,25 @@ export async function saveFeedback(identity, { contactId, score, comment = "", r
 
 export async function storeAcceptance(identity, { offerId, evidenceKey, scorecard }) {
   const account = await requireLiveAccount(identity);
-  if (!OFFER_PRICES[offerId]) {
+  if (!isKnownOffer(offerId)) {
     const err = new Error("Unknown offer");
     err.status = 400;
+    throw err;
+  }
+  const sessionId = String(scorecard?.session_id || "").trim();
+  if (!sessionId) {
+    const err = new Error("Acceptance requires a TEST checkout session_id");
+    err.status = 400;
+    throw err;
+  }
+  const checkout = await sql(
+    `select session_id, offer_id, status, payment_status, simulation_only
+     from pilot_checkouts where org_id=$1 and session_id=$2 and offer_id=$3`,
+    [account.org_id, sessionId, offerId],
+  );
+  if (!checkout[0]) {
+    const err = new Error("Checkout session not found for this offer");
+    err.status = 404;
     throw err;
   }
   const key = String(evidenceKey || scorecard?.executed_at || id("ev")).slice(0, 120);
@@ -381,25 +444,55 @@ export async function storeAcceptance(identity, { offerId, evidenceKey, scorecar
   if (existing[0]) {
     return { id: existing[0].id, offer_id: offerId, evidence_key: key, duplicate: true, status: existing[0].status };
   }
+  await assertUnderLimit(account.org_id, "pilot_acceptance", LIMITS.acceptance);
+  const verifiedCheckout = ["complete", "paid"].includes(String(checkout[0].status))
+    || ["paid", "no_payment_required"].includes(String(checkout[0].payment_status));
+  const status = verifiedCheckout
+    ? "EXECUTED_TEST_CHECKOUT_VERIFIED"
+    : "EXECUTED_TEST_CHECKOUT_RECORDED";
   const rowId = id("acc");
+  const sealed = {
+    ...(scorecard || {}),
+    offer_id: offerId,
+    session_id: sessionId,
+    stripe_mode: "TEST",
+    simulation_only: Boolean(checkout[0].simulation_only),
+    checkout_status: checkout[0].status,
+    payment_status: checkout[0].payment_status,
+    acceptance_status: status,
+    customer_charged: false,
+    billing_authorized: false,
+    stripe_live_authorized: false,
+  };
   await sql(
     `insert into pilot_acceptance (id, org_id, offer_id, evidence_key, status, scorecard_json)
      values ($1,$2,$3,$4,$5,$6::jsonb)`,
-    [
-      rowId,
-      account.org_id,
-      offerId,
-      key,
-      scorecard?.acceptance_status || "EXECUTED_TEST_SUPERVISED",
-      JSON.stringify(scorecard || {}),
-    ],
+    [rowId, account.org_id, offerId, key, status, JSON.stringify(sealed)],
   );
-  await addActivity(account.org_id, "acceptance", `Stored ${offerId} evidence`, { evidence_key: key });
-  return { id: rowId, offer_id: offerId, evidence_key: key, duplicate: false, stripe_mode: "TEST" };
+  await addActivity(account.org_id, "acceptance", `Stored ${offerId} evidence`, {
+    evidence_key: key,
+    session_id: sessionId,
+    verified_checkout: verifiedCheckout,
+  });
+  return {
+    id: rowId,
+    offer_id: offerId,
+    evidence_key: key,
+    duplicate: false,
+    status,
+    stripe_mode: "TEST",
+    verified_checkout: verifiedCheckout,
+  };
 }
 
 export async function createCheckout(identity, { offerId, successUrl, cancelUrl }) {
   const account = await requireLiveAccount(identity);
+  if (!isKnownOffer(offerId)) {
+    const err = new Error("Unknown offer");
+    err.status = 400;
+    throw err;
+  }
+  await assertUnderLimit(account.org_id, "pilot_checkouts", LIMITS.checkouts);
   const requestId = id("req");
   const session = createTestCheckoutSession({
     offerId,

@@ -653,7 +653,18 @@ class CustomerPilotService:
         organization_id: str | None = None,
     ) -> dict[str, Any]:
         """Verify TEST webhook signature and mark checkout complete (no live charges)."""
-        secret = stripe_webhook_secret() or "whsec_test_growth_pilot_fake"
+        from app.core.nova.growth_agent.pilot_stripe import get_growth_pilot_stripe_override
+
+        override = get_growth_pilot_stripe_override()
+        secret = stripe_webhook_secret()
+        if not secret and override is not None:
+            secret = str(getattr(override, "webhook_secret", "") or "")
+        if not secret:
+            raise GrowthAgentError(
+                "WEBHOOK_NOT_CONFIGURED",
+                "NOVA_GROWTH_STRIPE_WEBHOOK_SECRET (or STRIPE_WEBHOOK_SECRET) required",
+                http_status=503,
+            )
         if not verify_test_webhook_signature(payload=payload, sig_header=sig_header, secret=secret):
             raise GrowthAgentError("WEBHOOK_SIGNATURE", "Invalid TEST webhook signature", http_status=400)
         import json
@@ -716,9 +727,49 @@ class CustomerPilotService:
         scorecard: dict[str, Any],
         evidence_key: str | None = None,
     ) -> dict[str, Any]:
-        """Persist separate $49 / $99 acceptance evidence rows."""
+        """Persist separate $49 / $99 acceptance evidence rows tied to TEST checkout."""
         if offer_id not in OFFER_IDS:
             raise GrowthAgentError("INVALID_OFFER", "Unknown Growth TEST offer", http_status=400)
+        session_id = str(scorecard.get("session_id") or "").strip()
+        if not session_id:
+            raise GrowthAgentError(
+                "CHECKOUT_REQUIRED",
+                "Acceptance requires a TEST checkout session_id",
+                http_status=400,
+            )
+        checkout = (
+            self.db.query(GaPilotCheckoutSession)
+            .filter_by(organization_id=org_id, session_id=session_id, offer_id=offer_id)
+            .one_or_none()
+        )
+        if checkout is None:
+            raise GrowthAgentError(
+                "NOT_FOUND",
+                "Checkout session not found for this offer",
+                http_status=404,
+            )
+        verified = checkout.status in ("complete", "paid") or checkout.payment_status in (
+            "paid",
+            "no_payment_required",
+        )
+        status = (
+            "EXECUTED_TEST_CHECKOUT_VERIFIED"
+            if verified
+            else str(scorecard.get("acceptance_status") or "EXECUTED_TEST_CHECKOUT_RECORDED")
+        )
+        sealed = {
+            **dict(scorecard),
+            "offer_id": offer_id,
+            "session_id": session_id,
+            "stripe_mode": "TEST",
+            "simulation_only": bool(checkout.simulation_only),
+            "checkout_status": checkout.status,
+            "payment_status": checkout.payment_status,
+            "acceptance_status": status,
+            "customer_charged": False,
+            "billing_authorized": False,
+            "stripe_live_authorized": False,
+        }
         key = (evidence_key or str(scorecard.get("executed_at") or _id()))[:120]
         existing = (
             self.db.query(GaPilotAcceptanceEvidence)
@@ -738,8 +789,8 @@ class CustomerPilotService:
             organization_id=org_id,
             offer_id=offer_id,
             evidence_key=key,
-            status=str(scorecard.get("acceptance_status") or "RECORDED"),
-            scorecard_json=dict(scorecard),
+            status=status,
+            scorecard_json=sealed,
             stripe_mode="TEST",
             stripe_live_authorized=False,
         )
@@ -753,6 +804,7 @@ class CustomerPilotService:
             "duplicate": False,
             "stripe_mode": "TEST",
             "stripe_live_authorized": False,
+            "verified_checkout": verified,
         }
 
     def list_acceptance_evidence(self, org_id: str) -> dict[str, Any]:
@@ -884,6 +936,7 @@ class CustomerPilotService:
                 "nci_lane": "growth.customer_pilot",
                 "commercial_products_path": "/api/nova/commercial-products",
                 "workspace_growth_panel": "/nova/workspace#growth-readonly-panel",
-                "connected": True,
+                "connected": False,
+                "paths_configured": True,
             },
         }

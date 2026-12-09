@@ -1,7 +1,13 @@
 import { applyWebhook } from "../../../../lib/pilot-store.js";
-import { verifyTestWebhook } from "../../../../lib/stripe.js";
+import { verifyTestWebhook, webhookConfigured } from "../../../../lib/stripe.js";
 
 export async function POST(request) {
+  if (!webhookConfigured()) {
+    return Response.json(
+      { error: "webhook_not_configured", detail: "NOVA_GROWTH_STRIPE_WEBHOOK_SECRET required" },
+      { status: 503 },
+    );
+  }
   const payload = Buffer.from(await request.arrayBuffer());
   const sig = request.headers.get("stripe-signature") || "";
   if (!verifyTestWebhook(payload, sig)) {

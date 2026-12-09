@@ -570,7 +570,10 @@ export default function PilotPage() {
                 NCI lane <code>{dash.enterprise_readback?.nci_lane}</code> · commercial products{" "}
                 <code>{dash.enterprise_readback?.commercial_products_path}</code> · workspace panel{" "}
                 <code>{dash.enterprise_readback?.workspace_growth_panel}</code>
-                {dash.enterprise_readback?.connected ? " · connected" : ""}
+                {dash.enterprise_readback?.paths_configured
+                  ? " · paths configured"
+                  : ""}
+                {dash.enterprise_readback?.connected ? " · live-linked" : " · not live-linked"}
               </p>
             </article>
           </section>

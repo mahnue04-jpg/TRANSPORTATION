@@ -1,15 +1,19 @@
 import crypto from "node:crypto";
 
-export const OFFER_PRICES = {
+export const OFFER_PRICES = Object.freeze({
   growth_website_audit_49: 4900,
   growth_monthly_marketing_99: 9900,
-};
+});
 
 const cache = globalThis;
 
 function fakeStore() {
   cache.growthFakeSessions ??= new Map();
   return cache.growthFakeSessions;
+}
+
+export function isKnownOffer(offerId) {
+  return Object.prototype.hasOwnProperty.call(OFFER_PRICES, offerId);
 }
 
 export function stripeSecretConfigured() {
@@ -19,11 +23,18 @@ export function stripeSecretConfigured() {
     return { mode: "live_blocked", ready: false };
   }
   if (secret.startsWith("sk_test_")) {
-    // Real TEST key present: still use Fake until Stripe MCP/SDK live call is owner-approved.
-    // Checkout rows remain TEST-only and simulation_only until webhook completes.
     return { mode: "test_env_bound", ready: true, usesFakeTransport: true };
   }
   return { mode: "unknown", ready: false };
+}
+
+/** Fail closed: no hardcoded webhook secret ships with the app. */
+export function webhookSecret() {
+  return (process.env.NOVA_GROWTH_STRIPE_WEBHOOK_SECRET || process.env.STRIPE_WEBHOOK_SECRET || "").trim();
+}
+
+export function webhookConfigured() {
+  return webhookSecret().length > 0;
 }
 
 export function createTestCheckoutSession({ offerId, orgId, requestId, successUrl, cancelUrl }) {
@@ -31,12 +42,12 @@ export function createTestCheckoutSession({ offerId, orgId, requestId, successUr
   if (!gate.ready || gate.mode === "live_blocked") {
     throw new Error("Stripe LIVE keys are hard-disabled for Growth pilot");
   }
-  if (!OFFER_PRICES[offerId]) throw new Error("Unknown offer");
+  if (!isKnownOffer(offerId)) throw new Error("Unknown offer");
   const sessionId = `cs_test_growth_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
   const session = {
     id: sessionId,
     object: "checkout.session",
-    mode: offerId.includes("99") ? "subscription" : "payment",
+    mode: offerId === "growth_monthly_marketing_99" ? "subscription" : "payment",
     status: "open",
     payment_status: "unpaid",
     livemode: false,
@@ -60,15 +71,8 @@ export function createTestCheckoutSession({ offerId, orgId, requestId, successUr
   return session;
 }
 
-export function webhookSecret() {
-  return (
-    process.env.NOVA_GROWTH_STRIPE_WEBHOOK_SECRET ||
-    process.env.STRIPE_WEBHOOK_SECRET ||
-    "whsec_test_growth_pilot_fake"
-  ).trim();
-}
-
-export function signTestWebhook(payload, secret = webhookSecret(), timestamp = Math.floor(Date.now() / 1000)) {
+export function signTestWebhook(payload, secret, timestamp = Math.floor(Date.now() / 1000)) {
+  if (!secret) throw new Error("Webhook secret required");
   const signed = Buffer.concat([Buffer.from(`${timestamp}.`, "utf8"), Buffer.from(payload)]);
   const digest = crypto.createHmac("sha256", secret).update(signed).digest("hex");
   return `t=${timestamp},v1=${digest}`;

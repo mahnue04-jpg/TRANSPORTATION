@@ -335,15 +335,25 @@ def test_test_checkout_webhook_and_separate_acceptance_evidence(db_session):
         e49 = pilot.store_acceptance_evidence(
             ORG_A,
             offer_id="growth_website_audit_49",
-            scorecard={"acceptance_status": "EXECUTED_TEST_SUPERVISED", "executed_at": "2026-12-09T01:00:00Z"},
+            scorecard={
+                "acceptance_status": "EXECUTED_TEST_SUPERVISED",
+                "executed_at": "2026-12-09T01:00:00Z",
+                "session_id": checkout49["session_id"],
+            },
             evidence_key="owner-browser-49",
         )
         e99 = pilot.store_acceptance_evidence(
             ORG_A,
             offer_id="growth_monthly_marketing_99",
-            scorecard={"acceptance_status": "EXECUTED_TEST_SUPERVISED", "executed_at": "2026-12-09T02:00:00Z"},
+            scorecard={
+                "acceptance_status": "EXECUTED_TEST_SUPERVISED",
+                "executed_at": "2026-12-09T02:00:00Z",
+                "session_id": checkout99["session_id"],
+            },
             evidence_key="owner-browser-99",
         )
+        assert e49["verified_checkout"] is True
+        assert e99["verified_checkout"] is False
         assert e49["duplicate"] is False
         assert e99["duplicate"] is False
         listed = pilot.list_acceptance_evidence(ORG_A)
@@ -352,7 +362,8 @@ def test_test_checkout_webhook_and_separate_acceptance_evidence(db_session):
         dash = pilot.dashboard(ORG_A)
         assert dash["metrics"]["acceptance_audit_49"] == 1
         assert dash["metrics"]["acceptance_monthly_99"] == 1
-        assert dash["enterprise_readback"]["connected"] is True
+        assert dash["enterprise_readback"]["connected"] is False
+        assert dash["enterprise_readback"]["paths_configured"] is True
         assert isinstance(dash["activity"], list)
     finally:
         set_growth_pilot_stripe_override(None)

@@ -1,27 +1,39 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createTestCheckoutSession, signTestWebhook, verifyTestWebhook, OFFER_PRICES } from "../lib/stripe.js";
+import crypto from "node:crypto";
+import {
+  createTestCheckoutSession,
+  isKnownOffer,
+  signTestWebhook,
+  verifyTestWebhook,
+  webhookConfigured,
+  OFFER_PRICES,
+} from "../lib/stripe.js";
 
-test("offer prices are separated", () => {
+test("offer prices are separated and own-property checked", () => {
   assert.equal(OFFER_PRICES.growth_website_audit_49, 4900);
   assert.equal(OFFER_PRICES.growth_monthly_marketing_99, 9900);
+  assert.equal(isKnownOffer("growth_website_audit_49"), true);
+  assert.equal(isKnownOffer("toString"), false);
+  assert.equal(isKnownOffer("constructor"), false);
 });
 
-test("test webhook signature roundtrip", () => {
+test("webhook fails closed without configured secret", () => {
+  assert.equal(webhookConfigured(), false);
   const payload = Buffer.from(JSON.stringify({ id: "evt_1", livemode: false }));
-  const sig = signTestWebhook(payload, "whsec_test_growth_pilot_fake");
-  assert.equal(verifyTestWebhook(payload, sig, "whsec_test_growth_pilot_fake"), true);
-  assert.equal(verifyTestWebhook(payload, "t=1,v1=deadbeef", "whsec_test_growth_pilot_fake"), false);
+  assert.equal(verifyTestWebhook(payload, "t=1,v1=deadbeef"), false);
+});
+
+test("test webhook signature roundtrip with injected secret", () => {
+  const secret = `whsec_unit_${crypto.randomBytes(16).toString("hex")}`;
+  const payload = Buffer.from(JSON.stringify({ id: "evt_1", livemode: false }));
+  const sig = signTestWebhook(payload, secret);
+  assert.equal(verifyTestWebhook(payload, sig, secret), true);
+  assert.equal(verifyTestWebhook(payload, "t=1,v1=deadbeef", secret), false);
   const ts = Math.floor(Date.now() / 1000);
-  assert.equal(verifyTestWebhook(payload, `t=${ts},v1=deadbeef`, "whsec_test_growth_pilot_fake"), false);
-  assert.equal(
-    verifyTestWebhook(payload, `t=${ts},v1=${"ab".repeat(80)}`, "whsec_test_growth_pilot_fake"),
-    false,
-  );
-  assert.equal(
-    verifyTestWebhook(payload, `t=${ts},v1=${"00".repeat(32)}`, "whsec_test_growth_pilot_fake"),
-    false,
-  );
+  assert.equal(verifyTestWebhook(payload, `t=${ts},v1=deadbeef`, secret), false);
+  assert.equal(verifyTestWebhook(payload, `t=${ts},v1=${"ab".repeat(80)}`, secret), false);
+  assert.equal(verifyTestWebhook(payload, `t=${ts},v1=${"00".repeat(32)}`, secret), false);
 });
 
 test("checkout session is TEST simulation only", () => {
@@ -36,4 +48,13 @@ test("checkout session is TEST simulation only", () => {
   assert.equal(session.simulation_only, true);
   assert.equal(session.amount_total, 4900);
   assert.match(session.id, /^cs_test_/);
+  assert.throws(() =>
+    createTestCheckoutSession({
+      offerId: "toString",
+      orgId: "org_test",
+      requestId: "req_bad",
+      successUrl: "https://example.invalid/ok",
+      cancelUrl: "https://example.invalid/cancel",
+    }),
+  );
 });
