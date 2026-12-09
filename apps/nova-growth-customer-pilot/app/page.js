@@ -258,7 +258,7 @@ export default function PilotPage() {
               >
                 <label>
                   Name
-                  <input name="name" required maxLength={120} placeholder="Priya Natarajan" />
+                  <input name="name" required maxLength={120} placeholder="Clinic Coordination Desk" />
                 </label>
                 <label>
                   Email
@@ -267,12 +267,12 @@ export default function PilotPage() {
                     type="email"
                     required
                     maxLength={254}
-                    placeholder="admin@rivervalleyclinic.example"
+                    placeholder="coordination@mayoclinic-public.example"
                   />
                 </label>
                 <label>
                   Company
-                  <input name="company" maxLength={160} placeholder="River Valley Clinic Admin Office" />
+                  <input name="company" maxLength={160} placeholder="Mayo Clinic (Rochester public directory)" />
                 </label>
                 <label className="check">
                   <input name="consent" type="checkbox" required /> Explicit consent
@@ -763,12 +763,66 @@ export default function PilotPage() {
                   disabled={busy}
                   onClick={() =>
                     run(async () => {
+                      const result = await api("/api/leads/correct-fictional", {
+                        method: "POST",
+                        body: JSON.stringify({}),
+                      });
+                      setStatus(
+                        `Fictional lead correction · corrected=${result.corrected || 0} · already=${result.already_correct || 0}`,
+                      );
+                    })
+                  }
+                >
+                  Correct fictional leads
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      const result = await api("/api/prospects/verify-sources", {
+                        method: "POST",
+                        body: JSON.stringify({}),
+                      });
+                      setStatus(
+                        `Public source verify · verified=${result.verified || 0} · failed=${result.failed || 0}`,
+                      );
+                    })
+                  }
+                >
+                  Verify prospects vs public sources
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      const result = await api("/api/subscription/unattended-verify", {
+                        method: "POST",
+                        body: JSON.stringify({}),
+                      });
+                      setStatus(
+                        `Unattended lifecycle · subs=${result.subscription_rows || 0} · preserved_acceptance=${result.preserved_verified_acceptance || 0} · new_purchase=false`,
+                      );
+                    })
+                  }
+                >
+                  Verify unattended subscription lifecycle
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
                       const result = await api("/api/commercial/demonstrate", {
                         method: "POST",
                         body: JSON.stringify({}),
                       });
                       setStatus(
-                        `Commercial demo · discovered=${result.discovered_count} · dup=${result.duplicate_count} · outreach=${result.outreach_draft_status} · enterprise=${result.enterprise_readback?.connected ? "connected" : "local"} · contacted=false`,
+                        `Commercial demo · independent=${result.independent_prospect_id || "n/a"} · discovered=${result.discovered_count} · dup=${result.duplicate_count} · source_ok=${result.public_source_verified ?? 0} · outreach=${result.outreach_draft_status} · draft_dup=${result.outreach_draft_duplicate} · enterprise=${result.enterprise_readback?.connected ? "connected" : "local"} · contacted=false`,
                       );
                     })
                   }
@@ -785,7 +839,7 @@ export default function PilotPage() {
                         body: JSON.stringify({}),
                       });
                       setStatus(
-                        `Commercial verification complete · $49 verified=${result.acceptance?.verified ?? 0}/dup=${result.acceptance?.duplicates ?? 0}/skipped_expired=${result.acceptance?.skipped_expired ?? 0} · $99 ${result.subscription?.subscription_status || "n/a"} · demo outreach=${result.demo?.outreach_draft_status || "n/a"} · enterprise=${result.demo?.enterprise_readback?.connected ? "connected" : "local"} · new_purchase=false · contacted=false`,
+                        `Commercial verification complete · $49 verified=${result.acceptance?.verified ?? 0}/dup=${result.acceptance?.duplicates ?? 0}/skipped_expired=${result.acceptance?.skipped_expired ?? 0} · $99 ${result.subscription?.subscription_status || "n/a"} · demo outreach=${result.demo?.outreach_draft_status || "n/a"} · source_ok=${result.demo?.public_source_verified ?? 0} · enterprise=${result.demo?.enterprise_readback?.connected ? "connected" : "local"} · new_purchase=false · contacted=false`,
                       );
                     })
                   }

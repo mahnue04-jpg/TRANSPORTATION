@@ -3,6 +3,7 @@ import test from "node:test";
 import { sql } from "../lib/db.js";
 import {
   approveOutreachDraft,
+  correctFictionalLeadRecords,
   discoverLead,
   discoverPublicProspects,
   ensureAccount,
@@ -10,11 +11,14 @@ import {
   markCheckoutExpired,
   prepareOutreachDraft,
   runUnattendedCommerceMaintenance,
+  verifyProspectsAgainstPublicSources,
+  verifyUnattendedSubscriptionLifecycle,
 } from "../lib/pilot-store.js";
 import {
   isJordanDemoProspect,
   listPermittedPublicProspects,
   resolveSyntheticFlag,
+  verifyAgainstPublicSource,
 } from "../lib/prospect-policy.js";
 import { assertSubscriptionLifecycle, expireTestCheckoutSession } from "../lib/stripe.js";
 
@@ -50,8 +54,8 @@ test("Jordan Demo fingerprints classify as fictional", () => {
   );
   assert.equal(
     resolveSyntheticFlag({
-      name: "Priya Natarajan",
-      email: "admin@rivervalleyclinic.example",
+      name: "Clinic Coordination Desk",
+      email: "coordination@mayoclinic-public.example",
       source: "permitted_public_directory",
       isSynthetic: false,
     }),
@@ -104,24 +108,36 @@ test("permitted public discovery qualifies genuine prospects with consent and de
   );
 });
 
-test("owner-approved outreach prep never contacts and blocks demo leads", async () => {
+test("owner-approved outreach prep never contacts, dedupes, and blocks demo leads", async () => {
   const person = identity(`outreach_${Date.now()}`);
+  const sample = listPermittedPublicProspects()[2];
   const genuine = await discoverLead(person, {
-    name: "Elena Brooks",
-    email: `elena_${Date.now()}@northstarfreight.example`,
-    company: "Northstar Freight Coordinators",
+    name: sample.name,
+    email: sample.email,
+    company: sample.company,
     consent: true,
     source: "permitted_public_directory",
+    publicSourceId: sample.id,
+    publicSourceUrl: sample.public_source_url,
   });
   const draft = await prepareOutreachDraft(person, {
     contactId: genuine.leads[0].contact_id,
   });
   assert.equal(draft.delivery, "prepared_not_sent");
   assert.equal(draft.customer_contacted, false);
+  assert.equal(draft.duplicate, false);
+  const draftDup = await prepareOutreachDraft(person, {
+    contactId: genuine.leads[0].contact_id,
+  });
+  assert.equal(draftDup.duplicate, true);
+  assert.equal(draftDup.draft_id, draft.draft_id);
   const approved = await approveOutreachDraft(person, { draftId: draft.draft_id });
   assert.equal(approved.status, "owner_approved_ready_to_send");
   assert.equal(approved.customer_contacted, false);
   assert.equal(approved.automatic_outreach_authorized, false);
+  assert.equal(approved.duplicate, false);
+  const approvedDup = await approveOutreachDraft(person, { draftId: draft.draft_id });
+  assert.equal(approvedDup.duplicate, true);
 
   const demo = await discoverLead(person, {
     name: "Jordan Demo",
@@ -135,6 +151,44 @@ test("owner-approved outreach prep never contacts and blocks demo leads", async 
     () => prepareOutreachDraft(person, { contactId: demo.leads[0].contact_id }),
     /demo_prospect_outreach_blocked/,
   );
+});
+
+test("public source verify and fictional lead correction", async () => {
+  const person = identity(`source_${Date.now()}`);
+  const sample = listPermittedPublicProspects()[0];
+  const check = verifyAgainstPublicSource({
+    name: sample.name,
+    email: sample.email,
+    company: sample.company,
+    publicSourceId: sample.id,
+    publicSourceUrl: sample.public_source_url,
+  });
+  assert.equal(check.verified, true);
+  assert.ok(check.public_source_url.startsWith("https://"));
+
+  await discoverLead(person, {
+    name: sample.name,
+    email: sample.email,
+    company: sample.company,
+    consent: true,
+    source: sample.source,
+    publicSourceId: sample.id,
+    publicSourceUrl: sample.public_source_url,
+  });
+  // Mislabel Jordan Demo as genuine, then correct.
+  const account = await ensureAccount(person);
+  await sql(
+    `insert into pilot_leads (id, org_id, name, email, company, lead_state, source, is_synthetic)
+     values ($1,$2,'Jordan Lee',$3,'Jordan Studio','qualified','cloudflare_amicor_leads',false)`,
+    [`lead_jordan_${Date.now()}`, account.org_id, `jordan_mislabel_${Date.now()}@business.example`],
+  );
+  const corrected = await correctFictionalLeadRecords(person);
+  assert.ok(corrected.corrected >= 1);
+  const verified = await verifyProspectsAgainstPublicSources(person);
+  assert.ok(verified.verified >= 1);
+  const unattended = await verifyUnattendedSubscriptionLifecycle(person);
+  assert.equal(unattended.unattended, true);
+  assert.equal(unattended.new_purchase, false);
 });
 
 test("abandoned TEST checkout expire path is idempotent", async () => {

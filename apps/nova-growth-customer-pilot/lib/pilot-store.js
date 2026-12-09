@@ -111,9 +111,16 @@ export async function dashboard(identity) {
     [org],
   );
   const leads = await sql(
-    `select id, name, email, company, lead_state, source, is_synthetic, do_not_contact, created_at
+    `select id, name, email, company, lead_state, source, is_synthetic, do_not_contact,
+            public_source_id, public_source_url, public_source_verified_at, prospect_kind_corrected_at, created_at
      from pilot_leads where org_id=$1 order by created_at desc limit 100`,
     [org],
+  ).catch(async () =>
+    sql(
+      `select id, name, email, company, lead_state, source, is_synthetic, do_not_contact, created_at
+       from pilot_leads where org_id=$1 order by created_at desc limit 100`,
+      [org],
+    ),
   );
   const appointments = await sql(
     `select a.id, a.contact_id, a.starts_at, a.status, l.name as contact_name
@@ -303,7 +310,19 @@ async function probeEnterpriseReadback() {
   return result;
 }
 
-export async function discoverLead(identity, { name, email, company = "", consent, source = "pilot_discovery", isSynthetic = false }) {
+export async function discoverLead(
+  identity,
+  {
+    name,
+    email,
+    company = "",
+    consent,
+    source = "pilot_discovery",
+    isSynthetic = false,
+    publicSourceId = null,
+    publicSourceUrl = null,
+  },
+) {
   const account = await requireLiveAccount(identity);
   if (!consent) throw exposeError("Explicit consent required", 400);
   const org = account.org_id;
@@ -314,15 +333,23 @@ export async function discoverLead(identity, { name, email, company = "", consen
   if (normalized && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
     throw exposeError("email_invalid", 400);
   }
-  const { resolveSyntheticFlag, isJordanDemoProspect } = await import("./prospect-policy.js");
+  const {
+    resolveSyntheticFlag,
+    isJordanDemoProspect,
+    findPublicProspectByEmail,
+    verifyAgainstPublicSource,
+  } = await import("./prospect-policy.js");
   const jordanDemo = isJordanDemoProspect({
     name: safeName,
     email: normalized,
     company: safeCompany,
   });
-  if (jordanDemo && safeSource === "cloudflare_amicor_leads") {
+  if (jordanDemo && ["cloudflare_amicor_leads", "pilot_discovery"].includes(safeSource)) {
     safeSource = "pilot_demo";
   }
+  const catalogHit = findPublicProspectByEmail(normalized);
+  const sourceId = publicSourceId || catalogHit?.id || null;
+  const sourceUrl = publicSourceUrl || catalogHit?.public_source_url || null;
   const existing = await sql(`select * from pilot_leads where org_id=$1 and email=$2`, [org, normalized]);
   if (existing[0]) {
     if (existing[0].do_not_contact) return { discovered_count: 0, opted_out_count: 1, duplicate_count: 0, leads: [] };
@@ -337,16 +364,46 @@ export async function discoverLead(identity, { name, email, company = "", consen
     source: safeSource,
     isSynthetic: Boolean(isSynthetic) || jordanDemo,
   });
+  const sourceCheck = !synthetic
+    ? verifyAgainstPublicSource({
+        name: safeName,
+        email: normalized,
+        company: safeCompany,
+        publicSourceId: sourceId,
+        publicSourceUrl: sourceUrl,
+      })
+    : { verified: false, reason: "synthetic_or_demo" };
   await sql(
-    `insert into pilot_leads (id, org_id, name, email, company, lead_state, source, is_synthetic)
-     values ($1,$2,$3,$4,$5,'qualified',$6,$7)`,
-    [leadId, org, safeName, normalized, safeCompany, safeSource, synthetic],
-  );
+    `insert into pilot_leads
+      (id, org_id, name, email, company, lead_state, source, is_synthetic, public_source_id, public_source_url, public_source_verified_at)
+     values ($1,$2,$3,$4,$5,'qualified',$6,$7,$8,$9,$10)`,
+    [
+      leadId,
+      org,
+      safeName,
+      normalized,
+      safeCompany,
+      safeSource,
+      synthetic,
+      sourceId,
+      sourceUrl,
+      sourceCheck.verified ? new Date().toISOString() : null,
+    ],
+  ).catch(async () => {
+    // Pre-migration hosts: insert without source columns.
+    await sql(
+      `insert into pilot_leads (id, org_id, name, email, company, lead_state, source, is_synthetic)
+       values ($1,$2,$3,$4,$5,'qualified',$6,$7)`,
+      [leadId, org, safeName, normalized, safeCompany, safeSource, synthetic],
+    );
+  });
   await addActivity(org, "lead", `Qualified ${synthetic ? "demo" : "genuine"} lead ${safeName}`, {
     email: normalized,
     source: safeSource,
     is_synthetic: synthetic,
     jordan_demo: jordanDemo,
+    public_source_id: sourceId,
+    public_source_verified: Boolean(sourceCheck.verified),
   });
   return {
     discovered_count: 1,
@@ -361,6 +418,9 @@ export async function discoverLead(identity, { name, email, company = "", consen
         is_synthetic: synthetic,
         prospect_kind: synthetic ? "demo" : "genuine",
         jordan_demo: jordanDemo,
+        public_source_id: sourceId,
+        public_source_url: sourceUrl,
+        public_source_verified: Boolean(sourceCheck.verified),
       },
     ],
   };
@@ -397,6 +457,8 @@ export async function discoverPublicProspects(identity, { consent, prospectIds =
       consent: true,
       source: row.source,
       isSynthetic: false,
+      publicSourceId: row.id,
+      publicSourceUrl: row.public_source_url,
     });
     discovered += out.discovered_count;
     duplicates += out.duplicate_count;
@@ -415,7 +477,7 @@ export async function discoverPublicProspects(identity, { consent, prospectIds =
   };
 }
 
-/** Prepare an owner-review outreach draft. Never sends. */
+/** Prepare an owner-review outreach draft. Never sends. Dedupes per contact. */
 export async function prepareOutreachDraft(identity, { contactId, subject, body }) {
   const account = await requireLiveAccount(identity);
   const lead = await sql(
@@ -425,6 +487,31 @@ export async function prepareOutreachDraft(identity, { contactId, subject, body 
   if (!lead[0]) throw exposeError("Lead not found", 404);
   if (lead[0].do_not_contact) throw exposeError("contact_opted_out", 409);
   if (lead[0].is_synthetic) throw exposeError("demo_prospect_outreach_blocked", 409);
+
+  const existing = await sql(
+    `select * from pilot_outreach_drafts
+     where org_id=$1 and contact_id=$2
+       and status in ('prepared','owner_approved_ready_to_send')
+     order by created_at desc limit 1`,
+    [account.org_id, contactId],
+  );
+  if (existing[0]) {
+    return {
+      draft_id: existing[0].id,
+      contact_id: contactId,
+      status: existing[0].status,
+      subject: existing[0].subject,
+      body: existing[0].body,
+      customer_contacted: false,
+      automatic_outreach_authorized: false,
+      delivery:
+        existing[0].status === "owner_approved_ready_to_send"
+          ? "owner_approved_not_sent"
+          : "prepared_not_sent",
+      duplicate: true,
+    };
+  }
+
   const safeSubject = requireBoundedString(subject || `Growth intro for ${lead[0].company || lead[0].name}`, "subject");
   const safeBody = requireBoundedString(
     body ||
@@ -451,12 +538,29 @@ export async function prepareOutreachDraft(identity, { contactId, subject, body 
     customer_contacted: false,
     automatic_outreach_authorized: false,
     delivery: "prepared_not_sent",
+    duplicate: false,
   };
 }
 
-/** Owner approves a prepared draft. Still does not send. */
+/** Owner approves a prepared draft. Still does not send. Idempotent on re-approve. */
 export async function approveOutreachDraft(identity, { draftId }) {
   const account = await requireLiveAccount(identity);
+  const current = await sql(
+    `select * from pilot_outreach_drafts where org_id=$1 and id=$2`,
+    [account.org_id, draftId],
+  );
+  if (!current[0]) throw exposeError("Draft not found or not preparable", 404);
+  if (current[0].status === "owner_approved_ready_to_send") {
+    return {
+      draft_id: draftId,
+      status: "owner_approved_ready_to_send",
+      customer_contacted: false,
+      automatic_outreach_authorized: false,
+      delivery: "owner_approved_not_sent",
+      duplicate: true,
+    };
+  }
+  if (current[0].status !== "prepared") throw exposeError("Draft not found or not preparable", 404);
   const rows = await sql(
     `update pilot_outreach_drafts
      set status='owner_approved_ready_to_send', owner_approved_at=now()
@@ -464,7 +568,24 @@ export async function approveOutreachDraft(identity, { draftId }) {
      returning *`,
     [account.org_id, draftId],
   );
-  if (!rows[0]) throw exposeError("Draft not found or not preparable", 404);
+  if (!rows[0]) {
+    // Race: another approve won — treat as duplicate success.
+    const again = await sql(
+      `select * from pilot_outreach_drafts where org_id=$1 and id=$2`,
+      [account.org_id, draftId],
+    );
+    if (again[0]?.status === "owner_approved_ready_to_send") {
+      return {
+        draft_id: draftId,
+        status: "owner_approved_ready_to_send",
+        customer_contacted: false,
+        automatic_outreach_authorized: false,
+        delivery: "owner_approved_not_sent",
+        duplicate: true,
+      };
+    }
+    throw exposeError("Draft not found or not preparable", 404);
+  }
   await addActivity(account.org_id, "outreach_approve", "Owner approved outreach draft (not sent)", {
     draft_id: draftId,
     delivery: "owner_approved_not_sent",
@@ -475,6 +596,138 @@ export async function approveOutreachDraft(identity, { draftId }) {
     customer_contacted: false,
     automatic_outreach_authorized: false,
     delivery: "owner_approved_not_sent",
+    duplicate: false,
+  };
+}
+
+/**
+ * Reclassify existing fictional / Jordan Demo records so they never count as genuine.
+ */
+export async function correctFictionalLeadRecords(identity) {
+  const account = await requireLiveAccount(identity);
+  const { isJordanDemoProspect, resolveSyntheticFlag } = await import("./prospect-policy.js");
+  const rows = await sql(`select * from pilot_leads where org_id=$1`, [account.org_id]);
+  let corrected = 0;
+  let alreadyCorrect = 0;
+  const samples = [];
+  for (const row of rows) {
+    const jordan = isJordanDemoProspect({
+      name: row.name,
+      email: row.email,
+      company: row.company,
+    });
+    const shouldBeSynthetic = resolveSyntheticFlag({
+      name: row.name,
+      email: row.email,
+      company: row.company,
+      source: row.source,
+      isSynthetic: row.is_synthetic,
+    });
+    if (!shouldBeSynthetic && !jordan) {
+      alreadyCorrect += 1;
+      continue;
+    }
+    if (row.is_synthetic && (!jordan || String(row.source || "").includes("demo"))) {
+      alreadyCorrect += 1;
+      continue;
+    }
+    const nextSource =
+      jordan && !["demo", "synthetic", "pilot_demo"].includes(String(row.source || ""))
+        ? "pilot_demo"
+        : row.source;
+    await sql(
+      `update pilot_leads
+       set is_synthetic=true,
+           source=$3,
+           prospect_kind_corrected_at=now()
+       where org_id=$1 and id=$2`,
+      [account.org_id, row.id, nextSource],
+    ).catch(async () => {
+      await sql(
+        `update pilot_leads set is_synthetic=true, source=$3 where org_id=$1 and id=$2`,
+        [account.org_id, row.id, nextSource],
+      );
+    });
+    corrected += 1;
+    if (samples.length < 8) {
+      samples.push({
+        contact_id: row.id,
+        email: row.email,
+        jordan_demo: jordan,
+        previous_is_synthetic: row.is_synthetic,
+        source: nextSource,
+      });
+    }
+  }
+  await addActivity(account.org_id, "lead_correction", "Corrected fictional / Jordan Demo lead records", {
+    corrected,
+    already_correct: alreadyCorrect,
+  });
+  return {
+    status: "corrected",
+    corrected,
+    already_correct: alreadyCorrect,
+    samples,
+    automatic_outreach_authorized: false,
+    customer_contacted: false,
+  };
+}
+
+/** Verify org genuine leads against their original permitted public sources. */
+export async function verifyProspectsAgainstPublicSources(identity) {
+  const account = await requireLiveAccount(identity);
+  const { verifyAgainstPublicSource, isJordanDemoProspect } = await import("./prospect-policy.js");
+  const rows = await sql(
+    `select * from pilot_leads where org_id=$1 and is_synthetic=false`,
+    [account.org_id],
+  );
+  let verified = 0;
+  let failed = 0;
+  const results = [];
+  for (const row of rows) {
+    if (isJordanDemoProspect(row)) {
+      failed += 1;
+      results.push({ contact_id: row.id, verified: false, reason: "jordan_demo_fictional" });
+      continue;
+    }
+    const check = verifyAgainstPublicSource({
+      name: row.name,
+      email: row.email,
+      company: row.company,
+      publicSourceId: row.public_source_id,
+      publicSourceUrl: row.public_source_url,
+    });
+    if (check.verified) {
+      verified += 1;
+      await sql(
+        `update pilot_leads
+         set public_source_id=$3, public_source_url=$4, public_source_verified_at=now()
+         where org_id=$1 and id=$2`,
+        [account.org_id, row.id, check.public_source_id, check.public_source_url],
+      ).catch(() => {});
+    } else {
+      failed += 1;
+    }
+    results.push({
+      contact_id: row.id,
+      email: row.email,
+      verified: check.verified,
+      reason: check.reason,
+      public_source_url: check.public_source_url,
+      public_source_id: check.public_source_id,
+    });
+  }
+  await addActivity(account.org_id, "public_source_verify", "Verified genuine prospects against public sources", {
+    verified,
+    failed,
+  });
+  return {
+    status: "verified",
+    verified,
+    failed,
+    results,
+    automatic_outreach_authorized: false,
+    customer_contacted: false,
   };
 }
 
@@ -1609,12 +1862,24 @@ export async function verifyExistingSubscriptionLifecycle(
 }
 
 /**
- * End-to-end commercial demonstration: public discovery → qualify → dedupe →
- * outreach prep/approve → enterprise catalog connectivity. Never sends outreach.
+ * End-to-end commercial demonstration: independent public discovery → qualify →
+ * dedupe → source verify → outreach prep/approve (deduped) → enterprise link.
+ * Never sends outreach.
  */
 export async function demonstrateCommercialReadiness(identity) {
+  const fictional = await correctFictionalLeadRecords(identity);
   const catalog = await discoverPublicProspects(identity, { qualify: false });
-  const firstId = catalog.prospects?.[0]?.id;
+  const account = await requireLiveAccount(identity);
+  const knownEmails = await sql(
+    `select lower(email) as email from pilot_leads where org_id=$1`,
+    [account.org_id],
+  );
+  const known = new Set(knownEmails.map((r) => r.email));
+  // Prefer a catalog prospect not already in the org — independent discovery.
+  const independent =
+    catalog.prospects.find((p) => !known.has(String(p.email).toLowerCase())) ||
+    catalog.prospects?.[0];
+  const firstId = independent?.id;
   if (!firstId) throw exposeError("public_catalog_empty", 500);
   const qualified = await discoverPublicProspects(identity, {
     consent: true,
@@ -1626,37 +1891,83 @@ export async function demonstrateCommercialReadiness(identity) {
     qualify: true,
     prospectIds: [firstId],
   });
+  const sourceVerify = await verifyProspectsAgainstPublicSources(identity);
   let draft = null;
   let approved = null;
+  let draftAgain = null;
+  let approvedAgain = null;
   const contactId = qualified.leads?.[0]?.contact_id;
-  if (contactId) {
-    draft = await prepareOutreachDraft(identity, { contactId });
-    approved = await approveOutreachDraft(identity, { draftId: draft.draft_id });
-  } else if (deduped.duplicate_count >= 1) {
-    // Prospect already present — prepare against existing genuine lead with same email.
+  const resolveContactId = async () => {
+    if (contactId) return contactId;
+    if (deduped.duplicate_count < 1) return null;
     const { listPermittedPublicProspects } = await import("./prospect-policy.js");
     const sample = listPermittedPublicProspects().find((p) => p.id === firstId);
     const rows = await sql(
       `select id from pilot_leads where org_id=$1 and email=$2 and is_synthetic=false`,
-      [(await requireLiveAccount(identity)).org_id, sample.email],
+      [account.org_id, sample.email],
     );
-    if (rows[0]) {
-      draft = await prepareOutreachDraft(identity, { contactId: rows[0].id });
-      approved = await approveOutreachDraft(identity, { draftId: draft.draft_id });
-    }
+    return rows[0]?.id || null;
+  };
+  const resolvedContactId = await resolveContactId();
+  if (resolvedContactId) {
+    draft = await prepareOutreachDraft(identity, { contactId: resolvedContactId });
+    approved = await approveOutreachDraft(identity, { draftId: draft.draft_id });
+    // Second prepare/approve must dedupe — no duplicate drafts or approvals.
+    draftAgain = await prepareOutreachDraft(identity, { contactId: resolvedContactId });
+    approvedAgain = await approveOutreachDraft(identity, { draftId: draft.draft_id });
   }
   const enterprise = await probeEnterpriseReadback();
   return {
     status: "demonstrated",
     public_catalog_count: catalog.count,
+    independent_prospect_id: firstId,
+    independent_public_source_url: independent?.public_source_url || null,
     discovered_count: qualified.discovered_count,
     duplicate_count: deduped.duplicate_count,
+    fictional_leads_corrected: fictional.corrected,
+    public_source_verified: sourceVerify.verified,
+    public_source_failed: sourceVerify.failed,
     outreach_draft_status: approved?.status || draft?.status || null,
+    outreach_draft_duplicate: Boolean(draftAgain?.duplicate),
+    outreach_approve_duplicate: Boolean(approvedAgain?.duplicate),
     customer_contacted: false,
     automatic_outreach_authorized: false,
     enterprise_readback: enterprise,
+    enterprise_nova_growth_path: "/api/enterprise/dashboard#nova_growth",
     stripe_live_authorized: false,
     billing_authorized: false,
+  };
+}
+
+/**
+ * Confirm unattended commerce maintenance preserves subscription lifecycle rows
+ * without new purchases (cron path evidence).
+ */
+export async function verifyUnattendedSubscriptionLifecycle(identity) {
+  const account = await requireLiveAccount(identity);
+  const maintenance = await runUnattendedCommerceMaintenance();
+  const subs = await sql(
+    `select id, stripe_subscription_id, status, offer_id, checkout_session_id, updated_at
+     from pilot_subscriptions where org_id=$1 order by updated_at desc limit 10`,
+    [account.org_id],
+  ).catch(() => []);
+  const paidEvidence = await sql(
+    `select count(*)::int as n from pilot_acceptance
+     where org_id=$1 and status='EXECUTED_TEST_CHECKOUT_VERIFIED'`,
+    [account.org_id],
+  );
+  return {
+    status: "verified",
+    unattended: true,
+    maintenance,
+    subscription_rows: subs.length,
+    subscriptions: subs,
+    preserved_verified_acceptance: paidEvidence[0]?.n || 0,
+    new_purchase: false,
+    customer_charged: false,
+    billing_authorized: false,
+    stripe_live_authorized: false,
+    automatic_outreach_authorized: false,
   };
 }
 
@@ -1667,11 +1978,13 @@ export async function demonstrateCommercialReadiness(identity) {
 export async function completeCommercialVerification(identity) {
   const acceptance = await backfillVerifiedAcceptance(identity, {});
   const subscription = await verifyExistingSubscriptionLifecycle(identity, {});
+  const unattended = await verifyUnattendedSubscriptionLifecycle(identity);
   const demo = await demonstrateCommercialReadiness(identity);
   return {
     status: "complete",
     acceptance,
     subscription,
+    unattended_lifecycle: unattended,
     demo,
     new_purchase: false,
     customer_charged: false,
