@@ -23,8 +23,9 @@ test("checkout return URLs allow only approved origins", () => {
   assert.match(ok, /^https:\/\/nova-growth-pilot\.apps\.grok\.bot\//);
   assert.equal(
     resolveCheckoutReturnUrl("", "checkout=cancel"),
-    `${APPROVED_CHECKOUT_ORIGINS[0]}/?checkout=cancel`,
+    `${APPROVED_CHECKOUT_ORIGINS[0]}/?checkout=cancel&session_id={CHECKOUT_SESSION_ID}`,
   );
+  assert.match(ok, /session_id=\{CHECKOUT_SESSION_ID\}/);
   assert.throws(
     () => resolveCheckoutReturnUrl("https://evil.example/phish", "checkout=success"),
     /checkout_return_url_not_allowed/,

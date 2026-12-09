@@ -147,6 +147,11 @@ export async function dashboard(identity) {
      where f.org_id=$1 and f.status='scheduled' order by f.due_at asc limit 50`,
     [org],
   );
+  const checkouts = await sql(
+    `select id, offer_id, session_id, status, payment_status, amount_total, simulation_only, webhook_event_id, created_at
+     from pilot_checkouts where org_id=$1 order by created_at desc limit 50`,
+    [org],
+  );
   const storage = process.env.DATABASE_URL?.trim()
     ? "postgres"
     : "pglite_local_sample";
@@ -204,6 +209,7 @@ export async function dashboard(identity) {
       customer_contacted: false,
     })),
     acceptance,
+    checkouts,
     activity,
     enterprise_readback: enterprise,
     live_outreach_authorized: false,
@@ -703,6 +709,18 @@ export async function applyWebhook(orgHint, { sessionId, eventId, status, paymen
   if (row.webhook_event_id === eventId) {
     return { status: "duplicate", session_id: sessionId, offer_id: row.offer_id };
   }
+  if (
+    row.payment_status === "paid" &&
+    (row.status === "complete" || row.status === "reconciled") &&
+    row.webhook_event_id
+  ) {
+    return {
+      status: "duplicate",
+      session_id: sessionId,
+      offer_id: row.offer_id,
+      reason: "already_fulfilled",
+    };
+  }
   await sql(
     `update pilot_checkouts
      set status=$2, payment_status=$3, webhook_event_id=$4
@@ -721,5 +739,222 @@ export async function applyWebhook(orgHint, { sessionId, eventId, status, paymen
     stripe_mode: "TEST",
     livemode: false,
     customer_charged: false,
+  };
+}
+
+/**
+ * Signed-in reconcile: retrieve Stripe TEST session and durably mark checkout paid.
+ * Prevents duplicate fulfillment when already reconciled for the same Stripe event/session.
+ */
+export async function reconcileCheckout(identity, { sessionId }) {
+  const account = await requireLiveAccount(identity);
+  const sid = String(sessionId || "").trim();
+  if (!sid.startsWith("cs_test_")) throw exposeError("invalid_test_checkout_session_id", 400);
+
+  let rows = await sql(
+    `select * from pilot_checkouts where org_id=$1 and session_id=$2`,
+    [account.org_id, sid],
+  );
+  let row = rows[0];
+
+  // If the durable row is missing (webhook never landed / prior host gate),
+  // import from Stripe TEST when metadata tenant matches this signed-in org.
+  if (!row) {
+    const { retrieveTestCheckoutSession, assertReconcileSession, OFFER_PRICES, isKnownOffer } =
+      await import("./stripe.js");
+    let session;
+    try {
+      session = await retrieveTestCheckoutSession(sid, { expandSubscription: true });
+    } catch (error) {
+      if (String(error?.message || "").includes("not bound")) {
+        throw exposeError("stripe_test_not_configured", 503);
+      }
+      throw exposeError("stripe_retrieve_failed", 502);
+    }
+    const meta = session.metadata || {};
+    const offerId = String(meta.nova_growth_offer_id || "");
+    const metaOrg = String(meta.nova_growth_scope || "");
+    if (!isKnownOffer(offerId)) throw exposeError("Checkout session not found", 404);
+    if (!metaOrg || metaOrg !== account.org_id) throw exposeError("tenant_mismatch", 403);
+    const expectedAmount = OFFER_PRICES[offerId];
+    assertReconcileSession(session, {
+      offerId,
+      orgId: account.org_id,
+      expectedAmount,
+    });
+    await assertUnderLimit(account.org_id, "pilot_checkouts", LIMITS.checkouts);
+    const newId = id("co");
+    await sql(
+      `insert into pilot_checkouts
+        (id, org_id, offer_id, session_id, status, payment_status, amount_total, simulation_only, metadata_json)
+       values ($1,$2,$3,$4,'open','unpaid',$5,false,$6::jsonb)`,
+      [newId, account.org_id, offerId, sid, expectedAmount, JSON.stringify(meta)],
+    );
+    rows = await sql(`select * from pilot_checkouts where id=$1`, [newId]);
+    row = rows[0];
+  }
+
+  const alreadyPaid =
+    row.payment_status === "paid" &&
+    (row.status === "complete" || row.status === "reconciled");
+  if (alreadyPaid) {
+    return {
+      status: "duplicate",
+      session_id: sid,
+      offer_id: row.offer_id,
+      organization_id: account.org_id,
+      payment_status: row.payment_status,
+      checkout_status: row.status,
+      stripe_mode: "TEST",
+      verified: true,
+      customer_charged: false,
+      billing_authorized: false,
+      stripe_live_authorized: false,
+    };
+  }
+
+  const { retrieveTestCheckoutSession, assertReconcileSession, OFFER_PRICES } = await import(
+    "./stripe.js"
+  );
+  let session;
+  try {
+    session = await retrieveTestCheckoutSession(sid, {
+      expandSubscription: row.offer_id === "growth_monthly_marketing_99",
+    });
+  } catch (error) {
+    if (String(error?.message || "").includes("not bound")) {
+      throw exposeError("stripe_test_not_configured", 503);
+    }
+    throw exposeError("stripe_retrieve_failed", 502);
+  }
+
+  const verified = assertReconcileSession(session, {
+    offerId: row.offer_id,
+    orgId: account.org_id,
+    expectedAmount: row.amount_total ?? OFFER_PRICES[row.offer_id],
+  });
+
+  const eventId = `reconcile_${sid}`;
+  if (row.webhook_event_id === eventId) {
+    return {
+      status: "duplicate",
+      session_id: sid,
+      offer_id: row.offer_id,
+      organization_id: account.org_id,
+      stripe_mode: "TEST",
+      verified: true,
+      customer_charged: false,
+    };
+  }
+
+  const meta =
+    typeof row.metadata_json === "string"
+      ? JSON.parse(row.metadata_json || "{}")
+      : row.metadata_json || {};
+  const nextMeta = {
+    ...meta,
+    reconciled_at: new Date().toISOString(),
+    reconcile_source: "signed_in_stripe_retrieve",
+    subscription_id: verified.subscriptionId,
+    subscription_status: verified.subscriptionStatus,
+  };
+
+  await sql(
+    `update pilot_checkouts
+     set status=$2, payment_status=$3, webhook_event_id=$4, metadata_json=$5::jsonb
+     where id=$1`,
+    [row.id, "reconciled", verified.paymentStatus, eventId, JSON.stringify(nextMeta)],
+  );
+  await addActivity(account.org_id, "reconcile", "TEST checkout reconciled from Stripe", {
+    session_id: sid,
+    offer_id: row.offer_id,
+    amount_total: verified.amountTotal,
+    subscription_id: verified.subscriptionId,
+    subscription_status: verified.subscriptionStatus,
+  });
+
+  return {
+    status: "reconciled",
+    session_id: sid,
+    offer_id: row.offer_id,
+    organization_id: account.org_id,
+    amount_total: verified.amountTotal,
+    currency: verified.currency,
+    mode: verified.mode,
+    payment_status: verified.paymentStatus,
+    subscription_id: verified.subscriptionId,
+    subscription_status: verified.subscriptionStatus,
+    stripe_mode: "TEST",
+    livemode: false,
+    verified: true,
+    customer_charged: false,
+    billing_authorized: false,
+    stripe_live_authorized: false,
+  };
+}
+
+/** Reconcile unpaid/open TEST checkouts, or explicitly listed session IDs (import allowed). */
+export async function reconcilePendingCheckouts(identity, { sessionIds = null } = {}) {
+  const account = await requireLiveAccount(identity);
+  let targets = [];
+  if (Array.isArray(sessionIds) && sessionIds.length) {
+    targets = sessionIds.map((s) => String(s || "").trim()).filter((s) => s.startsWith("cs_test_"));
+    if (!targets.length) {
+      return {
+        status: "ok",
+        organization_id: account.org_id,
+        results: [],
+        reconciled: 0,
+        duplicates: 0,
+        failed: 0,
+        stripe_mode: "TEST",
+        customer_charged: false,
+        billing_authorized: false,
+        stripe_live_authorized: false,
+      };
+    }
+  } else {
+    const rows = await sql(
+      `select session_id from pilot_checkouts
+       where org_id=$1
+         and (payment_status is null or payment_status <> 'paid'
+              or status is null or status not in ('complete','reconciled'))
+       order by created_at asc
+       limit 25`,
+      [account.org_id],
+    );
+    targets = rows.map((row) => row.session_id);
+  }
+
+  const results = [];
+  let reconciled = 0;
+  let duplicates = 0;
+  let failed = 0;
+  for (const sessionId of targets) {
+    try {
+      const out = await reconcileCheckout(identity, { sessionId });
+      results.push(out);
+      if (out.status === "reconciled") reconciled += 1;
+      else if (out.status === "duplicate") duplicates += 1;
+    } catch (error) {
+      failed += 1;
+      results.push({
+        status: "failed",
+        session_id: sessionId,
+        error: error?.expose ? error.message : "reconcile_failed",
+      });
+    }
+  }
+  return {
+    status: "ok",
+    organization_id: account.org_id,
+    results,
+    reconciled,
+    duplicates,
+    failed,
+    stripe_mode: "TEST",
+    customer_charged: false,
+    billing_authorized: false,
+    stripe_live_authorized: false,
   };
 }

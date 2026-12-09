@@ -45,10 +45,78 @@ export default function PilotPage() {
   }, []);
 
   useEffect(() => {
-    refresh().catch((e) => {
-      setErr(true);
-      setStatus(e.message || "Failed to load");
-    });
+    let cancelled = false;
+    (async () => {
+      try {
+        await refresh();
+        if (cancelled || typeof window === "undefined") return;
+        const params = new URLSearchParams(window.location.search);
+        if (params.get("checkout") !== "success") return;
+        const sessionId = params.get("session_id");
+        setBusy(true);
+        const result = sessionId
+          ? await api("/api/checkout/reconcile", {
+              method: "POST",
+              body: JSON.stringify({ session_id: sessionId }),
+            })
+          : await api("/api/checkout/reconcile", {
+              method: "POST",
+              body: JSON.stringify({}),
+            });
+        if (cancelled) return;
+        if (
+          (result.status === "reconciled" || result.status === "duplicate") &&
+          result.offer_id &&
+          result.session_id
+        ) {
+          await api("/api/acceptance", {
+            method: "POST",
+            body: JSON.stringify({
+              offer_id: result.offer_id,
+              evidence_key: `${result.offer_id}-${result.session_id}-reconciled`,
+              scorecard: {
+                acceptance_status: "EXECUTED_TEST_CHECKOUT_VERIFIED",
+                offer_id: result.offer_id,
+                session_id: result.session_id,
+                amount_total: result.amount_total,
+                currency: result.currency || "usd",
+                mode: result.mode,
+                subscription_id: result.subscription_id || null,
+                subscription_status: result.subscription_status || null,
+                stripe_mode: "TEST",
+                reconcile_source: "signed_in_stripe_retrieve",
+                customer_charged: false,
+                billing_authorized: false,
+                stripe_live_authorized: false,
+                executed_at: new Date().toISOString(),
+              },
+            }),
+          });
+        }
+        const label =
+          result.status === "reconciled"
+            ? `TEST payment reconciled · ${result.offer_id || "checkout"} · charged=false`
+            : result.status === "duplicate"
+              ? `TEST payment already reconciled · ${result.offer_id || "checkout"}`
+              : `TEST reconcile · ${result.reconciled || 0} updated · ${result.duplicates || 0} already done`;
+        setStatus(label);
+        setErr(false);
+        await refresh({ keepStatus: true });
+        params.delete("checkout");
+        params.delete("session_id");
+        const next = `${window.location.pathname}${params.toString() ? `?${params}` : ""}`;
+        window.history.replaceState({}, "", next);
+      } catch (e) {
+        if (cancelled) return;
+        setErr(true);
+        setStatus(e.message || "Failed to load");
+      } finally {
+        if (!cancelled) setBusy(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [refresh]);
 
   const leadOptions = useMemo(
@@ -580,7 +648,63 @@ export default function PilotPage() {
                     Execute {label} TEST
                   </button>
                 ))}
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      const knownPaid = [
+                        "cs_test_a0yDLBDYMDK1kyzvjRWW2z9CT3bDEvrsOODC6F1tsY0hI1hkZXxl72kOJ6",
+                        "cs_test_a0jLIS4EnpBEUFekk8VVCnWvsq88Xe0HL6cVz6Im8W7Xd2T4tXvkdnnKTG",
+                      ];
+                      const pending = await api("/api/checkout/reconcile", {
+                        method: "POST",
+                        body: JSON.stringify({}),
+                      });
+                      const known = await api("/api/checkout/reconcile", {
+                        method: "POST",
+                        body: JSON.stringify({ session_ids: knownPaid }),
+                      });
+                      setStatus(
+                        `Reconciled TEST · pending ${pending.reconciled || 0}/${pending.duplicates || 0} · known $49 ${known.reconciled || 0}/${known.duplicates || 0} · failed=${(pending.failed || 0) + (known.failed || 0)}`,
+                      );
+                    })
+                  }
+                >
+                  Reconcile pending TEST payments
+                </button>
               </div>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Checkout</th>
+                    <th>Pay status</th>
+                    <th>Amount</th>
+                    <th>Session</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(dash.checkouts || []).length === 0 ? (
+                    <tr>
+                      <td colSpan={4}>No TEST checkouts recorded.</td>
+                    </tr>
+                  ) : (
+                    dash.checkouts.map((row) => (
+                      <tr key={row.id}>
+                        <td>
+                          {row.offer_id}
+                          <br />
+                          <span className="hint">{row.status}</span>
+                        </td>
+                        <td>{row.payment_status}</td>
+                        <td>{row.amount_total != null ? `$${(Number(row.amount_total) / 100).toFixed(2)}` : "—"}</td>
+                        <td>{row.session_id}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
               <table>
                 <thead>
                   <tr>
@@ -608,8 +732,9 @@ export default function PilotPage() {
                 </tbody>
               </table>
               <p className="hint">
-                Stripe TEST uses FakeStripe unless owner binds <code>STRIPE_SECRET_KEY=sk_test_…</code>{" "}
-                and <code>NOVA_GROWTH_STRIPE_WEBHOOK_SECRET</code>. Live keys are rejected.
+                After Stripe TEST Checkout, return here signed-in to reconcile server-side (amount,
+                currency, offer, tenant). Private-host webhooks stay blocked by the apps gate; LIVE
+                billing and outreach remain off.
               </p>
             </article>
 

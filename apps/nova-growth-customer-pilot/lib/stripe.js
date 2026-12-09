@@ -182,3 +182,104 @@ export function verifyTestWebhook(payload, sigHeader, secret = webhookSecret()) 
     return crypto.timingSafeEqual(expected, provided);
   });
 }
+
+function requireTestStripeClient() {
+  const gate = stripeSecretConfigured();
+  if (gate.mode === "live_blocked") {
+    throw new Error("Stripe LIVE keys are hard-disabled for Growth pilot");
+  }
+  if (gate.mode !== "test_env_bound") {
+    throw new Error("Stripe TEST secret is not bound");
+  }
+  return new Stripe(stripeSecretKey(), {
+    apiVersion: "2025-02-24.acacia",
+  });
+}
+
+/** Server-side retrieve of a TEST Checkout Session (no LIVE). */
+export async function retrieveTestCheckoutSession(sessionId, { expandSubscription = true } = {}) {
+  if (!sessionId || typeof sessionId !== "string" || !sessionId.startsWith("cs_test_")) {
+    throw new Error("invalid_test_checkout_session_id");
+  }
+  const stripe = requireTestStripeClient();
+  const expand = expandSubscription ? ["subscription"] : [];
+  const session = await stripe.checkout.sessions.retrieve(
+    sessionId,
+    expand.length ? { expand } : undefined,
+  );
+  if (session.livemode === true) {
+    throw new Error("Stripe LIVE sessions are hard-disabled for Growth pilot");
+  }
+  return session;
+}
+
+/**
+ * Validate a retrieved Stripe session against the local checkout row / offer catalog.
+ */
+export function assertReconcileSession(session, { offerId, orgId, expectedAmount }) {
+  if (!session || session.object !== "checkout.session") {
+    throw Object.assign(new Error("invalid_checkout_session"), { status: 400, expose: true });
+  }
+  if (session.livemode === true) {
+    throw Object.assign(new Error("live_stripe_blocked"), { status: 403, expose: true });
+  }
+  if (!String(session.id || "").startsWith("cs_test_")) {
+    throw Object.assign(new Error("invalid_test_checkout_session_id"), { status: 400, expose: true });
+  }
+  if (session.status !== "complete") {
+    throw Object.assign(new Error("checkout_not_complete"), { status: 409, expose: true });
+  }
+  if (!["paid", "no_payment_required"].includes(String(session.payment_status))) {
+    throw Object.assign(new Error("payment_not_paid"), { status: 409, expose: true });
+  }
+  const currency = String(session.currency || "").toLowerCase();
+  if (currency !== "usd") {
+    throw Object.assign(new Error("currency_mismatch"), { status: 409, expose: true });
+  }
+  const meta = session.metadata || {};
+  const metaOffer = String(meta.nova_growth_offer_id || "");
+  const metaOrg = String(meta.nova_growth_scope || "");
+  if (metaOffer && metaOffer !== offerId) {
+    throw Object.assign(new Error("offer_mismatch"), { status: 409, expose: true });
+  }
+  if (metaOrg && metaOrg !== orgId) {
+    throw Object.assign(new Error("tenant_mismatch"), { status: 403, expose: true });
+  }
+  const expected = Number(expectedAmount ?? OFFER_PRICES[offerId]);
+  if (!Number.isFinite(expected) || Number(session.amount_total) !== expected) {
+    throw Object.assign(new Error("amount_mismatch"), { status: 409, expose: true });
+  }
+  const expectedMode = offerId === "growth_monthly_marketing_99" ? "subscription" : "payment";
+  if (String(session.mode) !== expectedMode) {
+    throw Object.assign(new Error("mode_mismatch"), { status: 409, expose: true });
+  }
+  let subscriptionStatus = null;
+  let subscriptionId = null;
+  if (expectedMode === "subscription") {
+    const sub = session.subscription;
+    if (!sub) {
+      throw Object.assign(new Error("subscription_missing"), { status: 409, expose: true });
+    }
+    if (typeof sub === "string") {
+      subscriptionId = sub;
+    } else {
+      subscriptionId = sub.id || null;
+      subscriptionStatus = sub.status || null;
+      if (sub.status && !["active", "trialing"].includes(String(sub.status))) {
+        throw Object.assign(new Error("subscription_not_active"), { status: 409, expose: true });
+      }
+    }
+  }
+  return {
+    sessionId: session.id,
+    offerId,
+    orgId,
+    amountTotal: session.amount_total,
+    currency,
+    mode: session.mode,
+    status: session.status,
+    paymentStatus: session.payment_status,
+    subscriptionId,
+    subscriptionStatus,
+  };
+}
