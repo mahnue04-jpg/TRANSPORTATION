@@ -100,6 +100,7 @@ def create_handoff(
         )
     except Exception:  # noqa: BLE001 — NCI must not block handoff create
         pass
+    db.commit()
     return result
 
 
@@ -146,6 +147,7 @@ def acknowledge_handoff(
         )
     except Exception:  # noqa: BLE001
         pass
+    db.commit()
     return result
 
 
@@ -180,4 +182,5 @@ def resolve_handoff(
         )
     except Exception:  # noqa: BLE001
         pass
+    db.commit()
     return result

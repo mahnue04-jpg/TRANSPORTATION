@@ -50,8 +50,28 @@ def test_commercial_products_aggregates_growth_and_optional_vl(memory, monkeypat
                     "timestamp": "2026-12-06T00:00:00+00:00",
                     "severity": "info",
                     "correlation_id": "cs_test_1",
-                    "operational_context": {"commercial_sale": "BLOCKED", "live_payments": False},
-                }
+                    "organization_id": org,
+                    "operational_context": {
+                        "organization_id": org,
+                        "commercial_sale": "BLOCKED",
+                        "live_payments": False,
+                    },
+                },
+                {
+                    "event_id": "vl-other-org",
+                    "event_type": "voiceledger.entitlement_issued",
+                    "timestamp": "2026-12-06T00:01:00+00:00",
+                    "severity": "info",
+                    "organization_id": "org-other",
+                    "operational_context": {"commercial_sale": "BLOCKED"},
+                },
+                {
+                    "event_id": "vl-no-org",
+                    "event_type": "voiceledger.entitlement_issued",
+                    "timestamp": "2026-12-06T00:02:00+00:00",
+                    "severity": "info",
+                    "operational_context": {"commercial_sale": "BLOCKED"},
+                },
             ]
         ),
         encoding="utf-8",

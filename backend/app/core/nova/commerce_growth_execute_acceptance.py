@@ -59,7 +59,7 @@ def execute_hosted_customer_acceptance(
             "EXECUTED_TEST_SUPERVISED" if executed else "EXECUTED_TEST_INCOMPLETE"
         ),
         "offer_id": inputs.request.offer_id,
-        "executed_at": datetime.now(timezone.utc).isoformat(),
+        "executed_at": now.astimezone(timezone.utc).isoformat(),
         "staging_host": staging_host.strip(),
         "stripe_mode": "TEST",
         "workflow_status": workflow.get("status"),

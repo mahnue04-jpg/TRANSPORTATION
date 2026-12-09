@@ -7,7 +7,7 @@ Audits record counts only — never personal data.
 from __future__ import annotations
 
 import os
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -83,6 +83,13 @@ def effective_retention_days() -> dict[str, int]:
 
 def _cutoff(days: int) -> datetime:
     return datetime.utcnow() - timedelta(days=int(days))
+
+
+def _utc_epoch_seconds(value: datetime) -> int:
+    """Interpret naive datetimes as UTC epoch seconds (not host local time)."""
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return int(value.timestamp())
 
 
 def preview_retention(
@@ -162,7 +169,7 @@ def preview_retention(
 
     rate_cut = _cutoff(days["rate_limit_counters"])
     # window_start is epoch seconds
-    rate_floor = int(rate_cut.timestamp())
+    rate_floor = _utc_epoch_seconds(rate_cut)
     rate_q = db.query(GaRateLimitCounter).filter(
         GaRateLimitCounter.organization_id == org,
         GaRateLimitCounter.window_start < rate_floor,
@@ -277,7 +284,7 @@ def execute_retention(
     ]
     deleted["audit_events"] = _delete_ids(GaAuditEvent, audit_ids)
 
-    rate_floor = int(_cutoff(days["rate_limit_counters"]).timestamp())
+    rate_floor = _utc_epoch_seconds(_cutoff(days["rate_limit_counters"]))
     rate_ids = [
         r[0]
         for r in db.query(GaRateLimitCounter.id)
