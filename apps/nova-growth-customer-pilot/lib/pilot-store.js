@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { sql } from "./db.js";
 import { DEPLOY_BUILT_AT, DEPLOY_SHA, DEPLOY_SHA_SHORT } from "./deploy-meta.js";
 import { exposeError } from "./errors.js";
-import { requireBoundedString } from "./fields.js";
+import { requireBoundedString, sealScorecard } from "./fields.js";
 import { createTestCheckoutSession, isKnownOffer } from "./stripe.js";
 
 const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
@@ -587,7 +587,7 @@ export async function saveFeedback(identity, { contactId, score, comment = "", r
 export async function storeAcceptance(identity, { offerId, evidenceKey, scorecard }) {
   const account = await requireLiveAccount(identity);
   if (!isKnownOffer(offerId)) throw exposeError("Unknown offer", 400);
-  const sessionId = requireBoundedString(scorecard?.session_id, "evidence_key");
+  const sessionId = requireBoundedString(scorecard?.session_id, "session_id");
   const checkout = await sql(
     `select session_id, offer_id, status, payment_status, simulation_only
      from pilot_checkouts where org_id=$1 and session_id=$2 and offer_id=$3`,
@@ -612,8 +612,7 @@ export async function storeAcceptance(identity, { offerId, evidenceKey, scorecar
     ? "EXECUTED_TEST_CHECKOUT_VERIFIED"
     : "EXECUTED_TEST_CHECKOUT_RECORDED";
   const rowId = id("acc");
-  const sealed = {
-    ...(scorecard || {}),
+  const { sealed, encoded } = sealScorecard(scorecard, {
     offer_id: offerId,
     session_id: sessionId,
     stripe_mode: "TEST",
@@ -624,11 +623,11 @@ export async function storeAcceptance(identity, { offerId, evidenceKey, scorecar
     customer_charged: false,
     billing_authorized: false,
     stripe_live_authorized: false,
-  };
+  });
   await sql(
     `insert into pilot_acceptance (id, org_id, offer_id, evidence_key, status, scorecard_json)
      values ($1,$2,$3,$4,$5,$6::jsonb)`,
-    [rowId, account.org_id, offerId, key, status, JSON.stringify(sealed)],
+    [rowId, account.org_id, offerId, key, status, encoded],
   );
   await addActivity(account.org_id, "acceptance", `Stored ${offerId} evidence`, {
     evidence_key: key,

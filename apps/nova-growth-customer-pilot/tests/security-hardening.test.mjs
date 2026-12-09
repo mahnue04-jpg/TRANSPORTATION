@@ -89,6 +89,41 @@ test("bounded string helper rejects empty required fields", () => {
   assert.equal(requireBoundedString(" Jordan ", "name"), "Jordan");
 });
 
+test("session_id validation uses the session_id field name", async () => {
+  const { storeAcceptance, createCheckout, discoverLead } = await import("../lib/pilot-store.js");
+  const a = {
+    kind: "person",
+    sub: `sess_${Date.now()}`,
+    email: "sess@example.invalid",
+    verified: true,
+  };
+  await discoverLead(a, {
+    name: "Sess",
+    email: `sess_${Date.now()}@biz.example`,
+    consent: true,
+  });
+  const checkout = await createCheckout(a, {
+    offerId: "growth_website_audit_49",
+    successUrl: "https://nova-growth-pilot.apps.grok.bot/?checkout=success",
+    cancelUrl: "https://nova-growth-pilot.apps.grok.bot/?checkout=cancel",
+  });
+  await assert.rejects(
+    () =>
+      storeAcceptance(a, {
+        offerId: "growth_website_audit_49",
+        evidenceKey: `ev-${checkout.session_id}`,
+        scorecard: {},
+      }),
+    /session_id_required/,
+  );
+});
+
+test("scorecard payload is size-capped", async () => {
+  const { sealScorecard, FIELD_LIMITS } = await import("../lib/fields.js");
+  const huge = { pad: "y".repeat(FIELD_LIMITS.scorecard_json_bytes) };
+  assert.throws(() => sealScorecard(huge, { offer_id: "x" }), /scorecard_too_large/);
+});
+
 test("multi-tenant cron isolates a failing tenant and continues", async () => {
   const stamp = Date.now();
   const healthy = identity(`cron_ok_${stamp}`);

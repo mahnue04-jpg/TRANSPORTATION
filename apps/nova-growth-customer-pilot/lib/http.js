@@ -20,10 +20,19 @@ export async function withIdentity(request, handler) {
   }
 }
 
+const MAX_JSON_BYTES = 16_384;
+
 export async function readJson(request) {
   try {
-    return await request.json();
-  } catch {
+    const raw = Buffer.from(await request.arrayBuffer());
+    if (raw.byteLength > MAX_JSON_BYTES) {
+      const { exposeError } = await import("./errors.js");
+      throw exposeError("request_body_too_large", 413);
+    }
+    if (!raw.byteLength) return {};
+    return JSON.parse(raw.toString("utf8"));
+  } catch (error) {
+    if (error?.expose) throw error;
     return {};
   }
 }

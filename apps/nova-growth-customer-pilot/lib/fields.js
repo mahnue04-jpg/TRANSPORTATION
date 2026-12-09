@@ -7,6 +7,8 @@ export const FIELD_LIMITS = Object.freeze({
   comment: 500,
   source: 64,
   evidence_key: 200,
+  session_id: 200,
+  scorecard_json_bytes: 8192,
 });
 
 export function requireBoundedString(value, field, { required = true, lower = false } = {}) {
@@ -17,4 +19,16 @@ export function requireBoundedString(value, field, { required = true, lower = fa
   if (required && !s) throw exposeError(`${field}_required`, 400);
   if (s.length > max) throw exposeError(`${field}_too_long`, 400);
   return s;
+}
+
+/** Seal a scorecard object under a hard JSON byte budget. */
+export function sealScorecard(scorecard, extras = {}) {
+  const base =
+    scorecard && typeof scorecard === "object" && !Array.isArray(scorecard) ? scorecard : {};
+  const sealed = { ...base, ...extras };
+  const encoded = JSON.stringify(sealed);
+  if (Buffer.byteLength(encoded, "utf8") > FIELD_LIMITS.scorecard_json_bytes) {
+    throw exposeError("scorecard_too_large", 400);
+  }
+  return { sealed, encoded };
 }
