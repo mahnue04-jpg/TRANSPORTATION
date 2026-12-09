@@ -4,6 +4,11 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 const metaUrl = new URL("../lib/deploy-meta.js", import.meta.url);
 const metaPath = metaUrl.pathname;
 
+if (process.env.DEPLOY_META_KEEP === "1" && existsSync(metaPath)) {
+  console.log("deploy-meta: keeping committed file (DEPLOY_META_KEEP=1)");
+  process.exit(0);
+}
+
 let sha = (process.env.NOVA_GROWTH_DEPLOY_SHA || "").trim();
 if (!sha) {
   try {
