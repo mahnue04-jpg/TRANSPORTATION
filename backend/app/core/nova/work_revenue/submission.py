@@ -9,7 +9,7 @@ owner's approval.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import timezone
 import re
 from typing import Any
 from urllib.parse import urlparse
@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from app.auth import UserContext
 from app.core.nova.work_revenue import service
 from app.core.nova.work_revenue.models import NovaWorkMaterial
+from app.core.nova.work_revenue.eligibility_guard import expired, target_blocker
 
 
 @dataclass(frozen=True)
@@ -123,13 +124,14 @@ def _materials_changed_after_approval(
 
 def _require_active_submission_target(opportunity: Any) -> None:
     """A saved approval cannot authorize an archived or expired opportunity."""
-    if getattr(opportunity, "archived", False):
-        raise service.NovaWorkError("Archived opportunity cannot be submitted", status_code=409)
-    deadline = getattr(opportunity, "application_deadline", None)
-    if isinstance(deadline, datetime):
-        deadline = deadline if deadline.tzinfo else deadline.replace(tzinfo=timezone.utc)
-        if deadline <= datetime.now(timezone.utc):
-            raise service.NovaWorkError("Opportunity deadline has passed", status_code=409)
+    reason = target_blocker(opportunity)
+    if reason:
+        raise service.NovaWorkError(reason + "; cannot be submitted", status_code=409)
+
+
+def _require_current_approval(application):
+    if expired(getattr(application, "expires_at", None)):
+        raise service.NovaWorkError("Application approval has expired", status_code=409)
 
 
 def submit_or_handoff(
@@ -153,6 +155,7 @@ def submit_or_handoff(
     )
 
     _require_active_submission_target(opportunity)
+    _require_current_approval(application)
     if application.externally_submitted or getattr(application, "manual_submission_recorded", False):
         raise service.NovaWorkError("Application is already externally submitted", status_code=409)
     if application.approval_state != "APPROVED" or not application.approved_for_future_submission:
@@ -350,6 +353,7 @@ def submit_via_confirmed_email(
         user=user,
     )
     _require_active_submission_target(opportunity)
+    _require_current_approval(application)
     if application.approval_state != "APPROVED" or not application.approved_for_future_submission:
         raise service.NovaWorkError("Owner approval is required before email submission", status_code=409)
     if application.externally_submitted or application.manual_submission_recorded:

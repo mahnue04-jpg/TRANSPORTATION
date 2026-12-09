@@ -1240,6 +1240,13 @@ def _application_owner_fact_catalog(
     return fact_catalog(applicant_party=applicant_party, stored=stored)
 
 
+def _require_application_target(opportunity):
+    from app.core.nova.work_revenue.eligibility_guard import target_blocker
+    reason = target_blocker(opportunity)
+    if reason:
+        raise NovaWorkError(reason + "; application blocked", status_code=409)
+
+
 def create_application(
     db: Session,
     payload: ApplicationCreate,
@@ -1248,8 +1255,7 @@ def create_application(
     user: UserContext,
 ) -> NovaWorkApplication:
     row = get_opportunity(db, payload.opportunity_id, organization_id=organization_id, user=user)
-    if row.status in {"NOT_QUALIFIED", "CLOSED", "REJECTED"}:
-        raise NovaWorkError("Cannot prepare an application for a closed or not-qualified opportunity")
+    _require_application_target(row)
     existing = (
         _app_query(db, organization_id, user)
         .filter(NovaWorkApplication.opportunity_id == row.opportunity_id)
@@ -1365,6 +1371,11 @@ def get_application_package_review(
         for row in materials
     ]
     review = review_application_package(_opportunity_payload(opportunity), material_payload)
+    from app.core.nova.work_revenue.eligibility_guard import target_blocker
+    reason = target_blocker(opportunity)
+    if reason:
+        review["status"] = "BLOCKED"
+        review["blockers"] = [*(review.get("blockers") or []), reason]
     eligibility = _with_capability(opportunity, _parse_qual(opportunity.qualification_json) or {})
     return {
         **review,
@@ -1443,6 +1454,8 @@ def decide_application(
         raise NovaWorkError("Owner decision requires READY_FOR_OWNER_REVIEW")
     if payload.decision not in {"APPROVED", "REJECTED", "NEEDS_CHANGES"}:
         raise NovaWorkError("Invalid owner decision")
+    if payload.decision == "APPROVED":
+        _require_application_target(get_opportunity(db, application.opportunity_id, organization_id=organization_id, user=user))
     previous = application.approval_state
     application.approval_state = payload.decision
     application.notes = sanitize_untrusted(payload.notes) or application.notes
@@ -1937,11 +1950,12 @@ def dashboard(db: Session, *, organization_id: str, user: UserContext) -> Dashbo
 
     real_outs = [item for item in outs if not _is_test_fixture(item)]
     test_outs = [item for item in outs if _is_test_fixture(item)]
+    from app.core.nova.work_revenue.eligibility_guard import target_blocker
     live_opportunity_list = [
         item
         for item in real_outs
         if not item.archived
-        and item.status not in {"CLOSED", "REJECTED"}
+        and (not target_blocker(item) or item.status in {"SUBMITTED", "FOLLOW_UP_DUE", "INTERVIEW", "OFFER", "WON"})
         and item.qualification_outcome != "INSUFFICIENT_INFORMATION"
         and ((item.qualification or {}).get("capability_classification")) not in {CANNOT_PERFORM, INSUFFICIENT_INFORMATION}
         and (item.lifecycle_outcome or "") not in {"NOT_SUITABLE", "PROHIBITED"}
@@ -1954,7 +1968,7 @@ def dashboard(db: Session, *, organization_id: str, user: UserContext) -> Dashbo
         for item in real_outs
         if item.status in {"DISCOVERED", "REVIEWING"}
         and item.qualification_outcome != "INSUFFICIENT_INFORMATION"
-        and not item.archived
+        and not target_blocker(item)
     ]
     qualified = []
     for item in live_opportunity_list:

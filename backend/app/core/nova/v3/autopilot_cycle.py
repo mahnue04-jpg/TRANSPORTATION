@@ -7,7 +7,6 @@ accepts contracts, or performs financial actions.
 from __future__ import annotations
 
 from typing import Any
-import re
 
 from sqlalchemy.orm import Session
 
@@ -27,6 +26,7 @@ from app.core.nova.v3.multi_source_discovery import (
 )
 from app.core.nova.v3.work_revenue_bridge import persist_ranked_jobs
 from app.core.nova.work_revenue.capability_first_discovery import generate_capability_first_queries
+from app.core.nova.work_revenue.eligibility_guard import regulated_role
 
 MAX_QUERIES = 5
 MAX_RESULTS_PER_QUERY = 10
@@ -37,8 +37,7 @@ MAX_PREPARED = 5
 def _mandatory_rejection(job: dict[str, Any]) -> str | None:
     """Explain hard blockers without treating scores as eligibility evidence."""
     qual = job.get("live_qualification") or {}
-    title = str(job.get("title") or "").lower()
-    if re.search(r"\b(?:veterinarians?|veterinary surgeon|physician|surgeon|registered nurse|licensed practical nurse|dentist|pharmacist)\b", title):
+    if regulated_role(job.get("title")):
         return "regulated_role_title"
     if qual.get("qualification_status") not in {OUTCOME_QUALIFIED, OUTCOME_NEEDS_OWNER_REVIEW}:
         return "not_qualified"
