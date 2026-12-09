@@ -265,9 +265,10 @@ def test_cancel_rebook_and_reschedule(db):
             day = candidate.strftime("%Y-%m-%d")
             break
     availability = svc.list_availability(org, service_code="consult", day=day)
-    assert len(availability["slots"]) >= 2
+    assert len(availability["slots"]) >= 3
     slot_a = availability["slots"][0]["starts_at_utc"]
-    slot_b = availability["slots"][1]["starts_at_utc"]
+    # slots[1] starts inside the trailing buffer of slots[0]
+    slot_b = availability["slots"][2]["starts_at_utc"]
 
     booked = svc.book_appointment(
         org,

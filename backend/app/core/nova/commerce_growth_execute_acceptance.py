@@ -5,7 +5,7 @@ Never enables live Stripe, outreach, or production deploy.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import timezone
 
 from .commerce_growth_customer_acceptance import prepare_hosted_customer_acceptance
 from .commerce_growth_test_workflows import (
@@ -59,7 +59,7 @@ def execute_hosted_customer_acceptance(
             "EXECUTED_TEST_SUPERVISED" if executed else "EXECUTED_TEST_INCOMPLETE"
         ),
         "offer_id": inputs.request.offer_id,
-        "executed_at": datetime.now(timezone.utc).isoformat(),
+        "executed_at": now.astimezone(timezone.utc).isoformat(),
         "staging_host": staging_host.strip(),
         "stripe_mode": "TEST",
         "workflow_status": workflow.get("status"),

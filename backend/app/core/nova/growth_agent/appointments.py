@@ -83,12 +83,14 @@ def assert_no_overlap(
     buffer_minutes: int = 0,
 ) -> None:
     start = _as_utc(starts_at_utc)
-    end = _as_utc(ends_at_utc) + timedelta(minutes=int(buffer_minutes))
+    end = _as_utc(ends_at_utc)
+    gap = timedelta(minutes=int(buffer_minutes))
     for appt in existing:
         if str(appt.get("status")) == "cancelled":
             continue
         a = _as_utc(appt["starts_at_utc"])
-        b = _as_utc(appt["ends_at_utc"])
+        # Same occupancy as slots_for_day: buffer trails the existing appointment.
+        b = _as_utc(appt["ends_at_utc"]) + gap
         if not (end <= a or start >= b):
             raise DoubleBookError("Requested slot overlaps an existing appointment")
 

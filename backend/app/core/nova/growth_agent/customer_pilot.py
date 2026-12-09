@@ -135,7 +135,6 @@ class CustomerPilotService:
                     "lead_state": "qualified",
                 }
             )
-        self.db.commit()
         self.growth.audit(
             org_id,
             action="pilot.lead_discovery",
@@ -145,6 +144,7 @@ class CustomerPilotService:
             summary=f"discovered={len(created)} duplicates={duplicates} opted_out={opted_out}",
             payload={"discovered": len(created), "duplicates": duplicates, "opted_out": opted_out},
         )
+        self.db.commit()
         return {
             "organization_id": org_id,
             "discovered_count": len(created),
@@ -261,7 +261,6 @@ class CustomerPilotService:
             },
         )
         self.db.add(log)
-        self.db.commit()
         self.growth.audit(
             org_id,
             action="pilot.two_hour_run",
@@ -271,6 +270,7 @@ class CustomerPilotService:
             summary=f"window={window_kind} followups={followups_queued}",
             payload={"run_id": log.id, "followups_queued": followups_queued},
         )
+        self.db.commit()
         return {
             "status": "SUCCEEDED",
             "run_id": log.id,
@@ -357,7 +357,6 @@ class CustomerPilotService:
             },
         )
         self.db.add(follow)
-        self.db.commit()
         self.growth.audit(
             org_id,
             action="pilot.feedback",
@@ -367,6 +366,7 @@ class CustomerPilotService:
             summary=f"score={score} repeat={bool(repeat_service_intent)}",
             payload={"feedback_id": row.id, "score": score, "follow_up_id": follow.id},
         )
+        self.db.commit()
         return {
             "feedback_id": row.id,
             "contact_id": contact_id,

@@ -45,8 +45,18 @@ def test_commercial_products_aggregates_growth_and_optional_vl(memory, monkeypat
         json.dumps(
             [
                 {
+                    "event_id": "vl-other",
+                    "event_type": "voiceledger.other_tenant",
+                    "organization_id": "org-other-tenant",
+                    "timestamp": "2026-12-05T00:00:00+00:00",
+                    "severity": "info",
+                    "correlation_id": "cs_test_other",
+                    "operational_context": {"commercial_sale": "BLOCKED", "live_payments": False},
+                },
+                {
                     "event_id": "vl-1",
                     "event_type": "voiceledger.entitlement_issued",
+                    "organization_id": org,
                     "timestamp": "2026-12-06T00:00:00+00:00",
                     "severity": "info",
                     "correlation_id": "cs_test_1",

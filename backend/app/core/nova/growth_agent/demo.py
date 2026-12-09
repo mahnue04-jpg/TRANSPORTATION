@@ -114,10 +114,11 @@ def run_synthetic_demo(db: Session, *, organization_id: str, owner_user_id: str)
             day = candidate.strftime("%Y-%m-%d")
             break
     availability = svc.list_availability(organization_id, service_code="inspect", day=day)
-    if not availability["slots"] or len(availability["slots"]) < 2:
-        raise RuntimeError("Synthetic demo expected at least two availability slots")
+    if not availability["slots"] or len(availability["slots"]) < 3:
+        raise RuntimeError("Synthetic demo expected at least three availability slots")
     slot = availability["slots"][0]
-    slot_b = availability["slots"][1]
+    # slots[1] starts inside the trailing buffer of slots[0]
+    slot_b = availability["slots"][2]
     booking = svc.book_appointment(
         organization_id,
         contact_id=chat1["contact_id"],

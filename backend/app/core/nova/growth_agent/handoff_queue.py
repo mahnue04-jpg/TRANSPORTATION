@@ -87,6 +87,7 @@ def create_handoff(
     db.add(row)
     db.flush()
     result = _row_dict(row)
+    db.commit()
     try:
         from app.core.nova.growth_agent.nci_bridge import publish_growth_activity
 
@@ -94,7 +95,7 @@ def create_handoff(
             org_id,
             action="handoff.create",
             entity_type="handoff",
-            entity_id=row.id,
+            entity_id=result["id"],
             summary=summary or reason,
             payload={"channel": channel, "priority": priority, "reason": reason},
         )
@@ -133,6 +134,7 @@ def acknowledge_handoff(
     row.acknowledged_at = _utcnow()
     db.flush()
     result = _row_dict(row)
+    db.commit()
     try:
         from app.core.nova.growth_agent.nci_bridge import publish_growth_activity
 
@@ -140,7 +142,7 @@ def acknowledge_handoff(
             org_id,
             action="handoff.acknowledge",
             entity_type="handoff",
-            entity_id=row.id,
+            entity_id=result["id"],
             summary="Handoff acknowledged",
             payload={"actor_user_id": actor_user_id},
         )
@@ -167,6 +169,7 @@ def resolve_handoff(
     row.resolved_at = _utcnow()
     db.flush()
     result = _row_dict(row)
+    db.commit()
     try:
         from app.core.nova.growth_agent.nci_bridge import publish_growth_activity
 
@@ -174,7 +177,7 @@ def resolve_handoff(
             org_id,
             action="handoff.resolve",
             entity_type="handoff",
-            entity_id=row.id,
+            entity_id=result["id"],
             summary="Handoff resolved",
             payload={"actor_user_id": actor_user_id},
         )

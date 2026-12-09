@@ -16,9 +16,22 @@ from app.core.nova.event_bus import nova_event_bus
 from app.core.nova.event_models import utc_now_iso
 
 
-def _vl_events_from_report_path(limit: int = 40) -> list[dict[str, Any]]:
+def _vl_event_organization_id(event: dict[str, Any]) -> str:
+    direct = event.get("organization_id")
+    if direct:
+        return str(direct).strip()
+    ctx = event.get("operational_context")
+    if isinstance(ctx, dict) and ctx.get("organization_id"):
+        return str(ctx.get("organization_id")).strip()
+    return ""
+
+
+def _vl_events_from_report_path(organization_id: str, limit: int = 40) -> list[dict[str, Any]]:
     raw = (os.environ.get("NOVA_NCI_REPORT_PATH") or "").strip()
     if not raw:
+        return []
+    org = str(organization_id or "").strip()
+    if not org:
         return []
     path = Path(raw)
     if not path.is_file():
@@ -29,8 +42,12 @@ def _vl_events_from_report_path(limit: int = 40) -> list[dict[str, Any]]:
         return []
     if not isinstance(loaded, list):
         return []
-    # Newest last in file; present newest first.
-    rows = [dict(item) for item in loaded if isinstance(item, dict)]
+    # Newest last in file; present newest first. Host file is not tenant-scoped.
+    rows = [
+        dict(item)
+        for item in loaded
+        if isinstance(item, dict) and _vl_event_organization_id(item) == org
+    ]
     return list(reversed(rows))[: max(1, int(limit))]
 
 
@@ -177,7 +194,7 @@ def commercial_products_report(
     events = nova_event_bus.replay_events(organization_id, limit=max(1, min(200, int(limit))))
     growth = _classify_growth_events(events)
     durable = _durable_growth_records(db, organization_id) if db is not None else None
-    vl_events = _vl_events_from_report_path(limit=40)
+    vl_events = _vl_events_from_report_path(organization_id, limit=40)
     vl_safe = [
         {
             "event_id": e.get("event_id"),

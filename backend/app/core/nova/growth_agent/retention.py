@@ -7,7 +7,7 @@ Audits record counts only — never personal data.
 from __future__ import annotations
 
 import os
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -85,6 +85,15 @@ def _cutoff(days: int) -> datetime:
     return datetime.utcnow() - timedelta(days=int(days))
 
 
+def _rate_floor(days: int) -> int:
+    """UTC epoch seconds for a retention cutoff.
+
+    ``_cutoff`` is naive UTC. ``datetime.timestamp()`` treats naive values as
+    local time, which shifts ``GaRateLimitCounter.window_start`` (UTC epoch).
+    """
+    return int(_cutoff(days).replace(tzinfo=timezone.utc).timestamp())
+
+
 def preview_retention(
     db: Session,
     organization_id: str,
@@ -160,9 +169,8 @@ def preview_retention(
         "would_delete": min(audit_q.count(), limit),
     }
 
-    rate_cut = _cutoff(days["rate_limit_counters"])
-    # window_start is epoch seconds
-    rate_floor = int(rate_cut.timestamp())
+    # window_start is UTC epoch seconds
+    rate_floor = _rate_floor(days["rate_limit_counters"])
     rate_q = db.query(GaRateLimitCounter).filter(
         GaRateLimitCounter.organization_id == org,
         GaRateLimitCounter.window_start < rate_floor,
@@ -277,7 +285,7 @@ def execute_retention(
     ]
     deleted["audit_events"] = _delete_ids(GaAuditEvent, audit_ids)
 
-    rate_floor = int(_cutoff(days["rate_limit_counters"]).timestamp())
+    rate_floor = _rate_floor(days["rate_limit_counters"])
     rate_ids = [
         r[0]
         for r in db.query(GaRateLimitCounter.id)

@@ -106,11 +106,16 @@ function renderLeads() {
       btn.className = "secondary";
       btn.style.marginTop = "8px";
       btn.addEventListener("click", async () => {
-        lead.do_not_contact = true;
-        lead.lead_state = "closed";
-        await save();
-        renderAll();
-        setStatus(`Opted out ${lead.email}.`);
+        try {
+          requireLive();
+          lead.do_not_contact = true;
+          lead.lead_state = "closed";
+          await save();
+          renderAll();
+          setStatus(`Opted out ${lead.email}.`);
+        } catch (err) {
+          setStatus(err.message || String(err), false);
+        }
       });
       node.append(btn);
     }
@@ -165,7 +170,7 @@ function renderAppointments() {
     meta.className = "meta";
     meta.textContent = `lead ${appt.contact_id}`;
     node.append(meta);
-    if (appt.status === "booked") {
+    if (appt.status === "booked" || appt.status === "rescheduled") {
       const row = document.createElement("div");
       row.className = "row";
       const reschedule = document.createElement("button");
@@ -173,23 +178,38 @@ function renderAppointments() {
       reschedule.className = "secondary";
       reschedule.textContent = "Reschedule +1 day";
       reschedule.addEventListener("click", async () => {
-        const next = new Date(appt.starts_at);
-        next.setDate(next.getDate() + 1);
-        appt.starts_at = next.toISOString();
-        appt.status = "rescheduled";
-        await save();
-        renderAll();
-        setStatus("Appointment rescheduled.");
+        try {
+          requireLive();
+          const next = new Date(appt.starts_at);
+          next.setDate(next.getDate() + 1);
+          const startsAt = next.toISOString();
+          const overlap = state.appointments.some(
+            (a) => a !== appt && a.status !== "cancelled" && a.starts_at === startsAt
+          );
+          if (overlap) throw new Error("Double-book prevented for that slot.");
+          appt.starts_at = startsAt;
+          appt.status = "rescheduled";
+          await save();
+          renderAll();
+          setStatus("Appointment rescheduled.");
+        } catch (err) {
+          setStatus(err.message || String(err), false);
+        }
       });
       const cancel = document.createElement("button");
       cancel.type = "button";
       cancel.className = "danger";
       cancel.textContent = "Cancel";
       cancel.addEventListener("click", async () => {
-        appt.status = "cancelled";
-        await save();
-        renderAll();
-        setStatus("Appointment cancelled.");
+        try {
+          requireLive();
+          appt.status = "cancelled";
+          await save();
+          renderAll();
+          setStatus("Appointment cancelled.");
+        } catch (err) {
+          setStatus(err.message || String(err), false);
+        }
       });
       row.append(reschedule, cancel);
       node.append(row);
