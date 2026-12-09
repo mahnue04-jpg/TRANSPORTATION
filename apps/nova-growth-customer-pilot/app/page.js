@@ -775,6 +775,23 @@ export default function PilotPage() {
                 >
                   Demonstrate discovery + enterprise
                 </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      const result = await api("/api/commercial/complete", {
+                        method: "POST",
+                        body: JSON.stringify({}),
+                      });
+                      setStatus(
+                        `Commercial verification complete · $49 verified=${result.acceptance?.verified ?? 0}/dup=${result.acceptance?.duplicates ?? 0}/skipped_expired=${result.acceptance?.skipped_expired ?? 0} · $99 ${result.subscription?.subscription_status || "n/a"} · demo outreach=${result.demo?.outreach_draft_status || "n/a"} · enterprise=${result.demo?.enterprise_readback?.connected ? "connected" : "local"} · new_purchase=false · contacted=false`,
+                      );
+                    })
+                  }
+                >
+                  Complete commercial verification
+                </button>
               </div>
               <table>
                 <thead>

@@ -1659,3 +1659,24 @@ export async function demonstrateCommercialReadiness(identity) {
     billing_authorized: false,
   };
 }
+
+/**
+ * Single signed-in pack: $49 acceptance backfill + existing $99 verify + commercial demo.
+ * No new Stripe purchases.
+ */
+export async function completeCommercialVerification(identity) {
+  const acceptance = await backfillVerifiedAcceptance(identity, {});
+  const subscription = await verifyExistingSubscriptionLifecycle(identity, {});
+  const demo = await demonstrateCommercialReadiness(identity);
+  return {
+    status: "complete",
+    acceptance,
+    subscription,
+    demo,
+    new_purchase: false,
+    customer_charged: false,
+    billing_authorized: false,
+    stripe_live_authorized: false,
+    automatic_outreach_authorized: false,
+  };
+}

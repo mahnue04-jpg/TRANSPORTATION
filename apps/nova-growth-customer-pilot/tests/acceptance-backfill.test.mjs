@@ -9,6 +9,7 @@ import {
 } from "../lib/known-test-sessions.js";
 import {
   backfillVerifiedAcceptance,
+  completeCommercialVerification,
   demonstrateCommercialReadiness,
   ensureAccount,
   storeAcceptance,
@@ -157,4 +158,59 @@ test("commercial readiness demonstration discovers, dedupes, prepares outreach, 
   assert.equal(first.stripe_live_authorized, false);
   assert.ok(first.enterprise_readback);
   assert.equal(typeof first.enterprise_readback.connected, "boolean");
+});
+
+test("complete commercial verification pack stays purchase-free with durable $49/$99 rows", async () => {
+  const person = identity(`acc_pack_${Date.now()}`);
+  const account = await ensureAccount(person);
+  const paid49 = `cs_test_pack_49_${Date.now()}`;
+  await sql(
+    `insert into pilot_checkouts
+      (id, org_id, offer_id, session_id, status, payment_status, amount_total, simulation_only, metadata_json, webhook_event_id)
+     values ($1,$2,'growth_website_audit_49',$3,'reconciled','paid',4900,false,'{}'::jsonb,$4)`,
+    [`co_pack49_${Date.now()}`, account.org_id, paid49, `reconcile_${paid49}`],
+  );
+  await sql(
+    `insert into pilot_checkouts
+      (id, org_id, offer_id, session_id, status, payment_status, amount_total, simulation_only, metadata_json, webhook_event_id)
+     values ($1,$2,'growth_monthly_marketing_99',$3,'reconciled','paid',9900,false,$4::jsonb,$5)
+     on conflict (org_id, session_id) do update
+       set status='reconciled', payment_status='paid', amount_total=9900,
+           offer_id='growth_monthly_marketing_99', metadata_json=excluded.metadata_json`,
+    [
+      `co_pack99_${Date.now()}`,
+      account.org_id,
+      KNOWN_PAID_MONTHLY_99_SESSION,
+      JSON.stringify({
+        subscription_id: KNOWN_ACTIVE_MONTHLY_99_SUBSCRIPTION,
+        subscription_status: "active",
+      }),
+      `reconcile_${KNOWN_PAID_MONTHLY_99_SESSION}`,
+    ],
+  );
+  const prev = process.env.STRIPE_SECRET_KEY;
+  delete process.env.STRIPE_SECRET_KEY;
+  try {
+    // Pack uses known $49 list by default; seed those as reconciled for this org too.
+    for (const sid of KNOWN_PAID_AUDIT_49_SESSIONS) {
+      await sql(
+        `insert into pilot_checkouts
+          (id, org_id, offer_id, session_id, status, payment_status, amount_total, simulation_only, metadata_json, webhook_event_id)
+         values ($1,$2,'growth_website_audit_49',$3,'reconciled','paid',4900,false,'{}'::jsonb,$4)
+         on conflict (org_id, session_id) do update
+           set status='reconciled', payment_status='paid'`,
+        [`co_${sid.slice(-10)}_${Date.now()}`, account.org_id, sid, `reconcile_${sid}`],
+      );
+    }
+    const out = await completeCommercialVerification(person);
+    assert.equal(out.status, "complete");
+    assert.equal(out.new_purchase, false);
+    assert.equal(out.customer_charged, false);
+    assert.ok(out.acceptance.verified + out.acceptance.duplicates >= 2);
+    assert.equal(out.subscription.new_purchase, false);
+    assert.equal(out.demo.customer_contacted, false);
+  } finally {
+    if (prev !== undefined) process.env.STRIPE_SECRET_KEY = prev;
+    else delete process.env.STRIPE_SECRET_KEY;
+  }
 });
