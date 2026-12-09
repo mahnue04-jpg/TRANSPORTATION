@@ -2,12 +2,20 @@ import { toClientError } from "../../../../lib/errors.js";
 import { applyWebhook } from "../../../../lib/pilot-store.js";
 import { verifyTestWebhook, webhookConfigured } from "../../../../lib/stripe.js";
 
+export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
+
 const MAX_WEBHOOK_BYTES = 16_384;
 const ALLOWED_EVENT_TYPES = new Set([
   "checkout.session.completed",
   "checkout.session.async_payment_succeeded",
 ]);
 
+/**
+ * Intentionally unauthenticated at the app layer: Stripe POSTs have no Cursor
+ * session. Auth is Stripe-Signature + TEST-only + event allowlist. The private
+ * app host must list this path in cursor-app.json public_paths.
+ */
 export async function POST(request) {
   if (!webhookConfigured()) {
     return Response.json({ error: "webhook_not_configured" }, { status: 503 });
