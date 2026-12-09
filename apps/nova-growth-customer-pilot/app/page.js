@@ -538,6 +538,15 @@ export default function PilotPage() {
                           method: "POST",
                           body: JSON.stringify({ offer_id: offerId }),
                         });
+                        if (checkout.stripe_api_called && !checkout.simulation_only) {
+                          const target = new URL(checkout.checkout_url);
+                          if (target.protocol !== "https:" || target.hostname !== "checkout.stripe.com" || target.username || target.password || target.port) {
+                            throw new Error("Invalid Stripe TEST checkout URL");
+                          }
+                          setStatus("Opening Stripe TEST checkout · payment not yet verified");
+                          window.location.assign(target.href);
+                          return;
+                        }
                         await api("/api/acceptance", {
                           method: "POST",
                           body: JSON.stringify({
