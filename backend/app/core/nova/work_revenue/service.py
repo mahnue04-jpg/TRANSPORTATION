@@ -1255,6 +1255,8 @@ def create_application(
     user: UserContext,
 ) -> NovaWorkApplication:
     row = get_opportunity(db, payload.opportunity_id, organization_id=organization_id, user=user)
+    if row.status in {"NOT_QUALIFIED", "CLOSED", "REJECTED"}:
+        raise NovaWorkError("Cannot prepare an application for a closed or not-qualified opportunity")
     _require_application_target(row)
     existing = (
         _app_query(db, organization_id, user)
