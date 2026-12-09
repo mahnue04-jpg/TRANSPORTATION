@@ -7,6 +7,7 @@ export const FIELD_LIMITS = Object.freeze({
   comment: 500,
   source: 64,
   evidence_key: 200,
+  session_id: 200,
 });
 
 export function requireBoundedString(value, field, { required = true, lower = false } = {}) {

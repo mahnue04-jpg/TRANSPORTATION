@@ -587,7 +587,7 @@ export async function saveFeedback(identity, { contactId, score, comment = "", r
 export async function storeAcceptance(identity, { offerId, evidenceKey, scorecard }) {
   const account = await requireLiveAccount(identity);
   if (!isKnownOffer(offerId)) throw exposeError("Unknown offer", 400);
-  const sessionId = requireBoundedString(scorecard?.session_id, "evidence_key");
+  const sessionId = requireBoundedString(scorecard?.session_id, "session_id");
   const checkout = await sql(
     `select session_id, offer_id, status, payment_status, simulation_only
      from pilot_checkouts where org_id=$1 and session_id=$2 and offer_id=$3`,
