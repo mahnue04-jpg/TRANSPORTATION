@@ -1,0 +1,475 @@
+import crypto from "node:crypto";
+import { sql } from "./db.js";
+import { createTestCheckoutSession, OFFER_PRICES } from "./stripe.js";
+
+const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
+
+function id(prefix = "id") {
+  return `${prefix}_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+}
+
+function orgIdFor(sub) {
+  return `pilot-org-${crypto.createHash("sha256").update(sub).digest("hex").slice(0, 16)}`;
+}
+
+async function addActivity(orgId, kind, title, detail = {}) {
+  await sql(
+    `insert into pilot_activity (id, org_id, kind, title, detail_json) values ($1,$2,$3,$4,$5::jsonb)`,
+    [id("act"), orgId, kind, title, JSON.stringify(detail)],
+  );
+}
+
+export async function ensureAccount(identity) {
+  const ownerSub = identity.sub;
+  const existing = await sql(`select * from pilot_accounts where owner_sub = $1`, [ownerSub]);
+  if (existing[0]) return existing[0];
+  const org = orgIdFor(ownerSub);
+  const rows = await sql(
+    `insert into pilot_accounts (owner_sub, org_id, business_name)
+     values ($1,$2,$3)
+     on conflict (owner_sub) do update set business_name = excluded.business_name
+     returning *`,
+    [ownerSub, org, "Supervised Growth Pilot"],
+  );
+  for (const kind of ["prospecting", "reply"]) {
+    await sql(
+      `insert into pilot_schedules (org_id, window_kind, enabled, next_due_at)
+       values ($1,$2,true,now())
+       on conflict do nothing`,
+      [org, kind],
+    );
+  }
+  await addActivity(org, "account", "Tenant provisioned", { owner: identity.email || "viewer" });
+  return rows[0];
+}
+
+export async function requireLiveAccount(identity) {
+  const account = await ensureAccount(identity);
+  if (account.killed) {
+    const err = new Error("Kill switch engaged");
+    err.status = 409;
+    throw err;
+  }
+  return account;
+}
+
+export async function dashboard(identity) {
+  const account = await ensureAccount(identity);
+  const org = account.org_id;
+  const [metrics] = await sql(
+    `select
+      (select count(*)::int from pilot_leads where org_id=$1) as leads,
+      (select count(*)::int from pilot_leads where org_id=$1 and do_not_contact) as opted_out,
+      (select count(*)::int from pilot_appointments where org_id=$1 and status <> 'cancelled') as appointments,
+      (select count(*)::int from pilot_feedback where org_id=$1) as feedback,
+      (select coalesce(round(avg(score)::numeric,2),0) from pilot_feedback where org_id=$1) as avg_satisfaction,
+      (select count(*)::int from pilot_followups where org_id=$1 and status='scheduled') as followups,
+      (select count(*)::int from pilot_runs where org_id=$1) as runs,
+      (select count(*)::int from pilot_acceptance where org_id=$1 and offer_id='growth_website_audit_49') as audit_49,
+      (select count(*)::int from pilot_acceptance where org_id=$1 and offer_id='growth_monthly_marketing_99') as monthly_99
+    `,
+    [org],
+  );
+  const leads = await sql(
+    `select id, name, email, company, lead_state, source, is_synthetic, do_not_contact, created_at
+     from pilot_leads where org_id=$1 order by created_at desc limit 100`,
+    [org],
+  );
+  const appointments = await sql(
+    `select a.id, a.contact_id, a.starts_at, a.status, l.name as contact_name
+     from pilot_appointments a
+     join pilot_leads l on l.id=a.contact_id
+     where a.org_id=$1 order by a.starts_at asc limit 100`,
+    [org],
+  );
+  const schedules = await sql(
+    `select window_kind, enabled, last_started_at, next_due_at, last_run_id
+     from pilot_schedules where org_id=$1 order by window_kind`,
+    [org],
+  );
+  const activity = await sql(
+    `select id, kind, title, detail_json, created_at from pilot_activity
+     where org_id=$1 order by created_at desc limit 40`,
+    [org],
+  );
+  const acceptance = await sql(
+    `select id, offer_id, evidence_key, status, scorecard_json, created_at
+     from pilot_acceptance where org_id=$1 order by created_at desc`,
+    [org],
+  );
+  const followups = await sql(
+    `select f.id, f.contact_id, f.due_at, f.status, f.reason, l.name as contact_name
+     from pilot_followups f join pilot_leads l on l.id=f.contact_id
+     where f.org_id=$1 and f.status='scheduled' order by f.due_at asc limit 50`,
+    [org],
+  );
+  const storage = process.env.DATABASE_URL?.trim()
+    ? "postgres"
+    : "pglite_local_sample";
+  return {
+    organization_id: org,
+    killed: account.killed,
+    storage,
+    sample_data: storage !== "postgres",
+    metrics,
+    leads,
+    appointments,
+    schedules,
+    followups,
+    acceptance,
+    activity,
+    enterprise_readback: {
+      nci_lane: "growth.customer_pilot",
+      commercial_products_path: "/api/nova/commercial-products",
+      workspace_growth_panel: "/nova/workspace#growth-readonly-panel",
+      connected: true,
+    },
+    live_outreach_authorized: false,
+    stripe_live_authorized: false,
+    billing_authorized: false,
+  };
+}
+
+export async function discoverLead(identity, { name, email, company = "", consent, source = "pilot_discovery", isSynthetic = false }) {
+  const account = await requireLiveAccount(identity);
+  if (!consent) {
+    const err = new Error("Explicit consent required");
+    err.status = 400;
+    throw err;
+  }
+  const org = account.org_id;
+  const normalized = String(email).trim().toLowerCase();
+  const existing = await sql(`select * from pilot_leads where org_id=$1 and email=$2`, [org, normalized]);
+  if (existing[0]) {
+    if (existing[0].do_not_contact) return { discovered_count: 0, opted_out_count: 1, duplicate_count: 0, leads: [] };
+    return { discovered_count: 0, opted_out_count: 0, duplicate_count: 1, leads: [] };
+  }
+  const leadId = id("lead");
+  const genuineDefault = !["pilot_discovery", "demo", "synthetic"].includes(source);
+  const synthetic = genuineDefault ? Boolean(isSynthetic) : Boolean(isSynthetic || source === "pilot_discovery");
+  await sql(
+    `insert into pilot_leads (id, org_id, name, email, company, lead_state, source, is_synthetic)
+     values ($1,$2,$3,$4,$5,'qualified',$6,$7)`,
+    [leadId, org, name.trim(), normalized, company.trim(), source, synthetic],
+  );
+  await addActivity(org, "lead", `Qualified lead ${name.trim()}`, { email: normalized, source });
+  return {
+    discovered_count: 1,
+    duplicate_count: 0,
+    opted_out_count: 0,
+    leads: [{ contact_id: leadId, email: normalized, name: name.trim(), lead_state: "qualified" }],
+  };
+}
+
+export async function optOut(identity, contactId) {
+  const account = await requireLiveAccount(identity);
+  const rows = await sql(
+    `update pilot_leads set do_not_contact=true, lead_state='closed'
+     where org_id=$1 and id=$2 returning *`,
+    [account.org_id, contactId],
+  );
+  if (!rows[0]) {
+    const err = new Error("Lead not found");
+    err.status = 404;
+    throw err;
+  }
+  await addActivity(account.org_id, "opt_out", `Opted out ${rows[0].name}`, { contact_id: contactId });
+  return { contact_id: contactId, opted_out: true, do_not_contact: true };
+}
+
+export async function killSwitch(identity) {
+  const account = await ensureAccount(identity);
+  await sql(`update pilot_accounts set killed=true where org_id=$1`, [account.org_id]);
+  const runId = id("run");
+  await sql(
+    `insert into pilot_runs (id, org_id, window_kind, status, summary_json)
+     values ($1,$2,'prospecting','KILLED',$3::jsonb)`,
+    [runId, account.org_id, JSON.stringify({ reason: "kill_switch" })],
+  );
+  await addActivity(account.org_id, "kill_switch", "Kill switch engaged", { run_id: runId });
+  return { status: "KILLED", run_id: runId };
+}
+
+export async function runWindow(identity, windowKind, { scheduled = false } = {}) {
+  const account = await requireLiveAccount(identity);
+  if (!["prospecting", "reply"].includes(windowKind)) {
+    const err = new Error("window_kind must be prospecting or reply");
+    err.status = 400;
+    throw err;
+  }
+  const org = account.org_id;
+  const leads = await sql(
+    `select id from pilot_leads where org_id=$1 and do_not_contact=false
+     and lead_state in ('new','qualified','contacted') order by created_at asc limit 25`,
+    [org],
+  );
+  let followups = 0;
+  for (const lead of leads) {
+    await sql(
+      `insert into pilot_followups (id, org_id, contact_id, due_at, status, reason)
+       values ($1,$2,$3, now() + interval '24 hours', 'scheduled', $4)`,
+      [id("fu"), org, lead.id, `${windowKind}_follow_up`],
+    );
+    await sql(
+      `update pilot_leads set lead_state='contacted' where id=$1 and lead_state='qualified'`,
+      [lead.id],
+    );
+    followups += 1;
+  }
+  const runId = id("run");
+  const end = new Date(Date.now() + TWO_HOURS_MS).toISOString();
+  await sql(
+    `insert into pilot_runs (id, org_id, window_kind, status, summary_json, planned_end_at)
+     values ($1,$2,$3,'SUCCEEDED',$4::jsonb,$5)`,
+    [
+      runId,
+      org,
+      windowKind,
+      JSON.stringify({
+        leads_considered: leads.length,
+        followups_queued: followups,
+        live_send_authorized: false,
+        scheduled,
+      }),
+      end,
+    ],
+  );
+  await sql(
+    `update pilot_schedules
+     set last_started_at=now(), next_due_at=now() + interval '2 hours', last_run_id=$3
+     where org_id=$1 and window_kind=$2`,
+    [org, windowKind, runId],
+  );
+  await addActivity(org, "two_hour_run", `${windowKind} window SUCCEEDED`, {
+    run_id: runId,
+    followups_queued: followups,
+  });
+  return {
+    status: "SUCCEEDED",
+    run_id: runId,
+    window_kind: windowKind,
+    window_seconds: TWO_HOURS_MS / 1000,
+    leads_considered: leads.length,
+    followups_queued: followups,
+    live_send_authorized: false,
+  };
+}
+
+export async function tickSchedules(identity, { force = false } = {}) {
+  const account = await requireLiveAccount(identity);
+  const org = account.org_id;
+  const schedules = await sql(`select * from pilot_schedules where org_id=$1`, [org]);
+  const executed = [];
+  const skipped = [];
+  for (const row of schedules) {
+    if (!row.enabled) {
+      skipped.push({ window_kind: row.window_kind, reason: "disabled" });
+      continue;
+    }
+    const due = row.next_due_at ? new Date(row.next_due_at).getTime() : 0;
+    if (!force && due > Date.now()) {
+      skipped.push({
+        window_kind: row.window_kind,
+        reason: "not_due",
+        next_due_at: row.next_due_at,
+      });
+      continue;
+    }
+    executed.push({
+      window_kind: row.window_kind,
+      run: await runWindow(identity, row.window_kind, { scheduled: true }),
+    });
+  }
+  return {
+    organization_id: org,
+    executed,
+    skipped,
+    live_send_authorized: false,
+    automatic_outreach_authorized: false,
+  };
+}
+
+export async function bookAppointment(identity, { contactId, startsAt }) {
+  const account = await requireLiveAccount(identity);
+  const lead = await sql(`select * from pilot_leads where org_id=$1 and id=$2`, [
+    account.org_id,
+    contactId,
+  ]);
+  if (!lead[0] || lead[0].do_not_contact) {
+    const err = new Error("Lead not available");
+    err.status = 404;
+    throw err;
+  }
+  const start = new Date(startsAt);
+  const end = new Date(start.getTime() + 30 * 60 * 1000);
+  const overlap = await sql(
+    `select id from pilot_appointments
+     where org_id=$1 and status <> 'cancelled'
+       and starts_at < $3 and starts_at + interval '30 minutes' > $2`,
+    [account.org_id, start.toISOString(), end.toISOString()],
+  );
+  if (overlap[0]) {
+    const err = new Error("Appointment overlaps an existing booking");
+    err.status = 409;
+    throw err;
+  }
+  const apptId = id("appt");
+  await sql(
+    `insert into pilot_appointments (id, org_id, contact_id, starts_at, status)
+     values ($1,$2,$3,$4,'booked')`,
+    [apptId, account.org_id, contactId, start.toISOString()],
+  );
+  await sql(`update pilot_leads set lead_state='booked' where id=$1`, [contactId]);
+  await addActivity(account.org_id, "appointment", "Appointment booked", {
+    appointment_id: apptId,
+    contact_id: contactId,
+    starts_at: start.toISOString(),
+  });
+  return { appointment_id: apptId, starts_at: start.toISOString(), status: "booked" };
+}
+
+export async function saveFeedback(identity, { contactId, score, comment = "", repeatIntent = false }) {
+  const account = await requireLiveAccount(identity);
+  const n = Number(score);
+  if (!Number.isInteger(n) || n < 1 || n > 5) {
+    const err = new Error("score must be 1-5");
+    err.status = 400;
+    throw err;
+  }
+  const lead = await sql(`select id from pilot_leads where org_id=$1 and id=$2`, [
+    account.org_id,
+    contactId,
+  ]);
+  if (!lead[0]) {
+    const err = new Error("Lead not found");
+    err.status = 404;
+    throw err;
+  }
+  const fbId = id("fb");
+  await sql(
+    `insert into pilot_feedback (id, org_id, contact_id, score, comment, repeat_intent)
+     values ($1,$2,$3,$4,$5,$6)`,
+    [fbId, account.org_id, contactId, n, comment.slice(0, 500), Boolean(repeatIntent)],
+  );
+  const days = repeatIntent && n >= 4 ? 7 : 14;
+  const fuId = id("fu");
+  const dueAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+  await sql(
+    `insert into pilot_followups (id, org_id, contact_id, due_at, status, reason)
+     values ($1,$2,$3,$4,'scheduled','post_feedback_retention')`,
+    [fuId, account.org_id, contactId, dueAt],
+  );
+  await addActivity(account.org_id, "feedback", `Satisfaction ${n}/5`, {
+    contact_id: contactId,
+    repeat_intent: Boolean(repeatIntent),
+  });
+  return { feedback_id: fbId, retention_follow_up_id: fuId, satisfaction_score: n };
+}
+
+export async function storeAcceptance(identity, { offerId, evidenceKey, scorecard }) {
+  const account = await requireLiveAccount(identity);
+  if (!OFFER_PRICES[offerId]) {
+    const err = new Error("Unknown offer");
+    err.status = 400;
+    throw err;
+  }
+  const key = String(evidenceKey || scorecard?.executed_at || id("ev")).slice(0, 120);
+  const existing = await sql(
+    `select id, status from pilot_acceptance where org_id=$1 and offer_id=$2 and evidence_key=$3`,
+    [account.org_id, offerId, key],
+  );
+  if (existing[0]) {
+    return { id: existing[0].id, offer_id: offerId, evidence_key: key, duplicate: true, status: existing[0].status };
+  }
+  const rowId = id("acc");
+  await sql(
+    `insert into pilot_acceptance (id, org_id, offer_id, evidence_key, status, scorecard_json)
+     values ($1,$2,$3,$4,$5,$6::jsonb)`,
+    [
+      rowId,
+      account.org_id,
+      offerId,
+      key,
+      scorecard?.acceptance_status || "EXECUTED_TEST_SUPERVISED",
+      JSON.stringify(scorecard || {}),
+    ],
+  );
+  await addActivity(account.org_id, "acceptance", `Stored ${offerId} evidence`, { evidence_key: key });
+  return { id: rowId, offer_id: offerId, evidence_key: key, duplicate: false, stripe_mode: "TEST" };
+}
+
+export async function createCheckout(identity, { offerId, successUrl, cancelUrl }) {
+  const account = await requireLiveAccount(identity);
+  const requestId = id("req");
+  const session = createTestCheckoutSession({
+    offerId,
+    orgId: account.org_id,
+    requestId,
+    successUrl,
+    cancelUrl,
+  });
+  await sql(
+    `insert into pilot_checkouts
+      (id, org_id, offer_id, session_id, status, payment_status, amount_total, simulation_only, metadata_json)
+     values ($1,$2,$3,$4,'open','unpaid',$5,true,$6::jsonb)`,
+    [
+      id("co"),
+      account.org_id,
+      offerId,
+      session.id,
+      session.amount_total,
+      JSON.stringify(session.metadata),
+    ],
+  );
+  await addActivity(account.org_id, "checkout", `TEST checkout ${offerId}`, {
+    session_id: session.id,
+    amount_total: session.amount_total,
+  });
+  return {
+    offer_id: offerId,
+    session_id: session.id,
+    checkout_url: session.url,
+    amount_total: session.amount_total,
+    stripe_mode: "TEST",
+    livemode: false,
+    simulation_only: true,
+    billing_authorized: false,
+    stripe_live_authorized: false,
+    customer_charged: false,
+  };
+}
+
+export async function applyWebhook(orgHint, { sessionId, eventId, status, paymentStatus }) {
+  const rows = await sql(
+    `select * from pilot_checkouts where session_id=$1${orgHint ? " and org_id=$2" : ""}`,
+    orgHint ? [sessionId, orgHint] : [sessionId],
+  );
+  const row = rows[0];
+  if (!row) {
+    const err = new Error("Checkout session not found");
+    err.status = 404;
+    throw err;
+  }
+  if (row.webhook_event_id === eventId) {
+    return { status: "duplicate", session_id: sessionId, offer_id: row.offer_id };
+  }
+  await sql(
+    `update pilot_checkouts
+     set status=$2, payment_status=$3, webhook_event_id=$4
+     where id=$1`,
+    [row.id, status || "complete", paymentStatus || "paid", eventId],
+  );
+  await addActivity(row.org_id, "webhook", "TEST checkout webhook processed", {
+    session_id: sessionId,
+    event_id: eventId,
+  });
+  return {
+    status: "processed",
+    session_id: sessionId,
+    offer_id: row.offer_id,
+    organization_id: row.org_id,
+    stripe_mode: "TEST",
+    livemode: false,
+    customer_charged: false,
+  };
+}

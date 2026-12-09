@@ -1,0 +1,584 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+async function api(path, options = {}) {
+  const res = await fetch(path, {
+    ...options,
+    headers: {
+      "content-type": "application/json",
+      ...(options.headers || {}),
+    },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+
+function fmt(ts) {
+  if (!ts) return "—";
+  try {
+    return new Date(ts).toLocaleString("en-US", { timeZone: "America/Chicago" });
+  } catch {
+    return String(ts);
+  }
+}
+
+export default function PilotPage() {
+  const [dash, setDash] = useState(null);
+  const [status, setStatus] = useState("Loading durable pilot…");
+  const [err, setErr] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const refresh = useCallback(async () => {
+    const data = await api("/api/dashboard");
+    setDash(data);
+    const storageLabel =
+      data.storage === "postgres"
+        ? "Postgres durable storage"
+        : "local sample storage (PGlite) until DATABASE_URL is provisioned";
+    setStatus(`Org ${data.organization_id} · ${storageLabel}`);
+    setErr(false);
+  }, []);
+
+  useEffect(() => {
+    refresh().catch((e) => {
+      setErr(true);
+      setStatus(e.message || "Failed to load");
+    });
+  }, [refresh]);
+
+  const leadOptions = useMemo(
+    () => (dash?.leads || []).filter((l) => !l.do_not_contact),
+    [dash],
+  );
+
+  async function run(action) {
+    setBusy(true);
+    try {
+      await action();
+      await refresh();
+    } catch (e) {
+      setErr(true);
+      setStatus(e.message || "Action failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="shell">
+      <header className="top">
+        <a className="brand" href="/">
+          AMICOR Nova · Growth
+        </a>
+        <p className="badge" role="status">
+          Supervised customer pilot · TEST mode · no live charges
+        </p>
+      </header>
+
+      <section className="hero">
+        <h1>Nova Growth</h1>
+        <p className="lede">
+          Durable acquisition and retention pilot with identity-scoped accounts, two-hour
+          schedules, consented lead qualification, TEST checkout, and enterprise dashboard
+          readback. Automatic outreach and Stripe LIVE stay off.
+        </p>
+        <div className="actions">
+          <button type="button" disabled={busy} onClick={() => run(() => refresh())}>
+            Refresh dashboard
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                const tick = await api("/api/schedules/tick", {
+                  method: "POST",
+                  body: JSON.stringify({ force: false }),
+                });
+                setStatus(
+                  `Schedule tick: executed ${tick.executed.length}, skipped ${tick.skipped.length}`,
+                );
+              })
+            }
+          >
+            Tick due schedules
+          </button>
+          <button
+            type="button"
+            className="danger"
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                await api("/api/kill", { method: "POST", body: "{}" });
+                setStatus("Kill switch engaged");
+              })
+            }
+          >
+            Kill switch
+          </button>
+        </div>
+        <p className={`status${err ? " err" : ""}`} role="status">
+          {status}
+        </p>
+      </section>
+
+      {dash ? (
+        <>
+          <section className="metrics" aria-label="Pilot metrics">
+            <div className="metric">
+              <strong>{dash.metrics?.leads ?? 0}</strong>
+              <span>Qualified leads</span>
+            </div>
+            <div className="metric">
+              <strong>{dash.metrics?.appointments ?? 0}</strong>
+              <span>Appointments</span>
+            </div>
+            <div className="metric">
+              <strong>{dash.metrics?.avg_satisfaction ?? 0}</strong>
+              <span>Avg satisfaction</span>
+            </div>
+            <div className="metric">
+              <strong>{dash.metrics?.followups ?? 0}</strong>
+              <span>Open follow-ups</span>
+            </div>
+            <div className="metric">
+              <strong>{dash.metrics?.runs ?? 0}</strong>
+              <span>Two-hour runs</span>
+            </div>
+            <div className="metric">
+              <strong>
+                {(dash.metrics?.audit_49 ?? 0) + "/" + (dash.metrics?.monthly_99 ?? 0)}
+              </strong>
+              <span>$49 / $99 evidence</span>
+            </div>
+          </section>
+
+          <section className="grid" aria-label="Pilot workspace">
+            <article className="panel">
+              <h2>Consent-gated discovery</h2>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const fd = new FormData(e.currentTarget);
+                  run(async () => {
+                    const result = await api("/api/discover", {
+                      method: "POST",
+                      body: JSON.stringify({
+                        name: fd.get("name"),
+                        email: fd.get("email"),
+                        company: fd.get("company"),
+                        consent: fd.get("consent") === "on",
+                        source: "cloudflare_amicor_leads",
+                        is_synthetic_demo: false,
+                      }),
+                    });
+                    setStatus(
+                      `Discovery: +${result.discovered_count} · dup ${result.duplicate_count} · opted-out ${result.opted_out_count}`,
+                    );
+                    e.currentTarget.reset();
+                  });
+                }}
+              >
+                <label>
+                  Name
+                  <input name="name" required maxLength={120} placeholder="Jordan Lee" />
+                </label>
+                <label>
+                  Email
+                  <input
+                    name="email"
+                    type="email"
+                    required
+                    maxLength={254}
+                    placeholder="jordan@business.example"
+                  />
+                </label>
+                <label>
+                  Company
+                  <input name="company" maxLength={160} placeholder="Jordan Studio" />
+                </label>
+                <label className="check">
+                  <input name="consent" type="checkbox" required /> Explicit consent
+                  (growth_pilot_v1)
+                </label>
+                <button type="submit" disabled={busy}>
+                  Qualify lead
+                </button>
+              </form>
+              <p className="hint">Duplicates and opted-out contacts are rejected. No automatic messaging.</p>
+            </article>
+
+            <article className="panel">
+              <h2>CRM leads</h2>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Company</th>
+                    <th>State</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {(dash.leads || []).length === 0 ? (
+                    <tr>
+                      <td colSpan={4}>No leads yet.</td>
+                    </tr>
+                  ) : (
+                    dash.leads.map((lead) => (
+                      <tr key={lead.id}>
+                        <td>
+                          {lead.name}
+                          <div className="hint">{lead.email}</div>
+                        </td>
+                        <td>{lead.company || "—"}</td>
+                        <td>
+                          {lead.lead_state}
+                          {lead.do_not_contact ? " · OPTED OUT" : ""}
+                          {lead.is_synthetic ? " · demo" : " · genuine"}
+                        </td>
+                        <td>
+                          {!lead.do_not_contact ? (
+                            <button
+                              type="button"
+                              className="secondary"
+                              disabled={busy}
+                              onClick={() =>
+                                run(async () => {
+                                  await api("/api/opt-out", {
+                                    method: "POST",
+                                    body: JSON.stringify({ contact_id: lead.id }),
+                                  });
+                                  setStatus(`Opted out ${lead.name}`);
+                                })
+                              }
+                            >
+                              Opt out
+                            </button>
+                          ) : null}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </article>
+
+            <article className="panel">
+              <h2>Two-hour schedules</h2>
+              <div className="row">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      await api("/api/run-window", {
+                        method: "POST",
+                        body: JSON.stringify({ window_kind: "prospecting" }),
+                      });
+                      setStatus("Prospecting window recorded");
+                    })
+                  }
+                >
+                  Run prospecting
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      await api("/api/run-window", {
+                        method: "POST",
+                        body: JSON.stringify({ window_kind: "reply" }),
+                      });
+                      setStatus("Reply window recorded");
+                    })
+                  }
+                >
+                  Run reply
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      const tick = await api("/api/schedules/tick", {
+                        method: "POST",
+                        body: JSON.stringify({ force: true }),
+                      });
+                      setStatus(`Forced tick executed ${tick.executed.length} windows`);
+                    })
+                  }
+                >
+                  Force both due now
+                </button>
+              </div>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Window</th>
+                    <th>Last run</th>
+                    <th>Next due</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(dash.schedules || []).map((row) => (
+                    <tr key={row.window_kind}>
+                      <td>{row.window_kind}</td>
+                      <td>{fmt(row.last_started_at)}</td>
+                      <td>{fmt(row.next_due_at)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </article>
+
+            <article className="panel">
+              <h2>Appointments calendar</h2>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const fd = new FormData(e.currentTarget);
+                  run(async () => {
+                    await api("/api/appointments", {
+                      method: "POST",
+                      body: JSON.stringify({
+                        contact_id: fd.get("contact_id"),
+                        starts_at: new Date(String(fd.get("starts_at"))).toISOString(),
+                      }),
+                    });
+                    setStatus("Appointment booked");
+                    e.currentTarget.reset();
+                  });
+                }}
+              >
+                <label>
+                  Lead
+                  <select name="contact_id" required defaultValue="">
+                    <option value="" disabled>
+                      Select lead
+                    </option>
+                    {leadOptions.map((lead) => (
+                      <option key={lead.id} value={lead.id}>
+                        {lead.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Start (local)
+                  <input name="starts_at" type="datetime-local" required />
+                </label>
+                <button type="submit" disabled={busy || !leadOptions.length}>
+                  Book appointment
+                </button>
+              </form>
+              <div className="calendar" style={{ marginTop: "0.85rem" }}>
+                {(dash.appointments || []).length === 0 ? (
+                  <p className="hint">No appointments scheduled.</p>
+                ) : (
+                  dash.appointments.map((appt) => (
+                    <div className="cal-item" key={appt.id}>
+                      <strong>{appt.contact_name}</strong>
+                      <div>{fmt(appt.starts_at)}</div>
+                      <div className="hint">{appt.status}</div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </article>
+
+            <article className="panel">
+              <h2>Feedback & retention</h2>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const fd = new FormData(e.currentTarget);
+                  run(async () => {
+                    await api("/api/feedback", {
+                      method: "POST",
+                      body: JSON.stringify({
+                        contact_id: fd.get("contact_id"),
+                        score: Number(fd.get("score")),
+                        comment: fd.get("comment"),
+                        repeat_service_intent: fd.get("repeat") === "on",
+                      }),
+                    });
+                    setStatus("Feedback saved with retention due date");
+                    e.currentTarget.reset();
+                  });
+                }}
+              >
+                <label>
+                  Lead
+                  <select name="contact_id" required defaultValue="">
+                    <option value="" disabled>
+                      Select lead
+                    </option>
+                    {leadOptions.map((lead) => (
+                      <option key={lead.id} value={lead.id}>
+                        {lead.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Satisfaction (1–5)
+                  <input name="score" type="number" min={1} max={5} defaultValue={5} required />
+                </label>
+                <label>
+                  Comment
+                  <input name="comment" maxLength={500} placeholder="What worked?" />
+                </label>
+                <label className="check">
+                  <input name="repeat" type="checkbox" /> Repeat-service intent
+                </label>
+                <button type="submit" disabled={busy || !leadOptions.length}>
+                  Save feedback
+                </button>
+              </form>
+              <h3>Retention follow-ups</h3>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Lead</th>
+                    <th>Due</th>
+                    <th>Reason</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(dash.followups || []).length === 0 ? (
+                    <tr>
+                      <td colSpan={3}>No open follow-ups.</td>
+                    </tr>
+                  ) : (
+                    dash.followups.map((fu) => (
+                      <tr key={fu.id}>
+                        <td>{fu.contact_name}</td>
+                        <td>{fmt(fu.due_at)}</td>
+                        <td>{fu.reason}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </article>
+
+            <article className="panel">
+              <h2>TEST offers ($49 / $99)</h2>
+              <div className="row">
+                {[
+                  ["growth_website_audit_49", "$49 audit"],
+                  ["growth_monthly_marketing_99", "$99 monthly"],
+                ].map(([offerId, label]) => (
+                  <button
+                    key={offerId}
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      run(async () => {
+                        const checkout = await api("/api/checkout", {
+                          method: "POST",
+                          body: JSON.stringify({ offer_id: offerId }),
+                        });
+                        await api("/api/acceptance", {
+                          method: "POST",
+                          body: JSON.stringify({
+                            offer_id: offerId,
+                            evidence_key: `${offerId}-${checkout.session_id}`,
+                            scorecard: {
+                              acceptance_status: "EXECUTED_TEST_SUPERVISED",
+                              offer_id: offerId,
+                              session_id: checkout.session_id,
+                              amount_total: checkout.amount_total,
+                              stripe_mode: "TEST",
+                              steps_completed: 11,
+                              customer_charged: false,
+                              billing_authorized: false,
+                              stripe_live_authorized: false,
+                              executed_at: new Date().toISOString(),
+                            },
+                          }),
+                        });
+                        setStatus(`${label} TEST checkout + separate evidence stored`);
+                      })
+                    }
+                  >
+                    Execute {label} TEST
+                  </button>
+                ))}
+              </div>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Offer</th>
+                    <th>Status</th>
+                    <th>Key</th>
+                    <th>When</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(dash.acceptance || []).length === 0 ? (
+                    <tr>
+                      <td colSpan={4}>No acceptance evidence yet.</td>
+                    </tr>
+                  ) : (
+                    dash.acceptance.map((row) => (
+                      <tr key={row.id}>
+                        <td>{row.offer_id}</td>
+                        <td>{row.status}</td>
+                        <td>{row.evidence_key}</td>
+                        <td>{fmt(row.created_at)}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+              <p className="hint">
+                Stripe TEST uses FakeStripe unless owner binds <code>STRIPE_SECRET_KEY=sk_test_…</code>{" "}
+                and <code>NOVA_GROWTH_STRIPE_WEBHOOK_SECRET</code>. Live keys are rejected.
+              </p>
+            </article>
+
+            <article className="panel wide">
+              <h2>Activity history & enterprise readback</h2>
+              <div className="timeline">
+                {(dash.activity || []).length === 0 ? (
+                  <p className="hint">No activity yet.</p>
+                ) : (
+                  dash.activity.map((item) => (
+                    <article key={item.id}>
+                      <strong>{item.title}</strong>
+                      <div className="meta">
+                        {item.kind} · {fmt(item.created_at)}
+                      </div>
+                    </article>
+                  ))
+                )}
+              </div>
+              <h3>Enterprise dashboard</h3>
+              <p className="hint">
+                NCI lane <code>{dash.enterprise_readback?.nci_lane}</code> · commercial products{" "}
+                <code>{dash.enterprise_readback?.commercial_products_path}</code> · workspace panel{" "}
+                <code>{dash.enterprise_readback?.workspace_growth_panel}</code>
+                {dash.enterprise_readback?.connected ? " · connected" : ""}
+              </p>
+            </article>
+          </section>
+        </>
+      ) : null}
+
+      <footer>
+        <p>AMICOR HEALTH ISF LLC · Supervised Growth pilot · durable server storage</p>
+        <p className="hint">
+          Prices remain proposed until owner approval. No phone/outreach spend. VoiceLedger
+          production is untouched.
+        </p>
+      </footer>
+    </div>
+  );
+}

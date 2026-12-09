@@ -205,3 +205,188 @@ def test_feedback_sets_retention_due_dates(db_session):
     assert followups[0]["reason"] == "post_feedback_retention"
     listed = pilot.list_feedback(ORG_A)
     assert listed[0]["comment"] == "Great consult"
+
+
+def test_schedules_tick_independent_windows_and_not_due(db_session):
+    growth = GrowthAgentService(db_session)
+    _activate(growth, ORG_A)
+    pilot = CustomerPilotService(db_session)
+    pilot.discover_leads(
+        ORG_A,
+        actor_id="owner-1",
+        prospects=[{"name": "Sam", "email": "sam@example.invalid", "consent": True}],
+    )
+    now = datetime(2026, 12, 9, 12, 0, tzinfo=timezone.utc)
+    first = pilot.tick_schedules(ORG_A, actor_id="owner-1", now=now, force=True)
+    assert len(first["executed"]) == 2
+    kinds = {item["window_kind"] for item in first["executed"]}
+    assert kinds == {"prospecting", "reply"}
+    assert first["live_send_authorized"] is False
+    second = pilot.tick_schedules(ORG_A, actor_id="owner-1", now=now)
+    assert second["executed"] == []
+    assert all(item["reason"] == "not_due" for item in second["skipped"])
+    later = datetime(2026, 12, 9, 14, 0, tzinfo=timezone.utc)
+    third = pilot.tick_schedules(ORG_A, actor_id="owner-1", now=later)
+    assert len(third["executed"]) == 2
+
+
+def test_discover_from_inquiries_marks_genuine_and_dedupes(db_session):
+    growth = GrowthAgentService(db_session)
+    _activate(growth, ORG_A)
+    pilot = CustomerPilotService(db_session)
+    result = pilot.discover_from_inquiries(
+        ORG_A,
+        actor_id="owner-1",
+        inquiries=[
+            {
+                "name": "Jordan Genuine",
+                "email": "jordan@biz.example",
+                "company": "Jordan LLC",
+                "consent": True,
+                "source_system": "cloudflare_amicor_leads",
+                "is_synthetic": False,
+            },
+            {
+                "name": "No Consent",
+                "email": "nope@biz.example",
+                "consent": False,
+                "source_system": "cloudflare_amicor_leads",
+            },
+        ],
+    )
+    assert result["discovered_count"] == 1
+    assert result["source"] == "website_inquiry_qualification"
+    from app.core.nova.growth_agent.models import GaContact, GaLeadEvent
+
+    contact = db_session.query(GaContact).filter_by(organization_id=ORG_A).one()
+    assert contact.is_synthetic_demo is False
+    event = (
+        db_session.query(GaLeadEvent)
+        .filter_by(organization_id=ORG_A, contact_id=contact.id, event_type="discovered_qualified")
+        .one()
+    )
+    assert event.payload_json.get("source") == "cloudflare_amicor_leads"
+    again = pilot.discover_from_inquiries(
+        ORG_A,
+        actor_id="owner-1",
+        inquiries=[
+            {
+                "name": "Jordan Genuine",
+                "email": "jordan@biz.example",
+                "consent": True,
+                "source_system": "cloudflare_amicor_leads",
+                "is_synthetic": False,
+            }
+        ],
+    )
+    assert again["duplicate_count"] == 1
+
+
+def test_test_checkout_webhook_and_separate_acceptance_evidence(db_session):
+    import json
+    from app.core.nova.growth_agent.pilot_stripe import (
+        FakeGrowthPilotStripeClient,
+        set_growth_pilot_stripe_override,
+        sign_test_webhook,
+    )
+
+    growth = GrowthAgentService(db_session)
+    _activate(growth, ORG_A)
+    pilot = CustomerPilotService(db_session)
+    fake = FakeGrowthPilotStripeClient()
+    set_growth_pilot_stripe_override(fake)
+    try:
+        checkout49 = pilot.create_test_checkout(
+            ORG_A,
+            actor_id="owner-1",
+            offer_id="growth_website_audit_49",
+            success_url="https://example.invalid/ok",
+            cancel_url="https://example.invalid/cancel",
+        )
+        checkout99 = pilot.create_test_checkout(
+            ORG_A,
+            actor_id="owner-1",
+            offer_id="growth_monthly_marketing_99",
+            success_url="https://example.invalid/ok",
+            cancel_url="https://example.invalid/cancel",
+        )
+        assert checkout49["amount_total"] == 4900
+        assert checkout99["amount_total"] == 9900
+        assert checkout49["stripe_live_authorized"] is False
+        body = {
+            "id": "evt_test_1",
+            "livemode": False,
+            "type": "checkout.session.completed",
+            "data": {
+                "object": {
+                    "id": checkout49["session_id"],
+                    "status": "complete",
+                    "payment_status": "paid",
+                    "livemode": False,
+                }
+            },
+        }
+        raw = json.dumps(body).encode("utf-8")
+        sig = sign_test_webhook(payload=raw, secret=fake.webhook_secret)
+        processed = pilot.apply_test_webhook(payload=raw, sig_header=sig, organization_id=ORG_A)
+        assert processed["status"] == "processed"
+        dup = pilot.apply_test_webhook(payload=raw, sig_header=sig, organization_id=ORG_A)
+        assert dup["status"] == "duplicate"
+        e49 = pilot.store_acceptance_evidence(
+            ORG_A,
+            offer_id="growth_website_audit_49",
+            scorecard={"acceptance_status": "EXECUTED_TEST_SUPERVISED", "executed_at": "2026-12-09T01:00:00Z"},
+            evidence_key="owner-browser-49",
+        )
+        e99 = pilot.store_acceptance_evidence(
+            ORG_A,
+            offer_id="growth_monthly_marketing_99",
+            scorecard={"acceptance_status": "EXECUTED_TEST_SUPERVISED", "executed_at": "2026-12-09T02:00:00Z"},
+            evidence_key="owner-browser-99",
+        )
+        assert e49["duplicate"] is False
+        assert e99["duplicate"] is False
+        listed = pilot.list_acceptance_evidence(ORG_A)
+        assert listed["audit_49_count"] == 1
+        assert listed["monthly_99_count"] == 1
+        dash = pilot.dashboard(ORG_A)
+        assert dash["metrics"]["acceptance_audit_49"] == 1
+        assert dash["metrics"]["acceptance_monthly_99"] == 1
+        assert dash["enterprise_readback"]["connected"] is True
+        assert isinstance(dash["activity"], list)
+    finally:
+        set_growth_pilot_stripe_override(None)
+
+
+def test_persistence_restart_opt_out_kill_switch(db_session):
+    """Simulate restart by re-binding a new service on the same DB engine."""
+    growth = GrowthAgentService(db_session)
+    _activate(growth, ORG_A)
+    pilot = CustomerPilotService(db_session)
+    discovered = pilot.discover_leads(
+        ORG_A,
+        actor_id="owner-1",
+        prospects=[{"name": "Pat", "email": "pat@example.invalid", "consent": True}],
+    )
+    contact_id = discovered["leads"][0]["contact_id"]
+    engine = db_session.get_bind()
+    db_session.commit()
+    Session = sessionmaker(bind=engine)
+    session2 = Session()
+    try:
+        pilot2 = CustomerPilotService(session2)
+        assert pilot2.dashboard(ORG_A)["leads"] == 1
+        pilot2.opt_out_lead(ORG_A, contact_id, actor_id="owner-1")
+        now = datetime(2026, 12, 9, 18, 0, tzinfo=timezone.utc)
+        killed = pilot2.run_two_hour_window(
+            ORG_A, actor_id="owner-1", window_kind="prospecting", now=now, kill_switch=True
+        )
+        assert killed["status"] == "KILLED"
+        with pytest.raises(GrowthAgentError):
+            pilot2.discover_leads(
+                ORG_A,
+                actor_id="owner-1",
+                prospects=[{"name": "New", "email": "new@example.invalid", "consent": True}],
+            )
+    finally:
+        session2.close()

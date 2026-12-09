@@ -596,6 +596,80 @@ class GaPilotRunLog(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
 
 
+class GaPilotScheduleState(Base):
+    """Independent two-hour prospecting/reply schedule clocks per tenant."""
+
+    __tablename__ = "nova_ga_pilot_schedule_state"
+    __table_args__ = (
+        UniqueConstraint(
+            "organization_id",
+            "window_kind",
+            name="uq_nova_ga_pilot_schedule_org_kind",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    organization_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    window_kind: Mapped[str] = mapped_column(String(40), nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    last_started_at_utc: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    next_due_at_utc: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    last_run_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    meta_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow, onupdate=_utcnow)
+
+
+class GaPilotAcceptanceEvidence(Base):
+    """Separate durable evidence rows for $49 audit and $99 monthly TEST offers."""
+
+    __tablename__ = "nova_ga_pilot_acceptance_evidence"
+    __table_args__ = (
+        UniqueConstraint(
+            "organization_id",
+            "offer_id",
+            "evidence_key",
+            name="uq_nova_ga_pilot_acceptance_offer_key",
+        ),
+        Index("ix_nova_ga_pilot_acceptance_org", "organization_id", "offer_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    organization_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    offer_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    evidence_key: Mapped[str] = mapped_column(String(120), nullable=False)
+    status: Mapped[str] = mapped_column(String(80), nullable=False)
+    scorecard_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    stripe_mode: Mapped[str] = mapped_column(String(20), nullable=False, default="TEST")
+    stripe_live_authorized: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
+
+
+class GaPilotCheckoutSession(Base):
+    """TEST-only Growth pilot checkout sessions (FakeStripe or sk_test_ env)."""
+
+    __tablename__ = "nova_ga_pilot_checkout_sessions"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "session_id", name="uq_nova_ga_pilot_checkout_session"),
+        Index("ix_nova_ga_pilot_checkout_org", "organization_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    organization_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    offer_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    session_id: Mapped[str] = mapped_column(String(120), nullable=False)
+    status: Mapped[str] = mapped_column(String(40), nullable=False, default="open")
+    payment_status: Mapped[str] = mapped_column(String(40), nullable=False, default="unpaid")
+    amount_total: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    currency: Mapped[str] = mapped_column(String(10), nullable=False, default="usd")
+    livemode: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    simulation_only: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    metadata_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    webhook_event_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow, onupdate=_utcnow)
+
+
 GROWTH_AGENT_TABLES = (
     GaBusinessProfile.__table__,
     GaWidgetInstallation.__table__,
@@ -625,6 +699,9 @@ GROWTH_AGENT_TABLES = (
     GaCustomerFeedback.__table__,
     GaRetentionFollowUp.__table__,
     GaPilotRunLog.__table__,
+    GaPilotScheduleState.__table__,
+    GaPilotAcceptanceEvidence.__table__,
+    GaPilotCheckoutSession.__table__,
 )
 
 LEAD_STATES = ("new", "contacted", "qualified", "booked", "closed")

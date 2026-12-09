@@ -18,9 +18,13 @@ from app.core.nova.growth_agent.schemas import (
     BookIn,
     ConsentIn,
     LeadUpdateIn,
+    PilotAcceptanceStoreIn,
+    PilotCheckoutIn,
     PilotDiscoverIn,
+    PilotDiscoverInquiriesIn,
     PilotFeedbackIn,
     PilotOptOutIn,
+    PilotScheduleTickIn,
     PilotTwoHourIn,
     ProfileUpsertIn,
     RescheduleIn,
@@ -731,6 +735,125 @@ def pilot_retention_followups(
             _org(user, organization_id), status=status, limit=limit
         )
     }
+
+
+@router.get("/pilot/schedules")
+def pilot_schedules(
+    organization_id: str | None = None,
+    user: UserContext = Depends(require_growth_owner),
+    pilot=Depends(_pilot),
+) -> dict[str, Any]:
+    return {"schedules": pilot.list_schedules(_org(user, organization_id))}
+
+
+@router.post("/pilot/schedules/tick")
+def pilot_schedules_tick(
+    body: PilotScheduleTickIn,
+    user: UserContext = Depends(require_growth_owner),
+    pilot=Depends(_pilot),
+) -> dict[str, Any]:
+    try:
+        return pilot.tick_schedules(
+            _org(user, body.organization_id),
+            actor_id=user.user_id,
+            force=bool(body.force),
+        )
+    except GrowthAgentError as exc:
+        _handle(exc)
+        raise
+
+
+@router.post("/pilot/discover-inquiries")
+def pilot_discover_inquiries(
+    body: PilotDiscoverInquiriesIn,
+    user: UserContext = Depends(require_growth_owner),
+    pilot=Depends(_pilot),
+) -> dict[str, Any]:
+    try:
+        return pilot.discover_from_inquiries(
+            _org(user, body.organization_id),
+            actor_id=user.user_id,
+            inquiries=list(body.inquiries or []),
+        )
+    except GrowthAgentError as exc:
+        _handle(exc)
+        raise
+
+
+@router.post("/pilot/checkout/test")
+def pilot_checkout_test(
+    body: PilotCheckoutIn,
+    user: UserContext = Depends(require_growth_owner),
+    pilot=Depends(_pilot),
+) -> dict[str, Any]:
+    try:
+        return pilot.create_test_checkout(
+            _org(user, body.organization_id),
+            actor_id=user.user_id,
+            offer_id=body.offer_id,
+            success_url=body.success_url,
+            cancel_url=body.cancel_url,
+        )
+    except GrowthAgentError as exc:
+        _handle(exc)
+        raise
+
+
+@router.post("/pilot/checkout/webhook")
+async def pilot_checkout_webhook(
+    request: Request,
+    organization_id: str | None = None,
+    pilot=Depends(_pilot),
+) -> dict[str, Any]:
+    """Stripe TEST webhook for Growth pilot checkouts (signature required)."""
+    payload = await request.body()
+    sig = request.headers.get("Stripe-Signature") or request.headers.get("stripe-signature") or ""
+    try:
+        return pilot.apply_test_webhook(
+            payload=payload,
+            sig_header=sig,
+            organization_id=organization_id,
+        )
+    except GrowthAgentError as exc:
+        _handle(exc)
+        raise
+
+
+@router.post("/pilot/acceptance-evidence")
+def pilot_store_acceptance(
+    body: PilotAcceptanceStoreIn,
+    user: UserContext = Depends(require_growth_owner),
+    pilot=Depends(_pilot),
+) -> dict[str, Any]:
+    try:
+        return pilot.store_acceptance_evidence(
+            _org(user, body.organization_id),
+            offer_id=body.offer_id,
+            scorecard=dict(body.scorecard or {}),
+            evidence_key=body.evidence_key,
+        )
+    except GrowthAgentError as exc:
+        _handle(exc)
+        raise
+
+
+@router.get("/pilot/acceptance-evidence")
+def pilot_list_acceptance(
+    organization_id: str | None = None,
+    user: UserContext = Depends(require_growth_owner),
+    pilot=Depends(_pilot),
+) -> dict[str, Any]:
+    return pilot.list_acceptance_evidence(_org(user, organization_id))
+
+
+@router.get("/pilot/activity")
+def pilot_activity(
+    limit: int = Query(default=40, ge=1, le=100),
+    organization_id: str | None = None,
+    user: UserContext = Depends(require_growth_owner),
+    pilot=Depends(_pilot),
+) -> dict[str, Any]:
+    return {"activity": pilot.activity_history(_org(user, organization_id), limit=limit)}
 
 
 # Owner-scoped website inquiries, disabled when no reviewed data adapter exists.

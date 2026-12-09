@@ -126,3 +126,23 @@ class PilotFeedbackIn(OrgScoped):
     comment: str = ""
     repeat_service_intent: bool = False
     appointment_id: str | None = None
+
+
+class PilotScheduleTickIn(OrgScoped):
+    force: bool = False
+
+
+class PilotDiscoverInquiriesIn(OrgScoped):
+    inquiries: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class PilotCheckoutIn(OrgScoped):
+    offer_id: str
+    success_url: str = "https://getamicor.com/nova-growth/pilot/?checkout=success"
+    cancel_url: str = "https://getamicor.com/nova-growth/pilot/?checkout=cancel"
+
+
+class PilotAcceptanceStoreIn(OrgScoped):
+    offer_id: str
+    scorecard: dict[str, Any] = Field(default_factory=dict)
+    evidence_key: str | None = None
