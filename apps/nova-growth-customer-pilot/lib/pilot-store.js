@@ -152,6 +152,18 @@ export async function dashboard(identity) {
      from pilot_checkouts where org_id=$1 order by created_at desc limit 50`,
     [org],
   );
+  const outreachDrafts = await sql(
+    `select d.id, d.contact_id, d.subject, d.status, d.owner_approved_at, d.created_at, l.name as contact_name
+     from pilot_outreach_drafts d
+     join pilot_leads l on l.id=d.contact_id
+     where d.org_id=$1 order by d.created_at desc limit 25`,
+    [org],
+  ).catch(() => []);
+  const subscriptions = await sql(
+    `select id, offer_id, checkout_session_id, stripe_subscription_id, status, updated_at, created_at
+     from pilot_subscriptions where org_id=$1 order by updated_at desc limit 25`,
+    [org],
+  ).catch(() => []);
   const storage = process.env.DATABASE_URL?.trim()
     ? "postgres"
     : "pglite_local_sample";
@@ -210,6 +222,8 @@ export async function dashboard(identity) {
     })),
     acceptance,
     checkouts,
+    outreach_drafts: outreachDrafts,
+    subscriptions,
     activity,
     enterprise_readback: enterprise,
     live_outreach_authorized: false,
@@ -295,9 +309,18 @@ export async function discoverLead(identity, { name, email, company = "", consen
   const safeName = requireBoundedString(name, "name");
   const normalized = requireBoundedString(email, "email", { lower: true });
   const safeCompany = requireBoundedString(company, "company", { required: false });
-  const safeSource = requireBoundedString(source || "pilot_discovery", "source");
+  let safeSource = requireBoundedString(source || "pilot_discovery", "source");
   if (normalized && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
     throw exposeError("email_invalid", 400);
+  }
+  const { resolveSyntheticFlag, isJordanDemoProspect } = await import("./prospect-policy.js");
+  const jordanDemo = isJordanDemoProspect({
+    name: safeName,
+    email: normalized,
+    company: safeCompany,
+  });
+  if (jordanDemo && safeSource === "cloudflare_amicor_leads") {
+    safeSource = "pilot_demo";
   }
   const existing = await sql(`select * from pilot_leads where org_id=$1 and email=$2`, [org, normalized]);
   if (existing[0]) {
@@ -306,9 +329,13 @@ export async function discoverLead(identity, { name, email, company = "", consen
   }
   await assertUnderLimit(org, "pilot_leads", LIMITS.leads);
   const leadId = id("lead");
-  // Only explicit demo/synthetic sources (or isSynthetic flag) are fictional.
-  const defaultSynthetic = ["demo", "synthetic", "pilot_demo"].includes(safeSource);
-  const synthetic = Boolean(isSynthetic) || defaultSynthetic;
+  const synthetic = resolveSyntheticFlag({
+    name: safeName,
+    email: normalized,
+    company: safeCompany,
+    source: safeSource,
+    isSynthetic: Boolean(isSynthetic) || jordanDemo,
+  });
   await sql(
     `insert into pilot_leads (id, org_id, name, email, company, lead_state, source, is_synthetic)
      values ($1,$2,$3,$4,$5,'qualified',$6,$7)`,
@@ -318,6 +345,7 @@ export async function discoverLead(identity, { name, email, company = "", consen
     email: normalized,
     source: safeSource,
     is_synthetic: synthetic,
+    jordan_demo: jordanDemo,
   });
   return {
     discovered_count: 1,
@@ -331,8 +359,121 @@ export async function discoverLead(identity, { name, email, company = "", consen
         lead_state: "qualified",
         is_synthetic: synthetic,
         prospect_kind: synthetic ? "demo" : "genuine",
+        jordan_demo: jordanDemo,
       },
     ],
+  };
+}
+
+/** List + optionally qualify permitted public-directory prospects (consent required). */
+export async function discoverPublicProspects(identity, { consent, prospectIds = null, qualify = false } = {}) {
+  const account = await requireLiveAccount(identity);
+  const { listPermittedPublicProspects } = await import("./prospect-policy.js");
+  const catalog = listPermittedPublicProspects();
+  const selected = Array.isArray(prospectIds) && prospectIds.length
+    ? catalog.filter((row) => prospectIds.includes(row.id))
+    : catalog;
+  if (!qualify) {
+    return {
+      status: "catalog",
+      source: "permitted_public_directory",
+      prospects: selected,
+      count: selected.length,
+      automatic_outreach_authorized: false,
+      customer_contacted: false,
+    };
+  }
+  if (!consent) throw exposeError("Explicit consent required", 400);
+  let discovered = 0;
+  let duplicates = 0;
+  let optedOut = 0;
+  const leads = [];
+  for (const row of selected) {
+    const out = await discoverLead(identity, {
+      name: row.name,
+      email: row.email,
+      company: row.company,
+      consent: true,
+      source: row.source,
+      isSynthetic: false,
+    });
+    discovered += out.discovered_count;
+    duplicates += out.duplicate_count;
+    optedOut += out.opted_out_count;
+    leads.push(...out.leads);
+  }
+  return {
+    status: "qualified",
+    source: "permitted_public_directory",
+    discovered_count: discovered,
+    duplicate_count: duplicates,
+    opted_out_count: optedOut,
+    leads,
+    automatic_outreach_authorized: false,
+    customer_contacted: false,
+  };
+}
+
+/** Prepare an owner-review outreach draft. Never sends. */
+export async function prepareOutreachDraft(identity, { contactId, subject, body }) {
+  const account = await requireLiveAccount(identity);
+  const lead = await sql(
+    `select * from pilot_leads where org_id=$1 and id=$2`,
+    [account.org_id, contactId],
+  );
+  if (!lead[0]) throw exposeError("Lead not found", 404);
+  if (lead[0].do_not_contact) throw exposeError("contact_opted_out", 409);
+  if (lead[0].is_synthetic) throw exposeError("demo_prospect_outreach_blocked", 409);
+  const safeSubject = requireBoundedString(subject || `Growth intro for ${lead[0].company || lead[0].name}`, "subject");
+  const safeBody = requireBoundedString(
+    body ||
+      `Hi ${lead[0].name},\n\nWe'd like to share a supervised Nova Growth website audit option. No automated follow-up will send until you approve.\n\n— AMICOR Nova Growth`,
+    "body",
+  );
+  const draftId = id("draft");
+  await sql(
+    `insert into pilot_outreach_drafts (id, org_id, contact_id, subject, body, status)
+     values ($1,$2,$3,$4,$5,'prepared')`,
+    [draftId, account.org_id, contactId, safeSubject, safeBody],
+  );
+  await addActivity(account.org_id, "outreach_draft", `Prepared outreach draft for ${lead[0].name}`, {
+    draft_id: draftId,
+    contact_id: contactId,
+    delivery: "not_sent",
+  });
+  return {
+    draft_id: draftId,
+    contact_id: contactId,
+    status: "prepared",
+    subject: safeSubject,
+    body: safeBody,
+    customer_contacted: false,
+    automatic_outreach_authorized: false,
+    delivery: "prepared_not_sent",
+  };
+}
+
+/** Owner approves a prepared draft. Still does not send. */
+export async function approveOutreachDraft(identity, { draftId }) {
+  const account = await requireLiveAccount(identity);
+  const rows = await sql(
+    `update pilot_outreach_drafts
+     set status='owner_approved_ready_to_send', owner_approved_at=now()
+     where org_id=$1 and id=$2 and status='prepared'
+     returning *`,
+    [account.org_id, draftId],
+  );
+  if (!rows[0]) throw exposeError("Draft not found or not preparable", 404);
+  await addActivity(account.org_id, "outreach_approve", "Owner approved outreach draft (not sent)", {
+    draft_id: draftId,
+    delivery: "owner_approved_not_sent",
+  });
+  return {
+    draft_id: draftId,
+    status: "owner_approved_ready_to_send",
+    customer_contacted: false,
+    automatic_outreach_authorized: false,
+    delivery: "owner_approved_not_sent",
   };
 }
 
@@ -612,7 +753,7 @@ export async function storeAcceptance(identity, { offerId, evidenceKey, scorecar
     return { id: existing[0].id, offer_id: offerId, evidence_key: key, duplicate: true, status: existing[0].status };
   }
   await assertUnderLimit(account.org_id, "pilot_acceptance", LIMITS.acceptance);
-  const verifiedCheckout = ["complete", "paid"].includes(String(checkout[0].status))
+  const verifiedCheckout = ["complete", "paid", "reconciled"].includes(String(checkout[0].status))
     || ["paid", "no_payment_required"].includes(String(checkout[0].payment_status));
   const status = verifiedCheckout
     ? "EXECUTED_TEST_CHECKOUT_VERIFIED"
@@ -700,6 +841,9 @@ export async function createCheckout(identity, { offerId, successUrl, cancelUrl 
 }
 
 export async function applyWebhook(orgHint, { sessionId, eventId, status, paymentStatus }) {
+  if (String(status || "") === "expired") {
+    return markCheckoutExpired({ sessionId, eventId });
+  }
   const rows = await sql(
     `select * from pilot_checkouts where session_id=$1${orgHint ? " and org_id=$2" : ""}`,
     orgHint ? [sessionId, orgHint] : [sessionId],
@@ -739,6 +883,53 @@ export async function applyWebhook(orgHint, { sessionId, eventId, status, paymen
     stripe_mode: "TEST",
     livemode: false,
     customer_charged: false,
+  };
+}
+
+/** Apply TEST subscription lifecycle webhook (updated/deleted). */
+export async function applySubscriptionWebhook({
+  subscriptionId,
+  status,
+  eventId,
+  metadata = {},
+}) {
+  const subId = String(subscriptionId || "").trim();
+  if (!subId.startsWith("sub_")) throw exposeError("invalid_test_subscription_id", 400);
+  const rows = await sql(
+    `select * from pilot_subscriptions where stripe_subscription_id=$1`,
+    [subId],
+  );
+  if (!rows[0]) {
+    const metaOrg = String(metadata.nova_growth_scope || "");
+    const offerId = String(metadata.nova_growth_offer_id || "growth_monthly_marketing_99");
+    if (!metaOrg) {
+      return { status: "ignored", reason: "subscription_row_missing", subscription_id: subId };
+    }
+    return upsertSubscriptionLifecycle({
+      orgId: metaOrg,
+      checkoutSessionId: "",
+      stripeSubscriptionId: subId,
+      offerId,
+      status: status || "unknown",
+      metadata: { ...metadata, webhook_event_id: eventId },
+    });
+  }
+  await sql(
+    `update pilot_subscriptions
+     set status=$2, metadata_json = metadata_json || $3::jsonb, updated_at=now()
+     where id=$1`,
+    [rows[0].id, status || rows[0].status, JSON.stringify({ webhook_event_id: eventId })],
+  );
+  await addActivity(rows[0].org_id, "subscription_webhook", `TEST subscription ${status}`, {
+    stripe_subscription_id: subId,
+    event_id: eventId,
+  });
+  return {
+    status: "processed",
+    subscription_id: subId,
+    subscription_status: status,
+    organization_id: rows[0].org_id,
+    stripe_mode: "TEST",
   };
 }
 
@@ -851,10 +1042,13 @@ export async function reconcileCheckout(identity, { sessionId }) {
     typeof row.metadata_json === "string"
       ? JSON.parse(row.metadata_json || "{}")
       : row.metadata_json || {};
+  const reconcileSource = String(identity?.email || "").includes("cron@nova-growth")
+    ? "unattended_cron_stripe_retrieve"
+    : "signed_in_stripe_retrieve";
   const nextMeta = {
     ...meta,
     reconciled_at: new Date().toISOString(),
-    reconcile_source: "signed_in_stripe_retrieve",
+    reconcile_source: reconcileSource,
     subscription_id: verified.subscriptionId,
     subscription_status: verified.subscriptionStatus,
   };
@@ -865,13 +1059,49 @@ export async function reconcileCheckout(identity, { sessionId }) {
      where id=$1`,
     [row.id, "reconciled", verified.paymentStatus, eventId, JSON.stringify(nextMeta)],
   );
+  if (verified.subscriptionId) {
+    await upsertSubscriptionLifecycle({
+      orgId: account.org_id,
+      checkoutSessionId: sid,
+      stripeSubscriptionId: verified.subscriptionId,
+      offerId: row.offer_id,
+      status: verified.subscriptionStatus || "active",
+      metadata: { reconcile_source: reconcileSource },
+    });
+  }
   await addActivity(account.org_id, "reconcile", "TEST checkout reconciled from Stripe", {
     session_id: sid,
     offer_id: row.offer_id,
     amount_total: verified.amountTotal,
     subscription_id: verified.subscriptionId,
     subscription_status: verified.subscriptionStatus,
+    reconcile_source: reconcileSource,
   });
+
+  try {
+    await storeAcceptance(identity, {
+      offerId: row.offer_id,
+      evidenceKey: `${row.offer_id}-${sid}-reconciled`,
+      scorecard: {
+        acceptance_status: "EXECUTED_TEST_CHECKOUT_VERIFIED",
+        offer_id: row.offer_id,
+        session_id: sid,
+        amount_total: verified.amountTotal,
+        currency: verified.currency,
+        mode: verified.mode,
+        subscription_id: verified.subscriptionId || null,
+        subscription_status: verified.subscriptionStatus || null,
+        stripe_mode: "TEST",
+        reconcile_source: reconcileSource,
+        customer_charged: false,
+        billing_authorized: false,
+        stripe_live_authorized: false,
+        executed_at: new Date().toISOString(),
+      },
+    });
+  } catch {
+    // Acceptance is best-effort after durable reconcile; do not roll back payment row.
+  }
 
   return {
     status: "reconciled",
@@ -890,6 +1120,7 @@ export async function reconcileCheckout(identity, { sessionId }) {
     customer_charged: false,
     billing_authorized: false,
     stripe_live_authorized: false,
+    reconcile_source: reconcileSource,
   };
 }
 
@@ -956,5 +1187,204 @@ export async function reconcilePendingCheckouts(identity, { sessionIds = null } 
     customer_charged: false,
     billing_authorized: false,
     stripe_live_authorized: false,
+  };
+}
+
+const ABANDONED_CHECKOUT_MS = 60 * 60 * 1000;
+
+/** Mark a checkout expired (webhook or cron). Idempotent. */
+export async function markCheckoutExpired({ sessionId, eventId = null }) {
+  const sid = String(sessionId || "").trim();
+  if (!sid.startsWith("cs_test_")) throw exposeError("invalid_test_checkout_session_id", 400);
+  const rows = await sql(`select * from pilot_checkouts where session_id=$1`, [sid]);
+  const row = rows[0];
+  if (!row) throw exposeError("Checkout session not found", 404);
+  if (row.status === "expired") {
+    return { status: "duplicate", session_id: sid, offer_id: row.offer_id };
+  }
+  if (row.payment_status === "paid" || ["complete", "reconciled"].includes(row.status)) {
+    return {
+      status: "ignored",
+      reason: "already_paid",
+      session_id: sid,
+      offer_id: row.offer_id,
+    };
+  }
+  const evt = eventId || `expire_${sid}`;
+  await sql(
+    `update pilot_checkouts set status='expired', payment_status='unpaid', webhook_event_id=$2
+     where id=$1`,
+    [row.id, evt],
+  );
+  await addActivity(row.org_id, "checkout_expired", "Abandoned TEST checkout expired", {
+    session_id: sid,
+    event_id: evt,
+  });
+  return { status: "expired", session_id: sid, offer_id: row.offer_id, organization_id: row.org_id };
+}
+
+/** Expire open unpaid TEST checkouts older than one hour (FakeStripe or Stripe expire). */
+export async function expireAbandonedCheckoutsAllOrgs({ olderThanMs = ABANDONED_CHECKOUT_MS } = {}) {
+  const cutoff = new Date(Date.now() - olderThanMs).toISOString();
+  const rows = await sql(
+    `select session_id, org_id, simulation_only from pilot_checkouts
+     where status='open'
+       and (payment_status is null or payment_status='unpaid')
+       and created_at < $1::timestamptz
+     order by created_at asc
+     limit 50`,
+    [cutoff],
+  );
+  const { expireTestCheckoutSession } = await import("./stripe.js");
+  const results = [];
+  let expired = 0;
+  let failed = 0;
+  for (const row of rows) {
+    try {
+      await expireTestCheckoutSession(row.session_id);
+      const out = await markCheckoutExpired({
+        sessionId: row.session_id,
+        eventId: `cron_expire_${row.session_id}`,
+      });
+      results.push(out);
+      if (out.status === "expired") expired += 1;
+    } catch (error) {
+      failed += 1;
+      results.push({
+        status: "failed",
+        session_id: row.session_id,
+        error: error?.expose ? error.message : "expire_failed",
+      });
+    }
+  }
+  return {
+    status: "ok",
+    scanned: rows.length,
+    expired,
+    failed,
+    results,
+    stripe_mode: "TEST",
+    customer_charged: false,
+  };
+}
+
+/** Upsert durable subscription lifecycle row from TEST webhook / reconcile. */
+export async function upsertSubscriptionLifecycle({
+  orgId,
+  checkoutSessionId,
+  stripeSubscriptionId,
+  offerId,
+  status,
+  metadata = {},
+}) {
+  if (!orgId || !stripeSubscriptionId) throw exposeError("subscription_required", 400);
+  const existing = await sql(
+    `select id from pilot_subscriptions where org_id=$1 and stripe_subscription_id=$2`,
+    [orgId, stripeSubscriptionId],
+  );
+  const meta = JSON.stringify(metadata || {});
+  if (existing[0]) {
+    await sql(
+      `update pilot_subscriptions
+       set status=$2, checkout_session_id=$3, offer_id=$4, metadata_json=$5::jsonb, updated_at=now()
+       where id=$1`,
+      [existing[0].id, status, checkoutSessionId || "", offerId || "", meta],
+    );
+    return { id: existing[0].id, status, updated: true };
+  }
+  const rowId = id("sub");
+  await sql(
+    `insert into pilot_subscriptions
+      (id, org_id, checkout_session_id, stripe_subscription_id, offer_id, status, metadata_json)
+     values ($1,$2,$3,$4,$5,$6,$7::jsonb)`,
+    [rowId, orgId, checkoutSessionId || "", stripeSubscriptionId, offerId || "", status, meta],
+  );
+  await addActivity(orgId, "subscription", `TEST subscription ${status}`, {
+    stripe_subscription_id: stripeSubscriptionId,
+    checkout_session_id: checkoutSessionId,
+    offer_id: offerId,
+  });
+  return { id: rowId, status, updated: false };
+}
+
+/** Cron: unattended reconcile of open/unpaid rows that Stripe may have paid. */
+export async function reconcilePendingCheckoutsAllOrgs() {
+  const rows = await sql(
+    `select session_id, org_id from pilot_checkouts
+     where status in ('open','complete')
+       and (payment_status is null or payment_status <> 'paid' or status <> 'reconciled')
+       and session_id like 'cs_test_%'
+     order by created_at asc
+     limit 40`,
+  );
+  const results = [];
+  let reconciled = 0;
+  let duplicates = 0;
+  let failed = 0;
+  for (const row of rows) {
+    try {
+      const out = await reconcileCheckoutUnattended(row.org_id, row.session_id);
+      results.push(out);
+      if (out.status === "reconciled") reconciled += 1;
+      else if (out.status === "duplicate") duplicates += 1;
+    } catch (error) {
+      failed += 1;
+      results.push({
+        status: "failed",
+        session_id: row.session_id,
+        organization_id: row.org_id,
+        error: error?.expose ? error.message : "reconcile_failed",
+      });
+    }
+  }
+  return {
+    status: "ok",
+    scanned: rows.length,
+    reconciled,
+    duplicates,
+    failed,
+    results,
+    stripe_mode: "TEST",
+    customer_charged: false,
+    unattended: true,
+  };
+}
+
+/**
+ * Unattended reconcile for cron: same validations as signed-in path, tenant from durable row.
+ */
+export async function reconcileCheckoutUnattended(orgId, sessionId) {
+  const sid = String(sessionId || "").trim();
+  if (!sid.startsWith("cs_test_")) throw exposeError("invalid_test_checkout_session_id", 400);
+  const identityShim = {
+    verified: true,
+    kind: "person",
+    sub: `cron:unattended:${orgId}`,
+    email: "cron@nova-growth.invalid",
+    name: "Unattended Reconcile",
+    emailVerified: false,
+  };
+  // Ensure account row exists for org before reconcileCheckout's requireLiveAccount —
+  // cron must not create orgs; bind to existing org owner.
+  const owners = await sql(`select owner_sub from pilot_accounts where org_id=$1 and killed=false`, [
+    orgId,
+  ]);
+  if (!owners[0]) throw exposeError("Organization not found", 404);
+  identityShim.sub = owners[0].owner_sub;
+  return reconcileCheckout(identityShim, { sessionId: sid });
+}
+
+/** Combined autonomous commerce maintenance for cron. */
+export async function runUnattendedCommerceMaintenance() {
+  const expired = await expireAbandonedCheckoutsAllOrgs();
+  const reconciled = await reconcilePendingCheckoutsAllOrgs();
+  return {
+    status: "ok",
+    expired,
+    reconciled,
+    automatic_outreach_authorized: false,
+    stripe_live_authorized: false,
+    customer_charged: false,
+    unattended: true,
   };
 }

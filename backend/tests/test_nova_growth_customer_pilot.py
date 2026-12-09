@@ -282,6 +282,32 @@ def test_discover_from_inquiries_marks_genuine_and_dedupes(db_session):
     assert again["duplicate_count"] == 1
 
 
+def test_jordan_demo_placeholders_are_synthetic(db_session):
+    growth = GrowthAgentService(db_session)
+    _activate(growth, ORG_A)
+    pilot = CustomerPilotService(db_session)
+    result = pilot.discover_leads(
+        ORG_A,
+        actor_id="owner-1",
+        prospects=[
+            {
+                "name": "Jordan Lee",
+                "email": "jordan@business.example",
+                "company": "Jordan Studio",
+                "consent": True,
+                "source": "cloudflare_amicor_leads",
+                "is_synthetic_demo": False,
+            }
+        ],
+    )
+    assert result["discovered_count"] == 1
+    from app.core.nova.growth_agent.models import GaContact
+
+    contact = db_session.query(GaContact).filter_by(organization_id=ORG_A).one()
+    assert contact.is_synthetic_demo is True
+    assert result["discovered_count"] == 1
+
+
 def test_test_checkout_webhook_and_separate_acceptance_evidence(db_session):
     import json
     from app.core.nova.growth_agent.pilot_stripe import (

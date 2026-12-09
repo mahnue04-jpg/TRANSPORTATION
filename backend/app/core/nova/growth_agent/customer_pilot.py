@@ -116,9 +116,28 @@ class CustomerPilotService:
                 continue
 
             source = str(raw.get("source") or "pilot_discovery").strip()[:80] or "pilot_discovery"
-            # Genuine sources (website inquiries / CRM handoff) default non-synthetic.
-            default_synthetic = source in {"pilot_discovery", "demo", "synthetic"}
-            is_synthetic = bool(raw.get("is_synthetic_demo", default_synthetic))
+            # Align with Next.js pilot: only explicit demo/synthetic sources default fictional.
+            # Jordan Demo placeholders are always synthetic even if the demo flag is omitted.
+            name_l = name.lower()
+            email_l = email.lower()
+            company_l = str(raw.get("company") or "").strip().lower()
+            jordan_demo = (
+                name_l in {"jordan lee", "jordan demo", "jordan studio"}
+                or email_l in {
+                    "jordan@business.example",
+                    "jordan@example.com",
+                    "jordan@example.invalid",
+                    "jordan.lee@example.com",
+                }
+                or company_l in {"jordan studio", "jordan demo", "jordan llc demo"}
+            )
+            default_synthetic = source in {"demo", "synthetic", "pilot_demo"} or jordan_demo
+            if jordan_demo and source in {"pilot_discovery", "cloudflare_amicor_leads"}:
+                source = "pilot_demo"
+            if "is_synthetic_demo" in raw:
+                is_synthetic = bool(raw.get("is_synthetic_demo")) or jordan_demo
+            else:
+                is_synthetic = default_synthetic
             contact = self.growth._upsert_contact(
                 org_id,
                 name=name,

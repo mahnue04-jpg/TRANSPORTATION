@@ -201,6 +201,12 @@ export async function retrieveTestCheckoutSession(sessionId, { expandSubscriptio
   if (!sessionId || typeof sessionId !== "string" || !sessionId.startsWith("cs_test_")) {
     throw new Error("invalid_test_checkout_session_id");
   }
+  const gate = stripeSecretConfigured();
+  if (gate.mode !== "test_env_bound") {
+    const fake = fakeStore().get(sessionId);
+    if (!fake) throw new Error("fake_session_not_found");
+    return fake;
+  }
   const stripe = requireTestStripeClient();
   const expand = expandSubscription ? ["subscription"] : [];
   const session = await stripe.checkout.sessions.retrieve(
@@ -211,6 +217,61 @@ export async function retrieveTestCheckoutSession(sessionId, { expandSubscriptio
     throw new Error("Stripe LIVE sessions are hard-disabled for Growth pilot");
   }
   return session;
+}
+
+/** Expire an open TEST Checkout Session (no LIVE; FakeStripe marks local only). */
+export async function expireTestCheckoutSession(sessionId) {
+  if (!sessionId || typeof sessionId !== "string" || !sessionId.startsWith("cs_test_")) {
+    throw new Error("invalid_test_checkout_session_id");
+  }
+  const gate = stripeSecretConfigured();
+  if (gate.mode === "live_blocked") {
+    throw new Error("Stripe LIVE keys are hard-disabled for Growth pilot");
+  }
+  if (gate.mode !== "test_env_bound") {
+    const fake = fakeStore().get(sessionId);
+    if (fake) {
+      fake.status = "expired";
+      fakeStore().set(sessionId, fake);
+    }
+    return { id: sessionId, status: "expired", simulation_only: true, stripe_api_called: false };
+  }
+  const stripe = requireTestStripeClient();
+  const session = await stripe.checkout.sessions.expire(sessionId);
+  if (session.livemode === true) {
+    throw new Error("Stripe LIVE sessions are hard-disabled for Growth pilot");
+  }
+  return { ...session, simulation_only: false, stripe_api_called: true };
+}
+
+/** Retrieve a TEST subscription for lifecycle verification. */
+export async function retrieveTestSubscription(subscriptionId) {
+  if (!subscriptionId || typeof subscriptionId !== "string" || !subscriptionId.startsWith("sub_")) {
+    throw new Error("invalid_test_subscription_id");
+  }
+  const stripe = requireTestStripeClient();
+  const sub = await stripe.subscriptions.retrieve(subscriptionId);
+  if (sub.livemode === true) {
+    throw new Error("Stripe LIVE subscriptions are hard-disabled for Growth pilot");
+  }
+  return sub;
+}
+
+export function assertSubscriptionLifecycle(sub) {
+  if (!sub || sub.object !== "subscription") {
+    throw Object.assign(new Error("invalid_subscription"), { status: 400, expose: true });
+  }
+  if (sub.livemode === true) {
+    throw Object.assign(new Error("live_stripe_blocked"), { status: 403, expose: true });
+  }
+  const status = String(sub.status || "");
+  return {
+    subscriptionId: sub.id,
+    status,
+    cancelAtPeriodEnd: Boolean(sub.cancel_at_period_end),
+    currentPeriodEnd: sub.current_period_end || null,
+    verified: ["active", "trialing", "past_due", "canceled", "unpaid"].includes(status),
+  };
 }
 
 /**

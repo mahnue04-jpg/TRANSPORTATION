@@ -292,14 +292,22 @@ document.getElementById("discover-form").addEventListener("submit", async (e) =>
       setStatus("Duplicate lead rejected", false);
       return;
     }
+    const name = String(fd.get("name")).trim();
+    const company = String(fd.get("company") || "").trim();
+    const nameL = name.toLowerCase();
+    const companyL = company.toLowerCase();
+    const jordanDemo =
+      ["jordan lee", "jordan demo", "jordan studio"].includes(nameL) ||
+      ["jordan@business.example", "jordan@example.com", "jordan@example.invalid", "jordan.lee@example.com"].includes(email) ||
+      ["jordan studio", "jordan demo", "jordan llc demo"].includes(companyL);
     const lead = {
       id: uid("lead"),
-      name: String(fd.get("name")).trim(),
+      name,
       email,
-      company: String(fd.get("company") || "").trim(),
+      company,
       lead_state: "qualified",
-      source: "cloudflare_amicor_leads",
-      is_synthetic: false,
+      source: jordanDemo ? "pilot_demo" : "cloudflare_amicor_leads",
+      is_synthetic: jordanDemo,
       do_not_contact: false,
     };
     state.leads.unshift(lead);

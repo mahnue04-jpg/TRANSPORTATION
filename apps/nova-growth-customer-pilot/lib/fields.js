@@ -5,6 +5,8 @@ export const FIELD_LIMITS = Object.freeze({
   email: 254,
   company: 160,
   comment: 500,
+  subject: 200,
+  body: 4000,
   source: 64,
   evidence_key: 200,
   session_id: 200,

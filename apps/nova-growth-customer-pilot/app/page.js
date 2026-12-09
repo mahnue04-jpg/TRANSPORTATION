@@ -258,7 +258,7 @@ export default function PilotPage() {
               >
                 <label>
                   Name
-                  <input name="name" required maxLength={120} placeholder="Jordan Lee" />
+                  <input name="name" required maxLength={120} placeholder="Priya Natarajan" />
                 </label>
                 <label>
                   Email
@@ -267,12 +267,12 @@ export default function PilotPage() {
                     type="email"
                     required
                     maxLength={254}
-                    placeholder="jordan@business.example"
+                    placeholder="admin@rivervalleyclinic.example"
                   />
                 </label>
                 <label>
                   Company
-                  <input name="company" maxLength={160} placeholder="Jordan Studio" />
+                  <input name="company" maxLength={160} placeholder="River Valley Clinic Admin Office" />
                 </label>
                 <label className="check">
                   <input name="consent" type="checkbox" required /> Explicit consent
@@ -287,9 +287,32 @@ export default function PilotPage() {
                 </button>
               </form>
               <p className="hint">
-                Genuine prospects default off demo. Duplicates and opted-out contacts are
-                rejected. No automatic messaging.
+                Jordan Demo placeholders are always classified as fictional. Duplicates and
+                opted-out contacts are rejected. No automatic messaging.
               </p>
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy}
+                onClick={() =>
+                  run(async () => {
+                    const catalog = await api("/api/discover/public");
+                    const result = await api("/api/discover/public", {
+                      method: "POST",
+                      body: JSON.stringify({
+                        consent: true,
+                        qualify: true,
+                        prospect_ids: (catalog.prospects || []).map((p) => p.id),
+                      }),
+                    });
+                    setStatus(
+                      `Public directory: +${result.discovered_count} genuine · dup ${result.duplicate_count} · opted-out ${result.opted_out_count}`,
+                    );
+                  })
+                }
+              >
+                Qualify permitted public prospects
+              </button>
             </article>
 
             <article className="panel">
@@ -322,6 +345,30 @@ export default function PilotPage() {
                           {lead.is_synthetic ? " · demo" : " · genuine"}
                         </td>
                         <td>
+                          {!lead.do_not_contact && !lead.is_synthetic ? (
+                            <button
+                              type="button"
+                              className="secondary"
+                              disabled={busy}
+                              onClick={() =>
+                                run(async () => {
+                                  const draft = await api("/api/outreach/prepare", {
+                                    method: "POST",
+                                    body: JSON.stringify({ contact_id: lead.id }),
+                                  });
+                                  const approved = await api("/api/outreach/approve", {
+                                    method: "POST",
+                                    body: JSON.stringify({ draft_id: draft.draft_id }),
+                                  });
+                                  setStatus(
+                                    `Outreach prep ${approved.status} · contacted=false · sent=false`,
+                                  );
+                                })
+                              }
+                            >
+                              Prep+approve draft
+                            </button>
+                          ) : null}
                           {!lead.do_not_contact ? (
                             <button
                               type="button"

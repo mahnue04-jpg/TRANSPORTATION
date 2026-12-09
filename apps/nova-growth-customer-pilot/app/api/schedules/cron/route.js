@@ -1,5 +1,8 @@
 import { toClientError } from "../../../../lib/errors.js";
-import { tickDueSchedulesAllOrgs } from "../../../../lib/pilot-store.js";
+import {
+  runUnattendedCommerceMaintenance,
+  tickDueSchedulesAllOrgs,
+} from "../../../../lib/pilot-store.js";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -8,6 +11,7 @@ export const runtime = "nodejs";
  * Machine-authenticated schedule tick. No Cursor person session.
  * Requires CRON_SECRET / NOVA_GROWTH_CRON_SECRET via Bearer or x-cron-secret.
  * Host must allow this path in cursor-app.json public_paths.
+ * Also expires abandoned TEST checkouts and reconciles paid sessions unattended.
  */
 function cronAuthorized(request) {
   const expected = (process.env.CRON_SECRET || process.env.NOVA_GROWTH_CRON_SECRET || "").trim();
@@ -27,8 +31,18 @@ export async function GET(request) {
     return Response.json({ error: "cron_unauthorized" }, { status: 401 });
   }
   try {
-    const result = await tickDueSchedulesAllOrgs({ force: false });
-    return Response.json(result, { headers: { "cache-control": "no-store" } });
+    const schedules = await tickDueSchedulesAllOrgs({ force: false });
+    const commerce = await runUnattendedCommerceMaintenance();
+    return Response.json(
+      {
+        ...schedules,
+        commerce,
+        automatic_outreach_authorized: false,
+        stripe_live_authorized: false,
+        customer_charged: false,
+      },
+      { headers: { "cache-control": "no-store" } },
+    );
   } catch (error) {
     const { status, error: message } = toClientError(error);
     return Response.json({ error: message }, { status });
