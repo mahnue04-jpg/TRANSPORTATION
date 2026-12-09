@@ -90,6 +90,10 @@ export function verifyTestWebhook(payload, sigHeader, secret = webhookSecret()) 
   const ts = Number(timestamp);
   if (!Number.isFinite(ts) || Math.abs(Math.floor(Date.now() / 1000) - ts) > 300) return false;
   const signed = Buffer.concat([Buffer.from(`${timestamp}.`, "utf8"), Buffer.from(payload)]);
-  const expected = crypto.createHmac("sha256", secret).update(signed).digest("hex");
-  return signatures.some((sig) => crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(sig)));
+  const expected = Buffer.from(crypto.createHmac("sha256", secret).update(signed).digest("hex"));
+  return signatures.some((sig) => {
+    const provided = Buffer.from(sig);
+    if (provided.length !== expected.length) return false;
+    return crypto.timingSafeEqual(expected, provided);
+  });
 }

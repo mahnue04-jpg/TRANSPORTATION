@@ -12,6 +12,16 @@ test("test webhook signature roundtrip", () => {
   const sig = signTestWebhook(payload, "whsec_test_growth_pilot_fake");
   assert.equal(verifyTestWebhook(payload, sig, "whsec_test_growth_pilot_fake"), true);
   assert.equal(verifyTestWebhook(payload, "t=1,v1=deadbeef", "whsec_test_growth_pilot_fake"), false);
+  const ts = Math.floor(Date.now() / 1000);
+  assert.equal(verifyTestWebhook(payload, `t=${ts},v1=deadbeef`, "whsec_test_growth_pilot_fake"), false);
+  assert.equal(
+    verifyTestWebhook(payload, `t=${ts},v1=${"ab".repeat(80)}`, "whsec_test_growth_pilot_fake"),
+    false,
+  );
+  assert.equal(
+    verifyTestWebhook(payload, `t=${ts},v1=${"00".repeat(32)}`, "whsec_test_growth_pilot_fake"),
+    false,
+  );
 });
 
 test("checkout session is TEST simulation only", () => {

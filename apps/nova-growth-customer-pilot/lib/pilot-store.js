@@ -145,8 +145,8 @@ export async function discoverLead(identity, { name, email, company = "", consen
     return { discovered_count: 0, opted_out_count: 0, duplicate_count: 1, leads: [] };
   }
   const leadId = id("lead");
-  const genuineDefault = !["pilot_discovery", "demo", "synthetic"].includes(source);
-  const synthetic = genuineDefault ? Boolean(isSynthetic) : Boolean(isSynthetic || source === "pilot_discovery");
+  const defaultSynthetic = ["pilot_discovery", "demo", "synthetic"].includes(source);
+  const synthetic = Boolean(isSynthetic) || defaultSynthetic;
   await sql(
     `insert into pilot_leads (id, org_id, name, email, company, lead_state, source, is_synthetic)
      values ($1,$2,$3,$4,$5,'qualified',$6,$7)`,

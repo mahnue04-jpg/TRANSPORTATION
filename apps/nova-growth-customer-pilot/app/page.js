@@ -30,15 +30,17 @@ export default function PilotPage() {
   const [err, setErr] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async ({ keepStatus = false } = {}) => {
     const data = await api("/api/dashboard");
     setDash(data);
-    const storageLabel =
-      data.storage === "postgres"
-        ? "Postgres durable storage"
-        : "local sample storage (PGlite) until DATABASE_URL is provisioned";
-    setStatus(`Org ${data.organization_id} · ${storageLabel}`);
     setErr(false);
+    if (!keepStatus) {
+      const storageLabel =
+        data.storage === "postgres"
+          ? "Postgres durable storage"
+          : "local sample storage (PGlite) until DATABASE_URL is provisioned";
+      setStatus(`Org ${data.organization_id} · ${storageLabel}`);
+    }
   }, []);
 
   useEffect(() => {
@@ -57,7 +59,7 @@ export default function PilotPage() {
     setBusy(true);
     try {
       await action();
-      await refresh();
+      await refresh({ keepStatus: true });
     } catch (e) {
       setErr(true);
       setStatus(e.message || "Action failed");
@@ -162,7 +164,8 @@ export default function PilotPage() {
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  const fd = new FormData(e.currentTarget);
+                  const form = e.currentTarget;
+                  const fd = new FormData(form);
                   run(async () => {
                     const result = await api("/api/discover", {
                       method: "POST",
@@ -178,7 +181,7 @@ export default function PilotPage() {
                     setStatus(
                       `Discovery: +${result.discovered_count} · dup ${result.duplicate_count} · opted-out ${result.opted_out_count}`,
                     );
-                    e.currentTarget.reset();
+                    form.reset();
                   });
                 }}
               >
@@ -342,7 +345,8 @@ export default function PilotPage() {
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  const fd = new FormData(e.currentTarget);
+                  const form = e.currentTarget;
+                  const fd = new FormData(form);
                   run(async () => {
                     await api("/api/appointments", {
                       method: "POST",
@@ -352,7 +356,7 @@ export default function PilotPage() {
                       }),
                     });
                     setStatus("Appointment booked");
-                    e.currentTarget.reset();
+                    form.reset();
                   });
                 }}
               >
@@ -397,7 +401,8 @@ export default function PilotPage() {
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  const fd = new FormData(e.currentTarget);
+                  const form = e.currentTarget;
+                  const fd = new FormData(form);
                   run(async () => {
                     await api("/api/feedback", {
                       method: "POST",
@@ -409,7 +414,7 @@ export default function PilotPage() {
                       }),
                     });
                     setStatus("Feedback saved with retention due date");
-                    e.currentTarget.reset();
+                    form.reset();
                   });
                 }}
               >

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import UserContext
 from app.core.nova.growth_agent.errors import GrowthAgentError
-from app.core.nova.growth_agent.flags import live_flags, widget_public_enabled
+from app.core.nova.growth_agent.flags import growth_agent_enabled, live_flags, widget_public_enabled
 from app.core.nova.growth_agent.demo import run_synthetic_demo
 from app.core.nova.growth_agent.schemas import (
     AgentStateIn,
@@ -806,6 +806,8 @@ async def pilot_checkout_webhook(
     pilot=Depends(_pilot),
 ) -> dict[str, Any]:
     """Stripe TEST webhook for Growth pilot checkouts (signature required)."""
+    if not growth_agent_enabled():
+        raise HTTPException(status_code=404, detail="Growth Agent is disabled")
     payload = await request.body()
     sig = request.headers.get("Stripe-Signature") or request.headers.get("stripe-signature") or ""
     try:
