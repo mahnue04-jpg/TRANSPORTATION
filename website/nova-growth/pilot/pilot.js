@@ -211,9 +211,22 @@ function render() {
     if ([...select.options].some((o) => o.value === current)) select.value = current;
   }
 
-  els.banner.textContent = API_BASE
-    ? `API mode: ${API_BASE}`
-    : "Local cache mode on Pages. Durable Postgres path is the Cursor-hosted pilot; Growth API host required for getamicor.com server persistence.";
+  // Fixed strings only (no user input). Keep the Cursor hosted durable URL visible on Pages.
+  if (API_BASE) {
+    els.banner.textContent = `API mode: ${API_BASE}`;
+  } else {
+    els.banner.replaceChildren();
+    els.banner.append(
+      document.createTextNode(
+        "Pages preview only — labeled local/browser cache unless a Growth API base is configured. The hardened durable Postgres pilot is the Cursor hosted app at ",
+      ),
+    );
+    const link = document.createElement("a");
+    link.href = "https://nova-growth-pilot.apps.grok.bot/";
+    link.textContent = "nova-growth-pilot.apps.grok.bot";
+    els.banner.append(link);
+    els.banner.append(document.createTextNode(" (not this Pages URL)."));
+  }
 }
 
 async function boot() {
