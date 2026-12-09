@@ -22,7 +22,7 @@ function orgIdFor(sub) {
   return `pilot-org-${crypto.createHash("sha256").update(sub).digest("hex").slice(0, 16)}`;
 }
 
-async function assertUnderLimit(orgId, table, limit) {
+async function assertUnderLimit(orgId, table, limit, incoming = 1) {
   const allowed = {
     pilot_leads: true,
     pilot_appointments: true,
@@ -34,8 +34,9 @@ async function assertUnderLimit(orgId, table, limit) {
     pilot_runs: true,
   };
   if (!allowed[table]) throw new Error("Invalid limit table");
+  const needed = incoming > 0 ? incoming : 1;
   const rows = await sql(`select count(*)::int as n from ${table} where org_id=$1`, [orgId]);
-  if ((rows[0]?.n || 0) >= limit) {
+  if ((rows[0]?.n || 0) + needed > limit) {
     const err = new Error(`Tenant limit reached for ${table}`);
     err.status = 429;
     throw err;
@@ -246,9 +247,11 @@ export async function runWindow(identity, windowKind, { scheduled = false } = {}
      and lead_state in ('new','qualified','contacted') order by created_at asc limit 25`,
     [org],
   );
+  if (leads.length > 0) {
+    await assertUnderLimit(org, "pilot_followups", LIMITS.followups, leads.length);
+  }
   let followups = 0;
   for (const lead of leads) {
-    await assertUnderLimit(org, "pilot_followups", LIMITS.followups);
     await sql(
       `insert into pilot_followups (id, org_id, contact_id, due_at, status, reason)
        values ($1,$2,$3, now() + interval '24 hours', 'scheduled', $4)`,
@@ -391,6 +394,7 @@ export async function saveFeedback(identity, { contactId, score, comment = "", r
     throw err;
   }
   await assertUnderLimit(account.org_id, "pilot_feedback", LIMITS.feedback);
+  await assertUnderLimit(account.org_id, "pilot_followups", LIMITS.followups);
   const fbId = id("fb");
   await sql(
     `insert into pilot_feedback (id, org_id, contact_id, score, comment, repeat_intent)
@@ -400,7 +404,6 @@ export async function saveFeedback(identity, { contactId, score, comment = "", r
   const days = repeatIntent && n >= 4 ? 7 : 14;
   const fuId = id("fu");
   const dueAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
-  await assertUnderLimit(account.org_id, "pilot_followups", LIMITS.followups);
   await sql(
     `insert into pilot_followups (id, org_id, contact_id, due_at, status, reason)
      values ($1,$2,$3,$4,'scheduled','post_feedback_retention')`,

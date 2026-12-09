@@ -755,7 +755,7 @@ class CustomerPilotService:
         status = (
             "EXECUTED_TEST_CHECKOUT_VERIFIED"
             if verified
-            else str(scorecard.get("acceptance_status") or "EXECUTED_TEST_CHECKOUT_RECORDED")
+            else "EXECUTED_TEST_CHECKOUT_RECORDED"
         )
         sealed = {
             **dict(scorecard),
