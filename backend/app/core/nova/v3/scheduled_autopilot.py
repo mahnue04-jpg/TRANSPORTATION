@@ -7,7 +7,8 @@ Deployment and scheduler configuration require separate owner approval.
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
+import json
 from typing import Callable, Mapping
 
 from sqlalchemy import text
@@ -107,10 +108,13 @@ def run_staging_cycle(
                 db.add(marker)
                 db.commit()
                 try:
+                    offset = 0
+                    if str(config.get("NOVA_WORK_AUTOPILOT_TWO_HOUR_STAGING") or "").lower() == "true":
+                        offset = int((at or datetime.now(timezone.utc)).timestamp() // 7200) * 3
                     result = cycle(
                         db, organization_id=org, user=user,
                         query_limit=3, per_query_limit=5, save_limit=8,
-                        prepare_limit=3, min_relevance_score=85,
+                        prepare_limit=3, min_relevance_score=85, query_offset=offset,
                     )
                     if (
                         result.get("external_action_taken")
@@ -122,11 +126,19 @@ def run_staging_cycle(
                         raise AutopilotGuardError("Cycle returned forbidden external action")
                     source_status = str(result.get("live_search_status") or "unavailable")
                     marker.status = "SKIPPED" if source_status == "unavailable" else "PREPARED"
-                    marker.notes = (
-                        "Sources unavailable; operator review before retry."
-                        if marker.status == "SKIPPED" else
-                        "Discovery checked; owner review required. No external action."
-                    )
+                    # Persist bounded, count-only diagnostics for the owner dashboard.
+                    # Never store provider error strings, credentials, or raw listing data.
+                    evidence = {
+                        "version": 1,
+                        "source_status": source_status,
+                        "selected": int(result.get("selected_count") or 0),
+                        "ready_for_review": int(result.get("ready_for_owner_review_count") or 0),
+                        "provider_counts": dict(result.get("provider_result_counts") or {}),
+                        "providers_failed": list(result.get("providers_failed") or []),
+                        "rejection_counts": dict(result.get("rejection_counts") or {}),
+                        "external_submission": False,
+                    }
+                    marker.notes = json.dumps(evidence, sort_keys=True)
                     marker.updated_at = now()
                     db.commit()
                 except Exception:
@@ -149,6 +161,7 @@ def run_staging_cycle(
                     "ready_for_owner_review_count": int(result.get("ready_for_owner_review_count") or 0),
                     "live_search_status": str(result.get("live_search_status") or "unavailable"),
                     "source_unavailable": result.get("live_search_status") == "unavailable",
+                    "discovery_evidence": evidence,
                     "external_submission": False,
                     "production_release_authorized": False,
                     "continuous_worker": False,

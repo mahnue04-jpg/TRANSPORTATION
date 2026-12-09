@@ -21,10 +21,12 @@ from app.core.nova.v3.live_qualification import (
 from app.core.nova.v3.multi_source_discovery import (
     classify_live_search,
     merge_search_funnels,
+    opportunity_dedupe_key,
     search_multi_source_jobs,
 )
 from app.core.nova.v3.work_revenue_bridge import persist_ranked_jobs
 from app.core.nova.work_revenue.capability_first_discovery import generate_capability_first_queries
+from app.core.nova.work_revenue.eligibility_guard import regulated_role
 
 MAX_QUERIES = 5
 MAX_RESULTS_PER_QUERY = 10
@@ -32,15 +34,40 @@ MAX_SAVED = 10
 MAX_PREPARED = 5
 
 
+def _mandatory_rejection(job: dict[str, Any]) -> str | None:
+    """Explain hard blockers without treating scores as eligibility evidence."""
+    qual = job.get("live_qualification") or {}
+    if regulated_role(job.get("title")):
+        return "regulated_role_title"
+    if qual.get("qualification_status") not in {OUTCOME_QUALIFIED, OUTCOME_NEEDS_OWNER_REVIEW}:
+        return "not_qualified"
+    if qual.get("blockers") or qual.get("discovery_band") == "REJECT":
+        return "qualification_blockers"
+    if qual.get("capability_classification") not in {"CAN_PERFORM", "NEEDS_OWNER_REVIEW"}:
+        return "capability_not_established"
+    if qual.get("required_license_or_credential") or str(qual.get("required_physical_presence") or "").upper() != "NO":
+        return "credential_or_physical_requirement"
+    if qual.get("fee_required") != "no" or qual.get("eligibility_decision") != "clear":
+        return "fee_or_eligibility_unverified"
+    # Missing or negative source evidence is never overridden by a score.
+    for field in ("real_opportunity", "active_opportunity", "buyer_verified", "source_actionable"):
+        if qual.get(field) is not True:
+            return field
+    # A known individual-only work type cannot be a business-vendor lead.
+    if qual.get("work_type") == "employee":
+        return "employee_only"
+    if qual.get("qualification_status") == OUTCOME_QUALIFIED:
+        if qual.get("auto_prepare_allowed") is not True or qual.get("revenue_ready") is not True:
+            return "revenue_readiness_unverified"
+    return None
+
+
+def _mandatory_screen(job: dict[str, Any]) -> bool:
+    return _mandatory_rejection(job) is None
+
+
 def _dedupe_key(job: dict[str, Any]) -> str:
-    provider = str(job.get("provider_id") or "").strip().lower()
-    source_url = str(job.get("source_url") or "").strip().lower()
-    if source_url:
-        return f"{provider}|{source_url}"
-    title = str(job.get("title") or "").strip().lower()
-    company = str(job.get("company_name") or job.get("client") or "").strip().lower()
-    notice = str(job.get("notice_id") or "").strip().lower()
-    return f"{provider}|{notice}|{company}|{title}"
+    return opportunity_dedupe_key(job)
 
 
 def _fallback_query(query: str) -> str:
@@ -63,7 +90,7 @@ def _fallback_query(query: str) -> str:
     return fallback or text
 
 
-def _default_queries(limit: int) -> list[str]:
+def _default_queries(limit: int, *, offset: int = 0) -> list[str]:
     rows = generate_capability_first_queries()
     # Spread the default run across different capability families instead of
     # spending the entire budget on one family.
@@ -78,9 +105,10 @@ def _default_queries(limit: int) -> list[str]:
             continue
         selected.append(query)
         seen_families.add(family)
-        if len(selected) >= limit:
-            break
-    return selected
+    if not selected:
+        return []
+    start = offset % len(selected)
+    return (selected[start:] + selected[:start])[:limit]
 
 
 def run_autopilot_cycle(
@@ -94,6 +122,7 @@ def run_autopilot_cycle(
     save_limit: int = 8,
     prepare_limit: int = 3,
     min_relevance_score: int = 60,
+    query_offset: int = 0,
 ) -> dict[str, Any]:
     """Run one bounded owner-safe work-search cycle.
 
@@ -107,7 +136,7 @@ def run_autopilot_cycle(
     threshold = max(0, min(int(min_relevance_score or 0), 100))
 
     supplied = [str(item).strip() for item in (queries or []) if str(item).strip()]
-    selected_queries = supplied[:q_limit] if supplied else _default_queries(q_limit)
+    selected_queries = supplied[:q_limit] if supplied else _default_queries(q_limit, offset=query_offset)
 
     combined: list[dict[str, Any]] = []
     providers_queried: set[str] = set()
@@ -117,6 +146,8 @@ def run_autopilot_cycle(
     funnel_parts: list[dict[str, Any]] = []
 
     def _merge_provider_counts(result: dict[str, Any]) -> None:
+        providers_queried.update(str(item) for item in (result.get("providers_queried") or []))
+        provider_errors.extend(list(result.get("provider_errors") or []))
         for provider_id, count in (result.get("provider_result_counts") or {}).items():
             key = str(provider_id or "").strip()
             if not key:
@@ -135,14 +166,10 @@ def run_autopilot_cycle(
                 retry = search_multi_source_jobs(fallback_query, limit=result_limit)
                 funnel_parts.append(retry)
                 _merge_provider_counts(retry)
-                providers_queried.update(str(item) for item in (retry.get("providers_queried") or []))
-                provider_errors.extend(list(retry.get("provider_errors") or []))
                 if retry.get("jobs"):
                     multi = retry
                     used_query = fallback_query
         ranked = qualify_and_rank_live_jobs(used_query, multi.get("jobs") or [])
-        providers_queried.update(str(item) for item in (multi.get("providers_queried") or []))
-        provider_errors.extend(list(multi.get("provider_errors") or []))
         per_query.append(
             {
                 "query": query,
@@ -159,16 +186,24 @@ def run_autopilot_cycle(
     combined.sort(key=lambda row: int(row.get("relevance_score") or 0), reverse=True)
     unique: list[dict[str, Any]] = []
     seen: set[str] = set()
+    rejected: dict[str, int] = {}
     for job in combined:
+        reason = _mandatory_rejection(job)
+        if reason:
+            rejected[reason] = rejected.get(reason, 0) + 1
+            continue
         key = _dedupe_key(job)
         if key in seen:
+            rejected["duplicate"] = rejected.get("duplicate", 0) + 1
             continue
         seen.add(key)
         if int(job.get("relevance_score") or 0) < threshold:
+            rejected["below_relevance_threshold"] = rejected.get("below_relevance_threshold", 0) + 1
+            continue
+        if len(unique) >= save_cap:
+            rejected["save_cap"] = rejected.get("save_cap", 0) + 1
             continue
         unique.append(job)
-        if len(unique) >= save_cap:
-            break
 
     persistent = persist_ranked_jobs(
         db,
@@ -203,6 +238,8 @@ def run_autopilot_cycle(
         "funnel": merge_search_funnels(funnel_parts),
         "ranked_count": len(combined),
         "selected_count": len(unique),
+        "rejection_counts": rejected,
+        "provider_result_counts": provider_counts,
         "qualification_counts": {
             OUTCOME_QUALIFIED: len(buckets[OUTCOME_QUALIFIED]),
             OUTCOME_NEEDS_OWNER_REVIEW: len(buckets[OUTCOME_NEEDS_OWNER_REVIEW]),
@@ -223,14 +260,7 @@ def run_autopilot_cycle(
             "providers_queried": sorted(providers_queried),
             # Keep a provider that finished any query, including a zero-row
             # search. One later timeout must not drop that source.
-            "provider_result_counts": {
-                provider_id: provider_counts.get(provider_id, 0)
-                for provider_id in providers_queried
-                if provider_id in provider_counts
-                or provider_id not in {
-                    str(item.get("provider_id")) for item in provider_errors if item.get("provider_id")
-                }
-            },
+            "provider_result_counts": provider_counts,
             "provider_errors": provider_errors,
             "jobs": unique,
         }),

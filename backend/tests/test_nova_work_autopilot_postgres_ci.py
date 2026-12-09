@@ -5,6 +5,7 @@ No public providers, applications, mail, payments or production connection.
 from __future__ import annotations
 
 import os
+import json
 from datetime import datetime
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
@@ -163,7 +164,8 @@ def test_unavailable_discovery_sources_do_not_claim_success(postgres):
     with Session(postgres) as db:
         row = db.query(NovaWorkSchedulerJob).one()
         assert row.status == "SKIPPED"
-        assert "Sources unavailable" in row.notes
+        assert json.loads(row.notes)["source_status"] == "unavailable"
+        assert json.loads(row.notes)["external_submission"] is False
 
 
 def test_schedule_health_detects_missing_last_due_run(postgres):

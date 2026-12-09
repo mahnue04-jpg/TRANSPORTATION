@@ -9,6 +9,10 @@ on:
       - "backend/app/core/nova/v3/autopilot_cycle.py"
       - "backend/scripts/nova_work_autopilot_staging.py"
       - "backend/tests/test_nova_work_autopilot_postgres_ci.py"
+      - "backend/tests/test_nova_autopilot_mandatory_screen.py"
+      - "backend/tests/test_nova_work_scheduler_evidence.py"
+      - "backend/app/core/nova/work_revenue/scheduler_evidence.py"
+      - "backend/app/core/nova/v3/multi_source_discovery.py"
       - "backend/tests/test_nova_work_autopilot_cron_proposal.py"
       - "backend/tests/test_nova_work_two_hour_staging.py"
       - "render.nova-work-autopilot-cron.proposed.yaml"
@@ -79,5 +83,5 @@ jobs:
       - name: Test safe bounded discovery and real disposable PostgreSQL locks
         run: |
           set -euo pipefail
-          python -m pytest -v -rs tests/test_nova_work_autopilot_cycle.py tests/test_nova_work_autopilot_postgres_ci.py tests/test_nova_work_autopilot_cron_proposal.py tests/test_nova_work_two_hour_staging.py
+          python -m pytest -v -rs tests/test_nova_work_autopilot_cycle.py tests/test_nova_work_autopilot_postgres_ci.py tests/test_nova_work_autopilot_cron_proposal.py tests/test_nova_work_two_hour_staging.py tests/test_nova_autopilot_mandatory_screen.py tests/test_nova_work_scheduler_evidence.py tests/test_nova_work_eligibility_guard.py tests/test_nova_work_submission.py
           echo "Staging-only mocked-provider/autopilot, cron-proposal and PostgreSQL tests. NO live scheduler or production discovery was enabled." >> "$GITHUB_STEP_SUMMARY"

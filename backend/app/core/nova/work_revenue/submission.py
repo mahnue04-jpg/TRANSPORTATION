@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from app.auth import UserContext
 from app.core.nova.work_revenue import service
 from app.core.nova.work_revenue.models import NovaWorkMaterial
+from app.core.nova.work_revenue.eligibility_guard import expired, target_blocker
 
 
 @dataclass(frozen=True)
@@ -44,11 +45,11 @@ def _provider_id(source: str | None, source_type: str | None, source_url: str | 
             host = (urlparse(source_url).hostname or "").lower()
         except ValueError:
             host = ""
-    if "sam.gov" in host or source_token in {"sam.gov", "sam_gov"}:
+    if (host == "sam.gov" or host.endswith(".sam.gov")) or source_token in {"sam.gov", "sam_gov"}:
         return "sam_gov"
-    if "remotive" in host or source_token == "remotive":
+    if (host == "remotive.com" or host.endswith(".remotive.com")) or source_token == "remotive":
         return "remotive"
-    if "remoteok" in host or source_token in {"remoteok", "remote_ok"}:
+    if (host == "remoteok.com" or host.endswith(".remoteok.com")) or source_token in {"remoteok", "remote_ok"}:
         return "remoteok"
     if type_token == "approved_api":
         return source_token or "approved_api"
@@ -65,7 +66,7 @@ def policy_for_opportunity(opportunity: Any) -> SubmissionPolicy:
     )
     # Current production providers are discovery-only. Keep them explicit so
     # an unknown source can never become automatable by accident.
-    known_handoff = {"sam_gov", "remotive", "remoteok", "career_page", "freelance_marketplace", "rfp"}
+    known_handoff = {"sam_gov", "remotive", "remoteok", "jobicy", "mn_osp", "mn_osp_gs", "mn_osp_pt", "career_page", "freelance_marketplace", "rfp"}
     if provider in known_handoff:
         return SubmissionPolicy(
             provider_id=provider,
@@ -121,6 +122,18 @@ def _materials_changed_after_approval(
     return False
 
 
+def _require_active_submission_target(opportunity: Any) -> None:
+    """A saved approval cannot authorize an archived or expired opportunity."""
+    reason = target_blocker(opportunity)
+    if reason:
+        raise service.NovaWorkError(reason + "; cannot be submitted", status_code=409)
+
+
+def _require_current_approval(application):
+    if expired(getattr(application, "expires_at", None)):
+        raise service.NovaWorkError("Application approval has expired", status_code=409)
+
+
 def submit_or_handoff(
     db: Session,
     application_id: str,
@@ -141,7 +154,9 @@ def submit_or_handoff(
         user=user,
     )
 
-    if application.externally_submitted:
+    _require_active_submission_target(opportunity)
+    _require_current_approval(application)
+    if application.externally_submitted or getattr(application, "manual_submission_recorded", False):
         raise service.NovaWorkError("Application is already externally submitted", status_code=409)
     if application.approval_state != "APPROVED" or not application.approved_for_future_submission:
         raise service.NovaWorkError("Owner approval is required before submission", status_code=409)
@@ -337,6 +352,8 @@ def submit_via_confirmed_email(
         organization_id=organization_id,
         user=user,
     )
+    _require_active_submission_target(opportunity)
+    _require_current_approval(application)
     if application.approval_state != "APPROVED" or not application.approved_for_future_submission:
         raise service.NovaWorkError("Owner approval is required before email submission", status_code=409)
     if application.externally_submitted or application.manual_submission_recorded:
@@ -404,7 +421,9 @@ def submit_via_confirmed_email(
             status_code=int(getattr(exc, "status_code", 502) or 502),
         ) from exc
 
-    provider = str((sent or {}).get("provider") or "email")
+    if not isinstance(sent, dict) or sent.get("status") != "sent":
+        raise service.NovaWorkError("Email transport did not confirm delivery; reconcile before retrying", status_code=502)
+    provider = str(sent.get("provider") or "email")
     recorded = service.record_confirmed_external_submission(
         db,
         application.application_id,

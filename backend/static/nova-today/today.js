@@ -398,6 +398,16 @@
         "). Recorded Today counts still separate manual/simulated from live results. Open Work & Revenue to run a search. External submission remains off."
       );
     }
+    var scheduler = summary.scheduler_evidence || {};
+    var lastRun = (scheduler.history || [])[0];
+    if (lastRun) {
+      modeParts.push("Recorded discovery scheduler: " + String(scheduler.status || "unknown") +
+        " at " + String(lastRun.updated_at || "unknown") +
+        "; source status " + String(lastRun.source_status || "not recorded") +
+        ". Database evidence only; hosting and production deployment are not certified.");
+    } else {
+      modeParts.push("No scheduler execution evidence in this owner's dashboard database.");
+    }
     if (submitOff) modeParts.push("External submission is disabled. Approved is not submitted.");
     if (financeOff) modeParts.push("Financial execution is disabled. Nova cannot charge, invoice, or transfer money.");
     if (mode) mode.textContent = modeParts.join(" ");

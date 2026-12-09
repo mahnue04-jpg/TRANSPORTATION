@@ -12,6 +12,18 @@ from app.core.nova.v3.autopilot_staging_guard import inspect_configuration
 
 
 def main() -> int:
+    if os.environ.get('NOVA_WORK_OWNER_VERIFICATION_ATTESTED') == 'true':
+        from scripts.nova_work_isolated_owner_verify import main as verification_main
+        return verification_main()
+    if os.environ.get('NOVA_WORK_OWNER_ENROLLMENT_APPROVED') == 'true':
+        from scripts.nova_work_isolated_owner import main as enrollment_main
+        return enrollment_main()
+    if os.environ.get('NOVA_WORK_ISOLATED_SCHEMA_INIT') == 'true':
+        from scripts.nova_work_isolated_schema import main as schema_main
+        return schema_main()
+    if os.environ.get('NOVA_WORK_ISOLATED_PREFLIGHT_ONLY') == 'true':
+        from scripts.nova_work_isolated_preflight import main as preflight_main
+        return preflight_main()
     config = {
         key: str(os.environ.get(key) or "") for key in (
             "APP_ENV", "AMICOR_ENVIRONMENT", "ENVIRONMENT",
@@ -31,6 +43,10 @@ def main() -> int:
     from app.core.nova.v3.scheduled_autopilot import run_staging_cycle
     result = run_staging_cycle(engine, config=config)
     print(json.dumps(result, sort_keys=True))
+    if result.get("status") in {"STAGING_CYCLE_COMPLETED", "SOURCE_UNAVAILABLE", "ALREADY_RECORDED"}:
+        from scripts.nova_work_staging_readback import readback
+        evidence = readback(engine, config, result["period"])
+        print(json.dumps(evidence, sort_keys=True))
     return 0
 
 
