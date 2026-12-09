@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { sql } from "./db.js";
+import { DEPLOY_BUILT_AT, DEPLOY_SHA, DEPLOY_SHA_SHORT } from "./deploy-meta.js";
 import { createTestCheckoutSession, isKnownOffer } from "./stripe.js";
 
 const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
@@ -151,6 +152,9 @@ export async function dashboard(identity) {
     killed: account.killed,
     storage,
     sample_data: storage !== "postgres",
+    deploy_sha: DEPLOY_SHA,
+    deploy_sha_short: DEPLOY_SHA_SHORT,
+    deploy_built_at: DEPLOY_BUILT_AT,
     metrics,
     leads,
     appointments,

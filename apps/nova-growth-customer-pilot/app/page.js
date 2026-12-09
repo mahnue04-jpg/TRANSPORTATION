@@ -39,7 +39,8 @@ export default function PilotPage() {
         data.storage === "postgres"
           ? "Postgres durable storage"
           : "local sample storage (PGlite) until DATABASE_URL is provisioned";
-      setStatus(`Org ${data.organization_id} · ${storageLabel}`);
+      const sha = data.deploy_sha_short || data.deploy_sha?.slice?.(0, 12) || "unknown";
+      setStatus(`Org ${data.organization_id} · ${storageLabel} · deploy ${sha}`);
     }
   }, []);
 
@@ -585,6 +586,10 @@ export default function PilotPage() {
         <p className="hint">
           Prices remain proposed until owner approval. No phone/outreach spend. VoiceLedger
           production is untouched.
+        </p>
+        <p className="hint" data-testid="deploy-sha">
+          Deploy {dash?.deploy_sha_short || "…"} · storage {dash?.storage || "…"} · Stripe LIVE off ·
+          automatic outreach off
         </p>
       </footer>
     </div>

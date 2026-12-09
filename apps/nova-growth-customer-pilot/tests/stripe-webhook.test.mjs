@@ -19,9 +19,20 @@ test("offer prices are separated and own-property checked", () => {
 });
 
 test("webhook fails closed without configured secret", () => {
-  assert.equal(webhookConfigured(), false);
-  const payload = Buffer.from(JSON.stringify({ id: "evt_1", livemode: false }));
-  assert.equal(verifyTestWebhook(payload, "t=1,v1=deadbeef"), false);
+  const prevNova = process.env.NOVA_GROWTH_STRIPE_WEBHOOK_SECRET;
+  const prevStripe = process.env.STRIPE_WEBHOOK_SECRET;
+  delete process.env.NOVA_GROWTH_STRIPE_WEBHOOK_SECRET;
+  delete process.env.STRIPE_WEBHOOK_SECRET;
+  try {
+    assert.equal(webhookConfigured(), false);
+    const payload = Buffer.from(JSON.stringify({ id: "evt_1", livemode: false }));
+    assert.equal(verifyTestWebhook(payload, "t=1,v1=deadbeef"), false);
+  } finally {
+    if (prevNova !== undefined) process.env.NOVA_GROWTH_STRIPE_WEBHOOK_SECRET = prevNova;
+    else delete process.env.NOVA_GROWTH_STRIPE_WEBHOOK_SECRET;
+    if (prevStripe !== undefined) process.env.STRIPE_WEBHOOK_SECRET = prevStripe;
+    else delete process.env.STRIPE_WEBHOOK_SECRET;
+  }
 });
 
 test("test webhook signature roundtrip with injected secret", () => {
