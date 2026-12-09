@@ -214,21 +214,23 @@ async function probeEnterpriseReadback() {
     sample_product_ids: local.products.map((p) => p.id),
   };
   if (!base) return result;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 4000);
   try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 4000);
     const res = await fetch(`${base}${path}?limit=5`, {
       method: "GET",
       headers: { accept: "application/json" },
       signal: ctrl.signal,
     });
-    clearTimeout(timer);
     result.probe_status = res.status;
-    result.source = "remote_probe";
     if (!res.ok) {
       result.connected = false;
+      result.source = "remote_probe_failed_local_catalog";
+      result.product_count = local.count;
+      result.sample_product_ids = local.products.map((p) => p.id);
       return result;
     }
+    result.source = "remote_probe";
     const body = await res.json().catch(() => null);
     const products = Array.isArray(body?.products)
       ? body.products
@@ -247,6 +249,8 @@ async function probeEnterpriseReadback() {
     result.source = "remote_probe_failed_local_catalog";
     result.product_count = local.count;
     result.sample_product_ids = local.products.map((p) => p.id);
+  } finally {
+    clearTimeout(timer);
   }
   return result;
 }
@@ -422,13 +426,20 @@ export async function runWindowForOrg(org, windowKind, { scheduled = false } = {
 
 export async function tickSchedules(identity, { force = false } = {}) {
   const account = await requireLiveAccount(identity);
-  return tickSchedulesForOrg(account.org_id, { force });
+  const result = await tickSchedulesForOrg(account.org_id, { force });
+  if (result.failed.length > 0) {
+    const err = new Error(result.failed[0].error);
+    err.status = result.failed[0].status;
+    throw err;
+  }
+  return result;
 }
 
 export async function tickSchedulesForOrg(org, { force = false } = {}) {
   const schedules = await sql(`select * from pilot_schedules where org_id=$1`, [org]);
   const executed = [];
   const skipped = [];
+  const failed = [];
   for (const row of schedules) {
     if (!row.enabled) {
       skipped.push({ window_kind: row.window_kind, reason: "disabled" });
@@ -443,15 +454,24 @@ export async function tickSchedulesForOrg(org, { force = false } = {}) {
       });
       continue;
     }
-    executed.push({
-      window_kind: row.window_kind,
-      run: await runWindowForOrg(org, row.window_kind, { scheduled: true }),
-    });
+    try {
+      executed.push({
+        window_kind: row.window_kind,
+        run: await runWindowForOrg(org, row.window_kind, { scheduled: true }),
+      });
+    } catch (error) {
+      failed.push({
+        window_kind: row.window_kind,
+        error: error?.message || "window_failed",
+        status: Number(error?.status) || 500,
+      });
+    }
   }
   return {
     organization_id: org,
     executed,
     skipped,
+    failed,
     live_send_authorized: false,
     automatic_outreach_authorized: false,
     customer_contact_authorized: false,
@@ -468,7 +488,21 @@ export async function tickDueSchedulesAllOrgs({ force = false } = {}) {
   );
   const results = [];
   for (const row of orgs) {
-    results.push(await tickSchedulesForOrg(row.org_id, { force }));
+    try {
+      results.push(await tickSchedulesForOrg(row.org_id, { force }));
+    } catch (error) {
+      results.push({
+        organization_id: row.org_id,
+        executed: [],
+        skipped: [],
+        failed: [],
+        error: error?.message || "tenant_tick_failed",
+        status: Number(error?.status) || 500,
+        live_send_authorized: false,
+        automatic_outreach_authorized: false,
+        customer_contact_authorized: false,
+      });
+    }
   }
   return {
     tenants: results.length,
