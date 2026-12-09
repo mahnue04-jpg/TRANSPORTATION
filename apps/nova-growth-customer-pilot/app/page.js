@@ -721,6 +721,60 @@ export default function PilotPage() {
                 >
                   Reconcile pending TEST payments
                 </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      const result = await api("/api/acceptance/backfill", {
+                        method: "POST",
+                        body: JSON.stringify({}),
+                      });
+                      setStatus(
+                        `$49 acceptance backfill · verified=${result.verified || 0} · dup=${result.duplicates || 0} · skipped_expired=${result.skipped_expired || 0} · new_purchase=false`,
+                      );
+                    })
+                  }
+                >
+                  Backfill $49 verified acceptance
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      const result = await api("/api/subscription/verify", {
+                        method: "POST",
+                        body: JSON.stringify({}),
+                      });
+                      setStatus(
+                        `$99 lifecycle verified · sub=${result.subscription_status} · ${result.subscription_id} · new_purchase=false`,
+                      );
+                    })
+                  }
+                >
+                  Verify existing $99 subscription
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      const result = await api("/api/commercial/demonstrate", {
+                        method: "POST",
+                        body: JSON.stringify({}),
+                      });
+                      setStatus(
+                        `Commercial demo · discovered=${result.discovered_count} · dup=${result.duplicate_count} · outreach=${result.outreach_draft_status} · enterprise=${result.enterprise_readback?.connected ? "connected" : "local"} · contacted=false`,
+                      );
+                    })
+                  }
+                >
+                  Demonstrate discovery + enterprise
+                </button>
               </div>
               <table>
                 <thead>
@@ -779,9 +833,9 @@ export default function PilotPage() {
                 </tbody>
               </table>
               <p className="hint">
-                After Stripe TEST Checkout, return here signed-in to reconcile server-side (amount,
-                currency, offer, tenant). Private-host webhooks stay blocked by the apps gate; LIVE
-                billing and outreach remain off.
+                Backfill writes verified acceptance only for paid/reconciled TEST sessions. Expired
+                unpaid sessions stay historical and never count as success. $99 verify reuses the
+                existing subscription (no repurchase). LIVE billing and outreach remain off.
               </p>
             </article>
 

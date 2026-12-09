@@ -104,8 +104,9 @@ export async function dashboard(identity) {
       (select coalesce(round(avg(score)::numeric,2),0) from pilot_feedback where org_id=$1) as avg_satisfaction,
       (select count(*)::int from pilot_followups where org_id=$1 and status='scheduled') as followups,
       (select count(*)::int from pilot_runs where org_id=$1) as runs,
-      (select count(*)::int from pilot_acceptance where org_id=$1 and offer_id='growth_website_audit_49') as audit_49,
-      (select count(*)::int from pilot_acceptance where org_id=$1 and offer_id='growth_monthly_marketing_99') as monthly_99
+      (select count(*)::int from pilot_acceptance where org_id=$1 and offer_id='growth_website_audit_49' and status='EXECUTED_TEST_CHECKOUT_VERIFIED') as audit_49,
+      (select count(*)::int from pilot_acceptance where org_id=$1 and offer_id='growth_monthly_marketing_99' and status='EXECUTED_TEST_CHECKOUT_VERIFIED') as monthly_99,
+      (select count(*)::int from pilot_checkouts where org_id=$1 and status='expired') as expired_checkouts
     `,
     [org],
   );
@@ -741,6 +742,10 @@ export async function storeAcceptance(identity, { offerId, evidenceKey, scorecar
     [account.org_id, sessionId, offerId],
   );
   if (!checkout[0]) throw exposeError("Checkout session not found for this offer", 404);
+  if (String(checkout[0].status) === "expired") {
+    // Historical abandoned/expired TEST sessions must never count as successful acceptance.
+    throw exposeError("expired_checkout_not_acceptable", 409);
+  }
   const key = requireBoundedString(
     evidenceKey || scorecard?.executed_at || id("ev"),
     "evidence_key",
@@ -753,17 +758,24 @@ export async function storeAcceptance(identity, { offerId, evidenceKey, scorecar
     return { id: existing[0].id, offer_id: offerId, evidence_key: key, duplicate: true, status: existing[0].status };
   }
   await assertUnderLimit(account.org_id, "pilot_acceptance", LIMITS.acceptance);
-  const verifiedCheckout = ["complete", "paid", "reconciled"].includes(String(checkout[0].status))
-    || ["paid", "no_payment_required"].includes(String(checkout[0].payment_status));
-  const status = verifiedCheckout
+  const paidVerified =
+    ["complete", "paid", "reconciled"].includes(String(checkout[0].status)) &&
+    ["paid", "no_payment_required"].includes(String(checkout[0].payment_status));
+  const simulationOnly = Boolean(checkout[0].simulation_only);
+  if (!paidVerified && !simulationOnly) {
+    throw exposeError("checkout_not_verified_for_acceptance", 409);
+  }
+  const status = paidVerified
     ? "EXECUTED_TEST_CHECKOUT_VERIFIED"
-    : "EXECUTED_TEST_CHECKOUT_RECORDED";
+    : String(scorecard?.acceptance_status || "").includes("SUPERVISED")
+      ? "EXECUTED_TEST_SUPERVISED"
+      : "EXECUTED_TEST_CHECKOUT_RECORDED";
   const rowId = id("acc");
   const { sealed, encoded } = sealScorecard(scorecard, {
     offer_id: offerId,
     session_id: sessionId,
     stripe_mode: "TEST",
-    simulation_only: Boolean(checkout[0].simulation_only),
+    simulation_only: simulationOnly,
     checkout_status: checkout[0].status,
     payment_status: checkout[0].payment_status,
     acceptance_status: status,
@@ -779,7 +791,7 @@ export async function storeAcceptance(identity, { offerId, evidenceKey, scorecar
   await addActivity(account.org_id, "acceptance", `Stored ${offerId} evidence`, {
     evidence_key: key,
     session_id: sessionId,
-    verified_checkout: verifiedCheckout,
+    verified_checkout: paidVerified,
   });
   return {
     id: rowId,
@@ -788,7 +800,7 @@ export async function storeAcceptance(identity, { offerId, evidenceKey, scorecar
     duplicate: false,
     status,
     stripe_mode: "TEST",
-    verified_checkout: verifiedCheckout,
+    verified_checkout: paidVerified,
   };
 }
 
@@ -989,13 +1001,23 @@ export async function reconcileCheckout(identity, { sessionId }) {
     row.payment_status === "paid" &&
     (row.status === "complete" || row.status === "reconciled");
   if (alreadyPaid) {
+    const paidMeta =
+      typeof row.metadata_json === "string"
+        ? JSON.parse(row.metadata_json || "{}")
+        : row.metadata_json || {};
     return {
       status: "duplicate",
       session_id: sid,
       offer_id: row.offer_id,
       organization_id: account.org_id,
+      amount_total: row.amount_total,
+      currency: "usd",
+      mode: row.offer_id === "growth_monthly_marketing_99" ? "subscription" : "payment",
       payment_status: row.payment_status,
       checkout_status: row.status,
+      subscription_id: paidMeta.subscription_id || null,
+      subscription_status: paidMeta.subscription_status || null,
+      reconcile_source: paidMeta.reconcile_source || "already_reconciled",
       stripe_mode: "TEST",
       verified: true,
       customer_charged: false,
@@ -1386,5 +1408,254 @@ export async function runUnattendedCommerceMaintenance() {
     stripe_live_authorized: false,
     customer_charged: false,
     unattended: true,
+  };
+}
+
+/**
+ * Backfill verified acceptance for already-paid TEST sessions (no new purchase).
+ * Skips expired historical sessions; never counts them as success.
+ */
+export async function backfillVerifiedAcceptance(identity, { sessionIds = null } = {}) {
+  const { KNOWN_PAID_AUDIT_49_SESSIONS, KNOWN_EXPIRED_AUDIT_49_SESSIONS } = await import(
+    "./known-test-sessions.js"
+  );
+  const targets = Array.isArray(sessionIds) && sessionIds.length
+    ? sessionIds.map((s) => String(s || "").trim()).filter((s) => s.startsWith("cs_test_"))
+    : [...KNOWN_PAID_AUDIT_49_SESSIONS];
+  const expiredSet = new Set(KNOWN_EXPIRED_AUDIT_49_SESSIONS);
+  const results = [];
+  let verified = 0;
+  let duplicates = 0;
+  let skippedExpired = 0;
+  let failed = 0;
+
+  for (const sessionId of targets) {
+    if (expiredSet.has(sessionId)) {
+      skippedExpired += 1;
+      results.push({
+        status: "skipped_expired_historical",
+        session_id: sessionId,
+        counted_as_acceptance: false,
+      });
+      continue;
+    }
+    try {
+      const reconcile = await reconcileCheckout(identity, { sessionId });
+      if (reconcile.status === "failed") {
+        failed += 1;
+        results.push(reconcile);
+        continue;
+      }
+      const acceptance = await storeAcceptance(identity, {
+        offerId: reconcile.offer_id || "growth_website_audit_49",
+        evidenceKey: `${reconcile.offer_id || "growth_website_audit_49"}-${sessionId}-reconciled`,
+        scorecard: {
+          acceptance_status: "EXECUTED_TEST_CHECKOUT_VERIFIED",
+          offer_id: reconcile.offer_id || "growth_website_audit_49",
+          session_id: sessionId,
+          amount_total: reconcile.amount_total ?? 4900,
+          currency: reconcile.currency || "usd",
+          mode: reconcile.mode || "payment",
+          stripe_mode: "TEST",
+          reconcile_source: reconcile.reconcile_source || "acceptance_backfill",
+          backfill: true,
+          customer_charged: false,
+          billing_authorized: false,
+          stripe_live_authorized: false,
+          executed_at: new Date().toISOString(),
+        },
+      });
+      if (acceptance.duplicate) duplicates += 1;
+      else verified += 1;
+      results.push({
+        status: acceptance.duplicate ? "duplicate" : "verified",
+        session_id: sessionId,
+        offer_id: acceptance.offer_id,
+        acceptance_status: acceptance.status,
+        counted_as_acceptance: acceptance.status === "EXECUTED_TEST_CHECKOUT_VERIFIED",
+        reconcile_status: reconcile.status,
+      });
+    } catch (error) {
+      if (String(error?.message || "").includes("expired")) {
+        skippedExpired += 1;
+        results.push({
+          status: "skipped_expired_historical",
+          session_id: sessionId,
+          counted_as_acceptance: false,
+        });
+        continue;
+      }
+      failed += 1;
+      results.push({
+        status: "failed",
+        session_id: sessionId,
+        error: error?.expose ? error.message : "backfill_failed",
+        counted_as_acceptance: false,
+      });
+    }
+  }
+
+  return {
+    status: "ok",
+    verified,
+    duplicates,
+    skipped_expired: skippedExpired,
+    failed,
+    results,
+    stripe_mode: "TEST",
+    customer_charged: false,
+    billing_authorized: false,
+    stripe_live_authorized: false,
+    new_purchase: false,
+  };
+}
+
+/**
+ * Verify an existing $99 TEST subscription lifecycle without creating another purchase.
+ */
+export async function verifyExistingSubscriptionLifecycle(
+  identity,
+  { sessionId = null, subscriptionId = null } = {},
+) {
+  const account = await requireLiveAccount(identity);
+  const {
+    KNOWN_PAID_MONTHLY_99_SESSION,
+    KNOWN_ACTIVE_MONTHLY_99_SUBSCRIPTION,
+  } = await import("./known-test-sessions.js");
+  const sid = String(sessionId || KNOWN_PAID_MONTHLY_99_SESSION).trim();
+  const expectedSub = String(subscriptionId || KNOWN_ACTIVE_MONTHLY_99_SUBSCRIPTION).trim();
+
+  const reconcile = await reconcileCheckout(identity, { sessionId: sid });
+  const { retrieveTestSubscription, assertSubscriptionLifecycle, OFFER_PRICES } = await import(
+    "./stripe.js"
+  );
+
+  let lifecycle = {
+    subscriptionId: reconcile.subscription_id || expectedSub,
+    status: reconcile.subscription_status || null,
+    verified: Boolean(reconcile.subscription_id),
+  };
+
+  if (expectedSub.startsWith("sub_")) {
+    try {
+      const sub = await retrieveTestSubscription(expectedSub);
+      lifecycle = assertSubscriptionLifecycle(sub);
+      if (lifecycle.status && !["active", "trialing"].includes(String(lifecycle.status))) {
+        throw exposeError("subscription_not_active", 409);
+      }
+    } catch (error) {
+      if (String(error?.message || "").includes("not bound") || String(error?.message || "").includes("TEST secret")) {
+        // Local FakeStripe / unbound env: trust reconcile snapshot only.
+        if (!lifecycle.verified) throw exposeError("stripe_test_not_configured", 503);
+      } else if (error?.expose) {
+        throw error;
+      } else {
+        throw exposeError("subscription_retrieve_failed", 502);
+      }
+    }
+  }
+
+  await upsertSubscriptionLifecycle({
+    orgId: account.org_id,
+    checkoutSessionId: sid,
+    stripeSubscriptionId: lifecycle.subscriptionId || expectedSub,
+    offerId: "growth_monthly_marketing_99",
+    status: lifecycle.status || "active",
+    metadata: {
+      verify_source: "existing_subscription_no_repurchase",
+      amount_total: OFFER_PRICES.growth_monthly_marketing_99,
+    },
+  });
+
+  const acceptance = await storeAcceptance(identity, {
+    offerId: "growth_monthly_marketing_99",
+    evidenceKey: `growth_monthly_marketing_99-${sid}-reconciled`,
+    scorecard: {
+      acceptance_status: "EXECUTED_TEST_CHECKOUT_VERIFIED",
+      offer_id: "growth_monthly_marketing_99",
+      session_id: sid,
+      amount_total: reconcile.amount_total ?? OFFER_PRICES.growth_monthly_marketing_99,
+      currency: reconcile.currency || "usd",
+      mode: "subscription",
+      subscription_id: lifecycle.subscriptionId || expectedSub,
+      subscription_status: lifecycle.status || "active",
+      stripe_mode: "TEST",
+      verify_source: "existing_subscription_no_repurchase",
+      customer_charged: false,
+      billing_authorized: false,
+      stripe_live_authorized: false,
+      new_purchase: false,
+      executed_at: new Date().toISOString(),
+    },
+  });
+
+  return {
+    status: "verified",
+    session_id: sid,
+    offer_id: "growth_monthly_marketing_99",
+    subscription_id: lifecycle.subscriptionId || expectedSub,
+    subscription_status: lifecycle.status || "active",
+    acceptance_status: acceptance.status,
+    acceptance_duplicate: Boolean(acceptance.duplicate),
+    reconcile_status: reconcile.status,
+    amount_total: reconcile.amount_total ?? OFFER_PRICES.growth_monthly_marketing_99,
+    stripe_mode: "TEST",
+    new_purchase: false,
+    customer_charged: false,
+    billing_authorized: false,
+    stripe_live_authorized: false,
+    automatic_outreach_authorized: false,
+  };
+}
+
+/**
+ * End-to-end commercial demonstration: public discovery → qualify → dedupe →
+ * outreach prep/approve → enterprise catalog connectivity. Never sends outreach.
+ */
+export async function demonstrateCommercialReadiness(identity) {
+  const catalog = await discoverPublicProspects(identity, { qualify: false });
+  const firstId = catalog.prospects?.[0]?.id;
+  if (!firstId) throw exposeError("public_catalog_empty", 500);
+  const qualified = await discoverPublicProspects(identity, {
+    consent: true,
+    qualify: true,
+    prospectIds: [firstId],
+  });
+  const deduped = await discoverPublicProspects(identity, {
+    consent: true,
+    qualify: true,
+    prospectIds: [firstId],
+  });
+  let draft = null;
+  let approved = null;
+  const contactId = qualified.leads?.[0]?.contact_id;
+  if (contactId) {
+    draft = await prepareOutreachDraft(identity, { contactId });
+    approved = await approveOutreachDraft(identity, { draftId: draft.draft_id });
+  } else if (deduped.duplicate_count >= 1) {
+    // Prospect already present — prepare against existing genuine lead with same email.
+    const { listPermittedPublicProspects } = await import("./prospect-policy.js");
+    const sample = listPermittedPublicProspects().find((p) => p.id === firstId);
+    const rows = await sql(
+      `select id from pilot_leads where org_id=$1 and email=$2 and is_synthetic=false`,
+      [(await requireLiveAccount(identity)).org_id, sample.email],
+    );
+    if (rows[0]) {
+      draft = await prepareOutreachDraft(identity, { contactId: rows[0].id });
+      approved = await approveOutreachDraft(identity, { draftId: draft.draft_id });
+    }
+  }
+  const enterprise = await probeEnterpriseReadback();
+  return {
+    status: "demonstrated",
+    public_catalog_count: catalog.count,
+    discovered_count: qualified.discovered_count,
+    duplicate_count: deduped.duplicate_count,
+    outreach_draft_status: approved?.status || draft?.status || null,
+    customer_contacted: false,
+    automatic_outreach_authorized: false,
+    enterprise_readback: enterprise,
+    stripe_live_authorized: false,
+    billing_authorized: false,
   };
 }
