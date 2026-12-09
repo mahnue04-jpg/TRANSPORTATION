@@ -113,6 +113,16 @@ test("autonomous due tick runs without browser identity and queues only", async 
   assert.equal(autonomous.customer_contact_authorized, false);
   assert.equal(autonomous.automatic_outreach_authorized, false);
   assert.ok(autonomous.tenants >= 1);
+
+  const dash = await dashboard(a);
+  assert.ok(Array.isArray(dash.runs) && dash.runs.length >= 1);
+  assert.ok(dash.runs.every((run) => run.followups_sent === 0));
+  assert.ok(dash.runs.some((run) => run.status === "SUCCEEDED" && run.window_seconds === 7200));
+  assert.equal(dash.enterprise_readback.connected, true);
+  assert.equal(dash.enterprise_readback.product_count, 2);
+  assert.ok(
+    dash.enterprise_readback.sample_product_ids.includes("growth_website_audit_49"),
+  );
 });
 
 test("TEST checkout for $49 and $99 stays simulation without sk_test", async () => {

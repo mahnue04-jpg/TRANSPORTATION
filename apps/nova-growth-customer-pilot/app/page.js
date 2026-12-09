@@ -348,6 +348,40 @@ export default function PilotPage() {
                   ))}
                 </tbody>
               </table>
+              <h3>Server run records</h3>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Run</th>
+                    <th>Window</th>
+                    <th>Status</th>
+                    <th>Queued / sent</th>
+                    <th>Started</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(dash.runs || []).length === 0 ? (
+                    <tr>
+                      <td colSpan={5}>No two-hour runs recorded yet.</td>
+                    </tr>
+                  ) : (
+                    dash.runs.map((run) => (
+                      <tr key={run.id}>
+                        <td>
+                          <code>{run.id}</code>
+                          {run.autonomous ? " · autonomous" : ""}
+                        </td>
+                        <td>{run.window_kind}</td>
+                        <td>{run.status}</td>
+                        <td>
+                          {(run.followups_queued ?? 0) + " / " + (run.followups_sent ?? 0)}
+                        </td>
+                        <td>{fmt(run.started_at)}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
             </article>
 
             <article className="panel">

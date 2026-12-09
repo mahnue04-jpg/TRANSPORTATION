@@ -1,12 +1,10 @@
+import { toClientError } from "../../../../lib/errors.js";
 import { applyWebhook } from "../../../../lib/pilot-store.js";
 import { verifyTestWebhook, webhookConfigured } from "../../../../lib/stripe.js";
 
 export async function POST(request) {
   if (!webhookConfigured()) {
-    return Response.json(
-      { error: "webhook_not_configured", detail: "NOVA_GROWTH_STRIPE_WEBHOOK_SECRET required" },
-      { status: 503 },
-    );
+    return Response.json({ error: "webhook_not_configured" }, { status: 503 });
   }
   const payload = Buffer.from(await request.arrayBuffer());
   const sig = request.headers.get("stripe-signature") || "";
@@ -32,9 +30,7 @@ export async function POST(request) {
     });
     return Response.json(result, { headers: { "cache-control": "no-store" } });
   } catch (error) {
-    return Response.json(
-      { error: error?.message || "webhook_failed" },
-      { status: Number(error?.status) || 500 },
-    );
+    const { status, error: message } = toClientError(error);
+    return Response.json({ error: message }, { status });
   }
 }

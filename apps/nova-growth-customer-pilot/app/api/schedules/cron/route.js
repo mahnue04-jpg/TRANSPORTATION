@@ -1,3 +1,4 @@
+import { toClientError } from "../../../../lib/errors.js";
 import { tickDueSchedulesAllOrgs } from "../../../../lib/pilot-store.js";
 
 function cronAuthorized(request) {
@@ -21,10 +22,8 @@ export async function GET(request) {
     const result = await tickDueSchedulesAllOrgs({ force: false });
     return Response.json(result, { headers: { "cache-control": "no-store" } });
   } catch (error) {
-    return Response.json(
-      { error: error?.message || "cron_failed" },
-      { status: Number(error?.status) || 500 },
-    );
+    const { status, error: message } = toClientError(error);
+    return Response.json({ error: message }, { status });
   }
 }
 

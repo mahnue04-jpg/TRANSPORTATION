@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 import { sql } from "./db.js";
 import { DEPLOY_BUILT_AT, DEPLOY_SHA, DEPLOY_SHA_SHORT } from "./deploy-meta.js";
+import { exposeError } from "./errors.js";
+import { requireBoundedString } from "./fields.js";
 import { createTestCheckoutSession, isKnownOffer } from "./stripe.js";
 
 const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
@@ -38,9 +40,7 @@ async function assertUnderLimit(orgId, table, limit, incoming = 1) {
   const needed = incoming > 0 ? incoming : 1;
   const rows = await sql(`select count(*)::int as n from ${table} where org_id=$1`, [orgId]);
   if ((rows[0]?.n || 0) + needed > limit) {
-    const err = new Error(`Tenant limit reached for ${table}`);
-    err.status = 429;
-    throw err;
+    throw exposeError(`Tenant limit reached for ${table}`, 429);
   }
 }
 
@@ -87,9 +87,7 @@ export async function ensureAccount(identity) {
 export async function requireLiveAccount(identity) {
   const account = await ensureAccount(identity);
   if (account.killed) {
-    const err = new Error("Kill switch engaged");
-    err.status = 409;
-    throw err;
+    throw exposeError("Kill switch engaged", 409);
   }
   return account;
 }
@@ -138,6 +136,11 @@ export async function dashboard(identity) {
      from pilot_acceptance where org_id=$1 order by created_at desc`,
     [org],
   );
+  const runs = await sql(
+    `select id, window_kind, status, summary_json, started_at, planned_end_at
+     from pilot_runs where org_id=$1 order by started_at desc limit 25`,
+    [org],
+  );
   const followups = await sql(
     `select f.id, f.contact_id, f.due_at, f.status, f.reason, l.name as contact_name
      from pilot_followups f join pilot_leads l on l.id=f.contact_id
@@ -176,6 +179,25 @@ export async function dashboard(identity) {
     leads,
     appointments,
     schedules,
+    runs: runs.map((run) => {
+      const summary =
+        typeof run.summary_json === "string"
+          ? JSON.parse(run.summary_json)
+          : run.summary_json || {};
+      return {
+        id: run.id,
+        window_kind: run.window_kind,
+        status: run.status,
+        started_at: run.started_at,
+        planned_end_at: run.planned_end_at,
+        summary,
+        window_seconds: TWO_HOURS_MS / 1000,
+        customer_contacted: false,
+        followups_queued: summary.followups_queued || 0,
+        followups_sent: summary.followups_sent || 0,
+        autonomous: Boolean(summary.autonomous || summary.scheduled),
+      };
+    }),
     followups: followups.map((fu) => ({
       ...fu,
       delivery: "queued_not_sent",
@@ -214,19 +236,25 @@ async function probeEnterpriseReadback() {
     sample_product_ids: local.products.map((p) => p.id),
   };
   if (!base) return result;
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 4000);
   try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 4000);
     const res = await fetch(`${base}${path}?limit=5`, {
       method: "GET",
       headers: { accept: "application/json" },
       signal: ctrl.signal,
     });
-    clearTimeout(timer);
     result.probe_status = res.status;
-    result.source = "remote_probe";
     if (!res.ok) {
       result.connected = false;
+      result.source = "remote_probe_failed";
+      result.product_count = null;
+      result.sample_product_ids = [];
+      result.local_fallback = {
+        product_count: local.count,
+        sample_product_ids: local.products.map((p) => p.id),
+      };
       return result;
     }
     const body = await res.json().catch(() => null);
@@ -236,6 +264,7 @@ async function probeEnterpriseReadback() {
         ? body
         : [];
     result.connected = true;
+    result.source = "remote_probe";
     result.product_count = products.length;
     result.sample_product_ids = products
       .slice(0, 3)
@@ -247,19 +276,23 @@ async function probeEnterpriseReadback() {
     result.source = "remote_probe_failed_local_catalog";
     result.product_count = local.count;
     result.sample_product_ids = local.products.map((p) => p.id);
+  } finally {
+    clearTimeout(timer);
   }
   return result;
 }
 
 export async function discoverLead(identity, { name, email, company = "", consent, source = "pilot_discovery", isSynthetic = false }) {
   const account = await requireLiveAccount(identity);
-  if (!consent) {
-    const err = new Error("Explicit consent required");
-    err.status = 400;
-    throw err;
-  }
+  if (!consent) throw exposeError("Explicit consent required", 400);
   const org = account.org_id;
-  const normalized = String(email).trim().toLowerCase();
+  const safeName = requireBoundedString(name, "name");
+  const normalized = requireBoundedString(email, "email", { lower: true });
+  const safeCompany = requireBoundedString(company, "company", { required: false });
+  const safeSource = requireBoundedString(source || "pilot_discovery", "source");
+  if (normalized && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
+    throw exposeError("email_invalid", 400);
+  }
   const existing = await sql(`select * from pilot_leads where org_id=$1 and email=$2`, [org, normalized]);
   if (existing[0]) {
     if (existing[0].do_not_contact) return { discovered_count: 0, opted_out_count: 1, duplicate_count: 0, leads: [] };
@@ -268,16 +301,16 @@ export async function discoverLead(identity, { name, email, company = "", consen
   await assertUnderLimit(org, "pilot_leads", LIMITS.leads);
   const leadId = id("lead");
   // Only explicit demo/synthetic sources (or isSynthetic flag) are fictional.
-  const defaultSynthetic = ["demo", "synthetic", "pilot_demo"].includes(String(source));
+  const defaultSynthetic = ["demo", "synthetic", "pilot_demo"].includes(safeSource);
   const synthetic = Boolean(isSynthetic) || defaultSynthetic;
   await sql(
     `insert into pilot_leads (id, org_id, name, email, company, lead_state, source, is_synthetic)
      values ($1,$2,$3,$4,$5,'qualified',$6,$7)`,
-    [leadId, org, name.trim(), normalized, company.trim(), source, synthetic],
+    [leadId, org, safeName, normalized, safeCompany, safeSource, synthetic],
   );
-  await addActivity(org, "lead", `Qualified ${synthetic ? "demo" : "genuine"} lead ${name.trim()}`, {
+  await addActivity(org, "lead", `Qualified ${synthetic ? "demo" : "genuine"} lead ${safeName}`, {
     email: normalized,
-    source,
+    source: safeSource,
     is_synthetic: synthetic,
   });
   return {
@@ -288,7 +321,7 @@ export async function discoverLead(identity, { name, email, company = "", consen
       {
         contact_id: leadId,
         email: normalized,
-        name: name.trim(),
+        name: safeName,
         lead_state: "qualified",
         is_synthetic: synthetic,
         prospect_kind: synthetic ? "demo" : "genuine",
@@ -304,11 +337,7 @@ export async function optOut(identity, contactId) {
      where org_id=$1 and id=$2 returning *`,
     [account.org_id, contactId],
   );
-  if (!rows[0]) {
-    const err = new Error("Lead not found");
-    err.status = 404;
-    throw err;
-  }
+  if (!rows[0]) throw exposeError("Lead not found", 404);
   await addActivity(account.org_id, "opt_out", `Opted out ${rows[0].name}`, { contact_id: contactId });
   return { contact_id: contactId, opted_out: true, do_not_contact: true };
 }
@@ -334,20 +363,10 @@ export async function runWindow(identity, windowKind, { scheduled = false } = {}
 /** Org-scoped window runner used by identity routes and autonomous cron. */
 export async function runWindowForOrg(org, windowKind, { scheduled = false } = {}) {
   const accountRows = await sql(`select * from pilot_accounts where org_id=$1`, [org]);
-  if (!accountRows[0]) {
-    const err = new Error("Organization not found");
-    err.status = 404;
-    throw err;
-  }
-  if (accountRows[0].killed) {
-    const err = new Error("Kill switch engaged");
-    err.status = 409;
-    throw err;
-  }
+  if (!accountRows[0]) throw exposeError("Organization not found", 404);
+  if (accountRows[0].killed) throw exposeError("Kill switch engaged", 409);
   if (!["prospecting", "reply"].includes(windowKind)) {
-    const err = new Error("window_kind must be prospecting or reply");
-    err.status = 400;
-    throw err;
+    throw exposeError("window_kind must be prospecting or reply", 400);
   }
   await assertUnderLimit(org, "pilot_runs", LIMITS.runs);
   const leads = await sql(
@@ -467,12 +486,25 @@ export async function tickDueSchedulesAllOrgs({ force = false } = {}) {
     `select org_id from pilot_accounts where killed=false order by created_at asc limit 500`,
   );
   const results = [];
+  const failures = [];
   for (const row of orgs) {
-    results.push(await tickSchedulesForOrg(row.org_id, { force }));
+    try {
+      results.push(await tickSchedulesForOrg(row.org_id, { force }));
+    } catch (error) {
+      // Isolate per-tenant failures so one capped/killed org cannot starve the rest.
+      failures.push({
+        organization_id: row.org_id,
+        error: error?.expose ? String(error.message).slice(0, 120) : "tenant_tick_failed",
+        status: Number(error?.status) || 500,
+      });
+    }
   }
   return {
-    tenants: results.length,
+    tenants: orgs.length,
+    succeeded: results.length,
+    failed: failures.length,
     results,
+    failures,
     live_send_authorized: false,
     automatic_outreach_authorized: false,
     customer_contact_authorized: false,
@@ -486,11 +518,7 @@ export async function bookAppointment(identity, { contactId, startsAt }) {
     account.org_id,
     contactId,
   ]);
-  if (!lead[0] || lead[0].do_not_contact) {
-    const err = new Error("Lead not available");
-    err.status = 404;
-    throw err;
-  }
+  if (!lead[0] || lead[0].do_not_contact) throw exposeError("Lead not available", 404);
   await assertUnderLimit(account.org_id, "pilot_appointments", LIMITS.appointments);
   const start = new Date(startsAt);
   const end = new Date(start.getTime() + 30 * 60 * 1000);
@@ -500,11 +528,7 @@ export async function bookAppointment(identity, { contactId, startsAt }) {
        and starts_at < $3 and starts_at + interval '30 minutes' > $2`,
     [account.org_id, start.toISOString(), end.toISOString()],
   );
-  if (overlap[0]) {
-    const err = new Error("Appointment overlaps an existing booking");
-    err.status = 409;
-    throw err;
-  }
+  if (overlap[0]) throw exposeError("Appointment overlaps an existing booking", 409);
   const apptId = id("appt");
   await sql(
     `insert into pilot_appointments (id, org_id, contact_id, starts_at, status)
@@ -523,27 +547,20 @@ export async function bookAppointment(identity, { contactId, startsAt }) {
 export async function saveFeedback(identity, { contactId, score, comment = "", repeatIntent = false }) {
   const account = await requireLiveAccount(identity);
   const n = Number(score);
-  if (!Number.isInteger(n) || n < 1 || n > 5) {
-    const err = new Error("score must be 1-5");
-    err.status = 400;
-    throw err;
-  }
+  if (!Number.isInteger(n) || n < 1 || n > 5) throw exposeError("score must be 1-5", 400);
+  const safeComment = requireBoundedString(comment, "comment", { required: false });
   const lead = await sql(`select id from pilot_leads where org_id=$1 and id=$2`, [
     account.org_id,
     contactId,
   ]);
-  if (!lead[0]) {
-    const err = new Error("Lead not found");
-    err.status = 404;
-    throw err;
-  }
+  if (!lead[0]) throw exposeError("Lead not found", 404);
   await assertUnderLimit(account.org_id, "pilot_feedback", LIMITS.feedback);
   await assertUnderLimit(account.org_id, "pilot_followups", LIMITS.followups);
   const fbId = id("fb");
   await sql(
     `insert into pilot_feedback (id, org_id, contact_id, score, comment, repeat_intent)
      values ($1,$2,$3,$4,$5,$6)`,
-    [fbId, account.org_id, contactId, n, comment.slice(0, 500), Boolean(repeatIntent)],
+    [fbId, account.org_id, contactId, n, safeComment, Boolean(repeatIntent)],
   );
   const days = repeatIntent && n >= 4 ? 7 : 14;
   const fuId = id("fu");
@@ -569,28 +586,18 @@ export async function saveFeedback(identity, { contactId, score, comment = "", r
 
 export async function storeAcceptance(identity, { offerId, evidenceKey, scorecard }) {
   const account = await requireLiveAccount(identity);
-  if (!isKnownOffer(offerId)) {
-    const err = new Error("Unknown offer");
-    err.status = 400;
-    throw err;
-  }
-  const sessionId = String(scorecard?.session_id || "").trim();
-  if (!sessionId) {
-    const err = new Error("Acceptance requires a TEST checkout session_id");
-    err.status = 400;
-    throw err;
-  }
+  if (!isKnownOffer(offerId)) throw exposeError("Unknown offer", 400);
+  const sessionId = requireBoundedString(scorecard?.session_id, "evidence_key");
   const checkout = await sql(
     `select session_id, offer_id, status, payment_status, simulation_only
      from pilot_checkouts where org_id=$1 and session_id=$2 and offer_id=$3`,
     [account.org_id, sessionId, offerId],
   );
-  if (!checkout[0]) {
-    const err = new Error("Checkout session not found for this offer");
-    err.status = 404;
-    throw err;
-  }
-  const key = String(evidenceKey || scorecard?.executed_at || id("ev")).slice(0, 120);
+  if (!checkout[0]) throw exposeError("Checkout session not found for this offer", 404);
+  const key = requireBoundedString(
+    evidenceKey || scorecard?.executed_at || id("ev"),
+    "evidence_key",
+  );
   const existing = await sql(
     `select id, status from pilot_acceptance where org_id=$1 and offer_id=$2 and evidence_key=$3`,
     [account.org_id, offerId, key],
@@ -641,11 +648,7 @@ export async function storeAcceptance(identity, { offerId, evidenceKey, scorecar
 
 export async function createCheckout(identity, { offerId, successUrl, cancelUrl }) {
   const account = await requireLiveAccount(identity);
-  if (!isKnownOffer(offerId)) {
-    const err = new Error("Unknown offer");
-    err.status = 400;
-    throw err;
-  }
+  if (!isKnownOffer(offerId)) throw exposeError("Unknown offer", 400);
   await assertUnderLimit(account.org_id, "pilot_checkouts", LIMITS.checkouts);
   const requestId = id("req");
   const session = await createTestCheckoutSession({
@@ -697,11 +700,7 @@ export async function applyWebhook(orgHint, { sessionId, eventId, status, paymen
     orgHint ? [sessionId, orgHint] : [sessionId],
   );
   const row = rows[0];
-  if (!row) {
-    const err = new Error("Checkout session not found");
-    err.status = 404;
-    throw err;
-  }
+  if (!row) throw exposeError("Checkout session not found", 404);
   if (row.webhook_event_id === eventId) {
     return { status: "duplicate", session_id: sessionId, offer_id: row.offer_id };
   }

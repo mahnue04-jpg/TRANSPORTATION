@@ -1,4 +1,5 @@
 import { requireIdentity } from "../cursor/identity.js";
+import { toClientError } from "./errors.js";
 
 export async function withIdentity(request, handler) {
   const identity = await requireIdentity(request);
@@ -11,9 +12,9 @@ export async function withIdentity(request, handler) {
     if (result instanceof Response) return result;
     return Response.json(result, { headers: { "cache-control": "private, no-store" } });
   } catch (error) {
-    const status = Number(error?.status) || 500;
+    const { status, error: message } = toClientError(error);
     return Response.json(
-      { error: error?.message || "server_error" },
+      { error: message },
       { status, headers: { "cache-control": "private, no-store" } },
     );
   }
