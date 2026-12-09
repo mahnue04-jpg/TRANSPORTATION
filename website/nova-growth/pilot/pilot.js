@@ -211,9 +211,7 @@ function render() {
     if ([...select.options].some((o) => o.value === current)) select.value = current;
   }
 
-  els.banner.textContent = API_BASE
-    ? `API mode: ${API_BASE}`
-    : "Local cache mode on Pages. Durable Postgres path is the Cursor-hosted pilot; Growth API host required for getamicor.com server persistence.";
+  if (API_BASE) els.banner.textContent = `API mode: ${API_BASE}`;
 }
 
 async function boot() {
