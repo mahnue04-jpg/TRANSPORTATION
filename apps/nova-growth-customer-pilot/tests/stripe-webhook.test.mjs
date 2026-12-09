@@ -102,3 +102,47 @@ test("LIVE Stripe secrets are hard-blocked", async () => {
     else delete process.env.STRIPE_SECRET_KEY;
   }
 });
+
+test("webhook route rejects oversized bodies and ignores unknown event types", async () => {
+  const prev = process.env.NOVA_GROWTH_STRIPE_WEBHOOK_SECRET;
+  const secret = `whsec_unit_${crypto.randomBytes(8).toString("hex")}`;
+  process.env.NOVA_GROWTH_STRIPE_WEBHOOK_SECRET = secret;
+  try {
+    const { POST } = await import("../app/api/checkout/webhook/route.js");
+    const oversized = await POST(
+      new Request("http://127.0.0.1/api/checkout/webhook", {
+        method: "POST",
+        headers: { "content-length": "20000", "content-type": "application/json" },
+        body: Buffer.alloc(20000),
+      }),
+    );
+    assert.equal(oversized.status, 413);
+
+    const payload = Buffer.from(
+      JSON.stringify({
+        id: "evt_ignore",
+        type: "customer.created",
+        livemode: false,
+        data: { object: { id: "cs_test_x", object: "checkout.session" } },
+      }),
+    );
+    const sig = signTestWebhook(payload, secret);
+    const ignored = await POST(
+      new Request("http://127.0.0.1/api/checkout/webhook", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "stripe-signature": sig,
+        },
+        body: payload,
+      }),
+    );
+    assert.equal(ignored.status, 200);
+    const body = await ignored.json();
+    assert.equal(body.status, "ignored");
+    assert.equal(body.reason, "event_type_not_allowed");
+  } finally {
+    if (prev !== undefined) process.env.NOVA_GROWTH_STRIPE_WEBHOOK_SECRET = prev;
+    else delete process.env.NOVA_GROWTH_STRIPE_WEBHOOK_SECRET;
+  }
+});
