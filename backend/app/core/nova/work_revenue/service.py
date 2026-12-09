@@ -2179,6 +2179,7 @@ def today_summary(db: Session, *, organization_id: str, user: UserContext) -> To
         user=user,
         limit=LIST_MAX_LIMIT,
     )
+    from app.core.nova.work_revenue.scheduler_evidence import scheduler_evidence
     return TodaySummaryOut(
         work_opportunities=dash.counts["work_opportunities"],
         applications_needing_approval=dash.counts["applications_needing_approval"],
@@ -2204,6 +2205,7 @@ def today_summary(db: Session, *, organization_id: str, user: UserContext) -> To
         external_submission_enabled=bool(guards.get("EXTERNAL_SUBMISSION_ENABLED")),
         financial_actions_enabled=bool(guards.get("FINANCIAL_ACTIONS_ENABLED")),
         discovery_diagnostics=discovery_diagnostics(),
+        scheduler_evidence=scheduler_evidence(db, organization_id=organization_id, owner_user_id=user.user_id),
         revenue_disclaimer=str(revenue.get("disclaimer") or dash.revenue_placeholder or REVENUE_PLACEHOLDER),
         tasks_due=int(dash.counts.get("tasks_due") or 0),
         deliverables_pending=int(pending_deliverables or 0),

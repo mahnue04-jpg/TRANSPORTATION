@@ -11,6 +11,15 @@ from app.core.nova.v3.live_qualification import (
 )
 
 
+def _qualification(status):
+    return {"qualification_status": status, "capability_classification": "CAN_PERFORM",
+            "required_physical_presence": "NO", "required_license_or_credential": "",
+            "fee_required": "no", "eligibility_decision": "clear",
+            "auto_prepare_allowed": status == OUTCOME_QUALIFIED, "revenue_ready": status == OUTCOME_QUALIFIED,
+            "blockers": [], "real_opportunity": True, "active_opportunity": True,
+            "buyer_verified": True, "source_actionable": True}
+
+
 def _ranked(title: str, status: str, score: int, url: str) -> dict:
     return {
         "title": title,
@@ -19,7 +28,7 @@ def _ranked(title: str, status: str, score: int, url: str) -> dict:
         "provider_id": "remotive",
         "relevance_score": score,
         "qualification_status": status,
-        "live_qualification": {"qualification_status": status},
+        "live_qualification": _qualification(status),
     }
 
 
@@ -167,7 +176,7 @@ def test_empty_specific_search_retries_with_broader_query(monkeypatch):
 
     def fake_rank(query, jobs):
         assert query == "administrative support"
-        return [dict(jobs[0], relevance_score=75, qualification_status="NEEDS_OWNER_REVIEW", live_qualification={"qualification_status": "NEEDS_OWNER_REVIEW"})]
+        return [dict(jobs[0], relevance_score=75, qualification_status="NEEDS_OWNER_REVIEW", live_qualification=_qualification(OUTCOME_NEEDS_OWNER_REVIEW))]
 
     monkeypatch.setattr(autopilot_cycle, "search_multi_source_jobs", fake_search)
     monkeypatch.setattr(autopilot_cycle, "qualify_and_rank_live_jobs", fake_rank)
@@ -218,7 +227,7 @@ def test_later_query_errors_do_not_hide_a_completed_search(monkeypatch):
                 job,
                 relevance_score=80,
                 qualification_status=OUTCOME_QUALIFIED,
-                live_qualification={"qualification_status": OUTCOME_QUALIFIED},
+                live_qualification=_qualification(OUTCOME_QUALIFIED),
             )
             for job in jobs
         ]
@@ -305,3 +314,33 @@ def test_autopilot_stays_unavailable_when_every_source_fails(monkeypatch):
     assert result["providers_succeeded"] == []
     assert result["providers_failed"] == ["remotive"]
     assert result["empty_reason"] == "source_unavailable"
+
+
+def test_rotation_covers_other_families_and_wraps(monkeypatch):
+    monkeypatch.setattr(autopilot_cycle, "generate_capability_first_queries", lambda: [
+        {"query": str(i), "search_family": str(i)} for i in range(5)
+    ])
+    assert autopilot_cycle._default_queries(3, offset=3) == ["3", "4", "0"]
+    assert autopilot_cycle._default_queries(3, offset=6) == ["1", "2", "3"]
+
+
+def test_fallback_success_preserves_original_source_outage(monkeypatch):
+    def search(query, limit):
+        if query == "remote admin contractor":
+            return {"jobs": [], "providers_queried": ["remotive", "remoteok"],
+                    "provider_result_counts": {"remotive": 0},
+                    "provider_errors": [{"provider_id": "remoteok", "error": "timeout"}]}
+        return {"jobs": [{"title": "Admin"}], "providers_queried": ["remotive"],
+                "provider_result_counts": {"remotive": 1}, "provider_errors": []}
+    monkeypatch.setattr(autopilot_cycle, "search_multi_source_jobs", search)
+    monkeypatch.setattr(autopilot_cycle, "qualify_and_rank_live_jobs", lambda *a: [])
+    monkeypatch.setattr(autopilot_cycle, "persist_ranked_jobs", lambda *a, **k: [])
+    result = autopilot_cycle.run_autopilot_cycle(object(), organization_id="org", user=object(),
+                                                queries=["remote admin contractor"])
+    assert result["live_search_status"] == "partial"
+    assert result["providers_failed"] == ["remoteok"]
+    assert result["provider_result_counts"] == {"remotive": 1}
+
+
+def test_missing_provider_evidence_never_claims_success():
+    assert autopilot_cycle.classify_live_search({"providers_queried": ["missing"]})["live_search_status"] == "unavailable"

@@ -262,3 +262,24 @@ def test_email_send_failure_does_not_record_submission(monkeypatch):
             user=SimpleNamespace(user_id="owner-1"),
         )
 
+
+
+
+def test_expired_and_archived_submission_targets_are_rejected():
+    for opportunity in (SimpleNamespace(archived=True),
+                        SimpleNamespace(application_deadline=submission.service.now() - timedelta(days=1))):
+        with pytest.raises(submission.service.NovaWorkError):
+            submission._require_active_submission_target(opportunity)
+
+
+def test_deceptive_provider_hostname_is_not_allowlisted():
+    opp = SimpleNamespace(source="", source_type="manual", source_url="https://sam.gov.evil.invalid/apply")
+    assert not submission.policy_for_opportunity(opp).allowlisted
+
+
+@pytest.mark.parametrize("provider", ["jobicy", "mn_osp", "mn_osp_pt", "mn_osp_gs"])
+def test_discovery_sources_have_manual_handoff_only(provider):
+    opp = SimpleNamespace(source=provider, source_type="approved_api", source_url="https://example.invalid/apply")
+    policy = submission.policy_for_opportunity(opp)
+    assert policy.submission_mode == "handoff"
+    assert not policy.live_adapter_implemented

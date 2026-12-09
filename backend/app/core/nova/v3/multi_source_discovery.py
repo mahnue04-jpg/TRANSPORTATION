@@ -354,13 +354,13 @@ def classify_live_search(result: dict[str, Any]) -> dict[str, Any]:
     # A recorded count means this provider finished at least one search.
     # An error from another query in an aggregated run does not cancel it.
     succeeded = [provider_id for provider_id in queried if provider_id in counts]
-    failed = {provider_id for provider_id in errored if provider_id not in counts}
+    failed = {provider_id for provider_id in queried if provider_id not in counts}
     job_count = len(result.get("jobs") or [])
-    if not queried or (failed and not succeeded):
+    if not succeeded:
         status = "unavailable"
         claimed = False
         empty_reason = "source_unavailable"
-    elif errored and succeeded:
+    elif (errored or failed) and succeeded:
         status = "partial"
         claimed = True
         empty_reason = None if job_count else "no_matches"
