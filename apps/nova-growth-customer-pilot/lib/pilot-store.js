@@ -1498,7 +1498,58 @@ export async function markCheckoutExpired({ sessionId, eventId = null }) {
   return { status: "expired", session_id: sid, offer_id: row.offer_id, organization_id: row.org_id };
 }
 
-/** Expire open unpaid TEST checkouts older than one hour (FakeStripe or Stripe expire). */
+/** Expire open unpaid TEST checkouts older than one hour for one org only. */
+export async function expireAbandonedCheckoutsForOrg(
+  orgId,
+  { olderThanMs = ABANDONED_CHECKOUT_MS } = {},
+) {
+  if (!orgId) throw exposeError("organization_required", 400);
+  const cutoff = new Date(Date.now() - olderThanMs).toISOString();
+  const rows = await sql(
+    `select session_id, org_id, simulation_only from pilot_checkouts
+     where org_id=$1
+       and status='open'
+       and (payment_status is null or payment_status='unpaid')
+       and created_at < $2::timestamptz
+     order by created_at asc
+     limit 50`,
+    [orgId, cutoff],
+  );
+  const { expireTestCheckoutSession } = await import("./stripe.js");
+  const results = [];
+  let expired = 0;
+  let failed = 0;
+  for (const row of rows) {
+    try {
+      await expireTestCheckoutSession(row.session_id);
+      const out = await markCheckoutExpired({
+        sessionId: row.session_id,
+        eventId: `cron_expire_${row.session_id}`,
+      });
+      results.push(out);
+      if (out.status === "expired") expired += 1;
+    } catch (error) {
+      failed += 1;
+      results.push({
+        status: "failed",
+        session_id: row.session_id,
+        error: error?.expose ? error.message : "expire_failed",
+      });
+    }
+  }
+  return {
+    status: "ok",
+    organization_id: orgId,
+    scanned: rows.length,
+    expired,
+    failed,
+    results,
+    stripe_mode: "TEST",
+    customer_charged: false,
+  };
+}
+
+/** Cron only: expire abandoned TEST checkouts across orgs. */
 export async function expireAbandonedCheckoutsAllOrgs({ olderThanMs = ABANDONED_CHECKOUT_MS } = {}) {
   const cutoff = new Date(Date.now() - olderThanMs).toISOString();
   const rows = await sql(
@@ -1940,12 +1991,25 @@ export async function demonstrateCommercialReadiness(identity) {
 }
 
 /**
- * Confirm unattended commerce maintenance preserves subscription lifecycle rows
- * without new purchases (cron path evidence).
+ * Confirm org-scoped commerce maintenance + subscription lifecycle evidence.
+ * Person-gated callers must never trigger cross-tenant cron maintenance.
  */
 export async function verifyUnattendedSubscriptionLifecycle(identity) {
   const account = await requireLiveAccount(identity);
-  const maintenance = await runUnattendedCommerceMaintenance();
+  const expired = await expireAbandonedCheckoutsForOrg(account.org_id);
+  const reconciled = await reconcilePendingCheckouts(identity, {});
+  const maintenance = {
+    status: "ok",
+    scope: "caller_org_only",
+    organization_id: account.org_id,
+    expired,
+    reconciled,
+    automatic_outreach_authorized: false,
+    stripe_live_authorized: false,
+    customer_charged: false,
+    unattended: false,
+    cross_tenant: false,
+  };
   const subs = await sql(
     `select id, stripe_subscription_id, status, offer_id, checkout_session_id, updated_at
      from pilot_subscriptions where org_id=$1 order by updated_at desc limit 10`,
@@ -1958,7 +2022,10 @@ export async function verifyUnattendedSubscriptionLifecycle(identity) {
   );
   return {
     status: "verified",
-    unattended: true,
+    unattended: false,
+    scope: "caller_org_only",
+    organization_id: account.org_id,
+    cross_tenant: false,
     maintenance,
     subscription_rows: subs.length,
     subscriptions: subs,

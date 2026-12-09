@@ -187,8 +187,10 @@ test("public source verify and fictional lead correction", async () => {
   const verified = await verifyProspectsAgainstPublicSources(person);
   assert.ok(verified.verified >= 1);
   const unattended = await verifyUnattendedSubscriptionLifecycle(person);
-  assert.equal(unattended.unattended, true);
+  assert.equal(unattended.cross_tenant, false);
+  assert.equal(unattended.scope, "caller_org_only");
   assert.equal(unattended.new_purchase, false);
+  assert.equal(unattended.maintenance?.cross_tenant, false);
 });
 
 test("abandoned TEST checkout expire path is idempotent", async () => {
