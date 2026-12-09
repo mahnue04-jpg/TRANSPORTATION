@@ -4,7 +4,7 @@
   "description": "",
   "main": "pilot.js",
   "scripts": {
-    "test": "node --test tests/*.test.mjs",
+    "test": "node --test --test-force-exit tests/*.test.mjs",
     "dev": "next dev -H 127.0.0.1 -p 4310",
     "build": "node scripts/write-deploy-meta.mjs && next build && node scripts/migrate.mjs",
     "start": "next start -H 127.0.0.1 -p 4310"

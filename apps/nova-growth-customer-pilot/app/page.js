@@ -132,20 +132,20 @@ export default function PilotPage() {
         <>
           <section className="metrics" aria-label="Pilot metrics">
             <div className="metric">
-              <strong>{dash.metrics?.leads ?? 0}</strong>
-              <span>Qualified leads</span>
+              <strong>{dash.metrics?.genuine_leads ?? 0}</strong>
+              <span>Genuine prospects</span>
             </div>
             <div className="metric">
-              <strong>{dash.metrics?.appointments ?? 0}</strong>
-              <span>Appointments</span>
+              <strong>{dash.metrics?.demo_leads ?? 0}</strong>
+              <span>Fictional demo leads</span>
             </div>
             <div className="metric">
-              <strong>{dash.metrics?.avg_satisfaction ?? 0}</strong>
-              <span>Avg satisfaction</span>
+              <strong>{dash.metrics?.followups_queued ?? dash.metrics?.followups ?? 0}</strong>
+              <span>Queued follow-ups (not sent)</span>
             </div>
             <div className="metric">
-              <strong>{dash.metrics?.followups ?? 0}</strong>
-              <span>Open follow-ups</span>
+              <strong>{dash.metrics?.followups_sent ?? 0}</strong>
+              <span>Customer contacts sent</span>
             </div>
             <div className="metric">
               <strong>{dash.metrics?.runs ?? 0}</strong>
@@ -175,12 +175,14 @@ export default function PilotPage() {
                         email: fd.get("email"),
                         company: fd.get("company"),
                         consent: fd.get("consent") === "on",
-                        source: "cloudflare_amicor_leads",
-                        is_synthetic_demo: false,
+                        source:
+                          fd.get("demo") === "on" ? "pilot_demo" : "cloudflare_amicor_leads",
+                        is_synthetic_demo: fd.get("demo") === "on",
                       }),
                     });
+                    const kind = result.leads?.[0]?.prospect_kind || "n/a";
                     setStatus(
-                      `Discovery: +${result.discovered_count} · dup ${result.duplicate_count} · opted-out ${result.opted_out_count}`,
+                      `Discovery: +${result.discovered_count} · ${kind} · dup ${result.duplicate_count} · opted-out ${result.opted_out_count}`,
                     );
                     form.reset();
                   });
@@ -208,11 +210,18 @@ export default function PilotPage() {
                   <input name="consent" type="checkbox" required /> Explicit consent
                   (growth_pilot_v1)
                 </label>
+                <label className="check">
+                  <input name="demo" type="checkbox" /> Fictional demo lead (not a genuine
+                  prospect)
+                </label>
                 <button type="submit" disabled={busy}>
                   Qualify lead
                 </button>
               </form>
-              <p className="hint">Duplicates and opted-out contacts are rejected. No automatic messaging.</p>
+              <p className="hint">
+                Genuine prospects default off demo. Duplicates and opted-out contacts are
+                rejected. No automatic messaging.
+              </p>
             </article>
 
             <article className="panel">
@@ -414,7 +423,9 @@ export default function PilotPage() {
                         repeat_service_intent: fd.get("repeat") === "on",
                       }),
                     });
-                    setStatus("Feedback saved with retention due date");
+                    setStatus(
+                      "Feedback saved · retention follow-up queued (not sent to customer)",
+                    );
                     form.reset();
                   });
                 }}
@@ -447,25 +458,27 @@ export default function PilotPage() {
                   Save feedback
                 </button>
               </form>
-              <h3>Retention follow-ups</h3>
+              <h3>Retention follow-ups (queued, not customer contact)</h3>
               <table>
                 <thead>
                   <tr>
                     <th>Lead</th>
                     <th>Due</th>
+                    <th>Delivery</th>
                     <th>Reason</th>
                   </tr>
                 </thead>
                 <tbody>
                   {(dash.followups || []).length === 0 ? (
                     <tr>
-                      <td colSpan={3}>No open follow-ups.</td>
+                      <td colSpan={4}>No open follow-ups.</td>
                     </tr>
                   ) : (
                     dash.followups.map((fu) => (
                       <tr key={fu.id}>
                         <td>{fu.contact_name}</td>
                         <td>{fmt(fu.due_at)}</td>
+                        <td>{fu.delivery || "queued_not_sent"}</td>
                         <td>{fu.reason}</td>
                       </tr>
                     ))
@@ -502,6 +515,8 @@ export default function PilotPage() {
                               session_id: checkout.session_id,
                               amount_total: checkout.amount_total,
                               stripe_mode: "TEST",
+                              simulation_only: checkout.simulation_only,
+                              stripe_api_called: checkout.stripe_api_called,
                               steps_completed: 11,
                               customer_charged: false,
                               billing_authorized: false,
@@ -510,7 +525,12 @@ export default function PilotPage() {
                             },
                           }),
                         });
-                        setStatus(`${label} TEST checkout + separate evidence stored`);
+                        const transport = checkout.stripe_api_called
+                          ? "Stripe TEST API"
+                          : "FakeStripe simulation";
+                        setStatus(
+                          `${label} TEST checkout via ${transport} · evidence stored · charged=false`,
+                        );
                       })
                     }
                   >
@@ -571,10 +591,14 @@ export default function PilotPage() {
                 NCI lane <code>{dash.enterprise_readback?.nci_lane}</code> · commercial products{" "}
                 <code>{dash.enterprise_readback?.commercial_products_path}</code> · workspace panel{" "}
                 <code>{dash.enterprise_readback?.workspace_growth_panel}</code>
-                {dash.enterprise_readback?.paths_configured
-                  ? " · paths configured"
+                {dash.enterprise_readback?.paths_configured ? " · paths configured" : ""}
+                {dash.enterprise_readback?.connected ? " · catalog linked" : " · not linked"}
+                {dash.enterprise_readback?.product_count != null
+                  ? ` · ${dash.enterprise_readback.product_count} products`
                   : ""}
-                {dash.enterprise_readback?.connected ? " · live-linked" : " · not live-linked"}
+                {dash.enterprise_readback?.source
+                  ? ` · source ${dash.enterprise_readback.source}`
+                  : ""}
               </p>
             </article>
           </section>

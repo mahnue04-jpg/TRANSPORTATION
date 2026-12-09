@@ -5,6 +5,7 @@ import {
   createTestCheckoutSession,
   isKnownOffer,
   signTestWebhook,
+  stripeSecretConfigured,
   verifyTestWebhook,
   webhookConfigured,
   OFFER_PRICES,
@@ -47,25 +48,57 @@ test("test webhook signature roundtrip with injected secret", () => {
   assert.equal(verifyTestWebhook(payload, `t=${ts},v1=${"00".repeat(32)}`, secret), false);
 });
 
-test("checkout session is TEST simulation only", () => {
-  const session = createTestCheckoutSession({
-    offerId: "growth_website_audit_49",
-    orgId: "org_test",
-    requestId: "req_1",
-    successUrl: "https://example.invalid/ok",
-    cancelUrl: "https://example.invalid/cancel",
-  });
-  assert.equal(session.livemode, false);
-  assert.equal(session.simulation_only, true);
-  assert.equal(session.amount_total, 4900);
-  assert.match(session.id, /^cs_test_/);
-  assert.throws(() =>
-    createTestCheckoutSession({
-      offerId: "toString",
+test("checkout session is TEST FakeStripe when no sk_test bound", async () => {
+  const prev = process.env.STRIPE_SECRET_KEY;
+  delete process.env.STRIPE_SECRET_KEY;
+  delete process.env.NOVA_GROWTH_STRIPE_SECRET_KEY;
+  try {
+    assert.equal(stripeSecretConfigured().mode, "fake");
+    const session = await createTestCheckoutSession({
+      offerId: "growth_website_audit_49",
       orgId: "org_test",
-      requestId: "req_bad",
+      requestId: "req_1",
       successUrl: "https://example.invalid/ok",
       cancelUrl: "https://example.invalid/cancel",
-    }),
-  );
+    });
+    assert.equal(session.livemode, false);
+    assert.equal(session.simulation_only, true);
+    assert.equal(session.stripe_api_called, false);
+    assert.equal(session.amount_total, 4900);
+    assert.match(session.id, /^cs_test_/);
+    await assert.rejects(() =>
+      createTestCheckoutSession({
+        offerId: "toString",
+        orgId: "org_test",
+        requestId: "req_bad",
+        successUrl: "https://example.invalid/ok",
+        cancelUrl: "https://example.invalid/cancel",
+      }),
+    );
+  } finally {
+    if (prev !== undefined) process.env.STRIPE_SECRET_KEY = prev;
+    else delete process.env.STRIPE_SECRET_KEY;
+  }
+});
+
+test("LIVE Stripe secrets are hard-blocked", async () => {
+  const prev = process.env.STRIPE_SECRET_KEY;
+  process.env.STRIPE_SECRET_KEY = "sk_live_blocked_unit_test";
+  try {
+    assert.equal(stripeSecretConfigured().mode, "live_blocked");
+    await assert.rejects(
+      () =>
+        createTestCheckoutSession({
+          offerId: "growth_website_audit_49",
+          orgId: "org_test",
+          requestId: "req_live",
+          successUrl: "https://example.invalid/ok",
+          cancelUrl: "https://example.invalid/cancel",
+        }),
+      /LIVE/,
+    );
+  } finally {
+    if (prev !== undefined) process.env.STRIPE_SECRET_KEY = prev;
+    else delete process.env.STRIPE_SECRET_KEY;
+  }
 });

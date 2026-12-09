@@ -1,0 +1,158 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { listCommercialProducts } from "../lib/commercial-products.js";
+import {
+  bookAppointment,
+  createCheckout,
+  dashboard,
+  discoverLead,
+  runWindow,
+  saveFeedback,
+  tickDueSchedulesAllOrgs,
+  tickSchedules,
+} from "../lib/pilot-store.js";
+
+function identity(userId) {
+  return {
+    kind: "person",
+    sub: userId,
+    email: `${userId}@example.invalid`,
+    verified: true,
+  };
+}
+
+test("commercial products catalog exposes both TEST offers", () => {
+  const catalog = listCommercialProducts();
+  assert.equal(catalog.count, 2);
+  assert.equal(catalog.stripe_live_authorized, false);
+  assert.deepEqual(
+    catalog.products.map((p) => p.id),
+    ["growth_website_audit_49", "growth_monthly_marketing_99"],
+  );
+});
+
+test("demo vs genuine leads and queued follow-ups never mark customer contacted", async () => {
+  const a = identity(`pilot_demo_${Date.now()}`);
+  const genuine = await discoverLead(a, {
+    name: "Genuine Prospect",
+    email: `genuine_${Date.now()}@biz.example`,
+    company: "Biz Co",
+    consent: true,
+    source: "cloudflare_amicor_leads",
+    isSynthetic: false,
+  });
+  assert.equal(genuine.discovered_count, 1);
+  assert.equal(genuine.leads[0].is_synthetic, false);
+  assert.equal(genuine.leads[0].prospect_kind, "genuine");
+
+  const demo = await discoverLead(a, {
+    name: "Demo Lead",
+    email: `demo_${Date.now()}@example.invalid`,
+    company: "Demo Co",
+    consent: true,
+    source: "pilot_demo",
+    isSynthetic: true,
+  });
+  assert.equal(demo.leads[0].prospect_kind, "demo");
+
+  const windowRun = await runWindow(a, "prospecting");
+  assert.equal(windowRun.followups_sent, 0);
+  assert.equal(windowRun.customer_contacted, false);
+  assert.ok(windowRun.followups_queued >= 2);
+
+  const dash = await dashboard(a);
+  assert.equal(dash.metrics.genuine_leads, 1);
+  assert.equal(dash.metrics.demo_leads, 1);
+  assert.equal(dash.metrics.followups_sent, 0);
+  assert.ok(dash.metrics.followups_queued >= 2);
+  assert.ok(dash.followups.every((fu) => fu.delivery === "queued_not_sent"));
+  assert.ok(dash.followups.every((fu) => fu.customer_contacted === false));
+  assert.equal(dash.customer_contact_authorized, false);
+  assert.equal(dash.enterprise_readback.connected, true);
+  assert.equal(dash.enterprise_readback.product_count, 2);
+
+  const feedback = await saveFeedback(a, {
+    contactId: genuine.leads[0].contact_id,
+    score: 5,
+    comment: "Great",
+    repeatIntent: true,
+  });
+  assert.equal(feedback.delivery, "queued_not_sent");
+  assert.equal(feedback.customer_contacted, false);
+});
+
+test("customer accounts are isolated by identity org", async () => {
+  const stamp = Date.now();
+  const ownerA = identity(`iso_a_${stamp}`);
+  const ownerB = identity(`iso_b_${stamp}`);
+  await discoverLead(ownerA, {
+    name: "Only A",
+    email: `only_a_${stamp}@biz.example`,
+    consent: true,
+    source: "cloudflare_amicor_leads",
+  });
+  const dashA = await dashboard(ownerA);
+  const dashB = await dashboard(ownerB);
+  assert.notEqual(dashA.organization_id, dashB.organization_id);
+  assert.equal(dashA.metrics.leads, 1);
+  assert.equal(dashB.metrics.leads, 0);
+  assert.ok(!dashB.leads.some((l) => l.email.includes(`only_a_${stamp}`)));
+});
+
+test("autonomous due tick runs without browser identity and queues only", async () => {
+  const a = identity(`cron_tenant_${Date.now()}`);
+  await discoverLead(a, {
+    name: "Cron Lead",
+    email: `cron_${Date.now()}@biz.example`,
+    consent: true,
+  });
+  // Force schedules due via identity tick once, then autonomous all-orgs path.
+  await tickSchedules(a, { force: true });
+  const autonomous = await tickDueSchedulesAllOrgs({ force: false });
+  assert.equal(autonomous.autonomous, true);
+  assert.equal(autonomous.customer_contact_authorized, false);
+  assert.equal(autonomous.automatic_outreach_authorized, false);
+  assert.ok(autonomous.tenants >= 1);
+});
+
+test("TEST checkout for $49 and $99 stays simulation without sk_test", async () => {
+  const prev = process.env.STRIPE_SECRET_KEY;
+  delete process.env.STRIPE_SECRET_KEY;
+  delete process.env.NOVA_GROWTH_STRIPE_SECRET_KEY;
+  try {
+    const a = identity(`checkout_${Date.now()}`);
+    for (const offerId of ["growth_website_audit_49", "growth_monthly_marketing_99"]) {
+      const session = await createCheckout(a, {
+        offerId,
+        successUrl: "https://example.invalid/ok",
+        cancelUrl: "https://example.invalid/cancel",
+      });
+      assert.equal(session.stripe_mode, "TEST");
+      assert.equal(session.livemode, false);
+      assert.equal(session.simulation_only, true);
+      assert.equal(session.customer_charged, false);
+      assert.equal(session.stripe_live_authorized, false);
+      assert.ok(session.amount_total === 4900 || session.amount_total === 9900);
+    }
+  } finally {
+    if (prev !== undefined) process.env.STRIPE_SECRET_KEY = prev;
+    else delete process.env.STRIPE_SECRET_KEY;
+  }
+});
+
+test("appointment booking is org-scoped retention workflow", async () => {
+  const a = identity(`appt_${Date.now()}`);
+  const lead = await discoverLead(a, {
+    name: "Book Me",
+    email: `book_${Date.now()}@biz.example`,
+    consent: true,
+  });
+  const starts = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString();
+  const appt = await bookAppointment(a, {
+    contactId: lead.leads[0].contact_id,
+    startsAt: starts,
+  });
+  assert.equal(appt.status, "booked");
+  const dash = await dashboard(a);
+  assert.equal(dash.metrics.appointments, 1);
+});

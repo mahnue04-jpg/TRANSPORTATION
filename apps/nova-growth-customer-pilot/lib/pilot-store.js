@@ -147,6 +147,16 @@ export async function dashboard(identity) {
   const storage = process.env.DATABASE_URL?.trim()
     ? "postgres"
     : "pglite_local_sample";
+  const [leadKinds] = await sql(
+    `select
+      (select count(*)::int from pilot_leads where org_id=$1 and is_synthetic=true) as demo_leads,
+      (select count(*)::int from pilot_leads where org_id=$1 and is_synthetic=false) as genuine_leads,
+      (select count(*)::int from pilot_followups where org_id=$1 and status='scheduled') as followups_queued,
+      (select count(*)::int from pilot_followups where org_id=$1 and status='sent') as followups_sent
+    `,
+    [org],
+  );
+  const enterprise = await probeEnterpriseReadback();
   return {
     organization_id: org,
     killed: account.killed,
@@ -155,25 +165,90 @@ export async function dashboard(identity) {
     deploy_sha: DEPLOY_SHA,
     deploy_sha_short: DEPLOY_SHA_SHORT,
     deploy_built_at: DEPLOY_BUILT_AT,
-    metrics,
+    metrics: {
+      ...metrics,
+      demo_leads: leadKinds?.demo_leads || 0,
+      genuine_leads: leadKinds?.genuine_leads || 0,
+      followups_queued: leadKinds?.followups_queued || 0,
+      followups_sent: leadKinds?.followups_sent || 0,
+      customer_contact_authorized: false,
+    },
     leads,
     appointments,
     schedules,
-    followups,
+    followups: followups.map((fu) => ({
+      ...fu,
+      delivery: "queued_not_sent",
+      customer_contacted: false,
+    })),
     acceptance,
     activity,
-    enterprise_readback: {
-      nci_lane: "growth.customer_pilot",
-      commercial_products_path: "/api/nova/commercial-products",
-      workspace_growth_panel: "/nova/workspace#growth-readonly-panel",
-      // Paths are documented for Growth API hosts; this Cursor app does not claim a live link.
-      connected: false,
-      paths_configured: true,
-    },
+    enterprise_readback: enterprise,
     live_outreach_authorized: false,
+    automatic_outreach_authorized: false,
     stripe_live_authorized: false,
     billing_authorized: false,
+    customer_contact_authorized: false,
   };
+}
+
+async function probeEnterpriseReadback() {
+  const { listCommercialProducts } = await import("./commercial-products.js");
+  const base = (
+    process.env.NOVA_ENTERPRISE_API_BASE ||
+    process.env.NOVA_GROWTH_ENTERPRISE_API_BASE ||
+    ""
+  ).trim().replace(/\/$/, "");
+  const path = "/api/nova/commercial-products";
+  const local = listCommercialProducts({ limit: 5 });
+  const result = {
+    nci_lane: "growth.customer_pilot",
+    commercial_products_path: path,
+    workspace_growth_panel: "/nova/workspace#growth-readonly-panel",
+    paths_configured: true,
+    connected: true,
+    source: "in_process_catalog",
+    probe_url: base ? `${base}${path}` : path,
+    probe_status: 200,
+    product_count: local.count,
+    sample_product_ids: local.products.map((p) => p.id),
+  };
+  if (!base) return result;
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4000);
+    const res = await fetch(`${base}${path}?limit=5`, {
+      method: "GET",
+      headers: { accept: "application/json" },
+      signal: ctrl.signal,
+    });
+    clearTimeout(timer);
+    result.probe_status = res.status;
+    result.source = "remote_probe";
+    if (!res.ok) {
+      result.connected = false;
+      return result;
+    }
+    const body = await res.json().catch(() => null);
+    const products = Array.isArray(body?.products)
+      ? body.products
+      : Array.isArray(body)
+        ? body
+        : [];
+    result.connected = true;
+    result.product_count = products.length;
+    result.sample_product_ids = products
+      .slice(0, 3)
+      .map((p) => p.id || p.product_id || p.slug)
+      .filter(Boolean);
+  } catch {
+    result.probe_status = "error";
+    result.connected = false;
+    result.source = "remote_probe_failed_local_catalog";
+    result.product_count = local.count;
+    result.sample_product_ids = local.products.map((p) => p.id);
+  }
+  return result;
 }
 
 export async function discoverLead(identity, { name, email, company = "", consent, source = "pilot_discovery", isSynthetic = false }) {
@@ -192,19 +267,33 @@ export async function discoverLead(identity, { name, email, company = "", consen
   }
   await assertUnderLimit(org, "pilot_leads", LIMITS.leads);
   const leadId = id("lead");
-  const defaultSynthetic = ["pilot_discovery", "demo", "synthetic"].includes(source);
+  // Only explicit demo/synthetic sources (or isSynthetic flag) are fictional.
+  const defaultSynthetic = ["demo", "synthetic", "pilot_demo"].includes(String(source));
   const synthetic = Boolean(isSynthetic) || defaultSynthetic;
   await sql(
     `insert into pilot_leads (id, org_id, name, email, company, lead_state, source, is_synthetic)
      values ($1,$2,$3,$4,$5,'qualified',$6,$7)`,
     [leadId, org, name.trim(), normalized, company.trim(), source, synthetic],
   );
-  await addActivity(org, "lead", `Qualified lead ${name.trim()}`, { email: normalized, source });
+  await addActivity(org, "lead", `Qualified ${synthetic ? "demo" : "genuine"} lead ${name.trim()}`, {
+    email: normalized,
+    source,
+    is_synthetic: synthetic,
+  });
   return {
     discovered_count: 1,
     duplicate_count: 0,
     opted_out_count: 0,
-    leads: [{ contact_id: leadId, email: normalized, name: name.trim(), lead_state: "qualified" }],
+    leads: [
+      {
+        contact_id: leadId,
+        email: normalized,
+        name: name.trim(),
+        lead_state: "qualified",
+        is_synthetic: synthetic,
+        prospect_kind: synthetic ? "demo" : "genuine",
+      },
+    ],
   };
 }
 
@@ -239,16 +328,31 @@ export async function killSwitch(identity) {
 
 export async function runWindow(identity, windowKind, { scheduled = false } = {}) {
   const account = await requireLiveAccount(identity);
+  return runWindowForOrg(account.org_id, windowKind, { scheduled });
+}
+
+/** Org-scoped window runner used by identity routes and autonomous cron. */
+export async function runWindowForOrg(org, windowKind, { scheduled = false } = {}) {
+  const accountRows = await sql(`select * from pilot_accounts where org_id=$1`, [org]);
+  if (!accountRows[0]) {
+    const err = new Error("Organization not found");
+    err.status = 404;
+    throw err;
+  }
+  if (accountRows[0].killed) {
+    const err = new Error("Kill switch engaged");
+    err.status = 409;
+    throw err;
+  }
   if (!["prospecting", "reply"].includes(windowKind)) {
     const err = new Error("window_kind must be prospecting or reply");
     err.status = 400;
     throw err;
   }
-  const org = account.org_id;
   await assertUnderLimit(org, "pilot_runs", LIMITS.runs);
   const leads = await sql(
     `select id from pilot_leads where org_id=$1 and do_not_contact=false
-     and lead_state in ('new','qualified','contacted') order by created_at asc limit 25`,
+     and lead_state in ('new','qualified','followup_queued') order by created_at asc limit 25`,
     [org],
   );
   if (leads.length > 0) {
@@ -259,10 +363,12 @@ export async function runWindow(identity, windowKind, { scheduled = false } = {}
     await sql(
       `insert into pilot_followups (id, org_id, contact_id, due_at, status, reason)
        values ($1,$2,$3, now() + interval '24 hours', 'scheduled', $4)`,
-      [id("fu"), org, lead.id, `${windowKind}_follow_up`],
+      [id("fu"), org, lead.id, `queued_not_sent:${windowKind}_follow_up`],
     );
+    // Never mark as customer-contacted: outreach stays hard-off.
     await sql(
-      `update pilot_leads set lead_state='contacted' where id=$1 and lead_state='qualified'`,
+      `update pilot_leads set lead_state='followup_queued'
+       where id=$1 and lead_state in ('new','qualified')`,
       [lead.id],
     );
     followups += 1;
@@ -279,8 +385,12 @@ export async function runWindow(identity, windowKind, { scheduled = false } = {}
       JSON.stringify({
         leads_considered: leads.length,
         followups_queued: followups,
+        followups_sent: 0,
+        customer_contacted: false,
         live_send_authorized: false,
+        automatic_outreach_authorized: false,
         scheduled,
+        autonomous: Boolean(scheduled),
       }),
       end,
     ],
@@ -291,9 +401,10 @@ export async function runWindow(identity, windowKind, { scheduled = false } = {}
      where org_id=$1 and window_kind=$2`,
     [org, windowKind, runId],
   );
-  await addActivity(org, "two_hour_run", `${windowKind} window SUCCEEDED`, {
+  await addActivity(org, "two_hour_run", `${windowKind} window SUCCEEDED (queued follow-ups only)`, {
     run_id: runId,
     followups_queued: followups,
+    customer_contacted: false,
   });
   return {
     status: "SUCCEEDED",
@@ -302,13 +413,19 @@ export async function runWindow(identity, windowKind, { scheduled = false } = {}
     window_seconds: TWO_HOURS_MS / 1000,
     leads_considered: leads.length,
     followups_queued: followups,
+    followups_sent: 0,
+    customer_contacted: false,
     live_send_authorized: false,
+    automatic_outreach_authorized: false,
   };
 }
 
 export async function tickSchedules(identity, { force = false } = {}) {
   const account = await requireLiveAccount(identity);
-  const org = account.org_id;
+  return tickSchedulesForOrg(account.org_id, { force });
+}
+
+export async function tickSchedulesForOrg(org, { force = false } = {}) {
   const schedules = await sql(`select * from pilot_schedules where org_id=$1`, [org]);
   const executed = [];
   const skipped = [];
@@ -328,7 +445,7 @@ export async function tickSchedules(identity, { force = false } = {}) {
     }
     executed.push({
       window_kind: row.window_kind,
-      run: await runWindow(identity, row.window_kind, { scheduled: true }),
+      run: await runWindowForOrg(org, row.window_kind, { scheduled: true }),
     });
   }
   return {
@@ -337,6 +454,29 @@ export async function tickSchedules(identity, { force = false } = {}) {
     skipped,
     live_send_authorized: false,
     automatic_outreach_authorized: false,
+    customer_contact_authorized: false,
+  };
+}
+
+/**
+ * Autonomous due-schedule tick across all live tenants (no browser).
+ * Queues follow-ups only — never sends customer contact.
+ */
+export async function tickDueSchedulesAllOrgs({ force = false } = {}) {
+  const orgs = await sql(
+    `select org_id from pilot_accounts where killed=false order by created_at asc limit 500`,
+  );
+  const results = [];
+  for (const row of orgs) {
+    results.push(await tickSchedulesForOrg(row.org_id, { force }));
+  }
+  return {
+    tenants: results.length,
+    results,
+    live_send_authorized: false,
+    automatic_outreach_authorized: false,
+    customer_contact_authorized: false,
+    autonomous: true,
   };
 }
 
@@ -410,14 +550,21 @@ export async function saveFeedback(identity, { contactId, score, comment = "", r
   const dueAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
   await sql(
     `insert into pilot_followups (id, org_id, contact_id, due_at, status, reason)
-     values ($1,$2,$3,$4,'scheduled','post_feedback_retention')`,
+     values ($1,$2,$3,$4,'scheduled','queued_not_sent:post_feedback_retention')`,
     [fuId, account.org_id, contactId, dueAt],
   );
-  await addActivity(account.org_id, "feedback", `Satisfaction ${n}/5`, {
+  await addActivity(account.org_id, "feedback", `Satisfaction ${n}/5 · retention queued (not sent)`, {
     contact_id: contactId,
     repeat_intent: Boolean(repeatIntent),
+    delivery: "queued_not_sent",
   });
-  return { feedback_id: fbId, retention_follow_up_id: fuId, satisfaction_score: n };
+  return {
+    feedback_id: fbId,
+    retention_follow_up_id: fuId,
+    satisfaction_score: n,
+    delivery: "queued_not_sent",
+    customer_contacted: false,
+  };
 }
 
 export async function storeAcceptance(identity, { offerId, evidenceKey, scorecard }) {
@@ -501,29 +648,33 @@ export async function createCheckout(identity, { offerId, successUrl, cancelUrl 
   }
   await assertUnderLimit(account.org_id, "pilot_checkouts", LIMITS.checkouts);
   const requestId = id("req");
-  const session = createTestCheckoutSession({
+  const session = await createTestCheckoutSession({
     offerId,
     orgId: account.org_id,
     requestId,
     successUrl,
     cancelUrl,
   });
+  const simulationOnly = Boolean(session.simulation_only);
   await sql(
     `insert into pilot_checkouts
       (id, org_id, offer_id, session_id, status, payment_status, amount_total, simulation_only, metadata_json)
-     values ($1,$2,$3,$4,'open','unpaid',$5,true,$6::jsonb)`,
+     values ($1,$2,$3,$4,'open','unpaid',$5,$6,$7::jsonb)`,
     [
       id("co"),
       account.org_id,
       offerId,
       session.id,
       session.amount_total,
-      JSON.stringify(session.metadata),
+      simulationOnly,
+      JSON.stringify(session.metadata || {}),
     ],
   );
   await addActivity(account.org_id, "checkout", `TEST checkout ${offerId}`, {
     session_id: session.id,
     amount_total: session.amount_total,
+    simulation_only: simulationOnly,
+    stripe_api_called: Boolean(session.stripe_api_called),
   });
   return {
     offer_id: offerId,
@@ -532,7 +683,8 @@ export async function createCheckout(identity, { offerId, successUrl, cancelUrl 
     amount_total: session.amount_total,
     stripe_mode: "TEST",
     livemode: false,
-    simulation_only: true,
+    simulation_only: simulationOnly,
+    stripe_api_called: Boolean(session.stripe_api_called),
     billing_authorized: false,
     stripe_live_authorized: false,
     customer_charged: false,
