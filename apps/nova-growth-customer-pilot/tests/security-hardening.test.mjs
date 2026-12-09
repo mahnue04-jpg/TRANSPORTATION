@@ -90,32 +90,47 @@ test("bounded string helper rejects empty required fields", () => {
 });
 
 test("session_id validation uses the session_id field name", async () => {
-  const { storeAcceptance, createCheckout, discoverLead } = await import("../lib/pilot-store.js");
-  const a = {
-    kind: "person",
-    sub: `sess_${Date.now()}`,
-    email: "sess@example.invalid",
-    verified: true,
-  };
-  await discoverLead(a, {
-    name: "Sess",
-    email: `sess_${Date.now()}@biz.example`,
-    consent: true,
-  });
-  const checkout = await createCheckout(a, {
-    offerId: "growth_website_audit_49",
-    successUrl: "https://nova-growth-pilot.apps.grok.bot/?checkout=success",
-    cancelUrl: "https://nova-growth-pilot.apps.grok.bot/?checkout=cancel",
-  });
-  await assert.rejects(
-    () =>
-      storeAcceptance(a, {
-        offerId: "growth_website_audit_49",
-        evidenceKey: `ev-${checkout.session_id}`,
-        scorecard: {},
-      }),
-    /session_id_required/,
-  );
+  const prevStripe = process.env.STRIPE_SECRET_KEY;
+  const prevNova = process.env.NOVA_GROWTH_STRIPE_SECRET_KEY;
+  delete process.env.STRIPE_SECRET_KEY;
+  delete process.env.NOVA_GROWTH_STRIPE_SECRET_KEY;
+  try {
+    const { storeAcceptance, createCheckout, discoverLead } = await import(
+      "../lib/pilot-store.js"
+    );
+    const a = {
+      kind: "person",
+      sub: `sess_${Date.now()}`,
+      email: "sess@example.invalid",
+      verified: true,
+    };
+    await discoverLead(a, {
+      name: "Sess",
+      email: `sess_${Date.now()}@biz.example`,
+      consent: true,
+    });
+    const checkout = await createCheckout(a, {
+      offerId: "growth_website_audit_49",
+      successUrl: "https://nova-growth-pilot.apps.grok.bot/?checkout=success",
+      cancelUrl: "https://nova-growth-pilot.apps.grok.bot/?checkout=cancel",
+    });
+    assert.equal(checkout.simulation_only, true);
+    assert.equal(checkout.stripe_api_called, false);
+    await assert.rejects(
+      () =>
+        storeAcceptance(a, {
+          offerId: "growth_website_audit_49",
+          evidenceKey: `ev-${checkout.session_id}`,
+          scorecard: {},
+        }),
+      /session_id_required/,
+    );
+  } finally {
+    if (prevStripe !== undefined) process.env.STRIPE_SECRET_KEY = prevStripe;
+    else delete process.env.STRIPE_SECRET_KEY;
+    if (prevNova !== undefined) process.env.NOVA_GROWTH_STRIPE_SECRET_KEY = prevNova;
+    else delete process.env.NOVA_GROWTH_STRIPE_SECRET_KEY;
+  }
 });
 
 test("scorecard payload is size-capped", async () => {
