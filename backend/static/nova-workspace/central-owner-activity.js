@@ -291,4 +291,246 @@
       output.textContent = "Activity unavailable. No counts shown; no actions taken.";
     } finally { button.disabled = false; }
   });
+
+  function authHeadersOrNull() {
+    const headers = window.AmiCorSession?.getAuthHeaders?.();
+    return headers?.Authorization ? headers : null;
+  }
+  function sessionStill(authorization) {
+    return window.AmiCorSession?.getAuthHeaders?.()?.Authorization === authorization;
+  }
+  async function ownerFetch(url, options = {}) {
+    const headers = authHeadersOrNull();
+    if (!headers) return { error: "auth" };
+    const authorization = headers.Authorization;
+    const response = await fetch(url, {
+      method: options.method || "GET",
+      headers: options.body ? { ...headers, "Content-Type": "application/json" } : headers,
+      body: options.body ? JSON.stringify(options.body) : undefined,
+      credentials: "same-origin", cache: "no-store", redirect: "error"
+    });
+    if (!sessionStill(authorization)) return { error: "session" };
+    if (response.status === 401 || response.status === 403) return { error: "denied", status: response.status };
+    if (!response.ok) return { error: "http", status: response.status };
+    const data = await response.json();
+    if (!sessionStill(authorization)) return { error: "session" };
+    return { data };
+  }
+
+  const catalogButton = document.getElementById("enterprise-catalog-refresh");
+  const catalogStatus = document.getElementById("enterprise-catalog-status");
+  const globalFeed = document.getElementById("enterprise-global-feed");
+  if (catalogButton && catalogStatus) {
+    catalogButton.addEventListener("click", async () => {
+      catalogStatus.textContent = "Checking product directory...";
+      catalogButton.disabled = true;
+      try {
+        const result = await ownerFetch("/api/nova/work/central-product-directory");
+        if (result.error === "auth") { catalogStatus.textContent = "Sign in with your authorized AMICOR owner account first."; return; }
+        if (result.error) throw new Error(result.error);
+        const data = result.data;
+        const products = data?.products;
+        if (data?.schema_version !== 1 || data.mode !== "read_only_product_directory" ||
+            data.owner_authentication_performed !== true || data.mock_metrics_as_live !== false ||
+            !Array.isArray(products) || products.length > 64) throw new Error("Invalid directory");
+        const healthOk = new Set(["UNKNOWN","REACHABLE","UNREACHABLE","NOT_APPLICABLE","CHECK_DISABLED"]);
+        const lines = [];
+        const alerts = [];
+        for (const row of products) {
+          if (!row || typeof row.id !== "string" || typeof row.name !== "string" ||
+              typeof row.commercial_availability !== "string" ||
+              typeof row.commercial_sales_enabled !== "boolean" ||
+              !healthOk.has(row.connection_health)) throw new Error("Invalid product");
+          const card = document.querySelector('[data-product-id="'+row.id+'"]');
+          if (card) {
+            const commercial = card.querySelector(".enterprise-commercial");
+            const health = card.querySelector(".enterprise-health");
+            if (commercial) commercial.textContent = "Commercial: " + row.commercial_availability +
+              (row.commercial_sales_enabled ? " · sales enabled" : " · sales disabled");
+            if (health) {
+              health.dataset.health = row.connection_health;
+              health.textContent = "Connection: " + row.connection_health.toLowerCase().replaceAll("_"," ");
+            }
+          }
+          lines.push(row.name + " | " + row.commercial_availability + " | health=" + row.connection_health +
+            (row.health_checked_at ? (" @ " + row.health_checked_at) : " (no probe)"));
+          if (row.connection_health === "UNREACHABLE") alerts.push(row.name + " unreachable");
+        }
+        const grid = document.getElementById("enterprise-module-grid");
+        if (grid) grid.dataset.catalogSource = "authenticated";
+        catalogStatus.textContent = "Product directory refreshed. Commercial availability is separate from connection health. Mock reference metrics are not shown as live.";
+        if (globalFeed) {
+          globalFeed.textContent = ["Global discovery / product health",
+            "Alerts: " + (alerts.length ? alerts.join("; ") : "none"),
+            ...lines].join("\n");
+        }
+      } catch (_) {
+        catalogStatus.textContent = "Product directory unavailable. Connection health unchanged; no mock metrics applied.";
+        if (globalFeed) globalFeed.textContent = "Discovery refresh failed. No live metrics shown.";
+      } finally { catalogButton.disabled = false; }
+    });
+  }
+
+  const stripeButton = document.getElementById("enterprise-stripe-refresh");
+  const stripeStatus = document.getElementById("enterprise-stripe-status");
+  const stripeIds = {
+    mode: "enterprise-stripe-mode", orders: "enterprise-stripe-orders",
+    subscriptions: "enterprise-stripe-subscriptions", refunds: "enterprise-stripe-refunds",
+    customers: "enterprise-stripe-customers", verified: "enterprise-stripe-verified"
+  };
+  function clearStripe() {
+    for (const id of Object.values(stripeIds)) {
+      const node = document.getElementById(id);
+      if (node) node.textContent = "—";
+    }
+  }
+  if (stripeButton && stripeStatus) {
+    stripeButton.addEventListener("click", async () => {
+      clearStripe();
+      stripeStatus.textContent = "Checking Stripe snapshot...";
+      stripeButton.disabled = true;
+      try {
+        const result = await ownerFetch("/api/nova/work/central-stripe-snapshot");
+        if (result.error === "auth") { stripeStatus.textContent = "Sign in with your authorized AMICOR owner account first."; return; }
+        if (result.error) throw new Error(result.error);
+        const data = result.data;
+        if (data?.schema_version !== 1 || data.department !== "central_intelligence" ||
+            !["test","live","unconfigured"].includes(data.mode) ||
+            data.payment_writes_authorized !== false || data.verified_revenue_cents !== null ||
+            data.mock_metrics_as_live !== false) throw new Error("Invalid snapshot");
+        const countOrUnknown = (value, unknownFlag) => {
+          if (unknownFlag === true) return "unknown";
+          if (value === null || value === undefined) return "unknown";
+          if (!Number.isSafeInteger(value) || value < 0) throw new Error("Invalid count");
+          return String(value);
+        };
+        document.getElementById(stripeIds.mode).textContent = data.mode;
+        document.getElementById(stripeIds.orders).textContent = countOrUnknown(data.orders_count, data.orders_unknown);
+        document.getElementById(stripeIds.subscriptions).textContent = countOrUnknown(data.subscriptions_count, data.subscriptions_unknown);
+        document.getElementById(stripeIds.refunds).textContent = countOrUnknown(data.refunds_count, data.refunds_unknown);
+        document.getElementById(stripeIds.customers).textContent = countOrUnknown(data.customers_count, data.customers_unknown);
+        document.getElementById(stripeIds.verified).textContent = "not verified";
+        stripeStatus.textContent = [
+          "Stripe snapshot — " + data.mode,
+          "Duplicates suppressed: " + (Number.isSafeInteger(data.duplicate_ids_suppressed) ? data.duplicate_ids_suppressed : 0),
+          "Provider auth: " + (data.provider_authentication_performed === true ? "yes" : "no"),
+          "Live and TEST never mixed. Verified revenue remains unset without settlement proof."
+        ].join("\n");
+      } catch (_) {
+        clearStripe();
+        stripeStatus.textContent = "Stripe snapshot unavailable. Unknown stays unknown; zeros not invented.";
+      } finally { stripeButton.disabled = false; }
+    });
+  }
+
+  function renderList(target, rows, emptyMessage) {
+    if (!target) return;
+    if (!Array.isArray(rows) || !rows.length) { target.textContent = emptyMessage; return; }
+    target.textContent = rows.map(row => {
+      if (row.body) return (row.parent_id ? "↳ " : "") + "[" + row.id + "] " + row.product_id + " · " + row.created_at + "\n" + row.body;
+      if (row.title) return "[" + row.id + "] " + row.product_id + " · " + row.priority + " · " + row.status +
+        " · agent=" + row.agent_status + " · due=" + (row.due_date || "none") + " · progress=" + row.progress_pct + "%\n" + row.title;
+      return "[" + row.id + "] " + row.action + " · " + row.entity_type + "/" + row.entity_id + " · " + row.created_at +
+        (row.detail ? ("\n" + row.detail) : "");
+    }).join("\n\n");
+  }
+
+  const commentsOut = document.getElementById("owner-ops-comments");
+  const assignmentsOut = document.getElementById("owner-ops-assignments");
+  const auditOut = document.getElementById("owner-ops-audit");
+  const schedulerOut = document.getElementById("owner-ops-scheduler-status");
+
+  async function refreshComments() {
+    if (!commentsOut) return;
+    commentsOut.textContent = "Loading comments...";
+    const result = await ownerFetch("/api/nova/work/owner-ops/comments");
+    if (result.error === "auth") { commentsOut.textContent = "Sign in with your authorized AMICOR owner account first."; return; }
+    if (result.error) { commentsOut.textContent = "Comments unavailable."; return; }
+    if (result.data?.schema_version !== 1 || !Array.isArray(result.data.comments)) { commentsOut.textContent = "Comments unavailable."; return; }
+    renderList(commentsOut, result.data.comments, "No comments yet.");
+  }
+  async function refreshAssignments() {
+    if (!assignmentsOut) return;
+    assignmentsOut.textContent = "Loading assignments...";
+    const result = await ownerFetch("/api/nova/work/owner-ops/assignments");
+    if (result.error === "auth") { assignmentsOut.textContent = "Sign in with your authorized AMICOR owner account first."; return; }
+    if (result.error) { assignmentsOut.textContent = "Assignments unavailable."; return; }
+    if (result.data?.schema_version !== 1 || !Array.isArray(result.data.assignments)) { assignmentsOut.textContent = "Assignments unavailable."; return; }
+    renderList(assignmentsOut, result.data.assignments, "No assignments yet.");
+  }
+  async function refreshAudit() {
+    if (!auditOut) return;
+    auditOut.textContent = "Loading audit history...";
+    const result = await ownerFetch("/api/nova/work/owner-ops/audit");
+    if (result.error === "auth") { auditOut.textContent = "Sign in with your authorized AMICOR owner account first."; return; }
+    if (result.error) { auditOut.textContent = "Audit history unavailable."; return; }
+    if (result.data?.schema_version !== 1 || !Array.isArray(result.data.events)) { auditOut.textContent = "Audit history unavailable."; return; }
+    renderList(auditOut, result.data.events, "No audit events yet.");
+  }
+  async function refreshScheduler() {
+    if (!schedulerOut) return;
+    schedulerOut.textContent = "Loading scheduler controls...";
+    const result = await ownerFetch("/api/nova/work/owner-ops/summary");
+    if (result.error === "auth") { schedulerOut.textContent = "Sign in with your authorized AMICOR owner account first."; return; }
+    if (result.error) { schedulerOut.textContent = "Scheduler controls unavailable."; return; }
+    const data = result.data;
+    if (data?.schema_version !== 1 || data.dispatch_authorized !== false) { schedulerOut.textContent = "Scheduler controls unavailable."; return; }
+    const control = data.scheduler || {};
+    schedulerOut.textContent = [
+      "Scheduler controls — recording only",
+      "Paused: " + (control.paused === true ? "yes" : "no"),
+      "Last heartbeat: " + (control.last_heartbeat_at || "none"),
+      "Next run recorded: " + (control.next_run_at || "none"),
+      "Dispatch authorized: false"
+    ].join("\n");
+  }
+
+  document.getElementById("owner-ops-comments-refresh")?.addEventListener("click", () => { refreshComments().catch(() => {}); });
+  document.getElementById("owner-ops-assignments-refresh")?.addEventListener("click", () => { refreshAssignments().catch(() => {}); });
+  document.getElementById("owner-ops-audit-refresh")?.addEventListener("click", () => { refreshAudit().catch(() => {}); });
+
+  document.getElementById("owner-ops-comment-form")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const body = {
+      product_id: document.getElementById("owner-ops-comment-product")?.value,
+      body: document.getElementById("owner-ops-comment-body")?.value,
+      parent_id: document.getElementById("owner-ops-comment-parent")?.value || null,
+      idempotency_key: document.getElementById("owner-ops-comment-idem")?.value
+    };
+    const result = await ownerFetch("/api/nova/work/owner-ops/comments", { method: "POST", body });
+    if (result.error === "auth") { if (commentsOut) commentsOut.textContent = "Sign in required."; return; }
+    if (result.error) { if (commentsOut) commentsOut.textContent = "Comment not saved."; return; }
+    await refreshComments();
+    await refreshAudit();
+  });
+  document.getElementById("owner-ops-assignment-form")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const body = {
+      product_id: document.getElementById("owner-ops-assign-product")?.value,
+      title: document.getElementById("owner-ops-assign-title")?.value,
+      priority: document.getElementById("owner-ops-assign-priority")?.value,
+      due_date: document.getElementById("owner-ops-assign-due")?.value || null,
+      idempotency_key: document.getElementById("owner-ops-assign-idem")?.value
+    };
+    const result = await ownerFetch("/api/nova/work/owner-ops/assignments", { method: "POST", body });
+    if (result.error === "auth") { if (assignmentsOut) assignmentsOut.textContent = "Sign in required."; return; }
+    if (result.error) { if (assignmentsOut) assignmentsOut.textContent = "Assignment not saved."; return; }
+    await refreshAssignments();
+    await refreshAudit();
+  });
+
+  async function setSchedulerPaused(paused) {
+    const result = await ownerFetch("/api/nova/work/owner-ops/scheduler-control", {
+      method: "POST", body: { paused: !!paused, dispatch: false }
+    });
+    if (result.error === "auth") { if (schedulerOut) schedulerOut.textContent = "Sign in required."; return; }
+    if (result.error || result.data?.dispatch_authorized !== false) {
+      if (schedulerOut) schedulerOut.textContent = "Scheduler control rejected. No dispatch performed.";
+      return;
+    }
+    await refreshScheduler();
+    await refreshAudit();
+  }
+  document.getElementById("owner-ops-scheduler-pause")?.addEventListener("click", () => { setSchedulerPaused(true).catch(() => {}); });
+  document.getElementById("owner-ops-scheduler-resume")?.addEventListener("click", () => { setSchedulerPaused(false).catch(() => {}); });
 })();

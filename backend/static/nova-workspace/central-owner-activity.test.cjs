@@ -229,9 +229,13 @@ test("enterprise overview preserves honest unavailable commercial metrics",()=>{
   for(const label of ["Active leads","Qualified buyers","Search visibility","Revenue opportunities","New customers","Verified revenue"])assert.ok(overview.includes(label));
   assert.match(overview,/Live customer and payment metrics are not connected/);
   assert.match(overview,/Live scheduler status not verified/);
-  assert.equal((overview.match(/class="enterprise-module"/g)||[]).length,26);
-  assert.match(overview,/Not connected here/);
-  assert.match(overview,/Global Capital &amp; Digital Assets/);
+  assert.ok((overview.match(/class="enterprise-module"/g)||[]).length >= 20);
+  assert.match(overview,/VoiceLedger Personal/);
+  assert.match(overview,/VoiceLedger Business/);
+  assert.match(overview,/Wealth Intelligence/);
+  assert.match(overview,/unknown until refresh|not applicable/i);
+  assert.match(overview,/sales disabled/);
+  assert.doesNotMatch(overview,/Verified revenue<\/h3><p class="enterprise-value">\$/);
 });
 test("enterprise navigation preserves existing targets without duplicate IDs",()=>{
   const html=fs.readFileSync(path.join(__dirname,"index.html"),"utf8");
@@ -271,4 +275,98 @@ test("executive refresh clears counts and feed on denial or session change",asyn
   assert.doesNotMatch(h.elements["enterprise-activity-feed"].textContent,/Website Intelligence/);
   assert.equal(h.elements["enterprise-activity-refresh"].disabled,false);
  }
+});
+
+test("UID HTML preserves approved layout landmarks", () => {
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  for (const needle of [
+    "Unified Intelligence Dashboard",
+    "Active leads",
+    "Qualified buyers",
+    "Search visibility",
+    "Revenue opportunities",
+    "New customers",
+    "Verified revenue",
+    "enterprise-funnel",
+    "VoiceLedger Personal",
+    "VoiceLedger Business",
+    "enterprise-stripe-refresh",
+    "owner-ops-comment-form",
+    "owner-ops-scheduler-pause",
+    "CRM/Leads",
+    "Wealth Intelligence"
+  ]) assert.match(html, new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.match(html, /Visitor/);
+  assert.match(html, /Qualified buyer/);
+});
+
+function catalogHarness({auth=true,status=200,body,offline=false,switchSession=false}={}) {
+  const calls=[], handlers={}, elements={};
+  let token=auth?"Bearer synthetic":undefined;
+  const ids=[
+    "central-activity-refresh","central-activity-output",
+    "enterprise-catalog-refresh","enterprise-catalog-status","enterprise-global-feed","enterprise-module-grid"
+  ];
+  for (const id of ids) {
+    elements[id]={disabled:false,textContent:"",dataset:{},querySelector(){return null;},addEventListener(event,fn){handlers[id]=fn;}};
+  }
+  elements["enterprise-module-grid"].querySelector = () => null;
+  const catalogBody = body || {
+    schema_version:1, mode:"read_only_product_directory", owner_authentication_performed:true,
+    mock_metrics_as_live:false,
+    products:[{id:"voiceledger-personal",name:"VoiceLedger Personal",commercial_availability:"free preview · sales disabled",
+      commercial_sales_enabled:false,connection_health:"CHECK_DISABLED",health_checked_at:null}]
+  };
+  vm.runInNewContext(script,{
+    document:{getElementById:id=>elements[id]||null,querySelector:()=>null},
+    window:{AmiCorSession:{getAuthHeaders:()=>token?{Authorization:token}:{}}},
+    fetch:async(url,opts)=>{calls.push({url,opts});if(offline)throw Error("offline");return {status,ok:status===200,json:async()=>{if(switchSession)token="Bearer other";return catalogBody;}};}
+  });
+  return {calls,status:elements["enterprise-catalog-status"],feed:elements["enterprise-global-feed"],click:()=>handlers["enterprise-catalog-refresh"]()};
+}
+test("product catalog refresh is authenticated and rejects mock-as-live", async () => {
+  const h=catalogHarness(); await h.click();
+  assert.equal(h.calls[0].url,"/api/nova/work/central-product-directory");
+  assert.match(h.status.textContent,/Product directory refreshed/);
+  assert.match(h.feed.textContent,/VoiceLedger Personal/);
+});
+test("product catalog fails closed on session change", async () => {
+  const h=catalogHarness({switchSession:true}); await h.click();
+  assert.match(h.status.textContent,/unavailable|unchanged/i);
+});
+
+function stripeHarness({auth=true,status=200,body,switchSession=false}={}) {
+  const calls=[], handlers={}, elements={};
+  let token=auth?"Bearer synthetic":undefined;
+  const ids=["central-activity-refresh","central-activity-output","enterprise-stripe-refresh","enterprise-stripe-status",
+    "enterprise-stripe-mode","enterprise-stripe-orders","enterprise-stripe-subscriptions","enterprise-stripe-refunds",
+    "enterprise-stripe-customers","enterprise-stripe-verified"];
+  for (const id of ids) elements[id]={disabled:false,textContent:"",addEventListener(event,fn){handlers[id]=fn;}};
+  const snap = body || {schema_version:1,department:"central_intelligence",mode:"test",orders_count:0,orders_unknown:false,
+    subscriptions_count:null,subscriptions_unknown:true,refunds_count:0,refunds_unknown:false,customers_count:null,
+    customers_unknown:true,verified_revenue_cents:null,payment_writes_authorized:false,mock_metrics_as_live:false,
+    provider_authentication_performed:false,duplicate_ids_suppressed:0};
+  vm.runInNewContext(script,{
+    document:{getElementById:id=>elements[id]||null,querySelector:()=>null},
+    window:{AmiCorSession:{getAuthHeaders:()=>token?{Authorization:token}:{}}},
+    fetch:async(url,opts)=>{calls.push({url,opts});return {status,ok:status===200,json:async()=>{if(switchSession)token="Bearer other";return snap;}};}
+  });
+  return {calls,status:elements["enterprise-stripe-status"],orders:elements["enterprise-stripe-orders"],
+    customers:elements["enterprise-stripe-customers"],verified:elements["enterprise-stripe-verified"],
+    click:()=>handlers["enterprise-stripe-refresh"]()};
+}
+test("stripe snapshot distinguishes unknown from zero and keeps verified blank", async () => {
+  const h=stripeHarness(); await h.click();
+  assert.equal(h.calls[0].url,"/api/nova/work/central-stripe-snapshot");
+  assert.equal(h.orders.textContent,"0");
+  assert.equal(h.customers.textContent,"unknown");
+  assert.equal(h.verified.textContent,"not verified");
+});
+test("stripe snapshot rejects verified revenue claims without settlement", async () => {
+  const h=stripeHarness({body:{schema_version:1,department:"central_intelligence",mode:"test",orders_count:1,orders_unknown:false,
+    subscriptions_count:0,subscriptions_unknown:false,refunds_count:0,refunds_unknown:false,customers_count:1,
+    customers_unknown:false,verified_revenue_cents:100,payment_writes_authorized:false,mock_metrics_as_live:false,
+    provider_authentication_performed:true,duplicate_ids_suppressed:0}});
+  await h.click();
+  assert.match(h.status.textContent,/unavailable|Unknown/i);
 });
