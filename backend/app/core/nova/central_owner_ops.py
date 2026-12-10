@@ -62,6 +62,40 @@ def storage_durability_for_path(path: str) -> str:
     return "ephemeral"
 
 
+class _PostgresConnection:
+    """Private schema adapter; requires a dedicated, least-privilege database role."""
+    def __init__(self, dsn):
+        import psycopg
+        self.db = psycopg.connect(dsn, connect_timeout=5, sslmode="require")
+        try:
+            self.db.execute("SET search_path TO nova_central_owner_ops, pg_catalog")
+            # Serialize owner-store transactions to preserve existing replay semantics.
+            self.db.execute("SELECT pg_advisory_xact_lock(731904182)")
+        except Exception:
+            self.db.close()
+            raise
+
+    def execute(self, sql, params=()):
+        return self.db.execute(sql.replace("?", "%s"), params)
+
+    def executescript(self, sql):
+        for statement in sql.split(";"):
+            if statement.strip():
+                self.db.execute(statement)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        if exc_type is None:
+            self.db.commit()
+        else:
+            self.db.rollback()
+
+    def close(self):
+        self.db.close()
+
+
 class OwnerOpsStore:
     """Tenant-scoped SQLite store. Path must be durable (not :memory:)."""
 
@@ -69,7 +103,9 @@ class OwnerOpsStore:
         self.path = str(path)
         if self.path == ":memory:":
             raise ValueError("Persistent database path required")
-        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        self.postgres = self.path.startswith(("postgresql://", "postgres://"))
+        if not self.postgres:
+            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         with closing(self._connect()) as db, db:
             db.executescript(
                 """
@@ -121,6 +157,8 @@ class OwnerOpsStore:
             )
 
     def _connect(self):
+        if self.postgres:
+            return _PostgresConnection(self.path)
         return sqlite3.connect(self.path, timeout=5)
 
     def _audit(self, db, *, organization_id, actor_user_id, action, entity_type, entity_id, detail=None):
@@ -387,7 +425,7 @@ class OwnerOpsStore:
             "dispatch_authorized": False,
             "external_actions_authorized": False,
             "payment_writes_authorized": False,
-            "storage_durability": storage_durability_for_path(self.path),
+            "storage_durability": ("postgresql_unverified" if self.postgres else storage_durability_for_path(self.path)),
             "comment_count": len(comments),
             "assignment_count": len(assignments),
             "audit_count": len(events),
