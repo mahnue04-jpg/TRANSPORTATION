@@ -434,31 +434,45 @@
   });
   $("login-form").addEventListener("submit", async function (event) {
     event.preventDefault();
-    var response = await fetch("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: $("login-email").value, password: $("login-password").value })
-    });
-    var payload = await response.json();
-    if (!response.ok) {
-      showBanner(errorText(payload, t("Sign-in failed")));
-      return;
-    }
-    if (session() && session().start) {
+    var button = event.currentTarget.querySelector('button[type="submit"]');
+    var status = $("session-meta");
+    if (button.disabled) return;
+    button.disabled = true;
+    status.textContent = "Signing in…";
+    var controller = new AbortController();
+    var timer = setTimeout(function () { controller.abort(); }, 20000);
+    try {
+      var response = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({ email: $("login-email").value, password: $("login-password").value })
+      });
+      var payload = await response.json().catch(function () { return {}; });
+      if (!response.ok) {
+        status.textContent = response.status === 401 ? "Sign-in rejected. Check your staging account credentials." : "Sign-in failed (HTTP " + response.status + ").";
+        return;
+      }
+      if (!payload.access_token || !session() || !session().start) {
+        status.textContent = "Sign-in response incomplete. Contact support.";
+        return;
+      }
       session().start({
-        userId: payload.user_id,
-        email: payload.email,
-        name: payload.display_name,
-        role: payload.role,
-        accessToken: payload.access_token,
-        refreshToken: payload.refresh_token,
-        organizationId: payload.organization_id,
-        organization_name: payload.organization_name,
+        userId: payload.user_id, email: payload.email, name: payload.display_name,
+        role: payload.role, accessToken: payload.access_token, refreshToken: payload.refresh_token,
+        organizationId: payload.organization_id, organization_name: payload.organization_name,
         authorizedRoles: payload.authorized_roles
       });
+      $("login-password").value = "";
+      status.textContent = "Signed in. Loading workspace…";
+      await refresh();
+      showBanner(t("Signed in. Nova Workspace is available."), true);
+    } catch (err) {
+      status.textContent = err.name === "AbortError" ? "Sign-in timed out. Try again." : "Unable to complete sign-in or load workspace. Check connection.";
+    } finally {
+      clearTimeout(timer);
+      button.disabled = false;
     }
-    await refresh();
-    showBanner(t("Signed in. Nova Workspace is available."), true);
   });
   $("sign-out").addEventListener("click", async function () {
     if (session() && session().logout) await session().logout();
