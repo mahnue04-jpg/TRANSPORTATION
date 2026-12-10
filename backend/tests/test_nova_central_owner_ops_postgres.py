@@ -312,20 +312,12 @@ def test_postgres_comment_assignment_audit_and_restart(monkeypatch):
 
 def test_driver_missing_is_sanitized(monkeypatch):
     _staging_env(monkeypatch)
-    monkeypatch.setitem(sys.modules, "psycopg", None)
-    # Force ImportError path by providing a module without connect that raises on import simulation
-    class Boom(types.ModuleType):
-        def __getattr__(self, name):
-            raise ImportError("No module named psycopg")
-
-    monkeypatch.setitem(sys.modules, "psycopg", Boom("psycopg"))
-    # OwnerOps imports psycopg inside __init__; simulate missing by patching builtins
     import builtins
     real_import = builtins.__import__
 
     def fake_import(name, *args, **kwargs):
-        if name == "psycopg":
-            raise ImportError("No module named psycopg")
+        if name == "psycopg" or name.startswith("psycopg.") or name == "psycopg2" or name.startswith("psycopg2."):
+            raise ImportError("No module named " + name)
         return real_import(name, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "__import__", fake_import)
@@ -454,20 +446,49 @@ def test_authenticated_owner_ops_comment_assignment_audit_api(tmp_path: Path, mo
     assert detail["code"] in {"driver_missing", "connection_failed", "storage_unavailable", "schema_not_ready"}
 
 
-@pytest.mark.skipif(
-    os.getenv("NOVA_CENTRAL_OWNER_OPS_LOCAL_POSTGRES_TEST") != "true",
-    reason="Disposable local PostgreSQL service not enabled",
-)
-def test_live_local_postgres_restricted_role_acceptance(monkeypatch):
-    """Optional CI/local Neon-shaped acceptance against a disposable Postgres."""
-    import psycopg
-
+def _restricted_role_dsn():
     host = os.getenv("NOVA_CENTRAL_OWNER_OPS_TEST_HOST", "127.0.0.1")
-    dbname = os.getenv("NOVA_CENTRAL_OWNER_OPS_TEST_DATABASE", "nova_central_ops_ci")
+    dbname = os.getenv(
+        "NOVA_CENTRAL_OWNER_OPS_TEST_DATABASE",
+        "nova_central_intelligence_staging",
+    )
     user = os.getenv("NOVA_CENTRAL_OWNER_OPS_TEST_USER", "nova_central_owner_ops_app")
-    password = os.getenv("NOVA_CENTRAL_OWNER_OPS_TEST_PASSWORD", "nova_ci_local_only")
-    dsn = f"postgresql://{user}:{password}@{host}:5432/{dbname}"
+    password = os.getenv("NOVA_CENTRAL_OWNER_OPS_TEST_PASSWORD", "app_local_only")
+    return host, dbname, user, password, f"postgresql://{user}:{password}@{host}:5432/{dbname}"
 
+
+def _restricted_role_available() -> bool:
+    try:
+        import psycopg2
+    except ImportError:
+        return False
+    host, dbname, user, password, _dsn = _restricted_role_dsn()
+    try:
+        conn = psycopg2.connect(
+            host=host, dbname=dbname, user=user, password=password, connect_timeout=2,
+        )
+    except Exception:
+        return False
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT version FROM nova_central_owner_ops.schema_migrations WHERE version=1")
+        ok = cur.fetchone() is not None
+        # Restricted role must not be able to CREATE.
+        try:
+            cur.execute("CREATE TABLE nova_central_owner_ops._deny_create_probe(id int)")
+            conn.rollback()
+            return False
+        except Exception:
+            conn.rollback()
+        return ok
+    finally:
+        conn.close()
+
+
+@pytest.mark.skipif(not _restricted_role_available(), reason="Restricted-role local Postgres not available")
+def test_live_restricted_role_writes_with_psycopg3_and_psycopg2(monkeypatch):
+    """Actual Postgres: comment/assignment/audit via restricted app role for both drivers."""
+    host, dbname, user, _password, dsn = _restricted_role_dsn()
     monkeypatch.setenv("APP_ENV", "staging")
     monkeypatch.setenv("AMICOR_ENVIRONMENT", "staging")
     monkeypatch.setenv("NOVA_CENTRAL_OWNER_OPS_POSTGRES_CONFIRMED", "true")
@@ -476,25 +497,84 @@ def test_live_local_postgres_restricted_role_acceptance(monkeypatch):
     monkeypatch.setenv("NOVA_CENTRAL_OWNER_OPS_POSTGRES_USER", user)
     monkeypatch.delenv("NOVA_CENTRAL_OWNER_OPS_ALLOW_MIGRATE", raising=False)
 
-    # Provisioner role (if available) applies schema once; app role only SELECTs.
-    provisioner = os.getenv("NOVA_CENTRAL_OWNER_OPS_TEST_PROVISIONER_DSN", "").strip()
-    if provisioner:
-        sql_path = Path(__file__).resolve().parents[2] / "sql" / "nova_central_owner_ops_v1.sql"
-        # Prefer TRANSPORTATION-local copy when present; else skip provisioner apply.
-        statements = []
-        if sql_path.is_file():
-            statements = [part.strip() for part in sql_path.read_text().split(";") if part.strip()]
-        with psycopg.connect(provisioner, connect_timeout=5) as conn:
-            for statement in statements:
-                conn.execute(statement)
-            conn.commit()
-
+    # Psycopg 3 path (preferred when installed).
     store = OwnerOpsStore(dsn)
+    assert store.postgres_driver == "psycopg"
+    key = "live-c-psycopg3"
     comment = store.create_comment(
         organization_id="org-ci", owner_user_id="user-ci", product_id="work-revenue",
-        body="Live postgres acceptance", idempotency_key="live-c1",
+        body="Restricted role psycopg3 write", idempotency_key=key,
     )
+    assignment = store.create_assignment(
+        organization_id="org-ci", owner_user_id="user-ci", product_id="nova-growth-agent",
+        title="Restricted role assignment", idempotency_key="live-a-psycopg3",
+    )
+    events = store.list_audit(organization_id="org-ci")
+    assert any(event["entity_id"] == comment["id"] for event in events)
+    assert any(event["entity_id"] == assignment["id"] for event in events)
     reopened = OwnerOpsStore(dsn)
     assert any(row["id"] == comment["id"] for row in reopened.list_comments(
         organization_id="org-ci", owner_user_id="user-ci",
     ))
+
+    # Force psycopg2 fallback (simulates Render images that only have psycopg2-binary).
+    import builtins
+    real_import = builtins.__import__
+
+    def hide_psycopg(name, *args, **kwargs):
+        if name == "psycopg" or name.startswith("psycopg."):
+            raise ImportError("No module named psycopg")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", hide_psycopg)
+    store2 = OwnerOpsStore(dsn)
+    assert store2.postgres_driver == "psycopg2"
+    comment2 = store2.create_comment(
+        organization_id="org-ci", owner_user_id="user-ci", product_id="voiceledger-personal",
+        body="Restricted role psycopg2 write", idempotency_key="live-c-psycopg2",
+    )
+    assert comment2["id"]
+    again = OwnerOpsStore(dsn)
+    assert again.postgres_driver == "psycopg2"
+    assert any(row["id"] == comment2["id"] for row in again.list_comments(
+        organization_id="org-ci", owner_user_id="user-ci",
+    ))
+    # DDL still forbidden — migrate flag must not grant CREATE through the app role.
+    monkeypatch.setenv("NOVA_CENTRAL_OWNER_OPS_ALLOW_MIGRATE", "true")
+    with pytest.raises(OwnerOpsStorageError) as raised:
+        OwnerOpsStore(dsn)
+    assert raised.value.code in {"permission_denied", "storage_unavailable", "schema_not_ready"}
+
+
+def test_open_owner_ops_postgres_falls_back_to_psycopg2(monkeypatch):
+    from app.core.nova.central_owner_ops import open_owner_ops_postgres
+
+    _staging_env(monkeypatch)
+    monkeypatch.setenv("NOVA_CENTRAL_OWNER_OPS_POSTGRES_HOST", "ep-fake.neon.tech")
+    monkeypatch.setenv("NOVA_CENTRAL_OWNER_OPS_POSTGRES_DATABASE", "nova_central_intelligence_staging")
+    monkeypatch.setenv("NOVA_CENTRAL_OWNER_OPS_POSTGRES_USER", "nova_central_owner_ops_app")
+
+    class FakePsycopg2Conn:
+        def cursor(self):
+            class Cur:
+                def execute(self, *a, **k):
+                    return None
+            return Cur()
+        def commit(self): pass
+        def rollback(self): pass
+        def close(self): pass
+
+    import builtins
+    real_import = builtins.__import__
+
+    def hide_psycopg(name, *args, **kwargs):
+        if name == "psycopg" or name.startswith("psycopg."):
+            raise ImportError("No module named psycopg")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", hide_psycopg)
+    import psycopg2
+    monkeypatch.setattr(psycopg2, "connect", lambda *a, **k: FakePsycopg2Conn())
+    conn, driver = open_owner_ops_postgres(DSN)
+    assert driver == "psycopg2"
+    conn.close()

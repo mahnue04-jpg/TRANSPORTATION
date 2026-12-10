@@ -247,11 +247,15 @@ def sanitize_owner_ops_error(exc: BaseException) -> dict:
     # Strip accidental credential fragments if a driver embeds the DSN.
     redacted = SECRET_RE.sub("[redacted]", text)
     redacted = re.sub(r"(postgres(?:ql)?://)[^\s]+", r"\1[redacted]", redacted, flags=re.I)
-    if isinstance(exc, ImportError) or "psycopg" in lowered and "no module" in lowered:
+    if (
+        isinstance(exc, ImportError)
+        or ("psycopg" in lowered and "no module" in lowered)
+        or ("psycopg2" in lowered and "no module" in lowered)
+    ):
         return {
             "code": "driver_missing",
             "message": "PostgreSQL driver unavailable",
-            "hint": "Install psycopg in the staging runtime image",
+            "hint": "Install psycopg or psycopg2-binary in the staging runtime image",
         }
     if "permission" in lowered or "must be owner" in lowered or "denied" in lowered:
         return {
@@ -279,26 +283,95 @@ def sanitize_owner_ops_error(exc: BaseException) -> dict:
     }
 
 
-class _PostgresConnection:
-    """Private schema adapter for the least-privilege staging app role."""
+class _Psycopg2Result:
+    """Thin cursor wrapper so callers can use fetchone/fetchall like Psycopg 3."""
 
-    def __init__(self, dsn, *, prepare=False):
+    def __init__(self, cursor):
+        self._cursor = cursor
+
+    def fetchone(self):
+        return self._cursor.fetchone()
+
+    def fetchall(self):
+        return self._cursor.fetchall()
+
+
+class _Psycopg2CompatConnection:
+    """Adapt psycopg2 connections to the execute/fetch API used by OwnerOpsStore."""
+
+    def __init__(self, conn):
+        self._conn = conn
+
+    def execute(self, sql, params=None):
+        cursor = self._conn.cursor()
+        cursor.execute(sql, params or ())
+        return _Psycopg2Result(cursor)
+
+    def commit(self):
+        self._conn.commit()
+
+    def rollback(self):
+        self._conn.rollback()
+
+    def close(self):
+        self._conn.close()
+
+
+def open_owner_ops_postgres(dsn: str):
+    """Open a Postgres connection using Psycopg 3 when present, else psycopg2.
+
+    Staging/Render historically installed ``psycopg2-binary``; OwnerOps originally
+    imported only ``psycopg``. Prefer Psycopg 3, fall back to psycopg2 without
+    requiring admin grants or credential changes.
+    """
+    validate_owner_ops_postgres_dsn(dsn)
+    try:
+        import psycopg
+    except ImportError:
+        psycopg = None
+    if psycopg is not None:
         try:
-            import psycopg
-        except ImportError as exc:
-            raise OwnerOpsStorageError(
-                "driver_missing",
-                "PostgreSQL driver unavailable",
-                hint="Install psycopg in the staging runtime image",
-            ) from exc
-        validate_owner_ops_postgres_dsn(dsn)
-        try:
-            self.db = psycopg.connect(dsn, connect_timeout=5)
+            return psycopg.connect(dsn, connect_timeout=5), "psycopg"
         except Exception as exc:
             raise OwnerOpsStorageError(
                 "connection_failed",
                 "Could not open owner-ops database connection",
                 hint="Check host reachability and DSN host/db/user match env gates",
+            ) from exc
+    try:
+        import psycopg2
+    except ImportError as exc:
+        raise OwnerOpsStorageError(
+            "driver_missing",
+            "PostgreSQL driver unavailable",
+            hint="Install psycopg or psycopg2-binary in the staging runtime image",
+        ) from exc
+    try:
+        return _Psycopg2CompatConnection(
+            psycopg2.connect(dsn, connect_timeout=5)
+        ), "psycopg2"
+    except Exception as exc:
+        raise OwnerOpsStorageError(
+            "connection_failed",
+            "Could not open owner-ops database connection",
+            hint="Check host reachability and DSN host/db/user match env gates",
+        ) from exc
+
+
+class _PostgresConnection:
+    """Private schema adapter for the least-privilege staging app role."""
+
+    def __init__(self, dsn, *, prepare=False):
+        try:
+            self.db, self.driver = open_owner_ops_postgres(dsn)
+        except OwnerOpsStorageError:
+            raise
+        except Exception as exc:
+            mapped = sanitize_owner_ops_error(exc)
+            raise OwnerOpsStorageError(
+                mapped["code"],
+                mapped["message"],
+                hint=mapped.get("hint"),
             ) from exc
         try:
             self.db.execute(f"SET search_path TO {OWNER_OPS_SCHEMA}, pg_catalog")
@@ -422,10 +495,11 @@ class OwnerOpsStore:
         if self.path == ":memory:":
             raise ValueError("Persistent database path required")
         self.postgres = self.path.startswith(("postgresql://", "postgres://"))
+        self.postgres_driver = None
         if self.postgres:
             validate_owner_ops_postgres_dsn(self.path)
             with closing(self._connect(prepare=True)) as db, db:
-                pass
+                self.postgres_driver = getattr(db, "driver", None)
             return
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         with closing(self._connect()) as db, db:
@@ -726,6 +800,7 @@ class OwnerOpsStore:
             "external_actions_authorized": False,
             "payment_writes_authorized": False,
             "storage_backend": "postgresql" if self.postgres else "sqlite",
+            "storage_driver": self.postgres_driver if self.postgres else "sqlite3",
             "storage_durability": durability,
             "comment_count": len(comments),
             "assignment_count": len(assignments),
