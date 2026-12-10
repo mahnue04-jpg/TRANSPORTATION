@@ -53,12 +53,12 @@ export function approvedDeliveryWebhookHosts() {
       .map((h) => h.trim().toLowerCase())
       .filter(Boolean);
   }
+  // No public request-bin hosts (e.g. webhook.site). Opt-in only via env allowlist.
   return Object.freeze([
     "api.sendgrid.com",
     "hooks.zapier.com",
     "hook.us1.make.com",
     "hook.eu1.make.com",
-    "webhook.site",
   ]);
 }
 

@@ -134,9 +134,11 @@ test("controlled outreach requires delivery auth and stays non-automatic", async
 test("LIVE webhook signature verifies when authorized", () => {
   const prevAuth = process.env.NOVA_GROWTH_STRIPE_LIVE_AUTHORIZED;
   const prevLive = process.env.NOVA_GROWTH_STRIPE_LIVE_WEBHOOK_SECRET;
+  const prevTest = process.env.NOVA_GROWTH_STRIPE_WEBHOOK_SECRET;
   process.env.NOVA_GROWTH_STRIPE_LIVE_AUTHORIZED = "true";
   const secret = "whsec_live_unit_test";
   process.env.NOVA_GROWTH_STRIPE_LIVE_WEBHOOK_SECRET = secret;
+  process.env.NOVA_GROWTH_STRIPE_WEBHOOK_SECRET = "whsec_test_must_not_accept_live";
   try {
     const payload = Buffer.from(JSON.stringify({ livemode: true, type: "checkout.session.completed" }));
     const sig = signTestWebhook(payload, secret);
@@ -144,10 +146,21 @@ test("LIVE webhook signature verifies when authorized", () => {
     assert.equal(ok.ok, true);
     assert.equal(ok.mode, "LIVE");
     assert.equal(webhookConfigured(), true);
+
+    // TEST signing secret must never validate livemode events.
+    const testSigned = signTestWebhook(payload, process.env.NOVA_GROWTH_STRIPE_WEBHOOK_SECRET);
+    const rejected = verifyIncomingWebhook(payload, testSigned, { livemode: true });
+    assert.equal(rejected.ok, false);
+
+    delete process.env.NOVA_GROWTH_STRIPE_LIVE_WEBHOOK_SECRET;
+    const missingLive = verifyIncomingWebhook(payload, sig, { livemode: true });
+    assert.equal(missingLive.ok, false);
   } finally {
     if (prevAuth !== undefined) process.env.NOVA_GROWTH_STRIPE_LIVE_AUTHORIZED = prevAuth;
     else delete process.env.NOVA_GROWTH_STRIPE_LIVE_AUTHORIZED;
     if (prevLive !== undefined) process.env.NOVA_GROWTH_STRIPE_LIVE_WEBHOOK_SECRET = prevLive;
     else delete process.env.NOVA_GROWTH_STRIPE_LIVE_WEBHOOK_SECRET;
+    if (prevTest !== undefined) process.env.NOVA_GROWTH_STRIPE_WEBHOOK_SECRET = prevTest;
+    else delete process.env.NOVA_GROWTH_STRIPE_WEBHOOK_SECRET;
   }
 });

@@ -27,6 +27,7 @@ test("delivery webhook requires https allowlisted public hosts", () => {
   assert.throws(() => assertApprovedDeliveryWebhookUrl("https://localhost/hook"), /host_forbidden/);
   assert.throws(() => assertApprovedDeliveryWebhookUrl("https://192.168.1.10/hook"), /host_forbidden/);
   assert.throws(() => assertApprovedDeliveryWebhookUrl("https://evil.example/hook"), /not_allowlisted/);
+  assert.throws(() => assertApprovedDeliveryWebhookUrl("https://webhook.site/abc"), /not_allowlisted/);
   assert.throws(
     () => assertApprovedDeliveryWebhookUrl("https://user:pass@hooks.zapier.com/x"),
     /credentials_forbidden/,

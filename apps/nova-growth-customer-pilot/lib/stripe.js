@@ -378,12 +378,10 @@ export function verifyIncomingWebhook(payload, sigHeader, { livemode } = {}) {
   const liveSecret = liveWebhookSecret();
   const testSecret = webhookSecret();
   if (livemode === true) {
+    // LIVE events require a dedicated LIVE webhook secret — never fall back to TEST whsec.
     if (!liveBillingAuthorized()) return { ok: false, mode: null };
-    if (liveSecret && verifyWebhookSignature(payload, sigHeader, liveSecret)) {
-      return { ok: true, mode: "LIVE" };
-    }
-    // Allow shared secret only when live is authorized and no dedicated live secret yet.
-    if (!liveSecret && testSecret && verifyWebhookSignature(payload, sigHeader, testSecret)) {
+    if (!liveSecret) return { ok: false, mode: null };
+    if (verifyWebhookSignature(payload, sigHeader, liveSecret)) {
       return { ok: true, mode: "LIVE" };
     }
     return { ok: false, mode: null };
