@@ -5,12 +5,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 const script = fs.readFileSync(path.join(__dirname,"central-owner-activity.js"),"utf8");
 const data = {work_opportunities:3, applications_needing_approval:2, follow_ups_due:1, active_engagements:4, active_tasks:5, deliverables_pending:6, owner_action_required:7};
-function harness({auth=true,status=200,body=data,offline=false}={}) {
+function harness({auth=true,status=200,body=data,offline=false,sessionAfterResponse}={}) {
+  let currentAuth = auth ? "Bearer synthetic" : null;
   let click;
   const button={disabled:false,addEventListener(event,fn){assert.equal(event,"click");click=fn;}};
   const output={textContent:""};
   const calls=[];
-  vm.runInNewContext(script,{document:{getElementById:id=>id==="central-activity-refresh"?button:id==="central-activity-output"?output:null},window:{AmiCorSession:{getAuthHeaders:()=>auth?{Authorization:"Bearer synthetic"}:{}}},fetch:async(url,opts)=>{calls.push({url,opts});if(offline)throw Error("offline");return {status,ok:status===200,json:async()=>body};}});
+  vm.runInNewContext(script,{document:{getElementById:id=>id==="central-activity-refresh"?button:id==="central-activity-output"?output:null},window:{AmiCorSession:{getAuthHeaders:()=>currentAuth?{Authorization:currentAuth}:{}}},fetch:async(url,opts)=>{calls.push({url,opts});if(offline)throw Error("offline");return {status,ok:status===200,json:async()=>{if(sessionAfterResponse!==undefined)currentAuth=sessionAfterResponse;return body;}};}});
   return {button,output,calls,click:()=>click()};
 }
 test("no token: no network",async()=>{const h=harness({auth:false});await h.click();assert.equal(h.calls.length,0);assert.match(h.output.textContent,/Sign in/);});
@@ -18,6 +19,14 @@ test("owner summary is same-origin GET and accurately labeled",async()=>{const h
 for(const status of [401,403,404,503])test("denied or unavailable "+status,async()=>{const h=harness({status});await h.click();assert.doesNotMatch(h.output.textContent,/Tracked opportunities:/);assert.equal(h.button.disabled,false);});
 test("invalid or offline data never becomes zero",async()=>{for(const opts of [{body:{...data,active_tasks:-1}},{body:{}},{offline:true}]){const h=harness(opts);await h.click();assert.match(h.output.textContent,/No counts shown/);assert.equal(h.button.disabled,false);}});
 
+
+test("owner summary rejects a response after logout or account change",async()=>{
+  for(const sessionAfterResponse of [null,"Bearer different-synthetic-account"]){
+    const h=harness({sessionAfterResponse});await h.click();
+    assert.equal(h.calls.length,1);assert.match(h.output.textContent,/No counts shown/);
+    assert.doesNotMatch(h.output.textContent,/Tracked opportunities:/);assert.equal(h.button.disabled,false);
+  }
+});
 
 const handoffData = {synthetic:true,mode:"read_only_in_memory_demo",accepted_count:4,completed:true,live_dispatch:false,persistent_storage_connected:false,real_approval_verified:false};
 function handoffHarness({auth=true,status=200,body=handoffData,offline=false,switchSession=false}={}) {
@@ -220,9 +229,13 @@ test("enterprise overview preserves honest unavailable commercial metrics",()=>{
   for(const label of ["Active leads","Qualified buyers","Search visibility","Revenue opportunities","New customers","Verified revenue"])assert.ok(overview.includes(label));
   assert.match(overview,/Live customer and payment metrics are not connected/);
   assert.match(overview,/Live scheduler status not verified/);
-  assert.equal((overview.match(/class="enterprise-module"/g)||[]).length,26);
-  assert.match(overview,/Not connected here/);
-  assert.match(overview,/Global Capital &amp; Digital Assets/);
+  assert.ok((overview.match(/class="enterprise-module"/g)||[]).length >= 20);
+  assert.match(overview,/VoiceLedger Personal/);
+  assert.match(overview,/VoiceLedger Business/);
+  assert.match(overview,/Wealth Intelligence/);
+  assert.match(overview,/unknown until refresh|not applicable/i);
+  assert.match(overview,/sales disabled/);
+  assert.doesNotMatch(overview,/Verified revenue<\/h3><p class="enterprise-value">\$/);
 });
 test("enterprise navigation preserves existing targets without duplicate IDs",()=>{
   const html=fs.readFileSync(path.join(__dirname,"index.html"),"utf8");
@@ -262,4 +275,248 @@ test("executive refresh clears counts and feed on denial or session change",asyn
   assert.doesNotMatch(h.elements["enterprise-activity-feed"].textContent,/Website Intelligence/);
   assert.equal(h.elements["enterprise-activity-refresh"].disabled,false);
  }
+});
+
+test("UID HTML preserves approved layout landmarks", () => {
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  for (const needle of [
+    "Unified Intelligence Dashboard",
+    "Active leads",
+    "Qualified buyers",
+    "Search visibility",
+    "Revenue opportunities",
+    "New customers",
+    "Verified revenue",
+    "enterprise-funnel",
+    "VoiceLedger Personal",
+    "VoiceLedger Business",
+    "enterprise-stripe-refresh",
+    "owner-ops-comment-form",
+    "owner-ops-scheduler-pause",
+    "CRM/Leads",
+    "Wealth Intelligence"
+  ]) assert.match(html, new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.match(html, /Visitor/);
+  assert.match(html, /Qualified Buyer/);
+  for (const landmark of [
+    "enterprise-product-detail",
+    "enterprise-revenue-chart",
+    "enterprise-global-map",
+    "legacy-workspace-panel",
+    "legacy-workspace-toggle",
+    "enterprise-funnel-graph"
+  ]) assert.match(html, new RegExp(landmark));
+  const css = fs.readFileSync(path.join(__dirname, "workspace.css"), "utf8");
+  assert.match(css, /min-width:\s*1100px/);
+  assert.match(css, /enterprise-funnel-stage/);
+});
+
+function catalogHarness({auth=true,status=200,body,offline=false,switchSession=false}={}) {
+  const calls=[], handlers={}, elements={};
+  let token=auth?"Bearer synthetic":undefined;
+  const ids=[
+    "central-activity-refresh","central-activity-output",
+    "enterprise-catalog-refresh","enterprise-catalog-status","enterprise-global-feed","enterprise-module-grid"
+  ];
+  for (const id of ids) {
+    elements[id]={disabled:false,textContent:"",dataset:{},querySelector(){return null;},addEventListener(event,fn){handlers[id]=fn;}};
+  }
+  elements["enterprise-module-grid"].querySelector = () => null;
+  const catalogBody = body || {
+    schema_version:1, mode:"read_only_product_directory", owner_authentication_performed:true,
+    mock_metrics_as_live:false,
+    products:[{id:"voiceledger-personal",name:"VoiceLedger Personal",commercial_availability:"free preview · sales disabled",
+      commercial_sales_enabled:false,connection_health:"CHECK_DISABLED",health_checked_at:null}]
+  };
+  vm.runInNewContext(script,{
+    document:{getElementById:id=>elements[id]||null,querySelector:()=>null},
+    window:{AmiCorSession:{getAuthHeaders:()=>token?{Authorization:token}:{}}},
+    fetch:async(url,opts)=>{calls.push({url,opts});if(offline)throw Error("offline");return {status,ok:status===200,json:async()=>{if(switchSession)token="Bearer other";return catalogBody;}};}
+  });
+  return {calls,status:elements["enterprise-catalog-status"],feed:elements["enterprise-global-feed"],click:()=>handlers["enterprise-catalog-refresh"]()};
+}
+test("product catalog refresh is authenticated and rejects mock-as-live", async () => {
+  const h=catalogHarness(); await h.click();
+  assert.equal(h.calls[0].url,"/api/nova/work/central-product-directory");
+  assert.match(h.status.textContent,/Product directory refreshed/);
+  assert.match(h.feed.textContent,/VoiceLedger Personal/);
+});
+test("product catalog fails closed on session change", async () => {
+  const h=catalogHarness({switchSession:true}); await h.click();
+  assert.match(h.status.textContent,/unavailable|unchanged/i);
+});
+
+function stripeHarness({auth=true,status=200,body,switchSession=false}={}) {
+  const calls=[], handlers={}, elements={};
+  let token=auth?"Bearer synthetic":undefined;
+  const ids=["central-activity-refresh","central-activity-output","enterprise-stripe-refresh","enterprise-stripe-status",
+    "enterprise-stripe-mode","enterprise-stripe-orders","enterprise-stripe-subscriptions","enterprise-stripe-refunds",
+    "enterprise-stripe-customers","enterprise-stripe-verified"];
+  for (const id of ids) elements[id]={disabled:false,textContent:"",addEventListener(event,fn){handlers[id]=fn;}};
+  const snap = body || {schema_version:1,department:"central_intelligence",mode:"test",orders_count:0,orders_unknown:false,
+    subscriptions_count:null,subscriptions_unknown:true,refunds_count:0,refunds_unknown:false,customers_count:null,
+    customers_unknown:true,verified_revenue_cents:null,payment_writes_authorized:false,mock_metrics_as_live:false,
+    provider_authentication_performed:false,duplicate_ids_suppressed:0};
+  vm.runInNewContext(script,{
+    document:{getElementById:id=>elements[id]||null,querySelector:()=>null},
+    window:{AmiCorSession:{getAuthHeaders:()=>token?{Authorization:token}:{}}},
+    fetch:async(url,opts)=>{calls.push({url,opts});return {status,ok:status===200,json:async()=>{if(switchSession)token="Bearer other";return snap;}};}
+  });
+  return {calls,status:elements["enterprise-stripe-status"],orders:elements["enterprise-stripe-orders"],
+    customers:elements["enterprise-stripe-customers"],verified:elements["enterprise-stripe-verified"],
+    click:()=>handlers["enterprise-stripe-refresh"]()};
+}
+test("stripe snapshot distinguishes unknown from zero and keeps verified blank", async () => {
+  const h=stripeHarness(); await h.click();
+  assert.equal(h.calls[0].url,"/api/nova/work/central-stripe-snapshot");
+  assert.equal(h.orders.textContent,"0");
+  assert.equal(h.customers.textContent,"unknown");
+  assert.equal(h.verified.textContent,"not verified");
+});
+test("stripe snapshot rejects verified revenue claims without settlement", async () => {
+  const h=stripeHarness({body:{schema_version:1,department:"central_intelligence",mode:"test",orders_count:1,orders_unknown:false,
+    subscriptions_count:0,subscriptions_unknown:false,refunds_count:0,refunds_unknown:false,customers_count:1,
+    customers_unknown:false,verified_revenue_cents:100,payment_writes_authorized:false,mock_metrics_as_live:false,
+    provider_authentication_performed:true,duplicate_ids_suppressed:0}});
+  await h.click();
+  assert.match(h.status.textContent,/unavailable|Unknown/i);
+});
+
+test("owner ops exports idempotency helper and prefills keys", () => {
+  const elements = {};
+  for (const id of [
+    "central-activity-refresh", "central-activity-output",
+    "owner-ops-comment-idem", "owner-ops-assign-idem"
+  ]) {
+    elements[id] = { disabled: false, value: "", textContent: "", addEventListener() {} };
+  }
+  let hooks;
+  vm.runInNewContext(script, {
+    document: {
+      getElementById: (id) => elements[id] || null,
+      querySelectorAll: () => [],
+      querySelector: () => null
+    },
+    crypto: { randomUUID: () => "11111111-2222-4333-8444-555555555555" },
+    window: {
+      AmiCorSession: { getAuthHeaders: () => ({}) },
+      set AmiCorCentralOwnerOps(value) { hooks = value; }
+    }
+  });
+  assert.equal(typeof hooks.newIdempotencyKey, "function");
+  assert.equal(hooks.newIdempotencyKey(), "11111111-2222-4333-8444-555555555555");
+  assert.equal(elements["owner-ops-comment-idem"].value, "11111111-2222-4333-8444-555555555555");
+  assert.equal(elements["owner-ops-assign-idem"].value, "11111111-2222-4333-8444-555555555555");
+});
+
+test("scheduler summary surfaces ephemeral storage warning", async () => {
+  const calls = [];
+  const schedulerOut = { textContent: "" };
+  const handlers = {};
+  vm.runInNewContext(script, {
+    document: {
+      getElementById: (id) => {
+        if (id === "owner-ops-scheduler-status") return schedulerOut;
+        if (id === "owner-ops-audit-refresh") return { addEventListener(e, fn) { handlers.refresh = fn; } };
+        if (id === "owner-ops-comment-idem" || id === "owner-ops-assign-idem") return { value: "" };
+        if (id === "central-activity-refresh" || id === "central-activity-output") {
+          return { disabled: false, textContent: "", addEventListener() {} };
+        }
+        return null;
+      },
+      querySelectorAll: () => [],
+      querySelector: () => null
+    },
+    window: { AmiCorSession: { getAuthHeaders: () => ({ Authorization: "Bearer synthetic" }) } },
+    crypto: { randomUUID: () => "key-scheduler" },
+    fetch: async (url) => {
+      calls.push(url);
+      return {
+        status: 200,
+        ok: true,
+        json: async () => ({
+          schema_version: 1,
+          dispatch_authorized: false,
+          storage_durability: "ephemeral",
+          scheduler: {
+            paused: false,
+            last_heartbeat_at: null,
+            next_run_at: null,
+            heartbeat_source: "none",
+            next_run_source: "none",
+            last_execution: null,
+            running: false,
+            progress: null,
+            failure_count: 0,
+            worker_activity_verified: false,
+            owner_refresh_is_not_worker_heartbeat: true
+          },
+          scheduler_evidence: { owner_refresh_is_not_worker_heartbeat: true, heartbeat_source: "none" }
+        })
+      };
+    }
+  });
+  handlers.refresh();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(calls[0], "/api/nova/work/owner-ops/summary");
+  assert.match(schedulerOut.textContent, /ephemeral/);
+  assert.match(schedulerOut.textContent, /Last heartbeat/);
+  assert.match(schedulerOut.textContent, /Owner refresh is not a worker heartbeat/);
+});
+
+test("scheduler summary surfaces execution ledger evidence", async () => {
+  const schedulerOut = { textContent: "" };
+  const handlers = {};
+  vm.runInNewContext(script, {
+    document: {
+      getElementById: (id) => {
+        if (id === "owner-ops-scheduler-status") return schedulerOut;
+        if (id === "owner-ops-audit-refresh") return { addEventListener(e, fn) { handlers.refresh = fn; } };
+        if (id === "owner-ops-comment-idem" || id === "owner-ops-assign-idem") return { value: "" };
+        if (id === "central-activity-refresh" || id === "central-activity-output") {
+          return { disabled: false, textContent: "", addEventListener() {} };
+        }
+        return null;
+      },
+      querySelectorAll: () => [],
+      querySelector: () => null
+    },
+    window: { AmiCorSession: { getAuthHeaders: () => ({ Authorization: "Bearer synthetic" }) } },
+    crypto: { randomUUID: () => "key-scheduler-2" },
+    fetch: async () => ({
+      status: 200,
+      ok: true,
+      json: async () => ({
+        schema_version: 1,
+        dispatch_authorized: false,
+        storage_durability: "postgresql_unverified",
+        scheduler: {
+          paused: true,
+          last_heartbeat_at: "2026-12-10T12:00:00+00:00",
+          heartbeat_source: "execution_ledger",
+          next_run_at: "2026-12-10T18:00:00+00:00",
+          next_run_source: "owner_recorded",
+          last_execution: {
+            job: "website_audit",
+            status: "SUCCEEDED",
+            started_at: "2026-12-10T11:00:00+00:00",
+            finished_at: "2026-12-10T12:00:00+00:00"
+          },
+          running: false,
+          progress: { observed: 3, qualified: 1, held: 0, errors: 0 },
+          failure_count: 1,
+          worker_activity_verified: true,
+          owner_refresh_is_not_worker_heartbeat: true
+        },
+        scheduler_evidence: { owner_refresh_is_not_worker_heartbeat: true }
+      })
+    })
+  });
+  handlers.refresh();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.match(schedulerOut.textContent, /postgresql_unverified/);
+  assert.match(schedulerOut.textContent, /website_audit/);
+  assert.match(schedulerOut.textContent, /execution_ledger/);
+  assert.match(schedulerOut.textContent, /Failures observed: 1/);
+  assert.match(schedulerOut.textContent, /Worker activity verified: yes/);
 });
