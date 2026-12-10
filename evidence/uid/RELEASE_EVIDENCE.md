@@ -52,6 +52,15 @@
 - `uid-mobile-acceptance.png` — responsive command-center nav wrapping
 - `uid-desktop-full-acceptance.png` — taller viewport capture
 
+## Staging reconcile (owner-authorized private Render target)
+- Staging repo: `mahnue04-jpg/nova-central-intelligence-staging` branch `feature/central-commercial-center-20261124`
+- Staging tip ready to pin: `18d6b7ad2e55197efc5bb4bd81658208e8e848b0`
+- Upstream package pin inside staging `build.sh`: `76840fa65585d7dbd7ad3a83410cbd553bcd76f2`
+- Overlay serves authenticated `/nova/workspace` UID + owner-ops/catalog/Stripe routes
+- Local staging replica verified: 20-product directory, Stripe verified revenue null, owner comments/assignments, scheduler pause with `dispatch_authorized: false`
+- Staging screenshots: `evidence/uid/uid-staging-desktop.png`, `evidence/uid/uid-staging-mobile.png`
+- Render service `srv-dbuvlccipgvc73d316ug` still on rollback baseline `dep-dc31sggn74is73e4bvi0` / `a5090d16…` until Manual Deploy or `RENDER_API_KEY` is available (auto-deploy disabled)
+
 ## Remaining blockers
 1. Staging env flags + allowlisted owner org/email/user_id + SQLite path must be set before APIs return data.
 2. Stripe restricted TEST key + optional charge/sub/customer id lists required for non-unconfigured snapshots.
