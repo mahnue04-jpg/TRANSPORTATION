@@ -210,38 +210,188 @@ def validate_owner_ops_postgres_dsn(dsn: str, *, env=None) -> str:
     return dsn
 
 
-class _PostgresConnection:
-    """Private schema adapter; requires a dedicated, least-privilege database role."""
+REQUIRED_OWNER_OPS_TABLES = frozenset({
+    "schema_migrations", "comments", "assignments", "audit_events", "scheduler_controls",
+})
 
-    def __init__(self, dsn, *, migrate=False):
-        import psycopg
+
+class OwnerOpsStorageError(RuntimeError):
+    """Sanitized owner-ops storage failure (never includes DSN or secrets)."""
+
+    def __init__(self, code: str, message: str, *, hint: str | None = None):
+        super().__init__(message)
+        self.code = code
+        self.hint = hint
+
+
+def sanitize_owner_ops_error(exc: BaseException) -> dict:
+    """Map exceptions to credential-free diagnostics for staging operators."""
+    if isinstance(exc, OwnerOpsStorageError):
+        payload = {"code": exc.code, "message": str(exc)}
+        if exc.hint:
+            payload["hint"] = exc.hint
+        return payload
+    if isinstance(exc, ValueError):
+        text = str(exc)
+        code = "dsn_invalid"
+        if "confirmation" in text.lower():
+            code = "confirmation_required"
+        elif "production" in text.lower() or "customer" in text.lower():
+            code = "dsn_refused"
+        elif "mismatch" in text.lower():
+            code = "dsn_mismatch"
+        return {"code": code, "message": text}
+    name = type(exc).__name__
+    text = str(exc)
+    lowered = text.lower()
+    # Strip accidental credential fragments if a driver embeds the DSN.
+    redacted = SECRET_RE.sub("[redacted]", text)
+    redacted = re.sub(r"(postgres(?:ql)?://)[^\s]+", r"\1[redacted]", redacted, flags=re.I)
+    if isinstance(exc, ImportError) or "psycopg" in lowered and "no module" in lowered:
+        return {
+            "code": "driver_missing",
+            "message": "PostgreSQL driver unavailable",
+            "hint": "Install psycopg in the staging runtime image",
+        }
+    if "permission" in lowered or "must be owner" in lowered or "denied" in lowered:
+        return {
+            "code": "permission_denied",
+            "message": "Database role lacks a required privilege for this operation",
+            "hint": "App role needs SELECT/INSERT/UPDATE only; run provisioner SQL for DDL",
+        }
+    if "does not exist" in lowered and ("schema" in lowered or "relation" in lowered):
+        return {
+            "code": "schema_not_ready",
+            "message": "Owner-ops schema or tables are missing",
+            "hint": "Run sql/nova_central_owner_ops_v1.sql as provisioner, then grant the app role",
+        }
+    if "timeout" in lowered or "could not connect" in lowered or "connection" in lowered:
+        return {
+            "code": "connection_failed",
+            "message": "Could not open owner-ops database connection",
+            "hint": "Check host reachability and DSN host/db/user match env gates",
+        }
+    return {
+        "code": "storage_unavailable",
+        "message": "Owner ops storage unavailable",
+        "exception_type": name,
+        "detail": redacted[:240],
+    }
+
+
+class _PostgresConnection:
+    """Private schema adapter for the least-privilege staging app role."""
+
+    def __init__(self, dsn, *, prepare=False):
+        try:
+            import psycopg
+        except ImportError as exc:
+            raise OwnerOpsStorageError(
+                "driver_missing",
+                "PostgreSQL driver unavailable",
+                hint="Install psycopg in the staging runtime image",
+            ) from exc
         validate_owner_ops_postgres_dsn(dsn)
-        self.db = psycopg.connect(dsn, connect_timeout=5)
+        try:
+            self.db = psycopg.connect(dsn, connect_timeout=5)
+        except Exception as exc:
+            raise OwnerOpsStorageError(
+                "connection_failed",
+                "Could not open owner-ops database connection",
+                hint="Check host reachability and DSN host/db/user match env gates",
+            ) from exc
         try:
             self.db.execute(f"SET search_path TO {OWNER_OPS_SCHEMA}, pg_catalog")
-            # Serialize owner-store transactions to preserve existing replay semantics.
+            # Serialize owner-store writes to preserve existing replay semantics.
             self.db.execute(f"SELECT pg_advisory_xact_lock({ADVISORY_LOCK_KEY})")
-            if migrate:
-                self._migrate()
-        except Exception:
+            if prepare:
+                self._prepare_schema()
+        except OwnerOpsStorageError:
             self.db.close()
             raise
+        except Exception as exc:
+            self.db.close()
+            mapped = sanitize_owner_ops_error(exc)
+            raise OwnerOpsStorageError(
+                mapped["code"],
+                mapped["message"],
+                hint=mapped.get("hint"),
+            ) from exc
+
+    def _prepare_schema(self):
+        """DDL only when explicitly allowed; otherwise verify provisioned schema."""
+        allow_migrate = os.getenv("NOVA_CENTRAL_OWNER_OPS_ALLOW_MIGRATE") == "true"
+        if allow_migrate:
+            self._migrate()
+            return
+        self._verify_schema_ready()
 
     def _migrate(self):
-        self.db.execute(POSTGRES_MIGRATION_V1[0])
-        self.db.execute(POSTGRES_MIGRATION_V1[1])
-        row = self.db.execute(
-            f"SELECT version FROM {OWNER_OPS_SCHEMA}.schema_migrations WHERE version=%s",
-            (OWNER_OPS_SCHEMA_VERSION,),
-        ).fetchone()
-        if row:
-            return
-        for statement in POSTGRES_MIGRATION_V1[2:]:
+        """Privileged provisioner path — not used by the restricted app role."""
+        for statement in POSTGRES_MIGRATION_V1:
             self.db.execute(statement)
         self.db.execute(
             f"INSERT INTO {OWNER_OPS_SCHEMA}.schema_migrations (version) VALUES (%s) ON CONFLICT DO NOTHING",
             (OWNER_OPS_SCHEMA_VERSION,),
         )
+
+    def _verify_schema_ready(self):
+        """Restricted role: SELECT-only readiness check; never CREATE/ALTER."""
+        try:
+            row = self.db.execute(
+                """
+                SELECT n.nspname
+                FROM pg_namespace n
+                WHERE n.nspname = %s
+                """,
+                (OWNER_OPS_SCHEMA,),
+            ).fetchone()
+        except Exception as exc:
+            mapped = sanitize_owner_ops_error(exc)
+            raise OwnerOpsStorageError(
+                mapped["code"], mapped["message"], hint=mapped.get("hint")
+            ) from exc
+        if not row:
+            raise OwnerOpsStorageError(
+                "schema_not_ready",
+                "Owner-ops schema is missing",
+                hint="Run sql/nova_central_owner_ops_v1.sql as provisioner before app start",
+            )
+        try:
+            tables = {
+                r[0]
+                for r in self.db.execute(
+                    """
+                    SELECT c.relname
+                    FROM pg_class c
+                    JOIN pg_namespace n ON n.oid = c.relnamespace
+                    WHERE n.nspname = %s AND c.relkind = 'r'
+                    """,
+                    (OWNER_OPS_SCHEMA,),
+                ).fetchall()
+            }
+        except Exception as exc:
+            mapped = sanitize_owner_ops_error(exc)
+            raise OwnerOpsStorageError(
+                mapped["code"], mapped["message"], hint=mapped.get("hint")
+            ) from exc
+        missing = sorted(REQUIRED_OWNER_OPS_TABLES - tables)
+        if missing:
+            raise OwnerOpsStorageError(
+                "schema_not_ready",
+                "Owner-ops tables are incomplete",
+                hint="Missing tables: " + ", ".join(missing),
+            )
+        version = self.db.execute(
+            f"SELECT version FROM {OWNER_OPS_SCHEMA}.schema_migrations WHERE version=%s",
+            (OWNER_OPS_SCHEMA_VERSION,),
+        ).fetchone()
+        if not version:
+            raise OwnerOpsStorageError(
+                "schema_not_ready",
+                "Owner-ops schema migration marker missing",
+                hint="Re-run sql/nova_central_owner_ops_v1.sql as provisioner",
+            )
 
     def execute(self, sql, params=()):
         return self.db.execute(sql.replace("?", "%s"), params)
@@ -274,16 +424,16 @@ class OwnerOpsStore:
         self.postgres = self.path.startswith(("postgresql://", "postgres://"))
         if self.postgres:
             validate_owner_ops_postgres_dsn(self.path)
-            with closing(self._connect(migrate=True)) as db, db:
+            with closing(self._connect(prepare=True)) as db, db:
                 pass
             return
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         with closing(self._connect()) as db, db:
             db.executescript(SQLITE_DDL)
 
-    def _connect(self, migrate=False):
+    def _connect(self, prepare=False):
         if self.postgres:
-            return _PostgresConnection(self.path, migrate=migrate)
+            return _PostgresConnection(self.path, prepare=prepare)
         return sqlite3.connect(self.path, timeout=5)
 
     def _audit(self, db, *, organization_id, actor_user_id, action, entity_type, entity_id, detail=None):
