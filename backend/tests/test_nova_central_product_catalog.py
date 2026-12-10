@@ -1,0 +1,34 @@
+from app.core.nova.central_product_catalog import build_product_directory
+
+
+def test_directory_defaults_to_disabled_health_and_separate_commercial_flags():
+    payload = build_product_directory(enable_health_checks=False)
+    assert payload["schema_version"] == 1
+    assert payload["mock_metrics_as_live"] is False
+    ids = {row["id"] for row in payload["products"]}
+    assert {"voiceledger-personal", "voiceledger-business", "nova-operations-agent", "cfss-budget-copilot"} <= ids
+    personal = next(row for row in payload["products"] if row["id"] == "voiceledger-personal")
+    assert personal["commercial_sales_enabled"] is False
+    assert "sales disabled" in personal["commercial_availability"]
+    assert personal["connection_health"] == "CHECK_DISABLED"
+    wealth = next(row for row in payload["products"] if row["id"] == "wealth-intelligence")
+    assert wealth["connection_health"] == "NOT_APPLICABLE"
+
+
+def test_health_probe_uses_allowlist_and_can_fail_closed():
+    def ok(url):
+        assert url.startswith("https://")
+        return "REACHABLE"
+
+    payload = build_product_directory(enable_health_checks=True, fetcher=ok)
+    personal = next(row for row in payload["products"] if row["id"] == "voiceledger-personal")
+    assert personal["connection_health"] == "REACHABLE"
+    assert personal["health_checked_at"]
+
+    def boom(url):
+        raise TimeoutError("offline")
+
+    failed = build_product_directory(enable_health_checks=True, fetcher=boom)
+    personal = next(row for row in failed["products"] if row["id"] == "voiceledger-personal")
+    assert personal["connection_health"] == "UNREACHABLE"
+    assert personal["commercial_sales_enabled"] is False
