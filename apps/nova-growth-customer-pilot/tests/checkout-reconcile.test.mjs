@@ -150,11 +150,11 @@ test("reconcileCheckout rejects non-TEST session ids before Stripe calls", async
   await ensureAccount(person);
   await assert.rejects(
     () => reconcileCheckout(person, { sessionId: "cs_live_not_allowed" }),
-    /invalid_test_checkout_session_id/,
+    /live_stripe_blocked/,
   );
   await assert.rejects(
     () => reconcileCheckout(person, { sessionId: "pi_test_not_a_session" }),
-    /invalid_test_checkout_session_id/,
+    /invalid_checkout_session_id/,
   );
 });
 
