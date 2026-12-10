@@ -5,6 +5,7 @@ on:
     paths:
       - 'backend/static/nova-workspace/**'
       - 'backend/app/core/nova/central_owner_ops.py'
+      - 'backend/app/core/nova/central_scheduler_evidence.py'
       - 'backend/app/core/nova/central_product_catalog.py'
       - 'backend/app/core/nova/central_stripe_snapshot.py'
       - 'backend/app/core/nova/work_revenue/router.py'
@@ -12,7 +13,7 @@ on:
       - '.github/workflows/central-intelligence-uid.yml'
       - '.github/workflows/central-owner-activity.yml'
   push:
-    branches: [cursor/unified-intelligence-dashboard-frontend-8d4b, cursor/unified-intelligence-dashboard-8d4b]
+    branches: [cursor/unified-intelligence-dashboard-frontend-8d4b, cursor/unified-intelligence-dashboard-8d4b, cursor/uid-enterprise-backend-8d4b]
 permissions:
   contents: read
 jobs:
@@ -45,6 +46,7 @@ jobs:
           printf '' > "$isolated/app/core/__init__.py"
           printf '' > "$isolated/app/core/nova/__init__.py"
           cp backend/app/core/nova/central_owner_ops.py \
+             backend/app/core/nova/central_scheduler_evidence.py \
              backend/app/core/nova/central_product_catalog.py \
              backend/app/core/nova/central_stripe_snapshot.py \
              backend/app/core/nova/commerce_growth_stripe_read.py \
