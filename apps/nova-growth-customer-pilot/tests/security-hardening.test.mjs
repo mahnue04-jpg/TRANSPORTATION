@@ -51,7 +51,7 @@ test("server-side field length limits reject oversized discovery fields", async 
     () =>
       discoverLead(a, {
         name: "x".repeat(FIELD_LIMITS.name + 1),
-        email: `ok_${Date.now()}@biz.example`,
+        email: `ok_${Date.now()}@bizco.org`,
         consent: true,
       }),
     /name_too_long/,
@@ -60,7 +60,7 @@ test("server-side field length limits reject oversized discovery fields", async 
     () =>
       discoverLead(a, {
         name: "Ok",
-        email: `${"a".repeat(250)}@biz.example`,
+        email: `${"a".repeat(250)}@bizco.org`,
         consent: true,
       }),
     /email_too_long/,
@@ -69,7 +69,7 @@ test("server-side field length limits reject oversized discovery fields", async 
     () =>
       discoverLead(a, {
         name: "Ok",
-        email: `ok2_${Date.now()}@biz.example`,
+        email: `ok2_${Date.now()}@bizco.org`,
         company: "c".repeat(FIELD_LIMITS.company + 1),
         consent: true,
       }),
@@ -77,7 +77,7 @@ test("server-side field length limits reject oversized discovery fields", async 
   );
   const ok = await discoverLead(a, {
     name: "Bounded Genuine",
-    email: `genuine_len_${Date.now()}@biz.example`,
+    email: `genuine_len_${Date.now()}@bizco.org`,
     company: "Studio",
     consent: true,
     source: "cloudflare_amicor_leads",

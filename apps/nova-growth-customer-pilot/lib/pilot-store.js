@@ -247,6 +247,40 @@ export async function dashboard(identity) {
 /** Default central AMICOR Health ISF host for enterprise dashboard probes. */
 const DEFAULT_ENTERPRISE_API_BASE = "https://amicor-health-isf-py.onrender.com";
 
+/** Enterprise dashboard S2S probe timeout (Render can be cold; payload is heavy). */
+const ENTERPRISE_PROBE_TIMEOUT_MS = 25_000;
+
+/**
+ * Resolve a safe absolute HTTPS origin for central Health ISF probes.
+ * Rejects relative/malformed bases (which produce fetch failures → "unreachable").
+ */
+function resolveEnterpriseApiBase() {
+  const raw = (
+    process.env.NOVA_ENTERPRISE_API_BASE ||
+    process.env.NOVA_GROWTH_ENTERPRISE_API_BASE ||
+    ""
+  )
+    .trim()
+    .replace(/\/$/, "");
+  if (!raw) return DEFAULT_ENTERPRISE_API_BASE;
+  try {
+    const parsed = new URL(raw.includes("://") ? raw : `https://${raw}`);
+    const host = (parsed.hostname || "").toLowerCase();
+    const localHost =
+      host === "127.0.0.1" || host === "localhost" || host === "::1";
+    // Production must be HTTPS. Local mocks (unit tests) may use http://127.0.0.1.
+    if (parsed.protocol === "https:") {
+      return parsed.origin;
+    }
+    if (parsed.protocol === "http:" && localHost) {
+      return parsed.origin;
+    }
+    return DEFAULT_ENTERPRISE_API_BASE;
+  } catch {
+    return DEFAULT_ENTERPRISE_API_BASE;
+  }
+}
+
 async function summarizeProspectTaxonomy(org, leadRows = null) {
   const { classifyProspectTaxonomy, isPlaceholderEmail } = await import("./prospect-policy.js");
   const rows =
@@ -307,14 +341,16 @@ function enterpriseServiceToken() {
 /**
  * Probe the central AMICOR enterprise dashboard (`nova_growth`) with S2S auth.
  * Local catalog is reported as fallback only — never claimed as central connected.
+ *
+ * Request contract (hosted):
+ * - method GET
+ * - url `{NOVA_ENTERPRISE_API_BASE|/https://amicor-health-isf-py.onrender.com}/api/enterprise/dashboard`
+ * - header `X-Amicor-Nova-Growth-Service-Token: $NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN`
+ * - timeout ENTERPRISE_PROBE_TIMEOUT_MS
  */
 async function probeEnterpriseReadback() {
   const { listCommercialProducts } = await import("./commercial-products.js");
-  const base = (
-    process.env.NOVA_ENTERPRISE_API_BASE ||
-    process.env.NOVA_GROWTH_ENTERPRISE_API_BASE ||
-    DEFAULT_ENTERPRISE_API_BASE
-  ).trim().replace(/\/$/, "");
+  const base = resolveEnterpriseApiBase();
   const dashboardPath = "/api/enterprise/dashboard";
   const catalogPath = "/api/nova/commercial-products";
   const local = listCommercialProducts({ limit: 5 });
@@ -328,12 +364,17 @@ async function probeEnterpriseReadback() {
     connected: false,
     source: "central_probe_pending",
     probe_url: `${base}${dashboardPath}`,
+    probe_method: "GET",
+    probe_timeout_ms: ENTERPRISE_PROBE_TIMEOUT_MS,
     probe_status: null,
+    probe_error: null,
+    preflight_live_status: null,
     product_count: null,
     sample_product_ids: [],
     nova_growth: null,
     service_auth_configured: Boolean(serviceToken),
     service_auth_header: "X-Amicor-Nova-Growth-Service-Token",
+    enterprise_api_base: base,
     local_catalog: {
       product_count: local.count,
       sample_product_ids: local.products.map((p) => p.id),
@@ -346,8 +387,50 @@ async function probeEnterpriseReadback() {
     headers["X-Amicor-Nova-Growth-Service-Token"] = serviceToken;
   }
 
+  // Preflight production Health ISF only (local S2S mocks often serve dashboard alone).
+  let preflightHost = "";
+  try {
+    preflightHost = new URL(base).hostname.toLowerCase();
+  } catch {
+    preflightHost = "";
+  }
+  const skipPreflight =
+    preflightHost === "127.0.0.1" || preflightHost === "localhost" || preflightHost === "::1";
+  if (!skipPreflight) {
+    const preflightCtrl = new AbortController();
+    const preflightTimer = setTimeout(() => preflightCtrl.abort(), 8_000);
+    try {
+      const live = await fetch(`${base}/api/health/live`, {
+        method: "GET",
+        headers: { accept: "application/json" },
+        signal: preflightCtrl.signal,
+      });
+      result.preflight_live_status = live.status;
+      if (!live.ok) {
+        result.source = "central_enterprise_dashboard_unreachable";
+        result.probe_error = `preflight_live_http_${live.status}`;
+        result.connected = false;
+        result.central_reachable = false;
+        return result;
+      }
+    } catch (err) {
+      result.probe_status = "error";
+      result.connected = false;
+      result.central_reachable = false;
+      result.source = "central_enterprise_dashboard_unreachable";
+      result.probe_error =
+        err?.name === "AbortError"
+          ? "preflight_timeout"
+          : String(err?.name || err?.message || "preflight_fetch_failed");
+      return result;
+    } finally {
+      clearTimeout(preflightTimer);
+    }
+  }
+
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 8000);
+  const timer = setTimeout(() => ctrl.abort(), ENTERPRISE_PROBE_TIMEOUT_MS);
+  const started = Date.now();
   try {
     const res = await fetch(`${base}${dashboardPath}`, {
       method: "GET",
@@ -355,6 +438,7 @@ async function probeEnterpriseReadback() {
       signal: ctrl.signal,
     });
     result.probe_status = res.status;
+    result.probe_duration_ms = Date.now() - started;
     if (res.status === 401 || res.status === 403) {
       result.source = serviceToken
         ? "central_enterprise_dashboard_service_auth_rejected"
@@ -363,14 +447,15 @@ async function probeEnterpriseReadback() {
       result.central_reachable = true;
       result.nova_growth_expected = true;
       result.owner_action_required = serviceToken
-        ? "Deploy Health ISF S2S patch and set matching NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN on amicor-health-isf"
-        : "Bind NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN on the pilot and on amicor-health-isf, then deploy Health ISF S2S patch";
+        ? "Confirm matching NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN on amicor-health-isf-py (production) and the pilot"
+        : "Bind NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN on the pilot and on amicor-health-isf-py";
       return result;
     }
     if (!res.ok) {
       result.source = "central_enterprise_dashboard_failed";
       result.connected = false;
       result.central_reachable = true;
+      result.probe_error = `dashboard_http_${res.status}`;
       return result;
     }
     const body = await res.json().catch(() => null);
@@ -402,11 +487,16 @@ async function probeEnterpriseReadback() {
     };
     result.product_count = result.nova_growth.product_count;
     result.sample_product_ids = result.nova_growth.sample_product_ids;
-  } catch {
+  } catch (err) {
     result.probe_status = "error";
+    result.probe_duration_ms = Date.now() - started;
     result.connected = false;
     result.central_reachable = false;
     result.source = "central_enterprise_dashboard_unreachable";
+    result.probe_error =
+      err?.name === "AbortError"
+        ? "dashboard_timeout"
+        : String(err?.name || err?.message || "dashboard_fetch_failed");
   } finally {
     clearTimeout(timer);
   }
@@ -800,24 +890,24 @@ export async function correctFictionalLeadRecords(identity) {
       source: row.source,
       isSynthetic: row.is_synthetic,
     });
-    // Placeholder addresses are never contactable; mark synthetic when not catalog-backed org evidence.
-    const forceSynthetic = shouldBeSynthetic || jordan || (placeholder && !row.public_source_id);
+    // Placeholder / .example addresses are never genuine — even if a public_source_id was attached.
+    const forceSynthetic = shouldBeSynthetic || jordan || placeholder;
     if (!forceSynthetic) {
       alreadyCorrect += 1;
       continue;
     }
-    if (
-      row.is_synthetic &&
-      (!jordan || String(row.source || "").includes("demo")) &&
-      !(placeholder && !row.is_synthetic)
-    ) {
+    if (row.is_synthetic && (!jordan || String(row.source || "").includes("demo")) && !placeholder) {
+      alreadyCorrect += 1;
+      continue;
+    }
+    if (row.is_synthetic && placeholder && String(row.source || "") === "placeholder_email") {
       alreadyCorrect += 1;
       continue;
     }
     const nextSource =
       jordan && !["demo", "synthetic", "pilot_demo"].includes(String(row.source || ""))
         ? "pilot_demo"
-        : placeholder && !row.public_source_id
+        : placeholder
           ? "placeholder_email"
           : row.source;
     await sql(
