@@ -77,3 +77,8 @@
 
 ## Rollback
 Disable `NOVA_CENTRAL_OWNER_OPS_ENABLED` / related flags; revert PR #639. No production schema migrations.
+
+## Auth repair follow-up (2026-12-10)
+- Root cause: staging-sign-in.js disabled submit with empty status and no timeout.
+- Package repair branch `cursor/uid-auth-repair-fd0b` extends #641 with cache bust + staging-owner-sign-in module.
+- Staging overlay must copy package sign-in over overlay JS and Manual Deploy existing Render service.
