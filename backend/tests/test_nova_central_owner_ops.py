@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from app.core.nova.central_owner_ops import OwnerOpsStore, sanitize_text
+from app.core.nova.central_owner_ops import OwnerOpsStore, sanitize_text, storage_durability_for_path
 
 
 @pytest.fixture()
@@ -87,3 +87,31 @@ def test_scheduler_never_authorizes_dispatch(store: OwnerOpsStore):
     summary = store.summary(organization_id="org-a", owner_user_id="user-a")
     assert summary["dispatch_authorized"] is False
     assert summary["scheduler"]["paused"] is True
+
+
+def test_storage_durability_classification(tmp_path: Path, monkeypatch):
+    ephemeral_path = tmp_path / "owner-ops.sqlite"
+    assert storage_durability_for_path(str(ephemeral_path)) == "ephemeral"
+    monkeypatch.setenv("NOVA_CENTRAL_OWNER_OPS_PERSISTENT", "true")
+    assert storage_durability_for_path(str(ephemeral_path)) == "persistent"
+    monkeypatch.delenv("NOVA_CENTRAL_OWNER_OPS_PERSISTENT", raising=False)
+    durable = tmp_path / "var" / "data" / "owner-ops.sqlite"
+    durable.parent.mkdir(parents=True)
+    durable.write_text("x", encoding="utf-8")
+    monkeypatch.setattr(
+        "app.core.nova.central_owner_ops.DURABLE_DB_ROOTS",
+        (str(tmp_path / "var" / "data"),),
+    )
+    assert storage_durability_for_path(str(durable)) == "persistent"
+
+
+def test_summary_and_heartbeat_recording(store: OwnerOpsStore):
+    store.set_scheduler(organization_id="org-a", actor_user_id="user-a", paused=True)
+    summary = store.summary(organization_id="org-a", owner_user_id="user-a")
+    assert summary["storage_durability"] == "ephemeral"
+    first = summary["scheduler"]["last_heartbeat_at"]
+    assert first
+    again = store.record_scheduler_heartbeat(organization_id="org-a")
+    assert again["last_heartbeat_at"]
+    assert again["dispatch_authorized"] is False
+    assert again["paused"] is True

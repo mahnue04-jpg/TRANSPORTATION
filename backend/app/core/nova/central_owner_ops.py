@@ -5,6 +5,7 @@ Never dispatches agents, sends messages, charges payments or certifies revenue.
 from __future__ import annotations
 
 import json
+import os
 import re
 import sqlite3
 from contextlib import closing
@@ -12,6 +13,8 @@ from datetime import date, datetime, timezone
 from html import escape
 from pathlib import Path
 from uuid import uuid4
+
+DURABLE_DB_ROOTS = ("/var/data", "/data")
 
 PRODUCT_IDS = frozenset({
     "voiceledger-personal", "voiceledger-business", "nova-operations-agent",
@@ -51,6 +54,20 @@ def require_product(product_id: str) -> str:
     if product_id not in PRODUCT_IDS:
         raise ValueError("Unknown product")
     return product_id
+
+
+def storage_durability_for_path(path: str) -> str:
+    """persistent when DB lives on known durable roots or env override; else ephemeral."""
+    if os.getenv("NOVA_CENTRAL_OWNER_OPS_PERSISTENT", "").strip().lower() == "true":
+        return "persistent"
+    try:
+        resolved = str(Path(path).resolve())
+    except (OSError, RuntimeError, ValueError):
+        resolved = str(path)
+    for root in DURABLE_DB_ROOTS:
+        if resolved == root or resolved.startswith(root + os.sep):
+            return "persistent"
+    return "ephemeral"
 
 
 class OwnerOpsStore:
@@ -299,6 +316,27 @@ class OwnerOpsStore:
                 "entity_type": r[4], "entity_id": r[5], "detail": r[6], "created_at": r[7],
             } for r in rows]
 
+    def _scheduler_row(self, db, organization_id):
+        return db.execute(
+            "SELECT organization_id,paused,last_heartbeat_at,next_run_at,updated_at FROM scheduler_controls WHERE organization_id=?",
+            (organization_id,),
+        ).fetchone()
+
+    def record_scheduler_heartbeat(self, *, organization_id):
+        """Record owner workspace presence only; never dispatches workers."""
+        updated = _now()
+        with closing(self._connect()) as db, db:
+            row = self._scheduler_row(db, organization_id)
+            paused = bool(row[1]) if row else False
+            heartbeat = updated
+            next_run = row[3] if row else None
+            db.execute(
+                "INSERT INTO scheduler_controls (organization_id,paused,last_heartbeat_at,next_run_at,updated_at) VALUES (?,?,?,?,?) "
+                "ON CONFLICT(organization_id) DO UPDATE SET last_heartbeat_at=excluded.last_heartbeat_at, updated_at=excluded.updated_at",
+                (organization_id, 1 if paused else 0, heartbeat, next_run, updated),
+            )
+        return self.get_scheduler(organization_id=organization_id)
+
     def set_scheduler(self, *, organization_id, actor_user_id, paused, next_run_at=None):
         if type(paused) is not bool:
             raise ValueError("Boolean paused required")
@@ -308,10 +346,12 @@ class OwnerOpsStore:
             datetime.fromisoformat(next_run_at.replace("Z", "+00:00"))
         updated = _now()
         with closing(self._connect()) as db, db:
+            row = self._scheduler_row(db, organization_id)
+            heartbeat = row[2] if row else None
             db.execute(
                 "INSERT INTO scheduler_controls (organization_id,paused,last_heartbeat_at,next_run_at,updated_at) VALUES (?,?,?,?,?) "
                 "ON CONFLICT(organization_id) DO UPDATE SET paused=excluded.paused, next_run_at=excluded.next_run_at, updated_at=excluded.updated_at",
-                (organization_id, 1 if paused else 0, None, next_run_at, updated),
+                (organization_id, 1 if paused else 0, heartbeat, next_run_at, updated),
             )
             self._audit(
                 db, organization_id=organization_id, actor_user_id=actor_user_id,
@@ -320,7 +360,7 @@ class OwnerOpsStore:
             )
             return {
                 "organization_id": organization_id, "paused": paused,
-                "last_heartbeat_at": None, "next_run_at": next_run_at, "updated_at": updated,
+                "last_heartbeat_at": heartbeat, "next_run_at": next_run_at, "updated_at": updated,
                 "dispatch_authorized": False,
             }
 
@@ -346,17 +386,19 @@ class OwnerOpsStore:
         comments = self.list_comments(organization_id=organization_id, owner_user_id=owner_user_id, limit=20)
         assignments = self.list_assignments(organization_id=organization_id, owner_user_id=owner_user_id, limit=20)
         events = self.list_audit(organization_id=organization_id, limit=20)
+        scheduler = self.record_scheduler_heartbeat(organization_id=organization_id)
         return {
             "schema_version": 1,
             "mode": "read_only_owner_ops",
             "dispatch_authorized": False,
             "external_actions_authorized": False,
             "payment_writes_authorized": False,
+            "storage_durability": storage_durability_for_path(self.path),
             "comment_count": len(comments),
             "assignment_count": len(assignments),
             "audit_count": len(events),
             "comments": comments,
             "assignments": assignments,
             "events": events,
-            "scheduler": self.get_scheduler(organization_id=organization_id),
+            "scheduler": scheduler,
         }

@@ -381,3 +381,71 @@ test("stripe snapshot rejects verified revenue claims without settlement", async
   await h.click();
   assert.match(h.status.textContent,/unavailable|Unknown/i);
 });
+
+test("owner ops exports idempotency helper and prefills keys", () => {
+  const elements = {};
+  for (const id of [
+    "central-activity-refresh", "central-activity-output",
+    "owner-ops-comment-idem", "owner-ops-assign-idem"
+  ]) {
+    elements[id] = { disabled: false, value: "", textContent: "", addEventListener() {} };
+  }
+  let hooks;
+  vm.runInNewContext(script, {
+    document: {
+      getElementById: (id) => elements[id] || null,
+      querySelectorAll: () => [],
+      querySelector: () => null
+    },
+    crypto: { randomUUID: () => "11111111-2222-4333-8444-555555555555" },
+    window: {
+      AmiCorSession: { getAuthHeaders: () => ({}) },
+      set AmiCorCentralOwnerOps(value) { hooks = value; }
+    }
+  });
+  assert.equal(typeof hooks.newIdempotencyKey, "function");
+  assert.equal(hooks.newIdempotencyKey(), "11111111-2222-4333-8444-555555555555");
+  assert.equal(elements["owner-ops-comment-idem"].value, "11111111-2222-4333-8444-555555555555");
+  assert.equal(elements["owner-ops-assign-idem"].value, "11111111-2222-4333-8444-555555555555");
+});
+
+test("scheduler summary surfaces ephemeral storage warning", async () => {
+  const calls = [];
+  const schedulerOut = { textContent: "" };
+  const handlers = {};
+  vm.runInNewContext(script, {
+    document: {
+      getElementById: (id) => {
+        if (id === "owner-ops-scheduler-status") return schedulerOut;
+        if (id === "owner-ops-audit-refresh") return { addEventListener(e, fn) { handlers.refresh = fn; } };
+        if (id === "owner-ops-comment-idem" || id === "owner-ops-assign-idem") return { value: "" };
+        if (id === "central-activity-refresh" || id === "central-activity-output") {
+          return { disabled: false, textContent: "", addEventListener() {} };
+        }
+        return null;
+      },
+      querySelectorAll: () => [],
+      querySelector: () => null
+    },
+    window: { AmiCorSession: { getAuthHeaders: () => ({ Authorization: "Bearer synthetic" }) } },
+    crypto: { randomUUID: () => "key-scheduler" },
+    fetch: async (url) => {
+      calls.push(url);
+      return {
+        status: 200,
+        ok: true,
+        json: async () => ({
+          schema_version: 1,
+          dispatch_authorized: false,
+          storage_durability: "ephemeral",
+          scheduler: { paused: false, last_heartbeat_at: "2026-12-10T00:00:00+00:00", next_run_at: null }
+        })
+      };
+    }
+  });
+  handlers.refresh();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(calls[0], "/api/nova/work/owner-ops/summary");
+  assert.match(schedulerOut.textContent, /ephemeral/);
+  assert.match(schedulerOut.textContent, /Last heartbeat/);
+});

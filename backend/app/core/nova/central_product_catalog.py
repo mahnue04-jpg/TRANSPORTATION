@@ -4,6 +4,7 @@ Never fabricates REACHABLE health or treats illustrative KPI values as live metr
 """
 from __future__ import annotations
 
+import os
 from datetime import datetime, timezone
 from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener, HTTPRedirectHandler
@@ -224,6 +225,38 @@ ALLOWLISTED_HEALTH_URLS = frozenset(
     row["health_url"] for row in CATALOG if row.get("health_url")
 )
 
+VOICELEDGER_PRODUCT_IDS = frozenset({"voiceledger-personal", "voiceledger-business"})
+CHECKOUT_EVIDENCE_VALUES = frozenset({"verified", "absent", "unknown"})
+
+
+def voiceledger_checkout_evidence() -> str:
+    raw = (os.getenv("NOVA_VOICELEDGER_CHECKOUT_EVIDENCE") or "unknown").strip().lower()
+    if raw == "absent":
+        return "absent"
+    if raw == "verified":
+        return "verified"
+    return "unknown"
+
+
+def apply_voiceledger_checkout_evidence(row: dict) -> dict:
+    if row["id"] not in VOICELEDGER_PRODUCT_IDS:
+        return row
+    evidence = voiceledger_checkout_evidence()
+    merged = dict(row)
+    if evidence == "verified":
+        merged["commercial_sales_enabled"] = True
+        merged["commercial_availability"] = (
+            row["commercial_availability"].replace("sales disabled", "sales enabled (verified checkout)")
+        )
+        merged["notes"] = row["notes"] + " Checkout evidence: verified."
+        return merged
+    merged["commercial_sales_enabled"] = False
+    evidence_note = f"checkout evidence: {evidence}"
+    if evidence_note not in merged["commercial_availability"]:
+        merged["commercial_availability"] = row["commercial_availability"] + f" · {evidence_note}"
+    merged["notes"] = row["notes"] + f" Checkout evidence: {evidence}; live sales remain disabled."
+    return merged
+
 
 def _probe(url: str) -> str:
     request = Request(
@@ -248,6 +281,7 @@ def build_product_directory(*, enable_health_checks=False, fetcher=None, now=Non
     stamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
     products = []
     for row in CATALOG:
+        commercial_row = apply_voiceledger_checkout_evidence(row)
         health = "CHECK_DISABLED"
         checked_at = None
         if row["health_url"] is None:
@@ -266,15 +300,15 @@ def build_product_directory(*, enable_health_checks=False, fetcher=None, now=Non
                     health = "UNREACHABLE"
                     checked_at = stamp
         products.append({
-            "id": row["id"],
-            "name": row["name"],
-            "commercial_availability": row["commercial_availability"],
-            "commercial_sales_enabled": row["commercial_sales_enabled"],
+            "id": commercial_row["id"],
+            "name": commercial_row["name"],
+            "commercial_availability": commercial_row["commercial_availability"],
+            "commercial_sales_enabled": commercial_row["commercial_sales_enabled"],
             "connection_health": health,
             "health_checked_at": checked_at,
-            "public_href": row["public_href"],
-            "workspace_anchor": row["workspace_anchor"],
-            "notes": row["notes"],
+            "public_href": commercial_row["public_href"],
+            "workspace_anchor": commercial_row["workspace_anchor"],
+            "notes": commercial_row["notes"],
         })
     return {
         "schema_version": 1,
