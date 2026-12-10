@@ -61,6 +61,13 @@
 - Staging screenshots: `evidence/uid/uid-staging-desktop.png`, `evidence/uid/uid-staging-mobile.png`
 - Render service `srv-dbuvlccipgvc73d316ug` still on rollback baseline `dep-dc31sggn74is73e4bvi0` / `a5090d16…` until Manual Deploy or `RENDER_API_KEY` is available (auto-deploy disabled)
 
+## Hosted follow-up package (comment 7589566280)
+- Commits: compact UID layout + owner-ops durability/heartbeat/VoiceLedger evidence on `cursor/unified-intelligence-dashboard-8d4b`
+- Hosted baseline already live: Render `dep-dcdbd7t6e07s73f0pt1g` at staging `18d6b7a` (https://nova-central-intelligence-staging.onrender.com/)
+- VoiceLedger checkout evidence defaults to non-verified (offline ledger; sales remain disabled unless `NOVA_VOICELEDGER_CHECKOUT_EVIDENCE=verified`)
+- Owner ops reports `storage_durability` (ephemeral vs persistent); free Render disk is ephemeral unless `/var/data` or `NOVA_CENTRAL_OWNER_OPS_PERSISTENT=true`
+- Scheduler heartbeat + pause/resume recording only; `dispatch_authorized` always false
+
 ## Remaining blockers
 1. Staging env flags + allowlisted owner org/email/user_id + SQLite path must be set before APIs return data.
 2. Stripe restricted TEST key + optional charge/sub/customer id lists required for non-unconfigured snapshots.
