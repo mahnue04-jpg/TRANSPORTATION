@@ -935,7 +935,10 @@ export default function PilotPage() {
               <p className="hint">
                 Backfill writes verified acceptance only for paid/reconciled TEST sessions. Expired
                 unpaid sessions stay historical and never count as success. $99 verify reuses the
-                existing subscription (no repurchase). LIVE billing and outreach remain off.
+                existing subscription (no repurchase).{" "}
+                {dash?.stripe_live_authorized
+                  ? "LIVE checkout is authorized; uncontrolled automatic outreach stays off."
+                  : "LIVE billing and outreach remain off until owner authorization."}
               </p>
             </article>
 
@@ -968,6 +971,15 @@ export default function PilotPage() {
                 {dash.enterprise_readback?.source
                   ? ` · source ${dash.enterprise_readback.source}`
                   : ""}
+                {dash.enterprise_readback?.probe_error
+                  ? ` · probe_error ${dash.enterprise_readback.probe_error}`
+                  : ""}
+                {dash.enterprise_readback?.preflight_live_status != null
+                  ? ` · preflight ${dash.enterprise_readback.preflight_live_status}`
+                  : ""}
+                {dash.enterprise_readback?.probe_status != null
+                  ? ` · dashboard_http ${dash.enterprise_readback.probe_status}`
+                  : ""}
               </p>
             </article>
           </section>
@@ -981,8 +993,9 @@ export default function PilotPage() {
           production is untouched.
         </p>
         <p className="hint" data-testid="deploy-sha">
-          Deploy {dash?.deploy_sha_short || "…"} · storage {dash?.storage || "…"} · Stripe LIVE off ·
-          automatic outreach off
+          Deploy {dash?.deploy_sha_short || "…"} · storage {dash?.storage || "…"} ·{" "}
+          {dash?.stripe_live_authorized ? "Stripe LIVE on" : "Stripe LIVE off"} · automatic outreach
+          off
         </p>
       </footer>
     </div>

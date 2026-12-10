@@ -32,16 +32,17 @@ export async function GET(request) {
         };
       }
     }
+    const liveWebhookReady = Boolean(liveWebhookSecret());
     const liveReady =
       liveBillingAuthorized() &&
       liveStripeConfigured() &&
-      webhookConfigured() &&
+      liveWebhookReady &&
       priceVerify.ok === true;
 
     return {
       stripe_live_authorized: liveBillingAuthorized(),
       live_secret_configured: liveStripeConfigured(),
-      live_webhook_secret_configured: Boolean(liveWebhookSecret()),
+      live_webhook_secret_configured: liveWebhookReady,
       test_or_fake_gate: gate.mode,
       webhook_configured: webhookConfigured(),
       live_prices: OFFER_LIVE_PRICE_IDS,
@@ -51,6 +52,12 @@ export async function GET(request) {
       customer_charged_during_verification: false,
       outreach_delivery_authorized: outreachDeliveryAuthorized() && !killSwitchEngaged(),
       outreach_delivery_configured: outreachDeliveryConfigured(),
+      sendgrid_configured: Boolean(
+        (process.env.NOVA_GROWTH_SENDGRID_API_KEY || process.env.SENDGRID_API_KEY || "").trim(),
+      ),
+      outreach_from_email_configured: Boolean(
+        (process.env.NOVA_GROWTH_OUTREACH_FROM_EMAIL || process.env.SENDGRID_FROM_EMAIL || "").trim(),
+      ),
       automatic_outreach_authorized: false,
       kill_switch: killSwitchEngaged(),
       production_safeguards_pass: liveReady,
