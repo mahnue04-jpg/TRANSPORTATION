@@ -41,7 +41,7 @@ export async function GET(request) {
     return {
       stripe_live_authorized: liveBillingAuthorized(),
       live_secret_configured: liveStripeConfigured(),
-      live_webhook_secret_configured: Boolean(liveWebhookSecret()) || webhookConfigured(),
+      live_webhook_secret_configured: Boolean(liveWebhookSecret()),
       test_or_fake_gate: gate.mode,
       webhook_configured: webhookConfigured(),
       live_prices: OFFER_LIVE_PRICE_IDS,
