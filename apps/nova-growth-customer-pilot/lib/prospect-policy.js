@@ -2,6 +2,7 @@
  * Prospect classification + permitted public discovery catalog.
  * No paid APIs / scrapers — curated allowlisted public-directory samples only.
  * Each genuine sample cites an original public business source URL for verification.
+ * Contact emails are limited to addresses published on those public sources.
  */
 
 const JORDAN_DEMO_NAMES = new Set(["jordan lee", "jordan demo", "jordan studio"]);
@@ -13,6 +14,25 @@ const JORDAN_DEMO_EMAILS = new Set([
 ]);
 const JORDAN_DEMO_COMPANIES = new Set(["jordan studio", "jordan demo", "jordan llc demo"]);
 
+/** Placeholder / reserved domains that must never count as contactable. */
+const PLACEHOLDER_EMAIL_RE =
+  /@(?:[^@]+\.)?(?:example|invalid|test|localhost)(?:\.|$)|@example\.com$/i;
+
+/**
+ * True when the address is a reserved/placeholder mailbox
+ * (example.com, *.example, *.invalid, *.test, etc.).
+ */
+export function isPlaceholderEmail(email = "") {
+  const e = String(email || "").trim().toLowerCase();
+  if (!e || !e.includes("@")) return true;
+  if (PLACEHOLDER_EMAIL_RE.test(e)) return true;
+  const domain = e.split("@").pop() || "";
+  if (domain === "example.com" || domain.endsWith(".example") || domain.endsWith(".invalid")) {
+    return true;
+  }
+  return false;
+}
+
 /** Known UI placeholders that must never count as genuine prospects. */
 export function isJordanDemoProspect({ name = "", email = "", company = "" } = {}) {
   const n = String(name || "").trim().toLowerCase();
@@ -22,59 +42,70 @@ export function isJordanDemoProspect({ name = "", email = "", company = "" } = {
   if (JORDAN_DEMO_EMAILS.has(e)) return true;
   if (c && JORDAN_DEMO_COMPANIES.has(c)) return true;
   // Heuristic: any jordan*@*.example / jordan* demo company leakage.
-  if (e.startsWith("jordan") && (e.endsWith(".example") || e.endsWith(".invalid"))) return true;
+  if (e.startsWith("jordan") && (e.endsWith(".example") || e.endsWith(".invalid") || e.endsWith("@example.com"))) {
+    return true;
+  }
   if (/\bjordan\b/.test(n) && /\bdemo\b/.test(n + " " + c)) return true;
   return false;
 }
 
 /**
- * Permitted public-directory style business samples (no live crawl, no spend).
- * public_source_url cites the original public reference used for supervised discovery.
+ * Permitted public-directory businesses matching AMICOR Growth commercial services
+ * (website audit + monthly marketing) for Minnesota health/transit operators.
+ * Emails are published on the cited public_source_url pages.
  */
 export const PERMITTED_PUBLIC_PROSPECTS = Object.freeze([
   {
     id: "pp_mn_mayo_clinic_public",
-    name: "Clinic Coordination Desk",
-    email: "coordination@mayoclinic-public.example",
-    company: "Mayo Clinic (Rochester public directory)",
+    name: "Mayo Clinic News Bureau",
+    email: "newsbureau@mayo.edu",
+    company: "Mayo Clinic (Rochester)",
     locality: "Minnesota",
     source: "permitted_public_directory",
-    public_source_label: "Mayo Clinic — public institutional site",
-    public_source_url: "https://www.mayoclinic.org/",
+    public_source_label: "Mayo Clinic — published media contact",
+    public_source_url: "https://www.mayoclinic.org/about-this-site/contacts",
     public_source_domain: "mayoclinic.org",
+    contact_email_published: true,
+    commercial_fit: Object.freeze(["growth_website_audit_49", "growth_monthly_marketing_99"]),
   },
   {
     id: "pp_mn_hennepin_health_public",
-    name: "Patient Access Office",
-    email: "access@hennepinhealthcare-public.example",
-    company: "Hennepin Healthcare (public directory)",
+    name: "Hennepin Healthcare Public Relations",
+    email: "media@hcmed.org",
+    company: "Hennepin Healthcare",
     locality: "Minnesota",
     source: "permitted_public_directory",
-    public_source_label: "Hennepin Healthcare — public institutional site",
-    public_source_url: "https://www.hennepinhealthcare.org/",
+    public_source_label: "Hennepin Healthcare — published newsroom contact",
+    public_source_url: "https://www.hennepinhealthcare.org/newsroom/contact-newsroom",
     public_source_domain: "hennepinhealthcare.org",
+    contact_email_published: true,
+    commercial_fit: Object.freeze(["growth_website_audit_49", "growth_monthly_marketing_99"]),
   },
   {
     id: "pp_mn_metro_transit_public",
-    name: "Customer Relations Desk",
-    email: "relations@metrotransit-public.example",
-    company: "Metro Transit (public agency directory)",
+    name: "Metro Transit Customer Experience",
+    email: "comments@metrotransit.org",
+    company: "Metro Transit",
     locality: "Minnesota",
     source: "permitted_public_directory",
-    public_source_label: "Metro Transit — public agency site",
-    public_source_url: "https://www.metrotransit.org/",
+    public_source_label: "Metro Transit — published customer support contact",
+    public_source_url: "https://www.metrotransit.org/contact-us/",
     public_source_domain: "metrotransit.org",
+    contact_email_published: true,
+    commercial_fit: Object.freeze(["growth_website_audit_49", "growth_monthly_marketing_99"]),
   },
   {
     id: "pp_mn_msp_airport_public",
-    name: "Airport Business Relations",
-    email: "business@mspairport-public.example",
-    company: "Minneapolis–Saint Paul International Airport (public)",
+    name: "MAC Strategic Communications",
+    email: "jeff.lea@mspmac.org",
+    company: "Minneapolis–Saint Paul International Airport (MAC)",
     locality: "Minnesota",
     source: "permitted_public_directory",
-    public_source_label: "MSP Airport — public authority site",
-    public_source_url: "https://www.mspairport.com/",
+    public_source_label: "MSP Airport — published media contact",
+    public_source_url: "https://www.mspairport.com/news-and-media",
     public_source_domain: "mspairport.com",
+    contact_email_published: true,
+    commercial_fit: Object.freeze(["growth_website_audit_49", "growth_monthly_marketing_99"]),
   },
 ]);
 
@@ -112,6 +143,8 @@ export function verifyAgainstPublicSource({
       reason: "not_in_permitted_public_catalog",
       public_source_url: null,
       public_source_id: null,
+      organization_verified: false,
+      business_contact_verified: false,
     };
   }
   if (isJordanDemoProspect({ name, email, company })) {
@@ -120,6 +153,8 @@ export function verifyAgainstPublicSource({
       reason: "jordan_demo_fictional",
       public_source_url: catalog.public_source_url,
       public_source_id: catalog.id,
+      organization_verified: false,
+      business_contact_verified: false,
     };
   }
   const nameOk = String(name || "").trim().toLowerCase() === catalog.name.toLowerCase();
@@ -134,6 +169,8 @@ export function verifyAgainstPublicSource({
       reason: "fingerprint_mismatch",
       public_source_url: catalog.public_source_url,
       public_source_id: catalog.id,
+      organization_verified: false,
+      business_contact_verified: false,
       expected: {
         name: catalog.name,
         email: catalog.email,
@@ -142,6 +179,8 @@ export function verifyAgainstPublicSource({
       },
     };
   }
+  const placeholder = isPlaceholderEmail(email);
+  const contactPublished = Boolean(catalog.contact_email_published) && !placeholder;
   return {
     verified: true,
     reason: "catalog_fingerprint_match",
@@ -150,6 +189,11 @@ export function verifyAgainstPublicSource({
     public_source_domain: catalog.public_source_domain,
     public_source_label: catalog.public_source_label,
     verification_method: "frozen_public_source_catalog",
+    organization_verified: true,
+    business_contact_verified: contactPublished,
+    contact_email_published: contactPublished,
+    commercial_fit: [...(catalog.commercial_fit || [])],
+    placeholder_email: placeholder,
   };
 }
 
@@ -158,4 +202,39 @@ export function resolveSyntheticFlag({ name, email, company, source, isSynthetic
   const safeSource = String(source || "pilot_discovery");
   if (["demo", "synthetic", "pilot_demo"].includes(safeSource)) return true;
   return Boolean(isSynthetic);
+}
+
+/**
+ * Separate taxonomy used by commercial acceptance counts.
+ * Placeholder / fictional emails never enter verified contactable counts.
+ */
+export function classifyProspectTaxonomy(row = {}) {
+  const email = row.email || "";
+  const placeholder = isPlaceholderEmail(email);
+  const fictional =
+    Boolean(row.is_synthetic) ||
+    isJordanDemoProspect({ name: row.name, email, company: row.company });
+  const orgVerified =
+    !fictional &&
+    Boolean(
+      row.public_source_verified_at ||
+        row.organization_verified ||
+        (row.public_source_id && row.public_source_url),
+    );
+  const businessContactVerified =
+    orgVerified && !placeholder && Boolean(row.contact_email_published !== false);
+  const outreachConsent = Boolean(row.outreach_consent);
+  const qualifiedBuyer =
+    businessContactVerified &&
+    outreachConsent &&
+    ["qualified", "followup_queued"].includes(String(row.lead_state || ""));
+  return {
+    fictional,
+    placeholder_email: placeholder,
+    verified_organization: orgVerified,
+    verified_business_contact: businessContactVerified,
+    qualified_buyer: qualifiedBuyer,
+    outreach_consent: outreachConsent,
+    contactable: businessContactVerified && !fictional,
+  };
 }

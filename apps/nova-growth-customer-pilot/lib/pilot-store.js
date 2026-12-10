@@ -184,6 +184,7 @@ export async function dashboard(identity) {
     `,
     [org],
   );
+  const taxonomy = await summarizeProspectTaxonomy(org, leads);
   const enterprise = await probeEnterpriseReadback();
   return {
     organization_id: org,
@@ -234,6 +235,7 @@ export async function dashboard(identity) {
     subscriptions,
     activity,
     enterprise_readback: enterprise,
+    prospect_taxonomy: taxonomy,
     live_outreach_authorized: false,
     automatic_outreach_authorized: false,
     stripe_live_authorized: false,
@@ -242,68 +244,147 @@ export async function dashboard(identity) {
   };
 }
 
+/** Default central AMICOR Health ISF host for enterprise dashboard probes. */
+const DEFAULT_ENTERPRISE_API_BASE = "https://amicor-health-isf-py.onrender.com";
+
+async function summarizeProspectTaxonomy(org, leadRows = null) {
+  const { classifyProspectTaxonomy, isPlaceholderEmail } = await import("./prospect-policy.js");
+  const rows =
+    leadRows ||
+    (await sql(
+      `select id, name, email, company, lead_state, source, is_synthetic, do_not_contact,
+              public_source_id, public_source_url, public_source_verified_at,
+              outreach_consent, contact_email_published, organization_verified
+       from pilot_leads where org_id=$1`,
+      [org],
+    ).catch(async () =>
+      sql(
+        `select id, name, email, company, lead_state, source, is_synthetic, do_not_contact,
+                public_source_id, public_source_url, public_source_verified_at
+         from pilot_leads where org_id=$1`,
+        [org],
+      ),
+    ));
+  let verifiedOrganizations = 0;
+  let verifiedBusinessContacts = 0;
+  let qualifiedBuyers = 0;
+  let outreachConsent = 0;
+  let placeholderRejected = 0;
+  let fictional = 0;
+  for (const row of rows) {
+    const tax = classifyProspectTaxonomy({
+      ...row,
+      outreach_consent: row.outreach_consent ?? Boolean(row.public_source_id),
+      contact_email_published: row.contact_email_published,
+      organization_verified: row.organization_verified || Boolean(row.public_source_verified_at),
+    });
+    if (tax.fictional) fictional += 1;
+    if (tax.placeholder_email) placeholderRejected += 1;
+    if (tax.verified_organization) verifiedOrganizations += 1;
+    if (tax.verified_business_contact) verifiedBusinessContacts += 1;
+    if (tax.qualified_buyer) qualifiedBuyers += 1;
+    if (tax.outreach_consent) outreachConsent += 1;
+  }
+  return {
+    verified_organizations: verifiedOrganizations,
+    verified_business_contacts: verifiedBusinessContacts,
+    qualified_buyers: qualifiedBuyers,
+    outreach_consent: outreachConsent,
+    placeholder_emails_rejected_from_contactable: placeholderRejected,
+    fictional_or_demo: fictional,
+    contactable_excludes_example_domains: true,
+  };
+}
+
+/**
+ * Probe the central AMICOR enterprise dashboard (`nova_growth`), not only the
+ * in-process commercial catalog. Local catalog is reported as fallback only.
+ */
 async function probeEnterpriseReadback() {
   const { listCommercialProducts } = await import("./commercial-products.js");
   const base = (
     process.env.NOVA_ENTERPRISE_API_BASE ||
     process.env.NOVA_GROWTH_ENTERPRISE_API_BASE ||
-    ""
+    DEFAULT_ENTERPRISE_API_BASE
   ).trim().replace(/\/$/, "");
-  const path = "/api/nova/commercial-products";
+  const dashboardPath = "/api/enterprise/dashboard";
+  const catalogPath = "/api/nova/commercial-products";
   const local = listCommercialProducts({ limit: 5 });
   const result = {
     nci_lane: "growth.customer_pilot",
-    commercial_products_path: path,
+    commercial_products_path: catalogPath,
+    enterprise_dashboard_path: dashboardPath,
     workspace_growth_panel: "/nova/workspace#growth-readonly-panel",
     paths_configured: true,
-    connected: true,
-    source: "in_process_catalog",
-    probe_url: base ? `${base}${path}` : path,
-    probe_status: 200,
-    product_count: local.count,
-    sample_product_ids: local.products.map((p) => p.id),
+    connected: false,
+    source: "central_probe_pending",
+    probe_url: `${base}${dashboardPath}`,
+    probe_status: null,
+    product_count: null,
+    sample_product_ids: [],
+    nova_growth: null,
+    local_catalog: {
+      product_count: local.count,
+      sample_product_ids: local.products.map((p) => p.id),
+      source: "in_process_catalog",
+    },
   };
-  if (!base) return result;
 
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 4000);
+  const timer = setTimeout(() => ctrl.abort(), 5000);
   try {
-    const res = await fetch(`${base}${path}?limit=5`, {
+    const res = await fetch(`${base}${dashboardPath}`, {
       method: "GET",
       headers: { accept: "application/json" },
       signal: ctrl.signal,
     });
     result.probe_status = res.status;
-    if (!res.ok) {
+    if (res.status === 401 || res.status === 403) {
+      result.source = "central_enterprise_dashboard_auth_required";
       result.connected = false;
-      result.source = "remote_probe_failed";
-      result.product_count = null;
-      result.sample_product_ids = [];
-      result.local_fallback = {
-        product_count: local.count,
-        sample_product_ids: local.products.map((p) => p.id),
-      };
+      result.central_reachable = true;
+      result.nova_growth_expected = true;
+      return result;
+    }
+    if (!res.ok) {
+      result.source = "central_enterprise_dashboard_failed";
+      result.connected = false;
+      result.central_reachable = true;
       return result;
     }
     const body = await res.json().catch(() => null);
-    const products = Array.isArray(body?.products)
-      ? body.products
-      : Array.isArray(body)
-        ? body
-        : [];
-    result.connected = true;
-    result.source = "remote_probe";
-    result.product_count = products.length;
-    result.sample_product_ids = products
-      .slice(0, 3)
-      .map((p) => p.id || p.product_id || p.slug)
-      .filter(Boolean);
+    const novaGrowth =
+      body && typeof body === "object" && body.nova_growth && typeof body.nova_growth === "object"
+        ? body.nova_growth
+        : null;
+    if (!novaGrowth) {
+      result.source = "central_enterprise_dashboard_missing_nova_growth";
+      result.connected = false;
+      result.central_reachable = true;
+      return result;
+    }
+    result.connected = Boolean(novaGrowth.connected);
+    result.source = "central_enterprise_dashboard";
+    result.central_reachable = true;
+    result.nova_growth = {
+      connected: Boolean(novaGrowth.connected),
+      source: novaGrowth.source || null,
+      product_count: novaGrowth.product_count ?? null,
+      sample_product_ids: Array.isArray(novaGrowth.sample_product_ids)
+        ? novaGrowth.sample_product_ids.slice(0, 8)
+        : [],
+      commercial_products_path:
+        novaGrowth.commercial_products_path || catalogPath,
+      stripe_live_authorized: Boolean(novaGrowth.stripe_live_authorized),
+      automatic_outreach_authorized: Boolean(novaGrowth.automatic_outreach_authorized),
+    };
+    result.product_count = result.nova_growth.product_count;
+    result.sample_product_ids = result.nova_growth.sample_product_ids;
   } catch {
     result.probe_status = "error";
     result.connected = false;
-    result.source = "remote_probe_failed_local_catalog";
-    result.product_count = local.count;
-    result.sample_product_ids = local.products.map((p) => p.id);
+    result.central_reachable = false;
+    result.source = "central_enterprise_dashboard_unreachable";
   } finally {
     clearTimeout(timer);
   }
@@ -336,14 +417,17 @@ export async function discoverLead(
   const {
     resolveSyntheticFlag,
     isJordanDemoProspect,
+    isPlaceholderEmail,
     findPublicProspectByEmail,
     verifyAgainstPublicSource,
+    classifyProspectTaxonomy,
   } = await import("./prospect-policy.js");
   const jordanDemo = isJordanDemoProspect({
     name: safeName,
     email: normalized,
     company: safeCompany,
   });
+  const placeholderEmail = isPlaceholderEmail(normalized);
   if (jordanDemo && ["cloudflare_amicor_leads", "pilot_discovery"].includes(safeSource)) {
     safeSource = "pilot_demo";
   }
@@ -372,11 +456,21 @@ export async function discoverLead(
         publicSourceId: sourceId,
         publicSourceUrl: sourceUrl,
       })
-    : { verified: false, reason: "synthetic_or_demo" };
+    : {
+        verified: false,
+        reason: "synthetic_or_demo",
+        organization_verified: false,
+        business_contact_verified: false,
+      };
+  // Placeholder addresses may verify an organization fingerprint but never as contactable.
+  const orgVerified = Boolean(sourceCheck.organization_verified);
+  const contactPublished = Boolean(sourceCheck.business_contact_verified) && !placeholderEmail;
+  const outreachConsent = true; // discoverLead always requires explicit consent above
   await sql(
     `insert into pilot_leads
-      (id, org_id, name, email, company, lead_state, source, is_synthetic, public_source_id, public_source_url, public_source_verified_at)
-     values ($1,$2,$3,$4,$5,'qualified',$6,$7,$8,$9,$10)`,
+      (id, org_id, name, email, company, lead_state, source, is_synthetic, public_source_id, public_source_url, public_source_verified_at,
+       outreach_consent, contact_email_published, organization_verified)
+     values ($1,$2,$3,$4,$5,'qualified',$6,$7,$8,$9,$10,$11,$12,$13)`,
     [
       leadId,
       org,
@@ -388,22 +482,61 @@ export async function discoverLead(
       sourceId,
       sourceUrl,
       sourceCheck.verified ? new Date().toISOString() : null,
+      outreachConsent,
+      contactPublished,
+      orgVerified,
     ],
   ).catch(async () => {
-    // Pre-migration hosts: insert without source columns.
+    // Pre-migration hosts: insert without newer columns.
     await sql(
-      `insert into pilot_leads (id, org_id, name, email, company, lead_state, source, is_synthetic)
-       values ($1,$2,$3,$4,$5,'qualified',$6,$7)`,
-      [leadId, org, safeName, normalized, safeCompany, safeSource, synthetic],
-    );
+      `insert into pilot_leads
+        (id, org_id, name, email, company, lead_state, source, is_synthetic, public_source_id, public_source_url, public_source_verified_at)
+       values ($1,$2,$3,$4,$5,'qualified',$6,$7,$8,$9,$10)`,
+      [
+        leadId,
+        org,
+        safeName,
+        normalized,
+        safeCompany,
+        safeSource,
+        synthetic,
+        sourceId,
+        sourceUrl,
+        sourceCheck.verified ? new Date().toISOString() : null,
+      ],
+    ).catch(async () => {
+      await sql(
+        `insert into pilot_leads (id, org_id, name, email, company, lead_state, source, is_synthetic)
+         values ($1,$2,$3,$4,$5,'qualified',$6,$7)`,
+        [leadId, org, safeName, normalized, safeCompany, safeSource, synthetic],
+      );
+    });
+  });
+  const taxonomy = classifyProspectTaxonomy({
+    name: safeName,
+    email: normalized,
+    company: safeCompany,
+    lead_state: "qualified",
+    is_synthetic: synthetic,
+    public_source_id: sourceId,
+    public_source_url: sourceUrl,
+    public_source_verified_at: sourceCheck.verified ? new Date().toISOString() : null,
+    outreach_consent: outreachConsent,
+    contact_email_published: contactPublished,
+    organization_verified: orgVerified,
   });
   await addActivity(org, "lead", `Qualified ${synthetic ? "demo" : "genuine"} lead ${safeName}`, {
     email: normalized,
     source: safeSource,
     is_synthetic: synthetic,
     jordan_demo: jordanDemo,
+    placeholder_email: placeholderEmail,
     public_source_id: sourceId,
     public_source_verified: Boolean(sourceCheck.verified),
+    organization_verified: orgVerified,
+    verified_business_contact: taxonomy.verified_business_contact,
+    qualified_buyer: taxonomy.qualified_buyer,
+    outreach_consent: outreachConsent,
   });
   return {
     discovered_count: 1,
@@ -418,9 +551,15 @@ export async function discoverLead(
         is_synthetic: synthetic,
         prospect_kind: synthetic ? "demo" : "genuine",
         jordan_demo: jordanDemo,
+        placeholder_email: placeholderEmail,
         public_source_id: sourceId,
         public_source_url: sourceUrl,
         public_source_verified: Boolean(sourceCheck.verified),
+        organization_verified: orgVerified,
+        verified_business_contact: taxonomy.verified_business_contact,
+        qualified_buyer: taxonomy.qualified_buyer,
+        outreach_consent: outreachConsent,
+        commercial_fit: sourceCheck.commercial_fit || [],
       },
     ],
   };
@@ -487,6 +626,10 @@ export async function prepareOutreachDraft(identity, { contactId, subject, body 
   if (!lead[0]) throw exposeError("Lead not found", 404);
   if (lead[0].do_not_contact) throw exposeError("contact_opted_out", 409);
   if (lead[0].is_synthetic) throw exposeError("demo_prospect_outreach_blocked", 409);
+  const { isPlaceholderEmail } = await import("./prospect-policy.js");
+  if (isPlaceholderEmail(lead[0].email)) {
+    throw exposeError("placeholder_email_outreach_blocked", 409);
+  }
 
   const existing = await sql(
     `select * from pilot_outreach_drafts
@@ -605,10 +748,13 @@ export async function approveOutreachDraft(identity, { draftId }) {
  */
 export async function correctFictionalLeadRecords(identity) {
   const account = await requireLiveAccount(identity);
-  const { isJordanDemoProspect, resolveSyntheticFlag } = await import("./prospect-policy.js");
+  const { isJordanDemoProspect, resolveSyntheticFlag, isPlaceholderEmail } = await import(
+    "./prospect-policy.js"
+  );
   const rows = await sql(`select * from pilot_leads where org_id=$1`, [account.org_id]);
   let corrected = 0;
   let alreadyCorrect = 0;
+  let placeholderMarked = 0;
   const samples = [];
   for (const row of rows) {
     const jordan = isJordanDemoProspect({
@@ -616,6 +762,7 @@ export async function correctFictionalLeadRecords(identity) {
       email: row.email,
       company: row.company,
     });
+    const placeholder = isPlaceholderEmail(row.email);
     const shouldBeSynthetic = resolveSyntheticFlag({
       name: row.name,
       email: row.email,
@@ -623,22 +770,32 @@ export async function correctFictionalLeadRecords(identity) {
       source: row.source,
       isSynthetic: row.is_synthetic,
     });
-    if (!shouldBeSynthetic && !jordan) {
+    // Placeholder addresses are never contactable; mark synthetic when not catalog-backed org evidence.
+    const forceSynthetic = shouldBeSynthetic || jordan || (placeholder && !row.public_source_id);
+    if (!forceSynthetic) {
       alreadyCorrect += 1;
       continue;
     }
-    if (row.is_synthetic && (!jordan || String(row.source || "").includes("demo"))) {
+    if (
+      row.is_synthetic &&
+      (!jordan || String(row.source || "").includes("demo")) &&
+      !(placeholder && !row.is_synthetic)
+    ) {
       alreadyCorrect += 1;
       continue;
     }
     const nextSource =
       jordan && !["demo", "synthetic", "pilot_demo"].includes(String(row.source || ""))
         ? "pilot_demo"
-        : row.source;
+        : placeholder && !row.public_source_id
+          ? "placeholder_email"
+          : row.source;
     await sql(
       `update pilot_leads
        set is_synthetic=true,
            source=$3,
+           contact_email_published=false,
+           organization_verified=false,
            prospect_kind_corrected_at=now()
        where org_id=$1 and id=$2`,
       [account.org_id, row.id, nextSource],
@@ -649,24 +806,82 @@ export async function correctFictionalLeadRecords(identity) {
       );
     });
     corrected += 1;
+    if (placeholder) placeholderMarked += 1;
     if (samples.length < 8) {
       samples.push({
         contact_id: row.id,
         email: row.email,
         jordan_demo: jordan,
+        placeholder_email: placeholder,
         previous_is_synthetic: row.is_synthetic,
         source: nextSource,
       });
     }
   }
-  await addActivity(account.org_id, "lead_correction", "Corrected fictional / Jordan Demo lead records", {
+  await addActivity(account.org_id, "lead_correction", "Corrected fictional / placeholder lead records", {
     corrected,
     already_correct: alreadyCorrect,
+    placeholder_marked: placeholderMarked,
   });
   return {
     status: "corrected",
     corrected,
     already_correct: alreadyCorrect,
+    placeholder_marked: placeholderMarked,
+    samples,
+    automatic_outreach_authorized: false,
+    customer_contacted: false,
+  };
+}
+
+/**
+ * Suppress pending follow-ups for fictional / placeholder contacts.
+ * Keeps the follow-up row for audit history (status → suppressed).
+ */
+export async function suppressInvalidPendingFollowups(identity) {
+  const account = await requireLiveAccount(identity);
+  const { isPlaceholderEmail, isJordanDemoProspect } = await import("./prospect-policy.js");
+  const pending = await sql(
+    `select f.id, f.contact_id, f.reason, f.status, l.name, l.email, l.company, l.is_synthetic
+     from pilot_followups f
+     join pilot_leads l on l.id=f.contact_id
+     where f.org_id=$1 and f.status='scheduled'`,
+    [account.org_id],
+  );
+  let suppressed = 0;
+  const samples = [];
+  for (const row of pending) {
+    const invalid =
+      Boolean(row.is_synthetic) ||
+      isPlaceholderEmail(row.email) ||
+      isJordanDemoProspect({ name: row.name, email: row.email, company: row.company });
+    if (!invalid) continue;
+    const reason = `${row.reason || "followup"}:suppressed_invalid_or_fictional`;
+    await sql(
+      `update pilot_followups set status='suppressed', reason=$3 where org_id=$1 and id=$2`,
+      [account.org_id, row.id, reason],
+    );
+    suppressed += 1;
+    if (samples.length < 8) {
+      samples.push({
+        followup_id: row.id,
+        contact_id: row.contact_id,
+        email: row.email,
+        previous_status: "scheduled",
+        status: "suppressed",
+      });
+    }
+  }
+  await addActivity(
+    account.org_id,
+    "followup_suppress",
+    "Suppressed pending follow-ups for fictional/invalid contacts",
+    { suppressed, preserved_audit_rows: true },
+  );
+  return {
+    status: "suppressed",
+    suppressed,
+    preserved_audit_history: true,
     samples,
     automatic_outreach_authorized: false,
     customer_contacted: false,
@@ -701,10 +916,28 @@ export async function verifyProspectsAgainstPublicSources(identity) {
       verified += 1;
       await sql(
         `update pilot_leads
-         set public_source_id=$3, public_source_url=$4, public_source_verified_at=now()
+         set public_source_id=$3,
+             public_source_url=$4,
+             public_source_verified_at=now(),
+             organization_verified=$5,
+             contact_email_published=$6
          where org_id=$1 and id=$2`,
-        [account.org_id, row.id, check.public_source_id, check.public_source_url],
-      ).catch(() => {});
+        [
+          account.org_id,
+          row.id,
+          check.public_source_id,
+          check.public_source_url,
+          Boolean(check.organization_verified),
+          Boolean(check.business_contact_verified),
+        ],
+      ).catch(async () => {
+        await sql(
+          `update pilot_leads
+           set public_source_id=$3, public_source_url=$4, public_source_verified_at=now()
+           where org_id=$1 and id=$2`,
+          [account.org_id, row.id, check.public_source_id, check.public_source_url],
+        ).catch(() => {});
+      });
     } else {
       failed += 1;
     }
@@ -715,6 +948,8 @@ export async function verifyProspectsAgainstPublicSources(identity) {
       reason: check.reason,
       public_source_url: check.public_source_url,
       public_source_id: check.public_source_id,
+      organization_verified: Boolean(check.organization_verified),
+      business_contact_verified: Boolean(check.business_contact_verified),
     });
   }
   await addActivity(account.org_id, "public_source_verify", "Verified genuine prospects against public sources", {
@@ -770,11 +1005,15 @@ export async function runWindowForOrg(org, windowKind, { scheduled = false } = {
     throw exposeError("window_kind must be prospecting or reply", 400);
   }
   await assertUnderLimit(org, "pilot_runs", LIMITS.runs);
-  const leads = await sql(
-    `select id from pilot_leads where org_id=$1 and do_not_contact=false
-     and lead_state in ('new','qualified','followup_queued') order by created_at asc limit 25`,
+  const { isPlaceholderEmail } = await import("./prospect-policy.js");
+  const candidateLeads = await sql(
+    `select id, email, is_synthetic from pilot_leads where org_id=$1 and do_not_contact=false
+     and is_synthetic=false
+     and lead_state in ('new','qualified','followup_queued') order by created_at asc limit 40`,
     [org],
   );
+  // Never queue follow-ups for placeholder / reserved domains.
+  const leads = candidateLeads.filter((row) => !isPlaceholderEmail(row.email)).slice(0, 25);
   if (leads.length > 0) {
     await assertUnderLimit(org, "pilot_followups", LIMITS.followups, leads.length);
   }
@@ -1919,6 +2158,7 @@ export async function verifyExistingSubscriptionLifecycle(
  */
 export async function demonstrateCommercialReadiness(identity) {
   const fictional = await correctFictionalLeadRecords(identity);
+  const suppressed = await suppressInvalidPendingFollowups(identity);
   const catalog = await discoverPublicProspects(identity, { qualify: false });
   const account = await requireLiveAccount(identity);
   const knownEmails = await sql(
@@ -1927,11 +2167,18 @@ export async function demonstrateCommercialReadiness(identity) {
   );
   const known = new Set(knownEmails.map((r) => r.email));
   // Prefer a catalog prospect not already in the org — independent discovery.
+  const { isPlaceholderEmail } = await import("./prospect-policy.js");
   const independent =
-    catalog.prospects.find((p) => !known.has(String(p.email).toLowerCase())) ||
+    catalog.prospects.find(
+      (p) => !known.has(String(p.email).toLowerCase()) && !isPlaceholderEmail(p.email),
+    ) ||
+    catalog.prospects.find((p) => !isPlaceholderEmail(p.email)) ||
     catalog.prospects?.[0];
   const firstId = independent?.id;
   if (!firstId) throw exposeError("public_catalog_empty", 500);
+  if (isPlaceholderEmail(independent.email)) {
+    throw exposeError("catalog_contact_placeholder_blocked", 500);
+  }
   const qualified = await discoverPublicProspects(identity, {
     consent: true,
     qualify: true,
@@ -1968,16 +2215,27 @@ export async function demonstrateCommercialReadiness(identity) {
     approvedAgain = await approveOutreachDraft(identity, { draftId: draft.draft_id });
   }
   const enterprise = await probeEnterpriseReadback();
+  const taxonomy = await summarizeProspectTaxonomy(account.org_id);
+  const discoveredLead = qualified.leads?.[0] || null;
   return {
     status: "demonstrated",
     public_catalog_count: catalog.count,
     independent_prospect_id: firstId,
     independent_public_source_url: independent?.public_source_url || null,
+    independent_published_email: independent?.email || null,
+    independent_commercial_fit: independent?.commercial_fit || [],
     discovered_count: qualified.discovered_count,
     duplicate_count: deduped.duplicate_count,
     fictional_leads_corrected: fictional.corrected,
+    followups_suppressed_invalid: suppressed.suppressed,
+    followups_audit_preserved: suppressed.preserved_audit_history,
     public_source_verified: sourceVerify.verified,
     public_source_failed: sourceVerify.failed,
+    prospect_taxonomy: taxonomy,
+    verified_organization: Boolean(discoveredLead?.organization_verified),
+    verified_business_contact: Boolean(discoveredLead?.verified_business_contact),
+    qualified_buyer: Boolean(discoveredLead?.qualified_buyer),
+    outreach_consent: Boolean(discoveredLead?.outreach_consent),
     outreach_draft_status: approved?.status || draft?.status || null,
     outreach_draft_duplicate: Boolean(draftAgain?.duplicate),
     outreach_approve_duplicate: Boolean(approvedAgain?.duplicate),
@@ -1985,6 +2243,7 @@ export async function demonstrateCommercialReadiness(identity) {
     automatic_outreach_authorized: false,
     enterprise_readback: enterprise,
     enterprise_nova_growth_path: "/api/enterprise/dashboard#nova_growth",
+    enterprise_central_source: enterprise.source,
     stripe_live_authorized: false,
     billing_authorized: false,
   };
@@ -2047,12 +2306,24 @@ export async function completeCommercialVerification(identity) {
   const subscription = await verifyExistingSubscriptionLifecycle(identity, {});
   const unattended = await verifyUnattendedSubscriptionLifecycle(identity);
   const demo = await demonstrateCommercialReadiness(identity);
+  const account = await requireLiveAccount(identity);
+  const [preserved] = await sql(
+    `select
+      (select count(*)::int from pilot_runs where org_id=$1 and status='SUCCEEDED') as successful_runs,
+      (select count(*)::int from pilot_acceptance where org_id=$1 and status='EXECUTED_TEST_CHECKOUT_VERIFIED') as verified_payments`,
+    [account.org_id],
+  );
   return {
     status: "complete",
     acceptance,
     subscription,
     unattended_lifecycle: unattended,
     demo,
+    prospect_taxonomy: demo.prospect_taxonomy,
+    enterprise_central_source: demo.enterprise_central_source,
+    enterprise_readback: demo.enterprise_readback,
+    preserved_successful_runs: preserved?.successful_runs || 0,
+    preserved_verified_test_payments: preserved?.verified_payments || 0,
     new_purchase: false,
     customer_charged: false,
     billing_authorized: false,

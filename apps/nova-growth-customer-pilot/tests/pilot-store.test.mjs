@@ -35,7 +35,7 @@ test("demo vs genuine leads and queued follow-ups never mark customer contacted"
   const a = identity(`pilot_demo_${Date.now()}`);
   const genuine = await discoverLead(a, {
     name: "Genuine Prospect",
-    email: `genuine_${Date.now()}@biz.example`,
+    email: `genuine_${Date.now()}@bizco.org`,
     company: "Biz Co",
     consent: true,
     source: "cloudflare_amicor_leads",
@@ -58,18 +58,21 @@ test("demo vs genuine leads and queued follow-ups never mark customer contacted"
   const windowRun = await runWindow(a, "prospecting");
   assert.equal(windowRun.followups_sent, 0);
   assert.equal(windowRun.customer_contacted, false);
-  assert.ok(windowRun.followups_queued >= 2);
+  // Demo + placeholder contacts are excluded; only genuine non-placeholder queues.
+  assert.ok(windowRun.followups_queued >= 1);
 
   const dash = await dashboard(a);
   assert.equal(dash.metrics.genuine_leads, 1);
   assert.equal(dash.metrics.demo_leads, 1);
   assert.equal(dash.metrics.followups_sent, 0);
-  assert.ok(dash.metrics.followups_queued >= 2);
+  assert.ok(dash.metrics.followups_queued >= 1);
   assert.ok(dash.followups.every((fu) => fu.delivery === "queued_not_sent"));
   assert.ok(dash.followups.every((fu) => fu.customer_contacted === false));
   assert.equal(dash.customer_contact_authorized, false);
-  assert.equal(dash.enterprise_readback.connected, true);
-  assert.equal(dash.enterprise_readback.product_count, 2);
+  assert.equal(typeof dash.enterprise_readback.connected, "boolean");
+  assert.equal(dash.enterprise_readback.enterprise_dashboard_path, "/api/enterprise/dashboard");
+  assert.equal(dash.enterprise_readback.local_catalog.product_count, 2);
+  assert.ok(dash.prospect_taxonomy);
 
   const feedback = await saveFeedback(a, {
     contactId: genuine.leads[0].contact_id,
@@ -87,7 +90,7 @@ test("customer accounts are isolated by identity org", async () => {
   const ownerB = identity(`iso_b_${stamp}`);
   await discoverLead(ownerA, {
     name: "Only A",
-    email: `only_a_${stamp}@biz.example`,
+    email: `only_a_${stamp}@bizco.org`,
     consent: true,
     source: "cloudflare_amicor_leads",
   });
@@ -103,7 +106,7 @@ test("autonomous due tick runs without browser identity and queues only", async 
   const a = identity(`cron_tenant_${Date.now()}`);
   await discoverLead(a, {
     name: "Cron Lead",
-    email: `cron_${Date.now()}@biz.example`,
+    email: `cron_${Date.now()}@bizco.org`,
     consent: true,
   });
   // Force schedules due via identity tick once, then autonomous all-orgs path.
@@ -118,10 +121,10 @@ test("autonomous due tick runs without browser identity and queues only", async 
   assert.ok(Array.isArray(dash.runs) && dash.runs.length >= 1);
   assert.ok(dash.runs.every((run) => run.followups_sent === 0));
   assert.ok(dash.runs.some((run) => run.status === "SUCCEEDED" && run.window_seconds === 7200));
-  assert.equal(dash.enterprise_readback.connected, true);
-  assert.equal(dash.enterprise_readback.product_count, 2);
+  assert.equal(typeof dash.enterprise_readback.connected, "boolean");
+  assert.equal(dash.enterprise_readback.local_catalog.product_count, 2);
   assert.ok(
-    dash.enterprise_readback.sample_product_ids.includes("growth_website_audit_49"),
+    dash.enterprise_readback.local_catalog.sample_product_ids.includes("growth_website_audit_49"),
   );
 });
 

@@ -11,11 +11,14 @@ import {
   markCheckoutExpired,
   prepareOutreachDraft,
   runUnattendedCommerceMaintenance,
+  suppressInvalidPendingFollowups,
   verifyProspectsAgainstPublicSources,
   verifyUnattendedSubscriptionLifecycle,
 } from "../lib/pilot-store.js";
 import {
+  classifyProspectTaxonomy,
   isJordanDemoProspect,
+  isPlaceholderEmail,
   listPermittedPublicProspects,
   resolveSyntheticFlag,
   verifyAgainstPublicSource,
@@ -54,13 +57,55 @@ test("Jordan Demo fingerprints classify as fictional", () => {
   );
   assert.equal(
     resolveSyntheticFlag({
-      name: "Clinic Coordination Desk",
-      email: "coordination@mayoclinic-public.example",
+      name: "Mayo Clinic News Bureau",
+      email: "newsbureau@mayo.edu",
       source: "permitted_public_directory",
       isSynthetic: false,
     }),
     false,
   );
+  assert.equal(isPlaceholderEmail("coordination@mayoclinic-public.example"), true);
+  assert.equal(isPlaceholderEmail("someone@example.com"), true);
+  assert.equal(isPlaceholderEmail("newsbureau@mayo.edu"), false);
+});
+
+test("prospect taxonomy separates orgs, contacts, buyers, and consent", () => {
+  const sample = listPermittedPublicProspects()[0];
+  const tax = classifyProspectTaxonomy({
+    name: sample.name,
+    email: sample.email,
+    company: sample.company,
+    lead_state: "qualified",
+    is_synthetic: false,
+    public_source_id: sample.id,
+    public_source_url: sample.public_source_url,
+    public_source_verified_at: new Date().toISOString(),
+    outreach_consent: true,
+    contact_email_published: true,
+    organization_verified: true,
+  });
+  assert.equal(tax.verified_organization, true);
+  assert.equal(tax.verified_business_contact, true);
+  assert.equal(tax.qualified_buyer, true);
+  assert.equal(tax.outreach_consent, true);
+  assert.equal(tax.contactable, true);
+
+  const placeholder = classifyProspectTaxonomy({
+    name: "Placeholder Desk",
+    email: "desk@clinic.example",
+    company: "Clinic",
+    lead_state: "qualified",
+    is_synthetic: false,
+    public_source_id: "x",
+    public_source_url: "https://www.mayoclinic.org/",
+    public_source_verified_at: new Date().toISOString(),
+    outreach_consent: true,
+    organization_verified: true,
+  });
+  assert.equal(placeholder.placeholder_email, true);
+  assert.equal(placeholder.verified_business_contact, false);
+  assert.equal(placeholder.qualified_buyer, false);
+  assert.equal(placeholder.contactable, false);
 });
 
 test("discoverLead forces Jordan Demo to demo prospect_kind", async () => {
@@ -249,4 +294,27 @@ test("unattended commerce maintenance returns safe flags", async () => {
   assert.equal(out.customer_charged, false);
   assert.ok(out.expired);
   assert.ok(out.reconciled);
+});
+
+test("invalid pending follow-ups are suppressed with audit preserved", async () => {
+  const person = identity(`suppress_${Date.now()}`);
+  const account = await ensureAccount(person);
+  const leadId = `lead_fu_${Date.now()}`;
+  await sql(
+    `insert into pilot_leads (id, org_id, name, email, company, lead_state, source, is_synthetic)
+     values ($1,$2,'Jordan Lee',$3,'Jordan Studio','followup_queued','pilot_demo',true)`,
+    [leadId, account.org_id, `jordan_fu_${Date.now()}@example.com`],
+  );
+  const fuId = `fu_${Date.now()}`;
+  await sql(
+    `insert into pilot_followups (id, org_id, contact_id, due_at, status, reason)
+     values ($1,$2,$3, now() + interval '1 day', 'scheduled', 'queued_not_sent:test')`,
+    [fuId, account.org_id, leadId],
+  );
+  const out = await suppressInvalidPendingFollowups(person);
+  assert.ok(out.suppressed >= 1);
+  assert.equal(out.preserved_audit_history, true);
+  const [row] = await sql(`select status, reason from pilot_followups where id=$1`, [fuId]);
+  assert.equal(row.status, "suppressed");
+  assert.match(row.reason, /suppressed_invalid_or_fictional/);
 });
