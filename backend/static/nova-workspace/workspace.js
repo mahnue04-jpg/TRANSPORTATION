@@ -436,6 +436,10 @@
     event.preventDefault();
     var button = event.currentTarget.querySelector('button[type="submit"]');
     var status = $("session-meta");
+    if (!button || !status) {
+      showBanner(t("Sign-in controls failed to initialize. Reload the page."));
+      return;
+    }
     if (button.disabled) return;
     button.disabled = true;
     status.textContent = "Signing in…";
@@ -451,10 +455,12 @@
       var payload = await response.json().catch(function () { return {}; });
       if (!response.ok) {
         status.textContent = response.status === 401 ? "Sign-in rejected. Check your staging account credentials." : "Sign-in failed (HTTP " + response.status + ").";
+        showBanner(status.textContent);
         return;
       }
       if (!payload.access_token || !session() || !session().start) {
         status.textContent = "Sign-in response incomplete. Contact support.";
+        showBanner(status.textContent);
         return;
       }
       session().start({
@@ -469,6 +475,7 @@
       showBanner(t("Signed in. Nova Workspace is available."), true);
     } catch (err) {
       status.textContent = err.name === "AbortError" ? "Sign-in timed out. Try again." : "Unable to complete sign-in or load workspace. Check connection.";
+      showBanner(status.textContent);
     } finally {
       clearTimeout(timer);
       button.disabled = false;
