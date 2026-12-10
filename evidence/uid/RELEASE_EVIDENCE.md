@@ -2,7 +2,7 @@
 
 ## Commit / PR
 - Branch: `cursor/unified-intelligence-dashboard-8d4b`
-- Head: see `git rev-parse HEAD`
+- Head: `2e213d37746a30f89f1407aca5066800e751216f`
 - PR: https://github.com/mahnue04-jpg/TRANSPORTATION/pull/639
 - Base: `feature/nova-commerce-growth-foundation-20261203` (#606) including #608 session guards
 
@@ -31,10 +31,21 @@
 - Durable SQLite comments/threads, assignments, audit, scheduler pause/resume recording only
 - `dispatch_authorized: false` always
 
+## Exact-head CI (commit `2e213d3`)
+- `uid-package` — success
+- `owner-activity` — success
+- `qualification-regression` — success
+- `Cloudflare Pages` — success
+- `Cursor Bugbot` — neutral / skipped
+- Prior package commit `384c4e94` — all 8 checks success
+- `backend-diagnostic` — still in progress at evidence update; subscription watching for terminal result
+
 ## Deployment URL
 - This PR does **not** deploy production.
+- Cloudflare Pages preview (commit `2e213d3`): https://068dc6d3.amicor-public.pages.dev
+- Branch preview: https://cursor-unified-intelligence.amicor-public.pages.dev
 - Existing isolated staging baseline (unchanged by this PR): Render dep `dep-dc31sggn74is73e4bvi0` on private repo `nova-central-intelligence-staging` branch `feature/central-commercial-center-20261124`.
-- Hosted activation of this package requires separate owner authorization on an existing staging service.
+- Hosted Nova workspace / API activation of this package still requires separate owner authorization on an existing staging service.
 
 ## Screenshots
 - `uid-desktop-acceptance.png` — dark navy UID with sidebar + KPIs + funnel
