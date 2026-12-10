@@ -267,7 +267,7 @@ export default function PilotPage() {
                     type="email"
                     required
                     maxLength={254}
-                    placeholder="newsbureau@mayo.edu"
+                    placeholder="scmcustomersupport@mayo.edu"
                   />
                 </label>
                 <label>

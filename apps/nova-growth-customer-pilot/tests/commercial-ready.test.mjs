@@ -18,8 +18,11 @@ import {
 import {
   classifyProspectTaxonomy,
   isJordanDemoProspect,
+  isMediaContact,
   isPlaceholderEmail,
+  isPurchasingContact,
   listPermittedPublicProspects,
+  MEDIA_PUBLIC_CONTACTS,
   resolveSyntheticFlag,
   verifyAgainstPublicSource,
 } from "../lib/prospect-policy.js";
@@ -71,6 +74,7 @@ test("Jordan Demo fingerprints classify as fictional", () => {
 
 test("prospect taxonomy separates orgs, contacts, buyers, and consent", () => {
   const sample = listPermittedPublicProspects()[0];
+  assert.equal(sample.contact_role, "purchasing");
   const tax = classifyProspectTaxonomy({
     name: sample.name,
     email: sample.email,
@@ -83,6 +87,7 @@ test("prospect taxonomy separates orgs, contacts, buyers, and consent", () => {
     outreach_consent: true,
     contact_email_published: true,
     organization_verified: true,
+    contact_role: "purchasing",
   });
   assert.equal(tax.verified_organization, true);
   assert.equal(tax.verified_business_contact, true);
@@ -106,6 +111,25 @@ test("prospect taxonomy separates orgs, contacts, buyers, and consent", () => {
   assert.equal(placeholder.verified_business_contact, false);
   assert.equal(placeholder.qualified_buyer, false);
   assert.equal(placeholder.contactable, false);
+});
+
+test("media contacts are distinct from purchasing contacts and not buyers", () => {
+  const media = MEDIA_PUBLIC_CONTACTS[0];
+  assert.equal(isMediaContact({ email: media.email, publicSourceId: media.id }), true);
+  assert.equal(isPurchasingContact({ email: media.email, publicSourceId: media.id }), false);
+  const check = verifyAgainstPublicSource({
+    name: media.name,
+    email: media.email,
+    company: media.company,
+    publicSourceId: media.id,
+    publicSourceUrl: media.public_source_url,
+  });
+  assert.equal(check.verified, false);
+  assert.equal(check.reason, "media_contact_not_purchasing");
+  assert.equal(check.purchasable, false);
+  const purchasing = listPermittedPublicProspects()[0];
+  assert.equal(isPurchasingContact({ email: purchasing.email, publicSourceId: purchasing.id }), true);
+  assert.equal(isMediaContact({ email: purchasing.email, publicSourceId: purchasing.id }), false);
 });
 
 test("discoverLead forces Jordan Demo to demo prospect_kind", async () => {
@@ -284,6 +308,61 @@ test("subscription lifecycle assert accepts active and rejects live", () => {
       }),
     /live_stripe_blocked/,
   );
+});
+
+test("enterprise S2S probe authenticates and reports nova_growth.connected", async () => {
+  const http = await import("node:http");
+  const token = `s2s_local_${Date.now()}`;
+  const server = http.createServer((req, res) => {
+    if (!String(req.url || "").includes("/api/enterprise/dashboard")) {
+      res.writeHead(404);
+      res.end("missing");
+      return;
+    }
+    if (req.headers["x-amicor-nova-growth-service-token"] !== token) {
+      res.writeHead(401, { "content-type": "application/json" });
+      res.end(JSON.stringify({ detail: "Authentication required" }));
+      return;
+    }
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(
+      JSON.stringify({
+        auth_mode: "nova_growth_service_token",
+        nova_growth: {
+          connected: true,
+          source: "central_commercial_products",
+          product_count: 2,
+          sample_product_ids: ["growth_website_audit_49", "growth_monthly_marketing_99"],
+          commercial_products_path: "/api/nova/commercial-products",
+          stripe_live_authorized: false,
+          automatic_outreach_authorized: false,
+        },
+      }),
+    );
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  const prevBase = process.env.NOVA_ENTERPRISE_API_BASE;
+  const prevToken = process.env.NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN;
+  process.env.NOVA_ENTERPRISE_API_BASE = `http://127.0.0.1:${port}`;
+  process.env.NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN = token;
+  try {
+    const person = identity(`s2s_${Date.now()}`);
+    const { demonstrateCommercialReadiness } = await import("../lib/pilot-store.js");
+    const demo = await demonstrateCommercialReadiness(person);
+    assert.equal(demo.enterprise_readback.connected, true);
+    assert.equal(demo.enterprise_readback.nova_growth.connected, true);
+    assert.match(String(demo.enterprise_central_source), /authenticated/);
+    assert.equal(demo.enterprise_readback.service_auth_configured, true);
+    assert.equal(demo.verified_business_contact, true);
+    assert.equal(listPermittedPublicProspects()[0].contact_role, "purchasing");
+  } finally {
+    if (prevBase === undefined) delete process.env.NOVA_ENTERPRISE_API_BASE;
+    else process.env.NOVA_ENTERPRISE_API_BASE = prevBase;
+    if (prevToken === undefined) delete process.env.NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN;
+    else process.env.NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN = prevToken;
+    await new Promise((resolve) => server.close(resolve));
+  }
 });
 
 test("unattended commerce maintenance returns safe flags", async () => {

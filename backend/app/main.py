@@ -655,18 +655,44 @@ def runtime_topology(request: Request) -> dict[str, str]:
 
 @app.get("/api/enterprise/dashboard")
 def enterprise_dashboard(
+    request: Request,
     organization_id: str | None = None,
-    user: UserContext = Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ):
+    """Enterprise dashboard: JWT owner/staff auth OR Nova Growth S2S service token."""
+    from fastapi.security import HTTPAuthorizationCredentials
+
+    from app.core.nova.growth_enterprise_s2s import try_nova_growth_service_user  # type: ignore
     from app.modules.health_isf.routes import _build_enterprise_dashboard_payload  # type: ignore
     from app.modules.health_isf.security import enforce_tenant_scope  # type: ignore
+
+    service_user = try_nova_growth_service_user(request, db)
+    if service_user is not None:
+        user = service_user
+    else:
+        creds: HTTPAuthorizationCredentials | None = None
+        auth_header = (request.headers.get("Authorization") or "").strip()
+        if auth_header.lower().startswith("bearer "):
+            creds = HTTPAuthorizationCredentials(
+                scheme="Bearer",
+                credentials=auth_header[7:].strip(),
+            )
+        user_obj = get_current_user(request, creds, db)
+        user = get_current_user_context(request, user_obj, creds)
 
     if user.role not in {ROLE_ADMIN, ROLE_SUPER_ADMIN_SUPPORT, ROLE_DISPATCHER, ROLE_STAFF, ROLE_ANALYTICS_READONLY}:
         raise HTTPException(status_code=403, detail="Enterprise dashboard access required")
 
     effective_org_id = enforce_tenant_scope(user, organization_id)
-    return _build_enterprise_dashboard_payload(db, effective_org_id)
+    payload = _build_enterprise_dashboard_payload(db, effective_org_id)
+    if service_user is not None and isinstance(payload, dict):
+        payload = {
+            **payload,
+            "auth_mode": "nova_growth_service_token",
+            "stripe_live_authorized": False,
+            "automatic_outreach_authorized": False,
+        }
+    return payload
 
 
 @app.get("/api/health/readiness", tags=["health"])

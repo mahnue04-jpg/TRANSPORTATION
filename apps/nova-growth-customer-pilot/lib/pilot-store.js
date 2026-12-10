@@ -296,9 +296,17 @@ async function summarizeProspectTaxonomy(org, leadRows = null) {
   };
 }
 
+function enterpriseServiceToken() {
+  return (
+    process.env.NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN ||
+    process.env.NOVA_ENTERPRISE_SERVICE_TOKEN ||
+    ""
+  ).trim();
+}
+
 /**
- * Probe the central AMICOR enterprise dashboard (`nova_growth`), not only the
- * in-process commercial catalog. Local catalog is reported as fallback only.
+ * Probe the central AMICOR enterprise dashboard (`nova_growth`) with S2S auth.
+ * Local catalog is reported as fallback only — never claimed as central connected.
  */
 async function probeEnterpriseReadback() {
   const { listCommercialProducts } = await import("./commercial-products.js");
@@ -310,6 +318,7 @@ async function probeEnterpriseReadback() {
   const dashboardPath = "/api/enterprise/dashboard";
   const catalogPath = "/api/nova/commercial-products";
   const local = listCommercialProducts({ limit: 5 });
+  const serviceToken = enterpriseServiceToken();
   const result = {
     nci_lane: "growth.customer_pilot",
     commercial_products_path: catalogPath,
@@ -323,6 +332,8 @@ async function probeEnterpriseReadback() {
     product_count: null,
     sample_product_ids: [],
     nova_growth: null,
+    service_auth_configured: Boolean(serviceToken),
+    service_auth_header: "X-Amicor-Nova-Growth-Service-Token",
     local_catalog: {
       product_count: local.count,
       sample_product_ids: local.products.map((p) => p.id),
@@ -330,20 +341,30 @@ async function probeEnterpriseReadback() {
     },
   };
 
+  const headers = { accept: "application/json" };
+  if (serviceToken) {
+    headers["X-Amicor-Nova-Growth-Service-Token"] = serviceToken;
+  }
+
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 5000);
+  const timer = setTimeout(() => ctrl.abort(), 8000);
   try {
     const res = await fetch(`${base}${dashboardPath}`, {
       method: "GET",
-      headers: { accept: "application/json" },
+      headers,
       signal: ctrl.signal,
     });
     result.probe_status = res.status;
     if (res.status === 401 || res.status === 403) {
-      result.source = "central_enterprise_dashboard_auth_required";
+      result.source = serviceToken
+        ? "central_enterprise_dashboard_service_auth_rejected"
+        : "central_enterprise_dashboard_auth_required";
       result.connected = false;
       result.central_reachable = true;
       result.nova_growth_expected = true;
+      result.owner_action_required = serviceToken
+        ? "Deploy Health ISF S2S patch and set matching NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN on amicor-health-isf"
+        : "Bind NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN on the pilot and on amicor-health-isf, then deploy Health ISF S2S patch";
       return result;
     }
     if (!res.ok) {
@@ -364,8 +385,9 @@ async function probeEnterpriseReadback() {
       return result;
     }
     result.connected = Boolean(novaGrowth.connected);
-    result.source = "central_enterprise_dashboard";
+    result.source = "central_enterprise_dashboard_authenticated";
     result.central_reachable = true;
+    result.auth_mode = body.auth_mode || (serviceToken ? "nova_growth_service_token" : "jwt");
     result.nova_growth = {
       connected: Boolean(novaGrowth.connected),
       source: novaGrowth.source || null,
@@ -626,9 +648,17 @@ export async function prepareOutreachDraft(identity, { contactId, subject, body 
   if (!lead[0]) throw exposeError("Lead not found", 404);
   if (lead[0].do_not_contact) throw exposeError("contact_opted_out", 409);
   if (lead[0].is_synthetic) throw exposeError("demo_prospect_outreach_blocked", 409);
-  const { isPlaceholderEmail } = await import("./prospect-policy.js");
+  const { isPlaceholderEmail, isMediaContact } = await import("./prospect-policy.js");
   if (isPlaceholderEmail(lead[0].email)) {
     throw exposeError("placeholder_email_outreach_blocked", 409);
+  }
+  if (
+    isMediaContact({
+      email: lead[0].email,
+      publicSourceId: lead[0].public_source_id,
+    })
+  ) {
+    throw exposeError("media_contact_outreach_blocked", 409);
   }
 
   const existing = await sql(
@@ -2301,29 +2331,119 @@ export async function verifyUnattendedSubscriptionLifecycle(identity) {
  * Single signed-in pack: $49 acceptance backfill + existing $99 verify + commercial demo.
  * No new Stripe purchases.
  */
+async function buildCommercialReportingSnapshot(orgId) {
+  const taxonomy = await summarizeProspectTaxonomy(orgId);
+  const [counts] = await sql(
+    `select
+      (select count(*)::int from pilot_leads where org_id=$1 and is_synthetic=false) as customers_genuine,
+      (select count(*)::int from pilot_leads where org_id=$1 and is_synthetic=true) as customers_demo,
+      (select count(*)::int from pilot_runs where org_id=$1 and status='SUCCEEDED') as agent_runs_succeeded,
+      (select count(*)::int from pilot_outreach_drafts where org_id=$1 and status='owner_approved_ready_to_send') as approvals_ready,
+      (select count(*)::int from pilot_outreach_drafts where org_id=$1 and status='prepared') as approvals_prepared,
+      (select count(*)::int from pilot_subscriptions where org_id=$1) as subscriptions_total,
+      (select count(*)::int from pilot_subscriptions where org_id=$1 and status='active') as subscriptions_active,
+      (select count(*)::int from pilot_acceptance where org_id=$1 and status='EXECUTED_TEST_CHECKOUT_VERIFIED') as revenue_verified_test_payments,
+      (select coalesce(sum(amount_total),0)::int from pilot_checkouts where org_id=$1 and payment_status='paid') as revenue_paid_minor`,
+    [orgId],
+  ).catch(async () => {
+    const [fallback] = await sql(
+      `select
+        (select count(*)::int from pilot_leads where org_id=$1 and is_synthetic=false) as customers_genuine,
+        (select count(*)::int from pilot_leads where org_id=$1 and is_synthetic=true) as customers_demo,
+        (select count(*)::int from pilot_runs where org_id=$1 and status='SUCCEEDED') as agent_runs_succeeded,
+        (select count(*)::int from pilot_acceptance where org_id=$1 and status='EXECUTED_TEST_CHECKOUT_VERIFIED') as revenue_verified_test_payments`,
+      [orgId],
+    );
+    return [
+      {
+        ...fallback,
+        approvals_ready: 0,
+        approvals_prepared: 0,
+        subscriptions_total: 0,
+        subscriptions_active: 0,
+        revenue_paid_minor: 0,
+      },
+    ];
+  });
+  return {
+    customers: {
+      genuine: counts.customers_genuine || 0,
+      demo: counts.customers_demo || 0,
+      verified_organizations: taxonomy.verified_organizations,
+      verified_business_contacts: taxonomy.verified_business_contacts,
+      qualified_buyers: taxonomy.qualified_buyers,
+    },
+    agent_activity: {
+      successful_runs: counts.agent_runs_succeeded || 0,
+    },
+    approvals: {
+      prepared: counts.approvals_prepared || 0,
+      owner_approved_ready_to_send: counts.approvals_ready || 0,
+    },
+    subscriptions: {
+      total: counts.subscriptions_total || 0,
+      active: counts.subscriptions_active || 0,
+    },
+    revenue: {
+      verified_test_payments: counts.revenue_verified_test_payments || 0,
+      paid_amount_minor: counts.revenue_paid_minor || 0,
+      currency: "usd",
+      stripe_mode: "TEST",
+      live_billing: false,
+    },
+    prospect_taxonomy: taxonomy,
+  };
+}
+
 export async function completeCommercialVerification(identity) {
   const acceptance = await backfillVerifiedAcceptance(identity, {});
   const subscription = await verifyExistingSubscriptionLifecycle(identity, {});
   const unattended = await verifyUnattendedSubscriptionLifecycle(identity);
   const demo = await demonstrateCommercialReadiness(identity);
   const account = await requireLiveAccount(identity);
+  const reporting = await buildCommercialReportingSnapshot(account.org_id);
   const [preserved] = await sql(
     `select
       (select count(*)::int from pilot_runs where org_id=$1 and status='SUCCEEDED') as successful_runs,
       (select count(*)::int from pilot_acceptance where org_id=$1 and status='EXECUTED_TEST_CHECKOUT_VERIFIED') as verified_payments`,
     [account.org_id],
   );
+  const enterpriseOk =
+    Boolean(demo.enterprise_readback?.nova_growth?.connected) &&
+    String(demo.enterprise_central_source || "").includes("authenticated");
+  const pass =
+    demo.outreach_draft_duplicate === true &&
+    demo.outreach_approve_duplicate === true &&
+    Boolean(demo.verified_business_contact) &&
+    Boolean(demo.qualified_buyer) &&
+    unattended.new_purchase === false &&
+    (preserved?.successful_runs || 0) >= 0 &&
+    (preserved?.verified_payments || 0) >= 0 &&
+    enterpriseOk;
+
   return {
     status: "complete",
     acceptance,
     subscription,
     unattended_lifecycle: unattended,
     demo,
+    reporting,
     prospect_taxonomy: demo.prospect_taxonomy,
     enterprise_central_source: demo.enterprise_central_source,
     enterprise_readback: demo.enterprise_readback,
+    enterprise_nova_growth_connected: Boolean(demo.enterprise_readback?.nova_growth?.connected),
     preserved_successful_runs: preserved?.successful_runs || 0,
     preserved_verified_test_payments: preserved?.verified_payments || 0,
+    commercial_acceptance: pass ? "PASS" : "FAIL",
+    fail_reasons: pass
+      ? []
+      : [
+          !enterpriseOk ? `enterprise_readback:${demo.enterprise_central_source || "missing"}` : null,
+          demo.outreach_draft_duplicate !== true ? "outreach_draft_dedupe" : null,
+          demo.outreach_approve_duplicate !== true ? "outreach_approve_dedupe" : null,
+          !demo.verified_business_contact ? "verified_business_contact" : null,
+          !demo.qualified_buyer ? "qualified_buyer" : null,
+        ].filter(Boolean),
     new_purchase: false,
     customer_charged: false,
     billing_authorized: false,

@@ -3,6 +3,9 @@
  * No paid APIs / scrapers — curated allowlisted public-directory samples only.
  * Each genuine sample cites an original public business source URL for verification.
  * Contact emails are limited to addresses published on those public sources.
+ *
+ * Purchasing/procurement contacts are used for commercial qualification.
+ * Media/newsroom contacts are retained for reference only and never count as buyers.
  */
 
 const JORDAN_DEMO_NAMES = new Set(["jordan lee", "jordan demo", "jordan studio"]);
@@ -41,7 +44,6 @@ export function isJordanDemoProspect({ name = "", email = "", company = "" } = {
   if (JORDAN_DEMO_NAMES.has(n)) return true;
   if (JORDAN_DEMO_EMAILS.has(e)) return true;
   if (c && JORDAN_DEMO_COMPANIES.has(c)) return true;
-  // Heuristic: any jordan*@*.example / jordan* demo company leakage.
   if (e.startsWith("jordan") && (e.endsWith(".example") || e.endsWith(".invalid") || e.endsWith("@example.com"))) {
     return true;
   }
@@ -50,76 +52,153 @@ export function isJordanDemoProspect({ name = "", email = "", company = "" } = {
 }
 
 /**
- * Permitted public-directory businesses matching AMICOR Growth commercial services
+ * Purchasing / procurement contacts matching AMICOR Growth commercial services
  * (website audit + monthly marketing) for Minnesota health/transit operators.
- * Emails are published on the cited public_source_url pages.
  */
 export const PERMITTED_PUBLIC_PROSPECTS = Object.freeze([
   {
-    id: "pp_mn_mayo_clinic_public",
-    name: "Mayo Clinic News Bureau",
-    email: "newsbureau@mayo.edu",
+    id: "pp_mn_mayo_clinic_purchasing",
+    name: "Mayo Clinic Supply Chain Customer Support",
+    email: "scmcustomersupport@mayo.edu",
     company: "Mayo Clinic (Rochester)",
     locality: "Minnesota",
     source: "permitted_public_directory",
-    public_source_label: "Mayo Clinic — published media contact",
-    public_source_url: "https://www.mayoclinic.org/about-this-site/contacts",
+    contact_role: "purchasing",
+    public_source_label: "Mayo Clinic — published supplier / supply-chain contact",
+    public_source_url: "https://www.mayoclinic.org/about-mayo-clinic/supplier-information/contact",
     public_source_domain: "mayoclinic.org",
     contact_email_published: true,
     commercial_fit: Object.freeze(["growth_website_audit_49", "growth_monthly_marketing_99"]),
   },
   {
-    id: "pp_mn_hennepin_health_public",
-    name: "Hennepin Healthcare Public Relations",
-    email: "media@hcmed.org",
+    id: "pp_mn_hennepin_health_purchasing",
+    name: "Hennepin Healthcare Purchasing",
+    email: "purchasing@hcmed.org",
     company: "Hennepin Healthcare",
     locality: "Minnesota",
     source: "permitted_public_directory",
-    public_source_label: "Hennepin Healthcare — published newsroom contact",
-    public_source_url: "https://www.hennepinhealthcare.org/newsroom/contact-newsroom",
+    contact_role: "purchasing",
+    public_source_label: "Hennepin Healthcare — published purchasing contact",
+    public_source_url: "https://www.hennepinhealthcare.org/supply-chain-management",
     public_source_domain: "hennepinhealthcare.org",
     contact_email_published: true,
     commercial_fit: Object.freeze(["growth_website_audit_49", "growth_monthly_marketing_99"]),
   },
   {
-    id: "pp_mn_metro_transit_public",
-    name: "Metro Transit Customer Experience",
-    email: "comments@metrotransit.org",
-    company: "Metro Transit",
+    id: "pp_mn_metro_transit_procurement",
+    name: "Metropolitan Council Procurement",
+    email: "procurement@metc.state.mn.us",
+    company: "Metro Transit / Metropolitan Council",
     locality: "Minnesota",
     source: "permitted_public_directory",
-    public_source_label: "Metro Transit — published customer support contact",
-    public_source_url: "https://www.metrotransit.org/contact-us/",
-    public_source_domain: "metrotransit.org",
+    contact_role: "purchasing",
+    public_source_label: "Metropolitan Council — published procurement contact",
+    public_source_url: "https://metrocouncil.org/About-Us/What-We-Do/DoingBusiness/Contracts-Procurement.aspx",
+    public_source_domain: "metrocouncil.org",
     contact_email_published: true,
     commercial_fit: Object.freeze(["growth_website_audit_49", "growth_monthly_marketing_99"]),
   },
   {
-    id: "pp_mn_msp_airport_public",
-    name: "MAC Strategic Communications",
-    email: "jeff.lea@mspmac.org",
+    id: "pp_mn_msp_airport_purchasing",
+    name: "MAC Purchasing Manager",
+    email: "brad.johnson@mspmac.org",
     company: "Minneapolis–Saint Paul International Airport (MAC)",
     locality: "Minnesota",
     source: "permitted_public_directory",
-    public_source_label: "MSP Airport — published media contact",
-    public_source_url: "https://www.mspairport.com/news-and-media",
-    public_source_domain: "mspairport.com",
+    contact_role: "purchasing",
+    public_source_label: "MAC — published purchasing manager contact",
+    public_source_url: "https://metroairports.org/people/brad-johnson",
+    public_source_domain: "metroairports.org",
     contact_email_published: true,
     commercial_fit: Object.freeze(["growth_website_audit_49", "growth_monthly_marketing_99"]),
   },
 ]);
 
-export function listPermittedPublicProspects() {
-  return PERMITTED_PUBLIC_PROSPECTS.map((row) => ({ ...row, is_synthetic: false }));
+/**
+ * Published media / newsroom contacts — never qualify as buyers / outreach targets.
+ */
+export const MEDIA_PUBLIC_CONTACTS = Object.freeze([
+  {
+    id: "pp_mn_mayo_clinic_media",
+    name: "Mayo Clinic News Bureau",
+    email: "newsbureau@mayo.edu",
+    company: "Mayo Clinic (Rochester)",
+    contact_role: "media",
+    public_source_url: "https://www.mayoclinic.org/about-this-site/contacts",
+  },
+  {
+    id: "pp_mn_hennepin_health_media",
+    name: "Hennepin Healthcare Public Relations",
+    email: "media@hcmed.org",
+    company: "Hennepin Healthcare",
+    contact_role: "media",
+    public_source_url: "https://www.hennepinhealthcare.org/newsroom/contact-newsroom",
+  },
+  {
+    id: "pp_mn_metro_transit_media",
+    name: "Metro Transit Customer Experience",
+    email: "comments@metrotransit.org",
+    company: "Metro Transit",
+    contact_role: "media",
+    public_source_url: "https://www.metrotransit.org/contact-us/",
+  },
+  {
+    id: "pp_mn_msp_airport_media",
+    name: "MAC Strategic Communications",
+    email: "jeff.lea@mspmac.org",
+    company: "Minneapolis–Saint Paul International Airport (MAC)",
+    contact_role: "media",
+    public_source_url: "https://www.mspairport.com/news-and-media",
+  },
+]);
+
+export function listPermittedPublicProspects({ includeMedia = false } = {}) {
+  const purchasing = PERMITTED_PUBLIC_PROSPECTS.map((row) => ({
+    ...row,
+    is_synthetic: false,
+    purchasable: true,
+  }));
+  if (!includeMedia) return purchasing;
+  const media = MEDIA_PUBLIC_CONTACTS.map((row) => ({
+    ...row,
+    is_synthetic: false,
+    purchasable: false,
+    contact_email_published: true,
+    commercial_fit: [],
+    source: "permitted_public_directory_media",
+  }));
+  return [...purchasing, ...media];
 }
 
 export function findPublicProspectById(prospectId) {
-  return PERMITTED_PUBLIC_PROSPECTS.find((row) => row.id === prospectId) || null;
+  return (
+    PERMITTED_PUBLIC_PROSPECTS.find((row) => row.id === prospectId) ||
+    MEDIA_PUBLIC_CONTACTS.find((row) => row.id === prospectId) ||
+    null
+  );
 }
 
 export function findPublicProspectByEmail(email) {
   const e = String(email || "").trim().toLowerCase();
-  return PERMITTED_PUBLIC_PROSPECTS.find((row) => row.email.toLowerCase() === e) || null;
+  return (
+    PERMITTED_PUBLIC_PROSPECTS.find((row) => row.email.toLowerCase() === e) ||
+    MEDIA_PUBLIC_CONTACTS.find((row) => row.email.toLowerCase() === e) ||
+    null
+  );
+}
+
+export function isMediaContact({ email = "", contactRole = "", publicSourceId = "" } = {}) {
+  const role = String(contactRole || "").toLowerCase();
+  if (role === "media") return true;
+  const hit = findPublicProspectById(publicSourceId) || findPublicProspectByEmail(email);
+  return Boolean(hit && hit.contact_role === "media");
+}
+
+export function isPurchasingContact({ email = "", contactRole = "", publicSourceId = "" } = {}) {
+  const role = String(contactRole || "").toLowerCase();
+  if (role === "purchasing" || role === "procurement") return true;
+  const hit = findPublicProspectById(publicSourceId) || findPublicProspectByEmail(email);
+  return Boolean(hit && hit.contact_role === "purchasing");
 }
 
 /**
@@ -145,6 +224,19 @@ export function verifyAgainstPublicSource({
       public_source_id: null,
       organization_verified: false,
       business_contact_verified: false,
+      contact_role: null,
+    };
+  }
+  if (catalog.contact_role === "media") {
+    return {
+      verified: false,
+      reason: "media_contact_not_purchasing",
+      public_source_url: catalog.public_source_url,
+      public_source_id: catalog.id,
+      organization_verified: true,
+      business_contact_verified: false,
+      contact_role: "media",
+      purchasable: false,
     };
   }
   if (isJordanDemoProspect({ name, email, company })) {
@@ -155,6 +247,7 @@ export function verifyAgainstPublicSource({
       public_source_id: catalog.id,
       organization_verified: false,
       business_contact_verified: false,
+      contact_role: catalog.contact_role || null,
     };
   }
   const nameOk = String(name || "").trim().toLowerCase() === catalog.name.toLowerCase();
@@ -171,6 +264,7 @@ export function verifyAgainstPublicSource({
       public_source_id: catalog.id,
       organization_verified: false,
       business_contact_verified: false,
+      contact_role: catalog.contact_role || null,
       expected: {
         name: catalog.name,
         email: catalog.email,
@@ -181,6 +275,7 @@ export function verifyAgainstPublicSource({
   }
   const placeholder = isPlaceholderEmail(email);
   const contactPublished = Boolean(catalog.contact_email_published) && !placeholder;
+  const purchasing = catalog.contact_role === "purchasing";
   return {
     verified: true,
     reason: "catalog_fingerprint_match",
@@ -190,8 +285,10 @@ export function verifyAgainstPublicSource({
     public_source_label: catalog.public_source_label,
     verification_method: "frozen_public_source_catalog",
     organization_verified: true,
-    business_contact_verified: contactPublished,
+    business_contact_verified: contactPublished && purchasing,
     contact_email_published: contactPublished,
+    contact_role: catalog.contact_role,
+    purchasable: purchasing,
     commercial_fit: [...(catalog.commercial_fit || [])],
     placeholder_email: placeholder,
   };
@@ -206,7 +303,7 @@ export function resolveSyntheticFlag({ name, email, company, source, isSynthetic
 
 /**
  * Separate taxonomy used by commercial acceptance counts.
- * Placeholder / fictional emails never enter verified contactable counts.
+ * Placeholder / fictional / media emails never enter verified contactable buyer counts.
  */
 export function classifyProspectTaxonomy(row = {}) {
   const email = row.email || "";
@@ -214,6 +311,11 @@ export function classifyProspectTaxonomy(row = {}) {
   const fictional =
     Boolean(row.is_synthetic) ||
     isJordanDemoProspect({ name: row.name, email, company: row.company });
+  const media = isMediaContact({
+    email,
+    contactRole: row.contact_role,
+    publicSourceId: row.public_source_id,
+  });
   const orgVerified =
     !fictional &&
     Boolean(
@@ -222,7 +324,15 @@ export function classifyProspectTaxonomy(row = {}) {
         (row.public_source_id && row.public_source_url),
     );
   const businessContactVerified =
-    orgVerified && !placeholder && Boolean(row.contact_email_published !== false);
+    orgVerified &&
+    !placeholder &&
+    !media &&
+    Boolean(row.contact_email_published !== false) &&
+    isPurchasingContact({
+      email,
+      contactRole: row.contact_role || (media ? "media" : "purchasing"),
+      publicSourceId: row.public_source_id,
+    });
   const outreachConsent = Boolean(row.outreach_consent);
   const qualifiedBuyer =
     businessContactVerified &&
@@ -231,10 +341,11 @@ export function classifyProspectTaxonomy(row = {}) {
   return {
     fictional,
     placeholder_email: placeholder,
+    media_contact: media,
     verified_organization: orgVerified,
     verified_business_contact: businessContactVerified,
     qualified_buyer: qualifiedBuyer,
     outreach_consent: outreachConsent,
-    contactable: businessContactVerified && !fictional,
+    contactable: businessContactVerified && !fictional && !media,
   };
 }
