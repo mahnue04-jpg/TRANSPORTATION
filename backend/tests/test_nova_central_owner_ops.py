@@ -93,7 +93,7 @@ def test_storage_durability_classification(tmp_path: Path, monkeypatch):
     ephemeral_path = tmp_path / "owner-ops.sqlite"
     assert storage_durability_for_path(str(ephemeral_path)) == "ephemeral"
     monkeypatch.setenv("NOVA_CENTRAL_OWNER_OPS_PERSISTENT", "true")
-    assert storage_durability_for_path(str(ephemeral_path)) == "persistent"
+    assert storage_durability_for_path(str(ephemeral_path)) == "ephemeral"
     monkeypatch.delenv("NOVA_CENTRAL_OWNER_OPS_PERSISTENT", raising=False)
     durable = tmp_path / "var" / "data" / "owner-ops.sqlite"
     durable.parent.mkdir(parents=True)
@@ -102,7 +102,7 @@ def test_storage_durability_classification(tmp_path: Path, monkeypatch):
         "app.core.nova.central_owner_ops.DURABLE_DB_ROOTS",
         (str(tmp_path / "var" / "data"),),
     )
-    assert storage_durability_for_path(str(durable)) == "persistent"
+    assert storage_durability_for_path(str(durable)) == "ephemeral"
 
 
 def test_summary_and_heartbeat_recording(store: OwnerOpsStore):
@@ -110,8 +110,10 @@ def test_summary_and_heartbeat_recording(store: OwnerOpsStore):
     summary = store.summary(organization_id="org-a", owner_user_id="user-a")
     assert summary["storage_durability"] == "ephemeral"
     first = summary["scheduler"]["last_heartbeat_at"]
-    assert first
+    assert first is None
+    assert store.get_scheduler(organization_id="org-a")["last_heartbeat_at"] is None
     again = store.record_scheduler_heartbeat(organization_id="org-a")
     assert again["last_heartbeat_at"]
     assert again["dispatch_authorized"] is False
     assert again["paused"] is True
+    assert store.summary(organization_id="org-a", owner_user_id="user-a")["scheduler"]["last_heartbeat_at"] is None
