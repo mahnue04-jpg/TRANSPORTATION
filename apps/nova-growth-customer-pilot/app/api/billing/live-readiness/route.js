@@ -73,6 +73,7 @@ export async function GET(request) {
       automatic_outreach_authorized: false,
       kill_switch: killSwitchEngaged(),
       production_safeguards_pass: liveReady,
+      runtime_secret_reload_marker: '2026-12-10T06:47Z',
     };
   });
 }
