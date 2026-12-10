@@ -2,6 +2,8 @@
  * Controlled owner-approved outreach delivery.
  * Unrestricted automatic outreach remains disabled.
  */
+import dns from "node:dns/promises";
+import net from "node:net";
 
 function envFlag(name) {
   const v = String(process.env[name] || "")
@@ -42,8 +44,123 @@ function fromAddress() {
   ).trim();
 }
 
+/** Explicit HTTPS hosts allowed for delivery webhooks (comma-separated env override). */
+export function approvedDeliveryWebhookHosts() {
+  const raw = (process.env.NOVA_GROWTH_OUTREACH_DELIVERY_WEBHOOK_HOSTS || "").trim();
+  if (raw) {
+    return raw
+      .split(",")
+      .map((h) => h.trim().toLowerCase())
+      .filter(Boolean);
+  }
+  return Object.freeze([
+    "api.sendgrid.com",
+    "hooks.zapier.com",
+    "hook.us1.make.com",
+    "hook.eu1.make.com",
+    "webhook.site",
+  ]);
+}
+
+function isPrivateOrLocalIp(ip) {
+  const version = net.isIP(ip);
+  if (!version) return true;
+  if (version === 4) {
+    const parts = ip.split(".").map((n) => Number(n));
+    if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) return true;
+    const [a, b] = parts;
+    if (a === 10) return true;
+    if (a === 127) return true;
+    if (a === 0) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+    if (a >= 224) return true; // multicast / reserved
+    return false;
+  }
+  const normalized = ip.toLowerCase();
+  if (normalized === "::1") return true;
+  if (normalized.startsWith("fc") || normalized.startsWith("fd")) return true; // ULA
+  if (normalized.startsWith("fe80:")) return true; // link-local
+  if (normalized.startsWith("::ffff:")) {
+    return isPrivateOrLocalIp(normalized.slice("::ffff:".length));
+  }
+  return false;
+}
+
+/**
+ * Validate delivery webhook URL: https only, approved host, no credentials/userinfo,
+ * no redirects to unapproved destinations (caller must disable redirects).
+ */
+export function assertApprovedDeliveryWebhookUrl(rawUrl) {
+  const raw = String(rawUrl || "").trim();
+  if (!raw) {
+    throw Object.assign(new Error("delivery_webhook_url_missing"), { status: 503, expose: true });
+  }
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw Object.assign(new Error("delivery_webhook_url_invalid"), { status: 400, expose: true });
+  }
+  if (parsed.protocol !== "https:") {
+    throw Object.assign(new Error("delivery_webhook_https_required"), { status: 400, expose: true });
+  }
+  if (parsed.username || parsed.password) {
+    throw Object.assign(new Error("delivery_webhook_credentials_forbidden"), { status: 400, expose: true });
+  }
+  if (parsed.port && parsed.port !== "443") {
+    throw Object.assign(new Error("delivery_webhook_port_forbidden"), { status: 400, expose: true });
+  }
+  const host = (parsed.hostname || "").toLowerCase();
+  if (!host || host === "localhost" || host.endsWith(".localhost") || host === "metadata" || host.endsWith(".internal")) {
+    throw Object.assign(new Error("delivery_webhook_host_forbidden"), { status: 400, expose: true });
+  }
+  if (net.isIP(host) && isPrivateOrLocalIp(host)) {
+    throw Object.assign(new Error("delivery_webhook_host_forbidden"), { status: 400, expose: true });
+  }
+  const allowed = approvedDeliveryWebhookHosts();
+  const hostOk = allowed.some((entry) => host === entry || host.endsWith(`.${entry}`));
+  if (!hostOk) {
+    throw Object.assign(new Error("delivery_webhook_host_not_allowlisted"), { status: 400, expose: true });
+  }
+  return parsed.toString();
+}
+
+async function assertWebhookResolvesPublic(hostname) {
+  if (net.isIP(hostname)) {
+    if (isPrivateOrLocalIp(hostname)) {
+      throw Object.assign(new Error("delivery_webhook_resolves_private"), { status: 400, expose: true });
+    }
+    return;
+  }
+  let records;
+  try {
+    records = await dns.lookup(hostname, { all: true, verbatim: true });
+  } catch {
+    throw Object.assign(new Error("delivery_webhook_dns_failed"), { status: 502, expose: true });
+  }
+  if (!records?.length) {
+    throw Object.assign(new Error("delivery_webhook_dns_failed"), { status: 502, expose: true });
+  }
+  for (const row of records) {
+    if (isPrivateOrLocalIp(row.address)) {
+      throw Object.assign(new Error("delivery_webhook_resolves_private"), { status: 400, expose: true });
+    }
+  }
+}
+
 export function outreachDeliveryConfigured() {
-  return Boolean(sendgridKey() || deliveryWebhookUrl());
+  if (sendgridKey()) return true;
+  const raw = deliveryWebhookUrl();
+  if (!raw) return false;
+  try {
+    assertApprovedDeliveryWebhookUrl(raw);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function deliverViaSendgrid({ to, subject, body, draftId, orgId }) {
@@ -66,6 +183,7 @@ async function deliverViaSendgrid({ to, subject, body, draftId, orgId }) {
       "Content-Type": "application/json",
     },
     body: JSON.stringify(payload),
+    redirect: "error",
   });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
@@ -83,8 +201,11 @@ async function deliverViaSendgrid({ to, subject, body, draftId, orgId }) {
 }
 
 async function deliverViaWebhook({ to, subject, body, draftId, orgId }) {
-  const url = deliveryWebhookUrl();
-  const res = await fetch(url, {
+  const safeUrl = assertApprovedDeliveryWebhookUrl(deliveryWebhookUrl());
+  const parsed = new URL(safeUrl);
+  await assertWebhookResolvesPublic(parsed.hostname);
+
+  const res = await fetch(safeUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({
@@ -97,6 +218,7 @@ async function deliverViaWebhook({ to, subject, body, draftId, orgId }) {
       automatic: false,
       sent_at: new Date().toISOString(),
     }),
+    redirect: "error",
   });
   if (!res.ok) {
     const text = await res.text().catch(() => "");

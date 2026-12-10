@@ -894,7 +894,7 @@ export async function deliverOutreachDraft(identity, { draftId }) {
   const { isPlaceholderEmail, resolveSyntheticFlag } = await import("./prospect-policy.js");
 
   const rows = await sql(
-    `select d.*, l.email, l.name, l.company, l.do_not_contact, l.synthetic, l.public_source_id
+    `select d.*, l.email, l.name, l.company, l.do_not_contact, l.is_synthetic, l.public_source_id
      from pilot_outreach_drafts d
      join pilot_leads l on l.id = d.contact_id
      where d.org_id=$1 and d.id=$2`,
@@ -927,7 +927,7 @@ export async function deliverOutreachDraft(identity, { draftId }) {
       name: draft.name,
       email: draft.email,
       company: draft.company,
-      isSynthetic: draft.synthetic,
+      isSynthetic: draft.is_synthetic,
     })
   ) {
     throw exposeError("Invalid or fictional contact suppressed", 403);
