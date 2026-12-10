@@ -53,12 +53,49 @@ export function stripeSecretKey() {
   return (process.env.STRIPE_SECRET_KEY || process.env.NOVA_GROWTH_STRIPE_SECRET_KEY || "").trim();
 }
 
+/**
+ * Classify a Stripe credential by prefix only — never return the secret value.
+ * Valid LIVE API secrets are sk_live_ or rk_live_ (restricted).
+ */
+export function classifyStripeSecretPrefix(raw) {
+  const secret = String(raw || "").trim();
+  if (!secret) return { kind: "empty", live_api_usable: false };
+  if (secret.startsWith("sk_live_")) return { kind: "sk_live", live_api_usable: true };
+  if (secret.startsWith("rk_live_")) return { kind: "rk_live", live_api_usable: true };
+  if (secret.startsWith("sk_test_")) return { kind: "sk_test", live_api_usable: false };
+  if (secret.startsWith("rk_test_")) return { kind: "rk_test", live_api_usable: false };
+  if (secret.startsWith("pk_live_") || secret.startsWith("pk_test_")) {
+    return { kind: "publishable", live_api_usable: false };
+  }
+  if (secret.startsWith("whsec_")) return { kind: "webhook_signing", live_api_usable: false };
+  if (/^mk[_-]/i.test(secret)) return { kind: "mk_invalid", live_api_usable: false };
+  const head = secret.slice(0, Math.min(8, secret.indexOf("_") + 1 || 3));
+  return { kind: `other:${head.replace(/[^a-z0-9_]/gi, "") || "unknown"}`, live_api_usable: false };
+}
+
 export function stripeLiveSecretKey() {
   const dedicated = (process.env.NOVA_GROWTH_STRIPE_LIVE_SECRET_KEY || "").trim();
-  if (dedicated) return dedicated;
+  if (dedicated) {
+    const classified = classifyStripeSecretPrefix(dedicated);
+    // Accept only real LIVE Stripe secret/restricted keys for API calls.
+    if (classified.live_api_usable) return dedicated;
+    return "";
+  }
   const shared = stripeSecretKey();
   if (shared.startsWith("sk_live_") || shared.startsWith("rk_live_")) return shared;
   return "";
+}
+
+/** Prefix-only view of the dedicated LIVE App Secret (never the value). */
+export function liveSecretKeyPrefixClass() {
+  const dedicated = (process.env.NOVA_GROWTH_STRIPE_LIVE_SECRET_KEY || "").trim();
+  if (dedicated) return classifyStripeSecretPrefix(dedicated);
+  const shared = stripeSecretKey();
+  if (shared.startsWith("sk_live_") || shared.startsWith("rk_live_")) {
+    return classifyStripeSecretPrefix(shared);
+  }
+  if (shared) return classifyStripeSecretPrefix(shared);
+  return { kind: "empty", live_api_usable: false };
 }
 
 export function stripeTestSecretKey() {
@@ -302,9 +339,24 @@ export async function verifyLiveOfferPrices() {
   if (!liveBillingAuthorized()) {
     return { ok: false, reason: "live_not_authorized", prices: [] };
   }
+  const prefix = liveSecretKeyPrefixClass();
+  if (!prefix.live_api_usable) {
+    return {
+      ok: false,
+      reason:
+        prefix.kind === "empty" ? "live_secret_missing" : `live_secret_invalid_prefix:${prefix.kind}`,
+      live_secret_key_kind: prefix.kind,
+      prices: [],
+    };
+  }
   const liveKey = stripeLiveSecretKey();
   if (!liveKey) {
-    return { ok: false, reason: "live_secret_missing", prices: [] };
+    return {
+      ok: false,
+      reason: "live_secret_missing",
+      live_secret_key_kind: prefix.kind,
+      prices: [],
+    };
   }
   const stripe = new Stripe(liveKey, { apiVersion: "2025-02-24.acacia" });
   const prices = [];

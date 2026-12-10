@@ -1,13 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  classifyStripeSecretPrefix,
   liveBillingAuthorized,
+  liveSecretKeyPrefixClass,
   OFFER_LIVE_PRICE_IDS,
   OFFER_LIVE_PRODUCT_IDS,
+  stripeLiveSecretKey,
   stripeSecretConfigured,
   createTestCheckoutSession,
   verifyIncomingWebhook,
   signTestWebhook,
+  verifyLiveOfferPrices,
   webhookConfigured,
 } from "../lib/stripe.js";
 import { listCommercialProducts } from "../lib/commercial-products.js";
@@ -22,6 +26,44 @@ test("owner-verified LIVE price IDs are pinned", () => {
   assert.equal(OFFER_LIVE_PRICE_IDS.growth_monthly_marketing_99, "price_1UkxAABCDlIbm4gmzA065cYd");
   assert.equal(OFFER_LIVE_PRODUCT_IDS.growth_website_audit_49, "prod_AmicorGrowthAudit49");
   assert.equal(OFFER_LIVE_PRODUCT_IDS.growth_monthly_marketing_99, "prod_AmicorGrowthMarketing99");
+});
+
+test("LIVE secret prefix classifier accepts sk_live_/rk_live_ only", () => {
+  assert.deepEqual(classifyStripeSecretPrefix("sk_live_abc"), {
+    kind: "sk_live",
+    live_api_usable: true,
+  });
+  assert.deepEqual(classifyStripeSecretPrefix("rk_live_abc"), {
+    kind: "rk_live",
+    live_api_usable: true,
+  });
+  assert.equal(classifyStripeSecretPrefix("mk_live_abc").kind, "mk_invalid");
+  assert.equal(classifyStripeSecretPrefix("mk_live_abc").live_api_usable, false);
+  assert.equal(classifyStripeSecretPrefix("pk_live_abc").live_api_usable, false);
+});
+
+test("dedicated mk_ LIVE secret is rejected without calling Stripe", async () => {
+  const prevAuth = process.env.NOVA_GROWTH_STRIPE_LIVE_AUTHORIZED;
+  const prevLive = process.env.NOVA_GROWTH_STRIPE_LIVE_SECRET_KEY;
+  const prevShared = process.env.STRIPE_SECRET_KEY;
+  process.env.NOVA_GROWTH_STRIPE_LIVE_AUTHORIZED = "true";
+  process.env.NOVA_GROWTH_STRIPE_LIVE_SECRET_KEY = "mk_invalid_not_a_stripe_secret";
+  delete process.env.STRIPE_SECRET_KEY;
+  try {
+    assert.equal(stripeLiveSecretKey(), "");
+    assert.equal(liveSecretKeyPrefixClass().kind, "mk_invalid");
+    const verify = await verifyLiveOfferPrices();
+    assert.equal(verify.ok, false);
+    assert.equal(verify.reason, "live_secret_invalid_prefix:mk_invalid");
+    assert.equal(verify.live_secret_key_kind, "mk_invalid");
+  } finally {
+    if (prevAuth !== undefined) process.env.NOVA_GROWTH_STRIPE_LIVE_AUTHORIZED = prevAuth;
+    else delete process.env.NOVA_GROWTH_STRIPE_LIVE_AUTHORIZED;
+    if (prevLive !== undefined) process.env.NOVA_GROWTH_STRIPE_LIVE_SECRET_KEY = prevLive;
+    else delete process.env.NOVA_GROWTH_STRIPE_LIVE_SECRET_KEY;
+    if (prevShared !== undefined) process.env.STRIPE_SECRET_KEY = prevShared;
+    else delete process.env.STRIPE_SECRET_KEY;
+  }
 });
 
 test("LIVE remains blocked without authorization flag", async () => {
