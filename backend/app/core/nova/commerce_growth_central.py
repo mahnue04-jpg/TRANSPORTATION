@@ -1,0 +1,65 @@
+"""Prepare-only Central Intelligence reporting adapter.
+
+Caller must authenticate the owner and derive scope server-side before use.
+No HTTP route, credentials, cross-agent dispatch, or payment authentication.
+"""
+from datetime import datetime, timezone
+
+def central_growth_summary(ledger, *, authorized_scope, now, limit=20):
+    if not isinstance(authorized_scope, str) or not authorized_scope.strip():
+        raise ValueError("Authenticated scope required")
+    if now.utcoffset() is None:
+        raise ValueError("Timezone-aware time required")
+    rows = ledger.recent(scope=authorized_scope, limit=limit)
+    statuses = {"RUNNING": 0, "SUCCEEDED": 0, "FAILED": 0}
+    jobs = {}
+    for row in rows:
+        status = row["status"]
+        if status not in statuses:
+            raise ValueError("Unknown execution status")
+        statuses[status] += 1
+        job = row["job"]
+        if job not in jobs:
+            jobs[job] = {
+                "job": job, "status": status, "started_at": row["started_at"],
+                "finished_at": row["finished_at"],
+            }
+    # Latest snapshots only: never sum overlapping runs or label supplied
+    # records as genuine buyers, unique customers, search visits or revenue.
+    snapshots = {}
+    for row in rows:
+        job = row["job"]
+        if job not in {"buyer_review", "funnel_review", "lead_summary_review", "search_review", "revenue_review"} or job in snapshots:
+            continue
+        counts = row.get("summary")
+        required = {"observed", "qualified", "held", "errors"}
+        valid = (row["status"] == "SUCCEEDED" and isinstance(counts, dict)
+                 and set(counts) == required
+                 and all(type(v) is int and 0 <= v <= 9007199254740991 for v in counts.values())
+                 and counts["errors"] == 0
+                 and counts["qualified"] <= counts["observed"]
+                 and counts["held"] <= counts["observed"]
+                 and (job == "buyer_review" or counts["qualified"] == 0)
+                 and (job not in {"lead_summary_review", "revenue_review"} or counts["held"] == counts["observed"]))
+        snapshots[job] = {
+            "status": "RECORDED_UNVERIFIED" if valid else "UNAVAILABLE",
+            "finished_at": row["finished_at"],
+            "counts": {k: counts[k] for k in ("observed", "qualified", "held")} if valid else None,
+        }
+    return {
+        "commercial_review_snapshots": snapshots,
+        "commercial_results_independently_verified": False,
+        "schema_version": 1,
+        "department": "commerce_growth_revenue",
+        "generated_at": now.astimezone(timezone.utc).isoformat(),
+        "mode": "read_only_staging_ledger",
+        "execution_counts": statuses,
+        "recent_record_count": len(rows),
+        "latest_job_records": sorted(jobs.values(), key=lambda row: row["job"]),
+        "live_activity_verified": False,
+        "payment_verification_performed": False,
+        "scheduler_activation_verified": False,
+        "external_actions_authorized": False,
+        "owner_authentication_performed": False,
+        "production_ready": False,
+    }

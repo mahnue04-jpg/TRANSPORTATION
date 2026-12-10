@@ -90,3 +90,58 @@ test("signed owner JWT reads only consented Growth inquiries",async()=>{
     assert.equal(lists,1);
   }finally{globalThis.fetch=oldFetch;}
 });
+
+test("commercial summary blocks unauthorized requests before KV access",async()=>{
+  let reads=0;
+  const env={GROWTH_ACCESS_DOMAIN:"https://example.cloudflareaccess.com",GROWTH_ACCESS_AUD:"test-audience",GROWTH_OWNER_EMAIL:"owner@example.org",AMICOR_LEADS:{list:async()=>{reads++;}}};
+  const response=await onRequest({request:new Request("https://getamicor.com/nova-growth/owner/api?view=commercial-summary"),env});
+  assert.equal(response.status,403);
+  assert.equal(reads,0);
+});
+
+test("signed commercial summary aggregates consented products without exposing personal data",async()=>{
+  const {generateKeyPairSync,sign}=await import("node:crypto");
+  const {publicKey,privateKey}=generateKeyPairSync("rsa",{modulusLength:2048});
+  const jwk={...publicKey.export({format:"jwk"}),kid:"commercial-key",alg:"RS256"};
+  const segment=x=>Buffer.from(JSON.stringify(x)).toString("base64url");
+  const input=segment({alg:"RS256",kid:jwk.kid})+"."+segment({iss:"https://example.cloudflareaccess.com",aud:["test-audience"],email:"owner@example.org",exp:Math.floor(Date.now()/1000)+300});
+  const jwt=input+"."+sign("RSA-SHA256",Buffer.from(input),privateKey).toString("base64url");
+  const request=new Request("https://getamicor.com/nova-growth/owner/api?view=commercial-summary",{headers:{"Cf-Access-Jwt-Assertion":jwt}});
+  const oldFetch=globalThis.fetch;
+  globalThis.fetch=async()=>new Response(JSON.stringify({keys:[jwk]}),{status:200});
+  const records=[
+    {consent:true,product:"Nova Growth Agent",email:"private@example.org",name:"Private Name",message:"Secret inquiry"},
+    {consent:true,product:"Nova Operations Agent"},
+    {consent:false,product:"Nova Operations Agent"},
+    {consent:true,product:"__proto__"},
+    null
+  ];
+  const env={GROWTH_ACCESS_DOMAIN:"https://example.cloudflareaccess.com",GROWTH_ACCESS_AUD:"test-audience",GROWTH_OWNER_EMAIL:"owner@example.org",AMICOR_LEADS:{
+    list:async()=>({keys:records.map((_,i)=>({name:"lead:"+i})),list_complete:true}),
+    get:async key=>records[Number(key.split(":")[1])]
+  }};
+  try{
+    const response=await onRequest({request,env});
+    assert.equal(response.status,200);
+    assert.equal(response.headers.get("cache-control"),"private, no-store, max-age=0");
+    const result=await response.json();
+    assert.equal(result.consented_inquiry_records,3);
+    assert.deepEqual(result.product_counts,{"Nova Growth Agent":1,"Nova Operations Agent":1,unclassified:1});
+    assert.equal(result.unreadable_records,1);
+    assert.equal(result.coverage_complete,false);
+    assert.equal(result.unique_buyers_verified,false);
+    assert.equal(result.payment_verified,false);
+    assert.equal(result.external_actions_authorized,false);
+    assert.equal("rows" in result,false);
+    assert.doesNotMatch(JSON.stringify(result),/private@example.org|Private Name|Secret inquiry|lead:/);
+    env.AMICOR_LEADS.list=async()=>({keys:Array.from({length:101},(_,i)=>({name:"lead:"+i})),list_complete:true});
+    env.AMICOR_LEADS.get=async()=>({consent:true,product:"Nova Operations Agent"});
+    const capped=await (await onRequest({request,env})).json();
+    assert.equal(capped.selected_keys,100);
+    assert.equal(capped.consented_inquiry_records,100);
+    assert.equal(capped.coverage_complete,false);
+    env.AMICOR_LEADS.list=async()=>({keys:[{name:"lead:1"}],list_complete:true});
+    const complete=await (await onRequest({request,env})).json();
+    assert.equal(complete.coverage_complete,true);
+  }finally{globalThis.fetch=oldFetch;}
+});

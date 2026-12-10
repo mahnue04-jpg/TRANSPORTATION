@@ -1,4 +1,6 @@
 fastapi
+# Compatibility pin: last passing CI used 1.45.3; 1.46.0 caused ASGI get_logger signature errors.
+opentelemetry-api==1.45.3
 uvicorn[standard]
 openai
 requests
@@ -10,6 +12,8 @@ python-docx
 openpyxl
 sqlalchemy>=2.0
 psycopg2-binary
+# Commerce staging runtime uses the same Psycopg 3 version as its PostgreSQL CI.
+psycopg[binary]==3.2.10
 alembic
 psutil
 redis>=5.0

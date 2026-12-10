@@ -43,6 +43,210 @@
       } finally { handoffButton.disabled = false; }
     });
   }
+  const growthButton = document.getElementById("central-growth-refresh");
+  const growthOutput = document.getElementById("central-growth-output");
+  const growthMetrics = document.getElementById("central-growth-metrics");
+  const jobOutput = document.getElementById("central-growth-jobs");
+  const executiveButton = document.getElementById("enterprise-activity-refresh");
+  const executiveStatus = document.getElementById("enterprise-activity-status");
+  const executiveFeed = document.getElementById("enterprise-activity-feed");
+  function setActivityStatus(message) { growthOutput.textContent = message; if (executiveStatus) executiveStatus.textContent = message; }
+  const jobLabels = {website_audit:"Website Intelligence", sam_discovery:"Federal Procurement",
+                     buyer_review:"Buyer Review", procurement_review:"Procurement Review",
+                     product_review:"Product Review", revenue_review:"Revenue Review",
+                     search_review:"Search Engine Intelligence", funnel_review:"Customer Acquisition",
+                     lead_summary_review:"Commercial Lead Intelligence"};
+  function renderJobs(data, statuses) {
+    if (!jobOutput && !executiveFeed) return;
+    const rows = data.latest_job_records;
+    if (!Array.isArray(rows) || rows.length > data.recent_record_count ||
+        rows.length > Object.keys(jobLabels).length) throw new Error("Invalid job records");
+    const seen = new Set();
+    const validTime = value => typeof value === "string" &&
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|\+00:00)$/.test(value) &&
+      Number.isFinite(Date.parse(value));
+    const lines = rows.map(row => {
+      if (!row || !Object.prototype.hasOwnProperty.call(jobLabels,row.job) || seen.has(row.job) ||
+          !statuses.includes(row.status) || !validTime(row.started_at) ||
+          (row.status === "RUNNING" ? row.finished_at !== null :
+            !validTime(row.finished_at) || Date.parse(row.finished_at) < Date.parse(row.started_at)))
+        throw new Error("Invalid job record");
+      seen.add(row.job);
+      return jobLabels[row.job] + " — " + row.status + "\nStarted: " +
+        row.started_at + "\nFinished: " + (row.finished_at || "Not recorded");
+    });
+    const message = lines.length ? lines.join("\n\n") : "No recent assignment records.";
+    if (jobOutput) jobOutput.textContent = message;
+    if (executiveFeed) executiveFeed.textContent = message;
+  }
+  const metricIds = {SUCCEEDED:"central-growth-completed", FAILED:"central-growth-failed",
+                     RUNNING:"central-growth-running"};
+  const executiveIds = {SUCCEEDED:"enterprise-activity-completed",FAILED:"enterprise-activity-failed",RUNNING:"enterprise-activity-running"};
+  const reviewOutput = document.getElementById("enterprise-commercial-reviews");
+  const reviewLabels = {
+    buyer_review:["Buyer review","Records reviewed","Provisionally qualified","Held or excluded"],
+    funnel_review:["Acquisition review","Visitor sessions","Qualified (not measured)","Inquiry sessions"],
+    lead_summary_review:["Lead review","Consented inquiry records","Qualified (not measured)","Records held"],
+    revenue_review:["Revenue evidence review","Evidence records reviewed","Verified payments (not measured)","Records held for verification"],
+    search_review:["Search review","Search observations","Qualified (not measured)","Improvement candidates"]
+  };
+  function renderCommercialReviews(data) {
+    if (!reviewOutput) return;
+    const snapshots = data.commercial_review_snapshots;
+    if (snapshots === undefined) {
+      reviewOutput.textContent = "Commercial review snapshots unavailable.";
+      return;
+    }
+    if (data.commercial_results_independently_verified !== false || !snapshots ||
+        typeof snapshots !== "object" || Array.isArray(snapshots) ||
+        Object.keys(snapshots).some(key=>!Object.hasOwn(reviewLabels,key))) throw new Error("Invalid review snapshots");
+    const lines = [];
+    for (const [key,labels] of Object.entries(reviewLabels)) {
+      const row = snapshots[key];
+      if (!row) { lines.push(labels[0]+": Unavailable"); continue; }
+      const latest = data.latest_job_records?.find(job=>job.job===key);
+      if (!latest || latest.finished_at !== row.finished_at) throw new Error("Unmatched review");
+      if (row.status==="UNAVAILABLE" && row.counts===null) {
+        lines.push(labels[0]+": Unavailable"); continue;
+      }
+      const counts = row.counts;
+      if (row.status!=="RECORDED_UNVERIFIED" || latest.status!=="SUCCEEDED" ||
+          !counts || Object.keys(counts).length!==3 ||
+          !["observed","qualified","held"].every(k=>Number.isSafeInteger(counts[k]) && counts[k]>=0) ||
+          counts.qualified>counts.observed || counts.held>counts.observed ||
+          (key!=="buyer_review" && counts.qualified!==0) ||
+          (["lead_summary_review","revenue_review"].includes(key) && counts.held!==counts.observed))
+        throw new Error("Invalid review counts");
+      lines.push([labels[0]+" — recorded, unverified", labels[1]+": "+counts.observed,
+        ...(key==="buyer_review"?[labels[2]+": "+counts.qualified]:[]),
+        labels[3]+": "+counts.held,"Recorded UTC: "+row.finished_at].join("\n"));
+    }
+    reviewOutput.textContent = lines.join("\n\n");
+  }
+  function clearGrowthMetrics() {
+    if (reviewOutput) reviewOutput.textContent = "Commercial review snapshots unavailable.";
+    if (growthMetrics) growthMetrics.hidden = true;
+    if (jobOutput) jobOutput.textContent = "No assignment records requested.";
+    if (executiveFeed) executiveFeed.textContent = "No assignment records requested.";
+    for (const id of [...Object.values(metricIds),...Object.values(executiveIds)]) {
+      const node = document.getElementById(id);
+      if (node) node.textContent = "—";
+    }
+  }
+  if (growthButton && growthOutput) {
+    const refreshActivity = async () => {
+      if (growthButton.disabled) return;
+      clearGrowthMetrics();
+      setActivityStatus("Checking Commerce & Growth records...");
+      const getHeaders = () => window.AmiCorSession?.getAuthHeaders?.();
+      const headers = getHeaders();
+      if (!headers?.Authorization) {
+        setActivityStatus("Sign in with your authorized AMICOR owner account first.");
+        return;
+      }
+      growthButton.disabled = true;
+      if (executiveButton) executiveButton.disabled = true;
+      try {
+        const response = await fetch("/api/nova/work/commerce-growth-summary", {
+          method: "GET", headers, credentials: "same-origin", cache: "no-store", redirect: "error"
+        });
+        if (!response.ok) throw new Error("Unavailable");
+        const data = await response.json();
+        const statuses = ["RUNNING", "SUCCEEDED", "FAILED"];
+        const counts = data?.execution_counts;
+        if (getHeaders()?.Authorization !== headers.Authorization ||
+            data?.schema_version !== 1 || data.department !== "commerce_growth_revenue" ||
+            data.mode !== "read_only_staging_ledger" || data.owner_authentication_performed !== true ||
+            !statuses.every(k => Number.isSafeInteger(counts?.[k]) && counts[k] >= 0) ||
+            !Number.isSafeInteger(data.recent_record_count) || data.recent_record_count < 0 ||
+            data.recent_record_count > 20 ||
+            statuses.reduce((sum,k)=>sum+counts[k],0) !== data.recent_record_count ||
+            !["live_activity_verified","payment_verification_performed","scheduler_activation_verified",
+              "external_actions_authorized","production_ready"].every(k=>data[k]===false))
+          throw new Error("Invalid summary");
+        renderJobs(data, statuses);
+        renderCommercialReviews(data);
+        for (const [key,id] of Object.entries(metricIds)) {
+          const node = document.getElementById(id);
+          if (node) node.textContent = String(counts[key]);
+          const executiveNode = document.getElementById(executiveIds[key]);
+          if (executiveNode) executiveNode.textContent = String(counts[key]);
+        }
+        if (growthMetrics) growthMetrics.hidden = false;
+        setActivityStatus([
+          "Commerce & Growth — authenticated staging records",
+          "Recent records: " + data.recent_record_count,
+          "Completed: " + counts.SUCCEEDED,
+          "Failed: " + counts.FAILED,
+          "Running records: " + counts.RUNNING,
+          "Records may be simulated. Live activity, payments and scheduler activation are not verified."
+        ].join("\n"));
+      } catch (_) {
+        clearGrowthMetrics();
+        setActivityStatus("Commerce & Growth unavailable. No counts shown; no actions taken.");
+      } finally { growthButton.disabled = false; if (executiveButton) executiveButton.disabled = false; }
+    };
+    growthButton.addEventListener("click", refreshActivity);
+    if (executiveButton) executiveButton.addEventListener("click", refreshActivity);
+  }
+  const procurementButton = document.getElementById("central-procurement-refresh");
+  const procurementOutput = document.getElementById("central-procurement-output");
+  if (procurementButton && procurementOutput) {
+    procurementButton.addEventListener("click", async () => {
+      procurementOutput.textContent = "Checking federal procurement inbox...";
+      const getHeaders = () => window.AmiCorSession?.getAuthHeaders?.();
+      const headers = getHeaders();
+      if (!headers?.Authorization) {
+        procurementOutput.textContent = "Sign in with your authorized AMICOR owner account first.";
+        return;
+      }
+      procurementButton.disabled = true;
+      try {
+        const response = await fetch("/api/nova/work/commerce-procurement-inbox", {
+          method:"GET", headers, credentials:"same-origin", cache:"no-store", redirect:"error"
+        });
+        if (!response.ok) throw new Error("Unavailable");
+        const data = await response.json();
+        const rows = data?.records;
+        const bounded = (v,max) => typeof v === "string" && v.length <= max;
+        if (getHeaders()?.Authorization !== headers.Authorization ||
+            data?.schema_version !== 1 || data.department !== "commerce_growth_revenue" ||
+            data.mode !== "read_only_staging_procurement_inbox" ||
+            data.owner_authentication_performed !== true ||
+            data.independent_source_verification_performed !== false ||
+            data.qualified_opportunity_count !== 0 || data.submission_authorized !== false ||
+            data.production_ready !== false || !Array.isArray(rows) || rows.length > 20 ||
+            data.recent_record_count !== rows.length) throw new Error("Invalid report");
+        const ids = new Set();
+        let fixture = 0, api = 0;
+        const lines = rows.map(row => {
+          if (!row || typeof row.identifier !== "string" || !/^[0-9a-f]{32}$/.test(row.identifier) ||
+              ids.has(row.identifier) || row.source_url !== "https://sam.gov/opp/"+row.identifier+"/view" ||
+              row.status !== "UNVERIFIED_DISCOVERY" || row.qualification_required !== true ||
+              row.capability_score !== null ||
+              !["fee_status","eligibility_status","availability_status"].every(k=>row[k]==="unknown") ||
+              !bounded(row.title,500) || !row.title.trim() || !bounded(row.issuer,300) ||
+              !row.issuer.trim() || !bounded(row.deadline_raw,100) || !bounded(row.last_seen,64))
+            throw new Error("Invalid notice");
+          ids.add(row.identifier);
+          if (row.source_mode === "injected_fixture") fixture++;
+          else if (row.source_mode === "sam_public_api") api++;
+          else throw new Error("Unknown source mode");
+          return [row.title,row.issuer,"Source: "+(row.source_mode==="injected_fixture"?"SIMULATED":"API record — unverified"),
+                  "Reported deadline: "+(row.deadline_raw||"Unknown"),"Last seen: "+row.last_seen,
+                  row.source_url,"Eligibility, availability and fees: unknown"].join("\n");
+        });
+        if (fixture !== data.fixture_record_count || api !== data.api_record_count)
+          throw new Error("Invalid source counts");
+        procurementOutput.textContent = ["Federal procurement — unverified staging inbox",
+          "API records: "+api+" | Simulated records: "+fixture,
+          "No notices qualified by this report.",
+          ...(lines.length?lines:["No recent notices."])].join("\n\n");
+      } catch (_) {
+        procurementOutput.textContent = "Procurement inbox unavailable. No notices shown; no actions taken.";
+      } finally { procurementButton.disabled = false; }
+    });
+  }
   const fields = [
     ["work_opportunities", "Tracked opportunities"],
     ["applications_needing_approval", "Applications awaiting approval"],
@@ -79,7 +283,7 @@
         ...fields.map(([key,label]) => label + ": " + data[key]),
         "Records may include simulated entries. Not proof of live customer activity.",
         "Revenue and Stripe payments are not inferred from these counts.",
-        "Growth connection: not configured. No actions sent."
+        "Growth activity is reported separately when available. No actions sent."
       ].join("\n");
     } catch (_) {
       output.textContent = "Activity unavailable. No counts shown; no actions taken.";
