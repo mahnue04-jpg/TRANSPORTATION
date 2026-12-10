@@ -296,8 +296,9 @@ export function verifyAgainstPublicSource({
 
 export function resolveSyntheticFlag({ name, email, company, source, isSynthetic }) {
   if (isJordanDemoProspect({ name, email, company })) return true;
+  if (isPlaceholderEmail(email)) return true;
   const safeSource = String(source || "pilot_discovery");
-  if (["demo", "synthetic", "pilot_demo"].includes(safeSource)) return true;
+  if (["demo", "synthetic", "pilot_demo", "placeholder_email"].includes(safeSource)) return true;
   return Boolean(isSynthetic);
 }
 

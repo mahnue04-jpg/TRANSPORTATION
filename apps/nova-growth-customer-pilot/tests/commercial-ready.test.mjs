@@ -251,8 +251,34 @@ test("public source verify and fictional lead correction", async () => {
      values ($1,$2,'Jordan Lee',$3,'Jordan Studio','qualified','cloudflare_amicor_leads',false)`,
     [`lead_jordan_${Date.now()}`, account.org_id, `jordan_mislabel_${Date.now()}@business.example`],
   );
+  // Placeholder .example with a public_source_id must still be forced synthetic (never genuine).
+  await sql(
+    `insert into pilot_leads
+      (id, org_id, name, email, company, lead_state, source, is_synthetic, public_source_id, public_source_url)
+     values ($1,$2,'Desk Contact',$3,'Clinic Example','qualified','permitted_public_directory',false,$4,$5)`,
+    [
+      `lead_placeholder_${Date.now()}`,
+      account.org_id,
+      `desk_${Date.now()}@clinic.example`,
+      "pp_fake_source",
+      "https://example.invalid/public",
+    ],
+  ).catch(async () => {
+    await sql(
+      `insert into pilot_leads (id, org_id, name, email, company, lead_state, source, is_synthetic)
+       values ($1,$2,'Desk Contact',$3,'Clinic Example','qualified','permitted_public_directory',false)`,
+      [`lead_placeholder_${Date.now()}`, account.org_id, `desk_${Date.now()}@clinic.example`],
+    );
+  });
   const corrected = await correctFictionalLeadRecords(person);
-  assert.ok(corrected.corrected >= 1);
+  assert.ok(corrected.corrected >= 2);
+  assert.ok(corrected.placeholder_marked >= 1);
+  const leftover = await sql(
+    `select id, email, is_synthetic, source from pilot_leads
+     where org_id=$1 and email like '%@%.example' and is_synthetic=false`,
+    [account.org_id],
+  );
+  assert.equal(leftover.length, 0);
   const verified = await verifyProspectsAgainstPublicSources(person);
   assert.ok(verified.verified >= 1);
   const unattended = await verifyUnattendedSubscriptionLifecycle(person);
@@ -314,7 +340,14 @@ test("enterprise S2S probe authenticates and reports nova_growth.connected", asy
   const http = await import("node:http");
   const token = `s2s_local_${Date.now()}`;
   const server = http.createServer((req, res) => {
-    if (!String(req.url || "").includes("/api/enterprise/dashboard")) {
+    const url = String(req.url || "");
+    // Optional production preflight path (skipped for 127.0.0.1, but keep for realism).
+    if (url.includes("/api/health/live")) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ status: "ok", deploy_commit: "test" }));
+      return;
+    }
+    if (!url.includes("/api/enterprise/dashboard")) {
       res.writeHead(404);
       res.end("missing");
       return;
