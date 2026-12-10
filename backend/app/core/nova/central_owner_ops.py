@@ -57,16 +57,8 @@ def require_product(product_id: str) -> str:
 
 
 def storage_durability_for_path(path: str) -> str:
-    """persistent when DB lives on known durable roots or env override; else ephemeral."""
-    if os.getenv("NOVA_CENTRAL_OWNER_OPS_PERSISTENT", "").strip().lower() == "true":
-        return "persistent"
-    try:
-        resolved = str(Path(path).resolve())
-    except (OSError, RuntimeError, ValueError):
-        resolved = str(path)
-    for root in DURABLE_DB_ROOTS:
-        if resolved == root or resolved.startswith(root + os.sep):
-            return "persistent"
+    """SQLite durability is unverified until external restart acceptance."""
+    # A path or environment flag is not proof of durable storage.
     return "ephemeral"
 
 
@@ -386,7 +378,9 @@ class OwnerOpsStore:
         comments = self.list_comments(organization_id=organization_id, owner_user_id=owner_user_id, limit=20)
         assignments = self.list_assignments(organization_id=organization_id, owner_user_id=owner_user_id, limit=20)
         events = self.list_audit(organization_id=organization_id, limit=20)
-        scheduler = self.record_scheduler_heartbeat(organization_id=organization_id)
+        scheduler = self.get_scheduler(organization_id=organization_id)
+        # Legacy heartbeat values were owner presence, not worker evidence.
+        scheduler["last_heartbeat_at"] = None
         return {
             "schema_version": 1,
             "mode": "read_only_owner_ops",
