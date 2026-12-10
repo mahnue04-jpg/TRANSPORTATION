@@ -311,10 +311,8 @@ def central_stripe_snapshot(user: UserContext = Depends(get_current_user_context
 def owner_ops_summary(user: UserContext = Depends(get_current_user_context)):
     _central_owner_gate(user)
     try:
-        from app.core.nova.central_owner_ops import storage_durability_for_path
         store = _owner_ops_store()
         payload = store.summary(organization_id=str(user.organization_id), owner_user_id=str(user.user_id))
-        payload["storage_durability"] = storage_durability_for_path(store.path)
         return {**payload, "owner_authentication_performed": True}
     except Exception:
         raise HTTPException(status_code=503, detail="Owner ops storage unavailable") from None
@@ -322,11 +320,12 @@ def owner_ops_summary(user: UserContext = Depends(get_current_user_context)):
 
 @router.post("/owner-ops/scheduler-heartbeat")
 def owner_ops_scheduler_heartbeat(user: UserContext = Depends(get_current_user_context)):
-    """Record scheduler heartbeat only. Never dispatches workers."""
+    """Legacy owner endpoint: read scheduler state, never manufacture worker evidence."""
     _central_owner_gate(user)
     try:
         store = _owner_ops_store()
-        state = store.record_scheduler_heartbeat(organization_id=str(user.organization_id))
+        state = store.get_scheduler(organization_id=str(user.organization_id))
+        state["last_heartbeat_at"] = None
         return {"schema_version": 1, **state, "dispatch_authorized": False}
     except Exception:
         raise HTTPException(status_code=503, detail="Owner ops storage unavailable") from None
