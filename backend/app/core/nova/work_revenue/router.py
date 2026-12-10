@@ -276,13 +276,65 @@ def _owner_ops_store():
     return OwnerOpsStore(path)
 
 
+def _owner_ops_execution_rows(user: UserContext):
+    """Read-only Work & Revenue / Commerce Growth execution evidence for scheduler display.
+
+    Never creates storage, never dispatches workers, and never invents heartbeats.
+    """
+    if (os.getenv("NOVA_CENTRAL_OWNER_OPS_EXECUTION_EVIDENCE") != "true"
+            or os.getenv("APP_ENV") != "staging"
+            or os.getenv("AMICOR_ENVIRONMENT") != "staging"):
+        return []
+    try:
+        from app.core.nova.commerce_growth_readonly import ReadOnlyLedger, owner_scope
+        storage = os.getenv("NOVA_COMMERCE_GROWTH_SUMMARY_STORAGE", "sqlite")
+        scope = owner_scope(user.organization_id, user.user_id)
+        if storage == "postgres":
+            from app.core.nova.commerce_growth_postgres_runtime import runtime_connection_factory
+            from app.core.nova.commerce_growth_postgres_ledger import PostgresExecutionLedger
+            reader_env = {
+                "APP_ENV": os.getenv("APP_ENV", ""),
+                "AMICOR_ENVIRONMENT": os.getenv("AMICOR_ENVIRONMENT", ""),
+                "NOVA_COMMERCE_GROWTH_POSTGRES_CONFIRMED": os.getenv(
+                    "NOVA_COMMERCE_GROWTH_SUMMARY_POSTGRES_CONFIRMED", ""),
+            }
+            for key in ("HOST", "DATABASE", "USER", "DSN"):
+                reader_env["NOVA_COMMERCE_GROWTH_POSTGRES_" + key] = os.getenv(
+                    "NOVA_COMMERCE_GROWTH_SUMMARY_POSTGRES_" + key, "")
+            reader = runtime_connection_factory(reader_env)
+            ledger = PostgresExecutionLedger(reader, staging_confirmed=True)
+            return ledger.recent(scope=scope, limit=20)
+        if storage == "sqlite":
+            ledger = ReadOnlyLedger(os.getenv("NOVA_COMMERCE_GROWTH_LEDGER", ""))
+            rows = ledger.recent(scope=scope, limit=20)
+            # SQLite reader omits run_id/period; keep evidence honest with available fields.
+            return [{
+                "job": row.get("job"),
+                "period": row.get("period"),
+                "run_id": row.get("run_id"),
+                "status": row.get("status"),
+                "started_at": row.get("started_at"),
+                "finished_at": row.get("finished_at"),
+                "summary": row.get("summary"),
+            } for row in rows]
+    except Exception:
+        return []
+    return []
+
+
 @router.get("/central-product-directory")
 def central_product_directory(user: UserContext = Depends(get_current_user_context)):
     _central_owner_gate(user, require_user_id=False)
     from app.core.nova.central_product_catalog import build_product_directory
     enable = os.getenv("NOVA_CENTRAL_PRODUCT_HEALTH_CHECKS") == "true"
     payload = build_product_directory(enable_health_checks=enable)
-    return {**payload, "owner_authentication_performed": True}
+    return {
+        **payload,
+        "owner_authentication_performed": True,
+        "health_checks_enabled": enable is True,
+        "commercial_status_independent_of_connection_health": True,
+        "voiceledger_offline_financial_privacy": True,
+    }
 
 
 @router.get("/central-stripe-snapshot")
@@ -312,7 +364,12 @@ def owner_ops_summary(user: UserContext = Depends(get_current_user_context)):
     _central_owner_gate(user)
     try:
         store = _owner_ops_store()
-        payload = store.summary(organization_id=str(user.organization_id), owner_user_id=str(user.user_id))
+        execution_rows = _owner_ops_execution_rows(user)
+        payload = store.summary(
+            organization_id=str(user.organization_id),
+            owner_user_id=str(user.user_id),
+            execution_rows=execution_rows,
+        )
         return {**payload, "owner_authentication_performed": True}
     except Exception:
         raise HTTPException(status_code=503, detail="Owner ops storage unavailable") from None
@@ -320,13 +377,23 @@ def owner_ops_summary(user: UserContext = Depends(get_current_user_context)):
 
 @router.post("/owner-ops/scheduler-heartbeat")
 def owner_ops_scheduler_heartbeat(user: UserContext = Depends(get_current_user_context)):
-    """Legacy owner endpoint: read scheduler state, never manufacture worker evidence."""
+    """Legacy owner endpoint: read scheduler evidence, never manufacture worker heartbeats."""
     _central_owner_gate(user)
     try:
         store = _owner_ops_store()
-        state = store.get_scheduler(organization_id=str(user.organization_id))
-        state["last_heartbeat_at"] = None
-        return {"schema_version": 1, **state, "dispatch_authorized": False}
+        execution_rows = _owner_ops_execution_rows(user)
+        payload = store.summary(
+            organization_id=str(user.organization_id),
+            owner_user_id=str(user.user_id),
+            execution_rows=execution_rows,
+        )
+        state = payload["scheduler"]
+        return {
+            "schema_version": 1,
+            **state,
+            "dispatch_authorized": False,
+            "owner_refresh_is_not_worker_heartbeat": True,
+        }
     except Exception:
         raise HTTPException(status_code=503, detail="Owner ops storage unavailable") from None
 

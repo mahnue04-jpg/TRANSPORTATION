@@ -438,7 +438,20 @@ test("scheduler summary surfaces ephemeral storage warning", async () => {
           schema_version: 1,
           dispatch_authorized: false,
           storage_durability: "ephemeral",
-          scheduler: { paused: false, last_heartbeat_at: "2026-12-10T00:00:00+00:00", next_run_at: null }
+          scheduler: {
+            paused: false,
+            last_heartbeat_at: null,
+            next_run_at: null,
+            heartbeat_source: "none",
+            next_run_source: "none",
+            last_execution: null,
+            running: false,
+            progress: null,
+            failure_count: 0,
+            worker_activity_verified: false,
+            owner_refresh_is_not_worker_heartbeat: true
+          },
+          scheduler_evidence: { owner_refresh_is_not_worker_heartbeat: true, heartbeat_source: "none" }
         })
       };
     }
@@ -448,4 +461,62 @@ test("scheduler summary surfaces ephemeral storage warning", async () => {
   assert.equal(calls[0], "/api/nova/work/owner-ops/summary");
   assert.match(schedulerOut.textContent, /ephemeral/);
   assert.match(schedulerOut.textContent, /Last heartbeat/);
+  assert.match(schedulerOut.textContent, /Owner refresh is not a worker heartbeat/);
+});
+
+test("scheduler summary surfaces execution ledger evidence", async () => {
+  const schedulerOut = { textContent: "" };
+  const handlers = {};
+  vm.runInNewContext(script, {
+    document: {
+      getElementById: (id) => {
+        if (id === "owner-ops-scheduler-status") return schedulerOut;
+        if (id === "owner-ops-audit-refresh") return { addEventListener(e, fn) { handlers.refresh = fn; } };
+        if (id === "owner-ops-comment-idem" || id === "owner-ops-assign-idem") return { value: "" };
+        if (id === "central-activity-refresh" || id === "central-activity-output") {
+          return { disabled: false, textContent: "", addEventListener() {} };
+        }
+        return null;
+      },
+      querySelectorAll: () => [],
+      querySelector: () => null
+    },
+    window: { AmiCorSession: { getAuthHeaders: () => ({ Authorization: "Bearer synthetic" }) } },
+    crypto: { randomUUID: () => "key-scheduler-2" },
+    fetch: async () => ({
+      status: 200,
+      ok: true,
+      json: async () => ({
+        schema_version: 1,
+        dispatch_authorized: false,
+        storage_durability: "postgresql_unverified",
+        scheduler: {
+          paused: true,
+          last_heartbeat_at: "2026-12-10T12:00:00+00:00",
+          heartbeat_source: "execution_ledger",
+          next_run_at: "2026-12-10T18:00:00+00:00",
+          next_run_source: "owner_recorded",
+          last_execution: {
+            job: "website_audit",
+            status: "SUCCEEDED",
+            started_at: "2026-12-10T11:00:00+00:00",
+            finished_at: "2026-12-10T12:00:00+00:00"
+          },
+          running: false,
+          progress: { observed: 3, qualified: 1, held: 0, errors: 0 },
+          failure_count: 1,
+          worker_activity_verified: true,
+          owner_refresh_is_not_worker_heartbeat: true
+        },
+        scheduler_evidence: { owner_refresh_is_not_worker_heartbeat: true }
+      })
+    })
+  });
+  handlers.refresh();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.match(schedulerOut.textContent, /postgresql_unverified/);
+  assert.match(schedulerOut.textContent, /website_audit/);
+  assert.match(schedulerOut.textContent, /execution_ledger/);
+  assert.match(schedulerOut.textContent, /Failures observed: 1/);
+  assert.match(schedulerOut.textContent, /Worker activity verified: yes/);
 });

@@ -1,6 +1,7 @@
 """Staging-only durable owner comments, assignments, audit and scheduler controls.
 
 Never dispatches agents, sends messages, charges payments or certifies revenue.
+PostgreSQL uses isolated schema nova_central_owner_ops; never a production customer DB.
 """
 from __future__ import annotations
 
@@ -12,9 +13,13 @@ from contextlib import closing
 from datetime import date, datetime, timezone
 from html import escape
 from pathlib import Path
+from urllib.parse import urlparse
 from uuid import uuid4
 
 DURABLE_DB_ROOTS = ("/var/data", "/data")
+OWNER_OPS_SCHEMA = "nova_central_owner_ops"
+OWNER_OPS_SCHEMA_VERSION = 1
+ADVISORY_LOCK_KEY = 731904182
 
 PRODUCT_IDS = frozenset({
     "voiceledger-personal", "voiceledger-business", "nova-operations-agent",
@@ -31,6 +36,111 @@ AGENT_STATUSES = frozenset({
 })
 SECRET_RE = re.compile(r"(sk_|rk_|Bearer\s+[A-Za-z0-9_\-\.]+)", re.I)
 TAG_RE = re.compile(r"<[^>]*>")
+
+SQLITE_DDL = """
+CREATE TABLE IF NOT EXISTS comments (
+  id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL,
+  owner_user_id TEXT NOT NULL,
+  product_id TEXT NOT NULL,
+  parent_id TEXT,
+  body_sanitized TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL,
+  UNIQUE(organization_id, idempotency_key)
+);
+CREATE TABLE IF NOT EXISTS assignments (
+  id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL,
+  owner_user_id TEXT NOT NULL,
+  product_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  priority TEXT NOT NULL,
+  due_date TEXT,
+  status TEXT NOT NULL,
+  agent_status TEXT NOT NULL,
+  progress_pct INTEGER NOT NULL,
+  evidence_refs TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL,
+  UNIQUE(organization_id, idempotency_key)
+);
+CREATE TABLE IF NOT EXISTS audit_events (
+  id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL,
+  actor_user_id TEXT NOT NULL,
+  action TEXT NOT NULL,
+  entity_type TEXT NOT NULL,
+  entity_id TEXT NOT NULL,
+  detail_sanitized TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS scheduler_controls (
+  organization_id TEXT PRIMARY KEY,
+  paused INTEGER NOT NULL,
+  last_heartbeat_at TEXT,
+  next_run_at TEXT,
+  updated_at TEXT NOT NULL
+);
+"""
+
+POSTGRES_MIGRATION_V1 = [
+    f"CREATE SCHEMA IF NOT EXISTS {OWNER_OPS_SCHEMA}",
+    f"""CREATE TABLE IF NOT EXISTS {OWNER_OPS_SCHEMA}.schema_migrations (
+      version INTEGER PRIMARY KEY,
+      applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )""",
+    f"""CREATE TABLE IF NOT EXISTS {OWNER_OPS_SCHEMA}.comments (
+      id TEXT PRIMARY KEY,
+      organization_id TEXT NOT NULL,
+      owner_user_id TEXT NOT NULL,
+      product_id TEXT NOT NULL,
+      parent_id TEXT,
+      body_sanitized TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      idempotency_key TEXT NOT NULL,
+      UNIQUE(organization_id, idempotency_key)
+    )""",
+    f"""CREATE TABLE IF NOT EXISTS {OWNER_OPS_SCHEMA}.assignments (
+      id TEXT PRIMARY KEY,
+      organization_id TEXT NOT NULL,
+      owner_user_id TEXT NOT NULL,
+      product_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      priority TEXT NOT NULL,
+      due_date TEXT,
+      status TEXT NOT NULL,
+      agent_status TEXT NOT NULL,
+      progress_pct INTEGER NOT NULL,
+      evidence_refs TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      idempotency_key TEXT NOT NULL,
+      UNIQUE(organization_id, idempotency_key)
+    )""",
+    f"""CREATE TABLE IF NOT EXISTS {OWNER_OPS_SCHEMA}.audit_events (
+      id TEXT PRIMARY KEY,
+      organization_id TEXT NOT NULL,
+      actor_user_id TEXT NOT NULL,
+      action TEXT NOT NULL,
+      entity_type TEXT NOT NULL,
+      entity_id TEXT NOT NULL,
+      detail_sanitized TEXT,
+      created_at TEXT NOT NULL
+    )""",
+    f"""CREATE TABLE IF NOT EXISTS {OWNER_OPS_SCHEMA}.scheduler_controls (
+      organization_id TEXT PRIMARY KEY,
+      paused SMALLINT NOT NULL CHECK (paused IN (0, 1)),
+      last_heartbeat_at TEXT,
+      next_run_at TEXT,
+      updated_at TEXT NOT NULL
+    )""",
+    f"""CREATE INDEX IF NOT EXISTS comments_org_owner_created_idx
+      ON {OWNER_OPS_SCHEMA}.comments (organization_id, owner_user_id, created_at DESC)""",
+    f"""CREATE INDEX IF NOT EXISTS assignments_org_owner_updated_idx
+      ON {OWNER_OPS_SCHEMA}.assignments (organization_id, owner_user_id, updated_at DESC)""",
+    f"""CREATE INDEX IF NOT EXISTS audit_org_created_idx
+      ON {OWNER_OPS_SCHEMA}.audit_events (organization_id, created_at DESC)""",
+]
 
 
 def _now() -> str:
@@ -62,18 +172,76 @@ def storage_durability_for_path(path: str) -> str:
     return "ephemeral"
 
 
+def postgres_storage_durability() -> str:
+    """PostgreSQL is verified only after explicit owner restart acceptance."""
+    if os.getenv("NOVA_CENTRAL_OWNER_OPS_POSTGRES_VERIFIED") == "true":
+        return "postgresql"
+    return "postgresql_unverified"
+
+
+def validate_owner_ops_postgres_dsn(dsn: str, *, env=None) -> str:
+    """Refuse unverified or mismatched DSNs so staging never hits customer prod DBs."""
+    source = env if env is not None else os.environ
+    if source.get("NOVA_CENTRAL_OWNER_OPS_POSTGRES_CONFIRMED") != "true":
+        raise ValueError("PostgreSQL owner ops requires staging confirmation")
+    if source.get("APP_ENV") == "production" or source.get("AMICOR_ENVIRONMENT") == "production":
+        raise ValueError("PostgreSQL owner ops is not authorized in production")
+    parsed = urlparse(dsn)
+    if parsed.scheme not in {"postgres", "postgresql"}:
+        raise ValueError("PostgreSQL DSN required")
+    host = (parsed.hostname or "").lower()
+    database = (parsed.path or "").lstrip("/").split("?")[0]
+    user = parsed.username or ""
+    if not host or not database or not user:
+        raise ValueError("Incomplete PostgreSQL DSN")
+    for marker in ("prod-customer", "customer-prod", "production-customer"):
+        blob = f"{host}/{database}/{user}".lower()
+        if marker in blob:
+            raise ValueError("Production customer databases are not permitted")
+    expected_host = (source.get("NOVA_CENTRAL_OWNER_OPS_POSTGRES_HOST") or "").strip().lower()
+    expected_db = (source.get("NOVA_CENTRAL_OWNER_OPS_POSTGRES_DATABASE") or "").strip()
+    expected_user = (source.get("NOVA_CENTRAL_OWNER_OPS_POSTGRES_USER") or "").strip()
+    if expected_host and host != expected_host:
+        raise ValueError("PostgreSQL host mismatch")
+    if expected_db and database != expected_db:
+        raise ValueError("PostgreSQL database mismatch")
+    if expected_user and user != expected_user:
+        raise ValueError("PostgreSQL user mismatch")
+    return dsn
+
+
 class _PostgresConnection:
     """Private schema adapter; requires a dedicated, least-privilege database role."""
-    def __init__(self, dsn):
+
+    def __init__(self, dsn, *, migrate=False):
         import psycopg
-        self.db = psycopg.connect(dsn, connect_timeout=5, sslmode="require")
+        validate_owner_ops_postgres_dsn(dsn)
+        self.db = psycopg.connect(dsn, connect_timeout=5)
         try:
-            self.db.execute("SET search_path TO nova_central_owner_ops, pg_catalog")
+            self.db.execute(f"SET search_path TO {OWNER_OPS_SCHEMA}, pg_catalog")
             # Serialize owner-store transactions to preserve existing replay semantics.
-            self.db.execute("SELECT pg_advisory_xact_lock(731904182)")
+            self.db.execute(f"SELECT pg_advisory_xact_lock({ADVISORY_LOCK_KEY})")
+            if migrate:
+                self._migrate()
         except Exception:
             self.db.close()
             raise
+
+    def _migrate(self):
+        self.db.execute(POSTGRES_MIGRATION_V1[0])
+        self.db.execute(POSTGRES_MIGRATION_V1[1])
+        row = self.db.execute(
+            f"SELECT version FROM {OWNER_OPS_SCHEMA}.schema_migrations WHERE version=%s",
+            (OWNER_OPS_SCHEMA_VERSION,),
+        ).fetchone()
+        if row:
+            return
+        for statement in POSTGRES_MIGRATION_V1[2:]:
+            self.db.execute(statement)
+        self.db.execute(
+            f"INSERT INTO {OWNER_OPS_SCHEMA}.schema_migrations (version) VALUES (%s) ON CONFLICT DO NOTHING",
+            (OWNER_OPS_SCHEMA_VERSION,),
+        )
 
     def execute(self, sql, params=()):
         return self.db.execute(sql.replace("?", "%s"), params)
@@ -97,68 +265,25 @@ class _PostgresConnection:
 
 
 class OwnerOpsStore:
-    """Tenant-scoped SQLite store. Path must be durable (not :memory:)."""
+    """Tenant-scoped store. Path must be durable SQLite or confirmed staging Postgres DSN."""
 
     def __init__(self, path):
         self.path = str(path)
         if self.path == ":memory:":
             raise ValueError("Persistent database path required")
         self.postgres = self.path.startswith(("postgresql://", "postgres://"))
-        if not self.postgres:
-            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
-        with closing(self._connect()) as db, db:
-            db.executescript(
-                """
-                CREATE TABLE IF NOT EXISTS comments (
-                  id TEXT PRIMARY KEY,
-                  organization_id TEXT NOT NULL,
-                  owner_user_id TEXT NOT NULL,
-                  product_id TEXT NOT NULL,
-                  parent_id TEXT,
-                  body_sanitized TEXT NOT NULL,
-                  created_at TEXT NOT NULL,
-                  idempotency_key TEXT NOT NULL,
-                  UNIQUE(organization_id, idempotency_key)
-                );
-                CREATE TABLE IF NOT EXISTS assignments (
-                  id TEXT PRIMARY KEY,
-                  organization_id TEXT NOT NULL,
-                  owner_user_id TEXT NOT NULL,
-                  product_id TEXT NOT NULL,
-                  title TEXT NOT NULL,
-                  priority TEXT NOT NULL,
-                  due_date TEXT,
-                  status TEXT NOT NULL,
-                  agent_status TEXT NOT NULL,
-                  progress_pct INTEGER NOT NULL,
-                  evidence_refs TEXT NOT NULL,
-                  updated_at TEXT NOT NULL,
-                  idempotency_key TEXT NOT NULL,
-                  UNIQUE(organization_id, idempotency_key)
-                );
-                CREATE TABLE IF NOT EXISTS audit_events (
-                  id TEXT PRIMARY KEY,
-                  organization_id TEXT NOT NULL,
-                  actor_user_id TEXT NOT NULL,
-                  action TEXT NOT NULL,
-                  entity_type TEXT NOT NULL,
-                  entity_id TEXT NOT NULL,
-                  detail_sanitized TEXT,
-                  created_at TEXT NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS scheduler_controls (
-                  organization_id TEXT PRIMARY KEY,
-                  paused INTEGER NOT NULL,
-                  last_heartbeat_at TEXT,
-                  next_run_at TEXT,
-                  updated_at TEXT NOT NULL
-                );
-                """
-            )
-
-    def _connect(self):
         if self.postgres:
-            return _PostgresConnection(self.path)
+            validate_owner_ops_postgres_dsn(self.path)
+            with closing(self._connect(migrate=True)) as db, db:
+                pass
+            return
+        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        with closing(self._connect()) as db, db:
+            db.executescript(SQLITE_DDL)
+
+    def _connect(self, migrate=False):
+        if self.postgres:
+            return _PostgresConnection(self.path, migrate=migrate)
         return sqlite3.connect(self.path, timeout=5)
 
     def _audit(self, db, *, organization_id, actor_user_id, action, entity_type, entity_id, detail=None):
@@ -353,7 +478,7 @@ class OwnerOpsStore:
         ).fetchone()
 
     def record_scheduler_heartbeat(self, *, organization_id):
-        """Record owner workspace presence only; never dispatches workers."""
+        """Legacy owner presence stamp only; never treated as worker evidence in summary."""
         updated = _now()
         with closing(self._connect()) as db, db:
             row = self._scheduler_row(db, organization_id)
@@ -412,20 +537,46 @@ class OwnerOpsStore:
                 "dispatch_authorized": False,
             }
 
-    def summary(self, *, organization_id, owner_user_id):
+    def summary(self, *, organization_id, owner_user_id, execution_rows=None):
+        from app.core.nova.central_scheduler_evidence import build_scheduler_evidence
+
         comments = self.list_comments(organization_id=organization_id, owner_user_id=owner_user_id, limit=20)
         assignments = self.list_assignments(organization_id=organization_id, owner_user_id=owner_user_id, limit=20)
         events = self.list_audit(organization_id=organization_id, limit=20)
-        scheduler = self.get_scheduler(organization_id=organization_id)
-        # Legacy heartbeat values were owner presence, not worker evidence.
-        scheduler["last_heartbeat_at"] = None
+        owner_control = self.get_scheduler(organization_id=organization_id)
+        evidence = build_scheduler_evidence(
+            owner_control=owner_control,
+            execution_rows=execution_rows,
+        )
+        # Owner presence stamps are never promoted as worker heartbeats.
+        scheduler = {
+            "organization_id": organization_id,
+            "paused": evidence["paused"],
+            "last_heartbeat_at": evidence["last_heartbeat_at"],
+            "next_run_at": evidence["next_run_at"],
+            "updated_at": owner_control.get("updated_at"),
+            "dispatch_authorized": False,
+            "heartbeat_source": evidence["heartbeat_source"],
+            "next_run_source": evidence["next_run_source"],
+            "last_execution": evidence["last_execution"],
+            "running": evidence["running"],
+            "progress": evidence["progress"],
+            "failure_count": evidence["failure_count"],
+            "success_count": evidence["success_count"],
+            "recent_failures": evidence["recent_failures"],
+            "execution_records_observed": evidence["execution_records_observed"],
+            "worker_activity_verified": evidence["worker_activity_verified"],
+            "owner_refresh_is_not_worker_heartbeat": True,
+        }
+        durability = postgres_storage_durability() if self.postgres else storage_durability_for_path(self.path)
         return {
             "schema_version": 1,
             "mode": "read_only_owner_ops",
             "dispatch_authorized": False,
             "external_actions_authorized": False,
             "payment_writes_authorized": False,
-            "storage_durability": ("postgresql_unverified" if self.postgres else storage_durability_for_path(self.path)),
+            "storage_backend": "postgresql" if self.postgres else "sqlite",
+            "storage_durability": durability,
             "comment_count": len(comments),
             "assignment_count": len(assignments),
             "audit_count": len(events),
@@ -433,4 +584,5 @@ class OwnerOpsStore:
             "assignments": assignments,
             "events": events,
             "scheduler": scheduler,
+            "scheduler_evidence": evidence,
         }

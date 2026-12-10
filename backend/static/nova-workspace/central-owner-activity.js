@@ -577,15 +577,41 @@
     const data = result.data;
     if (data?.schema_version !== 1 || data.dispatch_authorized !== false) { schedulerOut.textContent = "Scheduler controls unavailable."; return; }
     const control = data.scheduler || {};
-    const durabilityLines = data.storage_durability === "ephemeral"
+    const evidence = data.scheduler_evidence || {};
+    if (control.owner_refresh_is_not_worker_heartbeat !== true && evidence.owner_refresh_is_not_worker_heartbeat !== true) {
+      schedulerOut.textContent = "Scheduler controls unavailable.";
+      return;
+    }
+    const durability = data.storage_durability;
+    const durabilityLines = durability === "ephemeral"
       ? ["Storage durability: ephemeral (comments and assignments may not survive restarts)."]
-      : (data.storage_durability === "persistent" ? ["Storage durability: persistent."] : []);
+      : (durability === "postgresql"
+        ? ["Storage durability: postgresql (verified)."]
+        : (durability === "postgresql_unverified"
+          ? ["Storage durability: postgresql_unverified (schema ready; restart acceptance pending)."]
+          : (durability === "persistent" ? ["Storage durability: persistent."] : [])));
+    const lastExec = control.last_execution;
+    const lastExecLine = lastExec && typeof lastExec === "object"
+      ? ("Last execution: " + (lastExec.job || "unknown") + " / " + (lastExec.status || "unknown") + " @ " + (lastExec.finished_at || lastExec.started_at || "unknown"))
+      : "Last execution: none observed";
+    const progress = control.progress;
+    const progressLine = progress && typeof progress === "object"
+      ? ("Progress: observed=" + (progress.observed ?? "n/a") + " qualified=" + (progress.qualified ?? "n/a") + " held=" + (progress.held ?? "n/a") + " errors=" + (progress.errors ?? "n/a"))
+      : "Progress: none recorded";
     schedulerOut.textContent = [
       "Scheduler controls — recording only",
       ...durabilityLines,
       "Paused: " + (control.paused === true ? "yes" : "no"),
       "Last heartbeat: " + (control.last_heartbeat_at || "none"),
+      "Heartbeat source: " + (control.heartbeat_source || evidence.heartbeat_source || "none"),
+      lastExecLine,
       "Next run recorded: " + (control.next_run_at || "none"),
+      "Next run source: " + (control.next_run_source || evidence.next_run_source || "none"),
+      "Running now: " + (control.running === true ? "yes" : "no"),
+      progressLine,
+      "Failures observed: " + (typeof control.failure_count === "number" ? control.failure_count : 0),
+      "Worker activity verified: " + (control.worker_activity_verified === true ? "yes" : "no"),
+      "Owner refresh is not a worker heartbeat: true",
       "Dispatch authorized: false"
     ].join("\n");
   }

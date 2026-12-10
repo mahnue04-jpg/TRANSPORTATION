@@ -8,12 +8,17 @@ def test_directory_defaults_to_disabled_health_and_separate_commercial_flags():
     payload = build_product_directory(enable_health_checks=False)
     assert payload["schema_version"] == 1
     assert payload["mock_metrics_as_live"] is False
+    assert payload["least_privilege_product_integration"] is True
+    assert payload["voiceledger_offline_financial_privacy"] is True
     ids = {row["id"] for row in payload["products"]}
     assert {"voiceledger-personal", "voiceledger-business", "nova-operations-agent", "cfss-budget-copilot"} <= ids
     personal = next(row for row in payload["products"] if row["id"] == "voiceledger-personal")
     assert personal["commercial_sales_enabled"] is False
     assert "sales disabled" in personal["commercial_availability"]
     assert personal["connection_health"] == "CHECK_DISABLED"
+    assert personal["offline_financial_privacy"] is True
+    assert personal["financial_payload_requested"] is False
+    assert personal["commercial_independent_of_connection_health"] is True
     wealth = next(row for row in payload["products"] if row["id"] == "wealth-intelligence")
     assert wealth["connection_health"] == "NOT_APPLICABLE"
 

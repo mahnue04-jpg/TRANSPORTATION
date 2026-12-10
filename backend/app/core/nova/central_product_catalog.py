@@ -299,7 +299,7 @@ def build_product_directory(*, enable_health_checks=False, fetcher=None, now=Non
                 except (OSError, ValueError, TypeError, HTTPError, URLError, TimeoutError):
                     health = "UNREACHABLE"
                     checked_at = stamp
-        products.append({
+        entry = {
             "id": commercial_row["id"],
             "name": commercial_row["name"],
             "commercial_availability": commercial_row["commercial_availability"],
@@ -309,12 +309,20 @@ def build_product_directory(*, enable_health_checks=False, fetcher=None, now=Non
             "public_href": commercial_row["public_href"],
             "workspace_anchor": commercial_row["workspace_anchor"],
             "notes": commercial_row["notes"],
-        })
+            "commercial_independent_of_connection_health": True,
+        }
+        if commercial_row["id"] in VOICELEDGER_PRODUCT_IDS:
+            # Offline financial privacy: never request ledger contents for directory health.
+            entry["offline_financial_privacy"] = True
+            entry["financial_payload_requested"] = False
+        products.append(entry)
     return {
         "schema_version": 1,
         "mode": "read_only_product_directory",
         "generated_at": stamp,
         "mock_metrics_as_live": False,
         "owner_authentication_performed": False,
+        "least_privilege_product_integration": True,
+        "voiceledger_offline_financial_privacy": True,
         "products": products,
     }

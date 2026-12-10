@@ -117,3 +117,69 @@ def test_summary_and_heartbeat_recording(store: OwnerOpsStore):
     assert again["dispatch_authorized"] is False
     assert again["paused"] is True
     assert store.summary(organization_id="org-a", owner_user_id="user-a")["scheduler"]["last_heartbeat_at"] is None
+
+
+def test_summary_uses_execution_ledger_not_owner_heartbeat(store: OwnerOpsStore):
+    store.set_scheduler(
+        organization_id="org-a",
+        actor_user_id="user-a",
+        paused=True,
+        next_run_at="2026-12-11T18:00:00+00:00",
+    )
+    store.record_scheduler_heartbeat(organization_id="org-a")
+    rows = [{
+        "job": "website_audit",
+        "period": "2026-12-10",
+        "run_id": "abc123",
+        "status": "SUCCEEDED",
+        "started_at": "2026-12-10T11:00:00+00:00",
+        "finished_at": "2026-12-10T12:00:00+00:00",
+        "summary": {"observed": 2, "qualified": 1, "held": 0, "errors": 0},
+    }, {
+        "job": "sam_discovery",
+        "period": "2026-12-09",
+        "run_id": "def456",
+        "status": "FAILED",
+        "started_at": "2026-12-09T10:00:00+00:00",
+        "finished_at": "2026-12-09T10:05:00+00:00",
+        "summary": {"observed": 0, "qualified": 0, "held": 0, "errors": 1},
+    }]
+    summary = store.summary(organization_id="org-a", owner_user_id="user-a", execution_rows=rows)
+    scheduler = summary["scheduler"]
+    assert scheduler["paused"] is True
+    assert scheduler["last_heartbeat_at"] == "2026-12-10T12:00:00+00:00"
+    assert scheduler["heartbeat_source"] == "execution_ledger"
+    assert scheduler["last_execution"]["job"] == "website_audit"
+    assert scheduler["failure_count"] == 1
+    assert scheduler["worker_activity_verified"] is True
+    assert scheduler["owner_refresh_is_not_worker_heartbeat"] is True
+    assert scheduler["next_run_at"] == "2026-12-11T18:00:00+00:00"
+    assert summary["scheduler_evidence"]["dispatch_authorized"] is False
+
+
+def test_postgres_dsn_requires_staging_confirmation(monkeypatch):
+    from app.core.nova.central_owner_ops import validate_owner_ops_postgres_dsn
+    dsn = "postgresql://owner_ops:secret@db.example/nova_central_ops"
+    monkeypatch.setenv("APP_ENV", "staging")
+    monkeypatch.setenv("AMICOR_ENVIRONMENT", "staging")
+    monkeypatch.delenv("NOVA_CENTRAL_OWNER_OPS_POSTGRES_CONFIRMED", raising=False)
+    with pytest.raises(ValueError, match="staging confirmation"):
+        validate_owner_ops_postgres_dsn(dsn)
+    monkeypatch.setenv("NOVA_CENTRAL_OWNER_OPS_POSTGRES_CONFIRMED", "true")
+    monkeypatch.setenv("NOVA_CENTRAL_OWNER_OPS_POSTGRES_HOST", "db.example")
+    monkeypatch.setenv("NOVA_CENTRAL_OWNER_OPS_POSTGRES_DATABASE", "nova_central_ops")
+    monkeypatch.setenv("NOVA_CENTRAL_OWNER_OPS_POSTGRES_USER", "owner_ops")
+    assert validate_owner_ops_postgres_dsn(dsn) == dsn
+    with pytest.raises(ValueError, match="customer"):
+        validate_owner_ops_postgres_dsn("postgresql://u:p@prod-customer.db/x")
+    monkeypatch.setenv("APP_ENV", "production")
+    with pytest.raises(ValueError, match="production"):
+        validate_owner_ops_postgres_dsn(dsn)
+
+
+def test_postgres_durability_flag(monkeypatch):
+    from app.core.nova.central_owner_ops import postgres_storage_durability
+    monkeypatch.delenv("NOVA_CENTRAL_OWNER_OPS_POSTGRES_VERIFIED", raising=False)
+    assert postgres_storage_durability() == "postgresql_unverified"
+    monkeypatch.setenv("NOVA_CENTRAL_OWNER_OPS_POSTGRES_VERIFIED", "true")
+    assert postgres_storage_durability() == "postgresql"
