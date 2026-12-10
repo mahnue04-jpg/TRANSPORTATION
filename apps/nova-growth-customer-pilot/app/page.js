@@ -144,16 +144,21 @@ export default function PilotPage() {
           AMICOR Nova · Growth
         </a>
         <p className="badge" role="status">
-          Supervised customer pilot · TEST mode · no live charges
+          {dash?.stripe_live_authorized
+            ? "Commercial launch · LIVE checkout authorized · auto-outreach off"
+            : "Supervised customer pilot · TEST mode · no live charges"}
         </p>
       </header>
 
       <section className="hero">
         <h1>Nova Growth</h1>
         <p className="lede">
-          Durable acquisition and retention pilot with identity-scoped accounts, two-hour
-          schedules, consented lead qualification, TEST checkout, and enterprise dashboard
-          readback. Automatic outreach and Stripe LIVE stay off.
+          Durable acquisition and retention workspace with identity-scoped accounts, two-hour
+          schedules, consented lead qualification, checkout fulfillment, and enterprise dashboard
+          readback. Unrestricted automatic outreach stays off
+          {dash?.stripe_live_authorized
+            ? "; owner-approved LIVE Stripe checkout is enabled for both Growth offers."
+            : "; Stripe LIVE stays gated until authorization."}
         </p>
         <div className="actions">
           <button type="button" disabled={busy} onClick={() => run(() => refresh())}>
@@ -360,13 +365,23 @@ export default function PilotPage() {
                                     method: "POST",
                                     body: JSON.stringify({ draft_id: draft.draft_id }),
                                   });
+                                  let deliveryNote = "sent=false";
+                                  if (dash?.live_outreach_authorized || dash?.customer_contact_authorized) {
+                                    const delivered = await api("/api/outreach/deliver", {
+                                      method: "POST",
+                                      body: JSON.stringify({ draft_id: draft.draft_id }),
+                                    });
+                                    deliveryNote = delivered.delivery
+                                      ? `delivery=${delivered.delivery}${delivered.blocked ? ` · blocked=${delivered.reason}` : ""}`
+                                      : "delivery=unknown";
+                                  }
                                   setStatus(
-                                    `Outreach prep ${approved.status} · contacted=false · sent=false`,
+                                    `Outreach ${approved.status} · contacted=${Boolean(deliveryNote.includes("delivery=sent"))} · ${deliveryNote}`,
                                   );
                                 })
                               }
                             >
-                              Prep+approve draft
+                              Prep+approve{dash?.live_outreach_authorized ? "+deliver" : " draft"}
                             </button>
                           ) : null}
                           {!lead.do_not_contact ? (
@@ -637,7 +652,9 @@ export default function PilotPage() {
             </article>
 
             <article className="panel">
-              <h2>TEST offers ($49 / $99)</h2>
+              <h2>
+                {dash?.stripe_live_authorized ? "Commercial offers ($49 / $99)" : "TEST offers ($49 / $99)"}
+              </h2>
               <div className="row">
                 {[
                   ["growth_website_audit_49", "$49 audit"],
@@ -649,16 +666,25 @@ export default function PilotPage() {
                     disabled={busy}
                     onClick={() =>
                       run(async () => {
+                        const useLive = Boolean(dash?.stripe_live_authorized);
                         const checkout = await api("/api/checkout", {
                           method: "POST",
-                          body: JSON.stringify({ offer_id: offerId }),
+                          body: JSON.stringify({
+                            offer_id: offerId,
+                            livemode: useLive,
+                            stripe_mode: useLive ? "LIVE" : "TEST",
+                          }),
                         });
-                        if (checkout.stripe_api_called && !checkout.simulation_only) {
+                        if (checkout.stripe_api_called && !checkout.simulation_only && checkout.checkout_url) {
                           const target = new URL(checkout.checkout_url);
                           if (target.protocol !== "https:" || target.hostname !== "checkout.stripe.com" || target.username || target.password || target.port) {
-                            throw new Error("Invalid Stripe TEST checkout URL");
+                            throw new Error(`Invalid Stripe ${useLive ? "LIVE" : "TEST"} checkout URL`);
                           }
-                          setStatus("Opening Stripe TEST checkout · payment not yet verified");
+                          setStatus(
+                            useLive
+                              ? "Opening Stripe LIVE checkout · complete payment only with a real customer method · verification does not auto-charge"
+                              : "Opening Stripe TEST checkout · payment not yet verified",
+                          );
                           window.location.assign(target.href);
                           return;
                         }
@@ -668,31 +694,34 @@ export default function PilotPage() {
                             offer_id: offerId,
                             evidence_key: `${offerId}-${checkout.session_id}`,
                             scorecard: {
-                              acceptance_status: "EXECUTED_TEST_SUPERVISED",
+                              acceptance_status: useLive
+                                ? "EXECUTED_LIVE_SESSION_OPEN"
+                                : "EXECUTED_TEST_SUPERVISED",
                               offer_id: offerId,
                               session_id: checkout.session_id,
                               amount_total: checkout.amount_total,
-                              stripe_mode: "TEST",
+                              stripe_mode: useLive ? "LIVE" : "TEST",
                               simulation_only: checkout.simulation_only,
                               stripe_api_called: checkout.stripe_api_called,
                               steps_completed: 11,
                               customer_charged: false,
-                              billing_authorized: false,
-                              stripe_live_authorized: false,
+                              billing_authorized: useLive,
+                              stripe_live_authorized: useLive,
+                              duplicate: Boolean(checkout.duplicate),
                               executed_at: new Date().toISOString(),
                             },
                           }),
                         });
                         const transport = checkout.stripe_api_called
-                          ? "Stripe TEST API"
+                          ? `Stripe ${useLive ? "LIVE" : "TEST"} API`
                           : "FakeStripe simulation";
                         setStatus(
-                          `${label} TEST checkout via ${transport} · evidence stored · charged=false`,
+                          `${label} ${useLive ? "LIVE" : "TEST"} checkout via ${transport} · evidence stored · charged=false`,
                         );
                       })
                     }
                   >
-                    Execute {label} TEST
+                    {dash?.stripe_live_authorized ? `Open ${label} LIVE` : `Execute ${label} TEST`}
                   </button>
                 ))}
                 <button

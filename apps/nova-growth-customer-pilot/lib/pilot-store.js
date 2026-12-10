@@ -3,7 +3,17 @@ import { sql } from "./db.js";
 import { DEPLOY_BUILT_AT, DEPLOY_SHA, DEPLOY_SHA_SHORT } from "./deploy-meta.js";
 import { exposeError } from "./errors.js";
 import { requireBoundedString, sealScorecard } from "./fields.js";
-import { createTestCheckoutSession, isKnownOffer } from "./stripe.js";
+import {
+  outreachDeliveryAuthorized,
+  killSwitchEngaged,
+} from "./outreach-delivery.js";
+import {
+  createLiveCheckoutSession,
+  createTestCheckoutSession,
+  isKnownOffer,
+  liveBillingAuthorized,
+  OFFER_PRICES,
+} from "./stripe.js";
 
 const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
 const LIMITS = Object.freeze({
@@ -236,11 +246,11 @@ export async function dashboard(identity) {
     activity,
     enterprise_readback: enterprise,
     prospect_taxonomy: taxonomy,
-    live_outreach_authorized: false,
+    live_outreach_authorized: outreachDeliveryAuthorized() && !killSwitchEngaged(),
     automatic_outreach_authorized: false,
-    stripe_live_authorized: false,
-    billing_authorized: false,
-    customer_contact_authorized: false,
+    stripe_live_authorized: liveBillingAuthorized(),
+    billing_authorized: liveBillingAuthorized(),
+    customer_contact_authorized: outreachDeliveryAuthorized() && !killSwitchEngaged(),
   };
 }
 
@@ -805,7 +815,7 @@ export async function prepareOutreachDraft(identity, { contactId, subject, body 
   };
 }
 
-/** Owner approves a prepared draft. Still does not send. Idempotent on re-approve. */
+/** Owner approves a prepared draft. Does not send until deliverOutreachDraft. Idempotent. */
 export async function approveOutreachDraft(identity, { draftId }) {
   const account = await requireLiveAccount(identity);
   const current = await sql(
@@ -813,20 +823,31 @@ export async function approveOutreachDraft(identity, { draftId }) {
     [account.org_id, draftId],
   );
   if (!current[0]) throw exposeError("Draft not found or not preparable", 404);
+  if (current[0].status === "sent") {
+    return {
+      draft_id: draftId,
+      status: "sent",
+      customer_contacted: true,
+      automatic_outreach_authorized: false,
+      delivery: "sent",
+      duplicate: true,
+    };
+  }
   if (current[0].status === "owner_approved_ready_to_send") {
     return {
       draft_id: draftId,
       status: "owner_approved_ready_to_send",
       customer_contacted: false,
       automatic_outreach_authorized: false,
-      delivery: "owner_approved_not_sent",
+      delivery: current[0].delivery_status || "owner_approved_not_sent",
       duplicate: true,
     };
   }
   if (current[0].status !== "prepared") throw exposeError("Draft not found or not preparable", 404);
   const rows = await sql(
     `update pilot_outreach_drafts
-     set status='owner_approved_ready_to_send', owner_approved_at=now()
+     set status='owner_approved_ready_to_send', owner_approved_at=now(),
+         delivery_status=coalesce(nullif(delivery_status,''), 'owner_approved_not_sent')
      where org_id=$1 and id=$2 and status='prepared'
      returning *`,
     [account.org_id, draftId],
@@ -837,19 +858,19 @@ export async function approveOutreachDraft(identity, { draftId }) {
       `select * from pilot_outreach_drafts where org_id=$1 and id=$2`,
       [account.org_id, draftId],
     );
-    if (again[0]?.status === "owner_approved_ready_to_send") {
+    if (again[0]?.status === "owner_approved_ready_to_send" || again[0]?.status === "sent") {
       return {
         draft_id: draftId,
-        status: "owner_approved_ready_to_send",
-        customer_contacted: false,
+        status: again[0].status,
+        customer_contacted: again[0].status === "sent",
         automatic_outreach_authorized: false,
-        delivery: "owner_approved_not_sent",
+        delivery: again[0].delivery_status || "owner_approved_not_sent",
         duplicate: true,
       };
     }
     throw exposeError("Draft not found or not preparable", 404);
   }
-  await addActivity(account.org_id, "outreach_approve", "Owner approved outreach draft (not sent)", {
+  await addActivity(account.org_id, "outreach_approve", "Owner approved outreach draft (awaiting controlled delivery)", {
     draft_id: draftId,
     delivery: "owner_approved_not_sent",
   });
@@ -859,6 +880,132 @@ export async function approveOutreachDraft(identity, { draftId }) {
     customer_contacted: false,
     automatic_outreach_authorized: false,
     delivery: "owner_approved_not_sent",
+    duplicate: false,
+  };
+}
+
+/**
+ * Deliver one owner-approved outreach draft. Requires delivery authorization + provider.
+ * Prevents duplicate sends. Never enables unrestricted automatic outreach.
+ */
+export async function deliverOutreachDraft(identity, { draftId }) {
+  const account = await requireLiveAccount(identity);
+  const { deliverOwnerApprovedMessage } = await import("./outreach-delivery.js");
+  const { isPlaceholderEmail, resolveSyntheticFlag } = await import("./prospect-policy.js");
+
+  const rows = await sql(
+    `select d.*, l.email, l.name, l.company, l.do_not_contact, l.synthetic, l.public_source_id
+     from pilot_outreach_drafts d
+     join pilot_leads l on l.id = d.contact_id
+     where d.org_id=$1 and d.id=$2`,
+    [account.org_id, draftId],
+  );
+  const draft = rows[0];
+  if (!draft) throw exposeError("Draft not found", 404);
+
+  if (draft.status === "sent" || draft.delivery_status === "sent") {
+    return {
+      draft_id: draftId,
+      status: "sent",
+      delivery: "sent",
+      customer_contacted: true,
+      automatic_outreach_authorized: false,
+      duplicate: true,
+      provider: draft.delivery_provider || null,
+      reference: draft.delivery_reference || null,
+    };
+  }
+  if (draft.status !== "owner_approved_ready_to_send") {
+    throw exposeError("Draft is not owner-approved for delivery", 409);
+  }
+  if (draft.do_not_contact) {
+    throw exposeError("Contact opted out", 403);
+  }
+  if (
+    isPlaceholderEmail(draft.email) ||
+    resolveSyntheticFlag({
+      name: draft.name,
+      email: draft.email,
+      company: draft.company,
+      isSynthetic: draft.synthetic,
+    })
+  ) {
+    throw exposeError("Invalid or fictional contact suppressed", 403);
+  }
+
+  // Duplicate outreach protection: one sent draft per contact.
+  const prior = await sql(
+    `select id from pilot_outreach_drafts
+     where org_id=$1 and contact_id=$2 and status='sent' and id<>$3
+     limit 1`,
+    [account.org_id, draft.contact_id, draftId],
+  );
+  if (prior[0]) {
+    throw exposeError("Duplicate outreach blocked for this contact", 409);
+  }
+
+  const result = await deliverOwnerApprovedMessage({
+    to: draft.email,
+    subject: draft.subject,
+    body: draft.body,
+    draftId,
+    orgId: account.org_id,
+  });
+
+  if (!result.ok) {
+    await addActivity(account.org_id, "outreach_delivery_blocked", "Controlled outreach delivery blocked", {
+      draft_id: draftId,
+      reason: result.reason,
+      delivery: result.delivery,
+    });
+    return {
+      draft_id: draftId,
+      status: draft.status,
+      customer_contacted: false,
+      automatic_outreach_authorized: false,
+      delivery: result.delivery,
+      blocked: true,
+      reason: result.reason,
+      duplicate: false,
+    };
+  }
+
+  await sql(
+    `update pilot_outreach_drafts
+     set status='sent',
+         delivery_status='sent',
+         delivery_provider=$3,
+         delivery_reference=$4,
+         delivered_at=now(),
+         delivery_meta_json=$5::jsonb
+     where org_id=$1 and id=$2`,
+    [
+      account.org_id,
+      draftId,
+      result.provider,
+      result.reference,
+      JSON.stringify({
+        provider: result.provider,
+        reference: result.reference,
+        automatic_outreach_authorized: false,
+      }),
+    ],
+  );
+  await addActivity(account.org_id, "outreach_sent", "Owner-approved outreach delivered", {
+    draft_id: draftId,
+    delivery: "sent",
+    provider: result.provider,
+    reference: result.reference,
+    customer_contacted: true,
+  });
+  return {
+    draft_id: draftId,
+    status: "sent",
+    delivery: "sent",
+    customer_contacted: true,
+    automatic_outreach_authorized: false,
+    provider: result.provider,
+    reference: result.reference,
     duplicate: false,
   };
 }
@@ -1416,51 +1563,106 @@ export async function storeAcceptance(identity, { offerId, evidenceKey, scorecar
   };
 }
 
-export async function createCheckout(identity, { offerId, successUrl, cancelUrl }) {
+export async function createCheckout(identity, { offerId, successUrl, cancelUrl, livemode = false }) {
   const account = await requireLiveAccount(identity);
   if (!isKnownOffer(offerId)) throw exposeError("Unknown offer", 400);
   await assertUnderLimit(account.org_id, "pilot_checkouts", LIMITS.checkouts);
   const requestId = id("req");
-  const session = await createTestCheckoutSession({
-    offerId,
-    orgId: account.org_id,
-    requestId,
-    successUrl,
-    cancelUrl,
-  });
+  const wantLive = Boolean(livemode);
+
+  // Duplicate-payment protection: block a second open/paid LIVE checkout for same offer while one is unpaid/open or already paid.
+  if (wantLive) {
+    const existing = await sql(
+      `select session_id, status, payment_status from pilot_checkouts
+       where org_id=$1 and offer_id=$2 and stripe_mode='LIVE'
+         and (
+           (status in ('open','complete','reconciled') and payment_status in ('unpaid','paid'))
+         )
+       order by created_at desc limit 1`,
+      [account.org_id, offerId],
+    );
+    if (existing[0] && existing[0].payment_status === "paid") {
+      throw exposeError("Duplicate LIVE payment blocked for this offer", 409);
+    }
+    if (existing[0] && existing[0].status === "open" && existing[0].payment_status === "unpaid") {
+      return {
+        offer_id: offerId,
+        session_id: existing[0].session_id,
+        checkout_url: null,
+        amount_total: OFFER_PRICES[offerId],
+        stripe_mode: "LIVE",
+        livemode: true,
+        simulation_only: false,
+        stripe_api_called: false,
+        billing_authorized: true,
+        stripe_live_authorized: true,
+        customer_charged: false,
+        duplicate: true,
+        status: "open",
+      };
+    }
+  }
+
+  const session = wantLive
+    ? await createLiveCheckoutSession({
+        offerId,
+        orgId: account.org_id,
+        requestId,
+        successUrl,
+        cancelUrl,
+      })
+    : await createTestCheckoutSession({
+        offerId,
+        orgId: account.org_id,
+        requestId,
+        successUrl,
+        cancelUrl,
+      });
   const simulationOnly = Boolean(session.simulation_only);
+  const stripeMode = wantLive ? "LIVE" : "TEST";
+  const meta = {
+    ...(session.metadata || {}),
+    stripe_mode: stripeMode,
+    stripe_live_authorized: wantLive ? "true" : "false",
+  };
   await sql(
     `insert into pilot_checkouts
-      (id, org_id, offer_id, session_id, status, payment_status, amount_total, simulation_only, metadata_json)
-     values ($1,$2,$3,$4,'open','unpaid',$5,$6,$7::jsonb)`,
+      (id, org_id, offer_id, session_id, status, payment_status, amount_total, simulation_only, stripe_mode, metadata_json)
+     values ($1,$2,$3,$4,'open','unpaid',$5,$6,$7,$8::jsonb)`,
     [
       id("co"),
       account.org_id,
       offerId,
       session.id,
-      session.amount_total,
+      session.amount_total ?? OFFER_PRICES[offerId],
       simulationOnly,
-      JSON.stringify(session.metadata || {}),
+      stripeMode,
+      JSON.stringify(meta),
     ],
   );
-  await addActivity(account.org_id, "checkout", `TEST checkout ${offerId}`, {
+  await addActivity(account.org_id, "checkout", `${stripeMode} checkout ${offerId}`, {
     session_id: session.id,
     amount_total: session.amount_total,
     simulation_only: simulationOnly,
     stripe_api_called: Boolean(session.stripe_api_called),
+    stripe_mode: stripeMode,
+    customer_charged: false,
   });
   return {
     offer_id: offerId,
     session_id: session.id,
     checkout_url: session.url,
-    amount_total: session.amount_total,
-    stripe_mode: "TEST",
-    livemode: false,
+    amount_total: session.amount_total ?? OFFER_PRICES[offerId],
+    stripe_mode: stripeMode,
+    livemode: wantLive,
     simulation_only: simulationOnly,
     stripe_api_called: Boolean(session.stripe_api_called),
-    billing_authorized: false,
-    stripe_live_authorized: false,
+    billing_authorized: wantLive,
+    stripe_live_authorized: wantLive,
     customer_charged: false,
+    live_price_id: session.live_price_id || null,
+    live_product_id: session.live_product_id || null,
+    duplicate: false,
   };
 }
 
@@ -1558,13 +1760,20 @@ export async function applySubscriptionWebhook({
 }
 
 /**
- * Signed-in reconcile: retrieve Stripe TEST session and durably mark checkout paid.
+ * Signed-in reconcile: retrieve Stripe TEST or LIVE session and durably mark checkout paid.
  * Prevents duplicate fulfillment when already reconciled for the same Stripe event/session.
  */
 export async function reconcileCheckout(identity, { sessionId }) {
   const account = await requireLiveAccount(identity);
   const sid = String(sessionId || "").trim();
-  if (!sid.startsWith("cs_test_")) throw exposeError("invalid_test_checkout_session_id", 400);
+  const isLiveSession = sid.startsWith("cs_live_");
+  const isTestSession = sid.startsWith("cs_test_");
+  if (!isLiveSession && !isTestSession) {
+    throw exposeError("invalid_checkout_session_id", 400);
+  }
+  if (isLiveSession && !liveBillingAuthorized()) {
+    throw exposeError("live_stripe_blocked", 403);
+  }
 
   let rows = await sql(
     `select * from pilot_checkouts where org_id=$1 and session_id=$2`,
@@ -1573,16 +1782,23 @@ export async function reconcileCheckout(identity, { sessionId }) {
   let row = rows[0];
 
   // If the durable row is missing (webhook never landed / prior host gate),
-  // import from Stripe TEST when metadata tenant matches this signed-in org.
+  // import from Stripe when metadata tenant matches this signed-in org.
   if (!row) {
-    const { retrieveTestCheckoutSession, assertReconcileSession, OFFER_PRICES, isKnownOffer } =
-      await import("./stripe.js");
+    const {
+      retrieveTestCheckoutSession,
+      retrieveLiveCheckoutSession,
+      assertReconcileSession,
+      OFFER_PRICES,
+      isKnownOffer,
+    } = await import("./stripe.js");
     let session;
     try {
-      session = await retrieveTestCheckoutSession(sid, { expandSubscription: true });
+      session = isLiveSession
+        ? await retrieveLiveCheckoutSession(sid, { expandSubscription: true })
+        : await retrieveTestCheckoutSession(sid, { expandSubscription: true });
     } catch (error) {
-      if (String(error?.message || "").includes("not bound")) {
-        throw exposeError("stripe_test_not_configured", 503);
+      if (String(error?.message || "").includes("not bound") || String(error?.message || "").includes("missing")) {
+        throw exposeError(isLiveSession ? "stripe_live_not_configured" : "stripe_test_not_configured", 503);
       }
       throw exposeError("stripe_retrieve_failed", 502);
     }
@@ -1596,14 +1812,16 @@ export async function reconcileCheckout(identity, { sessionId }) {
       offerId,
       orgId: account.org_id,
       expectedAmount,
+      allowLive: isLiveSession,
     });
     await assertUnderLimit(account.org_id, "pilot_checkouts", LIMITS.checkouts);
     const newId = id("co");
+    const stripeMode = isLiveSession ? "LIVE" : "TEST";
     await sql(
       `insert into pilot_checkouts
-        (id, org_id, offer_id, session_id, status, payment_status, amount_total, simulation_only, metadata_json)
-       values ($1,$2,$3,$4,'open','unpaid',$5,false,$6::jsonb)`,
-      [newId, account.org_id, offerId, sid, expectedAmount, JSON.stringify(meta)],
+        (id, org_id, offer_id, session_id, status, payment_status, amount_total, simulation_only, stripe_mode, metadata_json)
+       values ($1,$2,$3,$4,'open','unpaid',$5,false,$6,$7::jsonb)`,
+      [newId, account.org_id, offerId, sid, expectedAmount, stripeMode, JSON.stringify(meta)],
     );
     rows = await sql(`select * from pilot_checkouts where id=$1`, [newId]);
     row = rows[0];
@@ -1617,6 +1835,7 @@ export async function reconcileCheckout(identity, { sessionId }) {
       typeof row.metadata_json === "string"
         ? JSON.parse(row.metadata_json || "{}")
         : row.metadata_json || {};
+    const stripeMode = row.stripe_mode || (isLiveSession ? "LIVE" : "TEST");
     return {
       status: "duplicate",
       session_id: sid,
@@ -1630,25 +1849,32 @@ export async function reconcileCheckout(identity, { sessionId }) {
       subscription_id: paidMeta.subscription_id || null,
       subscription_status: paidMeta.subscription_status || null,
       reconcile_source: paidMeta.reconcile_source || "already_reconciled",
-      stripe_mode: "TEST",
+      stripe_mode: stripeMode,
       verified: true,
-      customer_charged: false,
-      billing_authorized: false,
-      stripe_live_authorized: false,
+      customer_charged: stripeMode === "LIVE",
+      billing_authorized: stripeMode === "LIVE",
+      stripe_live_authorized: stripeMode === "LIVE",
     };
   }
 
-  const { retrieveTestCheckoutSession, assertReconcileSession, OFFER_PRICES } = await import(
-    "./stripe.js"
-  );
+  const {
+    retrieveTestCheckoutSession,
+    retrieveLiveCheckoutSession,
+    assertReconcileSession,
+    OFFER_PRICES,
+  } = await import("./stripe.js");
   let session;
   try {
-    session = await retrieveTestCheckoutSession(sid, {
-      expandSubscription: row.offer_id === "growth_monthly_marketing_99",
-    });
+    session = isLiveSession
+      ? await retrieveLiveCheckoutSession(sid, {
+          expandSubscription: row.offer_id === "growth_monthly_marketing_99",
+        })
+      : await retrieveTestCheckoutSession(sid, {
+          expandSubscription: row.offer_id === "growth_monthly_marketing_99",
+        });
   } catch (error) {
-    if (String(error?.message || "").includes("not bound")) {
-      throw exposeError("stripe_test_not_configured", 503);
+    if (String(error?.message || "").includes("not bound") || String(error?.message || "").includes("missing")) {
+      throw exposeError(isLiveSession ? "stripe_live_not_configured" : "stripe_test_not_configured", 503);
     }
     throw exposeError("stripe_retrieve_failed", 502);
   }
@@ -1657,6 +1883,7 @@ export async function reconcileCheckout(identity, { sessionId }) {
     offerId: row.offer_id,
     orgId: account.org_id,
     expectedAmount: row.amount_total ?? OFFER_PRICES[row.offer_id],
+    allowLive: isLiveSession,
   });
 
   const eventId = `reconcile_${sid}`;
@@ -1703,21 +1930,30 @@ export async function reconcileCheckout(identity, { sessionId }) {
       metadata: { reconcile_source: reconcileSource },
     });
   }
-  await addActivity(account.org_id, "reconcile", "TEST checkout reconciled from Stripe", {
-    session_id: sid,
-    offer_id: row.offer_id,
-    amount_total: verified.amountTotal,
-    subscription_id: verified.subscriptionId,
-    subscription_status: verified.subscriptionStatus,
-    reconcile_source: reconcileSource,
-  });
+  const stripeMode = isLiveSession ? "LIVE" : "TEST";
+  await addActivity(
+    account.org_id,
+    "reconcile",
+    `${stripeMode} checkout reconciled from Stripe`,
+    {
+      session_id: sid,
+      offer_id: row.offer_id,
+      amount_total: verified.amountTotal,
+      subscription_id: verified.subscriptionId,
+      subscription_status: verified.subscriptionStatus,
+      reconcile_source: reconcileSource,
+      stripe_mode: stripeMode,
+    },
+  );
 
   try {
     await storeAcceptance(identity, {
       offerId: row.offer_id,
       evidenceKey: `${row.offer_id}-${sid}-reconciled`,
       scorecard: {
-        acceptance_status: "EXECUTED_TEST_CHECKOUT_VERIFIED",
+        acceptance_status: isLiveSession
+          ? "EXECUTED_LIVE_CHECKOUT_VERIFIED"
+          : "EXECUTED_TEST_CHECKOUT_VERIFIED",
         offer_id: row.offer_id,
         session_id: sid,
         amount_total: verified.amountTotal,
@@ -1725,11 +1961,11 @@ export async function reconcileCheckout(identity, { sessionId }) {
         mode: verified.mode,
         subscription_id: verified.subscriptionId || null,
         subscription_status: verified.subscriptionStatus || null,
-        stripe_mode: "TEST",
+        stripe_mode: stripeMode,
         reconcile_source: reconcileSource,
-        customer_charged: false,
-        billing_authorized: false,
-        stripe_live_authorized: false,
+        customer_charged: isLiveSession,
+        billing_authorized: isLiveSession,
+        stripe_live_authorized: isLiveSession,
         executed_at: new Date().toISOString(),
       },
     });
@@ -1748,12 +1984,12 @@ export async function reconcileCheckout(identity, { sessionId }) {
     payment_status: verified.paymentStatus,
     subscription_id: verified.subscriptionId,
     subscription_status: verified.subscriptionStatus,
-    stripe_mode: "TEST",
-    livemode: false,
+    stripe_mode: stripeMode,
+    livemode: isLiveSession,
     verified: true,
-    customer_charged: false,
-    billing_authorized: false,
-    stripe_live_authorized: false,
+    customer_charged: isLiveSession,
+    billing_authorized: isLiveSession,
+    stripe_live_authorized: isLiveSession,
     reconcile_source: reconcileSource,
   };
 }

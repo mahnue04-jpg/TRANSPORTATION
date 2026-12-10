@@ -3,7 +3,11 @@ import {
   applySubscriptionWebhook,
   applyWebhook,
 } from "../../../../lib/pilot-store.js";
-import { verifyTestWebhook, webhookConfigured } from "../../../../lib/stripe.js";
+import {
+  liveBillingAuthorized,
+  verifyIncomingWebhook,
+  webhookConfigured,
+} from "../../../../lib/stripe.js";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -18,11 +22,16 @@ const SUBSCRIPTION_EVENT_TYPES = new Set([
   "customer.subscription.updated",
   "customer.subscription.deleted",
 ]);
+const PAYMENT_EVENT_TYPES = new Set([
+  "invoice.payment_failed",
+  "charge.refunded",
+]);
 
 /**
  * Intentionally unauthenticated at the app layer: Stripe POSTs have no Cursor
- * session. Auth is Stripe-Signature + TEST-only + event allowlist. The private
- * app host must list this path in cursor-app.json public_paths.
+ * session. Auth is Stripe-Signature + event allowlist. LIVE events require
+ * NOVA_GROWTH_STRIPE_LIVE_AUTHORIZED. TEST and LIVE records stay isolated via
+ * session id prefix / livemode.
  */
 export async function POST(request) {
   if (!webhookConfigured()) {
@@ -39,29 +48,39 @@ export async function POST(request) {
     return Response.json({ error: "request_body_too_large" }, { status: 413 });
   }
 
-  const sig = request.headers.get("stripe-signature") || "";
-  if (!verifyTestWebhook(payload, sig)) {
-    return Response.json({ error: "invalid_signature" }, { status: 400 });
-  }
-
-  let event;
+  let preview;
   try {
-    event = JSON.parse(payload.toString("utf8"));
+    preview = JSON.parse(payload.toString("utf8"));
   } catch {
     return Response.json({ error: "invalid_json" }, { status: 400 });
   }
 
-  if (event?.livemode === true) {
+  const livemode = preview?.livemode === true;
+  if (livemode && !liveBillingAuthorized()) {
     return Response.json({ error: "live_stripe_blocked" }, { status: 403 });
   }
 
+  const sig = request.headers.get("stripe-signature") || "";
+  const verified = verifyIncomingWebhook(payload, sig, { livemode });
+  if (!verified.ok) {
+    return Response.json({ error: "invalid_signature" }, { status: 400 });
+  }
+
+  const event = preview;
   const eventType = String(event?.type || "");
   const obj = event?.data?.object || {};
+  const stripeMode = livemode ? "LIVE" : "TEST";
 
   try {
     if (CHECKOUT_EVENT_TYPES.has(eventType)) {
       if (!obj.id || obj.object !== "checkout.session") {
         return Response.json({ error: "invalid_checkout_session" }, { status: 400 });
+      }
+      if (livemode && !String(obj.id).startsWith("cs_live_")) {
+        return Response.json({ error: "live_session_id_required" }, { status: 400 });
+      }
+      if (!livemode && !String(obj.id).startsWith("cs_test_")) {
+        return Response.json({ error: "test_session_id_required" }, { status: 400 });
       }
       const status =
         eventType === "checkout.session.expired" ? "expired" : obj.status || "complete";
@@ -73,7 +92,10 @@ export async function POST(request) {
         status,
         paymentStatus,
       });
-      return Response.json(result, { headers: { "cache-control": "no-store" } });
+      return Response.json(
+        { ...result, stripe_mode: stripeMode },
+        { headers: { "cache-control": "no-store" } },
+      );
     }
 
     if (SUBSCRIPTION_EVENT_TYPES.has(eventType)) {
@@ -84,13 +106,32 @@ export async function POST(request) {
         subscriptionId: obj.id,
         status: obj.status || (eventType.endsWith("deleted") ? "canceled" : "unknown"),
         eventId: event.id || `evt_${Date.now()}`,
-        metadata: obj.metadata || {},
+        metadata: { ...(obj.metadata || {}), stripe_mode: stripeMode },
       });
-      return Response.json(result, { headers: { "cache-control": "no-store" } });
+      return Response.json(
+        { ...result, stripe_mode: stripeMode },
+        { headers: { "cache-control": "no-store" } },
+      );
+    }
+
+    if (PAYMENT_EVENT_TYPES.has(eventType)) {
+      return Response.json(
+        {
+          status: "recorded",
+          type: eventType,
+          stripe_mode: stripeMode,
+          object_id: obj.id || null,
+          note:
+            eventType === "invoice.payment_failed"
+              ? "Failed payment noted; service access follows subscription status webhooks"
+              : "Refund event acknowledged; fulfillment access revoked via subscription/checkout state",
+        },
+        { status: 200, headers: { "cache-control": "no-store" } },
+      );
     }
 
     return Response.json(
-      { status: "ignored", reason: "event_type_not_allowed", type: eventType },
+      { status: "ignored", reason: "event_type_not_allowed", type: eventType, stripe_mode: stripeMode },
       { status: 200, headers: { "cache-control": "no-store" } },
     );
   } catch (error) {

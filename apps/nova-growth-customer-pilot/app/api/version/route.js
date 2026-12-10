@@ -1,10 +1,22 @@
 import { DEPLOY_BUILT_AT, DEPLOY_SHA, DEPLOY_SHA_SHORT } from "../../../lib/deploy-meta.js";
 import { withIdentity } from "../../../lib/http.js";
-import { stripeSecretConfigured, webhookConfigured } from "../../../lib/stripe.js";
+import {
+  killSwitchEngaged,
+  outreachDeliveryAuthorized,
+  outreachDeliveryConfigured,
+} from "../../../lib/outreach-delivery.js";
+import {
+  liveBillingAuthorized,
+  liveStripeConfigured,
+  stripeSecretConfigured,
+  webhookConfigured,
+} from "../../../lib/stripe.js";
 
 export async function GET(request) {
   return withIdentity(request, async () => {
     const stripe = stripeSecretConfigured();
+    const liveAuth = liveBillingAuthorized();
+    const outreachAuth = outreachDeliveryAuthorized() && !killSwitchEngaged();
     return {
       slug: "nova-growth-pilot",
       deploy_sha: DEPLOY_SHA,
@@ -18,11 +30,14 @@ export async function GET(request) {
       cron_secret_configured: Boolean(
         (process.env.CRON_SECRET || process.env.NOVA_GROWTH_CRON_SECRET || "").trim(),
       ),
-      stripe_live_authorized: false,
-      live_outreach_authorized: false,
+      stripe_live_authorized: liveAuth,
+      live_secret_configured: liveStripeConfigured(),
+      live_outreach_authorized: outreachAuth,
+      outreach_delivery_configured: outreachDeliveryConfigured(),
       automatic_outreach_authorized: false,
-      customer_contact_authorized: false,
-      billing_authorized: false,
+      customer_contact_authorized: outreachAuth,
+      billing_authorized: liveAuth,
+      kill_switch: killSwitchEngaged(),
     };
   });
 }
