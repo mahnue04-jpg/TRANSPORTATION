@@ -7,7 +7,7 @@
 <title>AMICOR Nova Workspace</title>
 <link href="/static/branding/favicon.ico" rel="icon" sizes="any"/>
 <link href="/static/branding/brand.css" rel="stylesheet"/>
-<link href="/static/nova-workspace/workspace.css?v=20261210.1" rel="stylesheet"/>
+<link href="/static/nova-workspace/workspace.css?v=20261210.2" rel="stylesheet"/>
 </head>
 <body>
 <header class="ws-header">
@@ -50,14 +50,23 @@
 <a href="#enterprise-automation">Scheduler</a>
 <a href="#owner-ops-leads">CRM/Leads</a>
 <a href="#owner-ops">Settings</a>
+<a href="#workspace-command" id="enterprise-nav-sign-in">Sign in / workspace</a>
+<button type="button" class="enterprise-nav-workspace-tools" id="legacy-workspace-toggle" aria-expanded="false" aria-controls="legacy-workspace-panel">Workspace tools</button>
 </nav>
 <div class="enterprise-main">
 <p class="brand-kicker">AMICOR NOVA / OWNER WORKSPACE</p><h2 id="enterprise-title">Unified Intelligence Dashboard</h2>
 <p>Professional enterprise development preview. Live customer and payment metrics are not connected to this overview.</p>
 <div class="enterprise-kpis" aria-label="Commercial metrics availability"><article><h3>Active leads</h3><p class="enterprise-value">—</p><small>Not verified here</small></article><article><h3>Qualified buyers</h3><p class="enterprise-value">—</p><small>Not verified here</small></article><article><h3>Search visibility</h3><p class="enterprise-value">—</p><small>Not verified here</small></article><article><h3>Revenue opportunities</h3><p class="enterprise-value">—</p><small>Not verified here</small></article><article><h3>New customers</h3><p class="enterprise-value">—</p><small>Not verified here</small></article><article><h3>Verified revenue</h3><p class="enterprise-value">—</p><small>Not verified here</small></article></div>
-<h3>Commercial engine overview</h3><ol class="enterprise-funnel"><li>Visitor<span>—</span></li><li>Lead<span>—</span></li><li>Qualified buyer<span>—</span></li><li>Checkout<span>—</span></li><li>Customer<span>—</span></li></ol>
+<h3>Commercial engine overview</h3>
+<ol class="enterprise-funnel enterprise-funnel-graph" aria-label="Commercial funnel stages">
+<li class="enterprise-funnel-stage" data-stage="visitor"><span class="enterprise-funnel-label">Visitor</span><span class="enterprise-funnel-value" aria-label="Not verified">—</span></li>
+<li class="enterprise-funnel-stage" data-stage="lead"><span class="enterprise-funnel-label">Lead</span><span class="enterprise-funnel-value" aria-label="Not verified">—</span></li>
+<li class="enterprise-funnel-stage" data-stage="qualified"><span class="enterprise-funnel-label">Qualified Buyer</span><span class="enterprise-funnel-value" aria-label="Not verified">—</span></li>
+<li class="enterprise-funnel-stage" data-stage="checkout"><span class="enterprise-funnel-label">Checkout</span><span class="enterprise-funnel-value" aria-label="Not verified">—</span></li>
+<li class="enterprise-funnel-stage" data-stage="customer"><span class="enterprise-funnel-label">Customer</span><span class="enterprise-funnel-value" aria-label="Not verified">—</span></li>
+</ol>
 <section aria-labelledby="enterprise-review-title"><h3 id="enterprise-review-title">Recorded commercial reviews</h3><p class="hint">Latest staging review per department; may contain supplied or simulated records. Not verified customer, search traffic or revenue figures. Refresh recorded activity to update.</p><pre id="enterprise-commercial-reviews" class="enterprise-activity-feed" role="status" aria-live="polite">Commercial review snapshots unavailable.</pre></section>
-<div class="enterprise-columns"><section id="enterprise-directory" aria-label="Product directory"><h3>Product &amp; intelligence modules</h3><div class="enterprise-modules" id="enterprise-module-grid" data-catalog-source="awaiting-auth">
+<div class="enterprise-columns"><section id="enterprise-directory" aria-label="Product directory"><h3>Product &amp; intelligence modules</h3><div class="enterprise-directory-layout"><div class="enterprise-modules" id="enterprise-module-grid" data-catalog-source="awaiting-auth">
 <article class="enterprise-module" id="module-central" data-product-id="central-intelligence"><h3>Central Intelligence</h3><p>Executive coordination</p><p class="enterprise-dual"><span class="enterprise-commercial">Availability: owner workspace</span><span class="enterprise-health" data-health="UNKNOWN">Connection: unknown until refresh</span></p><a href="#central-owner">Open workspace section</a></article>
 <article class="enterprise-module" id="module-commerce" data-product-id="commerce-intelligence"><h3>Commerce Intelligence</h3><p>Commercial execution records</p><p class="enterprise-dual"><span class="enterprise-commercial">Availability: staging ledger</span><span class="enterprise-health" data-health="UNKNOWN">Connection: unknown until refresh</span></p><a href="#central-growth-refresh">Open workspace section</a></article>
 <article class="enterprise-module" id="module-search" data-product-id="search-intelligence"><h3>Search Intelligence</h3><p>Search review activity</p><p class="enterprise-dual"><span class="enterprise-commercial">Availability: staging reviews</span><span class="enterprise-health" data-health="UNKNOWN">Connection: unknown until refresh</span></p><a href="#central-growth-jobs">Open workspace section</a></article>
@@ -81,8 +90,47 @@
 <article class="enterprise-module" id="module-farm" data-product-id="farm-app"><h3>AMICOR Farm App</h3><p>Concept</p><p class="enterprise-dual"><span class="enterprise-commercial">Commercial: coming soon</span><span class="enterprise-health" data-health="NOT_APPLICABLE">Connection: not applicable</span></p><span class="enterprise-state">Catalog only</span></article>
 <article class="enterprise-module" id="module-home" data-product-id="home-hub"><h3>Home Hub</h3><p>Future hardware</p><p class="enterprise-dual"><span class="enterprise-commercial">Commercial: not for sale</span><span class="enterprise-health" data-health="NOT_APPLICABLE">Connection: not applicable</span></p><span class="enterprise-state">Planned</span></article>
 <article class="enterprise-module" id="module-lifesaver" data-product-id="lifesaver"><h3>Lifesaver AI Care Cloud</h3><p>In development</p><p class="enterprise-dual"><span class="enterprise-commercial">Commercial: not for sale</span><span class="enterprise-health" data-health="NOT_APPLICABLE">Connection: not applicable</span></p><span class="enterprise-state">Catalog only</span></article>
-</div></section><aside aria-label="Operating status"><h3 id="enterprise-automation">Activity &amp; automation</h3><p>Live scheduler status not verified.</p><button type="button" class="secondary" id="enterprise-activity-refresh">Refresh recorded activity</button><p class="hint" id="enterprise-activity-status" role="status" aria-live="polite">No staging records requested.</p><dl class="enterprise-activity-counts"><dt>Completed records</dt><dd id="enterprise-activity-completed">—</dd><dt>Failed records</dt><dd id="enterprise-activity-failed">—</dd><dt>Running records</dt><dd id="enterprise-activity-running">—</dd></dl><pre id="enterprise-activity-feed" class="enterprise-activity-feed" aria-label="Recent staging assignments">No assignment records requested.</pre><a href="#central-growth-jobs">Detailed staging activity</a><h3 id="enterprise-revenue">Customer &amp; revenue pipeline</h3>
+</div>
+<aside id="enterprise-product-detail" class="enterprise-product-detail" aria-label="Selected module details" aria-live="polite">
+<h3 id="enterprise-product-detail-title">Module details</h3>
+<p class="hint" id="enterprise-product-detail-hint">Select a module card to inspect availability, commercial status, and connection health.</p>
+<p class="enterprise-product-detail-commercial" id="enterprise-product-detail-commercial" hidden></p>
+<p class="enterprise-product-detail-health" id="enterprise-product-detail-health" hidden></p>
+<p class="enterprise-product-detail-body" id="enterprise-product-detail-body"></p>
+<p class="enterprise-state" id="enterprise-product-detail-state" hidden></p>
+<p id="enterprise-product-detail-link" hidden></p>
+</aside>
+</div></section><aside class="enterprise-rail" aria-label="Operating status">
+<section class="enterprise-rail-section" aria-labelledby="enterprise-live-activity-title">
+<h3 id="enterprise-live-activity-title">Live activity</h3>
+<p class="hint">Staging assignment records only; not a live operations heartbeat.</p>
+<button type="button" class="secondary" id="enterprise-activity-refresh">Refresh recorded activity</button>
+<p class="hint" id="enterprise-activity-status" role="status" aria-live="polite">No staging records requested.</p>
+<dl class="enterprise-activity-counts"><dt>Completed records</dt><dd id="enterprise-activity-completed">—</dd><dt>Failed records</dt><dd id="enterprise-activity-failed">—</dd><dt>Running records</dt><dd id="enterprise-activity-running">—</dd></dl>
+<pre id="enterprise-activity-feed" class="enterprise-activity-feed" aria-label="Recent staging assignments">No assignment records requested.</pre>
+<a href="#central-growth-jobs">Detailed staging activity</a>
+</section>
+<section class="enterprise-rail-section enterprise-rail-scheduler" aria-labelledby="enterprise-automation">
+<h3 id="enterprise-automation">24/7 autonomous scheduler</h3>
+<p class="hint">Live scheduler status not verified. Controls record pause/resume only — no dispatch.</p>
+<div class="enterprise-scheduler-rail-actions">
+<button type="button" class="secondary enterprise-scheduler-proxy" data-scheduler-proxy="owner-ops-scheduler-pause">Record pause</button>
+<button type="button" class="secondary enterprise-scheduler-proxy" data-scheduler-proxy="owner-ops-scheduler-resume">Record resume</button>
+<a class="secondary button" href="#owner-ops-scheduler">Full scheduler panel</a>
+</div>
+</section>
+<section class="enterprise-rail-section" aria-labelledby="enterprise-revenue">
+<h3 id="enterprise-revenue">Customer &amp; revenue pipeline</h3>
 <p class="hint">Stripe TEST/live reads stay separated. Unknown is not zero. Verified revenue stays blank until settlement proof.</p>
+<div id="enterprise-revenue-chart" class="enterprise-visual enterprise-revenue-chart" role="img" aria-label="Revenue chart unavailable until Stripe snapshot is connected">
+<svg class="enterprise-chart-svg" viewBox="0 0 360 120" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<defs><linearGradient id="enterprise-revenue-grid" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#3b5f8f" stop-opacity="0.35"/><stop offset="100%" stop-color="#162a45" stop-opacity="0.1"/></linearGradient></defs>
+<rect width="360" height="120" fill="url(#enterprise-revenue-grid)" rx="8"/>
+<path d="M0 90 H360 M0 60 H360 M0 30 H360" stroke="#4a6a94" stroke-opacity="0.45" fill="none"/>
+<path d="M48 120 V0 M144 120 V0 M240 120 V0 M336 120 V0" stroke="#4a6a94" stroke-opacity="0.35" fill="none"/>
+</svg>
+<p class="enterprise-visual-overlay">Chart unavailable — no verified revenue series connected.</p>
+</div>
 <button type="button" class="secondary" id="enterprise-stripe-refresh">Refresh Stripe snapshot</button>
 <p class="hint" id="enterprise-stripe-status" role="status" aria-live="polite">No Stripe snapshot requested.</p>
 <dl class="enterprise-activity-counts" aria-label="Stripe snapshot counts">
@@ -95,13 +143,102 @@
 </dl>
 <button type="button" class="secondary" id="enterprise-catalog-refresh">Refresh product connections</button>
 <p class="hint" id="enterprise-catalog-status" role="status" aria-live="polite">Product connection health not requested.</p>
+</section>
+<section class="enterprise-rail-section" aria-labelledby="enterprise-global">
 <h3 id="enterprise-global">Global discovery</h3>
 <p class="hint">Genuine discovery only. Source freshness and failure states shown; reference mock metrics never appear as live values.</p>
+<div id="enterprise-global-map" class="enterprise-visual enterprise-global-map" role="img" aria-label="World discovery map unavailable">
+<svg class="enterprise-map-svg" viewBox="0 0 720 360" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<rect width="720" height="360" rx="10" fill="#0a1528"/>
+<path fill="none" stroke="#5a7fad" stroke-width="1.2" opacity="0.85" d="M120 95c32-18 78-12 98 22 24 42-10 86-52 78-38-7-62-58-46-100zm180-8c55-6 88 38 72 78-18 48-86 56-118 18-28-34-8-88 46-96zm200 52c44 8 68 52 48 88-24 42-88 34-104-14-14-40 18-78 56-74zm-320 118c62 14 118-8 142 48 18 42-22 88-72 82-46-6-88-62-70-130zm260 24c48-4 92 30 84 68-10 48-72 62-108 28-32-30-18-92 24-96z"/>
+<ellipse cx="360" cy="180" rx="330" ry="155" fill="none" stroke="#7eb8ff" stroke-opacity="0.25" stroke-width="1"/>
+</svg>
+<p class="enterprise-visual-overlay">Map unavailable — refresh discovery when authenticated sources are connected.</p>
+</div>
 <pre id="enterprise-global-feed" class="enterprise-activity-feed" role="status" aria-live="polite">No discovery refresh requested.</pre>
 <a href="#central-procurement-refresh">Open procurement inbox</a>
-<a href="#central-owner">Refresh authenticated reports</a></aside></div>
+<a href="#central-owner">Refresh authenticated reports</a>
+</section>
+</aside></div>
 </div>
 </section>
+<section id="owner-ops" class="card" aria-label="Owner comments and assignments">
+<h2>Owner comments, assignments &amp; scheduler</h2>
+<p class="hint">Staging-only durable owner communications. Server authorization required. No agent dispatch from these controls.</p>
+<div class="grid-2" id="owner-ops-leads">
+<article>
+<h3>Comments</h3>
+<form id="owner-ops-comment-form">
+<label>Product <select id="owner-ops-comment-product" required>
+<option value="voiceledger-personal">VoiceLedger Personal</option>
+<option value="voiceledger-business">VoiceLedger Business</option>
+<option value="nova-operations-agent">Operations Agent</option>
+<option value="nova-growth-agent">Growth Agent</option>
+<option value="nova-creative-studio">Creative Studio</option>
+<option value="cfss-budget-copilot">CFSS Budget Co-Pilot</option>
+<option value="work-revenue">Work &amp; Revenue</option>
+</select></label>
+<label>Comment <textarea id="owner-ops-comment-body" maxlength="4000" required rows="3" placeholder="Owner note (plain text)"></textarea></label>
+<div class="owner-ops-reply-thread" data-owner-ops-reply-thread>
+<label data-owner-ops-reply-label>Reply in thread <span class="hint">Optional parent comment id for threaded replies</span>
+<input id="owner-ops-comment-parent" data-owner-ops-reply-parent maxlength="64" placeholder="Parent comment id" autocomplete="off"/></label>
+</div>
+<input type="hidden" id="owner-ops-comment-idem" name="idempotency_key" value=""/>
+<button type="submit">Save comment</button>
+</form>
+<button type="button" class="secondary" id="owner-ops-comments-refresh">Refresh comments</button>
+<pre id="owner-ops-comments" class="enterprise-activity-feed" role="status">No comments requested.</pre>
+</article>
+<article>
+<h3>Assignments</h3>
+<form id="owner-ops-assignment-form">
+<label>Product <select id="owner-ops-assign-product" required>
+<option value="voiceledger-personal">VoiceLedger Personal</option>
+<option value="voiceledger-business">VoiceLedger Business</option>
+<option value="nova-operations-agent">Operations Agent</option>
+<option value="nova-growth-agent">Growth Agent</option>
+<option value="work-revenue">Work &amp; Revenue</option>
+<option value="nova-creative-studio">Creative Studio</option>
+<option value="cfss-budget-copilot">CFSS Budget Co-Pilot</option>
+</select></label>
+<label>Title <input id="owner-ops-assign-title" maxlength="200" required/></label>
+<label>Priority <select id="owner-ops-assign-priority"><option>normal</option><option>low</option><option>high</option><option>urgent</option></select></label>
+<label>Due date <input id="owner-ops-assign-due" type="date"/></label>
+<input type="hidden" id="owner-ops-assign-idem" name="idempotency_key" value=""/>
+<button type="submit">Create assignment</button>
+</form>
+<form id="owner-ops-assignment-update-form" class="owner-ops-assignment-update" data-owner-ops-assignment-update>
+<h4>Update assignment status</h4>
+<label data-owner-ops-assignment-id-label>Assignment id <input id="owner-ops-assign-update-id" data-owner-ops-assignment-id maxlength="64" required placeholder="Existing assignment id"/></label>
+<label data-owner-ops-assignment-status-label>Status
+<select id="owner-ops-assign-update-status" data-owner-ops-assignment-status required>
+<option value="">Choose status</option>
+<option value="open">open</option>
+<option value="in_progress">in_progress</option>
+<option value="blocked">blocked</option>
+<option value="done">done</option>
+<option value="cancelled">cancelled</option>
+</select></label>
+<input type="hidden" id="owner-ops-assign-update-idem" name="idempotency_key" value=""/>
+<button type="submit" class="secondary" data-owner-ops-assignment-update-submit>Record status update</button>
+<p class="hint" data-owner-ops-assignment-update-hint>Staging UI hook — server authorization required.</p>
+</form>
+<button type="button" class="secondary" id="owner-ops-assignments-refresh">Refresh assignments</button>
+<pre id="owner-ops-assignments" class="enterprise-activity-feed" role="status" data-owner-ops-assignment-list>No assignments requested.</pre>
+</article>
+</div>
+<section id="owner-ops-scheduler" aria-label="Scheduler controls">
+<h3>Scheduler controls</h3>
+<p class="hint">Pause/resume recording only. These buttons never dispatch agents, send messages, or charge payments.</p>
+<button type="button" class="secondary" id="owner-ops-scheduler-pause">Record pause</button>
+<button type="button" class="secondary" id="owner-ops-scheduler-resume">Record resume</button>
+<button type="button" class="secondary" id="owner-ops-audit-refresh">Refresh audit history</button>
+<pre id="owner-ops-scheduler-status" class="enterprise-activity-feed" role="status">Scheduler control state not requested.</pre>
+<pre id="owner-ops-audit" class="enterprise-activity-feed" role="status">No audit history requested.</pre>
+</section>
+</section>
+<section id="central-owner" class="card" aria-label="Central Intelligence owner activity"><h2>Central Intelligence · Owner activity</h2><p class="hint">Read-only Work &amp; Revenue summary. Requires an authorized owner session. Recorded activity may include simulated entries.</p><button type="button" id="central-activity-refresh" class="secondary">Refresh owner activity</button><pre id="central-activity-output" role="status" aria-live="polite">No activity requested.</pre><h3>Commerce, Growth &amp; Revenue Intelligence</h3><p class="hint">Read-only staging execution records. Live business activity, payments and automatic scheduling are not verified.</p><button type="button" id="central-growth-refresh" class="secondary">Refresh Commerce &amp; Growth activity</button><div id="central-growth-metrics" hidden><div class="dashboard" aria-label="Recent staging execution metrics"><div class="card"><p class="hint">Completed records</p><h2 id="central-growth-completed">—</h2></div><div class="card"><p class="hint">Failed records</p><h2 id="central-growth-failed">—</h2></div><div class="card"><p class="hint">Running records</p><h2 id="central-growth-running">—</h2></div></div><p class="hint">Recent records only; may include simulations. Not verified live activity.</p></div><pre id="central-growth-output" role="status" aria-live="polite">No Commerce &amp; Growth activity requested.</pre><h4>Latest assignment activity (UTC)</h4><p class="hint">Latest recorded executions in the recent staging ledger, not a live scheduler heartbeat.</p><pre id="central-growth-jobs" role="status" aria-live="polite">No assignment records requested.</pre><h3>Federal procurement inbox</h3><p class="hint">Unverified staging notices, not qualified contracts. Eligibility, fees and deadlines require independent review.</p><button type="button" id="central-procurement-refresh" class="secondary">Refresh federal procurement inbox</button><pre id="central-procurement-output" role="status" aria-live="polite">No procurement notices requested.</pre><h3>Cross-agent handoff rehearsal</h3><p class="hint">Synthetic staging demonstration only. No actual approvals, customer tasks or payment activity.</p><button type="button" id="central-handoff-refresh" class="secondary">Check synthetic handoff</button><pre id="central-handoff-output" role="status" aria-live="polite">No rehearsal requested.</pre></section>
+<div id="legacy-workspace-panel" class="legacy-workspace-panel hidden" hidden>
 <section class="card language-card">
 <label data-nova-i18n="Screen language" for="screen-language">Screen language</label>
 <select aria-label="Screen language" data-nova-label="Screen language" id="screen-language"><option value="en">English</option><option value="so">Af-Soomaali</option><option value="ar">العربية</option><option value="fr">Français</option><option value="es">Español</option><option value="ja" data-rollout="planned">日本語</option><option value="ko" data-rollout="planned">한국어</option><option value="el" data-rollout="planned">Ελληνικά</option><option value="ru" data-rollout="planned">Русский</option><option value="de" data-rollout="planned">Deutsch</option></select>
@@ -188,63 +325,6 @@
 </form>
 </article>
 </section>
-<section id="owner-ops" class="card" aria-label="Owner comments and assignments">
-<h2>Owner comments, assignments &amp; scheduler</h2>
-<p class="hint">Staging-only durable owner communications. Server authorization required. No agent dispatch from these controls.</p>
-<div class="grid-2" id="owner-ops-leads">
-<article>
-<h3>Comments</h3>
-<form id="owner-ops-comment-form">
-<label>Product <select id="owner-ops-comment-product" required>
-<option value="voiceledger-personal">VoiceLedger Personal</option>
-<option value="voiceledger-business">VoiceLedger Business</option>
-<option value="nova-operations-agent">Operations Agent</option>
-<option value="nova-growth-agent">Growth Agent</option>
-<option value="work-revenue">Work &amp; Revenue</option>
-<option value="nova-creative-studio">Creative Studio</option>
-<option value="cfss-budget-copilot">CFSS Budget Co-Pilot</option>
-</select></label>
-<label>Comment <textarea id="owner-ops-comment-body" maxlength="4000" required rows="3" placeholder="Owner note (plain text)"></textarea></label>
-<label>Reply to comment id <input id="owner-ops-comment-parent" maxlength="64" placeholder="Optional parent id"/></label>
-<label>Idempotency key <input id="owner-ops-comment-idem" maxlength="80" required/></label>
-<button type="submit">Save comment</button>
-</form>
-<button type="button" class="secondary" id="owner-ops-comments-refresh">Refresh comments</button>
-<pre id="owner-ops-comments" class="enterprise-activity-feed" role="status">No comments requested.</pre>
-</article>
-<article>
-<h3>Assignments</h3>
-<form id="owner-ops-assignment-form">
-<label>Product <select id="owner-ops-assign-product" required>
-<option value="voiceledger-personal">VoiceLedger Personal</option>
-<option value="voiceledger-business">VoiceLedger Business</option>
-<option value="nova-operations-agent">Operations Agent</option>
-<option value="nova-growth-agent">Growth Agent</option>
-<option value="work-revenue">Work &amp; Revenue</option>
-<option value="nova-creative-studio">Creative Studio</option>
-<option value="cfss-budget-copilot">CFSS Budget Co-Pilot</option>
-</select></label>
-<label>Title <input id="owner-ops-assign-title" maxlength="200" required/></label>
-<label>Priority <select id="owner-ops-assign-priority"><option>normal</option><option>low</option><option>high</option><option>urgent</option></select></label>
-<label>Due date <input id="owner-ops-assign-due" type="date"/></label>
-<label>Idempotency key <input id="owner-ops-assign-idem" maxlength="80" required/></label>
-<button type="submit">Create assignment</button>
-</form>
-<button type="button" class="secondary" id="owner-ops-assignments-refresh">Refresh assignments</button>
-<pre id="owner-ops-assignments" class="enterprise-activity-feed" role="status">No assignments requested.</pre>
-</article>
-</div>
-<section id="owner-ops-scheduler" aria-label="Scheduler controls">
-<h3>Scheduler controls</h3>
-<p class="hint">Pause/resume recording only. These buttons never dispatch agents, send messages, or charge payments.</p>
-<button type="button" class="secondary" id="owner-ops-scheduler-pause">Record pause</button>
-<button type="button" class="secondary" id="owner-ops-scheduler-resume">Record resume</button>
-<button type="button" class="secondary" id="owner-ops-audit-refresh">Refresh audit history</button>
-<pre id="owner-ops-scheduler-status" class="enterprise-activity-feed" role="status">Scheduler control state not requested.</pre>
-<pre id="owner-ops-audit" class="enterprise-activity-feed" role="status">No audit history requested.</pre>
-</section>
-</section>
-<section id="central-owner" class="card" aria-label="Central Intelligence owner activity"><h2>Central Intelligence · Owner activity</h2><p class="hint">Read-only Work &amp; Revenue summary. Requires an authorized owner session. Recorded activity may include simulated entries.</p><button type="button" id="central-activity-refresh" class="secondary">Refresh owner activity</button><pre id="central-activity-output" role="status" aria-live="polite">No activity requested.</pre><h3>Commerce, Growth &amp; Revenue Intelligence</h3><p class="hint">Read-only staging execution records. Live business activity, payments and automatic scheduling are not verified.</p><button type="button" id="central-growth-refresh" class="secondary">Refresh Commerce &amp; Growth activity</button><div id="central-growth-metrics" hidden><div class="dashboard" aria-label="Recent staging execution metrics"><div class="card"><p class="hint">Completed records</p><h2 id="central-growth-completed">—</h2></div><div class="card"><p class="hint">Failed records</p><h2 id="central-growth-failed">—</h2></div><div class="card"><p class="hint">Running records</p><h2 id="central-growth-running">—</h2></div></div><p class="hint">Recent records only; may include simulations. Not verified live activity.</p></div><pre id="central-growth-output" role="status" aria-live="polite">No Commerce &amp; Growth activity requested.</pre><h4>Latest assignment activity (UTC)</h4><p class="hint">Latest recorded executions in the recent staging ledger, not a live scheduler heartbeat.</p><pre id="central-growth-jobs" role="status" aria-live="polite">No assignment records requested.</pre><h3>Federal procurement inbox</h3><p class="hint">Unverified staging notices, not qualified contracts. Eligibility, fees and deadlines require independent review.</p><button type="button" id="central-procurement-refresh" class="secondary">Refresh federal procurement inbox</button><pre id="central-procurement-output" role="status" aria-live="polite">No procurement notices requested.</pre><h3>Cross-agent handoff rehearsal</h3><p class="hint">Synthetic staging demonstration only. No actual approvals, customer tasks or payment activity.</p><button type="button" id="central-handoff-refresh" class="secondary">Check synthetic handoff</button><pre id="central-handoff-output" role="status" aria-live="polite">No rehearsal requested.</pre></section>
 <section aria-label="Workspace dashboard" class="dashboard" data-nova-label="Workspace dashboard">
 <article class="card">
 <h2 data-nova-i18n="Active projects">Active projects</h2>
@@ -276,6 +356,7 @@
 <h2 data-nova-i18n="Workspace search results">Workspace search results</h2>
 <div id="search-results"><span data-nova-i18n="Enter a search above to find your saved projects, files, and conversations.">Enter a search above to find your saved projects, files, and conversations.</span></div>
 </section>
+</div>
 </main>
 <script src="/static/ux/sessionManager.js"></script>
 <script src="/static/ux/humanVoiceEngine.js?v=20261010.1"></script>
@@ -285,5 +366,101 @@
 <script src="/static/nova-workspace/workspace.js?v=20261010.1"></script>
 <script src="/static/ux/novaVoiceControls.js?v=20261010.1"></script>
 <script src="/static/nova-workspace/central-owner-activity.js?v=20261210.1"></script>
+<script>
+(function () {
+  function freshIdem(prefix) {
+    return prefix + "-" + (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + "-" + Math.random().toString(16).slice(2));
+  }
+  function stampIdempotency(formId, fieldId) {
+    document.getElementById(formId)?.addEventListener("submit", function () {
+      const field = document.getElementById(fieldId);
+      if (field) field.value = freshIdem(fieldId.replace(/-idem$/, ""));
+    });
+  }
+  stampIdempotency("owner-ops-comment-form", "owner-ops-comment-idem");
+  stampIdempotency("owner-ops-assignment-form", "owner-ops-assign-idem");
+  stampIdempotency("owner-ops-assignment-update-form", "owner-ops-assign-update-idem");
+  document.getElementById("owner-ops-assignment-update-form")?.addEventListener("submit", function (event) {
+    event.preventDefault();
+  });
+  const legacyPanel = document.getElementById("legacy-workspace-panel");
+  const legacyToggle = document.getElementById("legacy-workspace-toggle");
+  function setLegacyOpen(open) {
+    if (!legacyPanel || !legacyToggle) return;
+    legacyPanel.classList.toggle("hidden", !open);
+    legacyPanel.hidden = !open;
+    legacyToggle.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+  legacyToggle?.addEventListener("click", function () {
+    setLegacyOpen(legacyPanel?.classList.contains("hidden"));
+  });
+  document.querySelectorAll('.enterprise-nav a[href="#workspace-command"], #enterprise-nav-sign-in').forEach(function (link) {
+    link.addEventListener("click", function () { setLegacyOpen(true); });
+  });
+  if (location.hash === "#workspace-command" || location.hash === "#login-form") setLegacyOpen(true);
+  document.querySelectorAll(".enterprise-scheduler-proxy").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      document.getElementById(btn.getAttribute("data-scheduler-proxy"))?.click();
+    });
+  });
+  const detailTitle = document.getElementById("enterprise-product-detail-title");
+  const detailHint = document.getElementById("enterprise-product-detail-hint");
+  const detailCommercial = document.getElementById("enterprise-product-detail-commercial");
+  const detailHealth = document.getElementById("enterprise-product-detail-health");
+  const detailBody = document.getElementById("enterprise-product-detail-body");
+  const detailState = document.getElementById("enterprise-product-detail-state");
+  const detailLink = document.getElementById("enterprise-product-detail-link");
+  function showModuleDetail(card) {
+    if (!card || !detailTitle) return;
+    document.querySelectorAll(".enterprise-module.is-selected").forEach(function (el) { el.classList.remove("is-selected"); });
+    card.classList.add("is-selected");
+    detailTitle.textContent = card.querySelector("h3")?.textContent || "Module details";
+    if (detailHint) detailHint.hidden = true;
+    const desc = card.querySelector(":scope > p:not(.enterprise-dual)")?.textContent || "";
+    if (detailBody) detailBody.textContent = desc;
+    const commercial = card.querySelector(".enterprise-commercial")?.textContent || "";
+    const health = card.querySelector(".enterprise-health")?.textContent || "";
+    if (detailCommercial) {
+      detailCommercial.hidden = !commercial;
+      detailCommercial.textContent = commercial;
+    }
+    if (detailHealth) {
+      detailHealth.hidden = !health;
+      detailHealth.textContent = health;
+      detailHealth.dataset.health = card.querySelector(".enterprise-health")?.dataset.health || "";
+    }
+    const state = card.querySelector(".enterprise-state")?.textContent || "";
+    if (detailState) {
+      detailState.hidden = !state;
+      detailState.textContent = state;
+    }
+    const link = card.querySelector(":scope > a");
+    if (detailLink) {
+      if (link) {
+        detailLink.hidden = false;
+        detailLink.innerHTML = "";
+        const clone = link.cloneNode(true);
+        detailLink.appendChild(clone);
+      } else {
+        detailLink.hidden = true;
+        detailLink.textContent = "";
+      }
+    }
+  }
+  document.querySelectorAll("#enterprise-module-grid .enterprise-module").forEach(function (card) {
+    card.tabIndex = 0;
+    card.addEventListener("click", function (event) {
+      if (event.target.closest("a")) return;
+      showModuleDetail(card);
+    });
+    card.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        showModuleDetail(card);
+      }
+    });
+  });
+})();
+</script>
 </body>
 </html>

@@ -297,7 +297,18 @@ test("UID HTML preserves approved layout landmarks", () => {
     "Wealth Intelligence"
   ]) assert.match(html, new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   assert.match(html, /Visitor/);
-  assert.match(html, /Qualified buyer/);
+  assert.match(html, /Qualified Buyer/);
+  for (const landmark of [
+    "enterprise-product-detail",
+    "enterprise-revenue-chart",
+    "enterprise-global-map",
+    "legacy-workspace-panel",
+    "legacy-workspace-toggle",
+    "enterprise-funnel-graph"
+  ]) assert.match(html, new RegExp(landmark));
+  const css = fs.readFileSync(path.join(__dirname, "workspace.css"), "utf8");
+  assert.match(css, /min-width:\s*1100px/);
+  assert.match(css, /enterprise-funnel-stage/);
 });
 
 function catalogHarness({auth=true,status=200,body,offline=false,switchSession=false}={}) {
