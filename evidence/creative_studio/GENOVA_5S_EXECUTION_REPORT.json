@@ -1,0 +1,87 @@
+{
+  "schema": "nova_genova_5s_owner_authorized_execution_v1",
+  "owner_authorized_max_usd": "1.00",
+  "live_customer_payments": false,
+  "procedural_animation_used": false,
+  "provider_request_submitted": true,
+  "pre_submit_i2v_price_usd": "0.35",
+  "still": {
+    "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_5s_photoreal_still.png",
+    "request_id": "01a2661b-4f23-7211-ad40-68c33a5ef395",
+    "bytes": 642555,
+    "cost_usd": "0.0031",
+    "model": "fal-ai/flux/schnell"
+  },
+  "narration": {
+    "script": "Meet AMICOR Nova \u2014 your AI workspace for everyday business work.",
+    "spoken": "Meet AH-mih-kor Nova \u2014 your AI workspace for everyday business work.",
+    "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_5s_narration.wav",
+    "engine": "edge-tts",
+    "cost_usd": "0"
+  },
+  "i2v": {
+    "status": "GENERATED",
+    "url": "/media/nova-creative/nova-2da630a1484a4d9e824450d7474e5b31.mp4",
+    "local_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_5s_photoreal_test.mp4",
+    "model": "fal-ai/kling-video/v2.5-turbo/pro/image-to-video",
+    "task_id": "fal-kling25:eyJyZXF1ZXN0X2lkIjogIjAxYTI2NjFiLTZiMzItNzU2MS1hYmI2LWVjYjQ3ZTlkYWM1MCIsICJzdGF0dXNfdXJsIjogImh0dHBzOi8vcXVldWUuZmFsLnJ1bi9mYWwtYWkva2xpbmctdmlkZW8vcmVxdWVzdHMvMDFhMjY2MWItNmIzMi03NTYxLWFiYjYtZWNiNDdlOWRhYzUwL3N0YXR1cyIsICJyZXNwb25zZV91cmwiOiAiaHR0cHM6Ly9xdWV1ZS5mYWwucnVuL2ZhbC1haS9rbGluZy12aWRlby9yZXF1ZXN0cy8wMWEyNjYxYi02YjMyLTc1NjEtYWJiNi1lY2I0N2U5ZGFjNTAifQ==",
+    "submission_price_check": null,
+    "message": "Kling motion clip generated and saved."
+  },
+  "lipsync": {
+    "skipped": false,
+    "failed": false,
+    "asset_generated": true,
+    "provider": "fal_kling_lipsync",
+    "model": "fal-ai/kling-video/lipsync/audio-to-video",
+    "request_id": "01a2661e-8cb5-7a51-af56-52f3c23cf1b9",
+    "local_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_5s_photoreal_lipsync.mp4",
+    "booked_cost_usd": "0.07",
+    "note": "Booked at 5 units \u00d7 $0.014; final invoice may differ"
+  },
+  "final_mp4": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_5s_photoreal_lipsync.mp4",
+  "ffprobe": {
+    "programs": [],
+    "streams": [
+      {
+        "codec_name": "h264",
+        "codec_type": "video",
+        "width": 1088,
+        "height": 1904
+      },
+      {
+        "codec_name": "aac",
+        "codec_type": "audio"
+      }
+    ],
+    "format": {
+      "duration": "4.966667"
+    }
+  },
+  "spend_ledger": [
+    {
+      "label": "photoreal_still",
+      "usd": "0.0031",
+      "model": "fal-ai/flux/schnell",
+      "note": "request_id=01a2661b-4f23-7211-ad40-68c33a5ef395",
+      "running_total_usd": "0.0031"
+    },
+    {
+      "label": "kling_i2v_5s",
+      "usd": "0.35",
+      "model": "fal-ai/kling-video/v2.5-turbo/pro/image-to-video",
+      "note": "task=fal-kling25:eyJyZXF1ZXN0X2lkIjogIjAxYTI2NjFiLTZiMzItNzU2MS1hYmI2LWVjYjQ3ZTlkYWM1MCIsICJzdGF0dXNfdXJsIjogImh0dHBzOi8vcXVldWUuZmFsLnJ1bi9mYWwtYWkva2xpbmctdmlkZW8vcmVxdWVzdHMvMDFhMjY2MWItNmIzMi03NTYxLWFiYjYtZWNiNDdlOWRhYzUwL3N0YXR1cyIsICJyZXNwb25zZV91cmwiOiAiaHR0cHM6Ly9xdWV1ZS5mYWwucnVuL2ZhbC1haS9rbGluZy12aWRlby9yZXF1ZXN0cy8wMWEyNjYxYi02YjMyLTc1NjEtYWJiNi1lY2I0N2U5ZGFjNTAifQ==",
+      "running_total_usd": "0.3531"
+    },
+    {
+      "label": "kling_lipsync",
+      "usd": "0.07",
+      "model": "fal-ai/kling-video/lipsync/audio-to-video",
+      "note": "request_id=01a2661e-8cb5-7a51-af56-52f3c23cf1b9",
+      "running_total_usd": "0.4231"
+    }
+  ],
+  "total_spent_usd": "0.4231",
+  "remaining_usd": "0.5769",
+  "within_authorized_maximum": true
+}

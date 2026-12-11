@@ -214,6 +214,34 @@ class FalKlingLipSyncProvider(FalKlingVideoProvider):
         raw = str(value or "").strip()
         if raw.startswith("https://"):
             return raw
+        if raw.startswith("data:audio/") or raw.startswith("data:video/"):
+            return raw
+        # Prefer inline data URIs for local Creative Studio media when no public
+        # base URL is configured (cloud-agent / offline hosts).
+        local_path = None
+        try:
+            from app.core.nova.creative_studio.providers import _resolve_creative_media_url
+
+            local_path = _resolve_creative_media_url(raw)
+        except Exception:
+            local_path = None
+        if local_path is not None and local_path.is_file():
+            try:
+                data = local_path.read_bytes()
+            except OSError:
+                data = b""
+            # Keep payloads modest; large MP4s should use a hosted https URL.
+            if data and len(data) <= 8 * 1024 * 1024:
+                suffix = local_path.suffix.lower()
+                mime = {
+                    ".wav": "audio/wav",
+                    ".mp3": "audio/mpeg",
+                    ".m4a": "audio/mp4",
+                    ".mp4": "video/mp4",
+                    ".webm": "video/webm",
+                }.get(suffix)
+                if mime:
+                    return f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
         if raw.startswith("/"):
             base = str(
                 os.getenv("AMICOR_PUBLIC_URL")
