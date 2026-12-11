@@ -291,6 +291,8 @@ export async function createLiveCheckoutSession({ offerId, orgId, requestId, suc
       nova_growth_offer_id: offerId,
       nova_growth_request_id: requestId,
       nova_growth_scope: orgId,
+      nova_growth_authorized_price_minor: String(OFFER_PRICES[offerId]),
+      // Compat alias for existing webhook / fulfillment readers.
       nova_growth_proposed_price_minor: String(OFFER_PRICES[offerId]),
       nova_growth_live_price_id: priceId,
       nova_growth_live_product_id: OFFER_LIVE_PRODUCT_IDS[offerId] || "",

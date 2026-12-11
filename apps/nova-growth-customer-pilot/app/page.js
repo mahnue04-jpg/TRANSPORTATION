@@ -989,7 +989,8 @@ export default function PilotPage() {
       <footer>
         <p>AMICOR HEALTH ISF LLC · Supervised Growth pilot · durable server storage</p>
         <p className="hint">
-          Prices remain proposed until owner approval. No phone/outreach spend. VoiceLedger
+          Commercial $49 / $99 pricing is authorized for LIVE checkout when safeguards pass.
+          No phone/outreach spend. Uncontrolled automatic outreach stays off. VoiceLedger
           production is untouched.
         </p>
         <p className="hint" data-testid="deploy-sha">

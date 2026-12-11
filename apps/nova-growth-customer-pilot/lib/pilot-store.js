@@ -260,7 +260,10 @@ export async function dashboard(identity) {
 const DEFAULT_ENTERPRISE_API_BASE = "https://amicor-health-isf-py.onrender.com";
 
 /** Enterprise dashboard S2S probe timeout (Render can be cold; payload is heavy). */
-const ENTERPRISE_PROBE_TIMEOUT_MS = 25_000;
+const ENTERPRISE_PROBE_TIMEOUT_MS = 45_000;
+
+/** Dashboard fetch attempts after a healthy preflight (covers transient TypeError: fetch failed). */
+const ENTERPRISE_DASHBOARD_FETCH_ATTEMPTS = 3;
 
 /**
  * Resolve a safe absolute HTTPS origin for central Health ISF probes.
@@ -291,6 +294,56 @@ function resolveEnterpriseApiBase() {
   } catch {
     return DEFAULT_ENTERPRISE_API_BASE;
   }
+}
+
+/**
+ * Fetch headers must be ByteStrings. App Secrets sometimes include CR/LF or
+ * non-latin1 characters; putting those on X-Amicor-Nova-Growth-Service-Token
+ * throws TypeError while unauthenticated /api/health/live still returns 200.
+ */
+function sanitizeServiceTokenHeader(raw) {
+  const trimmed = String(raw || "")
+    .trim()
+    .replace(/^['"]|['"]$/g, "");
+  if (!trimmed) return { ok: false, token: "", reason: "empty" };
+  if (/[\r\n\0]/.test(trimmed)) {
+    return { ok: false, token: "", reason: "control_chars" };
+  }
+  for (let i = 0; i < trimmed.length; i += 1) {
+    if (trimmed.charCodeAt(i) > 255) {
+      return { ok: false, token: "", reason: "non_latin1" };
+    }
+  }
+  return { ok: true, token: trimmed, reason: null };
+}
+
+function formatProbeFetchError(err) {
+  if (!err) return "dashboard_fetch_failed";
+  if (err.name === "AbortError") return "dashboard_timeout";
+  const parts = [];
+  const primary = String(err.name || err.message || "dashboard_fetch_failed").slice(0, 160);
+  parts.push(primary);
+  const cause = err.cause;
+  if (cause) {
+    const causeBit = String(cause.code || cause.name || cause.message || cause).slice(0, 120);
+    if (causeBit && !primary.includes(causeBit)) parts.push(`cause:${causeBit}`);
+  }
+  return parts.join("|").slice(0, 240);
+}
+
+function isTransientProbeFetchError(err) {
+  if (!err) return false;
+  if (err.name === "AbortError") return true;
+  const msg = `${err.name || ""} ${err.message || ""} ${err.cause?.code || ""}`.toLowerCase();
+  return (
+    msg.includes("typeerror") ||
+    msg.includes("fetch failed") ||
+    msg.includes("econnreset") ||
+    msg.includes("etimedout") ||
+    msg.includes("econnrefused") ||
+    msg.includes("socket") ||
+    msg.includes("network")
+  );
 }
 
 async function summarizeProspectTaxonomy(org, leadRows = null) {
@@ -366,7 +419,9 @@ async function probeEnterpriseReadback() {
   const dashboardPath = "/api/enterprise/dashboard";
   const catalogPath = "/api/nova/commercial-products";
   const local = listCommercialProducts({ limit: 5 });
-  const serviceToken = enterpriseServiceToken();
+  const rawServiceToken = enterpriseServiceToken();
+  const tokenHeader = sanitizeServiceTokenHeader(rawServiceToken);
+  const serviceToken = tokenHeader.ok ? tokenHeader.token : "";
   const result = {
     nci_lane: "growth.customer_pilot",
     commercial_products_path: catalogPath,
@@ -384,8 +439,9 @@ async function probeEnterpriseReadback() {
     product_count: null,
     sample_product_ids: [],
     nova_growth: null,
-    service_auth_configured: Boolean(serviceToken),
+    service_auth_configured: Boolean(rawServiceToken),
     service_auth_header: "X-Amicor-Nova-Growth-Service-Token",
+    service_auth_header_valid: tokenHeader.ok || !rawServiceToken,
     enterprise_api_base: base,
     local_catalog: {
       product_count: local.count,
@@ -394,7 +450,17 @@ async function probeEnterpriseReadback() {
     },
   };
 
-  const headers = { accept: "application/json" };
+  if (rawServiceToken && !tokenHeader.ok) {
+    result.source = "central_enterprise_dashboard_service_token_header_invalid";
+    result.probe_error = `service_token_header_${tokenHeader.reason}`;
+    result.connected = false;
+    result.central_reachable = null;
+    result.owner_action_required =
+      "Re-bind NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN without quotes, newlines, or non-ASCII characters";
+    return result;
+  }
+
+  const headers = { accept: "application/json", "cache-control": "no-store" };
   if (serviceToken) {
     headers["X-Amicor-Nova-Growth-Service-Token"] = serviceToken;
   }
@@ -414,7 +480,7 @@ async function probeEnterpriseReadback() {
     try {
       const live = await fetch(`${base}/api/health/live`, {
         method: "GET",
-        headers: { accept: "application/json" },
+        headers: { accept: "application/json", "cache-control": "no-store" },
         signal: preflightCtrl.signal,
       });
       result.preflight_live_status = live.status;
@@ -433,85 +499,108 @@ async function probeEnterpriseReadback() {
       result.probe_error =
         err?.name === "AbortError"
           ? "preflight_timeout"
-          : String(err?.name || err?.message || "preflight_fetch_failed");
+          : formatProbeFetchError(err).replace(/^dashboard_/, "preflight_");
       return result;
     } finally {
       clearTimeout(preflightTimer);
     }
   }
 
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), ENTERPRISE_PROBE_TIMEOUT_MS);
   const started = Date.now();
-  try {
-    const res = await fetch(`${base}${dashboardPath}`, {
-      method: "GET",
-      headers,
-      signal: ctrl.signal,
-    });
-    result.probe_status = res.status;
-    result.probe_duration_ms = Date.now() - started;
-    if (res.status === 401 || res.status === 403) {
-      result.source = serviceToken
-        ? "central_enterprise_dashboard_service_auth_rejected"
-        : "central_enterprise_dashboard_auth_required";
-      result.connected = false;
+  let lastErr = null;
+  for (let attempt = 1; attempt <= ENTERPRISE_DASHBOARD_FETCH_ATTEMPTS; attempt += 1) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), ENTERPRISE_PROBE_TIMEOUT_MS);
+    try {
+      const res = await fetch(`${base}${dashboardPath}`, {
+        method: "GET",
+        headers,
+        signal: ctrl.signal,
+        cache: "no-store",
+      });
+      result.probe_status = res.status;
+      result.probe_duration_ms = Date.now() - started;
+      result.probe_attempts = attempt;
+      if (res.status === 401 || res.status === 403) {
+        result.source = serviceToken
+          ? "central_enterprise_dashboard_service_auth_rejected"
+          : "central_enterprise_dashboard_auth_required";
+        result.connected = false;
+        result.central_reachable = true;
+        result.nova_growth_expected = true;
+        result.owner_action_required = serviceToken
+          ? "Confirm matching NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN on amicor-health-isf-py (production) and the pilot"
+          : "Bind NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN on the pilot and on amicor-health-isf-py";
+        return result;
+      }
+      if (!res.ok) {
+        result.source = "central_enterprise_dashboard_failed";
+        result.connected = false;
+        result.central_reachable = true;
+        result.probe_error = `dashboard_http_${res.status}`;
+        return result;
+      }
+      const rawText = await res.text();
+      let body = null;
+      try {
+        body = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        body = null;
+      }
+      const novaGrowth =
+        body && typeof body === "object" && !Array.isArray(body) && body.nova_growth && typeof body.nova_growth === "object"
+          ? body.nova_growth
+          : null;
+      if (!novaGrowth) {
+        result.source = "central_enterprise_dashboard_missing_nova_growth";
+        result.connected = false;
+        result.central_reachable = true;
+        result.probe_error = body ? "nova_growth_field_missing" : "dashboard_json_parse_failed";
+        return result;
+      }
+      result.connected = Boolean(novaGrowth.connected);
+      result.source = "central_enterprise_dashboard_authenticated";
       result.central_reachable = true;
-      result.nova_growth_expected = true;
-      result.owner_action_required = serviceToken
-        ? "Confirm matching NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN on amicor-health-isf-py (production) and the pilot"
-        : "Bind NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN on the pilot and on amicor-health-isf-py";
+      result.probe_error = null;
+      result.auth_mode = body.auth_mode || (serviceToken ? "nova_growth_service_token" : "jwt");
+      result.nova_growth = {
+        connected: Boolean(novaGrowth.connected),
+        source: novaGrowth.source || null,
+        product_count: novaGrowth.product_count ?? null,
+        sample_product_ids: Array.isArray(novaGrowth.sample_product_ids)
+          ? novaGrowth.sample_product_ids.slice(0, 8)
+          : [],
+        commercial_products_path:
+          novaGrowth.commercial_products_path || catalogPath,
+        stripe_live_authorized: Boolean(novaGrowth.stripe_live_authorized),
+        automatic_outreach_authorized: Boolean(novaGrowth.automatic_outreach_authorized),
+      };
+      result.product_count = result.nova_growth.product_count;
+      result.sample_product_ids = result.nova_growth.sample_product_ids;
       return result;
+    } catch (err) {
+      lastErr = err;
+      result.probe_attempts = attempt;
+      result.probe_duration_ms = Date.now() - started;
+      if (attempt < ENTERPRISE_DASHBOARD_FETCH_ATTEMPTS && isTransientProbeFetchError(err)) {
+        await new Promise((resolve) => setTimeout(resolve, 400 * attempt));
+        continue;
+      }
+      break;
+    } finally {
+      clearTimeout(timer);
     }
-    if (!res.ok) {
-      result.source = "central_enterprise_dashboard_failed";
-      result.connected = false;
-      result.central_reachable = true;
-      result.probe_error = `dashboard_http_${res.status}`;
-      return result;
-    }
-    const body = await res.json().catch(() => null);
-    const novaGrowth =
-      body && typeof body === "object" && body.nova_growth && typeof body.nova_growth === "object"
-        ? body.nova_growth
-        : null;
-    if (!novaGrowth) {
-      result.source = "central_enterprise_dashboard_missing_nova_growth";
-      result.connected = false;
-      result.central_reachable = true;
-      return result;
-    }
-    result.connected = Boolean(novaGrowth.connected);
-    result.source = "central_enterprise_dashboard_authenticated";
-    result.central_reachable = true;
-    result.auth_mode = body.auth_mode || (serviceToken ? "nova_growth_service_token" : "jwt");
-    result.nova_growth = {
-      connected: Boolean(novaGrowth.connected),
-      source: novaGrowth.source || null,
-      product_count: novaGrowth.product_count ?? null,
-      sample_product_ids: Array.isArray(novaGrowth.sample_product_ids)
-        ? novaGrowth.sample_product_ids.slice(0, 8)
-        : [],
-      commercial_products_path:
-        novaGrowth.commercial_products_path || catalogPath,
-      stripe_live_authorized: Boolean(novaGrowth.stripe_live_authorized),
-      automatic_outreach_authorized: Boolean(novaGrowth.automatic_outreach_authorized),
-    };
-    result.product_count = result.nova_growth.product_count;
-    result.sample_product_ids = result.nova_growth.sample_product_ids;
-  } catch (err) {
-    result.probe_status = "error";
-    result.probe_duration_ms = Date.now() - started;
-    result.connected = false;
-    result.central_reachable = false;
-    result.source = "central_enterprise_dashboard_unreachable";
-    result.probe_error =
-      err?.name === "AbortError"
-        ? "dashboard_timeout"
-        : String(err?.name || err?.message || "dashboard_fetch_failed");
-  } finally {
-    clearTimeout(timer);
   }
+
+  result.probe_status = "error";
+  result.connected = false;
+  // Preflight already proved the host is up — classify as fetch/runtime failure, not an outage.
+  result.central_reachable = result.preflight_live_status === 200 ? true : false;
+  result.source =
+    result.preflight_live_status === 200
+      ? "central_enterprise_dashboard_fetch_failed"
+      : "central_enterprise_dashboard_unreachable";
+  result.probe_error = formatProbeFetchError(lastErr);
   return result;
 }
 
