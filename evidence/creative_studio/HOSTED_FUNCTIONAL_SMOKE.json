@@ -1,0 +1,70 @@
+{
+  "generated_at": "2026-12-11T15:39:24.366344+00:00",
+  "live_payments": "OFF_probe",
+  "hosted_base": "https://amicor-health-isf-py.onrender.com",
+  "gallery_local": "http://127.0.0.1:43117/",
+  "gallery_publish": {
+    "slug": "nova-studio-review",
+    "visibility": "private",
+    "status": "submitted"
+  },
+  "results": [
+    {
+      "name": "hosted_studio_desktop_load",
+      "status": "PASS",
+      "detail": "status=200"
+    },
+    {
+      "name": "hosted_studio_test_live_off_messaging",
+      "status": "PASS",
+      "detail": "Checkout TEST\n\nBranded Stripe Checkout for the 30s commercial. Live billing stays off until you enable it. No automatic billing and no third-party vendor checkout.\n\nSign in to load pricing.\nStart checkout\nShow price\nRefresh orders\nOwner \u00b7 simulated payment\nStudio readiness TEST details\nProvider status\nSign in to load provider status.\nRender preflight (no purchase)\n\nEstimates credits for the active"
+    },
+    {
+      "name": "hosted_pricing_requires_auth",
+      "status": "PASS",
+      "detail": "{'status': 401, 'body': '{\"detail\":\"Authentication required\"}'}"
+    },
+    {
+      "name": "hosted_guardrails_requires_auth",
+      "status": "PASS",
+      "detail": "{'status': 401, 'body': '{\"detail\":\"Authentication required\"}'}"
+    },
+    {
+      "name": "hosted_webhook_unsigned_reject",
+      "status": "PASS",
+      "detail": "{'status': 400, 'body': '{\"detail\":\"Missing Stripe-Signature header.\"}'}"
+    },
+    {
+      "name": "hosted_studio_iphone_load",
+      "status": "PASS",
+      "detail": "status=200"
+    },
+    {
+      "name": "gallery_desktop_load",
+      "status": "PASS",
+      "detail": "articles=5 videos=5 download_btns=10"
+    },
+    {
+      "name": "gallery_commercial_playback",
+      "status": "PASS",
+      "detail": "playing=True"
+    },
+    {
+      "name": "gallery_iphone_load",
+      "status": "PASS",
+      "detail": "articles=5"
+    },
+    {
+      "name": "gallery_iphone_commercial_playback",
+      "status": "PASS",
+      "detail": "playing=True"
+    }
+  ],
+  "summary": {
+    "pass_count": 10,
+    "fail_count": 0,
+    "overall": "PASS",
+    "fail_list": []
+  },
+  "console_noise_note": "browser console not exhaustively archived"
+}

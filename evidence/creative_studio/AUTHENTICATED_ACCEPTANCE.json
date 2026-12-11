@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-11T08:51:13.892575+00:00",
+  "generated_at": "2026-12-11T15:39:50.356867+00:00",
   "live_stripe_enabled": false,
   "paid_providers_invoked": false,
   "results": [
@@ -21,27 +21,27 @@
     {
       "name": "project_create",
       "status": "PASS",
-      "detail": "{\"id\":\"cproj_66b7a50bf602\",\"owner_id\":\"owner-auth-accept\",\"title\":\"Auth Accept Commercial\",\"project_type\":\"short_video\",\"platform\":\"TikTok\",\"objective\":\"awareness\",\"audience\":\"owners\",\"tone\":\"confiden"
+      "detail": "{\"id\":\"cproj_7442004cc532\",\"owner_id\":\"owner-auth-accept\",\"title\":\"Auth Accept Commercial\",\"project_type\":\"short_video\",\"platform\":\"TikTok\",\"objective\":\"awareness\",\"audience\":\"owners\",\"tone\":\"confiden"
     },
     {
       "name": "project_patch",
       "status": "PASS",
-      "detail": "{\"status\":\"UPDATED\",\"message\":\"Creative Studio project settings updated.\",\"project\":{\"id\":\"cproj_66b7a50bf602\",\"owner_id\":\"owner-auth-accept\",\"title\":\"Auth Acce"
+      "detail": "{\"status\":\"UPDATED\",\"message\":\"Creative Studio project settings updated.\",\"project\":{\"id\":\"cproj_7442004cc532\",\"owner_id\":\"owner-auth-accept\",\"title\":\"Auth Acce"
     },
     {
       "name": "brief_save",
       "status": "PASS",
-      "detail": "{\"id\":\"cbrief_e76ffdd9ee18\",\"owner_id\":\"owner-auth-accept\",\"project_id\":\"cproj_66b7a50bf602\",\"topic\":\"AMICOR Nova trusted workspace\",\"audience\":\"owners\",\"object"
+      "detail": "{\"id\":\"cbrief_8cc62f7256c5\",\"owner_id\":\"owner-auth-accept\",\"project_id\":\"cproj_7442004cc532\",\"topic\":\"AMICOR Nova trusted workspace\",\"audience\":\"owners\",\"object"
     },
     {
       "name": "project_duplicate",
       "status": "PASS",
-      "detail": "{\"status\":\"DUPLICATED\",\"message\":\"Project duplicated. Generated media files were not copied; re-render when ready.\",\"project\":{\"id\":\"cproj_0b2bb4a3687d\",\"owner_id\":\"owner-auth-accept\",\"title\":\"Auth Ac"
+      "detail": "{\"status\":\"DUPLICATED\",\"message\":\"Project duplicated. Generated media files were not copied; re-render when ready.\",\"project\":{\"id\":\"cproj_c63de83fe54f\",\"owner_id\":\"owner-auth-accept\",\"title\":\"Auth Ac"
     },
     {
       "name": "project_soft_delete",
       "status": "PASS",
-      "detail": "{\"status\":\"DELETED\",\"message\":\"Project securely soft-deleted for this owner. Use restore to reopen.\",\"project\":{\"id\":\"cproj_66b7a50bf602\",\"owner_id\":\"owner-auth"
+      "detail": "{\"status\":\"DELETED\",\"message\":\"Project securely soft-deleted for this owner. Use restore to reopen.\",\"project\":{\"id\":\"cproj_7442004cc532\",\"owner_id\":\"owner-auth"
     },
     {
       "name": "list_hides_deleted",
@@ -61,7 +61,7 @@
     {
       "name": "project_restore",
       "status": "PASS",
-      "detail": "{\"status\":\"RESTORED\",\"message\":\"Project restored and available again for this owner.\",\"project\":{\"id\":\"cproj_66b7a50bf602\",\"owner_id\":\"owner-auth-accept\",\"title"
+      "detail": "{\"status\":\"RESTORED\",\"message\":\"Project restored and available again for this owner.\",\"project\":{\"id\":\"cproj_7442004cc532\",\"owner_id\":\"owner-auth-accept\",\"title"
     },
     {
       "name": "cross_tenant_get_denied",
@@ -76,27 +76,27 @@
     {
       "name": "voice_license",
       "status": "PASS",
-      "detail": "{\"project_id\":\"cproj_66b7a50bf602\",\"license_status\":\"GREEN\",\"voice_license_acceptance\":{\"accepted\":true,\"note\":\"accept\",\"accepted_at\":\"2026-12-11T08:51:13.15420"
+      "detail": "{\"project_id\":\"cproj_7442004cc532\",\"license_status\":\"GREEN\",\"voice_license_acceptance\":{\"accepted\":true,\"note\":\"accept\",\"accepted_at\":\"2026-12-11T15:39:49.65721"
     },
     {
       "name": "checkout_start",
       "status": "PASS",
-      "detail": "{\"order\":{\"id\":\"cso_ee1636471112\",\"owner_id\":\"owner-auth-accept\",\"project_id\":\"cproj_66b7a50bf602\",\"status\":\"checkout_open\",\"payment_status\":\"unpaid\",\"customer_price_usd\":49.0,\"currency\":\"USD\",\"scope\""
+      "detail": "{\"order\":{\"id\":\"cso_88208ec885d9\",\"owner_id\":\"owner-auth-accept\",\"project_id\":\"cproj_7442004cc532\",\"status\":\"checkout_open\",\"payment_status\":\"unpaid\",\"customer_price_usd\":49.0,\"currency\":\"USD\",\"scope\""
     },
     {
       "name": "checkout_complete_test",
       "status": "PASS",
-      "detail": "{\"order\":{\"id\":\"cso_ee1636471112\",\"owner_id\":\"owner-auth-accept\",\"project_id\":\"cproj_66b7a50bf602\",\"status\":\"paid\",\"payment_status\":\"paid\",\"customer_price_usd\":49.0,\"currency\":\"USD\",\"scope\":\"30-second"
+      "detail": "{\"order\":{\"id\":\"cso_88208ec885d9\",\"owner_id\":\"owner-auth-accept\",\"project_id\":\"cproj_7442004cc532\",\"status\":\"paid\",\"payment_status\":\"paid\",\"customer_price_usd\":49.0,\"currency\":\"USD\",\"scope\":\"30-second"
     },
     {
       "name": "receipt_issued",
       "status": "PASS",
-      "detail": "{'receipt_id': 'rcpt_cso_ee1636471112', 'paid_at': '2026-12-11T08:51:13.235872+00:00', 'customer_price_usd': 49.0, 'curr"
+      "detail": "{'receipt_id': 'rcpt_cso_88208ec885d9', 'paid_at': '2026-12-11T15:39:49.738626+00:00', 'customer_price_usd': 49.0, 'curr"
     },
     {
       "name": "export_markdown",
       "status": "PASS",
-      "detail": "{\"job\":{\"id\":\"cjob_6f18ae730fac\",\"project_id\":\"cproj_66b7a50bf602\",\"owner_id\":\"owner-auth-accept\",\"kind\":\"export\",\"status\":\"GENERATED\",\"message\":\"Export package ready for download.\",\"result_asset_ids\""
+      "detail": "{\"job\":{\"id\":\"cjob_c913c0bc3bf7\",\"project_id\":\"cproj_7442004cc532\",\"owner_id\":\"owner-auth-accept\",\"kind\":\"export\",\"status\":\"GENERATED\",\"message\":\"Export package ready for download.\",\"result_asset_ids\""
     },
     {
       "name": "recovery_plan",
@@ -106,7 +106,7 @@
     {
       "name": "genova_readiness",
       "status": "PASS",
-      "detail": "{\"project_id\":\"cproj_66b7a50bf602\",\"mode\":\"PREVIEW_PREFLIGHT_ONLY\",\"provider\":\"fal_kling_avatar_v2\",\"provider_status\":\"DISABLED\",\"provider_configured\":true,\"provider_block_reason\":\"live_flag_off\",\"cre"
+      "detail": "{\"project_id\":\"cproj_7442004cc532\",\"mode\":\"PREVIEW_PREFLIGHT_ONLY\",\"provider\":\"fal_kling_avatar_v2\",\"provider_status\":\"DISABLED\",\"provider_configured\":true,\"provider_block_reason\":\"live_flag_off\",\"cre"
     },
     {
       "name": "secure_download",
@@ -136,17 +136,17 @@
     {
       "name": "brand_create",
       "status": "PASS",
-      "detail": "{\"id\":\"cbrand_52c398dc3304\",\"owner_id\":\"owner-auth-accept\",\"business_name\":\"Auth Accept Brand\",\"logo_reference\":\"\",\"tagline\":\"Trusted workspace\",\"tone\":\"confide"
+      "detail": "{\"id\":\"cbrand_55741b21a29a\",\"owner_id\":\"owner-auth-accept\",\"business_name\":\"Auth Accept Brand\",\"logo_reference\":\"\",\"tagline\":\"Trusted workspace\",\"tone\":\"confide"
     },
     {
       "name": "brand_list",
       "status": "PASS",
-      "detail": "{\"count\":1,\"brands\":[{\"id\":\"cbrand_52c398dc3304\",\"owner_id\":\"owner-auth-accept\",\"business_name\":\"Auth Accept Brand\",\"log"
+      "detail": "{\"count\":1,\"brands\":[{\"id\":\"cbrand_55741b21a29a\",\"owner_id\":\"owner-auth-accept\",\"business_name\":\"Auth Accept Brand\",\"log"
     },
     {
       "name": "brand_attach",
       "status": "PASS",
-      "detail": "{\"status\":\"UPDATED\",\"message\":\"Brand profile attached to active project.\",\"project\":{\"id\":\"cproj_66b7a50bf602\",\"owner_id\":\"owner-auth-accept\",\"title\":\"Auth Acce"
+      "detail": "{\"status\":\"UPDATED\",\"message\":\"Brand profile attached to active project.\",\"project\":{\"id\":\"cproj_7442004cc532\",\"owner_id\":\"owner-auth-accept\",\"title\":\"Auth Acce"
     },
     {
       "name": "commercial_templates",
@@ -166,7 +166,7 @@
     {
       "name": "fal_diagnostic_free",
       "status": "PASS",
-      "detail": "{\"checked_at\":\"2026-12-11T08:51:13.285939+00:00\",\"endpoint_id\":\"fal-ai/kling-video/v2.5-turbo/pro/image-to-video\",\"key_present\":true,\"key_authenticated\":\"PRICIN"
+      "detail": "{\"checked_at\":\"2026-12-11T15:39:49.793605+00:00\",\"endpoint_id\":\"fal-ai/kling-video/v2.5-turbo/pro/image-to-video\",\"key_present\":true,\"key_authenticated\":\"PRICIN"
     },
     {
       "name": "project_preflight",
@@ -191,7 +191,7 @@
     {
       "name": "av_quality_gate",
       "status": "PASS",
-      "detail": "{\"project_id\":\"cproj_66b7a50bf602\",\"av_quality_gate\":{\"ok\":false,\"commercial_approval_allowed\":false,\"commercial_rejection_required\":true,\"blockers\":[\"SCRIPT_EM"
+      "detail": "{\"project_id\":\"cproj_7442004cc532\",\"av_quality_gate\":{\"ok\":false,\"commercial_approval_allowed\":false,\"commercial_rejection_required\":true,\"blockers\":[\"SCRIPT_EM"
     },
     {
       "name": "drama_sample",
@@ -201,22 +201,22 @@
     {
       "name": "generate_script_measurable",
       "status": "PASS",
-      "detail": "{\"job\":{\"id\":\"cjob_7673885a12fe\",\"project_id\":\"cproj_66b7a50bf602\",\"owner_id\":\"owner-auth-accept\",\"kind\":\"script\",\"status\":\"GENERATED\",\"message\":\"Script package"
+      "detail": "{\"job\":{\"id\":\"cjob_53766ebaa04d\",\"project_id\":\"cproj_7442004cc532\",\"owner_id\":\"owner-auth-accept\",\"kind\":\"script\",\"status\":\"GENERATED\",\"message\":\"Script package"
     },
     {
       "name": "generate_caption_measurable",
       "status": "PASS",
-      "detail": "{\"job\":{\"id\":\"cjob_78d19de757ad\",\"project_id\":\"cproj_66b7a50bf602\",\"owner_id\":\"owner-auth-accept\",\"kind\":\"caption\",\"status\":\"GENERATED\",\"message\":\"Captions and "
+      "detail": "{\"job\":{\"id\":\"cjob_3463929033d9\",\"project_id\":\"cproj_7442004cc532\",\"owner_id\":\"owner-auth-accept\",\"kind\":\"caption\",\"status\":\"GENERATED\",\"message\":\"Captions and "
     },
     {
       "name": "presenter_script_save",
       "status": "PASS",
-      "detail": "{\"status\":\"GENERATED\",\"message\":\"Presenter script saved for the next demo video.\",\"asset\":{\"id\":\"casset_8dc0dc2fcc5a\",\"project_id\":\"cproj_66b7a50bf602\",\"owner_i"
+      "detail": "{\"status\":\"GENERATED\",\"message\":\"Presenter script saved for the next demo video.\",\"asset\":{\"id\":\"casset_fd830462d312\",\"project_id\":\"cproj_7442004cc532\",\"owner_i"
     },
     {
       "name": "checkout_orders_list",
       "status": "PASS",
-      "detail": "{\"project_id\":\"cproj_66b7a50bf602\",\"orders\":[{\"id\":\"cso_ee1636471112\",\"owner_id\":\"owner-auth-accept\",\"project_id\":\"cproj_66b7a50bf602\",\"status\":\"paid\",\"payment_"
+      "detail": "{\"project_id\":\"cproj_7442004cc532\",\"orders\":[{\"id\":\"cso_88208ec885d9\",\"owner_id\":\"owner-auth-accept\",\"project_id\":\"cproj_7442004cc532\",\"status\":\"paid\",\"payment_"
     },
     {
       "name": "assemble_offline_commercial",
@@ -226,7 +226,7 @@
     {
       "name": "clear_failed_video_assets",
       "status": "PASS",
-      "detail": "{\"project_id\":\"cproj_66b7a50bf602\",\"deleted\":0,\"status\":\"CLEANED\"}"
+      "detail": "{\"project_id\":\"cproj_7442004cc532\",\"deleted\":0,\"status\":\"CLEANED\"}"
     },
     {
       "name": "generate_video_gated",

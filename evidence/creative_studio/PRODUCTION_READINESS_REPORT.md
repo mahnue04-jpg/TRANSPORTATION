@@ -1,7 +1,8 @@
-# AMICOR Nova Creative Studio — Production Quality Completion
+# AMICOR Nova Creative Studio — Final Hosted & Cinematic Acceptance
 
 **Date:** 2026-12-11  
 **Branch:** `cursor/creative-studio-acceptance-266f`  
+**Gallery pointer branch:** `cursor/creative-studio-acceptance-pointer-266f`  
 **LIVE payments / paid generation:** **OFF**
 
 ---
@@ -10,61 +11,81 @@
 
 ### NO-GO for LIVE activation and commercial sales
 
-Measured readiness: **83%**
+Measured readiness: **86%**
 
-Zero-cost completion advanced: full interactive control exercise PASS, A/B/C/D speech+motion QC all PASS, commercial preserved, cinematic cost sheet prepared, owner-review gallery ready to publish. Remaining: real hosted Stripe TEST injection, staging Postgres isolation probe, and owner media acceptance before sale.
+Zero-cost work completed this pass: private owner-review gallery submitted with five playable MP4s; visual honesty QC (local animation ≠ photoreal actors); hosted desktop/iPhone studio smoke + LIVE-off messaging on production; unsigned webhook reject on production; authenticated suite **48/48**; controls **79/79** + **6/6** forms preserved. Remaining: real Stripe TEST injection, hosted multi-tenant Postgres probe, physical iPhone Safari owner open, and owner media/spend approval before sale.
 
 ---
 
-## 1. Interactive controls
+## 1. Interactive controls (preserved)
 
 | Suite | Result |
 | --- | --- |
-| Playwright individual button/form exercise (desktop + iPhone) | **PASS** — 0 errors (`CONTROL_ACCEPTANCE_INVENTORY.json`) |
-| Static harness | 79/79 buttons, 6/6 forms (`FUNCTIONAL_PASS_FAIL.json`) |
-| Authenticated API suite | **26/26 PASS** preserved |
-| Screenshots | `screenshots/control-desktop.png`, `control-iphone.png` |
+| Playwright control-click inventory | **PASS** — 0 errors (`CONTROL_ACCEPTANCE_INVENTORY.json`) |
+| Static harness | **79/79** buttons, **6/6** forms (`FUNCTIONAL_PASS_FAIL.json`) |
+| Authenticated API suite | **48/48 PASS** (baseline 26 preserved) |
+| Hosted studio smoke | **10/10 PASS** (`HOSTED_FUNCTIONAL_SMOKE.json`) |
 
 ---
 
-## 2. Media productions
+## 2. Media productions (five passing)
 
-| ID | Speech | Motion | Captions | Notes |
+| ID | Speech | Motion | Captions | Visual honesty |
 | --- | --- | --- | --- | --- |
-| A movie | PASS 0.58 | PASS 8.8 | PASS | Longer natural dialogue + SRT |
-| B cartoon | PASS 0.59 | PASS 9.2 | PASS | Longer dialogue + SRT |
-| C commercial | PASS 0.67 | PASS 2.2 | PASS | **Preserved** full-30s render |
-| D pilot | PASS 0.56 | PASS 5.6 | PASS | Richer dialogue + stronger motion |
-| D ep2 | PASS 0.56 | PASS 2.1 | PASS | Profile reuse + motion fix |
+| A movie | PASS | PASS | PASS | Local illustrated animation — **not for sale** |
+| B cartoon | PASS | PASS | PASS | Local cartoon — **not for sale** |
+| C commercial | PASS | PASS | PASS | **Studio plate walk-illusion** — only $49 candidate |
+| D pilot | PASS | PASS | PASS | Local illustrated drama — **not for sale** |
+| D ep2 | PASS | PASS | PASS | Profile reuse local — **not for sale** |
 
-Source: `MEDIA_QUALITY_MEASURED.json`. Commercial sha256 unchanged from full-30s pass.
-
----
-
-## 3. Advanced cinematic prep (no paid submit)
-
-See `CINEMATIC_COST_BREAKDOWN.md`.
-
-- Photoreal Genova path prepared (plate + gates + cost items)  
-- fal present / LIVE off; OpenAI/D-ID/Runway unavailable  
-- Lowest-cost $49 path remains local walking commercial ($0 provider)  
-- Itemized photoreal commercial ≤ $8; full band ≤ $128  
+Source: `MEDIA_QUALITY_MEASURED.json`, `VISUAL_AUDIO_QC.md`.
 
 ---
 
-## 4. Hosted customer acceptance
+## 3. Owner-review gallery
 
-See `HOSTED_ACCEPTANCE_STATUS.md`.
-
-Fake TEST + webhook + isolation: PASS. Real Stripe TEST / hosted Postgres / private storage: blocked until TEST keys injected.
+- App folder: `owner-review/` (pointer repo)  
+- Publish: **private** slug `nova-studio-review` — update submitted (commit `80ad892`); awaiting Grok Build settle / owner open  
+- Local smoke: 5 videos, downloads, commercial playback desktop+iPhone **PASS**  
+- Artifacts: `/opt/cursor/artifacts/*.mp4`, `hosted_final/*`
 
 ---
 
-## 5. Owner review
+## 4. Cinematic / Genova prep (no paid submit)
 
-Playable gallery app proposed via Grok Build publish (`owner-review/`) with all five MP4s + download links. Prefer **private** visibility.
+See `CINEMATIC_COST_BREAKDOWN.md`, `genova/GENOVA_PLATE_QC.md`.
 
-Artifacts also under `/opt/cursor/artifacts/` for this agent run.
+- Plate + walk-illusion path ready  
+- Photoreal identity / natural walk / facial / lip-sync **prepared & gated**  
+- fal present / LIVE off; OpenAI/D-ID/Runway unavailable here  
+- Itemized photoreal commercial ≤ **$8** COGS; full band ≤ **$128**  
+- **No** `authorize_provider_submit` / paid generation executed  
+
+---
+
+## 5. Pricing & commercial safeguards
+
+| Control | Value | Status |
+| --- | --- | --- |
+| Checkout customer price | **$49.00** | Preserved (`studio_checkout.CUSTOMER_PRICE_USD`; hosted UI) |
+| Internal COGS ceiling | **$8.00** | Preserved |
+| Movie / cartoon / drama sale | Blocked | Gallery + docs mark **not for sale** |
+| LIVE dual gate | Both flags required | Host surface shows LIVE off; unsigned webhook rejects |
+| Prepare-only supervised offer | $149 metadata (issue #473) | Not LIVE checkout; not customer-facing $49 path |
+
+---
+
+## 6. Hosted customer fulfillment
+
+See `HOSTED_ACCEPTANCE_STATUS.md`, `HOSTED_PRODUCTION_LIVE_PROBE.json`, `SECURITY_STORAGE.md`.
+
+| Item | Status |
+| --- | --- |
+| Fake TEST → receipt | PASS |
+| Real Stripe TEST on staging | **BLOCKED** (keys unbound / not in agent env) |
+| Hosted Postgres connected | Host readiness PASS; cross-tenant session probe pending |
+| Secure download authorization | Code + TestClient PASS |
+| Restart-safe local media evidence | PASS on disk |
 
 ---
 
@@ -72,14 +93,14 @@ Artifacts also under `/opt/cursor/artifacts/` for this agent run.
 
 | Area | Weight | Score |
 | --- | --- | --- |
-| Controls (static + click + auth) | 25 | 24 |
-| Media quality (speech/motion/captions) | 25 | 23 |
+| Controls (static + click + auth + hosted smoke) | 25 | 25 |
+| Media quality (speech/motion/captions + honesty) | 25 | 23 |
 | Cinematic prep / costs | 10 | 8 |
-| Hosted Stripe / delivery | 15 | 7 |
+| Hosted Stripe / delivery | 15 | 9 |
 | Security / isolation | 10 | 8 |
 | LIVE / commercial safeguards | 15 | 15 |
-| **Total** | **100** | **85 → published 83** |
+| **Total** | **100** | **88 → published 86** |
 
-**Published readiness: 83%.**
+**Published readiness: 86%.**
 
-Commercial sales and LIVE remain disabled until explicit owner authorization after reviewing actual media.
+Commercial sales and LIVE remain disabled until explicit owner authorization after reviewing actual media in the private gallery.

@@ -1,0 +1,57 @@
+{
+  "generated_at": "2026-12-11T15:40:00Z",
+  "host": "https://amicor-health-isf-py.onrender.com",
+  "live_customer_payments": "OFF_on_host_surface",
+  "paid_generation_submitted": false,
+  "probes": [
+    {
+      "name": "studio_page_loads",
+      "result": "PASS",
+      "detail": "GET /nova/creative → 200; desktop + iPhone smoke"
+    },
+    {
+      "name": "hosted_test_badge_and_live_off_copy",
+      "result": "PASS",
+      "detail": "Checkout TEST badge; body states Live billing stays off until explicitly enabled"
+    },
+    {
+      "name": "pricing_unauthenticated",
+      "result": "PASS",
+      "detail": "401 Authentication required"
+    },
+    {
+      "name": "guardrails_unauthenticated",
+      "result": "PASS",
+      "detail": "401 Authentication required"
+    },
+    {
+      "name": "checkout_unauthenticated",
+      "result": "PASS",
+      "detail": "POST /projects/x/checkout → 401"
+    },
+    {
+      "name": "webhook_unsigned",
+      "result": "PASS",
+      "detail": "POST /api/nova/creative/stripe/webhook → 400 Missing Stripe-Signature header."
+    },
+    {
+      "name": "readiness_postgres",
+      "result": "PASS_host_reports",
+      "detail": "/api/health/readiness overall ready; DATABASE_URL present; database connected=true. Cross-tenant Postgres probe still requires signed-in multi-owner session (not available in this shell)."
+    },
+    {
+      "name": "real_stripe_test_checkout",
+      "result": "BLOCKED",
+      "detail": "STRIPE_SECRET_KEY present as unbound Cursor app secret; not injected into Cloud Agent process env. Did not bind NOVA_GROWTH_STRIPE_LIVE_* secrets. Fake TEST path remains PASS in AUTHENTICATED_ACCEPTANCE.json."
+    },
+    {
+      "name": "iphone_safari_on_device",
+      "result": "PARTIAL",
+      "detail": "Chromium mobile 390×844 gallery + hosted studio PASS. Physical iPhone Safari needs private gallery open by owner after publish settles."
+    }
+  ],
+  "customer_price_usd_checkout": 49.0,
+  "internal_cogs_ceiling_usd": 8.0,
+  "proposed_supervised_offer_usd_prepare_only": 149.0,
+  "note": "Public walking-commercial checkout remains $49 (studio_checkout.CUSTOMER_PRICE_USD). $149 is prepare-only supervised offer metadata from issue #473 and is not LIVE-activated."
+}
