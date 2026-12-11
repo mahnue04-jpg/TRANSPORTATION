@@ -24,6 +24,13 @@ def test_history_is_owner_scoped_and_does_not_claim_production():
         assert data["history"][0]["source_status"] == "partial"
         assert not data["production_verified"]
         assert not data["scheduled_host_verified"]
+        assert data["owner_refresh_is_not_worker_heartbeat"] is True
+        assert data["last_heartbeat_at"] is not None
+        assert data["last_execution"]["run_id"] == "0"
+        assert data["dispatch_authorized"] is False
         stale = scheduler_evidence(db, organization_id="org", owner_user_id="owner", at=at+timedelta(hours=3))
         assert stale["status"] == "STALE_RECORD"
-        assert scheduler_evidence(db, organization_id="absent", owner_user_id="owner", at=at)["status"] == "NO_RECORDS"
+        empty = scheduler_evidence(db, organization_id="absent", owner_user_id="owner", at=at)
+        assert empty["status"] == "NO_RECORDS"
+        assert empty["last_heartbeat_at"] is None
+        assert empty["heartbeat_source"] == "none"

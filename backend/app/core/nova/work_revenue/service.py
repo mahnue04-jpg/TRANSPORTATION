@@ -2037,6 +2037,22 @@ def dashboard(db: Session, *, organization_id: str, user: UserContext) -> Dashbo
     revenue_summary["awaiting_invoice"] = recon.get("awaiting_invoice") or 0
     revenue_summary["manually_recorded_invoice"] = recon.get("manually_recorded_invoice") or 0
     revenue_summary["awaiting_owner_payment_confirmation"] = recon.get("awaiting_owner_payment_confirmation") or 0
+    discovered_count = len([item for item in live_opportunity_list if item.status == "DISCOVERED"])
+    rejected_count = len([
+        item for item in real_outs
+        if item.status in {"NOT_QUALIFIED", "REJECTED", "CLOSED"} or item.archived
+    ])
+    pending_applications = len(approvals)
+    submission_count = len(submitted)
+    estimated_pipeline = float(revenue_summary.get("estimated_pipeline") or 0)
+    awarded_revenue = float(revenue_summary.get("contracted_value") or 0)
+    collected_revenue = float(revenue_summary.get("owner_confirmed_received") or 0)
+    revenue_summary["awarded_revenue"] = awarded_revenue
+    revenue_summary["collected_revenue"] = collected_revenue
+    from app.core.nova.work_revenue.scheduler_evidence import scheduler_evidence as build_scheduler_evidence
+    scheduler = build_scheduler_evidence(
+        db, organization_id=organization_id, owner_user_id=user.user_id
+    )
     return DashboardOut(
         counts={
             "work_opportunities": len(live_opportunity_list),
@@ -2044,19 +2060,23 @@ def dashboard(db: Session, *, organization_id: str, user: UserContext) -> Dashbo
             "simulated_fixtures": len(test_outs),
             "real_opportunities": len(live_opportunity_list),
             "historical_real_opportunities": len(real_outs) - len(live_opportunity_list),
-            "new": len([item for item in live_opportunity_list if item.status == "DISCOVERED"]),
+            "new": discovered_count,
+            "discovered": discovered_count,
             "needs_review": len([item for item in live_opportunity_list if item.status in {"REVIEWING", "OWNER_REVIEW"}]),
             "qualified": len(qualified),
             "not_qualified": len([item for item in real_outs if item.status == "NOT_QUALIFIED"]),
+            "rejected": rejected_count,
             "needs_owner_input": len(needs_owner),
             "missing_information": len(missing_info),
             "draft_ready": len(draft_ready),
             "approved_for_future_submission": len(approved),
-            "submitted": len(submitted),
+            "submitted": submission_count,
+            "submissions": submission_count,
+            "pending_applications": pending_applications,
             "active_work": len(active),
             "closed": len(archived),
             "lost": len(lost),
-            "applications_needing_approval": len(approvals),
+            "applications_needing_approval": pending_applications,
             "follow_ups_due": len(follow_ups),
             "interviews": len(interviews),
             "owner_action_required": len(visible_actions),
@@ -2098,6 +2118,29 @@ def dashboard(db: Session, *, organization_id: str, user: UserContext) -> Dashbo
         guardrails=engine_guardrails(),
         revenue_placeholder=REVENUE_PLACEHOLDER,
         identity_disclaimer=IDENTITY_DISCLAIMER,
+        scheduler_evidence=scheduler,
+        enterprise_metrics={
+            "opportunities_discovered": discovered_count,
+            "opportunities_qualified": len(qualified),
+            "opportunities_rejected": rejected_count,
+            "pending_applications": pending_applications,
+            "submissions": submission_count,
+            "estimated_pipeline": estimated_pipeline,
+            "awarded_revenue": awarded_revenue,
+            "collected_revenue": collected_revenue,
+            "scheduler_heartbeat_at": scheduler.get("last_heartbeat_at"),
+            "scheduler_heartbeat_source": scheduler.get("heartbeat_source"),
+            "last_execution": scheduler.get("last_execution"),
+            "next_execution": scheduler.get("next_execution"),
+            "failures": scheduler.get("failures") or [],
+            "failure_count": int(scheduler.get("failure_count") or 0),
+            "owner_refresh_is_not_worker_heartbeat": True,
+            "production_verified": False,
+        },
+        revenue_disclaimer=str(
+            revenue_summary.get("disclaimer")
+            or "Estimated pipeline, awarded/contracted value, and collected (owner-confirmed) revenue stay separate."
+        ),
     )
 
 

@@ -458,6 +458,51 @@
     });
   }
 
+  function formatExecution(row) {
+    if (!row || typeof row !== "object") return "none";
+    var bits = [
+      row.status || "unknown",
+      row.period ? ("period " + row.period) : "",
+      row.due_at ? ("due " + row.due_at) : "",
+      row.finished_at ? ("finished " + row.finished_at) : (row.started_at ? ("started " + row.started_at) : "")
+    ].filter(Boolean);
+    return bits.join(" · ") || "none";
+  }
+
+  function renderEnterpriseEvidence(data) {
+    var metrics = data.enterprise_metrics || {};
+    var counts = data.counts || {};
+    var summary = data.revenue_summary || {};
+    var scheduler = data.scheduler_evidence || {};
+    if ($("count-discovered")) $("count-discovered").textContent = metrics.opportunities_discovered != null ? metrics.opportunities_discovered : (counts.discovered || counts.new || 0);
+    if ($("count-enterprise-qualified")) $("count-enterprise-qualified").textContent = metrics.opportunities_qualified != null ? metrics.opportunities_qualified : (counts.qualified || 0);
+    if ($("count-rejected")) $("count-rejected").textContent = metrics.opportunities_rejected != null ? metrics.opportunities_rejected : (counts.rejected || 0);
+    if ($("count-pending-apps")) $("count-pending-apps").textContent = metrics.pending_applications != null ? metrics.pending_applications : (counts.pending_applications || counts.applications_needing_approval || 0);
+    if ($("count-submissions")) $("count-submissions").textContent = metrics.submissions != null ? metrics.submissions : (counts.submissions || counts.submitted || 0);
+    if ($("count-est-pipeline")) $("count-est-pipeline").textContent = metrics.estimated_pipeline != null ? metrics.estimated_pipeline : (summary.estimated_pipeline || 0);
+    if ($("count-awarded")) $("count-awarded").textContent = metrics.awarded_revenue != null ? metrics.awarded_revenue : (summary.awarded_revenue || summary.contracted_value || 0);
+    if ($("count-collected")) $("count-collected").textContent = metrics.collected_revenue != null ? metrics.collected_revenue : (summary.collected_revenue || summary.owner_confirmed_received || 0);
+    if ($("sched-status")) $("sched-status").textContent = scheduler.status || "NO_RECORDS";
+    if ($("sched-heartbeat")) $("sched-heartbeat").textContent = scheduler.last_heartbeat_at || metrics.scheduler_heartbeat_at || "none";
+    if ($("sched-heartbeat-source")) $("sched-heartbeat-source").textContent = scheduler.heartbeat_source || metrics.scheduler_heartbeat_source || "none";
+    if ($("sched-last-exec")) $("sched-last-exec").textContent = formatExecution(scheduler.last_execution || metrics.last_execution);
+    if ($("sched-next-exec")) $("sched-next-exec").textContent = formatExecution(scheduler.next_execution || metrics.next_execution);
+    if ($("sched-failures")) {
+      var failureCount = scheduler.failure_count != null ? scheduler.failure_count : (metrics.failure_count || 0);
+      var failures = scheduler.failures || metrics.failures || [];
+      $("sched-failures").textContent = failureCount + (failures.length ? (" · " + failures.map(function (row) {
+        return (row.period || "?") + "/" + (row.status || "FAILED");
+      }).join(", ")) : "");
+    }
+    if ($("enterprise-refresh-note")) {
+      $("enterprise-refresh-note").textContent =
+        "Owner refresh is not a worker heartbeat" +
+        (scheduler.owner_refresh_is_not_worker_heartbeat === false ? " (evidence flag missing)." : ".") +
+        " Heartbeat source: " + (scheduler.heartbeat_source || "none") +
+        ". Estimated / awarded / collected stay separate. Production hosting is not certified by this panel.";
+    }
+  }
+
   function renderDashboard(data, audit) {
     var counts = data.counts || {};
     $("count-opps").textContent = counts.real_opportunities != null ? counts.real_opportunities : (counts.opportunities_found || counts.work_opportunities || 0);
@@ -485,6 +530,7 @@
     if ($("count-blocked")) $("count-blocked").textContent = counts.blocked_work || 0;
     if ($("count-facts-missing")) $("count-facts-missing").textContent = counts.facts_missing || 0;
     if ($("count-facts-ready")) $("count-facts-ready").textContent = (counts.facts_readiness_percent || 0) + "%";
+    renderEnterpriseEvidence(data);
     $("inbox-list").innerHTML = listHtml(data.opportunity_inbox, "No opportunities in inbox.", oppItem);
     $("qualified-list").innerHTML = listHtml(data.qualified_work, "No qualified work.", oppItem);
     var activeOpportunityIds = {};
