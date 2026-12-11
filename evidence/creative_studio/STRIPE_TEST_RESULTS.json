@@ -9,7 +9,13 @@
     "value": null,
     "studio_live_stripe_enabled": false,
     "live_checkout_available": false,
-    "note": "LIVE remained OFF for entire acceptance run"
+    "dual_gate": {
+      "flag_alone_insufficient": true,
+      "owner_confirm_env": "NOVA_CREATIVE_STRIPE_LIVE_OWNER_CONFIRM",
+      "required_phrase": "OWNER_APPROVED_LIVE_CHECKOUT",
+      "verified_by": "test_render_flag_alone_does_not_enable_live_checkout"
+    },
+    "note": "LIVE remained OFF for entire acceptance run; dual gate blocks accidental Render flag flips"
   },
   "environment": {
     "STRIPE_SECRET_KEY_present": false,

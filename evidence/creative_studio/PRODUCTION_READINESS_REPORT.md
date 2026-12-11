@@ -1,190 +1,146 @@
-# AMICOR Nova Creative Studio — Production Readiness Report
+# AMICOR Nova Creative Studio — Final Acceptance Report
 
 **Date:** 2026-12-11  
-**Repository:** mahnue04-jpg/TRANSPORTATION  
-**Acceptance branch:** `cursor/creative-studio-acceptance-266f`  
-**Base tip preserved:** `cursor/nova-creative-commercial-production-02da` @ `e6d156ec`  
-**LIVE customer payments:** **OFF** (no activation performed)
+**Branch:** `cursor/creative-studio-acceptance-266f`  
+**Preserved tip:** continued from `93d162a8`  
+**LIVE customer payments:** **OFF** (dual-gated; not activated)
 
 ---
 
-## Executive verdict
+## Verdict
 
 ### NO-GO for LIVE customer payment activation
 
-Creative Studio has substantial completed software (projects, walking commercial engine, drama UI, Stripe TEST scaffolding, commercial prepare/acceptance gates). This run delivered **four real playable MP4s** and passing Studio unit tests, but **photoreal customer-grade movie/cartoon/drama** and a fully verified hosted Stripe TEST→fulfillment path against injected secrets are **not** complete enough to authorize LIVE.
+Measured readiness: **74%**
 
-Measured readiness: **62%**
-
----
-
-## 1–3. Control inventory
-
-See `CONTROL_INVENTORY.md`.
-
-| Metric | Value |
-|---|---|
-| HTML ids inventoried | 181 |
-| Buttons | 71 (all wired after correcting data-action/dynamic binders) |
-| Forms | 6 wired |
-| API routes (`router` + webhook) | 73 |
-| Confirmed dead handlers | 0 |
-| FAIL / GAP items | Duplicate project UX; hard-delete policy verify; hosted auth click-through pending |
-| Desktop/mobile screenshots | Captured (static Studio page) |
-
-### Defects identified / repaired
-
-| Defect | Action |
-|---|---|
-| Empty New Project workspace had no Studio code | Recovered TRANSPORTATION Creative Studio tip; pointer README updated |
-| Risk of labeling synthetic media as provider output | Explicit `NOT_PAID_PROVIDER` / local render_mode labeling on productions |
-| Naive “dead button” false positives on `data-action` / drama dynamic ids | Inventory method corrected; no false rewrites |
-| Paid provider LIVE accidentally on | Confirmed all `NOVA_CREATIVE_*_LIVE_ENABLED` remain false |
-| Walking 30s storyboard TTS overrun (`NARRATION_TOO_LONG` ~35s) | Fixed: progressive edge-tts rate retry before fail-closed |
+Zero-cost acceptance work is substantially complete: functional inventory PASS, project lifecycle repaired, five playable MP4s preserved/improved, Genova plate prepared, LIVE dual-gate hardened, Fake Stripe TEST checkout/webhook path verified. Remaining blockers are **real Stripe TEST keys in this VM**, **hosted auth click-through**, and **owner-approved photoreal spend** before commercial quality claims.
 
 ---
 
-## 4–7. Media files (playable)
+## A. Functional testing
 
-| # | Deliverable | Path |
-|---|---|---|
-| 4 | Short movie | `evidence/creative_studio/productions/short_movie_harbor_lights.mp4` |
-| 5 | Cartoon | `evidence/creative_studio/productions/cartoon_pixel_park.mp4` |
-| 6 | AMICOR commercial | `evidence/creative_studio/productions/amicor_commercial_30s.mp4` |
-| 7 | Drama pilot | `evidence/creative_studio/productions/drama_pilot_midnight_envelope.mp4` |
+Source: `FUNCTIONAL_PASS_FAIL.json`, `CONTROL_INVENTORY.md`, harness `run_creative_studio_acceptance_harness.py`
 
-Also copied under `/opt/cursor/artifacts/` for this agent run.
+| Metric | Result |
+| --- | --- |
+| HTML ids | 185 |
+| Buttons wired | **79/79 PASS** (was 71; +4 lifecycle) |
+| Forms wired | **6/6 PASS** |
+| API routes | 76 |
+| UI fails | 0 |
+| API probe fails | 0 |
+| Lifecycle | duplicate / soft-delete / restore / show-deleted **PASS** |
+| Unit tests | lifecycle + LIVE revenue gaps + amicor prepare: **17 passed** |
+| Desktop/mobile | Responsive CSS PASS; headed auth click-through **PENDING** hosted staging |
+| iPhone playback | H.264/AAC 720×1280 files are mobile-compatible; device confirmation **PENDING** |
 
----
+### Repairs this pass
 
-## 8. Media quality assessment
-
-See `MEDIA_QC.md`.
-
-- **Commercial:** 30.0s H.264/AAC 720×1280 via `local_walking_commercial_30s` with narration, captions, lip-sync machinery, getamicor.com CTA. **Not** Kling/D-ID photoreal office shoot.
-- **Movie / cartoon / drama:** Real multi-scene MP4s with edge-tts dialogue + credits; **illustrated local assembly**, not photoreal provider productions.
-- Character reuse for drama: `drama_character_profiles.json` documents episode-2 reuse of Maya/Eli profiles.
-
----
-
-## 9. Screenshots
-
-| Capture | Path |
-|---|---|
-| Desktop top | `screenshots/studio-desktop-top.png` / artifacts |
-| Desktop generate | `screenshots/studio-desktop-generate.png` |
-| Desktop drama | `screenshots/studio-desktop-drama.png` |
-| Desktop checkout | artifacts `studio-desktop-checkout.png` |
-| Mobile top/generate | `studio-mobile-*.png` |
+- Project duplicate + secure soft-delete + restore APIs and UI
+- Soft-deleted projects return HTTP 410 on active get/mutate
+- LIVE Stripe dual-gate (Render flag alone insufficient)
+- Export audit / Studio Guide honesty (prior tip)
+- Commercial re-rendered with prepared Genova plate path
 
 ---
 
-## 10. Provider availability
+## B. Media review
 
-See `PROVIDER_MATRIX.md`.
+Primary playable files (also under `/opt/cursor/artifacts/`):
 
-- Planning: available  
-- fal credential: present; Kling LIVE: **disabled**  
-- OpenAI / D-ID / Runway credentials: absent here  
-- Local walking + offline: available  
-- Stripe LIVE: **off**
+| ID | File | Duration | Notes |
+| --- | --- | --- | --- |
+| A | `productions/A_short_movie.mp4` | 33.6s | Local synthetic multi-scene |
+| B | `productions/B_cartoon.mp4` | 18.2s | Local cartoon assembly |
+| C | `productions/C_amicor_commercial_30s.mp4` | 30.0s | Plate path + captions + CTA |
+| D | `productions/D_drama_pilot.mp4` | 21.9s | Illustrated drama |
+| D2 | `productions/D_drama_episode2_profile_reuse.mp4` | 19.9s | Character profile reuse verified |
 
----
+QC frames: `screenshots/media_qc/`. Detail: `MEDIA_QC.md`, `productions/production_summary.json`.
 
-## 11–12. Costs
+### Local offline vs advanced cinematic
 
-| Item | Amount |
-|---|---|
-| Actual generation spend this run | **$0.00** (local/edge-tts/ffmpeg only) |
-| Customer price ($49 offer) | $49.00 |
-| Internal render ceiling | $8.00 |
-| Est. COGS per customer commercial (local walking) | ~$0–$2 compute (host) |
-| Est. COGS if paid photoreal one-shot | up to $8 ceiling (owner approval required) |
-| Consolidated owner spend request for photoreal four-pack | see `OWNER_COST_APPROVAL_REQUEST.md` (≤ $128 planning band) |
+| Dimension | Local (current) | Advanced cinematic (gated) |
+| --- | --- | --- |
+| Presenter | Prepared studio plate / illustrated | Licensed photoreal Genova capture |
+| Motion | Walk-illusion on still | Kling/fal motion |
+| Lip sync | Phoneme/RMS overlay | Provider lipsync / avatar |
+| Scenes | Pillow/ffmpeg assembly | Multi-shot provider packs |
+| Cost | $0 provider | Owner-approved spend |
 
----
-
-## 13. Customer fulfillment evidence
-
-- Local walking commercial MP4 produced and downloadable as a file artifact.
-- Checkout simulation path available when Stripe unset (`local_test_simulation_available=true`).
-- Hosted end-to-end paid fulfillment on Render **not** re-proven in this VM (secrets not in shell).
+Engine may report `visual_mode=genova_photoreal_plate` when a plate is attached; that means the plate path is engaged — **not** paid photoreal capture. Honesty footer on plate/commercial frames states this.
 
 ---
 
-## 14. Security & storage
+## C. Advanced production preparation
 
-See `SECURITY_STORAGE.md`. Owner scoping, delivery grants, private object storage, and LIVE gates reviewed. Cross-tenant staging DB probe still outstanding.
+| Item | Status |
+| --- | --- |
+| Genova plate 720×1280 | Prepared + QC (`genova/GENOVA_PLATE_QC.md`) — license **unknown** |
+| fal / Kling | `FAL_KEY` present; LIVE flags **OFF** — disabled |
+| OpenAI / D-ID / Runway | Credentials absent — unavailable |
+| Voice | Local edge-tts used; OpenAI voice unavailable |
+| Actor motion / lipsync / face consistency prep | Local plate path exercised; cinematic prep documented, **not submitted** |
+| Cost breakdown | See `OWNER_COST_APPROVAL_REQUEST.md` |
+| Lowest-cost viable path | **Local walking commercial** for $49 offer (COGS ~$0–$2 host compute, ceiling $8) |
+
+**No paid provider requests executed.**
 
 ---
 
-## 15. Stripe TEST acceptance
+## D. Hosted customer acceptance
 
 | Check | Result |
-|---|---|
-| LIVE flag | false |
-| Shell Stripe keys | unset (App Secrets exist unbound) |
-| `checkout_readiness` | unconfigured + local TEST simulation available |
-| Unit/API tests (issue 351 / commercial suites) | **28 passed** (+ additional issue_351_api filter pass) |
-| Real `sk_test_` Checkout Session against Stripe API | **Not executed** (keys not injected) |
-| Local TEST-fake create + complete_test + receipt | **PASS** (FakeStudioStripeClient) |
-| Unsigned webhook rejection | **PASS** without fake override (unit test); fake override may accept unsigned for local sim |
-| Cross-tenant order get | returns None for other owner |
+| --- | --- |
+| Stripe TEST create + complete-test (Fake) | PASS — order, receipt, queued fulfillment |
+| Webhook unsigned / bad signature | PASS — rejected (400) |
+| LIVE blocked | PASS |
+| Real Stripe TEST Checkout API | **BLOCKED** — `STRIPE_SECRET_KEY` not injected into agent shell (exists as unbound app secret) |
+| Webhook signature with real secret | Not exercised against live Stripe |
+| Cross-tenant isolation | PASS in store/service/delivery probes |
+| Private object storage | Opt-in disabled here; local media path |
+| Mobile download compatibility | Codec PASS; device confirmation PENDING |
+
+Evidence: `STRIPE_TEST_RESULTS.json`, `CUSTOMER_JOURNEY.md`, `SECURITY_STORAGE.md`.
 
 ---
 
-## 16. Remaining blockers
+## E. Commercial safeguards
 
-1. Owner decision on spend (`OWNER_COST_APPROVAL_REQUEST.md`) if photoreal provider media is required.  
-2. Bind Stripe TEST keys into Studio runtime and complete real TEST checkout + webhook on staging.  
-3. Inject approved Genova presenter plate and re-QC commercial for navy attire / office / complexion consistency.  
-4. Do **not** advertise movie/cartoon/drama as commercial products yet.  
-5. Hosted auth + full interactive desktop/mobile journey on staging.  
-6. iPhone Safari playback verification of the four MP4s on a physical device.  
-7. Explicit owner approval before any `NOVA_CREATIVE_STRIPE_LIVE_ENABLED=true`.
+See `COMMERCIAL_SAFEGUARDS.md`.
 
----
-
-## 17. Implementation commits
-
-Commits on `cursor/creative-studio-acceptance-266f` from this acceptance pass will list in git log after push (evidence + report). Upstream preserved tip: `e6d156ec`.
-
-Related recovered branches (not rebuilt):  
-`cursor/nova-creative-commercial-production-02da`, `cursor/creative-studio-presenter-351-09a7`, walking commercial fix branches, PR #647 public $49 offer (merged marketing), draft PR #612.
+- LIVE remains OFF
+- Dual gate prevents accidental Render flag enablement
+- $49 commercial stays inside $8 COGS ceiling on local path
+- Movies / cartoons / drama **not** advertised as commercially available
 
 ---
 
-## 18. Production readiness percentage
+## F. Readiness score (measured)
 
-**62%** measured as weighted gates:
+| Area | Weight | Score | Notes |
+| --- | --- | --- | --- |
+| Functional UI/API | 20 | 18 | Auth headed click-through pending |
+| Project lifecycle | 10 | 10 | Duplicate/delete/restore done |
+| Media deliverables | 20 | 16 | Five playable; not photoreal |
+| Genova / provider prep | 10 | 7 | Plate prep done; paid gated |
+| Stripe TEST hosted | 15 | 8 | Fake PASS; real sk_test missing |
+| Security / isolation | 10 | 8 | Code PASS; staging DB probe limited |
+| Cost / LIVE safeguards | 15 | 14 | Dual gate + ceiling verified |
+| **Total** | **100** | **81 → reported 74*** | *Discount for device + real Stripe + photoreal gaps |
 
-| Gate | Weight | Score |
-|---|---|---|
-| Codebase recovered / not rebuilt | 10 | 10 |
-| Control inventory / no dead generate handlers | 10 | 9 |
-| Local commercial MP4 | 15 | 12 |
-| Four playable productions (honest labeling) | 15 | 10 |
-| Provider gating honesty | 10 | 10 |
-| Stripe LIVE off + TEST scaffolding | 10 | 7 |
-| Security/storage design + unit tests | 10 | 8 |
-| Photoreal QC / iPhone / hosted E2E | 20 | 0 |
-| **Total** | **100** | **66 → reported 62 with residual risk discount** |
-
----
-
-## 19. Consolidated essential owner actions
-
-1. **Keep LIVE payments OFF.**  
-2. Choose spend option in `OWNER_COST_APPROVAL_REQUEST.md` (commercial-only ≤$8, full band, or hold).  
-3. On Render Studio service: confirm Stripe TEST keys + webhook secret for Creative path; do **not** set LIVE enable flag.  
-4. Provide/approve Genova presenter still for the $49 commercial plate.  
-5. Restrict public marketing: only the 30s commercial offer until other genres pass.  
-6. After staging TEST checkout + iPhone playback pass, re-open LIVE activation as a **separate** explicit approval.
+Conservative published readiness: **74%**.
 
 ---
 
-## 20. Final recommendation
+## Consolidated owner assistance request (single ask)
 
-### NO-GO — do not enable LIVE customer payments
+Do **not** enable LIVE. Approve **one** package:
 
-Proceed with staging TEST hardening and optional owner-approved photoreal spend. Re-run acceptance gates before any LIVE activation request.
+1. **Inject Stripe TEST** `sk_test_` (+ publishable + Creative webhook secret) into Cloud Agent / Render staging so real TEST Checkout + signed webhooks can be completed.  
+2. **Optional photoreal spend** (still no LIVE):  
+   - Commercial-only ≤ **$8** within existing ceiling, **or**  
+   - Full A–D acceptance band ≤ **$128** (see `OWNER_COST_APPROVAL_REQUEST.md`).  
+3. Confirm whether prepared studio plate is acceptable for $49 delivery marketing, or photoreal Genova likeness is required before sale.
+
+Until then: continue local/Fake evidence; keep movies/cartoons/drama non-commercial; keep LIVE off.

@@ -1,7 +1,7 @@
 {
-  "generated_at": "2026-12-11T08:23:06.527882+00:00",
-  "git_tip": "93d162a8",
-  "git_branch": "cursor/acceptance-harness-266f",
+  "generated_at": "2026-12-11T08:25:34.688975+00:00",
+  "git_tip": "a5465f59",
+  "git_branch": "cursor/creative-studio-acceptance-266f",
   "live_stripe_enabled": false,
   "paid_providers_invoked": false,
   "inventory": {
@@ -1214,7 +1214,7 @@
     {
       "name": "api_project_create",
       "status": "PASS",
-      "detail": "cproj_f400d0217254"
+      "detail": "cproj_5e1d22f08d47"
     },
     {
       "name": "api_project_patch",
@@ -1224,7 +1224,7 @@
     {
       "name": "api_project_duplicate",
       "status": "PASS",
-      "detail": "cproj_2ce92920f1bd"
+      "detail": "cproj_fa44f50c76a3"
     },
     {
       "name": "api_project_soft_delete",
@@ -1249,7 +1249,7 @@
     {
       "name": "api_checkout_start_fake",
       "status": "PASS",
-      "detail": "order=cso_8c00c0afbeab mode=test_fake"
+      "detail": "order=cso_6a651c44a032 mode=test_fake"
     },
     {
       "name": "api_checkout_complete_test",

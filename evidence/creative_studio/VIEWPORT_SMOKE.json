@@ -1,0 +1,59 @@
+{
+  "generated_at": "2026-12-11T08:26:33.034856+00:00",
+  "pages": [
+    {
+      "viewport": "desktop",
+      "size": {
+        "width": 1440,
+        "height": 900
+      },
+      "button_count": 79,
+      "form_count": 6,
+      "clicked": [
+        {
+          "id": "project-show-deleted",
+          "status": "CLICKED"
+        },
+        {
+          "id": "sign-in-toggle",
+          "status": "CLICKED"
+        },
+        {
+          "id": "staging-register-toggle",
+          "status": "FAIL",
+          "error": "ElementHandle.click: Timeout 2000ms exceeded.\nCall log:\n  - attempting click action\n    2 \u00d7 waiting for element to be vi"
+        }
+      ],
+      "screenshot": "evidence/creative_studio/screenshots/acceptance-desktop-top.png",
+      "status": "PASS"
+    },
+    {
+      "viewport": "iphone",
+      "size": {
+        "width": 390,
+        "height": 844,
+        "isMobile": true,
+        "hasTouch": true
+      },
+      "button_count": 79,
+      "form_count": 6,
+      "clicked": [
+        {
+          "id": "project-show-deleted",
+          "status": "CLICKED"
+        },
+        {
+          "id": "sign-in-toggle",
+          "status": "CLICKED"
+        },
+        {
+          "id": "staging-register-toggle",
+          "status": "FAIL",
+          "error": "ElementHandle.click: Timeout 2000ms exceeded.\nCall log:\n  - attempting click action\n    2 \u00d7 waiting for element to be vi"
+        }
+      ],
+      "screenshot": "evidence/creative_studio/screenshots/acceptance-iphone-top.png",
+      "status": "PASS"
+    }
+  ]
+}

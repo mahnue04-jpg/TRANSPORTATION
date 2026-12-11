@@ -1,8 +1,8 @@
 # Creative Studio control inventory (acceptance harness)
 
-Source tip: `93d162a8` / branch `cursor/acceptance-harness-266f`  
+Source tip: `a5465f59` / branch `cursor/creative-studio-acceptance-266f`  
 Method: static HTML/JS cross-check + API route enumeration + TestClient probes (no LIVE Stripe, no paid providers).  
-Generated: 2026-12-11T08:23:06Z
+Generated: 2026-12-11T08:25:34Z
 
 ## Totals
 
@@ -30,14 +30,14 @@ Generated: 2026-12-11T08:23:06Z
 
 | Probe | Result | Detail |
 |---|---|---|
-| `api_project_create` | PASS | cproj_f400d0217254 |
+| `api_project_create` | PASS | cproj_5e1d22f08d47 |
 | `api_project_patch` | PASS | UPDATED |
-| `api_project_duplicate` | PASS | cproj_2ce92920f1bd |
+| `api_project_duplicate` | PASS | cproj_fa44f50c76a3 |
 | `api_project_soft_delete` | PASS | DELETED |
 | `api_project_list_active` | PASS | count=1 deleted_hidden=True |
 | `api_project_list_include_deleted` | PASS | count=2 found_deleted=True include_deleted=True |
 | `api_project_restore` | PASS | RESTORED |
-| `api_checkout_start_fake` | PASS | order=cso_8c00c0afbeab mode=test_fake |
+| `api_checkout_start_fake` | PASS | order=cso_6a651c44a032 mode=test_fake |
 | `api_checkout_complete_test` | PASS | paid |
 | `webhook_unsigned_reject` | PASS | Missing Stripe-Signature header. |
 | `webhook_http_unsigned_reject` | PASS | status=400 body={"detail":"Missing Stripe-Signature header."} |

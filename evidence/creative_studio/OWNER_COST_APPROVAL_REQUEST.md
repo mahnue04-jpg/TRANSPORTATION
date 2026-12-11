@@ -1,35 +1,49 @@
-# Owner cost approval request — four Creative Studio productions
+# Consolidated owner approval request
 
-LIVE payments remain OFF. No credits were purchased in this run.
+LIVE payments remain **OFF**. No provider credits were purchased in this run.
 
-## Why this request exists
+## Why one request
 
-Local engines produced four **playable** MP4s for acceptance evidence. Photoreal multi-shot movie / cartoon / drama / presenter commercials that match customer expectations for paid Genova/Kling/D-ID quality require **paid provider usage**.
+Zero-cost acceptance is complete enough to stop and ask once. Two external items remain:
 
-## Estimated spend ceiling (consolidate once)
+1. Real Stripe TEST credentials in the agent/staging runtime  
+2. Optional paid photoreal production spend  
 
-Internal planning ceiling already coded for the $49 commercial:
+## Part 1 — Stripe TEST (no LIVE)
 
-- Customer price: **$49.00**
-- Internal render cost ceiling: **$8.00** (`RENDER_COST_CEILING_USD`)
-- First-shot / one-shot default per-shot cap: **$1.00**
+App secrets already list `STRIPE_SECRET_KEY` / `STRIPE_PUBLISHABLE_KEY` / webhook secrets, but they are **not injected into this Cloud Agent shell**. Fake checkout PASS is recorded; real Stripe TEST Checkout is not.
 
-### Proposed one-time owner approval budget (do not spend until approved)
+Please authorize injection of **TEST-only** keys into Cloud Agent secrets / Render staging:
 
-| Production | Proposed path | Est. provider COGS | Notes |
-|---|---|---|---|
-| C — AMICOR 30s commercial (customer offer) | Genova plate + local walking OR 1× Kling/fal shot pack within ceiling | **≤ $8.00** | Must stay profitable vs $49 |
-| A — Short movie (acceptance only) | Multi-shot fal/Kling + voice | **$15–$40** est. | Not for sale until approved |
-| B — Cartoon (acceptance only) | Image+video pack | **$10–$30** est. | Not for sale until approved |
-| D — Drama pilot (acceptance only) | Multi-character voice + video | **$20–$50** est. | Not for sale until approved |
-| **Total consolidated request** | | **≤ $128** upper planning band | Exact quotes must be re-probed at submit time |
+- `STRIPE_SECRET_KEY` = `sk_test_…`
+- `STRIPE_PUBLISHABLE_KEY` = `pk_test_…`
+- Creative Studio webhook secret for `/api/nova/creative/stripe/webhook`
 
-## Ask
+Do **not** set `NOVA_CREATIVE_STRIPE_LIVE_ENABLED` or `NOVA_CREATIVE_STRIPE_LIVE_OWNER_CONFIRM`.
 
-Approve **one** of:
+## Part 2 — Optional paid media (still no LIVE)
 
-1. **Commercial-only**: authorize ≤ $8 to complete photoreal $49 walking commercial QC for customer fulfillment, keep movies/cartoons/drama non-commercial.
-2. **Full acceptance band**: authorize ≤ $128 with per-production caps above, still no LIVE Stripe.
-3. **Hold spend**: continue with local/offline evidence only (current state) and keep **NO-GO** for LIVE.
+| Production | Path | Est. COGS | Commercial status |
+| --- | --- | --- | --- |
+| C — AMICOR 30s | Genova plate + local walking (current) **or** 1× Kling/fal pack ≤ ceiling | **$0** local / **≤ $8** paid | Only candidate for $49 sale |
+| A — Short movie | Multi-shot fal/Kling + voice | $15–$40 | Not for sale |
+| B — Cartoon | Image+video pack | $10–$30 | Not for sale |
+| D — Drama pilot | Multi-character voice + video | $20–$50 | Not for sale |
+| **Upper band** | | **≤ $128** | Exact quotes at submit |
 
-Do not enable `NOVA_CREATIVE_*_LIVE_ENABLED` or `NOVA_CREATIVE_STRIPE_LIVE_ENABLED` until the chosen option is explicit.
+### Choose one
+
+1. **Hold spend** — keep local evidence; NO-GO for LIVE and for photoreal marketing claims.  
+2. **Commercial-only ≤ $8** — improve $49 offer quality only.  
+3. **Full acceptance band ≤ $128** — still no LIVE Stripe; still no commercial listing for A/B/D until QC accepted.
+
+## Lowest-cost viable $49 delivery
+
+**Local walking commercial** (edge-tts + ffmpeg + prepared plate) stays under the $8 ceiling with ~$0 provider COGS. Use this until photoreal spend is approved and media is accepted.
+
+## LIVE activation (separate, later)
+
+Requires explicit owner approval **after** media QC review, plus **both**:
+
+- `NOVA_CREATIVE_STRIPE_LIVE_ENABLED=true`
+- `NOVA_CREATIVE_STRIPE_LIVE_OWNER_CONFIRM=OWNER_APPROVED_LIVE_CHECKOUT`

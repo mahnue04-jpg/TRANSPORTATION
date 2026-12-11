@@ -55,6 +55,8 @@ Notes: $8 is an **internal planning ceiling**, not the billed customer amount. L
 ## LIVE / credential policy for this run
 
 - Did **not** set `NOVA_CREATIVE_STRIPE_LIVE_ENABLED`.
+- Did **not** set `NOVA_CREATIVE_STRIPE_LIVE_OWNER_CONFIRM`.
+- Dual gate: Render flag alone cannot enable LIVE (`test_render_flag_alone_does_not_enable_live_checkout`).
 - Did **not** use `NOVA_GROWTH_STRIPE_LIVE_*` secrets.
 - `STRIPE_SECRET_KEY` was empty in process env → fake/unconfigured TEST path only.
 - No real cards charged.
