@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib
 import json
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -212,6 +213,28 @@ def test_verify_webhook_requires_secret_without_override(monkeypatch):
             assert exc.status_code == 503
         assert raised
     finally:
+        reset_studio_orders_for_tests()
+
+
+def test_verify_webhook_rejects_unsigned_and_bad_signature(monkeypatch):
+    """Unsigned / invalid Stripe signatures must fail closed when a webhook secret is set."""
+    reset_studio_orders_for_tests()
+    set_studio_stripe_override(None)
+    monkeypatch.setenv("STRIPE_NOVA_CREATIVE_WEBHOOK_SECRET", "whsec_test_acceptance_only_not_real")
+    try:
+        from app.core.nova.creative_studio.studio_checkout import StudioCheckoutError
+
+        with pytest.raises(StudioCheckoutError) as missing:
+            verify_studio_webhook(b'{"id":"evt_unsigned"}', None)
+        assert missing.value.status_code == 400
+        assert "Missing Stripe-Signature" in str(missing.value)
+
+        with pytest.raises(StudioCheckoutError) as bad_sig:
+            verify_studio_webhook(b'{"id":"evt_bad_sig"}', "t=1,v1=deadbeef")
+        assert bad_sig.value.status_code == 400
+        assert "Invalid Creative Studio webhook signature" in str(bad_sig.value)
+    finally:
+        monkeypatch.delenv("STRIPE_NOVA_CREATIVE_WEBHOOK_SECRET", raising=False)
         reset_studio_orders_for_tests()
 
 
