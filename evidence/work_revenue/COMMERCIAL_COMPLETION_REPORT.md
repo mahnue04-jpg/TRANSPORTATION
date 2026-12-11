@@ -22,7 +22,9 @@ This report records only verified results. Missing hosted or credentialed eviden
 
 ### This consolidation package
 - Branch: `cursor/nova-work-revenue-commercial-f277`
-- Parallel worker branches (when completed): `cursor/wr-discovery-sources-f277`, `cursor/wr-qualify-score-profit-f277`, `cursor/wr-proposals-handoffs-f277`, `cursor/wr-dashboard-evidence-f277`
+- Tip commit: `2e888b80` (pushed)
+- Incorporated worker branches: `cursor/wr-discovery-sources-f277` (`81811f32`), `cursor/wr-proposals-handoffs-f277` (`f9cea442`)
+- Additional parallel lanes still in flight at packaging time: qualify/score and dashboard evidence workers
 
 ## 2. Completed functionality (this package + recovered base)
 
