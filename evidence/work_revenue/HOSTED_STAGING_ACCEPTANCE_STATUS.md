@@ -68,3 +68,5 @@ cd backend && PYTHONPATH=. python scripts/nova_work_hosted_staging_acceptance.py
 | Enterprise Dashboard hosted evidence | **Fail / blocked** |
 
 **Staging code readiness:** green. **Hosted operational acceptance:** incomplete until Render API access (or owner-exported two-run logs + DB readback) is available. No duplicate infrastructure created; no additional spend authorized by this agent.
+
+**Last secret retry:** 2026-12-11T16:25:30.439483+00:00 — `RENDER_API_KEY` still missing; hosted cycles remain 0/2. **NO-GO**.

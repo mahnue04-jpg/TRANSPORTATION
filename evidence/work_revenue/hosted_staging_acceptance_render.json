@@ -40,10 +40,15 @@
   },
   "production_release_authorized": false,
   "reason": "RENDER_API_KEY_missing",
+  "retry": {
+    "RENDER_API_KEY_present": false,
+    "result": "still_blocked",
+    "source": "wr-hosted-accept-retry timer"
+  },
   "screenshots": [
     "screenshots/render-cron-login-wall.png",
     "screenshots/render-postgres-login-wall.png"
   ],
   "status": "BLOCKED",
-  "verified_at": "2026-12-11T16:09:41.308520+00:00"
+  "verified_at": "2026-12-11T16:25:30.439483+00:00"
 }
