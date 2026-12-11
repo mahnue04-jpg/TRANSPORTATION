@@ -1,0 +1,1306 @@
+{
+  "generated_at": "2026-12-11T08:23:06.527882+00:00",
+  "git_tip": "93d162a8",
+  "git_branch": "cursor/acceptance-harness-266f",
+  "live_stripe_enabled": false,
+  "paid_providers_invoked": false,
+  "inventory": {
+    "html_ids": 185,
+    "buttons_total": 79,
+    "buttons_with_ids": 75,
+    "buttons_wired": 79,
+    "forms_total": 6,
+    "forms_wired": 6,
+    "api_routes": 76,
+    "lifecycle_buttons": {
+      "project-duplicate": {
+        "html_present": true,
+        "js_referenced": true,
+        "status": "PASS"
+      },
+      "project-soft-delete": {
+        "html_present": true,
+        "js_referenced": true,
+        "status": "PASS"
+      },
+      "project-restore": {
+        "html_present": true,
+        "js_referenced": true,
+        "status": "PASS"
+      },
+      "project-show-deleted": {
+        "html_present": true,
+        "js_referenced": true,
+        "status": "PASS"
+      }
+    },
+    "data_actions": [
+      {
+        "id": "action-script",
+        "data_action": "script"
+      },
+      {
+        "id": "action-caption",
+        "data_action": "caption"
+      },
+      {
+        "id": "action-storyboard",
+        "data_action": "storyboard"
+      },
+      {
+        "id": "action-image-prompt",
+        "data_action": "image-prompt"
+      },
+      {
+        "id": "action-image",
+        "data_action": "image"
+      },
+      {
+        "id": "action-video",
+        "data_action": "video"
+      },
+      {
+        "id": "action-voice",
+        "data_action": "voice"
+      },
+      {
+        "id": "action-export",
+        "data_action": "export"
+      }
+    ]
+  },
+  "wiring": {
+    "buttons": [
+      {
+        "id": "sign-in-toggle",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "sign-out",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "staging-register-toggle",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "form_submit"
+      },
+      {
+        "id": "",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "form_submit"
+      },
+      {
+        "id": "select-second-commercial",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "accept-voice-license",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "build-walking-commercial-30s",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "check-genova-avatar-readiness",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "genova-upload-image",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "genova-load-images",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "genova-revoke-image",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "genova-upload-narration",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "genova-load-narration",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "genova-revoke-narration",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "build-walking-presenter",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "build-offline-montage",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "assemble-provider-commercial-offline",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "prepare-nova-links",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "start-studio-checkout",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "load-studio-pricing",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "refresh-studio-orders",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "complete-studio-test-checkout",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "run-preflight",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "confirm-budget",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "run-fal-diagnostic",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "run-first-shot-readiness",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "submit-first-shot",
+        "data_action": "",
+        "wired": true,
+        "status": "RISK",
+        "method": "id_listener_or_ref; LIVE/provider gated"
+      },
+      {
+        "id": "first-shot-check-result",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "load-amicor-brand-defaults",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "form_submit"
+      },
+      {
+        "id": "project-create-btn",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "project-save-settings",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "project-duplicate",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "project-soft-delete",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "project-restore",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "project-show-deleted",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "studio-project-workspace-continue",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "form_submit"
+      },
+      {
+        "id": "save-presenter-script",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "generate-presenter-voice",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "preview-talking-presenter",
+        "data_action": "",
+        "wired": true,
+        "status": "RISK",
+        "method": "id_listener_or_ref; LIVE/provider gated"
+      },
+      {
+        "id": "action-script",
+        "data_action": "script",
+        "wired": true,
+        "status": "PASS",
+        "method": "data-action_delegation"
+      },
+      {
+        "id": "action-caption",
+        "data_action": "caption",
+        "wired": true,
+        "status": "PASS",
+        "method": "data-action_delegation"
+      },
+      {
+        "id": "action-storyboard",
+        "data_action": "storyboard",
+        "wired": true,
+        "status": "PASS",
+        "method": "data-action_delegation"
+      },
+      {
+        "id": "action-image-prompt",
+        "data_action": "image-prompt",
+        "wired": true,
+        "status": "PASS",
+        "method": "data-action_delegation"
+      },
+      {
+        "id": "action-image",
+        "data_action": "image",
+        "wired": true,
+        "status": "PASS",
+        "method": "data-action_delegation"
+      },
+      {
+        "id": "action-video",
+        "data_action": "video",
+        "wired": true,
+        "status": "PASS",
+        "method": "data-action_delegation"
+      },
+      {
+        "id": "action-voice",
+        "data_action": "voice",
+        "wired": true,
+        "status": "PASS",
+        "method": "data-action_delegation"
+      },
+      {
+        "id": "build-final-promo",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "action-export",
+        "data_action": "export",
+        "wired": true,
+        "status": "PASS",
+        "method": "data-action_delegation"
+      },
+      {
+        "id": "drama-sample",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "drama-plan",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "drama_dynamic_binder"
+      },
+      {
+        "id": "drama-motion",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "drama_dynamic_binder"
+      },
+      {
+        "id": "drama-voices",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "drama_dynamic_binder"
+      },
+      {
+        "id": "drama-render",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "drama_dynamic_binder"
+      },
+      {
+        "id": "calendar-save",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "calendar-clear",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "calendar-refresh",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "clear-legacy-preview-videos",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "reset-project-media",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "clear-failed-video-assets",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "import-finished-video",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "creative-director-send",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "creative-director-voice",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "creative-director-plan",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "creative-director-apply-plan",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "creative-director-execute-stage",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "creative-director-recover",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "creative-director-import-growth",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "creative-director-auto-run",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "creative-director-regen-scene",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "creative-director-short-acceptance",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "creative-director-commercial-30s",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "creative-director-exports",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "studio-guide-help",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "studio-assistant-send",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "studio-assistant-propose-chapters",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      },
+      {
+        "id": "studio-assistant-propose-storyboard",
+        "data_action": "",
+        "wired": true,
+        "status": "PASS",
+        "method": "id_listener_or_ref"
+      }
+    ],
+    "forms": [
+      {
+        "id": "staging-register-form",
+        "wired": true,
+        "status": "PASS"
+      },
+      {
+        "id": "login-form",
+        "wired": true,
+        "status": "PASS"
+      },
+      {
+        "id": "brand-form",
+        "wired": true,
+        "status": "PASS"
+      },
+      {
+        "id": "project-form",
+        "wired": true,
+        "status": "PASS"
+      },
+      {
+        "id": "brief-form",
+        "wired": true,
+        "status": "PASS"
+      },
+      {
+        "id": "calendar-form",
+        "wired": true,
+        "status": "PASS"
+      }
+    ],
+    "script_files": [
+      "auth-session-guard.js",
+      "creative.js",
+      "calendar.js",
+      "director.js"
+    ],
+    "has_data_action_delegation": true,
+    "has_drama_dynamic": true,
+    "risks": [
+      {
+        "id": "submit-first-shot",
+        "reason": "id_listener_or_ref; LIVE/provider gated"
+      },
+      {
+        "id": "preview-talking-presenter",
+        "reason": "id_listener_or_ref; LIVE/provider gated"
+      }
+    ]
+  },
+  "api_routes": [
+    {
+      "router": "webhook_router",
+      "method": "POST",
+      "path": "/stripe/webhook",
+      "full_path": "/api/nova/creative/stripe/webhook",
+      "handler": "studio_stripe_webhook"
+    },
+    {
+      "router": "router",
+      "method": "GET",
+      "path": "/drama/sample",
+      "full_path": "/api/nova/creative/drama/sample",
+      "handler": "drama_sample"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/drama/plan",
+      "full_path": "/api/nova/creative/projects/{project_id}/drama/plan",
+      "handler": "save_drama_plan"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/drama/{action}",
+      "full_path": "/api/nova/creative/projects/{project_id}/drama/{action}",
+      "handler": "generate_drama"
+    },
+    {
+      "router": "router",
+      "method": "GET",
+      "path": "/guardrails",
+      "full_path": "/api/nova/creative/guardrails",
+      "handler": "creative_guardrails_endpoint"
+    },
+    {
+      "router": "router",
+      "method": "GET",
+      "path": "/fal-first-shot-diagnostic",
+      "full_path": "/api/nova/creative/fal-first-shot-diagnostic",
+      "handler": "fal_first_shot_diagnostic_endpoint"
+    },
+    {
+      "router": "router",
+      "method": "GET",
+      "path": "/projects/{project_id}/preflight",
+      "full_path": "/api/nova/creative/projects/{project_id}/preflight",
+      "handler": "project_preflight_quote"
+    },
+    {
+      "router": "router",
+      "method": "GET",
+      "path": "/projects/{project_id}/first-shot-readiness",
+      "full_path": "/api/nova/creative/projects/{project_id}/first-shot-readiness",
+      "handler": "first_shot_preflight"
+    },
+    {
+      "router": "router",
+      "method": "GET",
+      "path": "/projects/{project_id}/commercial-acceptance-prepare",
+      "full_path": "/api/nova/creative/projects/{project_id}/commercial-acceptance-prepare",
+      "handler": "commercial_acceptance_prepare"
+    },
+    {
+      "router": "router",
+      "method": "GET",
+      "path": "/projects/{project_id}/commercial-pipeline-prepare",
+      "full_path": "/api/nova/creative/projects/{project_id}/commercial-pipeline-prepare",
+      "handler": "commercial_pipeline_prepare"
+    },
+    {
+      "router": "router",
+      "method": "GET",
+      "path": "/projects/{project_id}/commercial-owner-release-bundle",
+      "full_path": "/api/nova/creative/projects/{project_id}/commercial-owner-release-bundle",
+      "handler": "commercial_owner_release_bundle"
+    },
+    {
+      "router": "router",
+      "method": "GET",
+      "path": "/projects/{project_id}/short-real-video-acceptance",
+      "full_path": "/api/nova/creative/projects/{project_id}/short-real-video-acceptance",
+      "handler": "short_real_video_acceptance"
+    },
+    {
+      "router": "router",
+      "method": "GET",
+      "path": "/projects/{project_id}/amicor-commercial-30s-prepare",
+      "full_path": "/api/nova/creative/projects/{project_id}/amicor-commercial-30s-prepare",
+      "handler": "amicor_commercial_30s_prepare"
+    },
+    {
+      "router": "router",
+      "method": "GET",
+      "path": "/projects/{project_id}/av-quality-gate",
+      "full_path": "/api/nova/creative/projects/{project_id}/av-quality-gate",
+      "handler": "project_av_quality_gate"
+    },
+    {
+      "router": "router",
+      "method": "GET",
+      "path": "/commercial-templates",
+      "full_path": "/api/nova/creative/commercial-templates",
+      "handler": "commercial_templates_list"
+    },
+    {
+      "router": "router",
+      "method": "GET",
+      "path": "/commercial-templates/{template_id}",
+      "full_path": "/api/nova/creative/commercial-templates/{template_id}",
+      "handler": "commercial_template_prepare"
+    },
+    {
+      "router": "router",
+      "method": "GET",
+      "path": "/platform-export-profiles",
+      "full_path": "/api/nova/creative/platform-export-profiles",
+      "handler": "platform_export_profiles"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/platform-exports-prepare",
+      "full_path": "/api/nova/creative/projects/{project_id}/platform-exports-prepare",
+      "handler": "platform_exports_prepare"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/growth-creative-bridge",
+      "full_path": "/api/nova/creative/projects/{project_id}/growth-creative-bridge",
+      "handler": "growth_creative_bridge"
+    },
+    {
+      "router": "router",
+      "method": "GET",
+      "path": "/projects/{project_id}/project-recovery-plan",
+      "full_path": "/api/nova/creative/projects/{project_id}/project-recovery-plan",
+      "handler": "project_recovery_plan"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/budget-confirm",
+      "full_path": "/api/nova/creative/projects/{project_id}/budget-confirm",
+      "handler": "confirm_project_render_budget"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects",
+      "full_path": "/api/nova/creative/projects",
+      "handler": "create_project"
+    },
+    {
+      "router": "router",
+      "method": "PATCH",
+      "path": "/projects/{project_id}",
+      "full_path": "/api/nova/creative/projects/{project_id}",
+      "handler": "update_project"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/duplicate",
+      "full_path": "/api/nova/creative/projects/{project_id}/duplicate",
+      "handler": "duplicate_project"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/soft-delete",
+      "full_path": "/api/nova/creative/projects/{project_id}/soft-delete",
+      "handler": "soft_delete_project"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/restore",
+      "full_path": "/api/nova/creative/projects/{project_id}/restore",
+      "handler": "restore_project"
+    },
+    {
+      "router": "router",
+      "method": "GET",
+      "path": "/projects",
+      "full_path": "/api/nova/creative/projects",
+      "handler": "list_projects"
+    },
+    {
+      "router": "router",
+      "method": "GET",
+      "path": "/projects/{project_id}",
+      "full_path": "/api/nova/creative/projects/{project_id}",
+      "handler": "get_project"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/brand",
+      "full_path": "/api/nova/creative/projects/{project_id}/brand",
+      "handler": "attach_brand_to_project"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/brands",
+      "full_path": "/api/nova/creative/brands",
+      "handler": "create_brand"
+    },
+    {
+      "router": "router",
+      "method": "GET",
+      "path": "/brands",
+      "full_path": "/api/nova/creative/brands",
+      "handler": "list_brands"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/briefs",
+      "full_path": "/api/nova/creative/briefs",
+      "handler": "create_brief"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/generate/script",
+      "full_path": "/api/nova/creative/projects/{project_id}/generate/script",
+      "handler": "generate_script"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/generate/caption",
+      "full_path": "/api/nova/creative/projects/{project_id}/generate/caption",
+      "handler": "generate_caption"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/generate/storyboard",
+      "full_path": "/api/nova/creative/projects/{project_id}/generate/storyboard",
+      "handler": "generate_storyboard"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/generate/image-prompt",
+      "full_path": "/api/nova/creative/projects/{project_id}/generate/image-prompt",
+      "handler": "generate_image_prompt"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/generate/image",
+      "full_path": "/api/nova/creative/projects/{project_id}/generate/image",
+      "handler": "generate_image"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/assets/reset-media",
+      "full_path": "/api/nova/creative/projects/{project_id}/assets/reset-media",
+      "handler": "reset_project_media"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/assets/clear-legacy-previews",
+      "full_path": "/api/nova/creative/projects/{project_id}/assets/clear-legacy-previews",
+      "handler": "clear_legacy_preview_videos"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/assets/clear-failed-video",
+      "full_path": "/api/nova/creative/projects/{project_id}/assets/clear-failed-video",
+      "handler": "clear_failed_video_assets"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/generate/first-shot",
+      "full_path": "/api/nova/creative/projects/{project_id}/generate/first-shot",
+      "handler": "generate_first_shot"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/generate/video",
+      "full_path": "/api/nova/creative/projects/{project_id}/generate/video",
+      "handler": "generate_video"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/generate/voice",
+      "full_path": "/api/nova/creative/projects/{project_id}/generate/voice",
+      "handler": "generate_voice"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/presenter/script",
+      "full_path": "/api/nova/creative/projects/{project_id}/presenter/script",
+      "handler": "save_presenter_script"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/presenter/voice",
+      "full_path": "/api/nova/creative/projects/{project_id}/presenter/voice",
+      "handler": "generate_presenter_voice"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/presenter/cloud-finalize",
+      "full_path": "/api/nova/creative/projects/{project_id}/presenter/cloud-finalize",
+      "handler": "finalize_full_body_presenter_in_cloud"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/presenter/preview",
+      "full_path": "/api/nova/creative/projects/{project_id}/presenter/preview",
+      "handler": "prepare_talking_presenter_preview"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/assets/browser-final-promo",
+      "full_path": "/api/nova/creative/projects/{project_id}/assets/browser-final-promo",
+      "handler": "save_browser_final_promo"
+    },
+    {
+      "router": "router",
+      "method": "GET",
+      "path": "/click-destinations",
+      "full_path": "/api/nova/creative/click-destinations",
+      "handler": "click_destinations"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/click-destination",
+      "full_path": "/api/nova/creative/projects/{project_id}/click-destination",
+      "handler": "save_click_destination"
+    },
+    {
+      "router": "router",
+      "method": "GET",
+      "path": "/projects/{project_id}/jobs/{job_id}",
+      "full_path": "/api/nova/creative/projects/{project_id}/jobs/{job_id}",
+      "handler": "project_job"
+    },
+    {
+      "router": "router",
+      "method": "GET",
+      "path": "/projects/{project_id}/assets/{asset_id}/browser-compatibility",
+      "full_path": "/api/nova/creative/projects/{project_id}/assets/{asset_id}/browser-compatibility",
+      "handler": "inspect_saved_video_browser_compatibility"
+    },
+    {
+      "router": "router",
+      "method": "GET",
+      "path": "/projects/{project_id}/assets/{asset_id}/file",
+      "full_path": "/api/nova/creative/projects/{project_id}/assets/{asset_id}/file",
+      "handler": "download_asset_file"
+    },
+    {
+      "router": "router",
+      "method": "GET",
+      "path": "/pricing",
+      "full_path": "/api/nova/creative/pricing",
+      "handler": "studio_commercial_pricing"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/checkout",
+      "full_path": "/api/nova/creative/projects/{project_id}/checkout",
+      "handler": "start_studio_checkout"
+    },
+    {
+      "router": "router",
+      "method": "GET",
+      "path": "/projects/{project_id}/checkout/orders",
+      "full_path": "/api/nova/creative/projects/{project_id}/checkout/orders",
+      "handler": "list_studio_checkout_orders"
+    },
+    {
+      "router": "router",
+      "method": "GET",
+      "path": "/projects/{project_id}/checkout/orders/{order_id}",
+      "full_path": "/api/nova/creative/projects/{project_id}/checkout/orders/{order_id}",
+      "handler": "get_studio_checkout_order"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/checkout/orders/{order_id}/complete-test",
+      "full_path": "/api/nova/creative/projects/{project_id}/checkout/orders/{order_id}/complete-test",
+      "handler": "complete_studio_test_checkout"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/voice-license",
+      "full_path": "/api/nova/creative/projects/{project_id}/voice-license",
+      "handler": "accept_project_voice_license"
+    },
+    {
+      "router": "router",
+      "method": "GET",
+      "path": "/projects/{project_id}/genova-narration",
+      "full_path": "/api/nova/creative/projects/{project_id}/genova-narration",
+      "handler": "genova_narration_readiness"
+    },
+    {
+      "router": "router",
+      "method": "PUT",
+      "path": "/projects/{project_id}/genova-narration-approval",
+      "full_path": "/api/nova/creative/projects/{project_id}/genova-narration-approval",
+      "handler": "approve_genova_narration"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/genova-narration-upload",
+      "full_path": "/api/nova/creative/projects/{project_id}/genova-narration-upload",
+      "handler": "upload_genova_narration"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/finished-video-upload",
+      "full_path": "/api/nova/creative/projects/{project_id}/finished-video-upload",
+      "handler": "import_finished_video"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/genova-image-upload",
+      "full_path": "/api/nova/creative/projects/{project_id}/genova-image-upload",
+      "handler": "upload_genova_image"
+    },
+    {
+      "router": "router",
+      "method": "PUT",
+      "path": "/projects/{project_id}/genova-image-approval",
+      "full_path": "/api/nova/creative/projects/{project_id}/genova-image-approval",
+      "handler": "approve_genova_image"
+    },
+    {
+      "router": "router",
+      "method": "GET",
+      "path": "/projects/{project_id}/genova-avatar-readiness",
+      "full_path": "/api/nova/creative/projects/{project_id}/genova-avatar-readiness",
+      "handler": "genova_avatar_readiness"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/assemble/walking-presenter-proof",
+      "full_path": "/api/nova/creative/projects/{project_id}/assemble/walking-presenter-proof",
+      "handler": "assemble_walking_presenter_proof"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/assemble/walking-commercial-30s",
+      "full_path": "/api/nova/creative/projects/{project_id}/assemble/walking-commercial-30s",
+      "handler": "assemble_walking_commercial_30s"
+    },
+    {
+      "router": "router",
+      "method": "GET",
+      "path": "/projects/{project_id}/provider-commercial-30s",
+      "full_path": "/api/nova/creative/projects/{project_id}/provider-commercial-30s",
+      "handler": "provider_commercial_30s_plan"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/provider-commercial-30s/reserve",
+      "full_path": "/api/nova/creative/projects/{project_id}/provider-commercial-30s/reserve",
+      "handler": "provider_commercial_30s_reserve"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/provider-commercial-30s/assemble-offline",
+      "full_path": "/api/nova/creative/projects/{project_id}/provider-commercial-30s/assemble-offline",
+      "handler": "provider_commercial_30s_assemble_offline"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/provider-commercial-30s/resume",
+      "full_path": "/api/nova/creative/projects/{project_id}/provider-commercial-30s/resume",
+      "handler": "provider_commercial_30s_resume"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/provider-commercial-30s/submit",
+      "full_path": "/api/nova/creative/projects/{project_id}/provider-commercial-30s/submit",
+      "handler": "provider_commercial_30s_submit"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/assemble/offline-commercial",
+      "full_path": "/api/nova/creative/projects/{project_id}/assemble/offline-commercial",
+      "handler": "assemble_offline_commercial"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/assemble/final-promo",
+      "full_path": "/api/nova/creative/projects/{project_id}/assemble/final-promo",
+      "handler": "assemble_final_promo"
+    },
+    {
+      "router": "router",
+      "method": "POST",
+      "path": "/projects/{project_id}/export",
+      "full_path": "/api/nova/creative/projects/{project_id}/export",
+      "handler": "export_project"
+    }
+  ],
+  "api_probes": [
+    {
+      "name": "api_project_create",
+      "status": "PASS",
+      "detail": "cproj_f400d0217254"
+    },
+    {
+      "name": "api_project_patch",
+      "status": "PASS",
+      "detail": "UPDATED"
+    },
+    {
+      "name": "api_project_duplicate",
+      "status": "PASS",
+      "detail": "cproj_2ce92920f1bd"
+    },
+    {
+      "name": "api_project_soft_delete",
+      "status": "PASS",
+      "detail": "DELETED"
+    },
+    {
+      "name": "api_project_list_active",
+      "status": "PASS",
+      "detail": "count=1 deleted_hidden=True"
+    },
+    {
+      "name": "api_project_list_include_deleted",
+      "status": "PASS",
+      "detail": "count=2 found_deleted=True include_deleted=True"
+    },
+    {
+      "name": "api_project_restore",
+      "status": "PASS",
+      "detail": "RESTORED"
+    },
+    {
+      "name": "api_checkout_start_fake",
+      "status": "PASS",
+      "detail": "order=cso_8c00c0afbeab mode=test_fake"
+    },
+    {
+      "name": "api_checkout_complete_test",
+      "status": "PASS",
+      "detail": "paid"
+    },
+    {
+      "name": "webhook_unsigned_reject",
+      "status": "PASS",
+      "detail": "Missing Stripe-Signature header."
+    },
+    {
+      "name": "webhook_http_unsigned_reject",
+      "status": "PASS",
+      "detail": "status=400 body={\"detail\":\"Missing Stripe-Signature header.\"}"
+    },
+    {
+      "name": "live_stripe_disabled",
+      "status": "PASS",
+      "detail": "NOVA_CREATIVE_STRIPE_LIVE_ENABLED=None"
+    }
+  ],
+  "viewports": {
+    "playwright_installed": true,
+    "method": "static_html_css_api",
+    "desktop": "Covered via static index.html + creative.js wiring inventory; no headed browser session in this harness VM.",
+    "mobile": "index.html uses responsive layout (creative.css); interactive auth click-through still pending hosted staging.",
+    "viewport_checks": [
+      {
+        "name": "responsive_css_present",
+        "status": "PASS",
+        "detail": "4 @media blocks in creative.css"
+      },
+      {
+        "name": "static_control_inventory",
+        "status": "PASS",
+        "detail": "Button/form wiring verified against creative.js without browser automation."
+      },
+      {
+        "name": "authenticated_click_through",
+        "status": "PENDING",
+        "detail": "Desktop/mobile interactive auth click-through requires hosted staging session."
+      }
+    ],
+    "css_media_query_count": 4
+  },
+  "fail_list": [],
+  "summary": {
+    "ui_fail_count": 0,
+    "api_fail_count": 0,
+    "total_fail_count": 0,
+    "overall": "PASS"
+  }
+}

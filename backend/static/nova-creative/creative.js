@@ -1122,8 +1122,10 @@
       if (pricing.customer_price_usd) renderStudioPricing(pricing);
     }
   }
+  var showDeletedProjects = false;
   async function refreshProjects() {
-    var body = await api("/api/nova/creative/projects");
+    var qs = showDeletedProjects ? "?include_deleted=true" : "";
+    var body = await api("/api/nova/creative/projects" + qs);
     var rows = (body && body.projects) || (Array.isArray(body) ? body : []) || [];
     projectRowsCache = rows.slice();
     if (activeProjectId && !rows.some(function (row) { return row.id === activeProjectId; })) {
@@ -1133,8 +1135,9 @@
     if (listEl) {
       listEl.innerHTML = rows.map(function (row) {
         var active = row.id === activeProjectId ? " · ACTIVE" : "";
+        var deleted = row.metadata && row.metadata.deleted ? " · DELETED" : "";
         return "<div class=\"item\" data-id=\"" + escapeHtml(row.id) + "\"><strong>" + escapeHtml(row.title) + "</strong>" +
-          "<span class=\"badge\">" + escapeHtml(row.status) + "</span>" + active +
+          "<span class=\"badge\">" + escapeHtml(row.status) + "</span>" + active + deleted +
           "<div class=\"muted\">" + escapeHtml(row.project_type) + " · " + escapeHtml(row.platform) + "</div></div>";
       }).join("") || "<p class=\"hint\">No projects yet.</p>";
       Array.prototype.forEach.call(document.querySelectorAll("#project-list .item"), function (el) {
@@ -3104,6 +3107,88 @@
       } finally {
         saveProjectSettings.disabled = false;
       }
+    });
+  }
+  var projectDuplicateBtn = $("project-duplicate");
+  if (projectDuplicateBtn) {
+    projectDuplicateBtn.addEventListener("click", async function () {
+      if (!activeProjectId) {
+        showBanner("Select an active project first.", false);
+        return;
+      }
+      projectDuplicateBtn.disabled = true;
+      try {
+        var body = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/duplicate", {
+          method: "POST",
+          body: "{}"
+        });
+        var row = body.project || body;
+        setActiveProjectId(row.id);
+        showBanner("Project duplicated: " + (row.title || row.id), true);
+        await refreshProjects();
+        await refreshAssets();
+      } catch (err) {
+        showBanner(err.message || "Could not duplicate project.", false);
+      } finally {
+        projectDuplicateBtn.disabled = false;
+      }
+    });
+  }
+  var projectSoftDeleteBtn = $("project-soft-delete");
+  if (projectSoftDeleteBtn) {
+    projectSoftDeleteBtn.addEventListener("click", async function () {
+      if (!activeProjectId) {
+        showBanner("Select an active project first.", false);
+        return;
+      }
+      projectSoftDeleteBtn.disabled = true;
+      try {
+        await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/soft-delete", {
+          method: "POST",
+          body: "{}"
+        });
+        showBanner("Project securely deleted. Use Restore or Show deleted projects to recover.", true);
+        setActiveProjectId(null);
+        showDeletedProjects = true;
+        await refreshProjects();
+        await refreshAssets();
+      } catch (err) {
+        showBanner(err.message || "Could not delete project.", false);
+      } finally {
+        projectSoftDeleteBtn.disabled = false;
+      }
+    });
+  }
+  var projectRestoreBtn = $("project-restore");
+  if (projectRestoreBtn) {
+    projectRestoreBtn.addEventListener("click", async function () {
+      if (!activeProjectId) {
+        showBanner("Select a deleted project first (Show deleted projects).", false);
+        return;
+      }
+      projectRestoreBtn.disabled = true;
+      try {
+        var body = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/restore", {
+          method: "POST",
+          body: "{}"
+        });
+        showBanner(body.message || "Project restored.", true);
+        showDeletedProjects = false;
+        await refreshProjects();
+        await refreshAssets();
+      } catch (err) {
+        showBanner(err.message || "Could not restore project.", false);
+      } finally {
+        projectRestoreBtn.disabled = false;
+      }
+    });
+  }
+  var projectShowDeletedBtn = $("project-show-deleted");
+  if (projectShowDeletedBtn) {
+    projectShowDeletedBtn.addEventListener("click", async function () {
+      showDeletedProjects = !showDeletedProjects;
+      projectShowDeletedBtn.textContent = showDeletedProjects ? "Hide deleted projects" : "Show deleted projects";
+      await refreshProjects();
     });
   }
 

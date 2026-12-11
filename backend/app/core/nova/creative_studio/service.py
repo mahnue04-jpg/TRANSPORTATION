@@ -323,13 +323,138 @@ class CreativeStudioService(ShortDramaMixin):
             "brand": brand.as_dict(),
         }
 
-    def list_projects(self, owner_id: str) -> list[dict[str, Any]]:
-        return [p.as_dict() for p in self.store.list_projects(owner_id)]
+    def list_projects(self, owner_id: str, *, include_deleted: bool = False) -> list[dict[str, Any]]:
+        rows = []
+        for project in self.store.list_projects(owner_id):
+            meta = project.metadata or {}
+            if meta.get("deleted") is True and not include_deleted:
+                continue
+            rows.append(project.as_dict())
+        return rows
 
-    def get_project(self, owner_id: str, project_id: str) -> dict[str, Any]:
+    def duplicate_project(self, owner_id: str, project_id: str) -> dict[str, Any]:
+        """Copy project settings/scenes/briefs into a new owner-scoped draft. Media URLs are not cloned."""
+        source = self._project_or_404(owner_id, project_id)
+        meta = dict(source.metadata or {})
+        if meta.get("deleted") is True:
+            raise CreativeStudioError("PROJECT_DELETED", "Restore the project before duplicating it.", http_status=422)
+        copy_meta = {k: v for k, v in meta.items() if k not in {"deleted", "deleted_at", "deleted_by"}}
+        copy_meta["duplicated_from"] = source.id
+        copy_meta["duplicated_at"] = _now()
+        row = CreativeProject(
+            id=new_id("cproj"),
+            owner_id=owner_id,
+            title=f"{source.title} (copy)",
+            project_type=source.project_type,
+            platform=source.platform,
+            objective=source.objective,
+            audience=source.audience,
+            tone=source.tone,
+            duration_target=source.duration_target,
+            status="draft",
+            brand_profile_id=source.brand_profile_id,
+            metadata=copy_meta,
+        )
+        self.store.save_project(row)
+        # Clone scene plan text only (no generated media bytes).
+        for scene in self.store.list_scenes(project_id, owner_id):
+            clone = CreativeScene(
+                id=new_id("cscn"),
+                project_id=row.id,
+                owner_id=owner_id,
+                index=scene.index,
+                heading=scene.heading,
+                description=scene.description,
+                visual_prompt=scene.visual_prompt,
+                voiceover_text=scene.voiceover_text,
+                subtitle_text=scene.subtitle_text,
+                duration_seconds=scene.duration_seconds,
+                transition_note=scene.transition_note,
+                music_mood_note=scene.music_mood_note,
+                status="GENERATED",
+            )
+            self.store.save_scene(clone)
+        brief = self._brief_for(owner_id, source)
+        if brief is not None:
+            brief_copy = ContentBrief(
+                id=new_id("cbrief"),
+                owner_id=owner_id,
+                project_id=row.id,
+                topic=brief.topic,
+                audience=brief.audience,
+                objective=brief.objective,
+                tone=brief.tone,
+                cta=brief.cta,
+                style=brief.style,
+                key_points=list(brief.key_points or []),
+                duration_target=brief.duration_target,
+                platform=brief.platform,
+            )
+            self.store.save_brief(brief_copy)
+            row.brief_id = brief_copy.id
+            row.updated_at = _now()
+            self.store.save_project(row)
+        return {
+            "status": "DUPLICATED",
+            "message": "Project duplicated. Generated media files were not copied; re-render when ready.",
+            "project": row.as_dict(),
+            "source_project_id": source.id,
+        }
+
+    def soft_delete_project(self, owner_id: str, project_id: str) -> dict[str, Any]:
+        """Owner-scoped secure soft delete. Media rows remain for audit until hard purge is approved."""
         row = self.store.get_project(project_id, owner_id)
         if row is None:
             raise CreativeStudioError("NOT_FOUND", "Project not found", http_status=404)
+        meta = dict(row.metadata or {})
+        if meta.get("deleted") is True:
+            return {
+                "status": "ALREADY_DELETED",
+                "message": "Project was already soft-deleted.",
+                "project": row.as_dict(),
+            }
+        meta["deleted"] = True
+        meta["deleted_at"] = _now()
+        meta["deleted_by"] = owner_id
+        meta["pre_delete_status"] = row.status
+        row.metadata = meta
+        row.status = "deleted"
+        row.updated_at = _now()
+        saved = self.store.save_project(row)
+        return {
+            "status": "DELETED",
+            "message": "Project securely soft-deleted for this owner. Use restore to reopen.",
+            "project": saved.as_dict(),
+        }
+
+    def restore_project(self, owner_id: str, project_id: str) -> dict[str, Any]:
+        row = self.store.get_project(project_id, owner_id)
+        if row is None:
+            raise CreativeStudioError("NOT_FOUND", "Project not found", http_status=404)
+        meta = dict(row.metadata or {})
+        if meta.get("deleted") is not True:
+            return {
+                "status": "ACTIVE",
+                "message": "Project is already active.",
+                "project": row.as_dict(),
+            }
+        prior = str(meta.pop("pre_delete_status", None) or "draft")
+        meta.pop("deleted", None)
+        meta.pop("deleted_at", None)
+        meta.pop("deleted_by", None)
+        meta["restored_at"] = _now()
+        row.metadata = meta
+        row.status = prior if prior != "deleted" else "draft"
+        row.updated_at = _now()
+        saved = self.store.save_project(row)
+        return {
+            "status": "RESTORED",
+            "message": "Project restored and available again for this owner.",
+            "project": saved.as_dict(),
+        }
+
+    def get_project(self, owner_id: str, project_id: str) -> dict[str, Any]:
+        row = self._project_or_404(owner_id, project_id)
 
         def asset_payload(asset: CreativeAsset) -> dict[str, Any]:
             payload = asset.as_dict()
@@ -439,6 +564,12 @@ class CreativeStudioService(ShortDramaMixin):
         row = self.store.get_project(project_id, owner_id)
         if row is None:
             raise CreativeStudioError("NOT_FOUND", "Project not found", http_status=404)
+        if (row.metadata or {}).get("deleted") is True:
+            raise CreativeStudioError(
+                "PROJECT_DELETED",
+                "Project is soft-deleted. Restore it before continuing.",
+                http_status=410,
+            )
         return row
 
     def _brand_for(self, owner_id: str, project: CreativeProject) -> BrandProfile | None:

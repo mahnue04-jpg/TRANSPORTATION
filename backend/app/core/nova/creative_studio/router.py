@@ -961,14 +961,57 @@ def update_project(
         raise
 
 
-@router.get("/projects")
-def list_projects(
+@router.post("/projects/{project_id}/duplicate")
+def duplicate_project(
+    project_id: str,
     user: UserContext = Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     _require_owner(user)
-    rows = get_service(db).list_projects(user.user_id)
-    return {"count": len(rows), "projects": rows}
+    try:
+        return get_service(db).duplicate_project(user.user_id, project_id)
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/soft-delete")
+def soft_delete_project(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        return get_service(db).soft_delete_project(user.user_id, project_id)
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/restore")
+def restore_project(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        return get_service(db).restore_project(user.user_id, project_id)
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.get("/projects")
+def list_projects(
+    include_deleted: bool = Query(False),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    rows = get_service(db).list_projects(user.user_id, include_deleted=include_deleted)
+    return {"count": len(rows), "projects": rows, "include_deleted": bool(include_deleted)}
 
 
 @router.get("/projects/{project_id}")
