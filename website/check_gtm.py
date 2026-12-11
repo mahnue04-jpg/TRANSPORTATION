@@ -12,7 +12,11 @@ def main():
     failures = []
     # Standalone Growth pages deliberately have no third-party tracking.
     # Enforce absence rather than injecting tracking into public or private inquiries.
-    tracking_free = {"nova-growth/index.html", "nova-growth/owner/index.html"}
+    tracking_free = {
+        "nova-growth/index.html",
+        "nova-growth/owner/index.html",
+        "nova-growth/pilot/index.html",
+    }
     for path in pages:
         html = path.read_text(encoding="utf-8")
         if path.relative_to(ROOT).as_posix() in tracking_free:

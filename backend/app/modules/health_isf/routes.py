@@ -1900,12 +1900,61 @@ def _build_enterprise_dashboard_payload(db: Session, organization_id: str) -> di
     if parsed_last_event_at is not None:
         feed_freshness_seconds = max(0.0, (now() - parsed_last_event_at).total_seconds())
 
+    nova_growth_commercial = {
+        "connected": False,
+        "source": "unavailable",
+        "product_count": 0,
+        "sample_product_ids": [],
+        "commercial_products_path": "/api/nova/commercial-products",
+        "pilot_url": "https://nova-growth-pilot.apps.grok.bot",
+        "stripe_live_authorized": False,
+        "automatic_outreach_authorized": False,
+    }
+    try:
+        from app.core.nova.commercial_products import commercial_products_report  # type: ignore
+
+        catalog = commercial_products_report(db, organization_id, limit=40)
+        products = catalog.get("products") if isinstance(catalog, dict) else []
+        if not isinstance(products, list):
+            products = []
+        growth_products = [
+            p
+            for p in products
+            if isinstance(p, dict)
+            and (
+                str(p.get("id") or "").startswith("growth_")
+                or "growth" in str(p.get("lane") or "").lower()
+                or "growth" in str(p.get("product_family") or "").lower()
+                or "growth" in str(p.get("name") or "").lower()
+            )
+        ]
+        sample_ids = [
+            str(p.get("id"))
+            for p in (growth_products or products)[:8]
+            if isinstance(p, dict) and p.get("id")
+        ]
+        nova_growth_commercial = {
+            "connected": True,
+            "source": "central_commercial_products",
+            "product_count": len(growth_products) or len(products),
+            "sample_product_ids": sample_ids,
+            "commercial_products_path": "/api/nova/commercial-products",
+            "pilot_url": "https://nova-growth-pilot.apps.grok.bot",
+            "stripe_live_authorized": False,
+            "automatic_outreach_authorized": False,
+            "readiness": catalog.get("readiness") if isinstance(catalog, dict) else None,
+        }
+    except Exception:
+        # Enterprise board stays available even if Growth catalog probe fails.
+        pass
+
     return {
         "organization_id": organization_id,
         "generated_at": snapshot.get("generated_at") or now().isoformat(),
         "last_synced_at": now().isoformat(),
         "data_age_seconds": freshness_seconds,
         "stale": bool(freshness_seconds is not None and freshness_seconds > 90),
+        "nova_growth": nova_growth_commercial,
         "dispatch_health": dispatch_health,
         "active_rides": active_rides,
         "pending_rides": pending_rides,
@@ -12573,16 +12622,48 @@ def get_dashboard(
 
 @router.get("/enterprise/dashboard")
 def get_enterprise_dashboard(
+    request: Request,
     organization_id: str | None = Query(None),
-    user: UserContext = Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ):
-    """Get the live enterprise dashboard payload for the operational UI."""
-    effective_org_id = enforce_tenant_scope(user, organization_id)
-    if user.role not in {ROLE_DISPATCHER, ROLE_ADMIN, ROLE_SUPER_ADMIN_SUPPORT, ROLE_ANALYTICS_READONLY, ROLE_STAFF}:
+    """Get the live enterprise dashboard payload for the operational UI.
+
+    Prefer shared Nova Growth S2S token when presented; otherwise JWT auth.
+    """
+    from fastapi.security import HTTPAuthorizationCredentials
+
+    from app.auth import get_current_user  # type: ignore
+    from app.core.nova.growth_enterprise_s2s import try_nova_growth_service_user  # type: ignore
+
+    service_user = try_nova_growth_service_user(request, db)
+    if service_user is not None:
+        effective_user = service_user
+    else:
+        creds: HTTPAuthorizationCredentials | None = None
+        auth_header = (request.headers.get("Authorization") or "").strip()
+        if auth_header.lower().startswith("bearer "):
+            creds = HTTPAuthorizationCredentials(
+                scheme="Bearer",
+                credentials=auth_header[7:].strip(),
+            )
+        user_obj = get_current_user(request, creds, db)
+        effective_user = get_current_user_context(request, user_obj, creds)
+
+    effective_org_id = enforce_tenant_scope(effective_user, organization_id)
+    if effective_user.role not in {
+        ROLE_DISPATCHER,
+        ROLE_ADMIN,
+        ROLE_SUPER_ADMIN_SUPPORT,
+        ROLE_ANALYTICS_READONLY,
+        ROLE_STAFF,
+    }:
         raise HTTPException(status_code=403, detail="Enterprise dashboard access required")
 
-    logger.info("Fetching enterprise dashboard: org=%s", effective_org_id)
+    logger.info(
+        "Fetching enterprise dashboard: org=%s auth=%s",
+        effective_org_id,
+        "s2s" if service_user is not None else "jwt",
+    )
     return _build_enterprise_dashboard_payload(db, effective_org_id)
 
 

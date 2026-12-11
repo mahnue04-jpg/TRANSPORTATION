@@ -1,0 +1,4 @@
+# Nova Growth customer pilot is a private Cursor app.
+# Keep crawlers off any accidentally exposed static paths.
+User-agent: *
+Disallow: /

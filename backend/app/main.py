@@ -97,6 +97,7 @@ from app.core.nova.marketplace.router import router as nova_marketplace_router  
 from app.core.nova.creative_studio.router import router as nova_creative_router  # type: ignore
 from app.core.nova.creative_studio.router import webhook_router as nova_creative_webhook_router  # type: ignore
 from app.core.nova.creative_studio.casting_router_draft import router as nova_casting_router  # type: ignore
+from app.core.nova.growth_agent.router import router as nova_growth_agent_router  # type: ignore
 from app.core.nova.signup.isolation import NovaCustomerProductGuardMiddleware  # type: ignore
 from app.core.nova.command_center_router import router as command_center_router  # type: ignore
 from app.core.nova.operational_health_router import router as health_router  # type: ignore
@@ -270,6 +271,21 @@ async def lifespan(app: FastAPI):
         FRONTEND_BUILD_VERSION,
         HYDRATION_VERSION,
     )
+    # Isolated Growth Agent staging acceptance only. No platform initialization or
+    # deferred tasks when this explicit gate is enabled. Normal startup is unchanged.
+    if os.getenv("NOVA_GA_ISOLATED_SKIP_DB_BOOTSTRAP", "").strip().lower() in {"1", "true", "yes", "on"}:
+        from app.core.nova.growth_agent.staging_preflight import validate
+
+        ok, reason = validate(dict(os.environ))
+        if not ok:
+            raise RuntimeError("Isolated Growth staging bootstrap denied: " + reason)
+        logger.warning(
+            "Isolated Growth staging startup: skipping platform schema/seed/bootstrap "
+            "and background workers; request handlers remain subject to normal auth."
+        )
+        yield
+        return
+
     app_startup.register_shutdown_handlers()
 
     report = app_startup.run_startup_validation() # type: ignore
@@ -376,7 +392,41 @@ async def lifespan(app: FastAPI):
     deferred_startup_status()["scheduled"] = True
     deferred_task = asyncio.create_task(_deferred_startup_runner())
 
+    # Optional Nova Growth Agent mock delivery worker / retention scheduler (default-off).
+    try:
+        from app.core.nova.growth_agent.flags import (
+            background_worker_enabled,
+            retention_schedule_enabled,
+        )
+        from app.core.nova.growth_agent.retention_schedule import (
+            start_runtime_scheduler,
+            stop_runtime_scheduler,
+        )
+        from app.core.nova.growth_agent.worker import start_runtime_worker, stop_runtime_worker
+        from app.db.session import SessionLocal
+
+        if background_worker_enabled():
+            start_runtime_worker(SessionLocal, poll_seconds=2.0)
+            logger.info("Nova Growth Agent mock delivery worker scheduled (live sends remain off).")
+        if retention_schedule_enabled():
+            start_runtime_scheduler(SessionLocal, poll_seconds=30.0)
+            logger.info(
+                "Nova Growth Agent retention scheduler started "
+                "(dry-run unless RETENTION_DELETE_ENABLED)."
+            )
+    except Exception as ga_worker_exc:
+        logger.error("Nova Growth Agent background start skipped: %s", ga_worker_exc)
+
     yield  # ── APPLICATION RUNNING ──────────────────────────────────────────
+
+    try:
+        from app.core.nova.growth_agent.retention_schedule import stop_runtime_scheduler
+        from app.core.nova.growth_agent.worker import stop_runtime_worker
+
+        stop_runtime_scheduler(timeout=5.0)
+        stop_runtime_worker(timeout=5.0)
+    except Exception as ga_worker_stop_exc:
+        logger.error("Nova Growth Agent background shutdown error: %s", ga_worker_stop_exc)
 
     deferred_task.cancel()
     try:
@@ -503,6 +553,7 @@ app.include_router(nova_marketplace_router)
 app.include_router(nova_creative_router)
 app.include_router(nova_creative_webhook_router)
 app.include_router(nova_casting_router)
+app.include_router(nova_growth_agent_router)
 
 # ── Health ISF module router ───────────────────────────────────────────────────
 try:
@@ -604,18 +655,44 @@ def runtime_topology(request: Request) -> dict[str, str]:
 
 @app.get("/api/enterprise/dashboard")
 def enterprise_dashboard(
+    request: Request,
     organization_id: str | None = None,
-    user: UserContext = Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ):
+    """Enterprise dashboard: JWT owner/staff auth OR Nova Growth S2S service token."""
+    from fastapi.security import HTTPAuthorizationCredentials
+
+    from app.core.nova.growth_enterprise_s2s import try_nova_growth_service_user  # type: ignore
     from app.modules.health_isf.routes import _build_enterprise_dashboard_payload  # type: ignore
     from app.modules.health_isf.security import enforce_tenant_scope  # type: ignore
+
+    service_user = try_nova_growth_service_user(request, db)
+    if service_user is not None:
+        user = service_user
+    else:
+        creds: HTTPAuthorizationCredentials | None = None
+        auth_header = (request.headers.get("Authorization") or "").strip()
+        if auth_header.lower().startswith("bearer "):
+            creds = HTTPAuthorizationCredentials(
+                scheme="Bearer",
+                credentials=auth_header[7:].strip(),
+            )
+        user_obj = get_current_user(request, creds, db)
+        user = get_current_user_context(request, user_obj, creds)
 
     if user.role not in {ROLE_ADMIN, ROLE_SUPER_ADMIN_SUPPORT, ROLE_DISPATCHER, ROLE_STAFF, ROLE_ANALYTICS_READONLY}:
         raise HTTPException(status_code=403, detail="Enterprise dashboard access required")
 
     effective_org_id = enforce_tenant_scope(user, organization_id)
-    return _build_enterprise_dashboard_payload(db, effective_org_id)
+    payload = _build_enterprise_dashboard_payload(db, effective_org_id)
+    if service_user is not None and isinstance(payload, dict):
+        payload = {
+            **payload,
+            "auth_mode": "nova_growth_service_token",
+            "stripe_live_authorized": False,
+            "automatic_outreach_authorized": False,
+        }
+    return payload
 
 
 @app.get("/api/health/readiness", tags=["health"])
@@ -4076,6 +4153,16 @@ def serve_nova_v3_lab() -> Response:
     if os.path.isfile(page):
         return FileResponse(page, media_type="text/html")
     return JSONResponse({"error": "Nova V3 lab page not found"}, status_code=404)
+
+
+@app.get("/nova/growth")
+@app.get("/nova/growth-agent")
+def serve_nova_growth_agent() -> Response:
+    """Owner dashboard for Nova AI Business Growth Agent (default-off APIs)."""
+    page = os.path.join(_static_dir, "nova-growth", "index.html")
+    if os.path.isfile(page):
+        return FileResponse(page, media_type="text/html")
+    return JSONResponse({"error": "Nova Growth Agent page not found"}, status_code=404)
 
 
 @app.get("/nova/voice")
