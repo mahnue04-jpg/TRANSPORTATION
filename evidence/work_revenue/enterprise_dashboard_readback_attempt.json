@@ -1,0 +1,8 @@
+{
+  "verified_at": "2026-12-11T16:10:14.057635+00:00",
+  "url": "https://amicor-health-isf-py.onrender.com/api/nova/work/dashboard",
+  "http_status": 401,
+  "body_preview": "{\"detail\":\"Authentication required\"}",
+  "hosted_scheduler_records_connected": false,
+  "note": "Authenticated Enterprise Dashboard session required; production deploy is not WR consolidation tip."
+}

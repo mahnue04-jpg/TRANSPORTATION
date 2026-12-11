@@ -1,0 +1,9 @@
+{
+  "verified_at": "2026-12-11T16:10:35.067131+00:00",
+  "sam_gov_key_configured_in_agent": false,
+  "status": "AUTH_REQUIRED",
+  "auth_required": true,
+  "message": "SAM.gov requires SAM_GOV_API_KEY. No listings were invented.",
+  "opportunity_count": 0,
+  "note": "Agent cannot bind Render-hosted SAM_GOV_API_KEY; federal discovery must be proven via hosted cron logs."
+}

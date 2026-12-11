@@ -1,0 +1,1 @@
+{"blockers": ["staging_autopilot_not_enabled", "owner_identity_not_approved", "database_identity_not_approved", "outside_owner_5am_central_window"], "customer_contact_allowed": false, "external_submission_allowed": false, "local_period": "2026-12-11", "owner_approval_required": true, "paid_processing_allowed": false, "production_release_authorized": false, "status": "BLOCKED"}

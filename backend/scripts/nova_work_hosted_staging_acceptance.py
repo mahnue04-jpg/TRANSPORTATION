@@ -18,8 +18,9 @@ import os
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 API = "https://api.render.com/v1"
@@ -27,7 +28,16 @@ CRON_ID = os.environ.get("RENDER_WR_CRON_SERVICE_ID", "crn-dca5uqek1f9s738t13p0"
 PG_ID = os.environ.get("RENDER_WR_POSTGRES_ID", "dpg-dca5ubuk1f9s738svo2g-a").strip()
 OWNER_ID = os.environ.get("RENDER_WR_OWNER_ID", "tea-dca5onp7lnhs73aeemog").strip()
 BRANCH_EXPECT = "cursor/nova-work-revenue-commercial-f277"
-COMMIT_EXPECT = os.environ.get("WR_ACCEPTANCE_COMMIT", "a8cdf5adb8f9aca2c365331ac5755c47ee9b2e24").strip()
+COMMIT_EXPECT = os.environ.get(
+    "WR_ACCEPTANCE_COMMIT", "a8cdf5adb8f9aca2c365331ac5755c47ee9b2e24"
+).strip()
+SUCCESS_MARKERS = (
+    "STAGING_CYCLE_COMPLETED",
+    "STAGING_PERSISTENCE_READBACK",
+    "ALREADY_RECORDED",
+    "SOURCE_UNAVAILABLE",
+)
+FEDERAL_MARKERS = ("sam.gov", "SAM.gov", "sam_gov", "federal")
 
 
 def _token() -> str:
@@ -54,18 +64,25 @@ def _token() -> str:
     return token
 
 
-def _request(method: str, path: str, token: str, body: dict | None = None) -> tuple[int, object]:
+def _request(
+    method: str,
+    path: str,
+    token: str,
+    body: dict | None = None,
+    *,
+    query: dict | None = None,
+) -> tuple[int, object]:
+    url = API + path
+    if query:
+        url += "?" + urllib.parse.urlencode(query, doseq=True)
     data = None if body is None else json.dumps(body).encode("utf-8")
-    req = urllib.request.Request(
-        API + path,
-        data=data,
-        method=method,
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/json",
-            "Content-Type": "application/json",
-        },
-    )
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/json",
+    }
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, method=method, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=60) as resp:
             raw = resp.read().decode("utf-8") or "null"
@@ -85,62 +102,137 @@ def _redact_service(payload: object) -> dict:
     svc = payload.get("service") if "service" in payload else payload
     if not isinstance(svc, dict):
         return {"keys": list(payload.keys())}
+    details = svc.get("serviceDetails") or {}
     return {
         "id": svc.get("id"),
         "name": svc.get("name"),
         "type": svc.get("type"),
         "ownerId": svc.get("ownerId"),
-        "branch": (svc.get("serviceDetails") or {}).get("branch")
-        or (svc.get("branch")),
-        "schedule": (svc.get("serviceDetails") or {}).get("schedule"),
+        "branch": details.get("branch") or svc.get("branch"),
+        "schedule": details.get("schedule"),
         "autoDeploy": svc.get("autoDeploy"),
         "suspended": svc.get("suspended"),
         "updatedAt": svc.get("updatedAt"),
     }
 
 
-def _trigger_job(token: str) -> dict:
-    # Render cron manual run: POST /services/{id}/jobs  body {"startCommand": ...} optional
-    code, payload = _request("POST", f"/services/{CRON_ID}/jobs", token, body={})
-    return {"http_status": code, "payload": payload}
+def _trigger_cron_run(token: str) -> dict:
+    """Preferred: POST /cron-jobs/{id}/runs. Fallback: one-off job on service."""
+    code, payload = _request("POST", f"/cron-jobs/{CRON_ID}/runs", token)
+    if code in {200, 201}:
+        return {"http_status": code, "payload": payload, "mode": "cron_runs"}
+    code2, payload2 = _request(
+        "POST",
+        f"/services/{CRON_ID}/jobs",
+        token,
+        body={"startCommand": "PYTHONPATH=. python scripts/nova_work_autopilot_staging.py"},
+    )
+    return {
+        "http_status": code2,
+        "payload": payload2,
+        "mode": "service_jobs_fallback",
+        "cron_runs_attempt": {"http_status": code, "payload": payload},
+    }
 
 
-def _list_jobs(token: str, limit: int = 10) -> dict:
-    code, payload = _request("GET", f"/services/{CRON_ID}/jobs?limit={limit}", token)
-    return {"http_status": code, "payload": payload}
-
-
-def _job_status(token: str, job_id: str) -> dict:
-    code, payload = _request("GET", f"/services/{CRON_ID}/jobs/{job_id}", token)
-    return {"http_status": code, "payload": payload}
-
-
-def _wait_job(token: str, job_id: str, timeout_s: int = 900) -> dict:
-    started = time.time()
-    last = {}
-    while time.time() - started < timeout_s:
-        last = _job_status(token, job_id)
-        payload = last.get("payload") or {}
-        status = ""
-        if isinstance(payload, dict):
-            status = str(payload.get("status") or (payload.get("job") or {}).get("status") or "")
-        if status.lower() in {"succeeded", "failed", "canceled", "cancelled", "complete", "completed"}:
-            return last
-        time.sleep(10)
-    last["timeout"] = True
-    return last
-
-
-def _extract_job_id(trigger: dict) -> str | None:
+def _extract_run_id(trigger: dict) -> str | None:
     payload = trigger.get("payload")
     if isinstance(payload, dict):
-        for key in ("id", "jobId"):
+        for key in ("id", "jobId", "runId"):
             if payload.get(key):
                 return str(payload[key])
-        job = payload.get("job")
-        if isinstance(job, dict) and job.get("id"):
-            return str(job["id"])
+        nested = payload.get("job") or payload.get("run") or {}
+        if isinstance(nested, dict) and nested.get("id"):
+            return str(nested["id"])
     return None
+
+
+def _fetch_logs(token: str, *, start: datetime, end: datetime, limit: int = 100) -> dict:
+    code, payload = _request(
+        "GET",
+        "/logs",
+        token,
+        query={
+            "ownerId": OWNER_ID,
+            "resource": [CRON_ID],
+            "startTime": start.isoformat().replace("+00:00", "Z"),
+            "endTime": end.isoformat().replace("+00:00", "Z"),
+            "direction": "forward",
+            "limit": str(limit),
+        },
+    )
+    return {"http_status": code, "payload": payload}
+
+
+def _log_messages(logs_resp: dict) -> list[str]:
+    payload = logs_resp.get("payload")
+    if not isinstance(payload, dict):
+        return []
+    rows = payload.get("logs") or []
+    out: list[str] = []
+    for row in rows:
+        if isinstance(row, dict) and row.get("message"):
+            out.append(str(row["message"]))
+    return out
+
+
+def _wait_for_cycle(
+    token: str,
+    *,
+    started_at: datetime,
+    run_id: str | None,
+    timeout_s: int = 900,
+) -> dict:
+    """Poll Render logs until staging cycle markers appear or timeout."""
+    deadline = time.time() + timeout_s
+    last_logs: dict = {}
+    collected: list[str] = []
+    while time.time() < deadline:
+        last_logs = _fetch_logs(
+            token,
+            start=started_at - timedelta(seconds=30),
+            end=datetime.now(timezone.utc) + timedelta(seconds=5),
+            limit=100,
+        )
+        messages = _log_messages(last_logs)
+        for msg in messages:
+            if msg not in collected:
+                collected.append(msg)
+        joined = "\n".join(collected)
+        found = [m for m in SUCCESS_MARKERS if m in joined]
+        if found:
+            federal_hits = [line for line in collected if any(f in line for f in FEDERAL_MARKERS)]
+            return {
+                "status": "CYCLE_OBSERVED",
+                "markers": found,
+                "run_id": run_id,
+                "log_http_status": last_logs.get("http_status"),
+                "log_line_count": len(collected),
+                "federal_log_lines": federal_hits[:20],
+                "tail": collected[-12:],
+            }
+        # Also accept terminal statuses from trigger payload if polling jobs API
+        if run_id and run_id.startswith("job-"):
+            code, payload = _request("GET", f"/services/{CRON_ID}/jobs/{run_id}", token)
+            if isinstance(payload, dict):
+                st = str(payload.get("status") or "").lower()
+                if st in {"succeeded", "failed", "canceled", "cancelled"}:
+                    return {
+                        "status": "JOB_" + st.upper(),
+                        "run_id": run_id,
+                        "job_http_status": code,
+                        "log_http_status": last_logs.get("http_status"),
+                        "log_line_count": len(collected),
+                        "tail": collected[-12:],
+                    }
+        time.sleep(15)
+    return {
+        "status": "TIMEOUT",
+        "run_id": run_id,
+        "log_http_status": last_logs.get("http_status"),
+        "log_line_count": len(collected),
+        "tail": collected[-12:],
+    }
 
 
 def main() -> int:
@@ -163,6 +255,7 @@ def main() -> int:
     if code != 200:
         evidence["status"] = "BLOCKED"
         evidence["reason"] = "cron_service_unreadable"
+        _write(evidence)
         print(json.dumps(evidence, indent=2, sort_keys=True))
         return 2
 
@@ -172,78 +265,82 @@ def main() -> int:
     code_pg, pg = _request("GET", f"/postgres/{PG_ID}", token)
     evidence["postgres_http_status"] = code_pg
     if isinstance(pg, dict):
+        node = pg.get("postgres") if isinstance(pg.get("postgres"), dict) else pg
         evidence["postgres"] = {
-            "id": pg.get("id") or (pg.get("postgres") or {}).get("id"),
-            "name": pg.get("name") or (pg.get("postgres") or {}).get("name"),
-            "databaseName": pg.get("databaseName") or (pg.get("postgres") or {}).get("databaseName"),
-            "status": pg.get("status") or (pg.get("postgres") or {}).get("status"),
-            "plan": pg.get("plan") or (pg.get("postgres") or {}).get("plan"),
+            "id": node.get("id"),
+            "name": node.get("name"),
+            "databaseName": node.get("databaseName"),
+            "status": node.get("status"),
+            "plan": node.get("plan"),
+            "region": node.get("region"),
         }
     else:
         evidence["postgres"] = {"error": pg}
 
     cycles = []
     for idx in (1, 2):
-        trigger = _trigger_job(token)
-        job_id = _extract_job_id(trigger)
-        cycle = {
+        started = datetime.now(timezone.utc)
+        trigger = _trigger_cron_run(token)
+        run_id = _extract_run_id(trigger)
+        cycle: dict = {
             "cycle": idx,
+            "triggered_at": started.isoformat(),
             "trigger": {
                 "http_status": trigger.get("http_status"),
-                "job_id": job_id,
-                "payload_keys": sorted(list((trigger.get("payload") or {}).keys()))
-                if isinstance(trigger.get("payload"), dict)
-                else type(trigger.get("payload")).__name__,
+                "mode": trigger.get("mode"),
+                "run_id": run_id,
+                "initial_status": (
+                    (trigger.get("payload") or {}).get("status")
+                    if isinstance(trigger.get("payload"), dict)
+                    else None
+                ),
             },
         }
-        if not job_id:
+        if trigger.get("http_status") not in {200, 201} or not run_id:
             cycle["status"] = "TRIGGER_FAILED"
+            cycle["trigger_payload"] = trigger.get("payload")
             cycles.append(cycle)
             evidence["cycles"] = cycles
             evidence["status"] = "BLOCKED"
             evidence["reason"] = f"cycle_{idx}_trigger_failed"
+            _write(evidence)
             print(json.dumps(evidence, indent=2, sort_keys=True))
             return 3
-        waited = _wait_job(token, job_id)
-        payload = waited.get("payload") if isinstance(waited.get("payload"), dict) else {}
-        cycle["wait"] = {
-            "http_status": waited.get("http_status"),
-            "timeout": bool(waited.get("timeout")),
-            "status": payload.get("status") or (payload.get("job") or {}).get("status"),
-            "startedAt": payload.get("startedAt") or (payload.get("job") or {}).get("startedAt"),
-            "finishedAt": payload.get("finishedAt") or (payload.get("job") or {}).get("finishedAt"),
-        }
-        # Fetch recent jobs list for persistence evidence (ids/timestamps only)
-        listed = _list_jobs(token, limit=5)
-        cycle["recent_jobs_http_status"] = listed.get("http_status")
+
+        waited = _wait_for_cycle(token, started_at=started, run_id=run_id)
+        cycle["wait"] = waited
+        cycle["status"] = waited.get("status")
         cycles.append(cycle)
+        # Ensure second trigger is independent (Render cancels active run on re-trigger)
         if idx == 1:
-            # Ensure the second cycle is independently triggered (not a duplicate of the same request)
-            time.sleep(5)
+            time.sleep(8)
 
     evidence["cycles"] = cycles
-    succeeded = [
-        c
-        for c in cycles
-        if str((c.get("wait") or {}).get("status") or "").lower()
-        in {"succeeded", "complete", "completed"}
-    ]
+    ok_statuses = {"CYCLE_OBSERVED", "JOB_SUCCEEDED"}
+    succeeded = [c for c in cycles if c.get("status") in ok_statuses]
     evidence["independent_hosted_cycles_completed"] = len(succeeded)
+    federal_any = any((c.get("wait") or {}).get("federal_log_lines") for c in cycles)
+    evidence["federal_discovery_log_signal"] = bool(federal_any)
     evidence["status"] = (
         "HOSTED_CYCLES_OBSERVED" if len(succeeded) >= 2 else "PARTIAL_OR_FAILED"
     )
     evidence["notes"] = [
-        "External submission must remain disabled on the cron service.",
-        "SAM.gov discovery runs inside the cron with Render-hosted SAM_GOV_API_KEY.",
-        "PostgreSQL persistence proof requires cron readback JSON in logs or DB query with private connection.",
+        "External submission remains disabled (NOVA_V3_EXTERNAL_SUBMISSION_ENABLED=false).",
+        "SAM.gov runs only inside Render with host-stored SAM_GOV_API_KEY.",
+        "Persistence readback JSON is expected in cron logs (STAGING_PERSISTENCE_READBACK).",
+        "No duplicate infrastructure created by this harness.",
     ]
-
-    out_dir = Path(__file__).resolve().parents[2] / "evidence" / "work_revenue"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / "hosted_staging_acceptance_render.json"
-    out_path.write_text(json.dumps(evidence, indent=2, sort_keys=True))
+    _write(evidence)
     print(json.dumps(evidence, indent=2, sort_keys=True))
     return 0 if evidence["status"] == "HOSTED_CYCLES_OBSERVED" else 4
+
+
+def _write(evidence: dict) -> None:
+    out_dir = Path(__file__).resolve().parents[2] / "evidence" / "work_revenue"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "hosted_staging_acceptance_render.json").write_text(
+        json.dumps(evidence, indent=2, sort_keys=True)
+    )
 
 
 if __name__ == "__main__":

@@ -1,0 +1,49 @@
+{
+  "enterprise_dashboard_readback": {
+    "dashboard_api": "401 without session",
+    "hosted_scheduler_records_connected": false,
+    "production_url": "https://amicor-health-isf-py.onrender.com/nova/work"
+  },
+  "evidence_commit": "5a123302",
+  "exact_head_ci": {
+    "artifact": "exact_head_ci_a8cdf5ad.json",
+    "blocked_cli": true,
+    "full_wr_passed": 321,
+    "staging_autopilot_passed": 84
+  },
+  "exact_head_ci_commit": "a8cdf5adb8f9aca2c365331ac5755c47ee9b2e24",
+  "external_submission_allowed": false,
+  "federal_discovery": {
+    "expected_on_hosted_cron": "SAM_GOV_API_KEY present on Render per owner; not yet observed in hosted cron logs from this agent",
+    "from_agent": "AUTH_REQUIRED_SAM_GOV_API_KEY_not_in_agent"
+  },
+  "go_no_go": "NO-GO",
+  "hosted_cycles": {
+    "attempted": true,
+    "blocker": "Cloud Agent has no RENDER_API_KEY; Render dashboard unauthenticated (login wall screenshots).",
+    "completed": 0,
+    "required": 2
+  },
+  "owner_confirmed_infrastructure": {
+    "SAM_GOV_API_KEY_on_render": true,
+    "branch": "cursor/nova-work-revenue-commercial-f277",
+    "cron": "crn-dca5uqek1f9s738t13p0",
+    "postgres": "dpg-dca5ubuk1f9s738svo2g-a",
+    "schedule": "every two hours",
+    "workspace": "tea-dca5onp7lnhs73aeemog"
+  },
+  "postgres_persistence": {
+    "agent_connection": false,
+    "private_network": true,
+    "readback_requires": "cron log STAGING_PERSISTENCE_READBACK or Render API logs",
+    "target_db": "nova_work_staging_602"
+  },
+  "production_release_authorized": false,
+  "reason": "RENDER_API_KEY_missing",
+  "screenshots": [
+    "screenshots/render-cron-login-wall.png",
+    "screenshots/render-postgres-login-wall.png"
+  ],
+  "status": "BLOCKED",
+  "verified_at": "2026-12-11T16:09:41.308520+00:00"
+}
