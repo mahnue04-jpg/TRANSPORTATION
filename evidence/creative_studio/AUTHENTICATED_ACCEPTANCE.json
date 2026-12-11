@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-11T08:35:23.951932+00:00",
+  "generated_at": "2026-12-11T08:48:07.286863+00:00",
   "live_stripe_enabled": false,
   "paid_providers_invoked": false,
   "results": [
@@ -21,27 +21,27 @@
     {
       "name": "project_create",
       "status": "PASS",
-      "detail": "{\"id\":\"cproj_6bae4ec4c068\",\"owner_id\":\"owner-auth-accept\",\"title\":\"Auth Accept Commercial\",\"project_type\":\"short_video\",\"platform\":\"TikTok\",\"objective\":\"awareness\",\"audience\":\"owners\",\"tone\":\"confiden"
+      "detail": "{\"id\":\"cproj_deda44b4639e\",\"owner_id\":\"owner-auth-accept\",\"title\":\"Auth Accept Commercial\",\"project_type\":\"short_video\",\"platform\":\"TikTok\",\"objective\":\"awareness\",\"audience\":\"owners\",\"tone\":\"confiden"
     },
     {
       "name": "project_patch",
       "status": "PASS",
-      "detail": "{\"status\":\"UPDATED\",\"message\":\"Creative Studio project settings updated.\",\"project\":{\"id\":\"cproj_6bae4ec4c068\",\"owner_id\":\"owner-auth-accept\",\"title\":\"Auth Acce"
+      "detail": "{\"status\":\"UPDATED\",\"message\":\"Creative Studio project settings updated.\",\"project\":{\"id\":\"cproj_deda44b4639e\",\"owner_id\":\"owner-auth-accept\",\"title\":\"Auth Acce"
     },
     {
       "name": "brief_save",
       "status": "PASS",
-      "detail": "{\"id\":\"cbrief_ae7161a29608\",\"owner_id\":\"owner-auth-accept\",\"project_id\":\"cproj_6bae4ec4c068\",\"topic\":\"AMICOR Nova trusted workspace\",\"audience\":\"owners\",\"object"
+      "detail": "{\"id\":\"cbrief_92ad0e3d6eb1\",\"owner_id\":\"owner-auth-accept\",\"project_id\":\"cproj_deda44b4639e\",\"topic\":\"AMICOR Nova trusted workspace\",\"audience\":\"owners\",\"object"
     },
     {
       "name": "project_duplicate",
       "status": "PASS",
-      "detail": "{\"status\":\"DUPLICATED\",\"message\":\"Project duplicated. Generated media files were not copied; re-render when ready.\",\"project\":{\"id\":\"cproj_5b8e59b0bd04\",\"owner_id\":\"owner-auth-accept\",\"title\":\"Auth Ac"
+      "detail": "{\"status\":\"DUPLICATED\",\"message\":\"Project duplicated. Generated media files were not copied; re-render when ready.\",\"project\":{\"id\":\"cproj_ffd6502c4c82\",\"owner_id\":\"owner-auth-accept\",\"title\":\"Auth Ac"
     },
     {
       "name": "project_soft_delete",
       "status": "PASS",
-      "detail": "{\"status\":\"DELETED\",\"message\":\"Project securely soft-deleted for this owner. Use restore to reopen.\",\"project\":{\"id\":\"cproj_6bae4ec4c068\",\"owner_id\":\"owner-auth"
+      "detail": "{\"status\":\"DELETED\",\"message\":\"Project securely soft-deleted for this owner. Use restore to reopen.\",\"project\":{\"id\":\"cproj_deda44b4639e\",\"owner_id\":\"owner-auth"
     },
     {
       "name": "list_hides_deleted",
@@ -61,7 +61,7 @@
     {
       "name": "project_restore",
       "status": "PASS",
-      "detail": "{\"status\":\"RESTORED\",\"message\":\"Project restored and available again for this owner.\",\"project\":{\"id\":\"cproj_6bae4ec4c068\",\"owner_id\":\"owner-auth-accept\",\"title"
+      "detail": "{\"status\":\"RESTORED\",\"message\":\"Project restored and available again for this owner.\",\"project\":{\"id\":\"cproj_deda44b4639e\",\"owner_id\":\"owner-auth-accept\",\"title"
     },
     {
       "name": "cross_tenant_get_denied",
@@ -76,27 +76,27 @@
     {
       "name": "voice_license",
       "status": "PASS",
-      "detail": "{\"project_id\":\"cproj_6bae4ec4c068\",\"license_status\":\"GREEN\",\"voice_license_acceptance\":{\"accepted\":true,\"note\":\"accept\",\"accepted_at\":\"2026-12-11T08:35:23.84318"
+      "detail": "{\"project_id\":\"cproj_deda44b4639e\",\"license_status\":\"GREEN\",\"voice_license_acceptance\":{\"accepted\":true,\"note\":\"accept\",\"accepted_at\":\"2026-12-11T08:48:06.81354"
     },
     {
       "name": "checkout_start",
       "status": "PASS",
-      "detail": "{\"order\":{\"id\":\"cso_336db3422635\",\"owner_id\":\"owner-auth-accept\",\"project_id\":\"cproj_6bae4ec4c068\",\"status\":\"checkout_open\",\"payment_status\":\"unpaid\",\"customer_price_usd\":49.0,\"currency\":\"USD\",\"scope\""
+      "detail": "{\"order\":{\"id\":\"cso_3043260232f9\",\"owner_id\":\"owner-auth-accept\",\"project_id\":\"cproj_deda44b4639e\",\"status\":\"checkout_open\",\"payment_status\":\"unpaid\",\"customer_price_usd\":49.0,\"currency\":\"USD\",\"scope\""
     },
     {
       "name": "checkout_complete_test",
       "status": "PASS",
-      "detail": "{\"order\":{\"id\":\"cso_336db3422635\",\"owner_id\":\"owner-auth-accept\",\"project_id\":\"cproj_6bae4ec4c068\",\"status\":\"paid\",\"payment_status\":\"paid\",\"customer_price_usd\":49.0,\"currency\":\"USD\",\"scope\":\"30-second"
+      "detail": "{\"order\":{\"id\":\"cso_3043260232f9\",\"owner_id\":\"owner-auth-accept\",\"project_id\":\"cproj_deda44b4639e\",\"status\":\"paid\",\"payment_status\":\"paid\",\"customer_price_usd\":49.0,\"currency\":\"USD\",\"scope\":\"30-second"
     },
     {
       "name": "receipt_issued",
       "status": "PASS",
-      "detail": "{'receipt_id': 'rcpt_cso_336db3422635', 'paid_at': '2026-12-11T08:35:23.922518+00:00', 'customer_price_usd': 49.0, 'curr"
+      "detail": "{'receipt_id': 'rcpt_cso_3043260232f9', 'paid_at': '2026-12-11T08:48:06.888626+00:00', 'customer_price_usd': 49.0, 'curr"
     },
     {
       "name": "export_markdown",
       "status": "PASS",
-      "detail": "{\"job\":{\"id\":\"cjob_ed35b530c5a8\",\"project_id\":\"cproj_6bae4ec4c068\",\"owner_id\":\"owner-auth-accept\",\"kind\":\"export\",\"status\":\"GENERATED\",\"message\":\"Export package ready for download.\",\"result_asset_ids\""
+      "detail": "{\"job\":{\"id\":\"cjob_2028bedc44c9\",\"project_id\":\"cproj_deda44b4639e\",\"owner_id\":\"owner-auth-accept\",\"kind\":\"export\",\"status\":\"GENERATED\",\"message\":\"Export package ready for download.\",\"result_asset_ids\""
     },
     {
       "name": "recovery_plan",
@@ -106,7 +106,7 @@
     {
       "name": "genova_readiness",
       "status": "PASS",
-      "detail": "{\"project_id\":\"cproj_6bae4ec4c068\",\"mode\":\"PREVIEW_PREFLIGHT_ONLY\",\"provider\":\"fal_kling_avatar_v2\",\"provider_status\":\"DISABLED\",\"provider_configured\":true,\"provider_block_reason\":\"live_flag_off\",\"cre"
+      "detail": "{\"project_id\":\"cproj_deda44b4639e\",\"mode\":\"PREVIEW_PREFLIGHT_ONLY\",\"provider\":\"fal_kling_avatar_v2\",\"provider_status\":\"DISABLED\",\"provider_configured\":true,\"provider_block_reason\":\"live_flag_off\",\"cre"
     },
     {
       "name": "secure_download",
@@ -132,10 +132,120 @@
       "name": "button_form_counts",
       "status": "PASS",
       "detail": "buttons=79, forms=6"
+    },
+    {
+      "name": "brand_create",
+      "status": "PASS",
+      "detail": "{\"id\":\"cbrand_e72fb02f0e4d\",\"owner_id\":\"owner-auth-accept\",\"business_name\":\"Auth Accept Brand\",\"logo_reference\":\"\",\"tagline\":\"Trusted workspace\",\"tone\":\"confide"
+    },
+    {
+      "name": "brand_list",
+      "status": "PASS",
+      "detail": "{\"count\":1,\"brands\":[{\"id\":\"cbrand_e72fb02f0e4d\",\"owner_id\":\"owner-auth-accept\",\"business_name\":\"Auth Accept Brand\",\"log"
+    },
+    {
+      "name": "brand_attach",
+      "status": "PASS",
+      "detail": "{\"status\":\"UPDATED\",\"message\":\"Brand profile attached to active project.\",\"project\":{\"id\":\"cproj_deda44b4639e\",\"owner_id\":\"owner-auth-accept\",\"title\":\"Auth Acce"
+    },
+    {
+      "name": "commercial_templates",
+      "status": "PASS",
+      "detail": "{\"template_kind\":\"amicor_commercial_templates\",\"count\":15,\"catalog_product_ids\":[\"ai-receptionist\",\"amicor-delivery\",\"amicor-health\",\"ask-nova\",\"farm-app\",\"grow"
+    },
+    {
+      "name": "platform_export_profiles",
+      "status": "PASS",
+      "detail": "{\"export_kind\":\"amicor_platform_export_profiles\",\"platforms\":{\"website\":{\"label\":\"Website embed\",\"aspect_ratio\":\"16:9\",\"max_seconds\":30,\"video_codec\":\"h264\",\"au"
+    },
+    {
+      "name": "click_destinations",
+      "status": "PASS",
+      "detail": "{\"platform\":\"TikTok\",\"website_field_url\":\"https://getamicor.com/nova-today/?utm_source=tiktok&utm_medium=profile_website&utm_campaign=nova_30s_commercial\",\"clas"
+    },
+    {
+      "name": "fal_diagnostic_free",
+      "status": "PASS",
+      "detail": "{\"checked_at\":\"2026-12-11T08:48:06.935803+00:00\",\"endpoint_id\":\"fal-ai/kling-video/v2.5-turbo/pro/image-to-video\",\"key_present\":true,\"key_authenticated\":\"PRICIN"
+    },
+    {
+      "name": "project_preflight",
+      "status": "PASS",
+      "detail": "{\"quote_kind\":\"nova_creative_studio_preflight\",\"duration_target\":30,\"scene_count\":6,\"currency\":\"USD\",\"estimated_total_usd\":2.04,\"line_items\":[{\"id\":\"scene_sourc"
+    },
+    {
+      "name": "first_shot_readiness",
+      "status": "PASS",
+      "detail": "{\"scene_count\":0,\"status\":\"BLOCKED\",\"target_seconds\":5,\"planned_first_scene_seconds\":null,\"provider_status\":\"CONFIG_REQUIRED\",\"first_scene_index\":null,\"referenc"
+    },
+    {
+      "name": "amicor_commercial_30s_prepare",
+      "status": "PASS",
+      "detail": "{\"mode\":\"AMICOR_COMMERCIAL_30S_PREPARE\",\"status\":\"BLOCKED\",\"brand\":\"AMICOR\",\"target_seconds\":30,\"storyboard\":{\"title\":\"AMICOR Nova \u2014 30s commercial\",\"brand\":\"AM"
+    },
+    {
+      "name": "short_real_video_acceptance",
+      "status": "PASS",
+      "detail": "{\"mode\":\"SHORT_REAL_VIDEO_ACCEPTANCE_PREPARE\",\"status\":\"BLOCKED\",\"target_seconds\":5,\"purpose\":\"Minimize wasted generation cost before full 30s commercial\",\"exac"
+    },
+    {
+      "name": "av_quality_gate",
+      "status": "PASS",
+      "detail": "{\"project_id\":\"cproj_deda44b4639e\",\"av_quality_gate\":{\"ok\":false,\"commercial_approval_allowed\":false,\"commercial_rejection_required\":true,\"blockers\":[\"SCRIPT_EM"
+    },
+    {
+      "name": "drama_sample",
+      "status": "PASS",
+      "detail": "{\"setting\":\"Luxury hotel lobby at night, golden chandelier, marble floor, blue city lights outside. Original fictional adult characters.\",\"characters\":[{\"name\":"
+    },
+    {
+      "name": "generate_script_measurable",
+      "status": "PASS",
+      "detail": "{\"job\":{\"id\":\"cjob_9b5d7be61cca\",\"project_id\":\"cproj_deda44b4639e\",\"owner_id\":\"owner-auth-accept\",\"kind\":\"script\",\"status\":\"GENERATED\",\"message\":\"Script package"
+    },
+    {
+      "name": "generate_caption_measurable",
+      "status": "PASS",
+      "detail": "{\"job\":{\"id\":\"cjob_9558b9bf2430\",\"project_id\":\"cproj_deda44b4639e\",\"owner_id\":\"owner-auth-accept\",\"kind\":\"caption\",\"status\":\"GENERATED\",\"message\":\"Captions and "
+    },
+    {
+      "name": "presenter_script_save",
+      "status": "PASS",
+      "detail": "{\"status\":\"GENERATED\",\"message\":\"Presenter script saved for the next demo video.\",\"asset\":{\"id\":\"casset_a74b737e2eeb\",\"project_id\":\"cproj_deda44b4639e\",\"owner_i"
+    },
+    {
+      "name": "checkout_orders_list",
+      "status": "PASS",
+      "detail": "{\"project_id\":\"cproj_deda44b4639e\",\"orders\":[{\"id\":\"cso_3043260232f9\",\"owner_id\":\"owner-auth-accept\",\"project_id\":\"cproj_deda44b4639e\",\"status\":\"paid\",\"payment_"
+    },
+    {
+      "name": "assemble_offline_commercial",
+      "status": "PASS",
+      "detail": "{\"detail\":{\"code\":\"STORYBOARD_REQUIRED\",\"message\":\"Generate the storyboard first.\"}}"
+    },
+    {
+      "name": "clear_failed_video_assets",
+      "status": "PASS",
+      "detail": "{\"project_id\":\"cproj_deda44b4639e\",\"deleted\":0,\"status\":\"CLEANED\"}"
+    },
+    {
+      "name": "generate_video_gated",
+      "status": "PASS",
+      "detail": "{\"detail\":{\"code\":\"STORYBOARD_REQUIRED\",\"message\":\"Generate the storyboard before generating scene videos.\"}}"
+    },
+    {
+      "name": "router_surface_fragments",
+      "status": "PASS",
+      "detail": "routes=73 missing=[]"
+    },
+    {
+      "name": "baseline_26_still_present",
+      "status": "PASS",
+      "detail": "original 26-pass suite must remain green"
     }
   ],
   "summary": {
-    "pass_count": 26,
+    "pass_count": 48,
     "fail_count": 0,
     "overall": "PASS",
     "fail_list": []

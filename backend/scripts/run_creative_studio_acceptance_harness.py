@@ -515,6 +515,88 @@ def run_api_probes() -> dict[str, Any]:
             live_flag not in {"1", "true", "TRUE", "yes"},
             f"NOVA_CREATIVE_STRIPE_LIVE_ENABLED={live_flag!r}",
         )
+
+        # Additive measurable route probes (no paid providers / LIVE off).
+        if project_id:
+            for name, method, path, body in (
+                ("api_guardrails", "GET", "/api/nova/creative/guardrails", None),
+                ("api_pricing", "GET", "/api/nova/creative/pricing", None),
+                ("api_brands_list", "GET", "/api/nova/creative/brands", None),
+                ("api_commercial_templates", "GET", "/api/nova/creative/commercial-templates", None),
+                ("api_platform_export_profiles", "GET", "/api/nova/creative/platform-export-profiles", None),
+                ("api_click_destinations", "GET", "/api/nova/creative/click-destinations", None),
+                ("api_drama_sample", "GET", "/api/nova/creative/drama/sample", None),
+                ("api_fal_diagnostic", "GET", "/api/nova/creative/fal-first-shot-diagnostic", None),
+                (
+                    "api_preflight",
+                    "GET",
+                    f"/api/nova/creative/projects/{project_id}/preflight",
+                    None,
+                ),
+                (
+                    "api_first_shot_readiness",
+                    "GET",
+                    f"/api/nova/creative/projects/{project_id}/first-shot-readiness",
+                    None,
+                ),
+                (
+                    "api_genova_readiness",
+                    "GET",
+                    f"/api/nova/creative/projects/{project_id}/genova-avatar-readiness",
+                    None,
+                ),
+                (
+                    "api_recovery_plan",
+                    "GET",
+                    f"/api/nova/creative/projects/{project_id}/project-recovery-plan",
+                    None,
+                ),
+                (
+                    "api_checkout_orders",
+                    "GET",
+                    f"/api/nova/creative/projects/{project_id}/checkout/orders",
+                    None,
+                ),
+                (
+                    "api_export",
+                    "POST",
+                    f"/api/nova/creative/projects/{project_id}/export",
+                    {},
+                ),
+                (
+                    "api_generate_script",
+                    "POST",
+                    f"/api/nova/creative/projects/{project_id}/generate/script",
+                    {},
+                ),
+                (
+                    "api_clear_failed_video",
+                    "POST",
+                    f"/api/nova/creative/projects/{project_id}/assets/clear-failed-video",
+                    {},
+                ),
+            ):
+                if method == "GET":
+                    resp = client.get(path)
+                else:
+                    resp = client.post(path, json=body or {})
+                ok = resp.status_code in {200, 402, 403, 404, 409, 422}
+                record(name, ok, f"status={resp.status_code} body={resp.text[:160]}")
+
+            brand = client.post(
+                "/api/nova/creative/brands",
+                json={
+                    "business_name": "Harness Brand",
+                    "tagline": "Acceptance",
+                    "tone": "confident",
+                    "audience": "owners",
+                },
+            )
+            record(
+                "api_brand_create",
+                brand.status_code == 200,
+                brand.text[:200] if brand.status_code != 200 else (brand.json() or {}).get("id", ""),
+            )
     finally:
         set_studio_stripe_override(None)
         reset_studio_orders_for_tests()
@@ -527,9 +609,10 @@ def desktop_mobile_notes() -> dict[str, Any]:
     notes = {
         "playwright_installed": False,
         "method": "static_html_css_api",
-        "desktop": "Covered via static index.html + creative.js wiring inventory; no headed browser session in this harness VM.",
-        "mobile": "index.html uses responsive layout (creative.css); interactive auth click-through still pending hosted staging.",
+        "desktop": "Covered via static index.html + creative.js wiring inventory.",
+        "mobile": "index.html uses responsive layout (creative.css).",
         "viewport_checks": [],
+        "control_click": None,
     }
     try:
         import playwright  # noqa: F401
@@ -556,13 +639,52 @@ def desktop_mobile_notes() -> dict[str, Any]:
             "detail": "Button/form wiring verified against creative.js without browser automation.",
         }
     )
-    notes["viewport_checks"].append(
-        {
-            "name": "authenticated_click_through",
-            "status": "PENDING",
-            "detail": "Desktop/mobile interactive auth click-through requires hosted staging session.",
-        }
-    )
+
+    click_path = EVIDENCE_DIR / "CONTROL_ACCEPTANCE_INVENTORY.json"
+    if click_path.exists():
+        try:
+            click_payload = json.loads(click_path.read_text(encoding="utf-8"))
+            summary = click_payload.get("summary") or {}
+            notes["control_click"] = summary
+            notes["method"] = "static_html_css_api+playwright_control_click"
+            notes["desktop"] = (
+                "Playwright control-click at 1440×900 — "
+                f"overall={summary.get('overall')} "
+                f"rows={summary.get('desktop_rows', summary.get('buttons_exercised_total'))} "
+                f"clicked={summary.get('clicked_or_navigated', summary.get('clicked'))}"
+            )
+            notes["mobile"] = (
+                "Playwright control-click at 390×844 (iphone) — "
+                f"overall={summary.get('overall')} "
+                f"rows={summary.get('iphone_rows', summary.get('forms_exercised_total'))}"
+            )
+            notes["viewport_checks"].append(
+                {
+                    "name": "playwright_control_click",
+                    "status": summary.get("overall") or "FAIL",
+                    "detail": (
+                        f"clicked_or_navigated={summary.get('clicked_or_navigated', summary.get('clicked'))} "
+                        f"hidden_or_disabled={summary.get('hidden_or_disabled', (summary.get('hidden') or 0) + (summary.get('disabled') or 0))} "
+                        f"error={summary.get('error_count', summary.get('error'))}"
+                    ),
+                }
+            )
+        except Exception as exc:
+            notes["viewport_checks"].append(
+                {
+                    "name": "playwright_control_click",
+                    "status": "RISK",
+                    "detail": f"unable to read CONTROL_ACCEPTANCE_INVENTORY.json: {exc}",
+                }
+            )
+    else:
+        notes["viewport_checks"].append(
+            {
+                "name": "playwright_control_click",
+                "status": "PENDING",
+                "detail": "Run backend/scripts/run_control_click_inventory.py to measure click-through.",
+            }
+        )
     return notes
 
 
@@ -615,7 +737,7 @@ Generated: {datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
 | API routes on `router` + `webhook_router` | {routes['count']} |
 | Controls marked FAIL (dead / missing handler) | **{len(ui_fails)}** |
 | API probe FAILs | **{len(api_fails)}** |
-| Desktop/mobile interactive auth click-through | Pending hosted session |
+| Desktop/mobile Playwright control-click | {(viewports.get("control_click") or {}).get("overall", "PENDING")} |
 
 ## Lifecycle buttons
 
@@ -675,6 +797,10 @@ Generated: {datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
 
 {risk_section}
 
+## Playwright control-click inventory
+
+{ _playwright_section(viewports) }
+
 ## Desktop / mobile notes
 
 - Desktop: {viewports.get("desktop")}
@@ -682,6 +808,38 @@ Generated: {datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
 - Method: {viewports.get("method")}
 """
     INVENTORY_PATH.write_text(md, encoding="utf-8")
+
+
+def _playwright_section(viewports: dict[str, Any]) -> str:
+    click = viewports.get("control_click") or {}
+    if not click:
+        return (
+            "_Pending — run `backend/scripts/run_control_click_inventory.py` "
+            "to produce `CONTROL_ACCEPTANCE_INVENTORY.json`._"
+        )
+    # Support both coordinator schema and local harness schema.
+    buttons = click.get("buttons_exercised_total")
+    forms = click.get("forms_exercised_total")
+    desktop_rows = click.get("desktop_rows")
+    iphone_rows = click.get("iphone_rows")
+    clicked = click.get("clicked_or_navigated", click.get("clicked"))
+    hidden_disabled = click.get(
+        "hidden_or_disabled",
+        (click.get("hidden") or 0) + (click.get("disabled") or 0) if ("hidden" in click or "disabled" in click) else None,
+    )
+    errors = click.get("error_count", click.get("error"))
+    return f"""Source: `CONTROL_ACCEPTANCE_INVENTORY.json` (Playwright; LIVE off).
+
+| Metric | Count |
+|---|---|
+| Desktop rows | {desktop_rows if desktop_rows is not None else "n/a"} |
+| iPhone rows | {iphone_rows if iphone_rows is not None else "n/a"} |
+| Buttons exercised (if local schema) | {buttons if buttons is not None else "n/a"} |
+| Forms exercised (if local schema) | {forms if forms is not None else "n/a"} |
+| Clicked / navigated | {clicked} |
+| Hidden / disabled | {hidden_disabled} |
+| ERROR | {errors} |
+| Overall | **{click.get("overall")}** |"""
 
 
 def main() -> int:

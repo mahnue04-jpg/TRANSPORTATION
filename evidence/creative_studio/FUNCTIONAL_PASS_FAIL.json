@@ -1,7 +1,7 @@
 {
-  "generated_at": "2026-12-11T08:25:34.688975+00:00",
-  "git_tip": "a5465f59",
-  "git_branch": "cursor/creative-studio-acceptance-266f",
+  "generated_at": "2026-12-11T08:50:37.642619+00:00",
+  "git_tip": "d82d892d",
+  "git_branch": "cursor/control-click-inventory-266f",
   "live_stripe_enabled": false,
   "paid_providers_invoked": false,
   "inventory": {
@@ -1214,7 +1214,7 @@
     {
       "name": "api_project_create",
       "status": "PASS",
-      "detail": "cproj_5e1d22f08d47"
+      "detail": "cproj_269e637ce567"
     },
     {
       "name": "api_project_patch",
@@ -1224,7 +1224,7 @@
     {
       "name": "api_project_duplicate",
       "status": "PASS",
-      "detail": "cproj_fa44f50c76a3"
+      "detail": "cproj_9b3ade28a241"
     },
     {
       "name": "api_project_soft_delete",
@@ -1249,7 +1249,7 @@
     {
       "name": "api_checkout_start_fake",
       "status": "PASS",
-      "detail": "order=cso_6a651c44a032 mode=test_fake"
+      "detail": "order=cso_caeb16f53b93 mode=test_fake"
     },
     {
       "name": "api_checkout_complete_test",
@@ -1270,13 +1270,98 @@
       "name": "live_stripe_disabled",
       "status": "PASS",
       "detail": "NOVA_CREATIVE_STRIPE_LIVE_ENABLED=None"
+    },
+    {
+      "name": "api_guardrails",
+      "status": "PASS",
+      "detail": "status=200 body={\"EXTERNAL_SUBMISSION_ENABLED\":false,\"FINANCIAL_EXECUTION_ENABLED\":false,\"EXTERNAL_PUBLISHING_ENABLED\":false,\"CLIENT_CONTACT_ENABLED\":false,\"IMAGE_PROVIDER_CONF"
+    },
+    {
+      "name": "api_pricing",
+      "status": "PASS",
+      "detail": "status=200 body={\"product\":\"AMICOR Creative Studio commercial\",\"scope\":\"30-second AMICOR Creative Studio commercial\",\"customer_price_usd\":49.0,\"currency\":\"USD\",\"includes\":[\"AMI"
+    },
+    {
+      "name": "api_brands_list",
+      "status": "PASS",
+      "detail": "status=200 body={\"count\":0,\"brands\":[]}"
+    },
+    {
+      "name": "api_commercial_templates",
+      "status": "PASS",
+      "detail": "status=200 body={\"template_kind\":\"amicor_commercial_templates\",\"count\":15,\"catalog_product_ids\":[\"ai-receptionist\",\"amicor-delivery\",\"amicor-health\",\"ask-nova\",\"farm-app\",\"grow"
+    },
+    {
+      "name": "api_platform_export_profiles",
+      "status": "PASS",
+      "detail": "status=200 body={\"export_kind\":\"amicor_platform_export_profiles\",\"platforms\":{\"website\":{\"label\":\"Website embed\",\"aspect_ratio\":\"16:9\",\"max_seconds\":30,\"video_codec\":\"h264\",\"au"
+    },
+    {
+      "name": "api_click_destinations",
+      "status": "PASS",
+      "detail": "status=200 body={\"platform\":\"TikTok\",\"website_field_url\":\"https://getamicor.com/nova-today/?utm_source=tiktok&utm_medium=profile_website&utm_campaign=nova_30s_commercial\",\"clas"
+    },
+    {
+      "name": "api_drama_sample",
+      "status": "PASS",
+      "detail": "status=200 body={\"setting\":\"Luxury hotel lobby at night, golden chandelier, marble floor, blue city lights outside. Original fictional adult characters.\",\"characters\":[{\"name\":"
+    },
+    {
+      "name": "api_fal_diagnostic",
+      "status": "PASS",
+      "detail": "status=200 body={\"checked_at\":\"2026-12-11T08:50:37.379226+00:00\",\"endpoint_id\":\"fal-ai/kling-video/v2.5-turbo/pro/image-to-video\",\"key_present\":true,\"key_authenticated\":\"PRICIN"
+    },
+    {
+      "name": "api_preflight",
+      "status": "PASS",
+      "detail": "status=200 body={\"quote_kind\":\"nova_creative_studio_preflight\",\"duration_target\":30,\"scene_count\":6,\"currency\":\"USD\",\"estimated_total_usd\":2.04,\"line_items\":[{\"id\":\"scene_sourc"
+    },
+    {
+      "name": "api_first_shot_readiness",
+      "status": "PASS",
+      "detail": "status=200 body={\"scene_count\":0,\"status\":\"BLOCKED\",\"target_seconds\":5,\"planned_first_scene_seconds\":null,\"provider_status\":\"CONFIG_REQUIRED\",\"first_scene_index\":null,\"referenc"
+    },
+    {
+      "name": "api_genova_readiness",
+      "status": "PASS",
+      "detail": "status=200 body={\"project_id\":\"cproj_269e637ce567\",\"mode\":\"PREVIEW_PREFLIGHT_ONLY\",\"provider\":\"fal_kling_avatar_v2\",\"provider_status\":\"DISABLED\",\"provider_configured\":true,\"pro"
+    },
+    {
+      "name": "api_recovery_plan",
+      "status": "PASS",
+      "detail": "status=200 body={\"mode\":\"PROJECT_RECOVERY_PLAN\",\"status\":\"BLOCKED\",\"recoverable_jobs\":[],\"private_assets_present\":false,\"provider_repost_authorized\":false,\"paid_execution_autho"
+    },
+    {
+      "name": "api_checkout_orders",
+      "status": "PASS",
+      "detail": "status=200 body={\"project_id\":\"cproj_269e637ce567\",\"orders\":[{\"id\":\"cso_caeb16f53b93\",\"owner_id\":\"harness-owner\",\"project_id\":\"cproj_269e637ce567\",\"status\":\"paid\",\"payment_stat"
+    },
+    {
+      "name": "api_export",
+      "status": "PASS",
+      "detail": "status=200 body={\"job\":{\"id\":\"cjob_80c7a8f85988\",\"project_id\":\"cproj_269e637ce567\",\"owner_id\":\"harness-owner\",\"kind\":\"export\",\"status\":\"GENERATED\",\"message\":\"Export package rea"
+    },
+    {
+      "name": "api_generate_script",
+      "status": "PASS",
+      "detail": "status=200 body={\"job\":{\"id\":\"cjob_680b659aee27\",\"project_id\":\"cproj_269e637ce567\",\"owner_id\":\"harness-owner\",\"kind\":\"script\",\"status\":\"GENERATED\",\"message\":\"Script package gen"
+    },
+    {
+      "name": "api_clear_failed_video",
+      "status": "PASS",
+      "detail": "status=200 body={\"project_id\":\"cproj_269e637ce567\",\"deleted\":0,\"status\":\"CLEANED\"}"
+    },
+    {
+      "name": "api_brand_create",
+      "status": "PASS",
+      "detail": "cbrand_08b10680e7ff"
     }
   ],
   "viewports": {
     "playwright_installed": true,
-    "method": "static_html_css_api",
-    "desktop": "Covered via static index.html + creative.js wiring inventory; no headed browser session in this harness VM.",
-    "mobile": "index.html uses responsive layout (creative.css); interactive auth click-through still pending hosted staging.",
+    "method": "static_html_css_api+playwright_control_click",
+    "desktop": "Playwright control-click at 1440\u00d7900 \u2014 overall=PASS rows=85 clicked=150",
+    "mobile": "Playwright control-click at 390\u00d7844 (iphone) \u2014 overall=PASS rows=85",
     "viewport_checks": [
       {
         "name": "responsive_css_present",
@@ -1289,11 +1374,20 @@
         "detail": "Button/form wiring verified against creative.js without browser automation."
       },
       {
-        "name": "authenticated_click_through",
-        "status": "PENDING",
-        "detail": "Desktop/mobile interactive auth click-through requires hosted staging session."
+        "name": "playwright_control_click",
+        "status": "PASS",
+        "detail": "clicked_or_navigated=150 hidden_or_disabled=20 error=0"
       }
     ],
+    "control_click": {
+      "desktop_rows": 85,
+      "iphone_rows": 85,
+      "clicked_or_navigated": 150,
+      "hidden_or_disabled": 20,
+      "error_count": 0,
+      "overall": "PASS",
+      "error_sample": []
+    },
     "css_media_query_count": 4
   },
   "fail_list": [],
