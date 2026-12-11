@@ -1216,11 +1216,15 @@ def _application_owner_fact_catalog(
     user: UserContext,
     applicant_party: str,
 ) -> dict[str, Any]:
-    rows = _owner_filter(
-        db.query(NovaWorkBusinessFact).filter(NovaWorkBusinessFact.organization_id == organization_id),
-        NovaWorkBusinessFact,
-        user,
-    ).all()
+    # Master Work Profile is organization-scoped (same as managed.stored_facts).
+    # Do not filter by owner_user_id — that hid sibling-operator edits and fell
+    # back to soft defaults during application material generation.
+    del user  # org-scoped; retained for call-site compatibility
+    rows = (
+        db.query(NovaWorkBusinessFact)
+        .filter(NovaWorkBusinessFact.organization_id == organization_id)
+        .all()
+    )
     current = _as_utc(now())
     stored: dict[str, dict[str, Any]] = {}
     for row in rows:
@@ -1228,6 +1232,7 @@ def _application_owner_fact_catalog(
         expires = _as_utc(row.expiration_date)
         if expires is not None and current is not None and expires < current:
             status = "EXPIRED"
+        source = str(row.source_description or FACT_SOURCE_OWNER)
         stored[row.fact_key] = {
             "value_status": status,
             "value_display": row.value_display,
@@ -1235,7 +1240,7 @@ def _application_owner_fact_catalog(
             "expiration_date": row.expiration_date.isoformat() if row.expiration_date else None,
             "source_description": row.source_description,
             "notes": row.notes,
-            "source": FACT_SOURCE_OWNER,
+            "source": source,
         }
     return fact_catalog(applicant_party=applicant_party, stored=stored)
 

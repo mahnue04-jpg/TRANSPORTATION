@@ -1,0 +1,184 @@
+{
+  "summary": {
+    "discovery": {
+      "sources_selected": [
+        "sam_gov",
+        "mn_swift",
+        "international",
+        "commercial_buyers"
+      ],
+      "source_statuses": {
+        "sam_gov": {
+          "status": "AUTH_REQUIRED",
+          "message": "SAM.gov requires SAM_GOV_API_KEY. No listings were invented.",
+          "result_count": 0,
+          "auth_required": true,
+          "retryable": false,
+          "error_detail": null,
+          "duration_ms": 0
+        },
+        "mn_swift": {
+          "status": "OK",
+          "message": "Retrieved 10 Minnesota public listing(s) (10 ordinary, 0 certification-restricted).",
+          "result_count": 10,
+          "auth_required": false,
+          "retryable": false,
+          "error_detail": null,
+          "duration_ms": 607
+        },
+        "international": {
+          "status": "NO_RESULTS",
+          "message": "World Bank returned no matching public notices. UNGM: UNGM requires registration and credentials (UNGM_API_KEY or UNGM_USERNAME/UNGM_PASSWORD). No UNGM listings were invented.",
+          "result_count": 0,
+          "auth_required": false,
+          "retryable": false,
+          "error_detail": null,
+          "duration_ms": 154
+        },
+        "commercial_buyers": {
+          "status": "SOURCE_UNAVAILABLE",
+          "message": "No public commercial RFP API configured (set WR_COMMERCIAL_RFP_API_URL). Company directories are not scraped and no listings were invented.",
+          "result_count": 0,
+          "auth_required": false,
+          "retryable": false,
+          "error_detail": null,
+          "duration_ms": 0
+        }
+      },
+      "deduped_count": 10,
+      "auto_submitted": false,
+      "buyers_contacted": false
+    },
+    "qualified_count": 10,
+    "classes": {
+      "Insufficient evidence": 9,
+      "Subcontract opportunity": 1
+    },
+    "scores": [
+      5.01,
+      5.21,
+      5.49,
+      5.21,
+      5.21,
+      4.86,
+      4.66,
+      5.01,
+      4.66,
+      4.86
+    ],
+    "proposals": 0,
+    "auto_submit": false,
+    "auto_contact": false
+  },
+  "source_statuses": {
+    "sam_gov": {
+      "status": "AUTH_REQUIRED",
+      "message": "SAM.gov requires SAM_GOV_API_KEY. No listings were invented.",
+      "result_count": 0,
+      "auth_required": true,
+      "retryable": false,
+      "error_detail": null,
+      "duration_ms": 0
+    },
+    "mn_swift": {
+      "status": "OK",
+      "message": "Retrieved 10 Minnesota public listing(s) (10 ordinary, 0 certification-restricted).",
+      "result_count": 10,
+      "auth_required": false,
+      "retryable": false,
+      "error_detail": null,
+      "duration_ms": 607
+    },
+    "international": {
+      "status": "NO_RESULTS",
+      "message": "World Bank returned no matching public notices. UNGM: UNGM requires registration and credentials (UNGM_API_KEY or UNGM_USERNAME/UNGM_PASSWORD). No UNGM listings were invented.",
+      "result_count": 0,
+      "auth_required": false,
+      "retryable": false,
+      "error_detail": null,
+      "duration_ms": 154
+    },
+    "commercial_buyers": {
+      "status": "SOURCE_UNAVAILABLE",
+      "message": "No public commercial RFP API configured (set WR_COMMERCIAL_RFP_API_URL). Company directories are not scraped and no listings were invented.",
+      "result_count": 0,
+      "auth_required": false,
+      "retryable": false,
+      "error_detail": null,
+      "duration_ms": 0
+    }
+  },
+  "sample_rows": [
+    {
+      "title": "Recovery Friendly Workplace (RFW) Statewide",
+      "classification": "Insufficient evidence",
+      "score": 5.01,
+      "profit_decision": "escalate",
+      "priority_candidate": null
+    },
+    {
+      "title": "MNIT/DOC RFP Case Management System",
+      "classification": "Insufficient evidence",
+      "score": 5.21,
+      "profit_decision": "escalate",
+      "priority_candidate": null
+    },
+    {
+      "title": "RECS RFP DESIGN BUILDING REPAIRS CAPITOL COMPLEX",
+      "classification": "Subcontract opportunity",
+      "score": 5.49,
+      "profit_decision": "escalate",
+      "priority_candidate": null
+    },
+    {
+      "title": "Cosmetology Licensing Exam Vendor",
+      "classification": "Insufficient evidence",
+      "score": 5.21,
+      "profit_decision": "escalate",
+      "priority_candidate": null
+    },
+    {
+      "title": "MDE RFP MN STATEWIDE ASSESSMENTS",
+      "classification": "Insufficient evidence",
+      "score": 5.21,
+      "profit_decision": "escalate",
+      "priority_candidate": null
+    },
+    {
+      "title": "Family Outreach and Consent Support for the SUID and SDY Case Registry",
+      "classification": "Insufficient evidence",
+      "score": 4.86,
+      "profit_decision": "escalate",
+      "priority_candidate": null
+    },
+    {
+      "title": "Legal Support Services",
+      "classification": "Insufficient evidence",
+      "score": 4.66,
+      "profit_decision": "escalate",
+      "priority_candidate": null
+    },
+    {
+      "title": "DHS / Validate HEDIS Medicaid Performance",
+      "classification": "Insufficient evidence",
+      "score": 5.01,
+      "profit_decision": "escalate",
+      "priority_candidate": null
+    },
+    {
+      "title": "JUSTICE CENTER CELLULAR DISTRIBUTED ANTENNA SYSTEM AND PUBLIC SAFETY BI-DIRECTIONAL AMPLIFIER",
+      "classification": "Insufficient evidence",
+      "score": 4.66,
+      "profit_decision": "escalate",
+      "priority_candidate": null
+    },
+    {
+      "title": "DCT/MSOP Clinical Supervision",
+      "classification": "Insufficient evidence",
+      "score": 4.86,
+      "profit_decision": "escalate",
+      "priority_candidate": null
+    }
+  ],
+  "prepared_proposals": []
+}

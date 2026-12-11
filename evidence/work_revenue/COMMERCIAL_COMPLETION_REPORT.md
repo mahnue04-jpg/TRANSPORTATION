@@ -22,9 +22,13 @@ This report records only verified results. Missing hosted or credentialed eviden
 
 ### This consolidation package
 - Branch: `cursor/nova-work-revenue-commercial-f277`
-- Tip commit: `2e888b80` (pushed)
-- Incorporated worker branches: `cursor/wr-discovery-sources-f277` (`81811f32`), `cursor/wr-proposals-handoffs-f277` (`f9cea442`)
-- Additional parallel lanes still in flight at packaging time: qualify/score and dashboard evidence workers
+- Tip commit: see latest push on this branch (includes merges below)
+- Worker branches incorporated:
+  - `cursor/wr-discovery-sources-f277` (`81811f32`)
+  - `cursor/wr-proposals-handoffs-f277` (`f9cea442`)
+  - `cursor/wr-dashboard-evidence-f277` (`8a93230d`) — merged
+  - `cursor/wr-qualify-score-profit-f277` — merged (`7dad3124`)
+- Follow-on fixes: org-scoped Master Work Profile for application materials; eligibility explanation assertion alignment; commercial_ops field alignment (`qualification_classification` / `work_score`)
 
 ## 2. Completed functionality (this package + recovered base)
 
@@ -36,31 +40,30 @@ This report records only verified results. Missing hosted or credentialed eviden
 - **New:** proposal package generator, submission state machine, agent handoff contracts, fulfillment scaffolding
 - **New:** commercial ops orchestration helper + enterprise dashboard snapshot shape (no fabricated heartbeats/revenue)
 - **New:** disposable PostgreSQL restart-persistence evidence script
+- **Fixed:** application materials now load org-scoped Master Work Profile facts (no longer hide sibling-operator edits behind soft defaults)
 
 ## 3. Remaining defects or blockers
 
 1. `SAM_GOV_API_KEY` unset in this environment — live federal discovery remains AUTH_REQUIRED.
-2. MN SWIFT / UNGM authenticated portal automation not authorized — AUTH_REQUIRED / owner-assisted capture.
+2. MN SWIFT authenticated portal automation / UNGM credentials not fully authorized — public MN listings work; gated UNGM remains AUTH_REQUIRED.
 3. No authenticated permitted submission channel connected — confirmed external submissions remain 0.
 4. Independent hosted Render two-hour scheduler cycles with permanent source evidence not re-verified in this session.
 5. Draft PRs #338/#603/#628/#639/#640 still unmerged; production release gate remains open.
 6. No verified customer revenue attributable to Work & Revenue in this session.
-7. Enterprise UID dashboard hosted pin exists on staging history, but full production readiness is not claimed here.
+7. Commercial RFP API URL unset (`WR_COMMERCIAL_RFP_API_URL`) — commercial buyer adapter SOURCE_UNAVAILABLE.
+8. Live Remotive/MN samples did not yield ≥8.5 Qualified priority candidates (honest Insufficient evidence / Subcontract classifications).
 
 ## 4. Exact test results
 
-Local pytest on consolidation branch (2026-12-11):
+Local pytest on consolidation branch (2026-12-11), after qualify merge + org-scope fix:
 
 ```
-42 passed
-tests/test_nova_work_discovery_sources.py
-tests/test_nova_work_scoring_profit.py
-tests/test_nova_work_scheduler_heartbeat_honesty.py
-tests/test_nova_work_revenue_proposals_handoffs.py
+309 passed, 12 skipped
+tests/test_nova_work_*.py
+tests/test_nova_central_scheduler_evidence.py
 ```
 
-Worker branch discovery suite also reported 14 passed on `cursor/wr-discovery-sources-f277`.  
-Worker proposals suite reported 20 passed on `cursor/wr-proposals-handoffs-f277` (included in the 42).
+Core commercial suites also green earlier in-session (discovery, scoring/profit, proposals/handoffs, scheduler heartbeat honesty, dashboard heartbeat honesty).
 
 ## 5. PostgreSQL persistence evidence
 
@@ -71,8 +74,8 @@ Local disposable DB: `127.0.0.1:5432/wr_persistence` / role `wr_test`
 {
   "ok": true,
   "database": "127.0.0.1:5432/wr_persistence",
-  "marker": "wr-persist-20261211074707",
-  "created_at": "2026-12-11T07:47:07.243698+00:00",
+  "marker": "wr-persist-20261211080343",
+  "created_at": "2026-12-11T08:03:43.668432+00:00",
   "restart_persistence_verified": true,
   "sqlite_only": false,
   "production_dsn": false
@@ -81,30 +84,39 @@ Local disposable DB: `127.0.0.1:5432/wr_persistence` / role `wr_test`
 
 ## 6. Independent hosted scheduler execution evidence
 
-**Not re-demonstrated in this session.** Prior PR #628/#603 code persists count-only evidence and distinguishes NO_RECORDS / STALE / NEEDS_ATTENTION. Hosted two independently triggered cycles remain an owner infrastructure verification item.
+**Not re-demonstrated in this session.** Prior PR #628/#603 code persists count-only evidence and distinguishes NO_RECORDS / STALE / NEEDS_ATTENTION. Hosted two independently triggered cycles remain an owner infrastructure verification item. Dashboard refresh does not fabricate worker heartbeats (covered by honesty tests).
 
 ## 7. Verified discovery sources
 
 | Source | Status in this environment |
 |---|---|
 | SAM.gov | Adapter complete; AUTH_REQUIRED without key |
-| MN SWIFT | Adapter gated; AUTH_REQUIRED without approved feed/credentials+authorization |
-| World Bank public API | Live call this session: NO_RESULTS for query `software` |
+| MN SWIFT / Minnesota public listings | Live OK — 10 ordinary listings retrieved (see commercial ops evidence) |
+| World Bank public API | Live NO_RESULTS for selected query slot |
 | UNGM | AUTH_REQUIRED without registration automation approval |
 | Commercial buyer feed | SOURCE_UNAVAILABLE until configured RFP API URL |
-| Remotive / contractor boards | Live OK — 5 listings retrieved (see evidence JSON) |
+| Remotive / contractor boards | Live OK earlier this session — 5 listings (see `live_discovery_sample_20261211.json`) |
 
 ## 8. Genuine qualified opportunities
 
-Live Remotive sample (5 listings) was retrieved and screened. All five classified **Insufficient evidence** (scores ~4.1–4.2). None were marked Qualified or priority ≥8.5. Evidence: `evidence/work_revenue/live_discovery_sample_20261211.json`.
+Commercial ops live run (slot 0): 10 MN public listings screened.
+
+- Classifications: **9 Insufficient evidence**, **1 Subcontract opportunity**
+- **0** marked Qualified
+- **0** priority candidates ≥ 8.5/10
+- Auto-submit: false; buyers contacted: false
+
+Evidence: `evidence/work_revenue/commercial_ops_live_20261211.json`
+
+Earlier Remotive sample (5 listings): all **Insufficient evidence** (scores ~4.1–4.2). Evidence: `evidence/work_revenue/live_discovery_sample_20261211.json`.
 
 ## 9. Compensation ranges and qualification scores
 
-Live sample compensation basis: unknown for all five. Scores 4.15–4.24/10. Profit decision: ESCALATE. No fabricated budgets.
+MN commercial-ops sample scores: **4.66–5.49 / 10**. Compensation basis remains unknown/official-unavailable for these public listings as recorded. No fabricated budgets. Profit path escalate/reject where economics unclear; money disqualification never overridden.
 
 ## 10. Prepared proposals
 
-Generator supports capability statements, technical proposals, SOW, quotations, cover letters, etc. Drafts flag missing owner facts and never invent certifications/clients.
+Generator supports capability statements, technical proposals, SOW, quotations, cover letters, etc. Drafts flag missing owner facts and never invent certifications/clients. Live commercial-ops run prepared **0** proposals (scores below prepare threshold / classification not auto-prepare eligible).
 
 ## 11. Confirmed authorized submissions
 
@@ -124,11 +136,11 @@ Fulfillment scaffolding added; requires award/payment evidence before start and 
 
 ## 15. Enterprise Dashboard integration results
 
-Snapshot helper preserves honest nulls and `scheduler_heartbeat_fabricated_on_refresh=false`. Full UID package remains on PR #639/#640 branches.
+Snapshot helper preserves honest nulls and `scheduler_heartbeat_fabricated_on_refresh=false`. Dashboard evidence lane merged. Full UID hosted package remains on PR #639/#640.
 
 ## 16. Desktop and mobile screenshots
 
-Not freshly captured in this consolidation session. Prior UID acceptance screenshots are referenced on PR #639.
+Not freshly captured in this consolidation session. Prior UID acceptance screenshots are referenced on PR #639. Static Work UI remains at `backend/static/nova-work/`.
 
 ## 17. Production deployment ID and working URL
 
@@ -150,12 +162,12 @@ No new paid Render services or paid API purchases were provisioned by this agent
 
 ## 21. Essential remaining owner actions (one consolidated request)
 
-1. Provide/confirm `SAM_GOV_API_KEY` (and optional MN/UNGM authorized access + public feed URLs) on isolated staging only.  
-2. Confirm isolated PostgreSQL identity + enable staging autopilot two-hour cron on existing approved Render staging (cost already understood) and verify two hosted cycles with persisted evidence.  
+1. Provide/confirm `SAM_GOV_API_KEY` (and optional MN/UNGM authorized access + `WR_COMMERCIAL_RFP_API_URL`) on isolated staging only.  
+2. Confirm isolated PostgreSQL identity + enable staging autopilot two-hour cron on existing approved Render staging and verify two hosted cycles with persisted evidence.  
 3. Connect one permitted submission channel (Gmail/procurement portal) and approve exact recipient/materials for first real submission.  
 4. Merge reviewed draft stack (#338→#603→#628 and UID #639/#640) after exact-head CI, then authorize production config separately.  
-5. Supply missing owner business facts (legal name, email, experience, pricing, availability, certifications/references as applicable) for proposal release.
+5. Supply or confirm missing owner business facts needed for proposal release beyond soft Master Work Profile defaults.
 
 ## 22. Final production readiness determination
 
-**NOT production ready.** Substantial autonomous commercial package progress landed on the consolidation branch and recovered prior draft work, but hosted scheduler proof, credentialed live discovery, authorized submissions, and verified revenue remain open. Fail-closed safeguards are preserved.
+**NOT production ready.** Substantial autonomous commercial package progress landed on the consolidation branch and recovered prior draft work, including live MN public discovery and honest qualification/scoring. Hosted scheduler proof, credentialed federal/UNGM discovery, authorized submissions, and verified revenue remain open. Fail-closed safeguards are preserved.

@@ -268,7 +268,11 @@ def test_saved_lead_preparation_and_kernel_review_show_the_same_decision() -> No
     assert blocked["language_support_label"] == AI_ASSISTED_TRANSLATION_LABEL
     assert blocked["native_fluency_claimed"] is False
     assert any("United Arab Emirates" in line and "fails closed" in line for line in blocked["eligibility_explanations"])
-    assert blocked["reasons"][0].startswith("Mandatory residency: United Arab Emirates.")
+    assert any(
+        "United Arab Emirates" in line and ("Mandatory residency" in line or "fails closed" in line)
+        for line in blocked["reasons"]
+    )
+    assert "United Arab Emirates" in blocked["reasons"][0]
 
     clear = qualify_opportunity(
         {

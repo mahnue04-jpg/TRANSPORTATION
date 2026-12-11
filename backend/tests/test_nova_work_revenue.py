@@ -1608,6 +1608,7 @@ def test_master_work_profile_tailors_resume_materials(client: TestClient) -> Non
             "value_status": "VERIFIED",
             "value_display": "Owner-approved experience preparing business documents and organizing operational workflows.",
             "source_description": "Owner verified",
+            "confirm_overwrite": True,
         },
     )
     assert saved.status_code == 200, saved.text
@@ -1618,9 +1619,12 @@ def test_master_work_profile_tailors_resume_materials(client: TestClient) -> Non
             "value_status": "VERIFIED",
             "value_display": "work@example.com",
             "source_description": "Owner verified",
+            "confirm_overwrite": True,
         },
     )
     assert saved_email.status_code == 200, saved_email.text
+    email_row = next(item for item in saved_email.json()["facts"] if item["fact_id"] == "business_email")
+    assert email_row["value_display"] == "work@example.com"
     created = _create_opp(
         client,
         headers,
