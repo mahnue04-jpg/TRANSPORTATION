@@ -1,0 +1,579 @@
+{
+  "inventory": [
+    {
+      "source_id": "sam_gov",
+      "label": "SAM.gov opportunities",
+      "available": false
+    },
+    {
+      "source_id": "mn_swift",
+      "label": "Minnesota SWIFT / public procurement",
+      "available": true
+    },
+    {
+      "source_id": "international",
+      "label": "International procurement (World Bank / UNGM)",
+      "available": true
+    },
+    {
+      "source_id": "commercial_buyers",
+      "label": "Commercial buyer RFPs (public APIs only)",
+      "available": false
+    },
+    {
+      "source_id": "contractor_boards",
+      "label": "Remote contractor boards (Remotive public API)",
+      "available": true
+    }
+  ],
+  "slots_run": [
+    {
+      "slot": 0,
+      "sources_selected": [
+        "sam_gov",
+        "mn_swift",
+        "international",
+        "commercial_buyers"
+      ],
+      "statuses": {
+        "sam_gov": {
+          "status": "AUTH_REQUIRED",
+          "count": 0,
+          "message": "SAM.gov requires SAM_GOV_API_KEY. No listings were invented."
+        },
+        "mn_swift": {
+          "status": "OK",
+          "count": 8,
+          "message": "Retrieved 8 Minnesota public listing(s) (8 ordinary, 0 certification-restricted)."
+        },
+        "international": {
+          "status": "NO_RESULTS",
+          "count": 0,
+          "message": "World Bank returned no matching public notices. UNGM: UNGM requires registration and credentials (UNGM_API_KEY or UNGM_USERNAME/UNGM_PASSWORD). No UNGM listings"
+        },
+        "commercial_buyers": {
+          "status": "SOURCE_UNAVAILABLE",
+          "count": 0,
+          "message": "No public commercial RFP API configured (set WR_COMMERCIAL_RFP_API_URL). Company directories are not scraped and no listings were invented."
+        }
+      },
+      "deduped_count": 8,
+      "auto_submitted": false,
+      "buyers_contacted": false
+    },
+    {
+      "slot": 1,
+      "sources_selected": [
+        "mn_swift",
+        "international",
+        "commercial_buyers",
+        "contractor_boards"
+      ],
+      "statuses": {
+        "mn_swift": {
+          "status": "OK",
+          "count": 8,
+          "message": "Retrieved 8 Minnesota public listing(s) (8 ordinary, 0 certification-restricted)."
+        },
+        "international": {
+          "status": "NO_RESULTS",
+          "count": 0,
+          "message": "World Bank returned no matching public notices. UNGM: UNGM requires registration and credentials (UNGM_API_KEY or UNGM_USERNAME/UNGM_PASSWORD). No UNGM listings"
+        },
+        "commercial_buyers": {
+          "status": "SOURCE_UNAVAILABLE",
+          "count": 0,
+          "message": "No public commercial RFP API configured (set WR_COMMERCIAL_RFP_API_URL). Company directories are not scraped and no listings were invented."
+        },
+        "contractor_boards": {
+          "status": "OK",
+          "count": 8,
+          "message": "Retrieved 8 board listing(s) (contract=10, employment=4, owner_interview=0, excluded_fee_listings=filtered)."
+        }
+      },
+      "deduped_count": 16,
+      "auto_submitted": false,
+      "buyers_contacted": false
+    },
+    {
+      "slot": 2,
+      "sources_selected": [
+        "international",
+        "commercial_buyers",
+        "contractor_boards",
+        "sam_gov"
+      ],
+      "statuses": {
+        "international": {
+          "status": "NO_RESULTS",
+          "count": 0,
+          "message": "World Bank returned no matching public notices. UNGM: UNGM requires registration and credentials (UNGM_API_KEY or UNGM_USERNAME/UNGM_PASSWORD). No UNGM listings"
+        },
+        "commercial_buyers": {
+          "status": "SOURCE_UNAVAILABLE",
+          "count": 0,
+          "message": "No public commercial RFP API configured (set WR_COMMERCIAL_RFP_API_URL). Company directories are not scraped and no listings were invented."
+        },
+        "contractor_boards": {
+          "status": "OK",
+          "count": 8,
+          "message": "Retrieved 8 board listing(s) (contract=10, employment=4, owner_interview=0, excluded_fee_listings=filtered)."
+        },
+        "sam_gov": {
+          "status": "AUTH_REQUIRED",
+          "count": 0,
+          "message": "SAM.gov requires SAM_GOV_API_KEY. No listings were invented."
+        }
+      },
+      "deduped_count": 8,
+      "auto_submitted": false,
+      "buyers_contacted": false
+    },
+    {
+      "slot": 3,
+      "sources_selected": [
+        "commercial_buyers",
+        "contractor_boards",
+        "sam_gov",
+        "mn_swift"
+      ],
+      "statuses": {
+        "commercial_buyers": {
+          "status": "SOURCE_UNAVAILABLE",
+          "count": 0,
+          "message": "No public commercial RFP API configured (set WR_COMMERCIAL_RFP_API_URL). Company directories are not scraped and no listings were invented."
+        },
+        "contractor_boards": {
+          "status": "OK",
+          "count": 8,
+          "message": "Retrieved 8 board listing(s) (contract=10, employment=4, owner_interview=0, excluded_fee_listings=filtered)."
+        },
+        "sam_gov": {
+          "status": "AUTH_REQUIRED",
+          "count": 0,
+          "message": "SAM.gov requires SAM_GOV_API_KEY. No listings were invented."
+        },
+        "mn_swift": {
+          "status": "NO_RESULTS",
+          "count": 0,
+          "message": "Retrieved 0 Minnesota public listing(s) (0 ordinary, 0 certification-restricted)."
+        }
+      },
+      "deduped_count": 8,
+      "auto_submitted": false,
+      "buyers_contacted": false
+    },
+    {
+      "slot": 4,
+      "sources_selected": [
+        "contractor_boards",
+        "sam_gov",
+        "mn_swift",
+        "international"
+      ],
+      "statuses": {
+        "contractor_boards": {
+          "status": "OK",
+          "count": 8,
+          "message": "Retrieved 8 board listing(s) (contract=10, employment=4, owner_interview=0, excluded_fee_listings=filtered)."
+        },
+        "sam_gov": {
+          "status": "AUTH_REQUIRED",
+          "count": 0,
+          "message": "SAM.gov requires SAM_GOV_API_KEY. No listings were invented."
+        },
+        "mn_swift": {
+          "status": "OK",
+          "count": 8,
+          "message": "Retrieved 8 Minnesota public listing(s) (8 ordinary, 0 certification-restricted)."
+        },
+        "international": {
+          "status": "NO_RESULTS",
+          "count": 0,
+          "message": "World Bank returned no matching public notices. UNGM: UNGM requires registration and credentials (UNGM_API_KEY or UNGM_USERNAME/UNGM_PASSWORD). No UNGM listings"
+        }
+      },
+      "deduped_count": 16,
+      "auto_submitted": false,
+      "buyers_contacted": false
+    },
+    {
+      "slot": 5,
+      "sources_selected": [
+        "sam_gov",
+        "mn_swift",
+        "international",
+        "commercial_buyers"
+      ],
+      "statuses": {
+        "sam_gov": {
+          "status": "AUTH_REQUIRED",
+          "count": 0,
+          "message": "SAM.gov requires SAM_GOV_API_KEY. No listings were invented."
+        },
+        "mn_swift": {
+          "status": "OK",
+          "count": 8,
+          "message": "Retrieved 8 Minnesota public listing(s) (8 ordinary, 0 certification-restricted)."
+        },
+        "international": {
+          "status": "NO_RESULTS",
+          "count": 0,
+          "message": "World Bank returned no matching public notices. UNGM: UNGM requires registration and credentials (UNGM_API_KEY or UNGM_USERNAME/UNGM_PASSWORD). No UNGM listings"
+        },
+        "commercial_buyers": {
+          "status": "SOURCE_UNAVAILABLE",
+          "count": 0,
+          "message": "No public commercial RFP API configured (set WR_COMMERCIAL_RFP_API_URL). Company directories are not scraped and no listings were invented."
+        }
+      },
+      "deduped_count": 8,
+      "auto_submitted": false,
+      "buyers_contacted": false
+    },
+    {
+      "slot": 6,
+      "sources_selected": [
+        "mn_swift",
+        "international",
+        "commercial_buyers",
+        "contractor_boards"
+      ],
+      "statuses": {
+        "mn_swift": {
+          "status": "OK",
+          "count": 8,
+          "message": "Retrieved 8 Minnesota public listing(s) (8 ordinary, 0 certification-restricted)."
+        },
+        "international": {
+          "status": "NO_RESULTS",
+          "count": 0,
+          "message": "World Bank returned no matching public notices. UNGM: UNGM requires registration and credentials (UNGM_API_KEY or UNGM_USERNAME/UNGM_PASSWORD). No UNGM listings"
+        },
+        "commercial_buyers": {
+          "status": "SOURCE_UNAVAILABLE",
+          "count": 0,
+          "message": "No public commercial RFP API configured (set WR_COMMERCIAL_RFP_API_URL). Company directories are not scraped and no listings were invented."
+        },
+        "contractor_boards": {
+          "status": "OK",
+          "count": 8,
+          "message": "Retrieved 8 board listing(s) (contract=10, employment=4, owner_interview=0, excluded_fee_listings=filtered)."
+        }
+      },
+      "deduped_count": 16,
+      "auto_submitted": false,
+      "buyers_contacted": false
+    },
+    {
+      "slot": 7,
+      "sources_selected": [
+        "international",
+        "commercial_buyers",
+        "contractor_boards",
+        "sam_gov"
+      ],
+      "statuses": {
+        "international": {
+          "status": "NO_RESULTS",
+          "count": 0,
+          "message": "World Bank returned no matching public notices. UNGM: UNGM requires registration and credentials (UNGM_API_KEY or UNGM_USERNAME/UNGM_PASSWORD). No UNGM listings"
+        },
+        "commercial_buyers": {
+          "status": "SOURCE_UNAVAILABLE",
+          "count": 0,
+          "message": "No public commercial RFP API configured (set WR_COMMERCIAL_RFP_API_URL). Company directories are not scraped and no listings were invented."
+        },
+        "contractor_boards": {
+          "status": "OK",
+          "count": 8,
+          "message": "Retrieved 8 board listing(s) (contract=10, employment=4, owner_interview=0, excluded_fee_listings=filtered)."
+        },
+        "sam_gov": {
+          "status": "AUTH_REQUIRED",
+          "count": 0,
+          "message": "SAM.gov requires SAM_GOV_API_KEY. No listings were invented."
+        }
+      },
+      "deduped_count": 8,
+      "auto_submitted": false,
+      "buyers_contacted": false
+    },
+    {
+      "slot": 8,
+      "sources_selected": [
+        "commercial_buyers",
+        "contractor_boards",
+        "sam_gov",
+        "mn_swift"
+      ],
+      "statuses": {
+        "commercial_buyers": {
+          "status": "SOURCE_UNAVAILABLE",
+          "count": 0,
+          "message": "No public commercial RFP API configured (set WR_COMMERCIAL_RFP_API_URL). Company directories are not scraped and no listings were invented."
+        },
+        "contractor_boards": {
+          "status": "OK",
+          "count": 8,
+          "message": "Retrieved 8 board listing(s) (contract=10, employment=4, owner_interview=0, excluded_fee_listings=filtered)."
+        },
+        "sam_gov": {
+          "status": "AUTH_REQUIRED",
+          "count": 0,
+          "message": "SAM.gov requires SAM_GOV_API_KEY. No listings were invented."
+        },
+        "mn_swift": {
+          "status": "NO_RESULTS",
+          "count": 0,
+          "message": "Retrieved 0 Minnesota public listing(s) (0 ordinary, 0 certification-restricted)."
+        }
+      },
+      "deduped_count": 8,
+      "auto_submitted": false,
+      "buyers_contacted": false
+    },
+    {
+      "slot": 9,
+      "sources_selected": [
+        "contractor_boards",
+        "sam_gov",
+        "mn_swift",
+        "international"
+      ],
+      "statuses": {
+        "contractor_boards": {
+          "status": "OK",
+          "count": 8,
+          "message": "Retrieved 8 board listing(s) (contract=10, employment=4, owner_interview=0, excluded_fee_listings=filtered)."
+        },
+        "sam_gov": {
+          "status": "AUTH_REQUIRED",
+          "count": 0,
+          "message": "SAM.gov requires SAM_GOV_API_KEY. No listings were invented."
+        },
+        "mn_swift": {
+          "status": "NO_RESULTS",
+          "count": 0,
+          "message": "Retrieved 0 Minnesota public listing(s) (0 ordinary, 0 certification-restricted)."
+        },
+        "international": {
+          "status": "NO_RESULTS",
+          "count": 0,
+          "message": "World Bank returned no matching public notices. UNGM: UNGM requires registration and credentials (UNGM_API_KEY or UNGM_USERNAME/UNGM_PASSWORD). No UNGM listings"
+        }
+      },
+      "deduped_count": 8,
+      "auto_submitted": false,
+      "buyers_contacted": false
+    },
+    {
+      "slot": 10,
+      "sources_selected": [
+        "sam_gov",
+        "mn_swift",
+        "international",
+        "commercial_buyers"
+      ],
+      "statuses": {
+        "sam_gov": {
+          "status": "AUTH_REQUIRED",
+          "count": 0,
+          "message": "SAM.gov requires SAM_GOV_API_KEY. No listings were invented."
+        },
+        "mn_swift": {
+          "status": "OK",
+          "count": 8,
+          "message": "Retrieved 8 Minnesota public listing(s) (8 ordinary, 0 certification-restricted)."
+        },
+        "international": {
+          "status": "NO_RESULTS",
+          "count": 0,
+          "message": "World Bank returned no matching public notices. UNGM: UNGM requires registration and credentials (UNGM_API_KEY or UNGM_USERNAME/UNGM_PASSWORD). No UNGM listings"
+        },
+        "commercial_buyers": {
+          "status": "SOURCE_UNAVAILABLE",
+          "count": 0,
+          "message": "No public commercial RFP API configured (set WR_COMMERCIAL_RFP_API_URL). Company directories are not scraped and no listings were invented."
+        }
+      },
+      "deduped_count": 8,
+      "auto_submitted": false,
+      "buyers_contacted": false
+    },
+    {
+      "slot": 11,
+      "sources_selected": [
+        "mn_swift",
+        "international",
+        "commercial_buyers",
+        "contractor_boards"
+      ],
+      "statuses": {
+        "mn_swift": {
+          "status": "NO_RESULTS",
+          "count": 0,
+          "message": "Retrieved 0 Minnesota public listing(s) (0 ordinary, 0 certification-restricted)."
+        },
+        "international": {
+          "status": "NO_RESULTS",
+          "count": 0,
+          "message": "World Bank returned no matching public notices. UNGM: UNGM requires registration and credentials (UNGM_API_KEY or UNGM_USERNAME/UNGM_PASSWORD). No UNGM listings"
+        },
+        "commercial_buyers": {
+          "status": "SOURCE_UNAVAILABLE",
+          "count": 0,
+          "message": "No public commercial RFP API configured (set WR_COMMERCIAL_RFP_API_URL). Company directories are not scraped and no listings were invented."
+        },
+        "contractor_boards": {
+          "status": "OK",
+          "count": 8,
+          "message": "Retrieved 8 board listing(s) (contract=10, employment=4, owner_interview=0, excluded_fee_listings=filtered)."
+        }
+      },
+      "deduped_count": 8,
+      "auto_submitted": false,
+      "buyers_contacted": false
+    }
+  ],
+  "unique_opportunities": 9,
+  "classification_counts": {
+    "Insufficient evidence": 6,
+    "Disqualified": 3
+  },
+  "priority_ge_8_5_count": 0,
+  "priority_ge_8_5": [],
+  "top_15_by_score": [
+    {
+      "title": "Inside Sales Contractor",
+      "buyer": "Credit Wellness, LLC",
+      "source": null,
+      "slot": 1,
+      "classification": "Insufficient evidence",
+      "score": 5.21,
+      "priority_candidate": null,
+      "compensation_basis": "unknown",
+      "profit_decision": "escalate",
+      "deadline": null,
+      "url": "https://remotive.com/remote-jobs/sales/inside-sales-contractor-2086540",
+      "explanation": "Insufficient evidence: physical-presence requirement is unknown."
+    },
+    {
+      "title": "Senior Data Engineer",
+      "buyer": "Lemon.io",
+      "source": null,
+      "slot": 1,
+      "classification": "Insufficient evidence",
+      "score": 5.21,
+      "priority_candidate": null,
+      "compensation_basis": "unknown",
+      "profit_decision": "escalate",
+      "deadline": null,
+      "url": "https://remotive.com/remote-jobs/data/senior-data-engineer-2091137",
+      "explanation": "Insufficient evidence: physical-presence requirement is unknown."
+    },
+    {
+      "title": "Freelance Copywriter",
+      "buyer": "Coalition Technologies",
+      "source": null,
+      "slot": 1,
+      "classification": "Insufficient evidence",
+      "score": 5.13,
+      "priority_candidate": null,
+      "compensation_basis": "estimated",
+      "profit_decision": "escalate",
+      "deadline": null,
+      "url": "https://remotive.com/remote-jobs/writing/freelance-copywriter-1749306",
+      "explanation": "Insufficient evidence: physical-presence requirement is unknown."
+    },
+    {
+      "title": "Recovery Friendly Workplace (RFW) Statewide",
+      "buyer": "Health Department",
+      "source": null,
+      "slot": 0,
+      "classification": "Insufficient evidence",
+      "score": 5.01,
+      "priority_candidate": null,
+      "compensation_basis": "unknown",
+      "profit_decision": "escalate",
+      "deadline": "01/4/27 at 3:00pm",
+      "url": "https://osp.admin.mn.gov/PT-auto",
+      "explanation": "Insufficient evidence: physical-presence requirement is unknown."
+    },
+    {
+      "title": "Full-Stack Developer",
+      "buyer": "Fluence International, Inc.",
+      "source": null,
+      "slot": 1,
+      "classification": "Insufficient evidence",
+      "score": 5.01,
+      "priority_candidate": null,
+      "compensation_basis": "unknown",
+      "profit_decision": "escalate",
+      "deadline": null,
+      "url": "https://remotive.com/remote-jobs/software-development/full-stack-developer-2091165",
+      "explanation": "Insufficient evidence: physical-presence requirement is unknown."
+    },
+    {
+      "title": "WordPress Theme & Plugin Developer",
+      "buyer": "Steward Web Development",
+      "source": null,
+      "slot": 1,
+      "classification": "Insufficient evidence",
+      "score": 4.81,
+      "priority_candidate": null,
+      "compensation_basis": "unknown",
+      "profit_decision": "escalate",
+      "deadline": null,
+      "url": "https://remotive.com/remote-jobs/software-development/wordpress-theme-plugin-developer-2091179",
+      "explanation": "Insufficient evidence: physical-presence requirement is unknown."
+    },
+    {
+      "title": "Freelance Writer",
+      "buyer": "IAPWE",
+      "source": null,
+      "slot": 1,
+      "classification": "Disqualified",
+      "score": 4.18,
+      "priority_candidate": null,
+      "compensation_basis": "estimated",
+      "profit_decision": "reject",
+      "deadline": null,
+      "url": "https://remotive.com/remote-jobs/writing/freelance-writer-1185979",
+      "explanation": "Disqualified: listing requires an upfront fee, paid membership, or pay-to-apply path. Mandatory money disqualification is never overridden."
+    },
+    {
+      "title": "Produktspezialist:in (German-speaking)",
+      "buyer": "Creative Force",
+      "source": null,
+      "slot": 1,
+      "classification": "Disqualified",
+      "score": 3.86,
+      "priority_candidate": null,
+      "compensation_basis": "unknown",
+      "profit_decision": "reject",
+      "deadline": null,
+      "url": "https://remotive.com/remote-jobs/customer-service/produktspezialist-in-german-speaking-2091212",
+      "explanation": "Disqualified: mandatory owner eligibility failed closed. Mandatory native fluency. AI-assisted translation does not satisfy native fluency, and no fluency is claimed."
+    },
+    {
+      "title": "Content Reviewer - United States",
+      "buyer": "TELUS Digital",
+      "source": null,
+      "slot": 1,
+      "classification": "Disqualified",
+      "score": 3.51,
+      "priority_candidate": null,
+      "compensation_basis": "estimated",
+      "profit_decision": "reject",
+      "deadline": null,
+      "url": "https://remotive.com/remote-jobs/all-others/content-reviewer-united-states-2091177",
+      "explanation": "Disqualified: mandatory owner eligibility failed closed. Mandatory residency: United States. The verified profile does not meet this requirement, so this fails closed."
+    }
+  ],
+  "max_score": 5.21,
+  "auto_submit": false,
+  "buyers_contacted": false,
+  "sam_gov_key_present": false,
+  "notes": "No SAM/UNGM/commercial RFP credentials in this environment. Qualifications not relaxed."
+}

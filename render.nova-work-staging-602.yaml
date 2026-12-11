@@ -5,7 +5,9 @@ services:
     runtime: python
     region: virginia
     plan: 0.5c-512mb
-    branch: feature/work-revenue-isolated-preflight-20261205
+    # Activation prep: point cron at consolidation tip. Do not blueprint-sync
+    # without explicit owner authorization (existing billable staging only).
+    branch: cursor/nova-work-revenue-commercial-f277
     rootDir: backend
     autoDeployTrigger: "off"
     schedule: "0 */2 * * *"

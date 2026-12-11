@@ -1,0 +1,233 @@
+{
+  "master_work_profile": {
+    "required_present": {
+      "legal_business_name": {
+        "status": "PROVIDED",
+        "value": "Amicor Health, LLC"
+      },
+      "business_email": {
+        "status": "PROVIDED",
+        "value": "info@getamicor.com"
+      },
+      "business_phone": {
+        "status": "PROVIDED",
+        "value": "612-807-0683"
+      },
+      "relevant_experience": {
+        "status": "PROVIDED",
+        "value": "AMICOR Nova supports AI-assisted business research, administrative operations, data analysis, spreadsheet work, reportin"
+      },
+      "availability": {
+        "status": "PROVIDED",
+        "value": "Remote digital services and project-based contract work; availability depends on project scope, capacity, and owner appr"
+      },
+      "pricing": {
+        "status": "PROVIDED",
+        "value": "Pricing is determined by project scope, complexity, estimated effort, required deliverables, and client requirements. Fi"
+      }
+    },
+    "externally_ready": false,
+    "note": "Soft Master Work Profile defaults present; owner confirmation required before external use."
+  },
+  "proposal_generator_exercises": [
+    {
+      "title": "Inside Sales Contractor",
+      "score": 5.21,
+      "classification": "Insufficient evidence",
+      "prepared_as_qualified": false,
+      "missing_owner_facts": [
+        "clients",
+        "employees",
+        "contract_history",
+        "revenue",
+        "years_of_experience",
+        "degrees",
+        "employment_history",
+        "deliverables",
+        "acceptance_criteria"
+      ],
+      "document_keys_sample": [
+        "capability_statement",
+        "technical_proposal",
+        "statement_of_work",
+        "quotation",
+        "fixed_price_proposal",
+        "monthly_retainer_proposal",
+        "subcontract_inquiry",
+        "clarification_request",
+        "cover_letter",
+        "deliverable_schedule",
+        "acceptance_criteria",
+        "implementation_plan"
+      ],
+      "note": "Generator exercised only; opportunity not Qualified; not approved for submission."
+    },
+    {
+      "title": "Senior Data Engineer",
+      "score": 5.21,
+      "classification": "Insufficient evidence",
+      "prepared_as_qualified": false,
+      "missing_owner_facts": [
+        "clients",
+        "employees",
+        "contract_history",
+        "revenue",
+        "years_of_experience",
+        "degrees",
+        "employment_history",
+        "deliverables",
+        "acceptance_criteria"
+      ],
+      "document_keys_sample": [
+        "capability_statement",
+        "technical_proposal",
+        "statement_of_work",
+        "quotation",
+        "fixed_price_proposal",
+        "monthly_retainer_proposal",
+        "subcontract_inquiry",
+        "clarification_request",
+        "cover_letter",
+        "deliverable_schedule",
+        "acceptance_criteria",
+        "implementation_plan"
+      ],
+      "note": "Generator exercised only; opportunity not Qualified; not approved for submission."
+    },
+    {
+      "title": "Freelance Copywriter",
+      "score": 5.13,
+      "classification": "Insufficient evidence",
+      "prepared_as_qualified": false,
+      "missing_owner_facts": [
+        "clients",
+        "employees",
+        "contract_history",
+        "revenue",
+        "years_of_experience",
+        "degrees",
+        "employment_history",
+        "deliverables",
+        "acceptance_criteria"
+      ],
+      "document_keys_sample": [
+        "capability_statement",
+        "technical_proposal",
+        "statement_of_work",
+        "quotation",
+        "fixed_price_proposal",
+        "monthly_retainer_proposal",
+        "subcontract_inquiry",
+        "clarification_request",
+        "cover_letter",
+        "deliverable_schedule",
+        "acceptance_criteria",
+        "implementation_plan"
+      ],
+      "note": "Generator exercised only; opportunity not Qualified; not approved for submission."
+    }
+  ],
+  "submission": {
+    "confirmed_submissions": 0,
+    "buyer_responses": 0,
+    "gmail_channel_connected": false,
+    "note": "No permitted submission channel evidence; fail-closed."
+  },
+  "handoff_contract_catalog_keys": [
+    "targets",
+    "statuses",
+    "intents_by_target",
+    "failure_escalation_levels",
+    "voiceledger_privacy_mode",
+    "rebuild_forbidden",
+    "note"
+  ],
+  "handoff_samples": [
+    {
+      "target": "growth_agent",
+      "error": "Intent 'status_update' is not valid for target growth_agent",
+      "live_executed": false
+    },
+    {
+      "target": "operations_agent",
+      "error": "Intent 'status_update' is not valid for target operations_agent",
+      "live_executed": false
+    },
+    {
+      "target": "creative_studio",
+      "error": "Intent 'status_update' is not valid for target creative_studio",
+      "live_executed": false
+    },
+    {
+      "target": "central_intelligence",
+      "error": "Intent 'status_update' is not valid for target central_intelligence",
+      "live_executed": false
+    },
+    {
+      "target": "voiceledger",
+      "error": "Intent 'status_update' is not valid for target voiceledger",
+      "live_executed": false
+    }
+  ],
+  "enterprise_dashboard_snapshot": {
+    "opportunities_discovered": 9,
+    "opportunities_qualified": 0,
+    "opportunities_rejected": 3,
+    "active_buyers": null,
+    "pending_applications": 0,
+    "confirmed_submissions": 0,
+    "buyer_responses": null,
+    "appointments": null,
+    "contract_awards": null,
+    "active_contracts": null,
+    "assignment_progress": null,
+    "completed_deliverables": null,
+    "scheduler_status": "RECENT_RECORD",
+    "scheduler_history": [
+      {
+        "period": "2026-11-13T10Z",
+        "status": "PREPARED",
+        "updated_at": "2026-12-11T08:18:23.847677+00:00",
+        "due_at": null,
+        "source_status": "available",
+        "selected": 5,
+        "ready_for_review": 0,
+        "provider_counts": {},
+        "providers_failed": [],
+        "rejection_counts": {}
+      },
+      {
+        "period": "2026-11-12T10Z",
+        "status": "PREPARED",
+        "updated_at": "2026-12-11T08:18:23.784646+00:00",
+        "due_at": null,
+        "source_status": "available",
+        "selected": 5,
+        "ready_for_review": 0,
+        "provider_counts": {},
+        "providers_failed": [],
+        "rejection_counts": {}
+      }
+    ],
+    "scheduler_heartbeat_fabricated_on_refresh": false,
+    "last_execution": "2026-12-11T08:18:23.847677+00:00",
+    "next_scheduled_execution": null,
+    "worker_failures": 0,
+    "verified_revenue": null,
+    "estimated_pipeline_value": null,
+    "awarded_contract_value": null,
+    "collected_revenue": null,
+    "profitability": null,
+    "global_discovery_activity": {
+      "slots_with_ok_sources": 12,
+      "priority_ge_8_5": 0,
+      "max_score": 5.21
+    },
+    "production_verified": false
+  },
+  "central_intelligence": {
+    "handoff_contract_ready": true,
+    "live_assignment_executed": false,
+    "scheduler_evidence_connected": true
+  }
+}

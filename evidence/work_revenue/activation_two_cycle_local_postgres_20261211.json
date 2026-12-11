@@ -1,0 +1,124 @@
+{
+  "kind": "local_disposable_postgres_two_cycle_evidence",
+  "hosted_render": false,
+  "database": "127.0.0.1:5432/nova_discovery_ci",
+  "cycle_1": {
+    "status": "STAGING_CYCLE_COMPLETED",
+    "period": "2026-11-12T10Z",
+    "selected_count": 5,
+    "ready_for_owner_review_count": 0,
+    "live_search_status": "available",
+    "source_unavailable": false,
+    "discovery_evidence": {
+      "version": 1,
+      "source_status": "available",
+      "selected": 5,
+      "ready_for_review": 0,
+      "provider_counts": {},
+      "providers_failed": [],
+      "rejection_counts": {},
+      "external_submission": false
+    },
+    "external_submission": false,
+    "production_release_authorized": false,
+    "continuous_worker": false
+  },
+  "cycle_1_duplicate_attempt": {
+    "status": "ALREADY_RECORDED",
+    "period": "2026-11-12T10Z",
+    "previous_status": "PREPARED",
+    "external_submission": false,
+    "production_release_authorized": false
+  },
+  "cycle_2": {
+    "status": "STAGING_CYCLE_COMPLETED",
+    "period": "2026-11-13T10Z",
+    "selected_count": 5,
+    "ready_for_owner_review_count": 0,
+    "live_search_status": "available",
+    "source_unavailable": false,
+    "discovery_evidence": {
+      "version": 1,
+      "source_status": "available",
+      "selected": 5,
+      "ready_for_review": 0,
+      "provider_counts": {},
+      "providers_failed": [],
+      "rejection_counts": {},
+      "external_submission": false
+    },
+    "external_submission": false,
+    "production_release_authorized": false,
+    "continuous_worker": false
+  },
+  "cycle_invocations": 2,
+  "permanent_jobs_after_restart": [
+    {
+      "period_key": "AUTO_DISCOVERY:2026-11-12T10Z",
+      "status": "PREPARED",
+      "organization_id": "synthetic-org",
+      "owner_user_id": "synthetic-owner"
+    },
+    {
+      "period_key": "AUTO_DISCOVERY:2026-11-13T10Z",
+      "status": "PREPARED",
+      "organization_id": "synthetic-org",
+      "owner_user_id": "synthetic-owner"
+    }
+  ],
+  "scheduler_evidence_after_restart": {
+    "status": "RECENT_RECORD",
+    "scope": "CURRENT_OWNER_DATABASE",
+    "production_verified": false,
+    "scheduled_host_verified": false,
+    "history": [
+      {
+        "period": "2026-11-13T10Z",
+        "status": "PREPARED",
+        "updated_at": "2026-12-11T08:18:23.847677+00:00",
+        "due_at": null,
+        "source_status": "available",
+        "selected": 5,
+        "ready_for_review": 0,
+        "provider_counts": {},
+        "providers_failed": [],
+        "rejection_counts": {}
+      },
+      {
+        "period": "2026-11-12T10Z",
+        "status": "PREPARED",
+        "updated_at": "2026-12-11T08:18:23.784646+00:00",
+        "due_at": null,
+        "source_status": "available",
+        "selected": 5,
+        "ready_for_review": 0,
+        "provider_counts": {},
+        "providers_failed": [],
+        "rejection_counts": {}
+      }
+    ],
+    "last_execution": {
+      "job": "AUTO_DISCOVERY",
+      "period": "2026-11-13T10Z",
+      "run_id": "NWJ-7e8812c4eb874c83b1c6",
+      "status": "PREPARED",
+      "started_at": "2026-12-11T08:18:23.794324+00:00",
+      "finished_at": "2026-12-11T08:18:23.847677+00:00",
+      "due_at": null
+    },
+    "next_execution": null,
+    "next_run_at": null,
+    "next_run_source": "none",
+    "failures": [],
+    "failure_count": 0,
+    "last_heartbeat_at": "2026-12-11T08:18:23.847677+00:00",
+    "heartbeat_source": "execution_ledger",
+    "owner_refresh_is_not_worker_heartbeat": true,
+    "worker_activity_verified": true,
+    "dispatch_authorized": false,
+    "execution_records_observed": 2
+  },
+  "heartbeat_fabricated_on_refresh": false,
+  "external_submission": false,
+  "notes": "Two independent period markers with ALREADY_RECORDED duplicate protection and restart readback. This is NOT hosted Render cron evidence."
+}

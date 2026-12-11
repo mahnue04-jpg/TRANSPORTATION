@@ -40,6 +40,9 @@ def postgres():
         pytest.skip("Disposable localhost CI PostgreSQL only")
     engine = create_engine(url, pool_size=4, max_overflow=2)
     with engine.begin() as conn:
+        # Disposable CI DB may retain rows from prior local activation demos.
+        NovaWorkSchedulerJob.__table__.drop(conn, checkfirst=True)
+        User.__table__.drop(conn, checkfirst=True)
         User.__table__.create(conn, checkfirst=True)
         NovaWorkSchedulerJob.__table__.create(conn, checkfirst=True)
         conn.execute(User.__table__.insert().values(
