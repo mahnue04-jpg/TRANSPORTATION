@@ -1,0 +1,29 @@
+{
+  "commit": "a8cdf5adb8f9aca2c365331ac5755c47ee9b2e24",
+  "branch": "cursor/nova-work-revenue-commercial-f277",
+  "verified_at": "2026-12-11T15:56:06.615714+00:00",
+  "blocked_cli": {
+    "blockers": [
+      "staging_autopilot_not_enabled",
+      "owner_identity_not_approved",
+      "database_identity_not_approved",
+      "outside_owner_5am_central_window"
+    ],
+    "customer_contact_allowed": false,
+    "external_submission_allowed": false,
+    "local_period": "2026-12-11",
+    "owner_approval_required": true,
+    "paid_processing_allowed": false,
+    "production_release_authorized": false,
+    "status": "BLOCKED"
+  },
+  "staging_autopilot_suite": {
+    "passed": 84,
+    "raw_tail": "84 passed, 11 warnings in 2.73s"
+  },
+  "full_wr_suite": {
+    "passed": 321,
+    "raw_tail": "321 passed, 15 warnings in 86.71s (0:01:26)"
+  },
+  "external_submission_allowed": false
+}
