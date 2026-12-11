@@ -1,8 +1,8 @@
 # Creative Studio control inventory (acceptance harness)
 
-Source tip: `a5465f59` / branch `cursor/creative-studio-acceptance-266f`  
+Source tip: `d82d892d` / branch `cursor/control-click-inventory-266f`  
 Method: static HTML/JS cross-check + API route enumeration + TestClient probes (no LIVE Stripe, no paid providers).  
-Generated: 2026-12-11T08:25:34Z
+Generated: 2026-12-11T08:50:37Z
 
 ## Totals
 
@@ -15,7 +15,7 @@ Generated: 2026-12-11T08:25:34Z
 | API routes on `router` + `webhook_router` | 76 |
 | Controls marked FAIL (dead / missing handler) | **0** |
 | API probe FAILs | **0** |
-| Desktop/mobile interactive auth click-through | Pending hosted session |
+| Desktop/mobile Playwright control-click | PASS |
 
 ## Lifecycle buttons
 
@@ -30,18 +30,35 @@ Generated: 2026-12-11T08:25:34Z
 
 | Probe | Result | Detail |
 |---|---|---|
-| `api_project_create` | PASS | cproj_5e1d22f08d47 |
+| `api_project_create` | PASS | cproj_269e637ce567 |
 | `api_project_patch` | PASS | UPDATED |
-| `api_project_duplicate` | PASS | cproj_fa44f50c76a3 |
+| `api_project_duplicate` | PASS | cproj_9b3ade28a241 |
 | `api_project_soft_delete` | PASS | DELETED |
 | `api_project_list_active` | PASS | count=1 deleted_hidden=True |
 | `api_project_list_include_deleted` | PASS | count=2 found_deleted=True include_deleted=True |
 | `api_project_restore` | PASS | RESTORED |
-| `api_checkout_start_fake` | PASS | order=cso_6a651c44a032 mode=test_fake |
+| `api_checkout_start_fake` | PASS | order=cso_caeb16f53b93 mode=test_fake |
 | `api_checkout_complete_test` | PASS | paid |
 | `webhook_unsigned_reject` | PASS | Missing Stripe-Signature header. |
 | `webhook_http_unsigned_reject` | PASS | status=400 body={"detail":"Missing Stripe-Signature header."} |
 | `live_stripe_disabled` | PASS | NOVA_CREATIVE_STRIPE_LIVE_ENABLED=None |
+| `api_guardrails` | PASS | status=200 body={"EXTERNAL_SUBMISSION_ENABLED":false,"FINANCIAL_EXECUTION_ENABLED":false,"EXTERNAL_PUBLISHING_ENABLED":false,"CLIENT_CONTACT_ENABLED":false,"IMAGE_PROVIDER_CONF |
+| `api_pricing` | PASS | status=200 body={"product":"AMICOR Creative Studio commercial","scope":"30-second AMICOR Creative Studio commercial","customer_price_usd":49.0,"currency":"USD","includes":["AMI |
+| `api_brands_list` | PASS | status=200 body={"count":0,"brands":[]} |
+| `api_commercial_templates` | PASS | status=200 body={"template_kind":"amicor_commercial_templates","count":15,"catalog_product_ids":["ai-receptionist","amicor-delivery","amicor-health","ask-nova","farm-app","grow |
+| `api_platform_export_profiles` | PASS | status=200 body={"export_kind":"amicor_platform_export_profiles","platforms":{"website":{"label":"Website embed","aspect_ratio":"16:9","max_seconds":30,"video_codec":"h264","au |
+| `api_click_destinations` | PASS | status=200 body={"platform":"TikTok","website_field_url":"https://getamicor.com/nova-today/?utm_source=tiktok&utm_medium=profile_website&utm_campaign=nova_30s_commercial","clas |
+| `api_drama_sample` | PASS | status=200 body={"setting":"Luxury hotel lobby at night, golden chandelier, marble floor, blue city lights outside. Original fictional adult characters.","characters":[{"name": |
+| `api_fal_diagnostic` | PASS | status=200 body={"checked_at":"2026-12-11T08:50:37.379226+00:00","endpoint_id":"fal-ai/kling-video/v2.5-turbo/pro/image-to-video","key_present":true,"key_authenticated":"PRICIN |
+| `api_preflight` | PASS | status=200 body={"quote_kind":"nova_creative_studio_preflight","duration_target":30,"scene_count":6,"currency":"USD","estimated_total_usd":2.04,"line_items":[{"id":"scene_sourc |
+| `api_first_shot_readiness` | PASS | status=200 body={"scene_count":0,"status":"BLOCKED","target_seconds":5,"planned_first_scene_seconds":null,"provider_status":"CONFIG_REQUIRED","first_scene_index":null,"referenc |
+| `api_genova_readiness` | PASS | status=200 body={"project_id":"cproj_269e637ce567","mode":"PREVIEW_PREFLIGHT_ONLY","provider":"fal_kling_avatar_v2","provider_status":"DISABLED","provider_configured":true,"pro |
+| `api_recovery_plan` | PASS | status=200 body={"mode":"PROJECT_RECOVERY_PLAN","status":"BLOCKED","recoverable_jobs":[],"private_assets_present":false,"provider_repost_authorized":false,"paid_execution_autho |
+| `api_checkout_orders` | PASS | status=200 body={"project_id":"cproj_269e637ce567","orders":[{"id":"cso_caeb16f53b93","owner_id":"harness-owner","project_id":"cproj_269e637ce567","status":"paid","payment_stat |
+| `api_export` | PASS | status=200 body={"job":{"id":"cjob_80c7a8f85988","project_id":"cproj_269e637ce567","owner_id":"harness-owner","kind":"export","status":"GENERATED","message":"Export package rea |
+| `api_generate_script` | PASS | status=200 body={"job":{"id":"cjob_680b659aee27","project_id":"cproj_269e637ce567","owner_id":"harness-owner","kind":"script","status":"GENERATED","message":"Script package gen |
+| `api_clear_failed_video` | PASS | status=200 body={"project_id":"cproj_269e637ce567","deleted":0,"status":"CLEANED"} |
+| `api_brand_create` | PASS | cbrand_08b10680e7ff |
 
 ## Wiring notes
 
@@ -90,8 +107,23 @@ _None — all measured controls and API probes passed._
 - **submit-first-shot**: id_listener_or_ref; LIVE/provider gated
 - **preview-talking-presenter**: id_listener_or_ref; LIVE/provider gated
 
+## Playwright control-click inventory
+
+Source: `CONTROL_ACCEPTANCE_INVENTORY.json` (Playwright; LIVE off).
+
+| Metric | Count |
+|---|---|
+| Desktop rows | 85 |
+| iPhone rows | 85 |
+| Buttons exercised (if local schema) | n/a |
+| Forms exercised (if local schema) | n/a |
+| Clicked / navigated | 150 |
+| Hidden / disabled | 20 |
+| ERROR | 0 |
+| Overall | **PASS** |
+
 ## Desktop / mobile notes
 
-- Desktop: Covered via static index.html + creative.js wiring inventory; no headed browser session in this harness VM.
-- Mobile: index.html uses responsive layout (creative.css); interactive auth click-through still pending hosted staging.
-- Method: static_html_css_api
+- Desktop: Playwright control-click at 1440×900 — overall=PASS rows=85 clicked=150
+- Mobile: Playwright control-click at 390×844 (iphone) — overall=PASS rows=85
+- Method: static_html_css_api+playwright_control_click
