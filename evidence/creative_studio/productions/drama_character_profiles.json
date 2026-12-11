@@ -1,0 +1,22 @@
+{
+  "schema": "nova_local_drama_character_profiles_v1",
+  "setting_seed": "Luxury hotel lobby at night, golden chandelier, marble floor, blue city lights outside. Original fictional adult characters.",
+  "characters": [
+    {
+      "name": "Maya",
+      "description": "Adult hotel manager, cream suit, dark hair in a neat bun, composed expression",
+      "voice": "nova",
+      "edge_voice": "en-US-JennyNeural",
+      "palette_index": 0
+    },
+    {
+      "name": "Eli",
+      "description": "Adult visitor, black coat over a charcoal suit, short dark hair, holding a sealed envelope",
+      "voice": "onyx",
+      "edge_voice": "en-US-ChristopherNeural",
+      "palette_index": 1
+    }
+  ],
+  "paid_provider_charges": false,
+  "render_mode": "local_drama_illustrated"
+}

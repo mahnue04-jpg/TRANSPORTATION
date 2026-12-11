@@ -1,0 +1,29 @@
+{
+  "live_flags_forced_off": true,
+  "paid_provider_charges": false,
+  "productions": {
+    "A_short_movie": {
+      "path": "evidence/creative_studio/productions/A_short_movie.mp4",
+      "render_mode": "local_short_movie_assembly",
+      "honesty_label": "LOCAL_SYNTHETIC multi-scene original story"
+    },
+    "B_cartoon": {
+      "path": "evidence/creative_studio/productions/B_cartoon.mp4",
+      "render_mode": "local_cartoon_assembly",
+      "honesty_label": "LOCAL_SYNTHETIC original cartoon short"
+    },
+    "C_amicor_commercial_30s": {
+      "path": "evidence/creative_studio/productions/C_amicor_commercial_30s.mp4",
+      "render_mode": "local_walking_commercial_30s",
+      "visual_mode": "illustrated_fallback",
+      "honesty_label": "LOCAL Genova walking commercial path — illustrated fallback; not Kling/fal/D-ID"
+    },
+    "D_drama_pilot": {
+      "path": "evidence/creative_studio/productions/D_drama_pilot.mp4",
+      "episode2_path": "evidence/creative_studio/productions/D_drama_episode2_profile_reuse.mp4",
+      "profiles_path": "evidence/creative_studio/productions/drama_character_profiles.json",
+      "profile_reuse_verified": true,
+      "render_mode": "local_drama_illustrated"
+    }
+  }
+}

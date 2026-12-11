@@ -1,0 +1,62 @@
+[
+  {
+    "file": "A_short_movie.mp4",
+    "path": "/tmp/studio-media-wt/evidence/creative_studio/productions/A_short_movie.mp4",
+    "size_bytes": 1276150,
+    "duration_seconds": 33.567,
+    "video_codec": "h264",
+    "audio_codec": "aac",
+    "width": 720,
+    "height": 1280,
+    "sample_rate": "24000",
+    "channels": 1,
+    "has_video": true,
+    "has_audio": true,
+    "playable_h264_aac": true
+  },
+  {
+    "file": "B_cartoon.mp4",
+    "path": "/tmp/studio-media-wt/evidence/creative_studio/productions/B_cartoon.mp4",
+    "size_bytes": 2722866,
+    "duration_seconds": 18.209,
+    "video_codec": "h264",
+    "audio_codec": "aac",
+    "width": 720,
+    "height": 1280,
+    "sample_rate": "24000",
+    "channels": 1,
+    "has_video": true,
+    "has_audio": true,
+    "playable_h264_aac": true
+  },
+  {
+    "file": "C_amicor_commercial_30s.mp4",
+    "path": "/tmp/studio-media-wt/evidence/creative_studio/productions/C_amicor_commercial_30s.mp4",
+    "size_bytes": 3818669,
+    "duration_seconds": 30.0,
+    "video_codec": "h264",
+    "audio_codec": "aac",
+    "width": 720,
+    "height": 1280,
+    "sample_rate": "24000",
+    "channels": 1,
+    "has_video": true,
+    "has_audio": true,
+    "playable_h264_aac": true
+  },
+  {
+    "file": "D_drama_pilot.mp4",
+    "path": "/tmp/studio-media-wt/evidence/creative_studio/productions/D_drama_pilot.mp4",
+    "size_bytes": 1690720,
+    "duration_seconds": 21.881,
+    "video_codec": "h264",
+    "audio_codec": "aac",
+    "width": 720,
+    "height": 1280,
+    "sample_rate": "24000",
+    "channels": 1,
+    "has_video": true,
+    "has_audio": true,
+    "playable_h264_aac": true
+  }
+]
