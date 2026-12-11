@@ -85,10 +85,10 @@ PRODUCTS = [
     _item(
         id="nova-growth-agent",
         name="Nova Growth Agent",
-        status="Commercial offers available",
-        table_status="COMMERCIAL OFFERS AVAILABLE",
-        summary="Website audit ($49 one-time) and monthly marketing ($99/month) with production checkout. Owner-approved outreach only; unrestricted automatic outreach stays off.",
-        claim="Two paid Growth offers with live Stripe checkout after sign-in. Customer terms apply. Automatic mass outreach is not enabled.",
+        status="Commercially Available",
+        table_status="COMMERCIALLY AVAILABLE",
+        summary="Website Audit — $49 one-time. Monthly Marketing — $99/month. Production checkout after sign-in. Owner-approved outreach only; unrestricted automatic outreach stays off.",
+        claim="Commercially available. Website Audit $49 one-time and Monthly Marketing $99/month with live Stripe checkout after sign-in. Customer terms apply. Unrestricted automatic outreach is not enabled.",
         href="/nova-growth/",
         art="card-growth-agent.svg",
         alt="Conceptual growth workflow illustration with contact pipeline and appointment calendar. Not actual customer records.",
@@ -292,7 +292,7 @@ def card_action(product: dict) -> tuple[str, str]:
     if product["id"] == "nova-operations-agent":
         return ("Compare plans and purchase", product["href"] + "#plans")
     if product["id"] == "nova-growth-agent":
-        return ("View Growth offers", product["href"])
+        return ("Purchase & sign in", product["href"])
     unfinished = any(token in status for token in ("in development", "future hardware", "coming soon")) or "coming soon" in table
     if unfinished:
         return ("Join waitlist", "/early-access/?product=" + quote(product["lead"]))
@@ -302,11 +302,47 @@ def card_action(product: dict) -> tuple[str, str]:
     return ("Open product", product["href"])
 
 
+GROWTH_WORKSPACE = "https://nova-growth-pilot.apps.grok.bot/"
+GROWTH_AUDIT_CHECKOUT = GROWTH_WORKSPACE + "?offer=growth_website_audit_49"
+GROWTH_MONTHLY_CHECKOUT = GROWTH_WORKSPACE + "?offer=growth_monthly_marketing_99"
+
+
 def visual_grid(prefix: str, *, eager: bool = False, grid_id: str = "product-catalog") -> str:
     cards = []
     for index, product in enumerate(PRODUCTS):
         loading = "eager" if eager and index == 0 else "lazy"
         label, href = card_action(product)
+        if product["id"] == "nova-growth-agent":
+            body = (
+                '<p class="product-visual-status">'
+                + _esc(product["status"])
+                + "</p><h3>"
+                + _esc(product["name"])
+                + "</h3><p>Website Audit — <strong>$49 one-time</strong>. Monthly Marketing — <strong>$99/month</strong>. Owner-approved outreach only; unrestricted automatic outreach stays off.</p>"
+                + '<p><a class="card-link" href="'
+                + _esc(GROWTH_AUDIT_CHECKOUT)
+                + '">Purchase website audit</a></p>'
+                + '<p><a class="card-link" href="'
+                + _esc(GROWTH_MONTHLY_CHECKOUT)
+                + '">Purchase monthly marketing</a></p>'
+                + '<p><a class="card-link" href="/signin/">Sign in</a> · <a class="card-link" href="'
+                + _esc(href)
+                + '">Growth offers</a></p>'
+            )
+        else:
+            body = (
+                '<p class="product-visual-status">'
+                + _esc(product["status"])
+                + "</p><h3>"
+                + _esc(product["name"])
+                + "</h3><p>"
+                + _esc(product["summary"])
+                + '</p><a class="card-link" href="'
+                + _esc(href)
+                + '">'
+                + _esc(label)
+                + "</a>"
+            )
         cards.append(
             '<article class="product-visual-card" data-listing="product" data-product-id="'
             + _esc(product["id"])
@@ -318,17 +354,9 @@ def visual_grid(prefix: str, *, eager: bool = False, grid_id: str = "product-cat
             + product["art"]
             + '" alt="'
             + _esc(product["alt"])
-            + '"></div><div class="product-visual-body"><p class="product-visual-status">'
-            + _esc(product["status"])
-            + "</p><h3>"
-            + _esc(product["name"])
-            + "</h3><p>"
-            + _esc(product["summary"])
-            + '</p><a class="card-link" href="'
-            + _esc(href)
-            + '">'
-            + _esc(label)
-            + "</a></div></article>"
+            + '"></div><div class="product-visual-body">'
+            + body
+            + "</div></article>"
         )
     return (
         '<div class="product-visual-grid" id="'
