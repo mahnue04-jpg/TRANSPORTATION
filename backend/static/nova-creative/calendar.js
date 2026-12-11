@@ -2119,8 +2119,8 @@
       "3. Save the plan, then approve the exact reviewed script.",
       "4. Prepare in Studio to store narration and caption source text.",
       seconds === 30 && (mode === "faceless" || mode === "education")
-        ? "5. A local 30-second title-card preview is available after approval."
-        : "5. Long-form or presenter/video-scene rendering is not yet connected; don't expect a complete MP4 from this plan.",
+        ? "5. A local 30-second title-card / walking-commercial preview path is available after approval (paid provider LIVE stays off)."
+        : "5. Local offline/walking assemble paths can produce a review MP4 for some formats; paid long-form provider rendering stays owner-gated and is not auto-connected from this calendar plan.",
       "6. Review final footage, audio, captions, rights, and costs before any future publishing.",
       "This guide is an initial deterministic planning helper. Conversational AI assistance remains a separate integration milestone."
     ];

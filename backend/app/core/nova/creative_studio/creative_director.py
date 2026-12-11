@@ -333,11 +333,11 @@ BUTTON_AUDIT: tuple[dict[str, Any], ...] = (
     {
         "button_id": "action-export",
         "label": "13. Export",
-        "intended_function": "Prepare platform exports / secure download package",
+        "intended_function": "Download markdown project package via POST /export",
         "destination": "#output",
-        "stage": "platform_exports_prepare",
+        "stage": "export_markdown_package",
         "paid": False,
-        "error_handling": "Prepare-only; publishing remains OFF",
+        "error_handling": "Requires active project; publishing remains OFF",
     },
     {
         "button_id": "drama-sample",

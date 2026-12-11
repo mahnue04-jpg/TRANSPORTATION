@@ -65,3 +65,11 @@ Method: static HTML/JS cross-check + API route enumeration. Interactive browser 
 
 - None required for confirmed dead handlers in `index.html` generate/drama sets.
 - Evidence docs + four local production MP4s added under `evidence/creative_studio/`.
+
+
+## Follow-up repairs (control audit findings)
+
+| Defect | Repair |
+|---|---|
+| `action-export` BUTTON_AUDIT staged as `platform_exports_prepare` while UI posts `.../export` markdown | Mapped audit stage to `export_markdown_package` |
+| Studio Guide copy claimed long-form/presenter rendering “not yet connected” | Clarified local offline/walking paths vs owner-gated paid long-form |
