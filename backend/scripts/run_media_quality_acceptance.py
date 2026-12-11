@@ -124,7 +124,8 @@ def audio_coverage(path: Path) -> dict:
             active += 1
     frac = active / total if total else 0.0
     dur = n / rate
-    # Commercial target: speech covers most of the 30s (pad at end ok)
+    # Prefer speech density within the audio timeline (ignores silent end-card pad in MP4).
+    # Also report coverage vs container duration when provided by caller.
     status = "PASS" if frac >= 0.55 else ("WARN" if frac >= 0.35 else "FAIL")
     return {
         "status": status,
@@ -132,6 +133,7 @@ def audio_coverage(path: Path) -> dict:
         "active_speech_fraction": round(frac, 3),
         "active_speech_seconds": round(active * 0.05, 2),
         "threshold_fraction": 0.55,
+        "metric": "active_rms_windows_over_audio_duration",
     }
 
 

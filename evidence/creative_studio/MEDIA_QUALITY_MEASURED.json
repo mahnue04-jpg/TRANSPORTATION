@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-11T08:35:51.174457+00:00",
+  "generated_at": "2026-12-11T08:46:33.955349+00:00",
   "productions": [
     {
       "name": "A_short_movie",
@@ -9,35 +9,38 @@
       "checks": {
         "playback_continuity": {
           "status": "PASS",
-          "duration_seconds": 33.567,
+          "duration_seconds": 45.192,
           "resolution": "720x1280",
           "video_codec": "h264",
           "audio_codec": "aac",
           "frame_rate": "10/1",
           "qc_frames": [
             "evidence/creative_studio/screenshots/media_qc_v2/A_short_movie_t2s.png",
-            "evidence/creative_studio/screenshots/media_qc_v2/A_short_movie_t17s.png",
-            "evidence/creative_studio/screenshots/media_qc_v2/A_short_movie_t32s.png"
+            "evidence/creative_studio/screenshots/media_qc_v2/A_short_movie_t23s.png",
+            "evidence/creative_studio/screenshots/media_qc_v2/A_short_movie_t43s.png"
           ],
           "playable_h264_aac": true
         },
         "movement": {
           "status": "PASS",
-          "mean_abs_frame_diff": 8.099,
+          "mean_abs_frame_diff": 8.773,
           "samples": 7,
           "threshold": 1.0,
           "note": "Proxy for visible movement between sampled frames"
         },
         "audio_sync_coverage": {
-          "status": "WARN",
-          "duration_seconds": 27.051,
-          "active_speech_fraction": 0.519,
-          "active_speech_seconds": 14.05,
-          "threshold_fraction": 0.55
+          "status": "PASS",
+          "duration_seconds": 36.395,
+          "active_speech_fraction": 0.583,
+          "active_speech_seconds": 21.2,
+          "threshold_fraction": 0.55,
+          "metric": "active_rms_windows_over_audio_duration"
         },
         "captions": {
-          "status": "WARN",
-          "reason": "no_srt_sidecar"
+          "status": "PASS",
+          "cue_count": 4,
+          "mentions_product_or_cta": false,
+          "preview": "1\n00:00:00,200 --> 00:00:06,500\nLina: The ferry lights are still on across the water.\n\n2\n00:00:06,500 --> 00:00:13,000\nOmar: If this opens the old weather room, then last night was not a dream.\n\n3\n00:00:13,000 --> 00:00:20,000\nLina: Maps of"
         }
       }
     },
@@ -49,35 +52,38 @@
       "checks": {
         "playback_continuity": {
           "status": "PASS",
-          "duration_seconds": 18.209,
+          "duration_seconds": 22.875,
           "resolution": "720x1280",
           "video_codec": "h264",
           "audio_codec": "aac",
           "frame_rate": "12/1",
           "qc_frames": [
             "evidence/creative_studio/screenshots/media_qc_v2/B_cartoon_t2s.png",
-            "evidence/creative_studio/screenshots/media_qc_v2/B_cartoon_t9s.png",
-            "evidence/creative_studio/screenshots/media_qc_v2/B_cartoon_t16s.png"
+            "evidence/creative_studio/screenshots/media_qc_v2/B_cartoon_t11s.png",
+            "evidence/creative_studio/screenshots/media_qc_v2/B_cartoon_t21s.png"
           ],
           "playable_h264_aac": true
         },
         "movement": {
           "status": "PASS",
-          "mean_abs_frame_diff": 9.069,
+          "mean_abs_frame_diff": 9.169,
           "samples": 7,
           "threshold": 1.0,
           "note": "Proxy for visible movement between sampled frames"
         },
         "audio_sync_coverage": {
-          "status": "WARN",
-          "duration_seconds": 18.261,
-          "active_speech_fraction": 0.526,
-          "active_speech_seconds": 9.6,
-          "threshold_fraction": 0.55
+          "status": "PASS",
+          "duration_seconds": 22.912,
+          "active_speech_fraction": 0.592,
+          "active_speech_seconds": 13.55,
+          "threshold_fraction": 0.55,
+          "metric": "active_rms_windows_over_audio_duration"
         },
         "captions": {
-          "status": "WARN",
-          "reason": "no_srt_sidecar"
+          "status": "PASS",
+          "cue_count": 4,
+          "mentions_product_or_cta": false,
+          "preview": "1\n00:00:00,200 --> 00:00:04,500\nPip: The blue kite is stuck in the tallest pine again!\n\n2\n00:00:04,500 --> 00:00:09,000\nBo: I brought the springy shoes and a spare string.\n\n3\n00:00:09,000 --> 00:00:13,500\nPip: One bounce, two bounce \u2014 catch"
         }
       }
     },
@@ -113,7 +119,8 @@
           "duration_seconds": 27.792,
           "active_speech_fraction": 0.665,
           "active_speech_seconds": 18.45,
-          "threshold_fraction": 0.55
+          "threshold_fraction": 0.55,
+          "metric": "active_rms_windows_over_audio_duration"
         },
         "captions": {
           "status": "PASS",
@@ -131,37 +138,38 @@
       "checks": {
         "playback_continuity": {
           "status": "PASS",
-          "duration_seconds": 21.881,
+          "duration_seconds": 32.656,
           "resolution": "720x1280",
           "video_codec": "h264",
           "audio_codec": "aac",
           "frame_rate": "12/1",
           "qc_frames": [
             "evidence/creative_studio/screenshots/media_qc_v2/D_drama_pilot_t2s.png",
-            "evidence/creative_studio/screenshots/media_qc_v2/D_drama_pilot_t11s.png",
-            "evidence/creative_studio/screenshots/media_qc_v2/D_drama_pilot_t20s.png"
+            "evidence/creative_studio/screenshots/media_qc_v2/D_drama_pilot_t16s.png",
+            "evidence/creative_studio/screenshots/media_qc_v2/D_drama_pilot_t31s.png"
           ],
           "playable_h264_aac": true
         },
         "movement": {
           "status": "PASS",
-          "mean_abs_frame_diff": 4.355,
+          "mean_abs_frame_diff": 5.609,
           "samples": 7,
           "threshold": 1.0,
           "note": "Proxy for visible movement between sampled frames"
         },
         "audio_sync_coverage": {
-          "status": "WARN",
-          "duration_seconds": 21.461,
-          "active_speech_fraction": 0.415,
-          "active_speech_seconds": 8.9,
-          "threshold_fraction": 0.55
+          "status": "PASS",
+          "duration_seconds": 31.872,
+          "active_speech_fraction": 0.562,
+          "active_speech_seconds": 17.9,
+          "threshold_fraction": 0.55,
+          "metric": "active_rms_windows_over_audio_duration"
         },
         "captions": {
           "status": "PASS",
           "cue_count": 6,
           "mentions_product_or_cta": false,
-          "preview": "1\n00:00:00,000 --> 00:00:03,422\nEli: Someone told me to leave this at midnight.\n\n2\n00:00:03,422 --> 00:00:06,868\nMaya: That envelope was supposed to disappear.\n\n3\n00:00:06,868 --> 00:00:09,594\nEli: Then why is your name on it?\n\n4\n00:00:09,5"
+          "preview": "1\n00:00:00,000 --> 00:00:05,678\nEli: Someone told me to leave this sealed envelope at midnight, no questions asked.\n\n2\n00:00:05,678 --> 00:00:10,660\nMaya: That envelope was supposed to disappear before the lobby cameras woke up.\n\n3\n00:00:10"
         }
       }
     },
@@ -173,37 +181,38 @@
       "checks": {
         "playback_continuity": {
           "status": "PASS",
-          "duration_seconds": 19.86,
+          "duration_seconds": 41.329,
           "resolution": "720x1280",
           "video_codec": "h264",
           "audio_codec": "aac",
-          "frame_rate": "48/1",
+          "frame_rate": "24/1",
           "qc_frames": [
             "evidence/creative_studio/screenshots/media_qc_v2/D_drama_episode2_profile_reuse_t2s.png",
-            "evidence/creative_studio/screenshots/media_qc_v2/D_drama_episode2_profile_reuse_t10s.png",
-            "evidence/creative_studio/screenshots/media_qc_v2/D_drama_episode2_profile_reuse_t18s.png"
+            "evidence/creative_studio/screenshots/media_qc_v2/D_drama_episode2_profile_reuse_t21s.png",
+            "evidence/creative_studio/screenshots/media_qc_v2/D_drama_episode2_profile_reuse_t39s.png"
           ],
           "playable_h264_aac": true
         },
         "movement": {
           "status": "PASS",
-          "mean_abs_frame_diff": 4.107,
+          "mean_abs_frame_diff": 2.137,
           "samples": 7,
           "threshold": 1.0,
           "note": "Proxy for visible movement between sampled frames"
         },
         "audio_sync_coverage": {
-          "status": "WARN",
-          "duration_seconds": 19.413,
-          "active_speech_fraction": 0.397,
-          "active_speech_seconds": 7.7,
-          "threshold_fraction": 0.55
+          "status": "PASS",
+          "duration_seconds": 40.149,
+          "active_speech_fraction": 0.555,
+          "active_speech_seconds": 22.25,
+          "threshold_fraction": 0.55,
+          "metric": "active_rms_windows_over_audio_duration"
         },
         "captions": {
           "status": "PASS",
-          "cue_count": 4,
+          "cue_count": 6,
           "mentions_product_or_cta": false,
-          "preview": "1\n00:00:00,000 --> 00:00:03,038\nMaya: You came back without the envelope.\n\n2\n00:00:03,038 --> 00:00:07,948\nEli: I delivered the warning. The driver never arrived.\n\n3\n00:00:07,948 --> 00:00:11,034\nMaya: Then we rewrite the midnight plan.\n\n4\n"
+          "preview": "1\n00:00:00,000 --> 00:00:05,558\nMaya: You came back without the envelope, and the lobby cameras are still rolling on us.\n\n2\n00:00:05,558 --> 00:00:12,100\nEli: I delivered the warning to the night desk myself. The driver never arrived at the"
         }
       }
     }

@@ -1,15 +1,23 @@
 1
-00:00:00,000 --> 00:00:03,038
-Maya: You came back without the envelope.
+00:00:00,000 --> 00:00:05,558
+Maya: You came back without the envelope, and the lobby cameras are still rolling on us.
 
 2
-00:00:03,038 --> 00:00:07,948
-Eli: I delivered the warning. The driver never arrived.
+00:00:05,558 --> 00:00:12,100
+Eli: I delivered the warning to the night desk myself. The driver never arrived at the curb.
 
 3
-00:00:07,948 --> 00:00:11,034
-Maya: Then we rewrite the midnight plan.
+00:00:12,100 --> 00:00:17,226
+Maya: Then we rewrite the midnight plan before the next train leaves the platform.
 
 4
-00:00:11,034 --> 00:00:17,024
-Eli: Same lobby. Same faces. Different exit.
+00:00:17,226 --> 00:00:25,226
+Eli: Same lobby. Same faces. Different exit — and this time we leave together, quietly.
+
+5
+00:00:25,226 --> 00:00:31,096
+Maya: Keep your voice low. The chandelier microphones catch more than music.
+
+6
+00:00:31,096 --> 00:00:37,734
+Eli: Then walk beside me to the service corridor. We finish this before sunrise.

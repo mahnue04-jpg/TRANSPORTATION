@@ -200,28 +200,40 @@ def produce_short_movie(dest: Path) -> dict[str, Any]:
             "title": "Dawn Harbor",
             "speaker": "Lina",
             "voice": "en-US-JennyNeural",
-            "line": "The ferry lights are still on. Someone left a key under the second lantern.",
+            "line": (
+                "The ferry lights are still on across the water. "
+                "Someone left a brass key under the second lantern, and the tide is already turning."
+            ),
             "palette": (18, 42, 68),
         },
         {
             "title": "The Key",
             "speaker": "Omar",
             "voice": "en-US-GuyNeural",
-            "line": "If this opens the old weather room, then last night was not a dream.",
+            "line": (
+                "If this opens the old weather room, then last night was not a dream. "
+                "Stay close. The dock boards still remember every storm."
+            ),
             "palette": (42, 28, 58),
         },
         {
             "title": "Weather Room",
             "speaker": "Lina",
             "voice": "en-US-JennyNeural",
-            "line": "Maps of storms that never hit this coast. Whoever drew them knew our route.",
+            "line": (
+                "Maps of storms that never hit this coast. "
+                "Whoever drew them knew our route before we chose it."
+            ),
             "palette": (24, 52, 44),
         },
         {
             "title": "Choice",
             "speaker": "Omar",
             "voice": "en-US-GuyNeural",
-            "line": "We publish the charts, or we sail before sunrise. Either way, the harbor changes.",
+            "line": (
+                "We publish the charts, or we sail before sunrise. "
+                "Either way, the harbor changes, and we have to choose together."
+            ),
             "palette": (58, 32, 28),
         },
     ]
@@ -317,10 +329,30 @@ def produce_cartoon(dest: Path) -> dict[str, Any]:
     from PIL import Image, ImageDraw
 
     beats = [
-        ("Pip", "en-US-AriaNeural", "The blue kite is stuck in the tallest pine again!", (70, 150, 210)),
-        ("Bo", "en-US-ChristopherNeural", "I brought the springy shoes. Race you to the branches!", (240, 170, 70)),
-        ("Pip", "en-US-AriaNeural", "One bounce, two bounce — catch the string on three!", (90, 180, 120)),
-        ("Both", "en-US-JennyNeural", "We freed the kite! The sky is ours until supper.", (210, 120, 180)),
+        (
+            "Pip",
+            "en-US-AriaNeural",
+            "The blue kite is stuck in the tallest pine again, and the wind will not wait!",
+            (70, 150, 210),
+        ),
+        (
+            "Bo",
+            "en-US-ChristopherNeural",
+            "I brought the springy shoes and a spare string. Race you to the branches!",
+            (240, 170, 70),
+        ),
+        (
+            "Pip",
+            "en-US-AriaNeural",
+            "One bounce, two bounce — catch the string on three, then hold on tight!",
+            (90, 180, 120),
+        ),
+        (
+            "Both",
+            "en-US-JennyNeural",
+            "We freed the kite! The sky is ours until supper, and the park is cheering.",
+            (210, 120, 180),
+        ),
     ]
     width, height, fps = 720, 1280, 12
     with tempfile.TemporaryDirectory(prefix="nova-cartoon-") as tmp_name:
@@ -440,7 +472,16 @@ def produce_drama(out_dir: Path) -> dict[str, Any]:
         save_character_profiles,
     )
 
-    pilot_plan = parse_plan(SAMPLE)
+    rich = dict(SAMPLE)
+    rich["dialogue"] = (
+        "Eli: Someone told me to leave this sealed envelope at midnight, no questions asked.\n"
+        "Maya: That envelope was supposed to disappear before the lobby cameras woke up.\n"
+        "Eli: Then why is your name written on the flap in your own hand?\n"
+        "Maya: Because I wrote it when I still thought I could warn you in time.\n"
+        "Eli: Who were you trying to warn, and why is the night desk watching us?\n"
+        "Maya: You. The man behind you is not your driver — walk with me now."
+    )
+    pilot_plan = parse_plan(rich)
     profiles_path = out_dir / "drama_character_profiles.json"
     save_character_profiles(pilot_plan, profiles_path)
     pilot_mp4 = out_dir / "D_drama_pilot.mp4"
@@ -453,10 +494,12 @@ def produce_drama(out_dir: Path) -> dict[str, Any]:
 
     profiles = load_character_profiles(profiles_path)
     ep2_dialogue = (
-        "Maya: You came back without the envelope.\n"
-        "Eli: I delivered the warning. The driver never arrived.\n"
-        "Maya: Then we rewrite the midnight plan.\n"
-        "Eli: Same lobby. Same faces. Different exit."
+        "Maya: You came back without the envelope, and the lobby cameras are still rolling on us.\n"
+        "Eli: I delivered the warning to the night desk myself. The driver never arrived at the curb.\n"
+        "Maya: Then we rewrite the midnight plan before the next train leaves the platform.\n"
+        "Eli: Same lobby. Same faces. Different exit — and this time we leave together, quietly.\n"
+        "Maya: Keep your voice low. The chandelier microphones catch more than music.\n"
+        "Eli: Then walk beside me to the service corridor. We finish this before sunrise."
     )
     ep2_plan = plan_from_profiles(
         profiles,

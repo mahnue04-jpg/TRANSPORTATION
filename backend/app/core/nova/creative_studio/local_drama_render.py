@@ -196,13 +196,19 @@ def _draw_dialogue_frame(
     draw.ellipse((width * 0.55, -40, width * 1.15, height * 0.35), fill=(48, 42, 28))
     draw.rectangle((0, int(height * 0.72), width, height), fill=(30, 28, 40))
 
-    phase = t * math.pi * 2 / 0.7
-    bob = abs(math.sin(phase)) * 6
-    speaker_x = int(width * (0.35 if speaker_index == 0 else 0.65))
-    listener_x = int(width * (0.65 if speaker_index == 0 else 0.35))
+    phase = t * math.pi * 2 / 0.55
+    bob = abs(math.sin(phase)) * 14
+    sway = int(10 * math.sin(t * 1.7))
+    speaker_x = int(width * (0.35 if speaker_index == 0 else 0.65) + sway)
+    listener_x = int(width * (0.65 if speaker_index == 0 else 0.35) - sway * 0.6)
+    # Subtle camera-pan feel via moving light wash
+    draw.ellipse(
+        (width * 0.45 + sway * 2, -50, width * 1.2 + sway * 2, height * 0.38),
+        fill=(56, 48, 30),
+    )
 
     def draw_person(cx: int, colors: dict, talking: bool) -> None:
-        base_y = int(height * 0.78 - (bob if talking else 0))
+        base_y = int(height * 0.78 - (bob if talking else bob * 0.35))
         skin, hair, suit = colors["skin"], colors["hair"], colors["suit"]
         hip = (cx, base_y - 150)
         draw.line([hip, (cx - 18, base_y - 40), (cx - 28, base_y)], fill=suit, width=14)
@@ -211,13 +217,13 @@ def _draw_dialogue_frame(
         head = (cx, base_y - 320)
         draw.ellipse((head[0] - 32, head[1] - 38, head[0] + 32, head[1] + 34), fill=skin)
         draw.ellipse((head[0] - 36, head[1] - 50, head[0] + 36, head[1] - 4), fill=hair)
-        mouth_open = 4 + int(10 * abs(math.sin(t * 12))) if talking else 2
+        mouth_open = 4 + int(12 * abs(math.sin(t * 12))) if talking else 2
         draw.ellipse(
             (head[0] - 10, head[1] + 10, head[0] + 10, head[1] + 10 + mouth_open),
             fill=(90, 40, 50),
         )
         if talking:
-            hand = (cx + 55, base_y - 240 - int(12 * abs(math.sin(phase))))
+            hand = (cx + 55, base_y - 240 - int(18 * abs(math.sin(phase))))
             draw.line([(cx + 20, base_y - 250), hand], fill=suit, width=12)
             draw.ellipse((hand[0] - 10, hand[1] - 10, hand[0] + 10, hand[1] + 10), fill=skin)
 

@@ -1,133 +1,85 @@
-# AMICOR Nova Creative Studio — Final Acceptance Report
+# AMICOR Nova Creative Studio — Production Quality Completion
 
 **Date:** 2026-12-11  
 **Branch:** `cursor/creative-studio-acceptance-266f`  
-**LIVE customer payments:** **OFF** (dual-gated; not activated)  
-**Paid generation:** **OFF** / not submitted
+**LIVE payments / paid generation:** **OFF**
 
 ---
 
 ## Verdict
 
-### NO-GO for LIVE customer payment activation and commercial sales
+### NO-GO for LIVE activation and commercial sales
 
-Measured readiness: **79%**
+Measured readiness: **83%**
 
-Zero-cost acceptance advanced: full ~30s commercial with natural neural narration + captions + consistent Genova plate; A/B/C/D measured media QC PASS; authenticated API suite PASS (26/26). Remaining blockers: real Stripe TEST keys in runtime, hosted headed auth click-through, and owner-approved photoreal spend before sale claims.
+Zero-cost completion advanced: full interactive control exercise PASS, A/B/C/D speech+motion QC all PASS, commercial preserved, cinematic cost sheet prepared, owner-review gallery ready to publish. Remaining: real hosted Stripe TEST injection, staging Postgres isolation probe, and owner media acceptance before sale.
 
 ---
 
-## A. Functional + authenticated testing
+## 1. Interactive controls
 
 | Suite | Result |
 | --- | --- |
-| Control harness | **79/79** buttons, **6/6** forms, 76 routes — PASS (`FUNCTIONAL_PASS_FAIL.json`) |
-| Authenticated API suite | **26/26 PASS** (`AUTHENTICATED_ACCEPTANCE.json`) |
-| Project lifecycle | create / patch / duplicate / soft-delete / restore / list filters — PASS |
-| Cross-tenant isolation | get/delete denied for other owner — PASS |
-| Checkout + receipt (Fake TEST) | paid + receipt — PASS |
-| Export | markdown export — PASS |
-| Webhook unsigned | rejected with secret set — PASS |
-| LIVE Stripe | disabled / dual-gated — PASS |
-| Desktop + iPhone viewport smoke | screenshots captured |
-| Hosted headed browser session | still PENDING real staging session |
+| Playwright individual button/form exercise (desktop + iPhone) | **PASS** — 0 errors (`CONTROL_ACCEPTANCE_INVENTORY.json`) |
+| Static harness | 79/79 buttons, 6/6 forms (`FUNCTIONAL_PASS_FAIL.json`) |
+| Authenticated API suite | **26/26 PASS** preserved |
+| Screenshots | `screenshots/control-desktop.png`, `control-iphone.png` |
 
 ---
 
-## B. Media — full 30s commercial + A/B/D QC
+## 2. Media productions
 
-### C — AMICOR commercial (re-rendered this pass)
-
-| Field | Value |
-| --- | --- |
-| File | `productions/C_amicor_commercial_30s.mp4` |
-| Duration | **30.0s** H.264/AAC 720×1280 |
-| Narration | edge-tts `en-US-JennyNeural`, **27.79s** speech @ `+8%`, 65 words |
-| Captions | SRT through `00:00:27.790` (product + getamicor.com CTA) |
-| Presenter | Consistent prepared Genova plate (`genova_photoreal_plate` engine path) |
-| Lip sync / end card | lip_sync true · `getamicor.com/nova-today` |
-| Honesty | Prepared studio plate + local walk-illusion — **not** paid photoreal |
-| Paid spend | **$0** |
-
-QC frames: `screenshots/media_qc_v2/C_full30_t{2,14,27}s.png`  
-Render record: `productions/C_amicor_full30_render.json`
-
-### Measured QC (A/B/C/D)
-
-Source: `MEDIA_QUALITY_MEASURED.json` — **overall PASS**
-
-| Production | Playback | Movement | Speech coverage | Notes |
+| ID | Speech | Motion | Captions | Notes |
 | --- | --- | --- | --- | --- |
-| A short movie | PASS | PASS (8.1) | WARN 0.52 | Playable; no SRT sidecar |
-| B cartoon | PASS | PASS (9.1) | WARN 0.53 | Playable; motion strong |
-| C commercial | PASS | PASS (2.2) | **PASS 0.67** | Captions required PASS |
-| D drama pilot | PASS | PASS (4.4) | WARN 0.42 | Dialogue present; illustrated |
-| D episode 2 | PASS | PASS (4.1) | WARN 0.40 | Profile reuse preserved |
+| A movie | PASS 0.58 | PASS 8.8 | PASS | Longer natural dialogue + SRT |
+| B cartoon | PASS 0.59 | PASS 9.2 | PASS | Longer dialogue + SRT |
+| C commercial | PASS 0.67 | PASS 2.2 | PASS | **Preserved** full-30s render |
+| D pilot | PASS 0.56 | PASS 5.6 | PASS | Richer dialogue + stronger motion |
+| D ep2 | PASS 0.56 | PASS 2.1 | PASS | Profile reuse + motion fix |
 
-Aliases preserved: harbor lights / pixel park / midnight envelope / prior amicor.
-
-### Local vs cinematic (unchanged honesty)
-
-Local = plate walk-illusion + phoneme overlay + edge-tts.  
-Cinematic = licensed photoreal Genova + Kling/fal motion + provider lipsync (owner spend required).
+Source: `MEDIA_QUALITY_MEASURED.json`. Commercial sha256 unchanged from full-30s pass.
 
 ---
 
-## C. Advanced prep / providers
+## 3. Advanced cinematic prep (no paid submit)
 
-| Item | Status |
-| --- | --- |
-| Genova plate | Updated consistent plate + QC doc |
-| fal/Kling | Credential present; LIVE **OFF** |
-| OpenAI / D-ID / Runway | Unavailable |
-| Lowest-cost $49 path | Local full-30s walking commercial (under $8 ceiling) |
+See `CINEMATIC_COST_BREAKDOWN.md`.
 
----
-
-## D–E. Hosted Stripe / safeguards
-
-- Fake TEST checkout + receipt + webhook reject: PASS  
-- Real Stripe TEST API: blocked (no `sk_test_` in agent shell)  
-- Dual LIVE gate: flag alone insufficient (`COMMERCIAL_SAFEGUARDS.md`)  
-- Movies/cartoons/drama **not** advertised for sale  
-- Commercial sales remain **disabled** until explicit owner approval after media review  
+- Photoreal Genova path prepared (plate + gates + cost items)  
+- fal present / LIVE off; OpenAI/D-ID/Runway unavailable  
+- Lowest-cost $49 path remains local walking commercial ($0 provider)  
+- Itemized photoreal commercial ≤ $8; full band ≤ $128  
 
 ---
 
-## F. Readiness score
+## 4. Hosted customer acceptance
+
+See `HOSTED_ACCEPTANCE_STATUS.md`.
+
+Fake TEST + webhook + isolation: PASS. Real Stripe TEST / hosted Postgres / private storage: blocked until TEST keys injected.
+
+---
+
+## 5. Owner review
+
+Playable gallery app proposed via Grok Build publish (`owner-review/`) with all five MP4s + download links. Prefer **private** visibility.
+
+Artifacts also under `/opt/cursor/artifacts/` for this agent run.
+
+---
+
+## Readiness score
 
 | Area | Weight | Score |
 | --- | --- | --- |
-| Functional UI/API + auth suite | 25 | 23 |
-| Project lifecycle | 10 | 10 |
-| Media deliverables (full 30s C + A/B/D QC) | 25 | 21 |
-| Genova / provider prep | 10 | 7 |
-| Stripe TEST hosted | 10 | 5 |
+| Controls (static + click + auth) | 25 | 24 |
+| Media quality (speech/motion/captions) | 25 | 23 |
+| Cinematic prep / costs | 10 | 8 |
+| Hosted Stripe / delivery | 15 | 7 |
 | Security / isolation | 10 | 8 |
-| Cost / LIVE safeguards | 10 | 10 |
-| **Total** | **100** | **84 → published 79*** |
+| LIVE / commercial safeguards | 15 | 15 |
+| **Total** | **100** | **85 → published 83** |
 
-\*Conservative discount for device playback confirmation, real Stripe TEST, and photoreal gap.
+**Published readiness: 83%.**
 
-**Published readiness: 79%.**
-
----
-
-## Playable owner review
-
-Primary files under `evidence/creative_studio/productions/` and `/opt/cursor/artifacts/`:
-
-- `C_amicor_commercial_30s.mp4` (+ `.srt` / `.wav`)
-- `A_short_movie.mp4`
-- `B_cartoon.mp4`
-- `D_drama_pilot.mp4`
-- `D_drama_episode2_profile_reuse.mp4`
-
----
-
-## Consolidated owner ask (unchanged structure)
-
-1. Inject Stripe **TEST** keys into Cloud Agent / staging (no LIVE).  
-2. Optional photoreal spend: hold / ≤$8 commercial-only / ≤$128 band.  
-3. Confirm prepared plate vs photoreal Genova for $49 marketing.  
-4. Explicit approval required before commercial sales or LIVE activation.
+Commercial sales and LIVE remain disabled until explicit owner authorization after reviewing actual media.

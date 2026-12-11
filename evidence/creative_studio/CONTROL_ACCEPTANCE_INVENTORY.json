@@ -1,0 +1,1375 @@
+{
+  "generated_at": "2026-12-11T08:49:47.563574+00:00",
+  "method": "playwright_individual_button_and_form_exercise",
+  "results": [
+    {
+      "viewport": "desktop",
+      "index": 0,
+      "id": "sign-in-toggle",
+      "text": "Sign in",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 1,
+      "id": "sign-out",
+      "text": "Sign out",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 2,
+      "id": "staging-register-toggle",
+      "text": "Create test account",
+      "status": "HIDDEN",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 3,
+      "id": "",
+      "text": "Create separate test account",
+      "status": "HIDDEN",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 4,
+      "id": "",
+      "text": "Sign in",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 5,
+      "id": "select-second-commercial",
+      "text": "Select Second Commercial",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 6,
+      "id": "accept-voice-license",
+      "text": "Accept voice license",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 7,
+      "id": "build-walking-commercial-30s",
+      "text": "Build 30s walking commercial",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 8,
+      "id": "check-genova-avatar-readiness",
+      "text": "Check Genova professional presenter readiness (free)",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 9,
+      "id": "genova-upload-image",
+      "text": "Upload image (free)",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 10,
+      "id": "genova-load-images",
+      "text": "Show existing presenter images",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 11,
+      "id": "genova-revoke-image",
+      "text": "Remove approval",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 12,
+      "id": "genova-upload-narration",
+      "text": "Import narration and script (free)",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 13,
+      "id": "genova-load-narration",
+      "text": "Show saved narration",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 14,
+      "id": "genova-revoke-narration",
+      "text": "Remove narration approval",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 15,
+      "id": "build-walking-presenter",
+      "text": "",
+      "status": "HIDDEN",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 16,
+      "id": "build-offline-montage",
+      "text": "",
+      "status": "HIDDEN",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 17,
+      "id": "assemble-provider-commercial-offline",
+      "text": "",
+      "status": "HIDDEN",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 18,
+      "id": "prepare-nova-links",
+      "text": "",
+      "status": "HIDDEN",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 19,
+      "id": "start-studio-checkout",
+      "text": "Start checkout",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 20,
+      "id": "load-studio-pricing",
+      "text": "Show price",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 21,
+      "id": "refresh-studio-orders",
+      "text": "Refresh orders",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 22,
+      "id": "complete-studio-test-checkout",
+      "text": "",
+      "status": "HIDDEN",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 23,
+      "id": "run-preflight",
+      "text": "Run preflight quote",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 24,
+      "id": "confirm-budget",
+      "text": "Confirm owner budget for this quote",
+      "status": "DISABLED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 25,
+      "id": "run-fal-diagnostic",
+      "text": "Check fal connection (free)",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 26,
+      "id": "run-first-shot-readiness",
+      "text": "Check first shot (free)",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 27,
+      "id": "submit-first-shot",
+      "text": "Generate one approved five-second shot",
+      "status": "DISABLED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 28,
+      "id": "first-shot-check-result",
+      "text": "Check shot result (free)",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 29,
+      "id": "load-amicor-brand-defaults",
+      "text": "Load AMICOR Nova defaults",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 30,
+      "id": "",
+      "text": "Save brand",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 31,
+      "id": "project-create-btn",
+      "text": "Create project",
+      "status": "NAVIGATED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 32,
+      "id": "project-save-settings",
+      "text": "Save active project settings",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 33,
+      "id": "project-duplicate",
+      "text": "Duplicate active project",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 34,
+      "id": "project-soft-delete",
+      "text": "Securely delete active project",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 35,
+      "id": "project-restore",
+      "text": "Restore deleted project",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 36,
+      "id": "project-show-deleted",
+      "text": "Show deleted projects",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 37,
+      "id": "studio-project-workspace-continue",
+      "text": "Continue to Content Brief",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 38,
+      "id": "",
+      "text": "Save brief on active project",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 39,
+      "id": "save-presenter-script",
+      "text": "Save Presenter Script",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 40,
+      "id": "generate-presenter-voice",
+      "text": "Generate Presenter Voice",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 41,
+      "id": "preview-talking-presenter",
+      "text": "Talking Presenter Preview",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 42,
+      "id": "action-script",
+      "text": "3. Script",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 43,
+      "id": "action-caption",
+      "text": "4. Caption",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 44,
+      "id": "action-storyboard",
+      "text": "5. Storyboard",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 45,
+      "id": "action-image-prompt",
+      "text": "6. Image prompt",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 46,
+      "id": "action-image",
+      "text": "7. Image",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 47,
+      "id": "action-video",
+      "text": "8. Generate Next AI Scene",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 48,
+      "id": "action-voice",
+      "text": "9. Generate Voice",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 49,
+      "id": "build-final-promo",
+      "text": "10. Final promo",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 50,
+      "id": "action-export",
+      "text": "13. Export",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 51,
+      "id": "drama-sample",
+      "text": "Load \u201cThe Envelope\u201d sample",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 52,
+      "id": "drama-plan",
+      "text": "1. Save cast & dialogue",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 53,
+      "id": "drama-motion",
+      "text": "2. Generate next motion shot",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 54,
+      "id": "drama-voices",
+      "text": "3. Generate character voices",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 55,
+      "id": "drama-render",
+      "text": "4. Render captioned preview",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 56,
+      "id": "calendar-save",
+      "text": "Save video plan",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 57,
+      "id": "calendar-clear",
+      "text": "New plan",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 58,
+      "id": "calendar-refresh",
+      "text": "Refresh calendar",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 59,
+      "id": "clear-legacy-preview-videos",
+      "text": "Remove old headshot / short previews",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 60,
+      "id": "reset-project-media",
+      "text": "Clear all generated media from this project",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 61,
+      "id": "clear-failed-video-assets",
+      "text": "Clear failed video attempts",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 62,
+      "id": "import-finished-video",
+      "text": "Import finished video (free)",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 63,
+      "id": "creative-director-send",
+      "text": "Send to Director",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 64,
+      "id": "creative-director-voice",
+      "text": "Voice (browser)",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 65,
+      "id": "creative-director-plan",
+      "text": "Build editable plan",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 66,
+      "id": "creative-director-apply-plan",
+      "text": "Apply plan to form",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 67,
+      "id": "creative-director-execute-stage",
+      "text": "Execute recommended stage",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 68,
+      "id": "creative-director-recover",
+      "text": "Prepare project recovery",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 69,
+      "id": "creative-director-import-growth",
+      "text": "",
+      "status": "HIDDEN",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 70,
+      "id": "creative-director-auto-run",
+      "text": "Run Automatic Studio next stage",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 71,
+      "id": "creative-director-regen-scene",
+      "text": "Prepare selective scene regeneration",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 72,
+      "id": "creative-director-short-acceptance",
+      "text": "Prepare short real-video acceptance",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 73,
+      "id": "creative-director-commercial-30s",
+      "text": "Prepare 30s AMICOR commercial package",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 74,
+      "id": "creative-director-exports",
+      "text": "Prepare social exports & secure downloads",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 75,
+      "id": "studio-guide-help",
+      "text": "Help me plan my video",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 76,
+      "id": "studio-assistant-send",
+      "text": "Ask Nova Studio",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 77,
+      "id": "studio-assistant-propose-chapters",
+      "text": "Suggest editable chapters",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 78,
+      "id": "studio-assistant-propose-storyboard",
+      "text": "Suggest editable storyboard",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 0,
+      "id": "staging-register-form",
+      "text": "FORM",
+      "status": "SUBMIT_DISPATCHED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 1,
+      "id": "login-form",
+      "text": "FORM",
+      "status": "SUBMIT_DISPATCHED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 2,
+      "id": "brand-form",
+      "text": "FORM",
+      "status": "SUBMIT_DISPATCHED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 3,
+      "id": "project-form",
+      "text": "FORM",
+      "status": "SUBMIT_DISPATCHED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 4,
+      "id": "brief-form",
+      "text": "FORM",
+      "status": "SUBMIT_DISPATCHED",
+      "detail": ""
+    },
+    {
+      "viewport": "desktop",
+      "index": 5,
+      "id": "calendar-form",
+      "text": "FORM",
+      "status": "SUBMIT_DISPATCHED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 0,
+      "id": "sign-in-toggle",
+      "text": "Sign in",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 1,
+      "id": "sign-out",
+      "text": "Sign out",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 2,
+      "id": "staging-register-toggle",
+      "text": "Create test account",
+      "status": "HIDDEN",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 3,
+      "id": "",
+      "text": "Create separate test account",
+      "status": "HIDDEN",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 4,
+      "id": "",
+      "text": "Sign in",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 5,
+      "id": "select-second-commercial",
+      "text": "Select Second Commercial",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 6,
+      "id": "accept-voice-license",
+      "text": "Accept voice license",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 7,
+      "id": "build-walking-commercial-30s",
+      "text": "Build 30s walking commercial",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 8,
+      "id": "check-genova-avatar-readiness",
+      "text": "Check Genova professional presenter readiness (free)",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 9,
+      "id": "genova-upload-image",
+      "text": "Upload image (free)",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 10,
+      "id": "genova-load-images",
+      "text": "Show existing presenter images",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 11,
+      "id": "genova-revoke-image",
+      "text": "Remove approval",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 12,
+      "id": "genova-upload-narration",
+      "text": "Import narration and script (free)",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 13,
+      "id": "genova-load-narration",
+      "text": "Show saved narration",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 14,
+      "id": "genova-revoke-narration",
+      "text": "Remove narration approval",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 15,
+      "id": "build-walking-presenter",
+      "text": "",
+      "status": "HIDDEN",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 16,
+      "id": "build-offline-montage",
+      "text": "",
+      "status": "HIDDEN",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 17,
+      "id": "assemble-provider-commercial-offline",
+      "text": "",
+      "status": "HIDDEN",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 18,
+      "id": "prepare-nova-links",
+      "text": "",
+      "status": "HIDDEN",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 19,
+      "id": "start-studio-checkout",
+      "text": "Start checkout",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 20,
+      "id": "load-studio-pricing",
+      "text": "Show price",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 21,
+      "id": "refresh-studio-orders",
+      "text": "Refresh orders",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 22,
+      "id": "complete-studio-test-checkout",
+      "text": "",
+      "status": "HIDDEN",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 23,
+      "id": "run-preflight",
+      "text": "Run preflight quote",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 24,
+      "id": "confirm-budget",
+      "text": "Confirm owner budget for this quote",
+      "status": "DISABLED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 25,
+      "id": "run-fal-diagnostic",
+      "text": "Check fal connection (free)",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 26,
+      "id": "run-first-shot-readiness",
+      "text": "Check first shot (free)",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 27,
+      "id": "submit-first-shot",
+      "text": "Generate one approved five-second shot",
+      "status": "DISABLED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 28,
+      "id": "first-shot-check-result",
+      "text": "Check shot result (free)",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 29,
+      "id": "load-amicor-brand-defaults",
+      "text": "Load AMICOR Nova defaults",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 30,
+      "id": "",
+      "text": "Save brand",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 31,
+      "id": "project-create-btn",
+      "text": "Create project",
+      "status": "NAVIGATED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 32,
+      "id": "project-save-settings",
+      "text": "Save active project settings",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 33,
+      "id": "project-duplicate",
+      "text": "Duplicate active project",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 34,
+      "id": "project-soft-delete",
+      "text": "Securely delete active project",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 35,
+      "id": "project-restore",
+      "text": "Restore deleted project",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 36,
+      "id": "project-show-deleted",
+      "text": "Show deleted projects",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 37,
+      "id": "studio-project-workspace-continue",
+      "text": "Continue to Content Brief",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 38,
+      "id": "",
+      "text": "Save brief on active project",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 39,
+      "id": "save-presenter-script",
+      "text": "Save Presenter Script",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 40,
+      "id": "generate-presenter-voice",
+      "text": "Generate Presenter Voice",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 41,
+      "id": "preview-talking-presenter",
+      "text": "Talking Presenter Preview",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 42,
+      "id": "action-script",
+      "text": "3. Script",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 43,
+      "id": "action-caption",
+      "text": "4. Caption",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 44,
+      "id": "action-storyboard",
+      "text": "5. Storyboard",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 45,
+      "id": "action-image-prompt",
+      "text": "6. Image prompt",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 46,
+      "id": "action-image",
+      "text": "7. Image",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 47,
+      "id": "action-video",
+      "text": "8. Generate Next AI Scene",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 48,
+      "id": "action-voice",
+      "text": "9. Generate Voice",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 49,
+      "id": "build-final-promo",
+      "text": "10. Final promo",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 50,
+      "id": "action-export",
+      "text": "13. Export",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 51,
+      "id": "drama-sample",
+      "text": "Load \u201cThe Envelope\u201d sample",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 52,
+      "id": "drama-plan",
+      "text": "1. Save cast & dialogue",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 53,
+      "id": "drama-motion",
+      "text": "2. Generate next motion shot",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 54,
+      "id": "drama-voices",
+      "text": "3. Generate character voices",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 55,
+      "id": "drama-render",
+      "text": "4. Render captioned preview",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 56,
+      "id": "calendar-save",
+      "text": "Save video plan",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 57,
+      "id": "calendar-clear",
+      "text": "New plan",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 58,
+      "id": "calendar-refresh",
+      "text": "Refresh calendar",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 59,
+      "id": "clear-legacy-preview-videos",
+      "text": "Remove old headshot / short previews",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 60,
+      "id": "reset-project-media",
+      "text": "Clear all generated media from this project",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 61,
+      "id": "clear-failed-video-assets",
+      "text": "Clear failed video attempts",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 62,
+      "id": "import-finished-video",
+      "text": "Import finished video (free)",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 63,
+      "id": "creative-director-send",
+      "text": "Send to Director",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 64,
+      "id": "creative-director-voice",
+      "text": "Voice (browser)",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 65,
+      "id": "creative-director-plan",
+      "text": "Build editable plan",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 66,
+      "id": "creative-director-apply-plan",
+      "text": "Apply plan to form",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 67,
+      "id": "creative-director-execute-stage",
+      "text": "Execute recommended stage",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 68,
+      "id": "creative-director-recover",
+      "text": "Prepare project recovery",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 69,
+      "id": "creative-director-import-growth",
+      "text": "",
+      "status": "HIDDEN",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 70,
+      "id": "creative-director-auto-run",
+      "text": "Run Automatic Studio next stage",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 71,
+      "id": "creative-director-regen-scene",
+      "text": "Prepare selective scene regeneration",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 72,
+      "id": "creative-director-short-acceptance",
+      "text": "Prepare short real-video acceptance",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 73,
+      "id": "creative-director-commercial-30s",
+      "text": "Prepare 30s AMICOR commercial package",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 74,
+      "id": "creative-director-exports",
+      "text": "Prepare social exports & secure downloads",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 75,
+      "id": "studio-guide-help",
+      "text": "Help me plan my video",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 76,
+      "id": "studio-assistant-send",
+      "text": "Ask Nova Studio",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 77,
+      "id": "studio-assistant-propose-chapters",
+      "text": "Suggest editable chapters",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 78,
+      "id": "studio-assistant-propose-storyboard",
+      "text": "Suggest editable storyboard",
+      "status": "CLICKED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 0,
+      "id": "staging-register-form",
+      "text": "FORM",
+      "status": "SUBMIT_DISPATCHED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 1,
+      "id": "login-form",
+      "text": "FORM",
+      "status": "SUBMIT_DISPATCHED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 2,
+      "id": "brand-form",
+      "text": "FORM",
+      "status": "SUBMIT_DISPATCHED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 3,
+      "id": "project-form",
+      "text": "FORM",
+      "status": "SUBMIT_DISPATCHED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 4,
+      "id": "brief-form",
+      "text": "FORM",
+      "status": "SUBMIT_DISPATCHED",
+      "detail": ""
+    },
+    {
+      "viewport": "iphone",
+      "index": 5,
+      "id": "calendar-form",
+      "text": "FORM",
+      "status": "SUBMIT_DISPATCHED",
+      "detail": ""
+    }
+  ],
+  "summary": {
+    "desktop_rows": 85,
+    "iphone_rows": 85,
+    "clicked_or_navigated": 150,
+    "hidden_or_disabled": 20,
+    "error_count": 0,
+    "overall": "PASS",
+    "error_sample": []
+  }
+}

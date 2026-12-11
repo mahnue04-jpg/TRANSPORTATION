@@ -1,7 +1,7 @@
 {
   "live_flags_forced_off": true,
   "paid_provider_charges": false,
-  "qc_date": "2026-12-11",
+  "qc_date": "2026-12-11T08:50:19.819634+00:00",
   "worker_branch": "cursor/media-qc-worker-266f",
   "productions": {
     "A_short_movie": {
@@ -103,5 +103,34 @@
     "amicor_commercial_30s.mp4",
     "drama_pilot_midnight_envelope.mp4"
   ],
-  "full_30s_commercial_pass": true
+  "full_30s_commercial_pass": true,
+  "media_quality_overall": "PASS",
+  "speech_motion_pass": {
+    "A_short_movie": {
+      "speech": "PASS",
+      "motion": "PASS",
+      "speech_frac": 0.583
+    },
+    "B_cartoon": {
+      "speech": "PASS",
+      "motion": "PASS",
+      "speech_frac": 0.592
+    },
+    "C_amicor_commercial_30s": {
+      "speech": "PASS",
+      "motion": "PASS",
+      "speech_frac": 0.665
+    },
+    "D_drama_pilot": {
+      "speech": "PASS",
+      "motion": "PASS",
+      "speech_frac": 0.562
+    },
+    "D_drama_episode2_profile_reuse": {
+      "speech": "PASS",
+      "motion": "PASS",
+      "speech_frac": 0.555
+    }
+  },
+  "commercial_preserved_sha256": "e2d4ee0eeedbb8f1a8a95c5ea591305a3c4a73e115228f3cac61608fca20b8e8"
 }
