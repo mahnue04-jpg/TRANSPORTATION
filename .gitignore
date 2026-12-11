@@ -63,3 +63,9 @@ evidence/creative_studio/productions/genova_30s/shots/
 evidence/creative_studio/productions/genova_30s/studio_media/
 evidence/creative_studio/productions/genova_30s/*.assembling.mp4
 evidence/creative_studio/productions/genova_30s/genova_30s_vertical_raw.mp4
+evidence/creative_studio/productions/genova_30s/remaster_av_sync/narration/
+evidence/creative_studio/productions/genova_30s/remaster_av_sync/scenes/
+evidence/creative_studio/productions/genova_30s/remaster_av_sync/*.building.mp4
+evidence/creative_studio/productions/genova_30s/remaster_av_sync/*_raw*.mp4
+evidence/creative_studio/productions/genova_30s/remaster_av_sync/REJECTED_*.mp4
+evidence/creative_studio/productions/genova_30s/remaster_av_sync/qc_frames/

@@ -205,8 +205,12 @@ def cinematic_customer_workflow() -> dict[str, Any]:
             {"id": "prepare_genova_commercial_30s", "engine": "genova_commercial_engine"},
             {"id": "authorize_genova_30s_spend_ledger", "engine": "owner_gated"},
             {"id": "generate_six_kling_shots_then_assemble", "engine": "fal_kling_gated"},
+            {"id": "master_narration_and_speech_timed_captions", "engine": "av_sync_pipeline"},
+            {"id": "hybrid_lipsync_motion_scene_mux", "engine": "av_sync_pipeline"},
+            {"id": "assemble_equal_av_scenes", "engine": "av_sync_pipeline"},
         ],
         "paid_provider_default_off": True,
         "live_customer_payments": False,
         "genova_30s_authorized_maximum_usd": "8.00",
+        "av_sync_required_for_customer_delivery": True,
     }

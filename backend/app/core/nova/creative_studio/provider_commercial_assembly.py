@@ -93,10 +93,11 @@ def assemble_saved_scenes(scene_paths: list[Path], output: Path) -> dict:
 
 
 def write_six_scene_caption_draft(lines: list[str], output: Path) -> Path:
-    """Prepare a 30s SRT sidecar using fixed 5s scene slots (NOT speech-aligned).
+    """Deprecated fixed-slot SRT helper — not speech-aligned.
 
-    The output must undergo human review and measured speech timing before it
-    may be labeled synchronized or commercially ready.
+    Prefer ``av_sync_pipeline.captions_from_timeline`` / ``write_srt`` which
+    time captions to measured speech windows. This draft remains only for
+    offline storyboard placeholders and must never be labeled synchronized.
     """
     if len(lines) != 6 or any(not isinstance(line, str) or not line.strip() for line in lines):
         raise CommercialAssemblyError("six_caption_lines_required")
@@ -116,3 +117,29 @@ def write_six_scene_caption_draft(lines: list[str], output: Path) -> Path:
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text("\n".join(cues) + "\n", encoding="utf-8")
     return output
+
+
+def assemble_synced_provider_scenes(
+    scene_paths: list[Path],
+    output: Path,
+    *,
+    width: int = 1080,
+    height: int = 1920,
+) -> dict:
+    """Delegate final mux to the shared A/V sync pipeline (no paid calls)."""
+    from app.core.nova.creative_studio.av_sync_pipeline import (
+        AVSyncError,
+        assemble_synced_scenes,
+    )
+
+    try:
+        return assemble_synced_scenes(
+            scene_paths,
+            output,
+            width=width,
+            height=height,
+            fps=30,
+            crossfade_seconds=0.2,
+        )
+    except AVSyncError as exc:
+        raise CommercialAssemblyError(str(exc)) from exc

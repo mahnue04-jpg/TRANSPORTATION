@@ -1,0 +1,416 @@
+{
+  "schema": "nova_genova_30s_av_sync_remaster_v1",
+  "live_customer_payments": false,
+  "paid_provider_requests": false,
+  "owner_approved": false,
+  "root_causes": [
+    {
+      "id": "fixed_five_second_caption_slots",
+      "detail": "SRT used 0-5/5-10/... windows while speech often ended by ~1.8-4.2s"
+    },
+    {
+      "id": "assembly_audio_pad_video_short",
+      "detail": "Audio apad/atrim forced 5s while lipsync video was ~4.97s, causing cut freezes"
+    },
+    {
+      "id": "lipsync_mouth_through_silence",
+      "detail": "Kling lipsync outputs ~5s even when narration was 2.8-4.1s"
+    },
+    {
+      "id": "captions_obscured_presenter",
+      "detail": "Oversized burned captions remained for full slots after speech ended"
+    }
+  ],
+  "rejected_freeze_analysis": {
+    "video": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/REJECTED_genova_30s_commercial_vertical.mp4",
+    "samples": [
+      {
+        "timestamp": 5.05,
+        "psnr_average": 60.963722,
+        "freeze_suspected": true
+      },
+      {
+        "timestamp": 10.05,
+        "psnr_average": 58.44829,
+        "freeze_suspected": true
+      },
+      {
+        "timestamp": 15.05,
+        "psnr_average": 58.695733,
+        "freeze_suspected": true
+      },
+      {
+        "timestamp": 20.05,
+        "psnr_average": 58.885968,
+        "freeze_suspected": true
+      },
+      {
+        "timestamp": 25.05,
+        "psnr_average": 63.835189,
+        "freeze_suspected": true
+      }
+    ],
+    "freeze_suspected_count": 5
+  },
+  "remastered_speech_bounds": [
+    {
+      "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/narration/shot_01_narration_remaster.wav",
+      "duration_seconds": 5.52,
+      "speech_start": 0.22,
+      "speech_end": 4.42,
+      "active_seconds": 4.2,
+      "silence_tail_seconds": 1.0999999999999996
+    },
+    {
+      "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/narration/shot_02_narration_remaster.wav",
+      "duration_seconds": 4.92,
+      "speech_start": 0.24,
+      "speech_end": 3.94,
+      "active_seconds": 3.7,
+      "silence_tail_seconds": 0.98
+    },
+    {
+      "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/narration/shot_03_narration_remaster.wav",
+      "duration_seconds": 3.624,
+      "speech_start": 0.26,
+      "speech_end": 2.66,
+      "active_seconds": 2.4000000000000004,
+      "silence_tail_seconds": 0.964
+    },
+    {
+      "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/narration/shot_04_narration_remaster.wav",
+      "duration_seconds": 2.952,
+      "speech_start": 0.26,
+      "speech_end": 1.86,
+      "active_seconds": 1.6,
+      "silence_tail_seconds": 1.0919999999999999
+    },
+    {
+      "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/narration/shot_05_narration_remaster.wav",
+      "duration_seconds": 3.504,
+      "speech_start": 0.22,
+      "speech_end": 2.44,
+      "active_seconds": 2.2199999999999998,
+      "silence_tail_seconds": 1.064
+    },
+    {
+      "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/narration/shot_06_narration_remaster.wav",
+      "duration_seconds": 4.32,
+      "speech_start": 0.24,
+      "speech_end": 3.3200000000000003,
+      "active_seconds": 3.08,
+      "silence_tail_seconds": 1.0
+    }
+  ],
+  "master_narration": {
+    "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/master_narration.wav",
+    "duration_seconds": 26.24,
+    "segments": [
+      {
+        "index": 1,
+        "source": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/narration/shot_01_narration_remaster.wav",
+        "start": 0.0,
+        "end": 5.52,
+        "speech_start": 0.22,
+        "speech_end": 4.42,
+        "text_index": 1
+      },
+      {
+        "index": 2,
+        "source": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/narration/shot_02_narration_remaster.wav",
+        "start": 5.8,
+        "end": 10.719999999999999,
+        "speech_start": 6.04,
+        "speech_end": 9.74,
+        "text_index": 2
+      },
+      {
+        "index": 3,
+        "source": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/narration/shot_03_narration_remaster.wav",
+        "start": 10.999999999999998,
+        "end": 14.623999999999999,
+        "speech_start": 11.259999999999998,
+        "speech_end": 13.659999999999998,
+        "text_index": 3
+      },
+      {
+        "index": 4,
+        "source": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/narration/shot_04_narration_remaster.wav",
+        "start": 14.903999999999998,
+        "end": 17.855999999999998,
+        "speech_start": 15.163999999999998,
+        "speech_end": 16.764,
+        "text_index": 4
+      },
+      {
+        "index": 5,
+        "source": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/narration/shot_05_narration_remaster.wav",
+        "start": 18.136,
+        "end": 21.64,
+        "speech_start": 18.355999999999998,
+        "speech_end": 20.576,
+        "text_index": 5
+      },
+      {
+        "index": 6,
+        "source": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/narration/shot_06_narration_remaster.wav",
+        "start": 21.92,
+        "end": 26.240000000000002,
+        "speech_start": 22.16,
+        "speech_end": 25.240000000000002,
+        "text_index": 6
+      }
+    ],
+    "gap_seconds": 0.28
+  },
+  "captions": [
+    {
+      "index": 1,
+      "start": 0.22,
+      "end": 4.5,
+      "text": "Meet AMICOR Nova \u2014 your AI workspace for everyday business work."
+    },
+    {
+      "index": 2,
+      "start": 5.98,
+      "end": 8.780000000000001,
+      "text": "Bring freight, creative, and growth into one trusted place."
+    },
+    {
+      "index": 3,
+      "start": 9.82,
+      "end": 12.3,
+      "text": "Plan the work with clarity across every team."
+    },
+    {
+      "index": 4,
+      "start": 14.6,
+      "end": 16.279999999999998,
+      "text": "Prove the quality before you ship."
+    },
+    {
+      "index": 5,
+      "start": 19.34,
+      "end": 21.619999999999997,
+      "text": "Deliver with owner control at every step."
+    },
+    {
+      "index": 6,
+      "start": 24.14,
+      "end": 27.299999999999997,
+      "text": "Start with Nova today at getamicor.com."
+    }
+  ],
+  "srt": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/genova_30s_synced.srt",
+  "scenes": [
+    {
+      "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/scenes/scene_01_synced.mp4",
+      "target_seconds": 5.0,
+      "speech_bounds": {
+        "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/narration/shot_01_narration_remaster.wav",
+        "duration_seconds": 5.52,
+        "speech_start": 0.22,
+        "speech_end": 4.42,
+        "active_seconds": 4.2,
+        "silence_tail_seconds": 1.0999999999999996
+      },
+      "lipsync_until": 4.62,
+      "motion_after": 4.62,
+      "stream_durations": {
+        "video": 5.0,
+        "audio": 5.0
+      },
+      "aligned": true
+    },
+    {
+      "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/scenes/scene_02_synced.mp4",
+      "target_seconds": 5.0,
+      "speech_bounds": {
+        "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/narration/shot_02_narration_remaster.wav",
+        "duration_seconds": 4.92,
+        "speech_start": 0.24,
+        "speech_end": 3.94,
+        "active_seconds": 3.7,
+        "silence_tail_seconds": 0.98
+      },
+      "lipsync_until": 4.14,
+      "motion_after": 4.14,
+      "stream_durations": {
+        "video": 5.0,
+        "audio": 5.0
+      },
+      "aligned": true
+    },
+    {
+      "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/scenes/scene_03_synced.mp4",
+      "target_seconds": 5.0,
+      "speech_bounds": {
+        "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/narration/shot_03_narration_remaster.wav",
+        "duration_seconds": 3.624,
+        "speech_start": 0.26,
+        "speech_end": 2.66,
+        "active_seconds": 2.4000000000000004,
+        "silence_tail_seconds": 0.964
+      },
+      "lipsync_until": 2.8600000000000003,
+      "motion_after": 2.8600000000000003,
+      "stream_durations": {
+        "video": 5.0,
+        "audio": 5.0
+      },
+      "aligned": true
+    },
+    {
+      "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/scenes/scene_04_synced.mp4",
+      "target_seconds": 5.0,
+      "speech_bounds": {
+        "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/narration/shot_04_narration_remaster.wav",
+        "duration_seconds": 2.952,
+        "speech_start": 0.26,
+        "speech_end": 1.86,
+        "active_seconds": 1.6,
+        "silence_tail_seconds": 1.0919999999999999
+      },
+      "lipsync_until": 2.06,
+      "motion_after": 2.06,
+      "stream_durations": {
+        "video": 5.0,
+        "audio": 5.0
+      },
+      "aligned": true
+    },
+    {
+      "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/scenes/scene_05_synced.mp4",
+      "target_seconds": 5.0,
+      "speech_bounds": {
+        "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/narration/shot_05_narration_remaster.wav",
+        "duration_seconds": 3.504,
+        "speech_start": 0.22,
+        "speech_end": 2.44,
+        "active_seconds": 2.2199999999999998,
+        "silence_tail_seconds": 1.064
+      },
+      "lipsync_until": 2.64,
+      "motion_after": 2.64,
+      "stream_durations": {
+        "video": 5.0,
+        "audio": 5.0
+      },
+      "aligned": true
+    },
+    {
+      "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/scenes/scene_06_synced.mp4",
+      "target_seconds": 5.0,
+      "speech_bounds": {
+        "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/narration/shot_06_narration_remaster.wav",
+        "duration_seconds": 4.32,
+        "speech_start": 0.24,
+        "speech_end": 3.3200000000000003,
+        "active_seconds": 3.08,
+        "silence_tail_seconds": 1.0
+      },
+      "lipsync_until": 3.5200000000000005,
+      "motion_after": 3.5200000000000005,
+      "stream_durations": {
+        "video": 5.0,
+        "audio": 5.0
+      },
+      "aligned": true
+    }
+  ],
+  "assembly": {
+    "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/genova_30s_synced_vertical_raw.mp4",
+    "duration_seconds": 28.9,
+    "scene_count": 6,
+    "crossfade_seconds": 0.22,
+    "method": "xfade"
+  },
+  "vertical": {
+    "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/genova_30s_synced_vertical.mp4",
+    "captions_burned": true,
+    "font_size": 14,
+    "end_card_from": 26.5,
+    "duration_seconds": 28.9
+  },
+  "horizontal": {
+    "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/genova_30s_synced_horizontal.mp4",
+    "method": "reencode_from_vertical_no_provider",
+    "duration_seconds": 28.9
+  },
+  "corrected_freeze_analysis": {
+    "video": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/genova_30s_synced_vertical.mp4",
+    "samples": [
+      {
+        "timestamp": 5.05,
+        "psnr_average": 29.913422,
+        "freeze_suspected": false
+      },
+      {
+        "timestamp": 10.05,
+        "psnr_average": 24.712961,
+        "freeze_suspected": false
+      },
+      {
+        "timestamp": 15.05,
+        "psnr_average": 52.526839,
+        "freeze_suspected": true
+      },
+      {
+        "timestamp": 20.05,
+        "psnr_average": 25.260363,
+        "freeze_suspected": false
+      },
+      {
+        "timestamp": 25.05,
+        "psnr_average": 21.614711,
+        "freeze_suspected": false
+      },
+      {
+        "timestamp": 2,
+        "psnr_average": 20.387599,
+        "freeze_suspected": false
+      },
+      {
+        "timestamp": 7,
+        "psnr_average": 20.457595,
+        "freeze_suspected": false
+      },
+      {
+        "timestamp": 12,
+        "psnr_average": 22.944477,
+        "freeze_suspected": false
+      },
+      {
+        "timestamp": 22,
+        "psnr_average": 23.546211,
+        "freeze_suspected": false
+      },
+      {
+        "timestamp": 27,
+        "psnr_average": 21.027474,
+        "freeze_suspected": false
+      }
+    ],
+    "freeze_suspected_count": 1
+  },
+  "outputs": {
+    "vertical_synced": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/genova_30s_commercial_vertical_SYNCED.mp4",
+    "horizontal_synced": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/genova_30s_commercial_horizontal_SYNCED.mp4",
+    "rejected_vertical_preserved": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/REJECTED_genova_30s_commercial_vertical.mp4",
+    "rejected_horizontal_preserved": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/remaster_av_sync/REJECTED_genova_30s_commercial_horizontal.mp4",
+    "srt": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/genova_30s_synced.srt"
+  },
+  "relipsync_quote_if_still_needed": {
+    "provider": "fal-ai/kling-video/lipsync/audio-to-video",
+    "shot_count": 6,
+    "booked_units_per_shot": 5,
+    "unit_price_usd": 0.014,
+    "estimated_total_usd": 0.42,
+    "note": "Required only if hybrid remaster still fails owner QC for mouth/silence.",
+    "provider_request_submitted": false
+  },
+  "additional_paid_spend_usd": "0.00",
+  "remaining_from_prior_authorization_usd": "5.4769",
+  "owner_approval_status": "NOT_APPROVED_PENDING_OWNER_REVIEW",
+  "caption_source": "measured_from_final_mix_audio"
+}
