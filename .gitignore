@@ -54,3 +54,6 @@ phase*_*.txt
 diff_output.txt
 final_json_output.txt
 .venv-studio/
+evidence/creative_studio/screenshots/media_qc_v2/_motion_tmp_*/
+evidence/creative_studio/screenshots/media_qc_v2/_audio_*.wav
+.tmp/
