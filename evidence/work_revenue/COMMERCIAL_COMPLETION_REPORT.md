@@ -22,7 +22,7 @@ This report records only verified results. Missing hosted or credentialed eviden
 
 ### This consolidation package
 - Branch: `cursor/nova-work-revenue-commercial-f277`
-- Tip commit: `0af21b16` (pushed)
+- Tip commit: branch head of `cursor/nova-work-revenue-commercial-f277` (includes merges + evidence below)
 - Worker branches incorporated:
   - `cursor/wr-discovery-sources-f277` (`81811f32`)
   - `cursor/wr-proposals-handoffs-f277` (`f9cea442`)
