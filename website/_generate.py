@@ -16,6 +16,7 @@ ORIGIN = "https://getamicor.com"
 NAV = [
     ("/business-services/", "Services"),
     ("/products/", "Products"),
+    ("/nova-growth/", "Growth"),
     ("/nova-snap/", "Nova Snap"),
     ("/solutions/", "Solutions"),
     ("/pricing/", "Pricing"),
