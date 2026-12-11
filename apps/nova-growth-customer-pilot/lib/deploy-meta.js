@@ -1,3 +1,3 @@
-export const DEPLOY_SHA = "45156c2cd4434e66c91e0afb5cfe65f19056f348";
-export const DEPLOY_SHA_SHORT = "45156c2cd443";
-export const DEPLOY_BUILT_AT = "2026-12-10T06:48:41.296Z";
+export const DEPLOY_SHA = "4da47b1248cb49f4ab2e9c4b2ae5ec30c363ba93";
+export const DEPLOY_SHA_SHORT = "4da47b1248cb";
+export const DEPLOY_BUILT_AT = "2026-12-11T03:08:28.085Z";
