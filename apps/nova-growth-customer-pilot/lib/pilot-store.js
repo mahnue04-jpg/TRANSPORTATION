@@ -16,6 +16,8 @@ import {
 } from "./stripe.js";
 
 const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
+/** Minimum spacing between follow-up queue events for one contact (queued, not sent). */
+const MIN_FOLLOWUP_CONTACT_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const LIMITS = Object.freeze({
   leads: 200,
   appointments: 200,
@@ -1285,7 +1287,31 @@ export async function runWindowForOrg(org, windowKind, { scheduled = false } = {
     await assertUnderLimit(org, "pilot_followups", LIMITS.followups, leads.length);
   }
   let followups = 0;
+  let skippedDuplicatePending = 0;
+  let skippedContactInterval = 0;
+  const intervalFloor = new Date(Date.now() - MIN_FOLLOWUP_CONTACT_INTERVAL_MS).toISOString();
   for (const lead of leads) {
+    // One pending (scheduled) follow-up per contact — discovery may re-run every 2h.
+    const pending = await sql(
+      `select id from pilot_followups
+       where org_id=$1 and contact_id=$2 and status='scheduled' limit 1`,
+      [org, lead.id],
+    );
+    if (pending[0]) {
+      skippedDuplicatePending += 1;
+      continue;
+    }
+    // Enforce contact interval: do not re-queue until the prior follow-up aged out.
+    const recent = await sql(
+      `select id from pilot_followups
+       where org_id=$1 and contact_id=$2 and created_at >= $3::timestamptz
+       limit 1`,
+      [org, lead.id, intervalFloor],
+    );
+    if (recent[0]) {
+      skippedContactInterval += 1;
+      continue;
+    }
     await sql(
       `insert into pilot_followups (id, org_id, contact_id, due_at, status, reason)
        values ($1,$2,$3, now() + interval '24 hours', 'scheduled', $4)`,
@@ -1311,12 +1337,16 @@ export async function runWindowForOrg(org, windowKind, { scheduled = false } = {
       JSON.stringify({
         leads_considered: leads.length,
         followups_queued: followups,
+        followups_skipped_duplicate_pending: skippedDuplicatePending,
+        followups_skipped_contact_interval: skippedContactInterval,
         followups_sent: 0,
         customer_contacted: false,
         live_send_authorized: false,
         automatic_outreach_authorized: false,
         scheduled,
         autonomous: Boolean(scheduled),
+        discovery_interval_seconds: TWO_HOURS_MS / 1000,
+        contact_interval_seconds: MIN_FOLLOWUP_CONTACT_INTERVAL_MS / 1000,
       }),
       end,
     ],
@@ -1330,6 +1360,7 @@ export async function runWindowForOrg(org, windowKind, { scheduled = false } = {
   await addActivity(org, "two_hour_run", `${windowKind} window SUCCEEDED (queued follow-ups only)`, {
     run_id: runId,
     followups_queued: followups,
+    followups_skipped_duplicate_pending: skippedDuplicatePending,
     customer_contacted: false,
   });
   return {
@@ -1339,6 +1370,8 @@ export async function runWindowForOrg(org, windowKind, { scheduled = false } = {
     window_seconds: TWO_HOURS_MS / 1000,
     leads_considered: leads.length,
     followups_queued: followups,
+    followups_skipped_duplicate_pending: skippedDuplicatePending,
+    followups_skipped_contact_interval: skippedContactInterval,
     followups_sent: 0,
     customer_contacted: false,
     live_send_authorized: false,
@@ -1470,17 +1503,28 @@ export async function saveFeedback(identity, { contactId, score, comment = "", r
     [fbId, account.org_id, contactId, n, safeComment, Boolean(repeatIntent)],
   );
   const days = repeatIntent && n >= 4 ? 7 : 14;
-  const fuId = id("fu");
-  const dueAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
-  await sql(
-    `insert into pilot_followups (id, org_id, contact_id, due_at, status, reason)
-     values ($1,$2,$3,$4,'scheduled','queued_not_sent:post_feedback_retention')`,
-    [fuId, account.org_id, contactId, dueAt],
+  const pendingRetention = await sql(
+    `select id from pilot_followups
+     where org_id=$1 and contact_id=$2 and status='scheduled'
+       and reason like 'queued_not_sent:post_feedback_retention%'
+     limit 1`,
+    [account.org_id, contactId],
   );
+  let fuId = pendingRetention[0]?.id || null;
+  if (!fuId) {
+    fuId = id("fu");
+    const dueAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+    await sql(
+      `insert into pilot_followups (id, org_id, contact_id, due_at, status, reason)
+       values ($1,$2,$3,$4,'scheduled','queued_not_sent:post_feedback_retention')`,
+      [fuId, account.org_id, contactId, dueAt],
+    );
+  }
   await addActivity(account.org_id, "feedback", `Satisfaction ${n}/5 · retention queued (not sent)`, {
     contact_id: contactId,
     repeat_intent: Boolean(repeatIntent),
     delivery: "queued_not_sent",
+    retention_deduped: Boolean(pendingRetention[0]),
   });
   return {
     feedback_id: fbId,
@@ -1488,6 +1532,7 @@ export async function saveFeedback(identity, { contactId, score, comment = "", r
     satisfaction_score: n,
     delivery: "queued_not_sent",
     customer_contacted: false,
+    retention_deduped: Boolean(pendingRetention[0]),
   };
 }
 
