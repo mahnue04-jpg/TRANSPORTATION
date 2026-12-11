@@ -67,6 +67,18 @@ def readback(engine, config, period):
             payments = conn.execute(text(
                 "SELECT count(*) FROM nova_work_payment_events WHERE " + scope
             ), params).scalar_one()
+            qualification_rows = conn.execute(text(
+                "SELECT COALESCE(qualification_outcome, 'UNKNOWN') AS outcome, count(*) AS n "
+                "FROM nova_work_opportunities WHERE " + scope
+                + " AND source_type = 'approved_api' "
+                "GROUP BY 1 ORDER BY 1"
+            ), params).mappings().all()
+            requalified = conn.execute(text(
+                "SELECT count(*) FROM nova_work_opportunities WHERE " + scope
+                + " AND source_type = 'approved_api' "
+                + "AND updated_at IS NOT NULL AND discovered_at IS NOT NULL "
+                + "AND updated_at > discovered_at"
+            ), params).scalar_one()
     return {
         "status": "STAGING_PERSISTENCE_READBACK",
         "database_identity_verified": True,
@@ -81,5 +93,10 @@ def readback(engine, config, period):
         "application_records": applications["total"],
         "submitted_application_records": applications["submitted"],
         "payment_event_records": payments,
+        "qualification_outcome_counts": {
+            str(row["outcome"]): int(row["n"]) for row in qualification_rows
+        },
+        "historical_requalified_updated_count": int(requalified or 0),
         "dashboard_connected": False,
+        "external_submission_allowed": False,
     }

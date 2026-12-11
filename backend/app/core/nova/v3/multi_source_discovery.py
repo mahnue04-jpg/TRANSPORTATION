@@ -1402,15 +1402,29 @@ class SamGovLiveProvider:
                     },
                 )
                 if response.status_code in {401, 403}:
-                    raise SamGovUnavailable(
+                    exc = SamGovUnavailable(
                         "provider unavailable: SAM.gov API key rejected or expired"
                     )
-                response.raise_for_status()
+                    setattr(exc, "http_status", int(response.status_code))
+                    raise exc
+                if response.status_code >= 400:
+                    exc = RuntimeError(
+                        _redact_secret(
+                            f"SAM.gov returned HTTP {response.status_code}",
+                            key,
+                        )
+                    )
+                    setattr(exc, "http_status", int(response.status_code))
+                    raise exc
                 payload = response.json()
         except SamGovUnavailable:
             raise
         except Exception as exc:  # noqa: BLE001 - redact secrets before re-raise
-            raise RuntimeError(_redact_secret(f"{type(exc).__name__}: {exc}", key)) from None
+            if getattr(exc, "http_status", None) is not None:
+                raise
+            wrapped = RuntimeError(_redact_secret(f"{type(exc).__name__}: {exc}", key))
+            setattr(wrapped, "http_status", getattr(exc, "http_status", None))
+            raise wrapped from None
 
         out: list[dict[str, Any]] = []
         seen: set[str] = set()
@@ -2060,7 +2074,14 @@ def search_multi_source_jobs(
         except Exception as exc:  # noqa: BLE001 - isolate provider outages
             message = _redact_secret(f"{type(exc).__name__}: {exc}", _sam_gov_api_key())
             provider_error = message[:300]
-            errors.append({"provider_id": meta.provider_id, "error": provider_error})
+            error_row = {"provider_id": meta.provider_id, "error": provider_error}
+            http_status = getattr(exc, "http_status", None)
+            if http_status is not None:
+                try:
+                    error_row["http_status"] = int(http_status)
+                except (TypeError, ValueError):
+                    pass
+            errors.append(error_row)
             if variants_completed == 0:
                 _record_failure(meta.provider_id, source_type=meta.provider_type, error=provider_error)
         if variants_completed:

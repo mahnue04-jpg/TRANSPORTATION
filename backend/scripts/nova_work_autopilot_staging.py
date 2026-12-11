@@ -3,12 +3,28 @@
 Safe by default: configuration preflight happens BEFORE creating a database
 engine or contacting any opportunity source. Do not add a Render cron until
 the owner approves its exact staging service, cost, and verified identity.
+
+Every completed/blocked cycle prints a sanitized
+WR_HOSTED_ACCEPTANCE_EVIDENCE_V1 JSON line for Render log retrieval.
 """
 from __future__ import annotations
 
 import json
 import os
 from app.core.nova.v3.autopilot_staging_guard import inspect_configuration
+from app.core.nova.v3.hosted_cycle_evidence import (
+    build_hosted_acceptance_evidence,
+    emit_hosted_acceptance_evidence,
+)
+
+
+def _emit_evidence(*, cycle_result=None, readback=None, config=None) -> None:
+    evidence = build_hosted_acceptance_evidence(
+        cycle_result=cycle_result,
+        readback=readback,
+        config=config,
+    )
+    print(emit_hosted_acceptance_evidence(evidence), flush=True)
 
 
 def main() -> int:
@@ -37,16 +53,19 @@ def main() -> int:
     preflight = inspect_configuration(config)
     if preflight["status"] == "BLOCKED":
         print(json.dumps(preflight, sort_keys=True))
+        _emit_evidence(cycle_result=preflight, config=config)
         return 0
     # This import is intentionally AFTER the staging-only fail-closed guard.
     from app.db.session import engine
     from app.core.nova.v3.scheduled_autopilot import run_staging_cycle
     result = run_staging_cycle(engine, config=config)
-    print(json.dumps(result, sort_keys=True))
+    print(json.dumps(result, sort_keys=True, default=str))
+    readback_payload = None
     if result.get("status") in {"STAGING_CYCLE_COMPLETED", "SOURCE_UNAVAILABLE", "ALREADY_RECORDED"}:
         from scripts.nova_work_staging_readback import readback
-        evidence = readback(engine, config, result["period"])
-        print(json.dumps(evidence, sort_keys=True))
+        readback_payload = readback(engine, config, result["period"])
+        print(json.dumps(readback_payload, sort_keys=True, default=str))
+    _emit_evidence(cycle_result=result, readback=readback_payload, config=config)
     return 0
 
 

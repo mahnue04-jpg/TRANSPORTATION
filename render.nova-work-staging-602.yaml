@@ -12,6 +12,7 @@ services:
     autoDeployTrigger: "off"
     schedule: "0 */2 * * *"
     buildCommand: pip install -r requirements.txt
+    # Prints WR_HOSTED_ACCEPTANCE_EVIDENCE_V1 JSON to cron logs for ChatGPT/owner retrieval.
     startCommand: PYTHONPATH=. python scripts/nova_work_autopilot_staging.py
     envVars:
       - key: APP_ENV

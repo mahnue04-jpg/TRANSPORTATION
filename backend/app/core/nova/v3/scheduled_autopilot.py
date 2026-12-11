@@ -129,13 +129,24 @@ def run_staging_cycle(
                     # Persist bounded, count-only diagnostics for the owner dashboard.
                     # Never store provider error strings, credentials, or raw listing data.
                     evidence = {
-                        "version": 1,
+                        "version": 2,
                         "source_status": source_status,
                         "selected": int(result.get("selected_count") or 0),
                         "ready_for_review": int(result.get("ready_for_owner_review_count") or 0),
                         "provider_counts": dict(result.get("provider_result_counts") or {}),
                         "providers_failed": list(result.get("providers_failed") or []),
+                        "providers_succeeded": list(result.get("providers_succeeded") or []),
                         "rejection_counts": dict(result.get("rejection_counts") or {}),
+                        "qualification_counts": dict(result.get("qualification_counts") or {}),
+                        "provider_errors": [
+                            {
+                                "provider_id": str(item.get("provider_id") or ""),
+                                "http_status": item.get("http_status"),
+                                "error": str(item.get("error") or "")[:180],
+                            }
+                            for item in list(result.get("provider_errors") or [])
+                            if isinstance(item, dict)
+                        ][:12],
                         "external_submission": False,
                     }
                     marker.notes = json.dumps(evidence, sort_keys=True)
@@ -162,6 +173,24 @@ def run_staging_cycle(
                     "live_search_status": str(result.get("live_search_status") or "unavailable"),
                     "source_unavailable": result.get("live_search_status") == "unavailable",
                     "discovery_evidence": evidence,
+                    "provider_result_counts": dict(result.get("provider_result_counts") or {}),
+                    "providers_queried": list(result.get("providers_queried") or []),
+                    "providers_succeeded": list(result.get("providers_succeeded") or []),
+                    "providers_failed": list(result.get("providers_failed") or []),
+                    "provider_errors": list(result.get("provider_errors") or []),
+                    "rejection_counts": dict(result.get("rejection_counts") or {}),
+                    "qualification_counts": dict(result.get("qualification_counts") or {}),
+                    "persistent_results": [
+                        {
+                            "persisted": bool(row.get("persisted")),
+                            "created": bool(row.get("created")) if "created" in row else None,
+                            "provider_id": row.get("provider_id"),
+                            "live_qualification_status": row.get("live_qualification_status"),
+                            "work_qualification_outcome": row.get("work_qualification_outcome"),
+                        }
+                        for row in list(result.get("persistent_results") or [])
+                        if isinstance(row, dict)
+                    ],
                     "external_submission": False,
                     "production_release_authorized": False,
                     "continuous_worker": False,
