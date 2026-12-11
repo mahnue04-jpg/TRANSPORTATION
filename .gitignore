@@ -57,3 +57,9 @@ final_json_output.txt
 evidence/creative_studio/screenshots/media_qc_v2/_motion_tmp_*/
 evidence/creative_studio/screenshots/media_qc_v2/_audio_*.wav
 .tmp/
+
+# Genova 30s intermediates (finals + reports are committed)
+evidence/creative_studio/productions/genova_30s/shots/
+evidence/creative_studio/productions/genova_30s/studio_media/
+evidence/creative_studio/productions/genova_30s/*.assembling.mp4
+evidence/creative_studio/productions/genova_30s/genova_30s_vertical_raw.mp4

@@ -169,6 +169,13 @@ def prepare_genova_5s_photoreal_test(*, probe_pricing: bool = True) -> dict[str,
     }
 
 
+def prepare_genova_commercial_30s(*, probe_pricing: bool = True) -> dict[str, Any]:
+    """Prepare-only quote for the reusable 30s Genova commercial (≤ $8)."""
+    from app.core.nova.creative_studio.genova_commercial_engine import quote_genova_commercial_30s
+
+    return quote_genova_commercial_30s(probe_pricing=probe_pricing)
+
+
 def cinematic_customer_workflow() -> dict[str, Any]:
     """Map customer Studio steps onto real generation (gated) vs animatic preview."""
     return {
@@ -195,7 +202,11 @@ def cinematic_customer_workflow() -> dict[str, Any]:
             {"id": "optional_lipsync", "engine": "fal_kling_lipsync_gated"},
             {"id": "preview_edit_regenerate_scene", "engine": "studio_selective_revision"},
             {"id": "assemble_export_download", "engine": "studio"},
+            {"id": "prepare_genova_commercial_30s", "engine": "genova_commercial_engine"},
+            {"id": "authorize_genova_30s_spend_ledger", "engine": "owner_gated"},
+            {"id": "generate_six_kling_shots_then_assemble", "engine": "fal_kling_gated"},
         ],
         "paid_provider_default_off": True,
         "live_customer_payments": False,
+        "genova_30s_authorized_maximum_usd": "8.00",
     }

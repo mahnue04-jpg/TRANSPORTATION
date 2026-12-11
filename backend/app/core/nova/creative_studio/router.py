@@ -402,6 +402,17 @@ def cinematic_genova_5s_prepare_endpoint(
     return prepare_genova_5s_photoreal_test(probe_pricing=True)
 
 
+@router.get("/cinematic/genova-30s-prepare")
+def cinematic_genova_30s_prepare_endpoint(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    """Quote the reusable 30s Genova commercial (≤ $8). Pricing GET only — never submits."""
+    _require_owner(user)
+    from app.core.nova.creative_studio.cinematic_engine import prepare_genova_commercial_30s
+
+    return prepare_genova_commercial_30s(probe_pricing=True)
+
+
 @router.get("/cinematic/customer-workflow")
 def cinematic_customer_workflow_endpoint(
     user: UserContext = Depends(get_current_user_context),

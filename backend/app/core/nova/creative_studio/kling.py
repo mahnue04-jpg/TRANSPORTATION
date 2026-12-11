@@ -185,8 +185,17 @@ class FalKlingVideoProvider(RunwayVideoProvider):
                     except Exception:
                         return dict(result, status="PROCESSING", task_id=token,
                                     message="Kling output is not saved yet; retry the same task to recover it.")
-                    return dict(result, status="GENERATED", task_id=token, url=saved,
-                                asset_generated=True, message="Kling motion clip generated and saved.")
+                    # Keep fal CDN URL for chained lipsync when local data-URI
+                    # payloads would exceed transport limits.
+                    return dict(
+                        result,
+                        status="GENERATED",
+                        task_id=token,
+                        url=saved,
+                        provider_source_url=url,
+                        asset_generated=True,
+                        message="Kling motion clip generated and saved.",
+                    )
                 if status.get("status") not in {"IN_QUEUE", "IN_PROGRESS"}:
                     return dict(result, status="PROCESSING", task_id=token,
                                 message="Kling returned an unfamiliar queue state; keep this task for review.")
@@ -230,8 +239,9 @@ class FalKlingLipSyncProvider(FalKlingVideoProvider):
                 data = local_path.read_bytes()
             except OSError:
                 data = b""
-            # Keep payloads modest; large MP4s should use a hosted https URL.
-            if data and len(data) <= 8 * 1024 * 1024:
+            # Prefer inline data URIs for audio and modest clips; large MP4s
+            # should pass provider_source_url (fal CDN) instead.
+            if data and len(data) <= 20 * 1024 * 1024:
                 suffix = local_path.suffix.lower()
                 mime = {
                     ".wav": "audio/wav",
@@ -325,6 +335,7 @@ class FalKlingLipSyncProvider(FalKlingVideoProvider):
                         status="GENERATED",
                         task_id=token,
                         url=saved,
+                        provider_source_url=url,
                         asset_generated=True,
                         message="Kling LipSync presenter generated and saved.",
                     )

@@ -1,0 +1,560 @@
+{
+  "schema": "nova_genova_30s_owner_authorized_execution_v1",
+  "owner_authorized_max_usd": "8.0",
+  "live_customer_payments": false,
+  "procedural_animation_used": false,
+  "movie_cartoon_drama_spend": false,
+  "preserved_5s_proof": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_5s_photoreal_lipsync.mp4",
+  "provider_request_submitted": true,
+  "shots": [
+    {
+      "index": 1,
+      "line": "Meet AMICOR Nova \u2014 your AI workspace for everyday business work.",
+      "audio": {
+        "script": "Meet AMICOR Nova \u2014 your AI workspace for everyday business work.",
+        "spoken": "Meet AH-mih-kor Nova \u2014 your AI workspace for everyday business work.",
+        "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/shots/shot_01_narration.wav",
+        "duration_seconds": 5.304,
+        "engine": "edge-tts",
+        "cost_usd": "0"
+      },
+      "i2v": {
+        "status": "GENERATED",
+        "url": "/media/nova-creative/nova-75a1c1b0546f416483b967b513f6d06b.mp4",
+        "provider_source_url": "https://v3b.fal.media/files/b/0ab6057b/vWMGFhZ0q7-z5xc3XYSCa_tUr3nslA.mp4",
+        "task_id": "fal-kling25:eyJyZXF1ZXN0X2lkIjogIjAxYTI2NjMzLWIxZTAtN2M5Mi1hYmYwLThjMDc5YmUyZjZlOSIsICJzdGF0dXNfdXJsIjogImh0dHBzOi8vcXVldWUuZmFsLnJ1bi9mYWwtYWkva2xpbmctdmlkZW8vcmVxdWVzdHMvMDFhMjY2MzMtYjFlMC03YzkyLWFiZjAtOGMwNzliZTJmNmU5L3N0YXR1cyIsICJyZXNwb25zZV91cmwiOiAiaHR0cHM6Ly9xdWV1ZS5mYWwucnVuL2ZhbC1haS9rbGluZy12aWRlby9yZXF1ZXN0cy8wMWEyNjYzMy1iMWUwLTdjOTItYWJmMC04YzA3OWJlMmY2ZTkifQ==",
+        "submission_price_check": null,
+        "local_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/shots/shot_01_i2v.mp4"
+      },
+      "lipsync": {
+        "url": "/media/nova-creative/nova-be6c9949658a4023805f5d9d5ccea8f6.mp4",
+        "asset_generated": true,
+        "provider": "fal_kling_lipsync",
+        "model": "fal-ai/kling-video/lipsync/audio-to-video",
+        "generation_mode": "audio_to_video_lipsync",
+        "watermark_free": false,
+        "status": "GENERATED",
+        "task_id": "fal-kling-lipsync:eyJyZXF1ZXN0X2lkIjogIjAxYTI2NjM2LTQ4NmMtN2VhMi1hM2EwLTBkYTkyZGNmN2Q0MCIsICJzdGF0dXNfdXJsIjogImh0dHBzOi8vcXVldWUuZmFsLnJ1bi9mYWwtYWkva2xpbmctdmlkZW8vcmVxdWVzdHMvMDFhMjY2MzYtNDg2Yy03ZWEyLWEzYTAtMGRhOTJkY2Y3ZDQwL3N0YXR1cyIsICJyZXNwb25zZV91cmwiOiAiaHR0cHM6Ly9xdWV1ZS5mYWwucnVuL2ZhbC1haS9rbGluZy12aWRlby9yZXF1ZXN0cy8wMWEyNjYzNi00ODZjLTdlYTItYTNhMC0wZGE5MmRjZjdkNDAifQ==",
+        "provider_source_url": "https://v3b.fal.media/files/b/0ab60590/d29lKUaiAKvP85LM1sm1J_output.mp4",
+        "message": "Kling LipSync presenter generated and saved."
+      },
+      "final_shot_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/shots/shot_01_lipsync.mp4",
+      "spend_after_shot_usd": "0.4231"
+    },
+    {
+      "index": 2,
+      "line": "Bring freight, creative, and growth into one trusted place.",
+      "audio": {
+        "script": "Bring freight, creative, and growth into one trusted place.",
+        "spoken": "Bring freight, creative, and growth into one trusted place.",
+        "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/shots/shot_02_narration.wav",
+        "duration_seconds": 4.728,
+        "engine": "edge-tts",
+        "cost_usd": "0"
+      },
+      "i2v": {
+        "status": "GENERATED",
+        "url": "/media/nova-creative/nova-4f00a7a9576a4bf888b1e1dcb025ec53.mp4",
+        "provider_source_url": "https://v3b.fal.media/files/b/0ab6059f/CjnJ0zTO-HE1khQTCHek3_2Xb3x0mK.mp4",
+        "task_id": "fal-kling25:eyJyZXF1ZXN0X2lkIjogIjAxYTI2NjM5LTZkZjYtNzQ1MC04MmI2LTE3NGFkMjUxMjc3MSIsICJzdGF0dXNfdXJsIjogImh0dHBzOi8vcXVldWUuZmFsLnJ1bi9mYWwtYWkva2xpbmctdmlkZW8vcmVxdWVzdHMvMDFhMjY2MzktNmRmNi03NDUwLTgyYjYtMTc0YWQyNTEyNzcxL3N0YXR1cyIsICJyZXNwb25zZV91cmwiOiAiaHR0cHM6Ly9xdWV1ZS5mYWwucnVuL2ZhbC1haS9rbGluZy12aWRlby9yZXF1ZXN0cy8wMWEyNjYzOS02ZGY2LTc0NTAtODJiNi0xNzRhZDI1MTI3NzEifQ==",
+        "submission_price_check": null,
+        "local_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/shots/shot_02_i2v.mp4"
+      },
+      "lipsync": {
+        "url": "/media/nova-creative/nova-7a3b10bf77484e968e2a2c5c2d39116e.mp4",
+        "asset_generated": true,
+        "provider": "fal_kling_lipsync",
+        "model": "fal-ai/kling-video/lipsync/audio-to-video",
+        "generation_mode": "audio_to_video_lipsync",
+        "watermark_free": false,
+        "status": "GENERATED",
+        "task_id": "fal-kling-lipsync:eyJyZXF1ZXN0X2lkIjogIjAxYTI2NjNiLWI2ZTYtNzhkMC05YzlhLWQ4Y2EzODk0NGUyOCIsICJzdGF0dXNfdXJsIjogImh0dHBzOi8vcXVldWUuZmFsLnJ1bi9mYWwtYWkva2xpbmctdmlkZW8vcmVxdWVzdHMvMDFhMjY2M2ItYjZlNi03OGQwLTljOWEtZDhjYTM4OTQ0ZTI4L3N0YXR1cyIsICJyZXNwb25zZV91cmwiOiAiaHR0cHM6Ly9xdWV1ZS5mYWwucnVuL2ZhbC1haS9rbGluZy12aWRlby9yZXF1ZXN0cy8wMWEyNjYzYi1iNmU2LTc4ZDAtOWM5YS1kOGNhMzg5NDRlMjgifQ==",
+        "provider_source_url": "https://v3b.fal.media/files/b/0ab605b7/JPZyGexoGoMyp5VTkvLtj_output.mp4",
+        "message": "Kling LipSync presenter generated and saved."
+      },
+      "final_shot_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/shots/shot_02_lipsync.mp4",
+      "spend_after_shot_usd": "0.8431"
+    },
+    {
+      "index": 3,
+      "line": "Plan the work with clarity across every team.",
+      "audio": {
+        "script": "Plan the work with clarity across every team.",
+        "spoken": "Plan the work with clarity across every team.",
+        "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/shots/shot_03_narration.wav",
+        "duration_seconds": 3.48,
+        "engine": "edge-tts",
+        "cost_usd": "0"
+      },
+      "i2v": {
+        "status": "GENERATED",
+        "url": "/media/nova-creative/nova-30cfa5d597044c3c8ef45440cbb6f5a6.mp4",
+        "provider_source_url": "https://v3b.fal.media/files/b/0ab605c9/fJJ5hl0kaiyTGISJQvC7f_MYeAbCeR.mp4",
+        "task_id": "fal-kling25:eyJyZXF1ZXN0X2lkIjogIjAxYTI2NjNmLTdlYTYtN2Q1Mi04NmJkLWMwNGJiNTE4MmYxNSIsICJzdGF0dXNfdXJsIjogImh0dHBzOi8vcXVldWUuZmFsLnJ1bi9mYWwtYWkva2xpbmctdmlkZW8vcmVxdWVzdHMvMDFhMjY2M2YtN2VhNi03ZDUyLTg2YmQtYzA0YmI1MTgyZjE1L3N0YXR1cyIsICJyZXNwb25zZV91cmwiOiAiaHR0cHM6Ly9xdWV1ZS5mYWwucnVuL2ZhbC1haS9rbGluZy12aWRlby9yZXF1ZXN0cy8wMWEyNjYzZi03ZWE2LTdkNTItODZiZC1jMDRiYjUxODJmMTUifQ==",
+        "submission_price_check": null,
+        "local_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/shots/shot_03_i2v.mp4"
+      },
+      "lipsync": {
+        "url": "/media/nova-creative/nova-d3751b3a1ba746fd863f083b47942cc2.mp4",
+        "asset_generated": true,
+        "provider": "fal_kling_lipsync",
+        "model": "fal-ai/kling-video/lipsync/audio-to-video",
+        "generation_mode": "audio_to_video_lipsync",
+        "watermark_free": false,
+        "status": "GENERATED",
+        "task_id": "fal-kling-lipsync:eyJyZXF1ZXN0X2lkIjogIjAxYTI2NjQyLTE3MTctNzdkMi1iODEwLTUyNzM3ODQxMTQ2NSIsICJzdGF0dXNfdXJsIjogImh0dHBzOi8vcXVldWUuZmFsLnJ1bi9mYWwtYWkva2xpbmctdmlkZW8vcmVxdWVzdHMvMDFhMjY2NDItMTcxNy03N2QyLWI4MTAtNTI3Mzc4NDExNDY1L3N0YXR1cyIsICJyZXNwb25zZV91cmwiOiAiaHR0cHM6Ly9xdWV1ZS5mYWwucnVuL2ZhbC1haS9rbGluZy12aWRlby9yZXF1ZXN0cy8wMWEyNjY0Mi0xNzE3LTc3ZDItYjgxMC01MjczNzg0MTE0NjUifQ==",
+        "provider_source_url": "https://v3b.fal.media/files/b/0ab605da/m_KTAlTrd43niAp3eAgyv_output.mp4",
+        "message": "Kling LipSync presenter generated and saved."
+      },
+      "final_shot_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/shots/shot_03_lipsync.mp4",
+      "spend_after_shot_usd": "1.2631"
+    },
+    {
+      "index": 4,
+      "line": "Prove the quality before you ship.",
+      "audio": {
+        "script": "Prove the quality before you ship.",
+        "spoken": "Prove the quality before you ship.",
+        "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/shots/shot_04_narration.wav",
+        "duration_seconds": 2.832,
+        "engine": "edge-tts",
+        "cost_usd": "0"
+      },
+      "i2v": {
+        "status": "GENERATED",
+        "url": "/media/nova-creative/nova-4d93ee7166984098ad680626e39b05ae.mp4",
+        "provider_source_url": "https://v3b.fal.media/files/b/0ab605e8/aIP_cWfdVmMvhBEmT30lB_LdejErQE.mp4",
+        "task_id": "fal-kling25:eyJyZXF1ZXN0X2lkIjogIjAxYTI2NjQ0LWIzMDktNzMzMS1hNThjLTVmZDljZjlkMWM3NiIsICJzdGF0dXNfdXJsIjogImh0dHBzOi8vcXVldWUuZmFsLnJ1bi9mYWwtYWkva2xpbmctdmlkZW8vcmVxdWVzdHMvMDFhMjY2NDQtYjMwOS03MzMxLWE1OGMtNWZkOWNmOWQxYzc2L3N0YXR1cyIsICJyZXNwb25zZV91cmwiOiAiaHR0cHM6Ly9xdWV1ZS5mYWwucnVuL2ZhbC1haS9rbGluZy12aWRlby9yZXF1ZXN0cy8wMWEyNjY0NC1iMzA5LTczMzEtYTU4Yy01ZmQ5Y2Y5ZDFjNzYifQ==",
+        "submission_price_check": null,
+        "local_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/shots/shot_04_i2v.mp4"
+      },
+      "lipsync": {
+        "url": "/media/nova-creative/nova-de4064a54e6e4aff9ca017b608bf40b5.mp4",
+        "asset_generated": true,
+        "provider": "fal_kling_lipsync",
+        "model": "fal-ai/kling-video/lipsync/audio-to-video",
+        "generation_mode": "audio_to_video_lipsync",
+        "watermark_free": false,
+        "status": "GENERATED",
+        "task_id": "fal-kling-lipsync:eyJyZXF1ZXN0X2lkIjogIjAxYTI2NjQ2LWU3NjktNzY4MS04OGFjLWNlZjBhNmQ5NGFhZSIsICJzdGF0dXNfdXJsIjogImh0dHBzOi8vcXVldWUuZmFsLnJ1bi9mYWwtYWkva2xpbmctdmlkZW8vcmVxdWVzdHMvMDFhMjY2NDYtZTc2OS03NjgxLTg4YWMtY2VmMGE2ZDk0YWFlL3N0YXR1cyIsICJyZXNwb25zZV91cmwiOiAiaHR0cHM6Ly9xdWV1ZS5mYWwucnVuL2ZhbC1haS9rbGluZy12aWRlby9yZXF1ZXN0cy8wMWEyNjY0Ni1lNzY5LTc2ODEtODhhYy1jZWYwYTZkOTRhYWUifQ==",
+        "provider_source_url": "https://v3b.fal.media/files/b/0ab605f7/CVgdDK5ctGiWNhxWpEtnP_output.mp4",
+        "message": "Kling LipSync presenter generated and saved."
+      },
+      "final_shot_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/shots/shot_04_lipsync.mp4",
+      "spend_after_shot_usd": "1.6831"
+    },
+    {
+      "index": 5,
+      "line": "Deliver with owner control at every step.",
+      "audio": {
+        "script": "Deliver with owner control at every step.",
+        "spoken": "Deliver with owner control at every step.",
+        "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/shots/shot_05_narration.wav",
+        "duration_seconds": 3.36,
+        "engine": "edge-tts",
+        "cost_usd": "0"
+      },
+      "i2v": {
+        "status": "GENERATED",
+        "url": "/media/nova-creative/nova-fafc592aecba4a64beb1ead7aa2b8ac6.mp4",
+        "provider_source_url": "https://v3b.fal.media/files/b/0ab60609/wY7b601j19r2-ZWahweMc_JbbE7xpA.mp4",
+        "task_id": "fal-kling25:eyJyZXF1ZXN0X2lkIjogIjAxYTI2NjQ5LTFlN2UtNzNlMC05YTFhLTdjNDBiMzI5ZDdjMCIsICJzdGF0dXNfdXJsIjogImh0dHBzOi8vcXVldWUuZmFsLnJ1bi9mYWwtYWkva2xpbmctdmlkZW8vcmVxdWVzdHMvMDFhMjY2NDktMWU3ZS03M2UwLTlhMWEtN2M0MGIzMjlkN2MwL3N0YXR1cyIsICJyZXNwb25zZV91cmwiOiAiaHR0cHM6Ly9xdWV1ZS5mYWwucnVuL2ZhbC1haS9rbGluZy12aWRlby9yZXF1ZXN0cy8wMWEyNjY0OS0xZTdlLTczZTAtOWExYS03YzQwYjMyOWQ3YzAifQ==",
+        "submission_price_check": null,
+        "local_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/shots/shot_05_i2v.mp4"
+      },
+      "lipsync": {
+        "url": "/media/nova-creative/nova-784a1d3b5c7a465b8da88638210b6d73.mp4",
+        "asset_generated": true,
+        "provider": "fal_kling_lipsync",
+        "model": "fal-ai/kling-video/lipsync/audio-to-video",
+        "generation_mode": "audio_to_video_lipsync",
+        "watermark_free": false,
+        "status": "GENERATED",
+        "task_id": "fal-kling-lipsync:eyJyZXF1ZXN0X2lkIjogIjAxYTI2NjRiLWYxMTEtN2RmMi1iZWMyLWI1YmM5YjNhZDdiYiIsICJzdGF0dXNfdXJsIjogImh0dHBzOi8vcXVldWUuZmFsLnJ1bi9mYWwtYWkva2xpbmctdmlkZW8vcmVxdWVzdHMvMDFhMjY2NGItZjExMS03ZGYyLWJlYzItYjViYzliM2FkN2JiL3N0YXR1cyIsICJyZXNwb25zZV91cmwiOiAiaHR0cHM6Ly9xdWV1ZS5mYWwucnVuL2ZhbC1haS9rbGluZy12aWRlby9yZXF1ZXN0cy8wMWEyNjY0Yi1mMTExLTdkZjItYmVjMi1iNWJjOWIzYWQ3YmIifQ==",
+        "provider_source_url": "https://v3b.fal.media/files/b/0ab60618/vR9Ra6VbeeZ5qEO2jU6zx_output.mp4",
+        "message": "Kling LipSync presenter generated and saved."
+      },
+      "final_shot_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/shots/shot_05_lipsync.mp4",
+      "spend_after_shot_usd": "2.1031"
+    },
+    {
+      "index": 6,
+      "line": "Start with Nova today at getamicor.com.",
+      "audio": {
+        "script": "Start with Nova today at getamicor.com.",
+        "spoken": "Start with Nova today at get AH-mih-kor dot com.",
+        "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/shots/shot_06_narration.wav",
+        "duration_seconds": 4.128,
+        "engine": "edge-tts",
+        "cost_usd": "0"
+      },
+      "i2v": {
+        "status": "GENERATED",
+        "url": "/media/nova-creative/nova-75a7fc16c6584ea4a1bc5db35f3f000b.mp4",
+        "provider_source_url": "https://v3b.fal.media/files/b/0ab60623/hDEF06Hxoq_f5gz9Bwkwi_UfrnWC6Q.mp4",
+        "task_id": "fal-kling25:eyJyZXF1ZXN0X2lkIjogIjAxYTI2NjRlLTI5M2MtNzNiMC1hZDU0LTRiZWM2NmVhNWNkNSIsICJzdGF0dXNfdXJsIjogImh0dHBzOi8vcXVldWUuZmFsLnJ1bi9mYWwtYWkva2xpbmctdmlkZW8vcmVxdWVzdHMvMDFhMjY2NGUtMjkzYy03M2IwLWFkNTQtNGJlYzY2ZWE1Y2Q1L3N0YXR1cyIsICJyZXNwb25zZV91cmwiOiAiaHR0cHM6Ly9xdWV1ZS5mYWwucnVuL2ZhbC1haS9rbGluZy12aWRlby9yZXF1ZXN0cy8wMWEyNjY0ZS0yOTNjLTczYjAtYWQ1NC00YmVjNjZlYTVjZDUifQ==",
+        "submission_price_check": null,
+        "local_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/shots/shot_06_i2v.mp4"
+      },
+      "lipsync": {
+        "url": "/media/nova-creative/nova-d326228e98354280b282fba32b48f350.mp4",
+        "asset_generated": true,
+        "provider": "fal_kling_lipsync",
+        "model": "fal-ai/kling-video/lipsync/audio-to-video",
+        "generation_mode": "audio_to_video_lipsync",
+        "watermark_free": false,
+        "status": "GENERATED",
+        "task_id": "fal-kling-lipsync:eyJyZXF1ZXN0X2lkIjogIjAxYTI2NjRmLWQxMzctNzEwMS04ZjU1LWJiNzE2ZGZiN2Q5NSIsICJzdGF0dXNfdXJsIjogImh0dHBzOi8vcXVldWUuZmFsLnJ1bi9mYWwtYWkva2xpbmctdmlkZW8vcmVxdWVzdHMvMDFhMjY2NGYtZDEzNy03MTAxLThmNTUtYmI3MTZkZmI3ZDk1L3N0YXR1cyIsICJyZXNwb25zZV91cmwiOiAiaHR0cHM6Ly9xdWV1ZS5mYWwucnVuL2ZhbC1haS9rbGluZy12aWRlby9yZXF1ZXN0cy8wMWEyNjY0Zi1kMTM3LTcxMDEtOGY1NS1iYjcxNmRmYjdkOTUifQ==",
+        "provider_source_url": "https://v3b.fal.media/files/b/0ab60637/Hp2BogtxSM6LJ6nn0FSXu_output.mp4",
+        "message": "Kling LipSync presenter generated and saved."
+      },
+      "final_shot_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/shots/shot_06_lipsync.mp4",
+      "spend_after_shot_usd": "2.5231"
+    }
+  ],
+  "prepare_quote": {
+    "schema": "nova_genova_commercial_30s_prepare_v1",
+    "status": "READY_FOR_OWNER_AUTHORIZED_PRODUCTION",
+    "provider_request_submitted": false,
+    "live_customer_payments": false,
+    "procedural_animation_allowed": false,
+    "movie_cartoon_drama_spend_allowed": false,
+    "provider": {
+      "vendor": "fal",
+      "motion_model": "fal-ai/kling-video/v2.5-turbo/pro/image-to-video",
+      "lipsync_model": "fal-ai/kling-video/lipsync/audio-to-video",
+      "still_model": "fal-ai/flux/schnell",
+      "shot_count": 6,
+      "shot_seconds": 5
+    },
+    "identity": {
+      "lock": "Same young adult African-American woman as the approved Genova plate: late twenties, warm brown complexion, natural coily dark hair at shoulder length, oval face, professional navy blazer and matching trousers with a light blouse and dark closed-toe heels, consistent facial features hair and skin across every frame",
+      "full_body_still_prompt": "Photorealistic full-body standing portrait, Same young adult African-American woman as the approved Genova plate: late twenties, warm brown complexion, natural coily dark hair at shoulder length, oval face, professional navy blazer and matching trousers with a light blouse and dark closed-toe heels, consistent facial features hair and skin across every frame, head-to-toe framing with both shoes fully visible, standing in a modern executive office with glass walls wood floor and soft daylight, confident welcoming expression, realistic skin texture, cinematic professional lighting, shallow depth of field, vertical 9:16 composition, no text, no logos, no watermarks, no illustration",
+      "preserve_approved_5s_proof": true
+    },
+    "script": {
+      "lines": [
+        "Meet AMICOR Nova \u2014 your AI workspace for everyday business work.",
+        "Bring freight, creative, and growth into one trusted place.",
+        "Plan the work with clarity across every team.",
+        "Prove the quality before you ship.",
+        "Deliver with owner control at every step.",
+        "Start with Nova today at getamicor.com."
+      ],
+      "captions": [
+        "Meet AMICOR Nova \u2014 your AI workspace for everyday business work.",
+        "Bring freight, creative, and growth into one trusted place.",
+        "Plan the work with clarity across every team.",
+        "Prove the quality before you ship.",
+        "Deliver with owner control at every step.",
+        "Start with Nova today at getamicor.com."
+      ],
+      "pronunciation": {
+        "AMICOR": "AH-mih-kor",
+        "AMICOR Nova": "AH-mih-kor Nova",
+        "getamicor.com": "get AH-mih-kor dot com",
+        "getamicor.com/nova-today": "get AH-mih-kor dot com slash nova today",
+        "Genova": "Jen-oh-vah"
+      },
+      "ending": "getamicor.com"
+    },
+    "shots": [
+      {
+        "index": 1,
+        "duration_seconds": 5,
+        "voiceover_text": "Meet AMICOR Nova \u2014 your AI workspace for everyday business work.",
+        "caption_text": "Meet AMICOR Nova \u2014 your AI workspace for everyday business work.",
+        "motion_prompt": "Photoreal cinematic commercial, Same young adult African-American woman as the approved Genova plate: late twenties, warm brown complexion, natural coily dark hair at shoulder length, oval face, professional navy blazer and matching trousers with a light blouse and dark closed-toe heels, consistent facial features hair and skin across every frame, walks naturally toward the camera in a modern executive office, full-body framing including shoes, natural gait and arm swing, welcoming facial expression while speaking, smooth follow shot, professional lighting, 5 seconds, no text, no logos",
+        "lip_sync_required": true,
+        "identity_lock": "Same young adult African-American woman as the approved Genova plate: late twenties, warm brown complexion, natural coily dark hair at shoulder length, oval face, professional navy blazer and matching trousers with a light blouse and dark closed-toe heels, consistent facial features hair and skin across every frame",
+        "full_body_required": true
+      },
+      {
+        "index": 2,
+        "duration_seconds": 5,
+        "voiceover_text": "Bring freight, creative, and growth into one trusted place.",
+        "caption_text": "Bring freight, creative, and growth into one trusted place.",
+        "motion_prompt": "Photoreal cinematic commercial, Same young adult African-American woman as the approved Genova plate: late twenties, warm brown complexion, natural coily dark hair at shoulder length, oval face, professional navy blazer and matching trousers with a light blouse and dark closed-toe heels, consistent facial features hair and skin across every frame, stands then takes a short step while gesturing with open hands presenting the workspace concept, full-body including shoes, natural facial movement while speaking, modern glass office, 5 seconds, no text, no logos",
+        "lip_sync_required": true,
+        "identity_lock": "Same young adult African-American woman as the approved Genova plate: late twenties, warm brown complexion, natural coily dark hair at shoulder length, oval face, professional navy blazer and matching trousers with a light blouse and dark closed-toe heels, consistent facial features hair and skin across every frame",
+        "full_body_required": true
+      },
+      {
+        "index": 3,
+        "duration_seconds": 5,
+        "voiceover_text": "Plan the work with clarity across every team.",
+        "caption_text": "Plan the work with clarity across every team.",
+        "motion_prompt": "Photoreal cinematic commercial, Same young adult African-American woman as the approved Genova plate: late twenties, warm brown complexion, natural coily dark hair at shoulder length, oval face, professional navy blazer and matching trousers with a light blouse and dark closed-toe heels, consistent facial features hair and skin across every frame, walks parallel to glass office walls with natural gestures, full-body framing including shoes, calm professional expression while speaking, subtle dolly, 5 seconds, no text, no logos",
+        "lip_sync_required": true,
+        "identity_lock": "Same young adult African-American woman as the approved Genova plate: late twenties, warm brown complexion, natural coily dark hair at shoulder length, oval face, professional navy blazer and matching trousers with a light blouse and dark closed-toe heels, consistent facial features hair and skin across every frame",
+        "full_body_required": true
+      },
+      {
+        "index": 4,
+        "duration_seconds": 5,
+        "voiceover_text": "Prove the quality before you ship.",
+        "caption_text": "Prove the quality before you ship.",
+        "motion_prompt": "Photoreal cinematic commercial, Same young adult African-American woman as the approved Genova plate: late twenties, warm brown complexion, natural coily dark hair at shoulder length, oval face, professional navy blazer and matching trousers with a light blouse and dark closed-toe heels, consistent facial features hair and skin across every frame, faces camera with confident professional expression, slight step forward, natural mouth and facial movement while speaking, full-body including shoes, executive office, 5 seconds, no text, no logos",
+        "lip_sync_required": true,
+        "identity_lock": "Same young adult African-American woman as the approved Genova plate: late twenties, warm brown complexion, natural coily dark hair at shoulder length, oval face, professional navy blazer and matching trousers with a light blouse and dark closed-toe heels, consistent facial features hair and skin across every frame",
+        "full_body_required": true
+      },
+      {
+        "index": 5,
+        "duration_seconds": 5,
+        "voiceover_text": "Deliver with owner control at every step.",
+        "caption_text": "Deliver with owner control at every step.",
+        "motion_prompt": "Photoreal cinematic commercial, Same young adult African-American woman as the approved Genova plate: late twenties, warm brown complexion, natural coily dark hair at shoulder length, oval face, professional navy blazer and matching trousers with a light blouse and dark closed-toe heels, consistent facial features hair and skin across every frame, walks toward camera with purposeful gestures emphasizing control and delivery, full-body including shoes, natural facial movement, cinematic lighting, 5 seconds, no text, no logos",
+        "lip_sync_required": true,
+        "identity_lock": "Same young adult African-American woman as the approved Genova plate: late twenties, warm brown complexion, natural coily dark hair at shoulder length, oval face, professional navy blazer and matching trousers with a light blouse and dark closed-toe heels, consistent facial features hair and skin across every frame",
+        "full_body_required": true
+      },
+      {
+        "index": 6,
+        "duration_seconds": 5,
+        "voiceover_text": "Start with Nova today at getamicor.com.",
+        "caption_text": "Start with Nova today at getamicor.com.",
+        "motion_prompt": "Photoreal cinematic commercial, Same young adult African-American woman as the approved Genova plate: late twenties, warm brown complexion, natural coily dark hair at shoulder length, oval face, professional navy blazer and matching trousers with a light blouse and dark closed-toe heels, consistent facial features hair and skin across every frame, approaches camera with a warm professional smile and inviting hand gesture, full-body including shoes, natural facial movement while speaking the call to action, soft office light, 5 seconds, no text, no logos",
+        "lip_sync_required": true,
+        "identity_lock": "Same young adult African-American woman as the approved Genova plate: late twenties, warm brown complexion, natural coily dark hair at shoulder length, oval face, professional navy blazer and matching trousers with a light blouse and dark closed-toe heels, consistent facial features hair and skin across every frame",
+        "full_body_required": true
+      }
+    ],
+    "cost": {
+      "currency": "USD",
+      "i2v_usd_per_5s_shot": "0.35",
+      "i2v_total_usd": "2.10",
+      "lipsync_unit_price_usd": "0.014",
+      "lipsync_booked_per_shot_usd": "0.0700",
+      "lipsync_total_usd": "0.42",
+      "still_est_usd": "0.0031",
+      "estimated_total_usd": "2.52",
+      "retry_reserve_usd": "0.42",
+      "planned_ceiling_usd": "2.94",
+      "authorized_maximum_usd": "8.0",
+      "within_authorized_maximum": true,
+      "horizontal_from_vertical_reencode_only": true,
+      "provider_billing_guaranteed": false,
+      "pricing_probe": {
+        "checked_at": "2026-12-11T17:43:09.281461+00:00",
+        "price_status": "VERIFIED_FOR_PRICING_API",
+        "endpoint_id": "fal-ai/kling-video/v2.5-turbo/pro/image-to-video"
+      }
+    },
+    "workflow_steps": [
+      "create_or_load_project",
+      "lock_genova_identity_plate",
+      "synthesize_narration_with_pronunciation",
+      "authorize_spend_ledger",
+      "generate_six_kling_i2v_shots",
+      "apply_kling_lipsync_per_shot",
+      "assemble_vertical_commercial",
+      "derive_horizontal_without_regeneration",
+      "burn_captions_and_end_card",
+      "export_playback_download"
+    ],
+    "blockers": [],
+    "soft_blockers": [
+      "MODEL_SUBMISSION_PERMISSION_UNVERIFIED",
+      "ACCOUNT_BALANCE_UNVERIFIED"
+    ]
+  },
+  "pre_submit_pricing": {
+    "i2v_5s_usd": "0.35",
+    "lipsync_unit_usd": "0.014",
+    "lipsync_booked_per_5s_usd": "0.0700"
+  },
+  "identity_still": {
+    "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/genova_30s_fullbody_still.png",
+    "request_id": "01a26633-a40c-7e92-8c0e-4937a59a4523",
+    "bytes": 794770,
+    "cost_usd": "0.0031",
+    "model": "fal-ai/flux/schnell",
+    "seed": 26601
+  },
+  "vertical": {
+    "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/genova_30s_commercial_vertical.mp4",
+    "captions_burned": true,
+    "ffprobe": {
+      "programs": [],
+      "streams": [
+        {
+          "codec_name": "h264",
+          "codec_type": "video",
+          "width": 1080,
+          "height": 1920
+        },
+        {
+          "codec_name": "aac",
+          "codec_type": "audio"
+        }
+      ],
+      "format": {
+        "duration": "30.000000",
+        "size": "18275420"
+      }
+    }
+  },
+  "horizontal": {
+    "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/genova_30s_commercial_horizontal.mp4",
+    "method": "reencode_from_vertical_no_provider",
+    "ffprobe": {
+      "programs": [],
+      "streams": [
+        {
+          "codec_name": "h264",
+          "codec_type": "video",
+          "width": 1920,
+          "height": 1080
+        },
+        {
+          "codec_name": "aac",
+          "codec_type": "audio"
+        }
+      ],
+      "format": {
+        "duration": "30.016000",
+        "size": "12081427"
+      }
+    }
+  },
+  "qc_frames": [
+    "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/qc_frames/t1_0.png",
+    "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/qc_frames/t5_0.png",
+    "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/qc_frames/t10_0.png",
+    "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/qc_frames/t15_0.png",
+    "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/qc_frames/t20_0.png",
+    "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/qc_frames/t25_0.png",
+    "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/qc_frames/t28_5.png"
+  ],
+  "final_vertical_mp4": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/genova_30s_commercial_vertical.mp4",
+  "final_horizontal_mp4": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/genova_30s_commercial_horizontal.mp4",
+  "srt": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/genova_30s_commercial.srt",
+  "spend_ledger": [
+    {
+      "label": "full_body_identity_still",
+      "usd": "0.0031",
+      "model": "fal-ai/flux/schnell",
+      "note": "request_id=01a26633-a40c-7e92-8c0e-4937a59a4523",
+      "running_total_usd": "0.0031"
+    },
+    {
+      "label": "kling_i2v_shot_1",
+      "usd": "0.35",
+      "model": "fal-ai/kling-video/v2.5-turbo/pro/image-to-video",
+      "note": "task=fal-kling25:eyJyZXF1ZXN0X2lkIjogIjAxYTI2NjMzLWIxZTAtN2M5Mi1hYmYwLThjMDc5YmUyZjZlOSIsICJzdGF0dXNfdXJsIjogImh0dHBzOi8vcXVldWUuZmFsLnJ1bi9mYWwtYWkva2xpbmctdmlkZW8vcmVxdWVzdHMvMDFhMjY2MzMtYjFlMC03YzkyLWFiZjAtOGMwNzliZTJmNmU5L3N0YXR1cyIsICJyZXNwb25zZV91cmwiOiAiaHR0cHM6Ly9xdWV1ZS5mYWwucnVuL2ZhbC1haS9rbGluZy12aWRlby9yZXF1ZXN0cy8wMWEyNjYzMy1iMWUwLTdjOTItYWJmMC04YzA3OWJlMmY2ZTkifQ==",
+      "running_total_usd": "0.3531"
+    },
+    {
+      "label": "kling_lipsync_shot_1",
+      "usd": "0.0700",
+      "model": "fal-ai/kling-video/lipsync/audio-to-video",
+      "note": "fal-kling-lipsync:eyJyZXF1ZXN0X2lkIjogIjAxYTI2NjM2LTQ4NmMtN2VhMi1hM2EwLTBkYTkyZGNmN2Q0MCIsICJzdGF0dXNfdXJsIjogImh0dHBzOi8vcXVldWUuZmFsLnJ1bi9mYWwtYWkva2xpbmctdmlkZW8vcmVxdWVzdHMvMDFhMjY2MzYtNDg2Yy03ZWEyLWEzYTAtMGRhOTJkY2Y3ZDQwL3N0YXR1cyIsICJyZXNwb25zZV91cmwiOiAiaHR0cHM6Ly9xdWV1ZS5mYWwucnVuL2ZhbC1haS9rbGluZy12aWRlby9yZXF1ZXN0cy8wMWEyNjYzNi00ODZjLTdlYTItYTNhMC0wZGE5MmRjZjdkNDAifQ==",
+      "running_total_usd": "0.4231"
+    },
+    {
+      "label": "kling_i2v_shot_2",
+      "usd": "0.35",
+      "model": "fal-ai/kling-video/v2.5-turbo/pro/image-to-video",
+      "note": "task=fal-kling25:eyJyZXF1ZXN0X2lkIjogIjAxYTI2NjM5LTZkZjYtNzQ1MC04MmI2LTE3NGFkMjUxMjc3MSIsICJzdGF0dXNfdXJsIjogImh0dHBzOi8vcXVldWUuZmFsLnJ1bi9mYWwtYWkva2xpbmctdmlkZW8vcmVxdWVzdHMvMDFhMjY2MzktNmRmNi03NDUwLTgyYjYtMTc0YWQyNTEyNzcxL3N0YXR1cyIsICJyZXNwb25zZV91cmwiOiAiaHR0cHM6Ly9xdWV1ZS5mYWwucnVuL2ZhbC1haS9rbGluZy12aWRlby9yZXF1ZXN0cy8wMWEyNjYzOS02ZGY2LTc0NTAtODJiNi0xNzRhZDI1MTI3NzEifQ==",
+      "running_total_usd": "0.7731"
+    },
+    {
+      "label": "kling_lipsync_shot_2",
+      "usd": "0.0700",
+      "model": "fal-ai/kling-video/lipsync/audio-to-video",
+      "note": "fal-kling-lipsync:eyJyZXF1ZXN0X2lkIjogIjAxYTI2NjNiLWI2ZTYtNzhkMC05YzlhLWQ4Y2EzODk0NGUyOCIsICJzdGF0dXNfdXJsIjogImh0dHBzOi8vcXVldWUuZmFsLnJ1bi9mYWwtYWkva2xpbmctdmlkZW8vcmVxdWVzdHMvMDFhMjY2M2ItYjZlNi03OGQwLTljOWEtZDhjYTM4OTQ0ZTI4L3N0YXR1cyIsICJyZXNwb25zZV91cmwiOiAiaHR0cHM6Ly9xdWV1ZS5mYWwucnVuL2ZhbC1haS9rbGluZy12aWRlby9yZXF1ZXN0cy8wMWEyNjYzYi1iNmU2LTc4ZDAtOWM5YS1kOGNhMzg5NDRlMjgifQ==",
+      "running_total_usd": "0.8431"
+    },
+    {
+      "label": "kling_i2v_shot_3",
+      "usd": "0.35",
+      "model": "fal-ai/kling-video/v2.5-turbo/pro/image-to-video",
+      "note": "task=fal-kling25:eyJyZXF1ZXN0X2lkIjogIjAxYTI2NjNmLTdlYTYtN2Q1Mi04NmJkLWMwNGJiNTE4MmYxNSIsICJzdGF0dXNfdXJsIjogImh0dHBzOi8vcXVldWUuZmFsLnJ1bi9mYWwtYWkva2xpbmctdmlkZW8vcmVxdWVzdHMvMDFhMjY2M2YtN2VhNi03ZDUyLTg2YmQtYzA0YmI1MTgyZjE1L3N0YXR1cyIsICJyZXNwb25zZV91cmwiOiAiaHR0cHM6Ly9xdWV1ZS5mYWwucnVuL2ZhbC1haS9rbGluZy12aWRlby9yZXF1ZXN0cy8wMWEyNjYzZi03ZWE2LTdkNTItODZiZC1jMDRiYjUxODJmMTUifQ==",
+      "running_total_usd": "1.1931"
+    },
+    {
+      "label": "kling_lipsync_shot_3",
+      "usd": "0.0700",
+      "model": "fal-ai/kling-video/lipsync/audio-to-video",
+      "note": "fal-kling-lipsync:eyJyZXF1ZXN0X2lkIjogIjAxYTI2NjQyLTE3MTctNzdkMi1iODEwLTUyNzM3ODQxMTQ2NSIsICJzdGF0dXNfdXJsIjogImh0dHBzOi8vcXVldWUuZmFsLnJ1bi9mYWwtYWkva2xpbmctdmlkZW8vcmVxdWVzdHMvMDFhMjY2NDItMTcxNy03N2QyLWI4MTAtNTI3Mzc4NDExNDY1L3N0YXR1cyIsICJyZXNwb25zZV91cmwiOiAiaHR0cHM6Ly9xdWV1ZS5mYWwucnVuL2ZhbC1haS9rbGluZy12aWRlby9yZXF1ZXN0cy8wMWEyNjY0Mi0xNzE3LTc3ZDItYjgxMC01MjczNzg0MTE0NjUifQ==",
+      "running_total_usd": "1.2631"
+    },
+    {
+      "label": "kling_i2v_shot_4",
+      "usd": "0.35",
+      "model": "fal-ai/kling-video/v2.5-turbo/pro/image-to-video",
+      "note": "task=fal-kling25:eyJyZXF1ZXN0X2lkIjogIjAxYTI2NjQ0LWIzMDktNzMzMS1hNThjLTVmZDljZjlkMWM3NiIsICJzdGF0dXNfdXJsIjogImh0dHBzOi8vcXVldWUuZmFsLnJ1bi9mYWwtYWkva2xpbmctdmlkZW8vcmVxdWVzdHMvMDFhMjY2NDQtYjMwOS03MzMxLWE1OGMtNWZkOWNmOWQxYzc2L3N0YXR1cyIsICJyZXNwb25zZV91cmwiOiAiaHR0cHM6Ly9xdWV1ZS5mYWwucnVuL2ZhbC1haS9rbGluZy12aWRlby9yZXF1ZXN0cy8wMWEyNjY0NC1iMzA5LTczMzEtYTU4Yy01ZmQ5Y2Y5ZDFjNzYifQ==",
+      "running_total_usd": "1.6131"
+    },
+    {
+      "label": "kling_lipsync_shot_4",
+      "usd": "0.0700",
+      "model": "fal-ai/kling-video/lipsync/audio-to-video",
+      "note": "fal-kling-lipsync:eyJyZXF1ZXN0X2lkIjogIjAxYTI2NjQ2LWU3NjktNzY4MS04OGFjLWNlZjBhNmQ5NGFhZSIsICJzdGF0dXNfdXJsIjogImh0dHBzOi8vcXVldWUuZmFsLnJ1bi9mYWwtYWkva2xpbmctdmlkZW8vcmVxdWVzdHMvMDFhMjY2NDYtZTc2OS03NjgxLTg4YWMtY2VmMGE2ZDk0YWFlL3N0YXR1cyIsICJyZXNwb25zZV91cmwiOiAiaHR0cHM6Ly9xdWV1ZS5mYWwucnVuL2ZhbC1haS9rbGluZy12aWRlby9yZXF1ZXN0cy8wMWEyNjY0Ni1lNzY5LTc2ODEtODhhYy1jZWYwYTZkOTRhYWUifQ==",
+      "running_total_usd": "1.6831"
+    },
+    {
+      "label": "kling_i2v_shot_5",
+      "usd": "0.35",
+      "model": "fal-ai/kling-video/v2.5-turbo/pro/image-to-video",
+      "note": "task=fal-kling25:eyJyZXF1ZXN0X2lkIjogIjAxYTI2NjQ5LTFlN2UtNzNlMC05YTFhLTdjNDBiMzI5ZDdjMCIsICJzdGF0dXNfdXJsIjogImh0dHBzOi8vcXVldWUuZmFsLnJ1bi9mYWwtYWkva2xpbmctdmlkZW8vcmVxdWVzdHMvMDFhMjY2NDktMWU3ZS03M2UwLTlhMWEtN2M0MGIzMjlkN2MwL3N0YXR1cyIsICJyZXNwb25zZV91cmwiOiAiaHR0cHM6Ly9xdWV1ZS5mYWwucnVuL2ZhbC1haS9rbGluZy12aWRlby9yZXF1ZXN0cy8wMWEyNjY0OS0xZTdlLTczZTAtOWExYS03YzQwYjMyOWQ3YzAifQ==",
+      "running_total_usd": "2.0331"
+    },
+    {
+      "label": "kling_lipsync_shot_5",
+      "usd": "0.0700",
+      "model": "fal-ai/kling-video/lipsync/audio-to-video",
+      "note": "fal-kling-lipsync:eyJyZXF1ZXN0X2lkIjogIjAxYTI2NjRiLWYxMTEtN2RmMi1iZWMyLWI1YmM5YjNhZDdiYiIsICJzdGF0dXNfdXJsIjogImh0dHBzOi8vcXVldWUuZmFsLnJ1bi9mYWwtYWkva2xpbmctdmlkZW8vcmVxdWVzdHMvMDFhMjY2NGItZjExMS03ZGYyLWJlYzItYjViYzliM2FkN2JiL3N0YXR1cyIsICJyZXNwb25zZV91cmwiOiAiaHR0cHM6Ly9xdWV1ZS5mYWwucnVuL2ZhbC1haS9rbGluZy12aWRlby9yZXF1ZXN0cy8wMWEyNjY0Yi1mMTExLTdkZjItYmVjMi1iNWJjOWIzYWQ3YmIifQ==",
+      "running_total_usd": "2.1031"
+    },
+    {
+      "label": "kling_i2v_shot_6",
+      "usd": "0.35",
+      "model": "fal-ai/kling-video/v2.5-turbo/pro/image-to-video",
+      "note": "task=fal-kling25:eyJyZXF1ZXN0X2lkIjogIjAxYTI2NjRlLTI5M2MtNzNiMC1hZDU0LTRiZWM2NmVhNWNkNSIsICJzdGF0dXNfdXJsIjogImh0dHBzOi8vcXVldWUuZmFsLnJ1bi9mYWwtYWkva2xpbmctdmlkZW8vcmVxdWVzdHMvMDFhMjY2NGUtMjkzYy03M2IwLWFkNTQtNGJlYzY2ZWE1Y2Q1L3N0YXR1cyIsICJyZXNwb25zZV91cmwiOiAiaHR0cHM6Ly9xdWV1ZS5mYWwucnVuL2ZhbC1haS9rbGluZy12aWRlby9yZXF1ZXN0cy8wMWEyNjY0ZS0yOTNjLTczYjAtYWQ1NC00YmVjNjZlYTVjZDUifQ==",
+      "running_total_usd": "2.4531"
+    },
+    {
+      "label": "kling_lipsync_shot_6",
+      "usd": "0.0700",
+      "model": "fal-ai/kling-video/lipsync/audio-to-video",
+      "note": "fal-kling-lipsync:eyJyZXF1ZXN0X2lkIjogIjAxYTI2NjRmLWQxMzctNzEwMS04ZjU1LWJiNzE2ZGZiN2Q5NSIsICJzdGF0dXNfdXJsIjogImh0dHBzOi8vcXVldWUuZmFsLnJ1bi9mYWwtYWkva2xpbmctdmlkZW8vcmVxdWVzdHMvMDFhMjY2NGYtZDEzNy03MTAxLThmNTUtYmI3MTZkZmI3ZDk1L3N0YXR1cyIsICJyZXNwb25zZV91cmwiOiAiaHR0cHM6Ly9xdWV1ZS5mYWwucnVuL2ZhbC1haS9rbGluZy12aWRlby9yZXF1ZXN0cy8wMWEyNjY0Zi1kMTM3LTcxMDEtOGY1NS1iYjcxNmRmYjdkOTUifQ==",
+      "running_total_usd": "2.5231"
+    }
+  ],
+  "total_spent_usd": "2.5231",
+  "remaining_usd": "5.4769",
+  "within_authorized_maximum": true,
+  "workflow_verified": {
+    "project_creation": "file_project_genova_30s",
+    "generation": true,
+    "scene_revision": "identity_locked_six_shot_plan",
+    "final_assembly": true,
+    "export": true,
+    "playback_probe": {
+      "programs": [],
+      "streams": [
+        {
+          "codec_name": "h264",
+          "codec_type": "video",
+          "width": 1080,
+          "height": 1920
+        },
+        {
+          "codec_name": "aac",
+          "codec_type": "audio"
+        }
+      ],
+      "format": {
+        "duration": "30.000000",
+        "size": "18275420"
+      }
+    },
+    "secure_download_paths": [
+      "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/genova_30s_commercial_vertical.mp4",
+      "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_30s/genova_30s_commercial_horizontal.mp4"
+    ],
+    "horizontal_without_duplicate_kling": true
+  }
+}
