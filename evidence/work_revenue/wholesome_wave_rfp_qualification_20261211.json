@@ -1,0 +1,60 @@
+{
+  "opportunity": {
+    "opportunity_title": "Institutional Fundraising and Development Support RFP",
+    "company_name": "Wholesome Wave",
+    "skills_required": [
+      "fundraising",
+      "development",
+      "institutional fundraising",
+      "proposal writing"
+    ],
+    "physical_presence_required": "unknown",
+    "source_url": "mailto:casey@wholesomewave.org",
+    "deadline": "2026-12-15",
+    "compensation_type": "unknown",
+    "remote_status": "unknown",
+    "buyer_email": "casey@wholesomewave.org",
+    "source": "gmail_inbound_rfp",
+    "evidence_quality": "partial_email_body_pdf_not_parsed"
+  },
+  "description_excerpt": "Request for Proposals for Institutional Fundraising and Development Support. Scope of services, proposal requirements, evaluation criteria, and budget are in an attached PDF not fully extracted in this automated pass. Submit proposal as a single PDF to casey@wholesomewave.org with subject \"Development Support RFP: [Firm/Contractor Name]\" by December 15, 2026. Buyer contact: Casey S. Crane, Executi",
+  "qualification": {
+    "classification": "Insufficient evidence",
+    "explanation": "Insufficient evidence: physical-presence requirement is unknown.",
+    "work_score": 5.47,
+    "priority_candidate": null,
+    "compensation_basis": "unknown",
+    "outcome": "INSUFFICIENT_INFORMATION",
+    "reasons": [
+      "Insufficient evidence: physical-presence requirement is unknown.",
+      "Important requirements are missing or unverified; prefer INSUFFICIENT_INFORMATION."
+    ]
+  },
+  "proposal_draft": {
+    "prepared": true,
+    "approved_for_submission": false,
+    "missing_owner_facts": [
+      "clients",
+      "employees",
+      "contract_history",
+      "revenue",
+      "years_of_experience",
+      "degrees",
+      "employment_history",
+      "deliverables",
+      "acceptance_criteria"
+    ],
+    "note": "Draft only. Full RFP PDF (~10MB) must be owner-reviewed. No Gmail send performed by this agent."
+  },
+  "handoff": {
+    "error": "Intent 'buyer_follow_up' is not valid for target growth_agent",
+    "error2": "Intent 'owner_review' is not valid for target central_intelligence"
+  },
+  "gmail_thread_evidence": {
+    "rfp_message_id": "1a25b5b5f5edf47f",
+    "ooo_thread_id": "1a25ac1550f74070",
+    "deadline": "2026-12-15",
+    "submit_to": "casey@wholesomewave.org"
+  },
+  "wr_submission_confirmed": false
+}

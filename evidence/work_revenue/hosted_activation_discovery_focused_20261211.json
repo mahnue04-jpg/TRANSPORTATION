@@ -1,0 +1,291 @@
+{
+  "focused_queries": [
+    {
+      "query": "software development website",
+      "slot": 0,
+      "sources": [
+        "sam_gov",
+        "mn_swift",
+        "international",
+        "commercial_buyers"
+      ],
+      "statuses": {
+        "sam_gov": {
+          "status": "AUTH_REQUIRED",
+          "count": 0,
+          "msg": "SAM.gov requires SAM_GOV_API_KEY. No listings were invented."
+        },
+        "mn_swift": {
+          "status": "NO_RESULTS",
+          "count": 0,
+          "msg": "Retrieved 0 Minnesota public listing(s) (0 ordinary, 0 certification-restricted)."
+        },
+        "international": {
+          "status": "NO_RESULTS",
+          "count": 0,
+          "msg": "World Bank returned no matching public notices. UNGM: UNGM requires registration and credentials (UNGM_API_KEY or UNGM_USERNAME/UNGM_PASSWOR"
+        },
+        "commercial_buyers": {
+          "status": "SOURCE_UNAVAILABLE",
+          "count": 0,
+          "msg": "No public commercial RFP API configured (set WR_COMMERCIAL_RFP_API_URL). Company directories are not scraped and no listings were invented."
+        }
+      },
+      "deduped": 0
+    },
+    {
+      "query": "spreadsheet database analysis CRM",
+      "slot": 1,
+      "sources": [
+        "mn_swift",
+        "international",
+        "commercial_buyers",
+        "contractor_boards"
+      ],
+      "statuses": {
+        "mn_swift": {
+          "status": "NO_RESULTS",
+          "count": 0,
+          "msg": "Retrieved 0 Minnesota public listing(s) (0 ordinary, 0 certification-restricted)."
+        },
+        "international": {
+          "status": "NO_RESULTS",
+          "count": 0,
+          "msg": "World Bank returned no matching public notices. UNGM: UNGM requires registration and credentials (UNGM_API_KEY or UNGM_USERNAME/UNGM_PASSWOR"
+        },
+        "commercial_buyers": {
+          "status": "SOURCE_UNAVAILABLE",
+          "count": 0,
+          "msg": "No public commercial RFP API configured (set WR_COMMERCIAL_RFP_API_URL). Company directories are not scraped and no listings were invented."
+        },
+        "contractor_boards": {
+          "status": "OK",
+          "count": 10,
+          "msg": "Retrieved 10 board listing(s) (contract=10, employment=4, owner_interview=0, excluded_fee_listings=filtered)."
+        }
+      },
+      "deduped": 10
+    },
+    {
+      "query": "administrative research remote",
+      "slot": 2,
+      "sources": [
+        "international",
+        "commercial_buyers",
+        "contractor_boards",
+        "sam_gov"
+      ],
+      "statuses": {
+        "international": {
+          "status": "NO_RESULTS",
+          "count": 0,
+          "msg": "World Bank returned no matching public notices. UNGM: UNGM requires registration and credentials (UNGM_API_KEY or UNGM_USERNAME/UNGM_PASSWOR"
+        },
+        "commercial_buyers": {
+          "status": "SOURCE_UNAVAILABLE",
+          "count": 0,
+          "msg": "No public commercial RFP API configured (set WR_COMMERCIAL_RFP_API_URL). Company directories are not scraped and no listings were invented."
+        },
+        "contractor_boards": {
+          "status": "OK",
+          "count": 10,
+          "msg": "Retrieved 10 board listing(s) (contract=10, employment=4, owner_interview=0, excluded_fee_listings=filtered)."
+        },
+        "sam_gov": {
+          "status": "AUTH_REQUIRED",
+          "count": 0,
+          "msg": "SAM.gov requires SAM_GOV_API_KEY. No listings were invented."
+        }
+      },
+      "deduped": 10
+    },
+    {
+      "query": "technical assistance digital services",
+      "slot": 3,
+      "sources": [
+        "commercial_buyers",
+        "contractor_boards",
+        "sam_gov",
+        "mn_swift"
+      ],
+      "statuses": {
+        "commercial_buyers": {
+          "status": "SOURCE_UNAVAILABLE",
+          "count": 0,
+          "msg": "No public commercial RFP API configured (set WR_COMMERCIAL_RFP_API_URL). Company directories are not scraped and no listings were invented."
+        },
+        "contractor_boards": {
+          "status": "OK",
+          "count": 10,
+          "msg": "Retrieved 10 board listing(s) (contract=10, employment=4, owner_interview=0, excluded_fee_listings=filtered)."
+        },
+        "sam_gov": {
+          "status": "AUTH_REQUIRED",
+          "count": 0,
+          "msg": "SAM.gov requires SAM_GOV_API_KEY. No listings were invented."
+        },
+        "mn_swift": {
+          "status": "NO_RESULTS",
+          "count": 0,
+          "msg": "Retrieved 0 Minnesota public listing(s) (0 ordinary, 0 certification-restricted)."
+        }
+      },
+      "deduped": 10
+    },
+    {
+      "query": "market research data organization",
+      "slot": 4,
+      "sources": [
+        "contractor_boards",
+        "sam_gov",
+        "mn_swift",
+        "international"
+      ],
+      "statuses": {
+        "contractor_boards": {
+          "status": "OK",
+          "count": 10,
+          "msg": "Retrieved 10 board listing(s) (contract=10, employment=4, owner_interview=0, excluded_fee_listings=filtered)."
+        },
+        "sam_gov": {
+          "status": "AUTH_REQUIRED",
+          "count": 0,
+          "msg": "SAM.gov requires SAM_GOV_API_KEY. No listings were invented."
+        },
+        "mn_swift": {
+          "status": "NO_RESULTS",
+          "count": 0,
+          "msg": "Retrieved 0 Minnesota public listing(s) (0 ordinary, 0 certification-restricted)."
+        },
+        "international": {
+          "status": "NO_RESULTS",
+          "count": 0,
+          "msg": "World Bank returned no matching public notices. UNGM: UNGM requires registration and credentials (UNGM_API_KEY or UNGM_USERNAME/UNGM_PASSWOR"
+        }
+      },
+      "deduped": 10
+    }
+  ],
+  "unique": 10,
+  "classes": {
+    "Insufficient evidence": 7,
+    "Disqualified": 3
+  },
+  "priority_ge_8_5": [],
+  "priority_count": 0,
+  "max_score": 5.21,
+  "top": [
+    {
+      "title": "Inside Sales Contractor",
+      "buyer": "Credit Wellness, LLC",
+      "source": null,
+      "classification": "Insufficient evidence",
+      "score": 5.21,
+      "priority": null,
+      "comp_basis": "unknown",
+      "url": "https://remotive.com/remote-jobs/sales/inside-sales-contractor-2086540",
+      "explanation": "Insufficient evidence: physical-presence requirement is unknown."
+    },
+    {
+      "title": "Senior Data Engineer",
+      "buyer": "Lemon.io",
+      "source": null,
+      "classification": "Insufficient evidence",
+      "score": 5.21,
+      "priority": null,
+      "comp_basis": "unknown",
+      "url": "https://remotive.com/remote-jobs/data/senior-data-engineer-2091137",
+      "explanation": "Insufficient evidence: physical-presence requirement is unknown."
+    },
+    {
+      "title": "Customer Service Representative",
+      "buyer": "ShyftOff",
+      "source": null,
+      "classification": "Insufficient evidence",
+      "score": 5.21,
+      "priority": null,
+      "comp_basis": "unknown",
+      "url": "https://remotive.com/remote-jobs/customer-service/customer-service-representative-2091171",
+      "explanation": "Insufficient evidence: physical-presence requirement is unknown."
+    },
+    {
+      "title": "Senior React Full-stack Developer",
+      "buyer": "Lemon.io",
+      "source": null,
+      "classification": "Insufficient evidence",
+      "score": 5.21,
+      "priority": null,
+      "comp_basis": "unknown",
+      "url": "https://remotive.com/remote-jobs/software-development/senior-react-full-stack-developer-2091136",
+      "explanation": "Insufficient evidence: physical-presence requirement is unknown."
+    },
+    {
+      "title": "Freelance Copywriter",
+      "buyer": "Coalition Technologies",
+      "source": null,
+      "classification": "Insufficient evidence",
+      "score": 5.13,
+      "priority": null,
+      "comp_basis": "estimated",
+      "url": "https://remotive.com/remote-jobs/writing/freelance-copywriter-1749306",
+      "explanation": "Insufficient evidence: physical-presence requirement is unknown."
+    },
+    {
+      "title": "Full-Stack Developer",
+      "buyer": "Fluence International, Inc.",
+      "source": null,
+      "classification": "Insufficient evidence",
+      "score": 5.01,
+      "priority": null,
+      "comp_basis": "unknown",
+      "url": "https://remotive.com/remote-jobs/software-development/full-stack-developer-2091165",
+      "explanation": "Insufficient evidence: physical-presence requirement is unknown."
+    },
+    {
+      "title": "WordPress Theme & Plugin Developer",
+      "buyer": "Steward Web Development",
+      "source": null,
+      "classification": "Insufficient evidence",
+      "score": 4.81,
+      "priority": null,
+      "comp_basis": "unknown",
+      "url": "https://remotive.com/remote-jobs/software-development/wordpress-theme-plugin-developer-2091179",
+      "explanation": "Insufficient evidence: physical-presence requirement is unknown."
+    },
+    {
+      "title": "Freelance Writer",
+      "buyer": "IAPWE",
+      "source": null,
+      "classification": "Disqualified",
+      "score": 4.18,
+      "priority": null,
+      "comp_basis": "estimated",
+      "url": "https://remotive.com/remote-jobs/writing/freelance-writer-1185979",
+      "explanation": "Disqualified: listing requires an upfront fee, paid membership, or pay-to-apply path. Mandatory money disqualification is never overridden."
+    },
+    {
+      "title": "Produktspezialist:in (German-speaking)",
+      "buyer": "Creative Force",
+      "source": null,
+      "classification": "Disqualified",
+      "score": 3.86,
+      "priority": null,
+      "comp_basis": "unknown",
+      "url": "https://remotive.com/remote-jobs/customer-service/produktspezialist-in-german-speaking-2091212",
+      "explanation": "Disqualified: mandatory owner eligibility failed closed. Mandatory native fluency. AI-assisted translation does not satisfy native fluency, and no fluency is claimed."
+    },
+    {
+      "title": "Content Reviewer - United States",
+      "buyer": "TELUS Digital",
+      "source": null,
+      "classification": "Disqualified",
+      "score": 3.51,
+      "priority": null,
+      "comp_basis": "estimated",
+      "url": "https://remotive.com/remote-jobs/all-others/content-reviewer-united-states-2091177",
+      "explanation": "Disqualified: mandatory owner eligibility failed closed. Mandatory residency: United States. The verified profile does not meet this requirement, so this fails closed."
+    }
+  ],
+  "sam_key": false,
+  "auto_submit": false
+}

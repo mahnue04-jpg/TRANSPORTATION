@@ -1,0 +1,64 @@
+{
+  "generated_at": "2026-12-11T08:37:01.814955+00:00",
+  "consolidation_tip": "c64ae1f3",
+  "branch": "cursor/nova-work-revenue-commercial-f277",
+  "existing_infrastructure": {
+    "production_web_service": {
+      "name": "amicor-health-isf",
+      "url": "https://amicor-health-isf-py.onrender.com",
+      "live_environment": "production",
+      "deploy_commit_observed": "b3084d2c",
+      "note": "Shared production FastAPI host. Do NOT enable WR staging autopilot on production."
+    },
+    "staging_postgres": {
+      "blueprint_name": "nova-work-db-staging-602",
+      "github_environment": "feature/work-revenue-two-hour-602 - nova-work-db-staging-602-ejsy",
+      "render_dashboard": "https://dashboard.render.com/d/dpg-dca5ubuk1f9s738svo2g-a",
+      "render_resource_id": "dpg-dca5ubuk1f9s738svo2g-a",
+      "databaseName_intended": "nova_work_staging_602",
+      "plan_documented": "0.1c-256mb, 1GB disk, virginia",
+      "provisioned_evidence": "GitHub deployment 8314201821 success 2026-12-05T19:00:57Z",
+      "connection_available_to_this_agent": false
+    },
+    "staging_cron": {
+      "blueprint_name": "nova-work-discovery-staging-602",
+      "blueprint_file": "render.nova-work-staging-602.yaml",
+      "schedule": "0 */2 * * *",
+      "plan_documented": "0.5c-512mb python cron, virginia",
+      "branch_prepared": "cursor/nova-work-revenue-commercial-f277",
+      "autoDeployTrigger": "off",
+      "external_submission": false,
+      "github_deployment_found_for_cron_service": false,
+      "status": "DB exists; cron service not confirmed provisioned via GitHub deployments. Owner must confirm in Render dashboard whether cron already exists or only the DB was created.",
+      "estimated_cost_notes": "Render cron has a minimum monthly charge plus runtime; DB has separate small plan charge. Reuse existing DB; do not create a second database."
+    }
+  },
+  "exact_owner_approved_changes": {
+    "do_not": [
+      "Touch production amicor-health-isf env for WR autopilot",
+      "Create additional paid databases or duplicate cron services",
+      "Enable NOVA_V3_EXTERNAL_SUBMISSION_ENABLED without separate authorization",
+      "Paste secrets into chat"
+    ],
+    "render_dashboard_steps": [
+      "1) Open https://dashboard.render.com/d/dpg-dca5ubuk1f9s738svo2g-a and confirm databaseName=nova_work_staging_602 and status Available.",
+      "2) Locate existing cron nova-work-discovery-staging-602 if present; if absent, blueprint-sync ONLY render.nova-work-staging-602.yaml after confirming no duplicate paid cron will be created.",
+      "3) Set cron branch to cursor/nova-work-revenue-commercial-f277; keep autoDeploy off until first manual deploy succeeds.",
+      "4) Confirm env: APP_ENV=staging, AMICOR_ENVIRONMENT=staging, NOVA_WORK_AUTOPILOT_STAGING_ENABLED=true, NOVA_WORK_AUTOPILOT_TWO_HOUR_STAGING=true, NOVA_WORK_AUTOPILOT_APPROVED_DATABASE=nova_work_staging_602, owner org/user IDs as in yaml, NOVA_V3_EXTERNAL_SUBMISSION_ENABLED=false.",
+      "5) Add staging env secrets (Render dashboard): SAM_GOV_API_KEY; optional MN_SWIFT_* + MN_SWIFT_API_URL; optional UNGM_*; optional WR_COMMERCIAL_RFP_API_URL.",
+      "6) Manual trigger cron twice in different two-hour UTC slots OR wait for two scheduled runs; export NovaWorkSchedulerJob rows / readback JSON as hosted evidence.",
+      "7) After two hosted cycles with source results, separately authorize first Gmail submission for a genuine >=8.5 Qualified opportunity only."
+    ],
+    "yaml_already_prepared_on_branch": true
+  },
+  "gmail_channel": {
+    "connected_in_cursor_mcp": true,
+    "primary_send_as": "mahnue04@gmail.com",
+    "matches_enrollment_email": true,
+    "authorized_live_send_this_session": false,
+    "confirmed_submissions_this_session": 0
+  },
+  "sam_gov_api_key_in_agent_or_app_secrets": false,
+  "hosted_cycles_demonstrated": false,
+  "go_no_go": "NO-GO"
+}
