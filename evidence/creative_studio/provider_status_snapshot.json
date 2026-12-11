@@ -1,0 +1,108 @@
+{
+  "selected_video_provider": "runway",
+  "credentials": {
+    "FAL_KEY": true,
+    "OPENAI_API_KEY": false,
+    "DID_API_KEY": false,
+    "RUNWAY": false
+  },
+  "live_flags": {
+    "IMAGE": false,
+    "VIDEO": false,
+    "VOICE": false,
+    "TALKING_PRESENTER": false
+  },
+  "provider_statuses": [
+    {
+      "provider_id": "openai_image",
+      "kind": "image",
+      "status": "CONFIG_REQUIRED",
+      "message": "The existing OpenAI server credential is not configured.",
+      "configured": false,
+      "block_reason": "credential_missing",
+      "credential_env_names": [
+        "OPENAI_API_KEY"
+      ],
+      "live_flag_names": [
+        "NOVA_CREATIVE_IMAGE_LIVE_ENABLED"
+      ],
+      "invalid_credential_checked": false
+    },
+    {
+      "provider_id": "runway_video",
+      "kind": "video",
+      "status": "CONFIG_REQUIRED",
+      "message": "Runway video credential is not configured.",
+      "configured": false,
+      "block_reason": "credential_missing",
+      "credential_env_names": [
+        "RUNWAYML_API_SECRET",
+        "NOVA_CREATIVE_VIDEO_API_KEY"
+      ],
+      "live_flag_names": [
+        "NOVA_CREATIVE_VIDEO_LIVE_ENABLED"
+      ],
+      "invalid_credential_checked": false
+    },
+    {
+      "provider_id": "openai_voice",
+      "kind": "voice",
+      "status": "CONFIG_REQUIRED",
+      "message": "The existing OpenAI server credential is not configured.",
+      "configured": false,
+      "block_reason": "credential_missing",
+      "credential_env_names": [
+        "OPENAI_API_KEY"
+      ],
+      "live_flag_names": [
+        "NOVA_CREATIVE_VOICE_LIVE_ENABLED"
+      ],
+      "invalid_credential_checked": false
+    },
+    {
+      "provider_id": "d-id",
+      "kind": "talking_presenter",
+      "status": "CONFIG_REQUIRED",
+      "message": "D-ID talking presenter credential is not configured.",
+      "configured": false,
+      "block_reason": "credential_missing",
+      "credential_env_names": [
+        "DID_API_KEY"
+      ],
+      "live_flag_names": [
+        "NOVA_CREATIVE_TALKING_PRESENTER_LIVE_ENABLED"
+      ],
+      "invalid_credential_checked": false
+    },
+    {
+      "provider_id": "fal_kling_avatar_v2",
+      "kind": "talking_avatar",
+      "status": "DISABLED",
+      "message": "Kling avatar stays off until NOVA_CREATIVE_VIDEO_LIVE_ENABLED and NOVA_CREATIVE_KLING_LIVE_ENABLED are both on. A Runway live flag does not turn this adapter on.",
+      "configured": true,
+      "block_reason": "live_flag_off",
+      "credential_env_names": [
+        "FAL_KEY"
+      ],
+      "live_flag_names": [
+        "NOVA_CREATIVE_VIDEO_LIVE_ENABLED",
+        "NOVA_CREATIVE_KLING_LIVE_ENABLED"
+      ],
+      "invalid_credential_checked": false
+    }
+  ],
+  "fal_kling_video_status_independent": {
+    "provider_id": "fal_kling_video",
+    "kind": "video",
+    "status": "DISABLED",
+    "message": "Kling is configured; owner activation is required.",
+    "configured": true
+  },
+  "fal_kling_avatar_status": {
+    "provider_id": "fal_kling_avatar_v2",
+    "kind": "talking_avatar",
+    "status": "DISABLED",
+    "message": "Kling avatar stays off until NOVA_CREATIVE_VIDEO_LIVE_ENABLED and NOVA_CREATIVE_KLING_LIVE_ENABLED are both on. A Runway live flag does not turn this adapter on.",
+    "configured": true
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "label": "Cartoon: Pixel Park",
+  "render_mode": "local_offline_story_assembly",
+  "paid_provider_charges": false,
+  "provider_claim": "NOT_PAID_PROVIDER",
+  "scenes": [
+    {
+      "title": "Pixel Park \u2014 Opening",
+      "dialogue": "Pip the fox: Today we fix the broken carousel!",
+      "caption": "Today we fix the broken carousel!",
+      "voice": "en-US-AnaNeural",
+      "engine": "edge-tts",
+      "duration": 4.885999999999999
+    },
+    {
+      "title": "Pixel Park \u2014 Trouble",
+      "dialogue": "Bop the robot: My gears are stuck on the happy song.",
+      "caption": "My gears are stuck on the happy song.",
+      "voice": "en-US-ChristopherNeural",
+      "engine": "edge-tts",
+      "duration": 4.598
+    },
+    {
+      "title": "Pixel Park \u2014 Teamwork",
+      "dialogue": "Pip: One turn from you, one push from me.",
+      "caption": "One turn from you, one push from me.",
+      "voice": "en-US-AnaNeural",
+      "engine": "edge-tts",
+      "duration": 4.598
+    },
+    {
+      "title": "Pixel Park \u2014 Victory",
+      "dialogue": "Bop: Listen \u2014 the music is spinning again!",
+      "caption": "The music is spinning again!",
+      "voice": "en-US-ChristopherNeural",
+      "engine": "edge-tts",
+      "duration": 4.117999999999999
+    },
+    {
+      "title": "Pixel Park \u2014 Lesson",
+      "dialogue": "Pip: Friends make broken things brave again.",
+      "caption": "Friends make broken things brave again.",
+      "voice": "en-US-AnaNeural",
+      "engine": "edge-tts",
+      "duration": 4.43
+    }
+  ],
+  "duration_seconds_approx": 25.629999999999995,
+  "path": "evidence/creative_studio/productions/cartoon_pixel_park.mp4"
+}

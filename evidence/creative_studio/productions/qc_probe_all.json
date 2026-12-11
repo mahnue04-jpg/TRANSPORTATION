@@ -1,0 +1,92 @@
+[
+  {
+    "file": "A_short_movie.mp4",
+    "duration": 33.567,
+    "w": 720,
+    "h": 1280,
+    "v": "h264",
+    "a": "aac",
+    "size": 1276150,
+    "ok": true
+  },
+  {
+    "file": "B_cartoon.mp4",
+    "duration": 18.209,
+    "w": 720,
+    "h": 1280,
+    "v": "h264",
+    "a": "aac",
+    "size": 2722866,
+    "ok": true
+  },
+  {
+    "file": "C_amicor_commercial_30s.mp4",
+    "duration": 30.0,
+    "w": 720,
+    "h": 1280,
+    "v": "h264",
+    "a": "aac",
+    "size": 3818669,
+    "ok": true
+  },
+  {
+    "file": "D_drama_episode2_profile_reuse.mp4",
+    "duration": 19.86,
+    "w": 720,
+    "h": 1280,
+    "v": "h264",
+    "a": "aac",
+    "size": 1270595,
+    "ok": true
+  },
+  {
+    "file": "D_drama_pilot.mp4",
+    "duration": 21.881,
+    "w": 720,
+    "h": 1280,
+    "v": "h264",
+    "a": "aac",
+    "size": 1690720,
+    "ok": true
+  },
+  {
+    "file": "amicor_commercial_30s.mp4",
+    "duration": 30.0,
+    "w": 720,
+    "h": 1280,
+    "v": "h264",
+    "a": "aac",
+    "size": 3785422,
+    "ok": true
+  },
+  {
+    "file": "cartoon_pixel_park.mp4",
+    "duration": 23.952,
+    "w": 1080,
+    "h": 1080,
+    "v": "h264",
+    "a": "aac",
+    "size": 334324,
+    "ok": true
+  },
+  {
+    "file": "drama_pilot_midnight_envelope.mp4",
+    "duration": 26.25,
+    "w": 1280,
+    "h": 720,
+    "v": "h264",
+    "a": "aac",
+    "size": 869236,
+    "ok": true
+  },
+  {
+    "file": "short_movie_harbor_lights.mp4",
+    "duration": 25.292,
+    "w": 1280,
+    "h": 720,
+    "v": "h264",
+    "a": "aac",
+    "size": 767105,
+    "ok": true
+  }
+]

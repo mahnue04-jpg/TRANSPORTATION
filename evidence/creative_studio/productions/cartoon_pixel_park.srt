@@ -1,0 +1,19 @@
+1
+00:00:00,000 --> 00:00:04,886
+Today we fix the broken carousel!
+
+2
+00:00:04,886 --> 00:00:09,484
+My gears are stuck on the happy song.
+
+3
+00:00:09,484 --> 00:00:14,082
+One turn from you, one push from me.
+
+4
+00:00:14,082 --> 00:00:18,200
+The music is spinning again!
+
+5
+00:00:18,200 --> 00:00:22,630
+Friends make broken things brave again.

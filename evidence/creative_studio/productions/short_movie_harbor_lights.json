@@ -1,0 +1,50 @@
+{
+  "label": "Short Movie: Harbor Lights",
+  "render_mode": "local_offline_story_assembly",
+  "paid_provider_charges": false,
+  "provider_claim": "NOT_PAID_PROVIDER",
+  "scenes": [
+    {
+      "title": "Harbor Lights \u2014 Scene 1",
+      "dialogue": "Lena: The ferry never runs this late.",
+      "caption": "The ferry never runs this late.",
+      "voice": "en-US-JennyNeural",
+      "engine": "edge-tts",
+      "duration": 3.662
+    },
+    {
+      "title": "Harbor Lights \u2014 Scene 2",
+      "dialogue": "Marcus: Unless someone paid for a private crossing.",
+      "caption": "Unless someone paid for a private crossing.",
+      "voice": "en-US-GuyNeural",
+      "engine": "edge-tts",
+      "duration": 4.1659999999999995
+    },
+    {
+      "title": "Harbor Lights \u2014 Scene 3",
+      "dialogue": "Lena: Then we follow the wake before it disappears.",
+      "caption": "Then we follow the wake before it disappears.",
+      "voice": "en-US-JennyNeural",
+      "engine": "edge-tts",
+      "duration": 4.286
+    },
+    {
+      "title": "Harbor Lights \u2014 Scene 4",
+      "dialogue": "Marcus: Keep your light low. The city is watching the water tonight.",
+      "caption": "Keep your light low.",
+      "voice": "en-US-GuyNeural",
+      "engine": "edge-tts",
+      "duration": 5.941999999999999
+    },
+    {
+      "title": "Harbor Lights \u2014 Scene 5",
+      "dialogue": "Lena: If the ledger is real, AMICOR was never just a rumor.",
+      "caption": "If the ledger is real\u2026",
+      "voice": "en-US-JennyNeural",
+      "engine": "edge-tts",
+      "duration": 4.933999999999999
+    }
+  ],
+  "duration_seconds_approx": 25.989999999999995,
+  "path": "evidence/creative_studio/productions/short_movie_harbor_lights.mp4"
+}

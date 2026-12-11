@@ -977,13 +977,37 @@ def _render_walking_core(
         with tempfile.TemporaryDirectory(prefix="nova-walk-") as temp_name:
             temp = Path(temp_name)
             audio_mp3 = temp / "narration.mp3"
+            speech_limit = float(target_seconds if milestone == "30s_walking_commercial" else max_seconds)
             if approved_narration_path is not None:
                 narration = {"engine": "owner_approved_saved_audio", "wav_path": str(approved_narration_path),
                              "duration_seconds": probe_duration_seconds(approved_narration_path),
                              "license_status": "AMBER", "owner_approved_audio": True,
                              "paid_provider_charges": False}
             else:
-                narration = synthesize_female_narration(script, audio_mp3, voice=voice, rate=speech_rate)
+                # Keep the reviewed wording intact. If neural TTS overruns the
+                # production window, retry faster rates before failing closed —
+                # never chop speech mid-sentence for a customer commercial.
+                rate_candidates: list[str] = []
+                for candidate in (speech_rate, "-4%", "+0%", "+8%", "+15%", "+25%"):
+                    if candidate not in rate_candidates:
+                        rate_candidates.append(candidate)
+                last_duration = 0.0
+                narration = {}
+                used_rate = speech_rate
+                for candidate in rate_candidates:
+                    attempt_mp3 = temp / f"narration-{candidate.replace('%', 'pct').replace('+', 'p').replace('-', 'm')}.mp3"
+                    narration = synthesize_female_narration(script, attempt_mp3, voice=voice, rate=candidate)
+                    last_duration = float(narration.get("duration_seconds") or 0.0)
+                    used_rate = candidate
+                    if math.isfinite(last_duration) and 0 < last_duration <= speech_limit:
+                        break
+                else:
+                    raise WalkingPresenterError(
+                        "NARRATION_TOO_LONG",
+                        f"Narration is {last_duration:.2f}s after rate retries; this production allows {speech_limit:.0f}s. "
+                        "Shorten the saved script or review a shorter recording. Speech was not cut and no video was encoded.",
+                    )
+                narration = {**narration, "speech_rate_used": used_rate, "speech_rate_requested": speech_rate}
             if approved_narration_path is None and license_status in {"GREEN", "AMBER", "RED"}:
                 narration = {**narration, "license_status": license_status}
                 if license_status == "GREEN":
@@ -993,7 +1017,6 @@ def _render_walking_core(
                     )
             wav_path = Path(narration["wav_path"])
             audio_duration = float(narration["duration_seconds"] or 0.0)
-            speech_limit = float(target_seconds if milestone == "30s_walking_commercial" else max_seconds)
             if not math.isfinite(audio_duration) or audio_duration <= 0:
                 raise WalkingPresenterError("INVALID_NARRATION", "Narration duration could not be verified. No video was encoded.")
             if audio_duration > speech_limit:

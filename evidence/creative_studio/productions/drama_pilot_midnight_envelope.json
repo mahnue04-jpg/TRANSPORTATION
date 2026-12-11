@@ -1,0 +1,58 @@
+{
+  "label": "Drama Pilot: Midnight Envelope",
+  "render_mode": "local_offline_story_assembly",
+  "paid_provider_charges": false,
+  "provider_claim": "NOT_PAID_PROVIDER",
+  "scenes": [
+    {
+      "title": "Midnight Envelope \u2014 Act 1",
+      "dialogue": "Maya: That envelope was supposed to disappear.",
+      "caption": "That envelope was supposed to disappear.",
+      "voice": "en-US-JennyNeural",
+      "engine": "edge-tts",
+      "duration": 4.07
+    },
+    {
+      "title": "Midnight Envelope \u2014 Act 1",
+      "dialogue": "Eli: Then why is your name on it?",
+      "caption": "Then why is your name on it?",
+      "voice": "en-US-GuyNeural",
+      "engine": "edge-tts",
+      "duration": 3.254
+    },
+    {
+      "title": "Midnight Envelope \u2014 Act 2",
+      "dialogue": "Maya: Because I wrote it.",
+      "caption": "Because I wrote it.",
+      "voice": "en-US-JennyNeural",
+      "engine": "edge-tts",
+      "duration": 2.942
+    },
+    {
+      "title": "Midnight Envelope \u2014 Act 2",
+      "dialogue": "Eli: Who were you trying to warn?",
+      "caption": "Who were you trying to warn?",
+      "voice": "en-US-GuyNeural",
+      "engine": "edge-tts",
+      "duration": 3.278
+    },
+    {
+      "title": "Midnight Envelope \u2014 Act 3",
+      "dialogue": "Maya: You. The man behind you is not your driver.",
+      "caption": "The man behind you is not your driver.",
+      "voice": "en-US-JennyNeural",
+      "engine": "edge-tts",
+      "duration": 5.1499999999999995
+    },
+    {
+      "title": "Midnight Envelope \u2014 Tag",
+      "dialogue": "Eli: Then we leave through the service corridor. Now.",
+      "caption": "We leave through the service corridor. Now.",
+      "voice": "en-US-GuyNeural",
+      "engine": "edge-tts",
+      "duration": 5.558
+    }
+  ],
+  "duration_seconds_approx": 27.252,
+  "path": "evidence/creative_studio/productions/drama_pilot_midnight_envelope.mp4"
+}

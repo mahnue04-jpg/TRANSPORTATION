@@ -1,0 +1,98 @@
+{
+  "phase": "5-7",
+  "mode": "TEST_ONLY",
+  "recorded_at_utc": "2026-12-11T08:11:40Z",
+  "base_commit": "e6d156ec727404d950935f3623c81e3833ba7e07",
+  "branch": "cursor/creative-studio-acceptance-266f",
+  "live_flag": {
+    "env_name": "NOVA_CREATIVE_STRIPE_LIVE_ENABLED",
+    "value": null,
+    "studio_live_stripe_enabled": false,
+    "live_checkout_available": false,
+    "note": "LIVE remained OFF for entire acceptance run"
+  },
+  "environment": {
+    "STRIPE_SECRET_KEY_present": false,
+    "STRIPE_SECRET_KEY_is_sk_test": false,
+    "stripe_publishable_configured": false,
+    "stripe_webhook_configured": false,
+    "stripe_runtime_mode": "unconfigured"
+  },
+  "checkout_readiness": {
+    "payment_mode": "unconfigured",
+    "real_test_checkout_available": false,
+    "local_test_simulation_available": true,
+    "live_blocked": false,
+    "live_checkout_available": false,
+    "live_flag_enabled": false,
+    "durable_orders": true
+  },
+  "pricing": {
+    "customer_price_usd": 49.0,
+    "internal_render_cost_ceiling_usd": 8.0,
+    "auto_billing": false,
+    "requires_explicit_checkout": true
+  },
+  "complete_test": {
+    "client": "FakeStudioStripeClient",
+    "status": "paid",
+    "job_status": "queued_for_production",
+    "receipt_prefix": "rcpt_",
+    "passed": true
+  },
+  "webhook": {
+    "unsigned_payload": {
+      "status_code": 400,
+      "detail": "Missing Stripe-Signature header.",
+      "passed": true
+    },
+    "invalid_signature": {
+      "status_code": 400,
+      "detail": "Invalid Creative Studio webhook signature.",
+      "passed": true,
+      "note": "Verified with temporary STRIPE_NOVA_CREATIVE_WEBHOOK_SECRET set only for this probe; secret not persisted"
+    }
+  },
+  "live_key_gate_probe": {
+    "simulated_prefix_only": "sk_live_* placeholder (not a real key; cleared after probe)",
+    "flag_enabled": false,
+    "stripe_runtime_mode": "live_blocked",
+    "live_checkout_available": false,
+    "passed": true
+  },
+  "pytest": {
+    "acceptance_subset_not_slow": {
+      "files": [
+        "test_nova_creative_issue_351.py",
+        "test_nova_creative_issue_351_api.py",
+        "test_nova_creative_commercial_acceptance.py",
+        "test_nova_creative_offline_commercial.py",
+        "test_nova_creative_live_revenue_gaps.py",
+        "test_nova_studio_private_object_storage.py",
+        "test_nova_creative_commercial_pipeline.py"
+      ],
+      "passed": 50,
+      "deselected_slow": 1,
+      "failed": 0
+    },
+    "security_core": {
+      "files": [
+        "test_nova_creative_private_master_download.py",
+        "test_nova_creative_remote_master_head_gate.py",
+        "test_delivery_grants_expire_revoke_and_block_cross_owner"
+      ],
+      "passed": 10,
+      "failed": 0
+    }
+  },
+  "blockers": [
+    "STRIPE_SECRET_KEY not injected as sk_test_ in this VM — real Stripe TEST Checkout URL creation against Stripe API not exercised",
+    "No real TEST card charged (by design)",
+    "Private object storage opt-in disabled in this environment"
+  ],
+  "credentials_policy": {
+    "exposed_secrets": false,
+    "used_live_keys": false,
+    "enabled_live_flag": false
+  }
+}
