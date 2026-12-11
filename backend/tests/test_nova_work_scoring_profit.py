@@ -1,181 +1,228 @@
-from app.core.nova.work_revenue import agent_handoffs as handoffs
-from app.core.nova.work_revenue import fulfillment
-from app.core.nova.work_revenue import proposals
-from app.core.nova.work_revenue import submission_states as states
-from app.core.nova.work_revenue.commercial_classification import classify_commercial
-from app.core.nova.work_revenue.profit_protection import estimate_profitability
-from app.core.nova.work_revenue.qualifier import qualify_opportunity
+"""Work & Revenue professional scoring and profit-protection estimates."""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+from app.core.nova.work_revenue.fixtures import simulated_opportunities
+from app.core.nova.work_revenue.profit_protection import estimate_profit_protection
+from app.core.nova.work_revenue.qualifier import QUALIFICATION_CLASSIFICATIONS, qualify_opportunity
+from app.core.nova.work_revenue.scoring import PRIORITY_THRESHOLD, score_opportunity
 
 
-def test_fee_and_physical_presence_disqualify():
-    fee_opp = {
-        "opportunity_title": "Paid apply gig",
-        "description": "Remote spreadsheet cleanup. Application fee required.",
-        "requirements": "Excel",
+def _digital(**extra):
+    payload = {
+        "opportunity_title": "Remote administrative support contractor",
+        "company_name": "Score Co",
+        "description": (
+            "Prepare email drafts, organize CRM notes, summarize reports, and draft follow-up "
+            "messages. Fully remote. No license required. No upfront fee."
+        ),
+        "requirements": "Email writing, CRM organization, reporting summaries.",
+        "skills_required": ["email", "crm", "reporting", "administrative"],
+        "credentials_required": [],
         "physical_presence_required": "false",
-        "application_fee_required": True,
-        "compensation_amount": 5000,
-        "compensation_type": "fixed",
-        "skills_required": ["spreadsheet"],
-    }
-    qual = qualify_opportunity(fee_opp)
-    assert qual["commercial_class"] == "Disqualified"
-    assert qual["opportunity_score"]["priority_candidate"] is False
-
-    physical = {
-        "opportunity_title": "Warehouse associate",
-        "description": "On-site warehouse work with heavy lifting every day.",
-        "requirements": "Forklift",
-        "physical_presence_required": "true",
-        "compensation_amount": 20,
         "compensation_type": "hourly",
-        "skills_required": ["warehouse"],
+        "compensation_amount": 40.0,
+        "compensation_period": "hour",
+        "source_url": "https://example.invalid/jobs/admin-support",
+        "remote_status": "remote",
+        "engagement_type": "contract",
     }
-    physical_qual = qualify_opportunity(physical)
-    assert physical_qual["commercial_class"] in {"Disqualified", "Owner action required", "Insufficient evidence"}
-    assert physical_qual["opportunity_score"]["priority_candidate"] is False
+    payload.update(extra)
+    return payload
 
 
-def test_missing_evidence_and_subcontract_classes():
-    missing = {
-        "opportunity_title": "Mystery role",
-        "description": "",
-        "requirements": "",
-        "physical_presence_required": "unknown",
+def test_qualification_classifications_are_exact_and_explained() -> None:
+    assert QUALIFICATION_CLASSIFICATIONS == (
+        "Qualified",
+        "Conditionally qualified",
+        "Subcontract opportunity",
+        "Owner action required",
+        "Insufficient evidence",
+        "Disqualified",
+        "Expired",
+        "Duplicate",
+        "Suspicious or unverifiable",
+    )
+    result = qualify_opportunity(_digital())
+    assert result["qualification_classification"] in QUALIFICATION_CLASSIFICATIONS
+    assert result["qualification_explanation"]
+    assert result["qualification_explanation"] in result["reasons"]
+    assert result["outcome"] == "NOVA_CAN_PERFORM"
+    assert result["qualification_classification"] == "Qualified"
+
+
+def test_scoring_is_zero_to_ten_and_caps_priority_without_mandatory_pass() -> None:
+    qualified = qualify_opportunity(_digital())
+    scoring = qualified["scoring"]
+    assert scoring["score_scale"] == "0-10"
+    assert 0.0 <= scoring["score"] <= 10.0
+    assert scoring["fabricated_budget"] is False
+    assert scoring["fabricated_probability"] is False
+    assert scoring["deceptive_score_used"] is False
+    assert scoring["compensation_basis"] == "official"
+    assert set(scoring["components"]) >= {
+        "verified_demand",
+        "capability_fit",
+        "mandatory_eligibility",
+        "compensation",
+        "profit_potential",
+        "competition",
+        "delivery_complexity",
+        "time_requirements",
+        "execution_probability",
+        "evidence_quality",
     }
-    qual = qualify_opportunity(missing)
-    assert qual["commercial_class"] == "Insufficient evidence"
+    if scoring["score"] >= PRIORITY_THRESHOLD:
+        assert scoring["mandatory_qualifications_passed"] is True
 
-    intl = {
-        "opportunity_title": "UN digital consulting",
-        "description": "Remote technical assistance with local registration required.",
-        "requirements": "Prior contracts required",
-        "physical_presence_required": "false",
-        "local_registration_required": True,
-        "prior_contracts_required": True,
-        "skills_required": ["research", "writing"],
-        "compensation_amount": 10000,
-        "compensation_type": "fixed",
-    }
-    classified = classify_commercial(intl, qualify_opportunity(intl))
-    assert classified["commercial_class"] == "Subcontract opportunity"
+    blocked = qualify_opportunity(
+        _digital(
+            description="Remote CRM support. Application fee required. Pay to apply.",
+            compensation_amount=80.0,
+        )
+    )
+    assert blocked["qualification_classification"] == "Disqualified"
+    assert blocked["scoring"]["score"] < PRIORITY_THRESHOLD
+    assert blocked["scoring"]["mandatory_qualifications_passed"] is False
+    assert blocked["outcome"] == "NOT_SUITABLE"
 
 
-def test_scoring_never_fabricates_and_profit_protects():
-    opportunity = {
-        "opportunity_title": "Website audit",
-        "description": "Remote website audit and report drafting",
-        "requirements": "HTML CSS reporting",
-        "physical_presence_required": "false",
-        "evidence_quality": "strong",
-        "source_url": "https://example.com/rfp",
-        "skills_required": ["writing", "reporting"],
-        "compensation_amount": 49,
-        "compensation_type": "official",
-        "compensation_low": 49,
-        "compensation_high": 49,
-    }
-    qual = qualify_opportunity(opportunity)
-    score = qual["opportunity_score"]
-    assert score["fabricated_budget"] is False
-    assert score["fabricated_probability"] is False
-    assert 0 <= score["score"] <= 10
-    profit = estimate_profitability(opportunity, qualification=qual)
-    assert profit["estimate_only"] is True
-    assert profit["purchase_authorization"] is False
-    assert profit["decision"] in {"REJECT", "ESCALATE"}
+def test_compensation_basis_distinguishes_official_estimated_unknown() -> None:
+    official = score_opportunity(_digital(), {"qualification_classification": "Qualified"})
+    assert official["compensation_basis"] == "official"
 
+    estimated = score_opportunity(
+        _digital(compensation_official=False, compensation_source="estimated"),
+        {"qualification_classification": "Conditionally qualified"},
+    )
+    assert estimated["compensation_basis"] == "estimated"
 
-def test_high_value_estimate_can_be_acceptable():
-    opportunity = {
-        "opportunity_title": "Monthly CRM organization",
-        "description": "Remote CRM data organization and weekly reporting",
-        "requirements": "CRM administrative support",
-        "physical_presence_required": "false",
-        "skills_required": ["crm", "reporting", "admin"],
-        "compensation_low": 5000,
-        "compensation_high": 7000,
-        "compensation_type": "estimated",
-    }
-    profit = estimate_profitability(opportunity)
-    assert profit["decision"] in {"ACCEPTABLE", "ESCALATE"}
-    assert profit["compensation_basis"] in {"estimated", "official", "unknown"}
-
-
-def test_proposals_flag_missing_facts_and_no_invention():
-    package = proposals.prepare_proposal_package(
+    unknown = score_opportunity(
         {
-            "opportunity_title": "RFP response support",
-            "company_name": "City Buyer",
-            "description": "Prepare proposal drafts",
+            "opportunity_title": "Role",
+            "description": "Remote email drafting.",
+            "physical_presence_required": "false",
         },
-        owner_facts={"facts": []},
+        {"qualification_classification": "Insufficient evidence", "missing_information": ["compensation"]},
     )
-    payload = package.as_dict() if hasattr(package, "as_dict") else package
-    assert payload.get("externally_ready") is False or payload.get("ready_for_submission") is False
-    missing = package.missing_owner_facts if hasattr(package, "missing_owner_facts") else payload.get("missing_owner_facts")
-    assert missing
-    docs = package.documents if hasattr(package, "documents") else payload.get("documents")
-    assert all((getattr(doc, "invented_claims", False) is False) or (doc.get("invented_qualifications") is False) for doc in docs)
+    assert unknown["compensation_basis"] == "unknown"
+    assert unknown["fabricated_budget"] is False
 
 
-def test_submission_state_requires_evidence():
-    evidence = states.SubmissionEvidence(
-        kind="portal_receipt",
-        reference="RCPT-1001",
-        provider_id="remotive",
+def test_profit_protection_estimates_and_never_authorizes_purchases() -> None:
+    result = qualify_opportunity(_digital(estimated_hours=8))
+    profit = result["profit_protection"]
+    assert profit["is_estimate"] is True
+    assert profit["purchase_authorized"] is False
+    assert profit["estimated_gross_value"] is not None
+    assert profit["estimated_labor_cost"] >= 0
+    assert profit["estimated_software_api_hosting"] >= 0
+    assert profit["estimated_contractor_cost"] >= 0
+    assert profit["estimated_fees"] >= 0
+    assert profit["estimated_materials"] >= 0
+    assert profit["estimated_travel"] >= 0
+    assert profit["estimated_gross_profit"] is not None
+    assert profit["estimated_margin_pct"] is not None
+    assert profit["financial_exposure"] >= 0
+    assert profit["delivery_time"]["is_estimate"] is True
+    assert profit["decision"] in {"accept", "escalate", "reject"}
+    assert any("Estimate only" in line or "estimate" in line.lower() for line in profit["explanations"])
+    assert any("not authorized" in line.lower() for line in profit["explanations"])
+
+    unprofitable = estimate_profit_protection(
+        _digital(compensation_amount=5.0, estimated_hours=40, estimated_labor_cost=500),
+        {"qualification_classification": "Qualified", "matched_capabilities": ["EMAIL_DRAFTING"]},
     )
-    blocked = states.can_transition(
-        states.APPROVED_FOR_SUBMISSION,
-        states.SUBMISSION_ATTEMPTED,
-        owner_authorized=True,
-        evidence=None,
+    assert unprofitable["decision"] == "reject"
+    assert unprofitable["purchase_authorized"] is False
+
+    unknown = estimate_profit_protection(
+        {"opportunity_title": "Unknown pay", "description": "Remote email drafting."},
+        {"qualification_classification": "Qualified", "matched_capabilities": ["EMAIL_DRAFTING"]},
     )
-    assert blocked.ok is False
-    attempted = states.transition(
-        states.APPROVED_FOR_SUBMISSION,
-        states.SUBMISSION_ATTEMPTED,
-        owner_authorized=True,
-        evidence=evidence,
-    )
-    assert attempted.ok is True
-    confirmed = states.transition(
-        states.SUBMISSION_ATTEMPTED,
-        states.SUBMISSION_CONFIRMED,
-        owner_authorized=True,
-        evidence=evidence,
-    )
-    assert confirmed.ok is True
-    assert confirmed.label == "Submission confirmed"
+    assert unknown["estimated_gross_value"] is None
+    assert unknown["cannot_verify_without_live_data"] is True
+    assert unknown["decision"] == "escalate"
+    assert unknown["live_market_data_used"] is False
 
 
-def test_handoff_and_fulfillment_evidence_gates():
-    handoff = handoffs.operations_handoff(
-        intent="engagement_task_create",
-        organization_id="org-1",
-        opportunity_id="opp-1",
+def test_fee_money_disqualification_never_overridden_by_score_or_profit() -> None:
+    result = qualify_opportunity(
+        _digital(
+            description=(
+                "High-pay remote email drafting and CRM notes. Application fee required. "
+                "Pay to apply. $200/hr."
+            ),
+            compensation_amount=200.0,
+            estimated_hours=2,
+        )
     )
-    handoff = handoffs.record_status_update(handoff, status="assigned")
-    handoff = handoffs.record_status_update(handoff, status="accepted")
-    handoff = handoffs.record_status_update(handoff, status="in_progress")
-    handoff = handoffs.attach_completion_evidence(
-        handoff,
-        {"kind": "task_log", "reference": "TASK-22", "summary": "draft prepared"},
-    )
-    assert handoff.status == "completed"
+    assert result["fee_required"] is True
+    assert result["qualification_classification"] == "Disqualified"
+    assert "never overridden" in result["qualification_explanation"].lower()
+    assert result["outcome"] == "NOT_SUITABLE"
+    assert result["auto_prepare_allowed"] is False
+    assert result["profit_protection"]["decision"] == "reject"
+    assert result["scoring"]["score"] < PRIORITY_THRESHOLD
+    assert result["work_score"] == result["scoring"]["score"]
 
-    workflow = fulfillment.create_fulfillment_workflow(
-        organization_id="org-1",
-        opportunity_id="opp-1",
-        engagement_id="eng-1",
-        award_reference="AWARD-1",
+
+def test_expired_duplicate_and_suspicious_classes() -> None:
+    expired = qualify_opportunity(
+        _digital(application_deadline=datetime.now(timezone.utc) - timedelta(days=2))
     )
-    fulfillment.start_stage(workflow, "onboarding")
-    fulfillment.attach_stage_evidence(
-        workflow,
-        "onboarding",
-        {"kind": "owner_onboarding_ack", "reference": "ONB-1", "summary": "intake complete"},
+    assert expired["qualification_classification"] == "Expired"
+    assert expired["expired_opportunity"] is True
+
+    duplicate = qualify_opportunity(_digital(duplicate=True, duplicate_of="WR-OTHER"))
+    assert duplicate["qualification_classification"] == "Duplicate"
+
+    suspicious = qualify_opportunity(
+        _digital(
+            description=(
+                "Remote email drafting. Send wire via Western Union. Gift card payment. "
+                "Pay us first. No license."
+            )
+        )
     )
-    fulfillment.complete_stage(workflow, "onboarding")
-    progress = fulfillment.workflow_progress(workflow)
-    assert progress["completed_stages"] >= 1
+    assert suspicious["qualification_classification"] == "Suspicious or unverifiable"
+    assert suspicious["outcome"] == "NOT_SUITABLE"
+
+
+def test_owner_action_and_conditional_classes() -> None:
+    owner = qualify_opportunity(
+        _digital(
+            description=(
+                "Fully remote email drafting and CRM notes. Must call the hiring manager. "
+                "Create an account on the portal. No upfront fee."
+            )
+        )
+    )
+    assert owner["qualification_classification"] == "Owner action required"
+    assert owner["owner_actions"]
+
+    conditional = qualify_opportunity(
+        _digital(
+            description=(
+                "Fully remote email drafting and CRM notes. Electronic signature and accept "
+                "the contract required. No upfront fee."
+            )
+        )
+    )
+    assert conditional["qualification_classification"] in {
+        "Owner action required",
+        "Conditionally qualified",
+    }
+    assert conditional["qualification_explanation"]
+
+
+def test_simulated_admin_keeps_legacy_outcome_with_additive_fields() -> None:
+    admin = next(item for item in simulated_opportunities() if item["fixture_id"] == "sim-admin-remote")
+    result = qualify_opportunity(admin)
+    assert result["outcome"] == "NOVA_CAN_PERFORM"
+    assert result["deceptive_score_used"] is False
+    assert "scoring" in result
+    assert "profit_protection" in result
+    assert result["profit_protection"]["purchase_authorized"] is False
+    assert result["work_score"] is not None

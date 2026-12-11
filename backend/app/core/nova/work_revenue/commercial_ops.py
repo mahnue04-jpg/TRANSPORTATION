@@ -31,7 +31,6 @@ def discover_qualify_and_prepare(
     proposals = []
     pipeline_rows = discovery.get("pipeline_opportunities") or discovery.get("opportunities") or []
     for opportunity in pipeline_rows:
-        # Support both NormalizedOpportunity.as_dict and to_pipeline_dict shapes.
         if "opportunity_title" not in opportunity and opportunity.get("title"):
             opportunity = {
                 **opportunity,
@@ -39,20 +38,28 @@ def discover_qualify_and_prepare(
                 "company_name": opportunity.get("buyer_name") or opportunity.get("company_name"),
             }
         qualification = qualify_opportunity(opportunity)
+        classification = qualification.get("qualification_classification")
+        score = qualification.get("work_score")
         row = {
             "opportunity": opportunity,
             "qualification": qualification,
-            "commercial_class": qualification.get("commercial_class"),
-            "score": (qualification.get("opportunity_score") or {}).get("score"),
-            "priority_candidate": (qualification.get("opportunity_score") or {}).get("priority_candidate"),
+            "commercial_class": classification,
+            "qualification_classification": classification,
+            "score": score,
+            "priority_candidate": (qualification.get("scoring") or {}).get("priority_candidate"),
             "profit_decision": (qualification.get("profit_protection") or {}).get("decision"),
         }
         qualified_rows.append(row)
         if (
             len(proposals) < max_prepare
-            and qualification.get("commercial_class")
-            in {"Qualified", "Conditionally qualified", "Subcontract opportunity", "Owner action required"}
-            and (qualification.get("opportunity_score") or {}).get("score", 0) >= 6.0
+            and classification
+            in {
+                "Qualified",
+                "Conditionally qualified",
+                "Subcontract opportunity",
+                "Owner action required",
+            }
+            and float(score or 0) >= 6.0
         ):
             package = prepare_proposal_package(opportunity, owner_facts=owner_facts)
             package_payload = package.as_dict() if hasattr(package, "as_dict") else package
@@ -108,8 +115,9 @@ def enterprise_dashboard_work_revenue_snapshot(summary: dict[str, Any] | None = 
         "scheduler_history": scheduler.get("history") or [],
         "scheduler_heartbeat_fabricated_on_refresh": False,
         "last_execution": (scheduler.get("history") or [{}])[0].get("updated_at") if scheduler.get("history") else None,
-        "next_scheduled_execution": summary.get("next_scheduled_execution"),
-        "worker_failures": summary.get("worker_failures"),
+        "next_scheduled_execution": summary.get("next_scheduled_execution")
+        or scheduler.get("next_expected_at"),
+        "worker_failures": summary.get("worker_failures") or scheduler.get("failure_count"),
         "verified_revenue": summary.get("verified_revenue"),
         "estimated_pipeline_value": summary.get("estimated_pipeline_value"),
         "awarded_contract_value": summary.get("awarded_contract_value"),

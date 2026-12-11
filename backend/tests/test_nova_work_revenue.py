@@ -166,18 +166,22 @@ def test_qualification_digital_physical_credential_and_missing() -> None:
     admin_q = qualify_opportunity(admin)
     assert admin_q["outcome"] == "NOVA_CAN_PERFORM"
     assert admin_q["deceptive_score_used"] is False
+    assert admin_q["qualification_classification"] == "Qualified"
     warehouse_q = qualify_opportunity(warehouse)
     assert warehouse_q["physical_presence_required"] == "true"
     assert warehouse_q["outcome"] in {"HUMAN_REQUIRED", "NOT_SUITABLE"}
+    assert warehouse_q["qualification_classification"] in {"Disqualified", "Subcontract opportunity", "Owner action required"}
     rn_q = qualify_opportunity(rn)
     assert rn_q["licenses_required"] is True
     assert rn_q["outcome"] in {"HUMAN_REQUIRED", "NOT_SUITABLE"}
     missing_q = qualify_opportunity(missing)
     assert missing_q["outcome"] == "INSUFFICIENT_INFORMATION"
     assert "description" in missing_q["missing_information"]
+    assert missing_q["qualification_classification"] == "Insufficient evidence"
     driver_q = qualify_opportunity(driver)
     assert driver_q["driving_required"] is True
     assert driver_q["outcome"] == "NOT_SUITABLE"
+    assert driver_q["qualification_classification"] == "Disqualified"
     cpa = {
         "opportunity_title": "Remote CPA",
         "description": "Licensed CPA required for audit opinions.",
@@ -190,6 +194,97 @@ def test_qualification_digital_physical_credential_and_missing() -> None:
     cpa_q = qualify_opportunity(cpa)
     assert cpa_q["licenses_required"] is True
     assert cpa_q["outcome"] in {"HUMAN_REQUIRED", "NOT_SUITABLE"}
+    assert cpa_q["qualification_classification"] in {"Disqualified", "Insufficient evidence", "Owner action required"}
+
+
+def test_qualification_classes_for_fees_education_credentials_subcontract_and_missing() -> None:
+    fee = qualify_opportunity(
+        {
+            "opportunity_title": "Remote writer",
+            "company_name": "Fee Co",
+            "description": "Email drafting. Application fee required. Pay to apply.",
+            "skills_required": ["email"],
+            "physical_presence_required": "false",
+            "compensation_type": "hourly",
+            "compensation_amount": 50,
+        }
+    )
+    assert fee["fee_required"] is True
+    assert fee["qualification_classification"] == "Disqualified"
+    assert fee["outcome"] == "NOT_SUITABLE"
+    assert "never overridden" in fee["qualification_explanation"].lower()
+
+    physical = qualify_opportunity(
+        {
+            "opportunity_title": "On-site clerk",
+            "description": "On-site warehouse associate. Forklift and heavy lifting required every shift.",
+            "skills_required": ["forklift"],
+            "physical_presence_required": "true",
+            "compensation_type": "hourly",
+            "compensation_amount": 18,
+        }
+    )
+    assert physical["physical_presence_required"] == "true"
+    assert physical["qualification_classification"] in {"Disqualified", "Subcontract opportunity", "Owner action required"}
+    assert physical["qualification_explanation"]
+
+    education = qualify_opportunity(
+        {
+            "opportunity_title": "Remote analyst",
+            "description": "Remote research and reporting. Bachelor's degree required. No upfront fee.",
+            "skills_required": ["research", "reporting"],
+            "physical_presence_required": "false",
+            "compensation_type": "hourly",
+            "compensation_amount": 35,
+        }
+    )
+    assert education["education_required"] is True
+    assert "verified_education" in education["missing_information"]
+    assert education["qualification_classification"] in {"Insufficient evidence", "Conditionally qualified", "Owner action required"}
+
+    credentials = qualify_opportunity(
+        {
+            "opportunity_title": "Remote licensed advisor",
+            "description": "Remote reporting. Professional license required.",
+            "skills_required": ["reporting"],
+            "credentials_required": ["PE license"],
+            "physical_presence_required": "false",
+            "compensation_type": "hourly",
+            "compensation_amount": 70,
+        }
+    )
+    assert "verified_credentials" in credentials["missing_information"]
+    assert credentials["qualification_classification"] in {"Insufficient evidence", "Disqualified", "Owner action required"}
+
+    missing = qualify_opportunity(
+        {
+            "opportunity_title": "Unknown role",
+            "description": "",
+            "physical_presence_required": "unknown",
+        }
+    )
+    assert missing["qualification_classification"] == "Insufficient evidence"
+    assert missing["outcome"] == "INSUFFICIENT_INFORMATION"
+
+    subcontract = qualify_opportunity(
+        {
+            "opportunity_title": "Subcontract support",
+            "company_name": "Prime Co",
+            "description": (
+                "Small business subcontracting opportunity. Subcontractor will prepare email drafts "
+                "and CRM notes for the prime contractor. On-site kickoff required. No upfront fee."
+            ),
+            "skills_required": ["email", "crm"],
+            "physical_presence_required": "true",
+            "compensation_type": "hourly",
+            "compensation_amount": 45,
+        }
+    )
+    assert subcontract["subcontract_signal"] is True
+    assert subcontract["qualification_classification"] in {"Subcontract opportunity", "Owner action required", "Disqualified"}
+    assert subcontract["qualification_explanation"]
+    assert subcontract["scoring"]["score"] < 10
+    assert subcontract["profit_protection"]["purchase_authorized"] is False
 
 
 def test_dashboard_keeps_insufficient_information_out_of_primary_inbox(client: TestClient) -> None:

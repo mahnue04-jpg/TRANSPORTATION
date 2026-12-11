@@ -6,9 +6,35 @@ from typing import Any
 
 from app.core.nova.work_revenue.capability_classification import classify_opportunity_capability
 from app.core.nova.work_revenue.capability_registry import nova_supported_ids
+from app.core.nova.work_revenue.eligibility_guard import expired as deadline_expired
+from app.core.nova.work_revenue.profit_protection import estimate_profit_protection
+from app.core.nova.work_revenue.scoring import (
+    CLASS_CONDITIONAL,
+    CLASS_DISQUALIFIED,
+    CLASS_DUPLICATE,
+    CLASS_EXPIRED,
+    CLASS_INSUFFICIENT,
+    CLASS_OWNER_ACTION,
+    CLASS_QUALIFIED,
+    CLASS_SUBCONTRACT,
+    CLASS_SUSPICIOUS,
+    score_opportunity,
+)
 from app.core.nova.work_revenue.verified_profile import has_verified_credential
 
 OWNER_INPUT_REQUIRED = "[OWNER INPUT REQUIRED]"
+
+QUALIFICATION_CLASSIFICATIONS = (
+    CLASS_QUALIFIED,
+    CLASS_CONDITIONAL,
+    CLASS_SUBCONTRACT,
+    CLASS_OWNER_ACTION,
+    CLASS_INSUFFICIENT,
+    CLASS_DISQUALIFIED,
+    CLASS_EXPIRED,
+    CLASS_DUPLICATE,
+    CLASS_SUSPICIOUS,
+)
 
 _PHYSICAL_RE = re.compile(
     r"\b(on[- ]site|in[- ]person|warehouse|forklift|heavy lifting|stand for|retail store|"
@@ -51,6 +77,32 @@ _EMPLOYEE_RE = re.compile(r"\b(w-2|w2 employee|full[- ]time employee|must be an 
 _EQUIPMENT_RE = re.compile(r"\b(company vehicle|forklift|provided laptop|own tools|ppe required)\b", re.I)
 _SENSITIVE_RE = re.compile(r"\b(phi\b|hipaa|ssn|social security|confidential client data|credit card)\b", re.I)
 _INSURANCE_RE = re.compile(r"\b(professional liability|e&o insurance|workers.? comp|coi\b)\b", re.I)
+_FEE_RE = re.compile(
+    r"\b(application fee|upfront fee|pay to apply|pay-to-apply|membership fee|paid membership|"
+    r"pay to access|registration fee|training fee|deposit required|paid connects|"
+    r"connects to apply|buy connects|purchase required to apply)\b",
+    re.I,
+)
+_FEE_NEGATION_RE = re.compile(
+    r"\b(no (upfront|application) fee|no fee to apply|without (an )?application fee|"
+    r"no paid connects|no membership fee)\b",
+    re.I,
+)
+_EDUCATION_RE = re.compile(
+    r"\b(phd required|md required|bachelor'?s degree required|master'?s degree required|"
+    r"degree required|must have a bachelor|accredited degree required|diploma required)\b",
+    re.I,
+)
+_SUBCONTRACT_RE = re.compile(
+    r"\b(subcontract(?:ing|or|ed)?|prime contractor|set[- ]aside subcontract|"
+    r"small business subcontracting|vendor of a vendor|pass[- ]through work)\b",
+    re.I,
+)
+_SUSPICIOUS_RE = re.compile(
+    r"\b(send wire|western union|gift card payment|crypto only payment|pay us first|"
+    r"guaranteed income with no work|wire transfer fee|processing fee to receive payment)\b",
+    re.I,
+)
 
 _DIGITAL_SKILL_MAP = {
     "email": "EMAIL_DRAFTING",
@@ -110,6 +162,157 @@ def _flag(pattern: re.Pattern[str], text: str) -> bool:
     return bool(pattern.search(text or ""))
 
 
+def _fee_required(text: str, opportunity: dict[str, Any]) -> bool:
+    if opportunity.get("fee_required") is True or opportunity.get("upfront_fee_required") is True:
+        return True
+    if opportunity.get("fee_required") is False or opportunity.get("upfront_fee_required") is False:
+        return False
+    if _flag(_FEE_NEGATION_RE, text):
+        return False
+    try:
+        from app.core.nova.work_revenue.capability_first_discovery import upfront_fee_required
+
+        if upfront_fee_required(opportunity):
+            return True
+    except ImportError:
+        pass
+    return _flag(_FEE_RE, text)
+
+
+def _is_duplicate(opportunity: dict[str, Any]) -> bool:
+    if opportunity.get("duplicate") is True or opportunity.get("is_duplicate") is True:
+        return True
+    if opportunity.get("duplicate_of"):
+        return True
+    return str(opportunity.get("duplicate_status") or "").strip().lower() in {"duplicate", "true", "yes"}
+
+
+def _is_expired(opportunity: dict[str, Any]) -> bool:
+    if opportunity.get("expired") is True:
+        return True
+    deadline = opportunity.get("application_deadline") or opportunity.get("deadline") or opportunity.get("expires_at")
+    return deadline_expired(deadline)
+
+
+def _education_required(text: str, opportunity: dict[str, Any]) -> bool:
+    if opportunity.get("education_required") is True:
+        return True
+    degrees = opportunity.get("education_required") or opportunity.get("degrees_required") or []
+    if isinstance(degrees, (list, tuple)) and degrees:
+        return True
+    return _flag(_EDUCATION_RE, text)
+
+
+def _classify_qualification(
+    *,
+    opportunity: dict[str, Any],
+    outcome: str,
+    text: str,
+    duties: str,
+    physical: str,
+    missing: list[str],
+    unique_actions: list[str],
+    matched_caps: list[str],
+    fee_required: bool,
+    education_required: bool,
+    subcontract_signal: bool,
+    suspicious: bool,
+    eligibility_decision: str,
+    reasons: list[str],
+) -> tuple[str, str]:
+    """Map evidence to an extended classification. Fail closed for money."""
+    if fee_required:
+        explanation = (
+            "Disqualified: listing requires an upfront fee, paid membership, or pay-to-apply path. "
+            "Mandatory money disqualification is never overridden."
+        )
+        return CLASS_DISQUALIFIED, explanation
+    if suspicious:
+        explanation = (
+            "Suspicious or unverifiable: scam-like payment or unverifiable money signals were detected."
+        )
+        return CLASS_SUSPICIOUS, explanation
+    if _is_duplicate(opportunity):
+        explanation = "Duplicate: this opportunity is marked as a duplicate of an existing record."
+        return CLASS_DUPLICATE, explanation
+    if _is_expired(opportunity):
+        explanation = "Expired: the application deadline or expiration has passed."
+        return CLASS_EXPIRED, explanation
+    if eligibility_decision == "fail_closed":
+        explanation = (
+            "Disqualified: mandatory owner eligibility failed closed. "
+            + (reasons[0] if reasons else "See eligibility explanations.")
+        )
+        return CLASS_DISQUALIFIED, explanation
+    if outcome == "NOT_SUITABLE" or outcome == "PROHIBITED":
+        explanation = (
+            "Disqualified: work is outside Nova scope or prohibited "
+            f"(outcome={outcome})."
+        )
+        return CLASS_DISQUALIFIED, explanation
+    if not str(opportunity.get("description") or "").strip() or (
+        "description" in missing and not matched_caps
+    ):
+        explanation = "Insufficient evidence: duties/description are missing, so qualification cannot be confirmed."
+        return CLASS_INSUFFICIENT, explanation
+    if physical == "unknown" or "physical_presence_required" in missing:
+        explanation = "Insufficient evidence: physical-presence requirement is unknown."
+        return CLASS_INSUFFICIENT, explanation
+    if "verified_credentials" in missing or (education_required and "verified_education" in missing):
+        explanation = (
+            "Insufficient evidence: required credentials or education are not present in the verified profile."
+        )
+        return CLASS_INSUFFICIENT, explanation
+    if education_required and outcome in {"HUMAN_REQUIRED", "INSUFFICIENT_INFORMATION"}:
+        explanation = (
+            "Insufficient evidence: formal education requirements cannot be verified from the owner profile."
+        )
+        return CLASS_INSUFFICIENT, explanation
+    if outcome == "INSUFFICIENT_INFORMATION":
+        explanation = "Insufficient evidence: important requirements are missing or unverified."
+        return CLASS_INSUFFICIENT, explanation
+    if physical == "true" and not matched_caps and outcome in {"HUMAN_REQUIRED", "NOT_SUITABLE"}:
+        explanation = (
+            "Disqualified: physical presence is required and no Nova-capable digital work split was evidenced."
+        )
+        return CLASS_DISQUALIFIED, explanation
+    if subcontract_signal and (
+        outcome in {"HUMAN_REQUIRED", "NOVA_WITH_OWNER_REVIEW"} or physical == "true" or unique_actions
+    ):
+        explanation = (
+            "Subcontract opportunity: listing signals subcontract/pass-through work that may fit an "
+            "owner-approved subcontract path rather than direct Nova performance."
+        )
+        return CLASS_SUBCONTRACT, explanation
+    if physical == "true" and matched_caps and outcome == "HUMAN_REQUIRED":
+        explanation = (
+            "Subcontract opportunity: physical presence is required, but digital prep tasks match Nova "
+            "capabilities for a human/subcontract delivery path."
+        )
+        return CLASS_SUBCONTRACT, explanation
+    if outcome == "HUMAN_REQUIRED" or (
+        unique_actions and outcome in {"NOVA_WITH_OWNER_REVIEW", "HUMAN_REQUIRED"}
+    ):
+        explanation = (
+            "Owner action required: qualification depends on owner participation "
+            f"({', '.join(unique_actions[:4]) or 'human-required gates'})."
+        )
+        return CLASS_OWNER_ACTION, explanation
+    if outcome == "NOVA_WITH_OWNER_REVIEW":
+        explanation = (
+            "Conditionally qualified: Nova can prepare digital work, but owner review remains mandatory."
+        )
+        return CLASS_CONDITIONAL, explanation
+    if outcome == "NOVA_CAN_PERFORM":
+        explanation = (
+            "Qualified: matched authorized digital capabilities with no mandatory money, physical, "
+            "license, or eligibility blockers."
+        )
+        return CLASS_QUALIFIED, explanation
+    explanation = "Insufficient evidence: unable to confirm qualification without guessing."
+    return CLASS_INSUFFICIENT, explanation
+
+
 def qualify_opportunity(opportunity: dict[str, Any]) -> dict[str, Any]:
     text = _blob(opportunity)
     duties = _duty_text(opportunity)
@@ -160,6 +363,27 @@ def qualify_opportunity(opportunity: dict[str, Any]) -> dict[str, Any]:
     if credentials and unverified_credentials:
         missing.append("verified_credentials")
         reasons.append("Required credentials are not present in the verified profile.")
+
+    fee_required = _fee_required(text, opportunity)
+    education_required = _education_required(text, opportunity)
+    subcontract_signal = _flag(_SUBCONTRACT_RE, text) or _flag(_SUBCONTRACT_RE, duties)
+    suspicious = _flag(_SUSPICIOUS_RE, text)
+    if fee_required:
+        reasons.append("requires upfront fee or pay-to-apply")
+        missing.append("fee_disallowed")
+    if education_required:
+        verified_education = opportunity.get("verified_education") or opportunity.get("education_verified")
+        if not verified_education:
+            missing.append("verified_education")
+            reasons.append("Required education is not present in the verified profile.")
+    if subcontract_signal:
+        reasons.append("signals subcontract opportunity")
+    if suspicious:
+        reasons.append("suspicious or unverifiable payment signals")
+    if _is_duplicate(opportunity):
+        reasons.append("duplicate opportunity")
+    if _is_expired(opportunity):
+        reasons.append("opportunity expired")
 
     if driving:
         human_tasks.append("Driving / vehicle operation")
@@ -326,9 +550,31 @@ def qualify_opportunity(opportunity: dict[str, Any]) -> dict[str, Any]:
         and description
         and str(opportunity.get("physical_presence_required") or "").lower() == "false"
         and not opportunity.get("credentials_required")
+        and not fee_required
+        and not suspicious
     ):
         outcome = "NOVA_CAN_PERFORM"
         reasons.append("Duties are digital and vendor-compatible. The job title did not control this decision.")
+
+    # Mandatory money / integrity gates override any optimistic capability match.
+    if fee_required:
+        outcome = "NOT_SUITABLE"
+        nova_share = "none"
+        reasons.append("Mandatory money disqualification: upfront fee or pay-to-apply is never overridden.")
+    elif suspicious:
+        outcome = "NOT_SUITABLE"
+        nova_share = "none"
+        reasons.append("Suspicious or unverifiable payment signals fail closed.")
+    elif _is_expired(opportunity):
+        if outcome in {"NOVA_CAN_PERFORM", "NOVA_WITH_OWNER_REVIEW"}:
+            outcome = "NOT_SUITABLE"
+            nova_share = "none"
+        reasons.append("Opportunity deadline has passed.")
+    elif _is_duplicate(opportunity):
+        if outcome in {"NOVA_CAN_PERFORM", "NOVA_WITH_OWNER_REVIEW"}:
+            outcome = "NOT_SUITABLE"
+            nova_share = "none"
+        reasons.append("Duplicate opportunity cannot be freshly qualified as unique demand.")
 
     unique_actions = list(dict.fromkeys(owner_actions))
     unique_reasons = list(dict.fromkeys(reasons)) or ["Qualification completed without a deceptive numeric score."]
@@ -336,6 +582,8 @@ def qualify_opportunity(opportunity: dict[str, Any]) -> dict[str, Any]:
         unique_reasons.append("requires owner approval")
     if driving or regulated:
         lifecycle = "PROHIBITED"
+    elif fee_required or suspicious:
+        lifecycle = "NOT_SUPPORTED"
     elif outcome == "NOT_SUITABLE":
         lifecycle = "NOT_SUPPORTED"
     elif outcome == "HUMAN_REQUIRED" and unique_actions:
@@ -428,30 +676,88 @@ def qualify_opportunity(opportunity: dict[str, Any]) -> dict[str, Any]:
         "owner_review_reason": capability["owner_review_reason"],
         "capability_registry_matches": capability["capability_registry_matches"],
         "owner_review_needed": capability["owner_review_needed"],
-        "auto_prepare_allowed": capability["auto_prepare_allowed"],
+        "auto_prepare_allowed": capability["auto_prepare_allowed"] and not fee_required and not suspicious,
         "title_used_for_decision": False,
+        "fee_required": fee_required,
+        "upfront_fee_required": fee_required,
+        "education_required": education_required,
+        "subcontract_signal": subcontract_signal,
+        "suspicious_or_unverifiable": suspicious,
+        "duplicate_opportunity": _is_duplicate(opportunity),
+        "expired_opportunity": _is_expired(opportunity),
     }
-    from app.core.nova.work_revenue.commercial_classification import classify_commercial
     from app.core.nova.work_revenue.international_match import attach_owner_eligibility
-    from app.core.nova.work_revenue.profit_protection import estimate_profitability
-    from app.core.nova.work_revenue.scoring import score_opportunity
 
-    enriched = attach_owner_eligibility(opportunity, result)
-    commercial = classify_commercial(opportunity, enriched)
-    enriched["commercial_class"] = commercial["commercial_class"]
-    enriched["commercial_class_explanation"] = commercial["explanation"]
-    enriched["commercial_class_explanations"] = commercial["explanations"]
-    profit = estimate_profitability(opportunity, qualification=enriched)
-    enriched["profit_protection"] = profit
-    scoring = score_opportunity(opportunity, qualification=enriched, profit=profit)
-    enriched["opportunity_score"] = scoring
-    # Attractive compensation never overrides mandatory disqualification.
-    if commercial["commercial_class"] in {
-        "Disqualified",
-        "Expired",
-        "Duplicate",
-        "Suspicious or unverifiable",
-    }:
-        scoring["priority_candidate"] = False
-        enriched["opportunity_score"] = scoring
-    return enriched
+    merged = attach_owner_eligibility(opportunity, result)
+    classification, class_explanation = _classify_qualification(
+        opportunity=opportunity,
+        outcome=str(merged.get("outcome") or outcome),
+        text=text,
+        duties=duties,
+        physical=str(merged.get("physical_presence_required") or physical),
+        missing=list(merged.get("missing_information") or missing),
+        unique_actions=list(merged.get("owner_actions") or unique_actions),
+        matched_caps=list(merged.get("matched_capabilities") or matched_caps),
+        fee_required=fee_required,
+        education_required=education_required,
+        subcontract_signal=subcontract_signal,
+        suspicious=suspicious,
+        eligibility_decision=str(merged.get("eligibility_decision") or ""),
+        reasons=list(merged.get("reasons") or unique_reasons),
+    )
+    # Money disqualification is absolute even if another layer rewrote outcome.
+    if fee_required:
+        classification = CLASS_DISQUALIFIED
+        class_explanation = (
+            "Disqualified: listing requires an upfront fee, paid membership, or pay-to-apply path. "
+            "Mandatory money disqualification is never overridden."
+        )
+        merged["outcome"] = "NOT_SUITABLE"
+        merged["lifecycle_outcome"] = "NOT_SUPPORTED"
+        merged["decision"] = "NOT_SUITABLE"
+        merged["auto_prepare_allowed"] = False
+        merged["nova_task_share"] = "none"
+
+    merged["qualification_classification"] = classification
+    merged["qualification_explanation"] = class_explanation
+    reasons_out = list(merged.get("reasons") or [])
+    if class_explanation not in reasons_out:
+        reasons_out = [class_explanation] + reasons_out
+    merged["reasons"] = reasons_out
+    merged["reason_codes"] = list(dict.fromkeys(reasons_out))
+
+    # Profit and scoring are additive. They never override mandatory money
+    # disqualification, and they do not rewrite legacy outcome codes.
+    profit = estimate_profit_protection(opportunity, merged)
+    merged["profit_protection"] = profit
+    if profit.get("decision") == "reject" and classification == CLASS_QUALIFIED and not fee_required:
+        # Keep legacy outcome; surface profit rejection through classification + fields.
+        classification = CLASS_OWNER_ACTION
+        class_explanation = (
+            "Owner action required: estimated economics did not clear profit protection. "
+            "Purchases are not authorized. Estimates only."
+        )
+        merged["qualification_classification"] = classification
+        merged["qualification_explanation"] = class_explanation
+        if class_explanation not in merged["reasons"]:
+            merged["reasons"] = [class_explanation] + list(merged["reasons"])
+            merged["reason_codes"] = list(dict.fromkeys(merged["reasons"]))
+    elif profit.get("decision") == "escalate" and classification == CLASS_QUALIFIED:
+        classification = CLASS_CONDITIONAL
+        class_explanation = (
+            "Conditionally qualified: work may fit, but estimated profit/exposure needs owner review. "
+            "Estimates only; purchases are not authorized."
+        )
+        merged["qualification_classification"] = classification
+        merged["qualification_explanation"] = class_explanation
+        if class_explanation not in merged["reasons"]:
+            merged["reasons"] = [class_explanation] + list(merged["reasons"])
+            merged["reason_codes"] = list(dict.fromkeys(merged["reasons"]))
+
+    scoring = score_opportunity(opportunity, merged)
+    merged["scoring"] = scoring
+    merged["work_score"] = scoring["score"]
+    merged["work_score_band"] = scoring["priority_band"]
+    merged["compensation_basis"] = scoring["compensation_basis"]
+    merged["deceptive_score_used"] = False
+    return merged
