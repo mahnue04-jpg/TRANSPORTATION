@@ -53,3 +53,4 @@ phase*_*.json
 phase*_*.txt
 diff_output.txt
 final_json_output.txt
+.venv/

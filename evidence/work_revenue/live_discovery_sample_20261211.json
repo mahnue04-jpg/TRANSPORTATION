@@ -1,0 +1,75 @@
+{
+  "captured_at": "2026-12-11T07:50:00Z",
+  "auto_submitted": false,
+  "buyers_contacted": false,
+  "sources_selected": ["contractor_boards", "international"],
+  "source_statuses": {
+    "contractor_boards": {
+      "status": "OK",
+      "message": "Retrieved 5 board listing(s) (contract=10, employment=4, owner_interview=0, excluded_fee_listings=filtered).",
+      "result_count": 5,
+      "auth_required": false,
+      "duration_ms": 93
+    },
+    "international": {
+      "status": "NO_RESULTS",
+      "message": "World Bank returned no matching public notices. UNGM auth required for UNGM listings.",
+      "result_count": 0,
+      "auth_required": false,
+      "duration_ms": 134
+    }
+  },
+  "deduped_count": 5,
+  "qualified_sample": [
+    {
+      "title": "Inside Sales Contractor",
+      "buyer": "Credit Wellness, LLC",
+      "commercial_class": "Insufficient evidence",
+      "score": 4.24,
+      "priority": false,
+      "compensation_basis": "unknown",
+      "profit_decision": "ESCALATE"
+    },
+    {
+      "title": "Freelance Writer",
+      "buyer": "IAPWE",
+      "commercial_class": "Insufficient evidence",
+      "score": 4.15,
+      "priority": false,
+      "compensation_basis": "unknown",
+      "profit_decision": "ESCALATE"
+    },
+    {
+      "title": "Freelance Copywriter",
+      "buyer": "Coalition Technologies",
+      "commercial_class": "Insufficient evidence",
+      "score": 4.23,
+      "priority": false,
+      "compensation_basis": "unknown",
+      "profit_decision": "ESCALATE"
+    },
+    {
+      "title": "Full-Stack Developer",
+      "buyer": "Fluence International, Inc.",
+      "commercial_class": "Insufficient evidence",
+      "score": 4.24,
+      "priority": false,
+      "compensation_basis": "unknown",
+      "profit_decision": "ESCALATE"
+    },
+    {
+      "title": "Produktspezialist:in (German-speaking)",
+      "buyer": "Creative Force",
+      "commercial_class": "Insufficient evidence",
+      "score": 4.23,
+      "priority": false,
+      "compensation_basis": "unknown",
+      "profit_decision": "ESCALATE"
+    }
+  ],
+  "notes": [
+    "No listing was marked Qualified from keywords alone.",
+    "No submissions or buyer contacts were made.",
+    "SAM.gov / MN SWIFT / UNGM remain credential-gated."
+  ]
+}

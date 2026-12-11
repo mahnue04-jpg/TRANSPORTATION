@@ -431,6 +431,27 @@ def qualify_opportunity(opportunity: dict[str, Any]) -> dict[str, Any]:
         "auto_prepare_allowed": capability["auto_prepare_allowed"],
         "title_used_for_decision": False,
     }
+    from app.core.nova.work_revenue.commercial_classification import classify_commercial
     from app.core.nova.work_revenue.international_match import attach_owner_eligibility
+    from app.core.nova.work_revenue.profit_protection import estimate_profitability
+    from app.core.nova.work_revenue.scoring import score_opportunity
 
-    return attach_owner_eligibility(opportunity, result)
+    enriched = attach_owner_eligibility(opportunity, result)
+    commercial = classify_commercial(opportunity, enriched)
+    enriched["commercial_class"] = commercial["commercial_class"]
+    enriched["commercial_class_explanation"] = commercial["explanation"]
+    enriched["commercial_class_explanations"] = commercial["explanations"]
+    profit = estimate_profitability(opportunity, qualification=enriched)
+    enriched["profit_protection"] = profit
+    scoring = score_opportunity(opportunity, qualification=enriched, profit=profit)
+    enriched["opportunity_score"] = scoring
+    # Attractive compensation never overrides mandatory disqualification.
+    if commercial["commercial_class"] in {
+        "Disqualified",
+        "Expired",
+        "Duplicate",
+        "Suspicious or unverifiable",
+    }:
+        scoring["priority_candidate"] = False
+        enriched["opportunity_score"] = scoring
+    return enriched
