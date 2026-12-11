@@ -29,6 +29,9 @@ test("commercial products catalog exposes both TEST offers", () => {
     catalog.products.map((p) => p.id),
     ["growth_website_audit_49", "growth_monthly_marketing_99"],
   );
+  assert.equal(catalog.products[0].price_minor, 4900);
+  assert.equal(catalog.products[1].price_minor, 9900);
+  assert.equal(catalog.products[0].price_status, "test_catalog");
 });
 
 test("demo vs genuine leads and queued follow-ups never mark customer contacted", async () => {

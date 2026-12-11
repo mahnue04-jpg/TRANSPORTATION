@@ -3,13 +3,17 @@ import { liveBillingAuthorized, OFFER_LIVE_PRICE_IDS, OFFER_LIVE_PRODUCT_IDS } f
 /** Read-only Nova Growth commercial product catalog for enterprise dashboard. */
 export function buildCommercialProducts() {
   const live = liveBillingAuthorized();
+  const priceStatus = live ? "authorized" : "test_catalog";
   return Object.freeze([
     Object.freeze({
       id: "growth_website_audit_49",
       product_id: "growth_website_audit_49",
       slug: "website-audit",
       name: "Website audit",
+      price_minor: 4900,
+      // Compat alias — commercial $49 is authorized when LIVE billing is on.
       proposed_price_minor: 4900,
+      price_status: priceStatus,
       currency: "usd",
       billing: "one_time",
       stripe_mode: live ? "LIVE" : "TEST",
@@ -24,7 +28,9 @@ export function buildCommercialProducts() {
       product_id: "growth_monthly_marketing_99",
       slug: "monthly-marketing",
       name: "Monthly marketing",
+      price_minor: 9900,
       proposed_price_minor: 9900,
+      price_status: priceStatus,
       currency: "usd",
       billing: "subscription_month",
       stripe_mode: live ? "LIVE" : "TEST",

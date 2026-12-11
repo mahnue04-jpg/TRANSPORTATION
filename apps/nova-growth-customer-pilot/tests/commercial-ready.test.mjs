@@ -398,6 +398,96 @@ test("enterprise S2S probe authenticates and reports nova_growth.connected", asy
   }
 });
 
+test("enterprise S2S rejects newline service tokens without TypeError unreachable", async () => {
+  const prevBase = process.env.NOVA_ENTERPRISE_API_BASE;
+  const prevToken = process.env.NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN;
+  process.env.NOVA_ENTERPRISE_API_BASE = "https://amicor-health-isf-py.onrender.com";
+  process.env.NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN = "good-token\nbad-line";
+  try {
+    const person = identity(`s2s_badhdr_${Date.now()}`);
+    const { dashboard } = await import("../lib/pilot-store.js");
+    const dash = await dashboard(person);
+    assert.equal(
+      dash.enterprise_readback.source,
+      "central_enterprise_dashboard_service_token_header_invalid",
+    );
+    assert.match(String(dash.enterprise_readback.probe_error), /service_token_header_/);
+    assert.equal(dash.enterprise_readback.connected, false);
+    assert.equal(dash.enterprise_readback.service_auth_header_valid, false);
+  } finally {
+    if (prevBase === undefined) delete process.env.NOVA_ENTERPRISE_API_BASE;
+    else process.env.NOVA_ENTERPRISE_API_BASE = prevBase;
+    if (prevToken === undefined) delete process.env.NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN;
+    else process.env.NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN = prevToken;
+  }
+});
+
+test("enterprise S2S retries TypeError after preflight 200 then authenticates", async () => {
+  const http = await import("node:http");
+  const token = `s2s_retry_${Date.now()}`;
+  let dashboardHits = 0;
+  const server = http.createServer((req, res) => {
+    const url = String(req.url || "");
+    if (url.includes("/api/health/live")) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ status: "ok" }));
+      return;
+    }
+    if (!url.includes("/api/enterprise/dashboard")) {
+      res.writeHead(404);
+      res.end("missing");
+      return;
+    }
+    dashboardHits += 1;
+    if (dashboardHits === 1) {
+      // Simulate undici TypeError: fetch failed by destroying the socket mid-request.
+      req.socket.destroy();
+      return;
+    }
+    if (req.headers["x-amicor-nova-growth-service-token"] !== token) {
+      res.writeHead(401, { "content-type": "application/json" });
+      res.end(JSON.stringify({ detail: "Authentication required" }));
+      return;
+    }
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(
+      JSON.stringify({
+        auth_mode: "nova_growth_service_token",
+        nova_growth: {
+          connected: true,
+          source: "central_commercial_products",
+          product_count: 2,
+          sample_product_ids: ["growth_website_audit_49", "growth_monthly_marketing_99"],
+          commercial_products_path: "/api/nova/commercial-products",
+          stripe_live_authorized: false,
+          automatic_outreach_authorized: false,
+        },
+      }),
+    );
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  const prevBase = process.env.NOVA_ENTERPRISE_API_BASE;
+  const prevToken = process.env.NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN;
+  process.env.NOVA_ENTERPRISE_API_BASE = `http://127.0.0.1:${port}`;
+  process.env.NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN = token;
+  try {
+    const person = identity(`s2s_retry_${Date.now()}`);
+    const { dashboard } = await import("../lib/pilot-store.js");
+    const dash = await dashboard(person);
+    assert.equal(dash.enterprise_readback.connected, true);
+    assert.match(String(dash.enterprise_readback.source), /authenticated/);
+    assert.ok(dashboardHits >= 2);
+    assert.equal(dash.enterprise_readback.preflight_live_status, null); // localhost skips preflight
+  } finally {
+    if (prevBase === undefined) delete process.env.NOVA_ENTERPRISE_API_BASE;
+    else process.env.NOVA_ENTERPRISE_API_BASE = prevBase;
+    if (prevToken === undefined) delete process.env.NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN;
+    else process.env.NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN = prevToken;
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 test("unattended commerce maintenance returns safe flags", async () => {
   const out = await runUnattendedCommerceMaintenance();
   assert.equal(out.unattended, true);
