@@ -84,6 +84,33 @@ test("demo vs genuine leads and queued follow-ups never mark customer contacted"
   assert.equal(feedback.customer_contacted, false);
 });
 
+test("two-hour discovery does not duplicate pending follow-ups", async () => {
+  const a = identity(`fu_dedupe_${Date.now()}`);
+  const discovered = await discoverLead(a, {
+    name: "Dedupe Prospect",
+    email: `dedupe_${Date.now()}@bizco.org`,
+    company: "Dedupe Co",
+    consent: true,
+    source: "cloudflare_amicor_leads",
+    isSynthetic: false,
+  });
+  const first = await runWindow(a, "prospecting");
+  assert.ok(first.followups_queued >= 1);
+  assert.equal(first.window_seconds, 7200);
+
+  const second = await runWindow(a, "prospecting");
+  assert.equal(second.followups_queued, 0);
+  assert.ok(second.followups_skipped_duplicate_pending >= 1);
+  assert.equal(second.window_seconds, 7200);
+
+  const dash = await dashboard(a);
+  const forContact = dash.followups.filter(
+    (fu) => fu.contact_id === discovered.leads[0].contact_id && fu.status === "scheduled",
+  );
+  assert.equal(forContact.length, 1);
+  assert.equal(dash.customer_contact_authorized, false);
+});
+
 test("customer accounts are isolated by identity org", async () => {
   const stamp = Date.now();
   const ownerA = identity(`iso_a_${stamp}`);
