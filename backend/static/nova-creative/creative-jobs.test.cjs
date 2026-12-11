@@ -555,10 +555,10 @@ test('illustrated and locally animated previews never receive the motion-MP4 rea
     return target.innerHTML;
   }
   const illustrated = render({illustrated_fallback: true});
-  assert.match(illustrated, /PREVIEW_ONLY local procedural animation/);
+  assert.match(illustrated, /ANIMATIC ONLY — local procedural geometry/);
   assert.doesNotMatch(illustrated, /Motion MP4 ready/);
   const animated = render({motion_engine: 'local_plate_walk_illusion', visual_mode: 'local_studio_plate_walk_illusion'});
-  assert.match(animated, /PREVIEW_ONLY local plate walk-illusion/);
+  assert.match(animated, /ANIMATIC ONLY — plate walk-illusion/);
   assert.doesNotMatch(animated, /Motion MP4 ready/);
   const procedural = render({
     motion_engine: 'local_procedural_articulated_walk',
@@ -566,7 +566,7 @@ test('illustrated and locally animated previews never receive the motion-MP4 rea
     production_quality_class: 'local_procedural',
     illustrated_fallback: true,
   });
-  assert.match(procedural, /PREVIEW_ONLY local procedural animation/);
+  assert.match(procedural, /ANIMATIC ONLY — local procedural geometry/);
   assert.doesNotMatch(procedural, /Motion MP4 ready/);
   // A genuine saved motion candidate is still reviewable, while commercial acceptance stays separate.
   assert.match(render({true_ai_motion_synthesis: true}), /Motion MP4 ready for owner review/);

@@ -1,0 +1,74 @@
+{
+  "schema": "nova_genova_5s_photoreal_test_prepare_v1",
+  "status": "BLOCKED_UNTIL_OWNER_APPROVAL",
+  "provider_request_submitted": false,
+  "paid_provider_charges": false,
+  "live_customer_payments": false,
+  "test": {
+    "goal": "Five-second photoreal Genova presenter demonstrating walking, facial movement, and synchronized speech.",
+    "script": "Meet AMICOR Nova \u2014 your AI workspace for everyday business work.",
+    "pronunciation": {
+      "AMICOR": "AH-mih-kor",
+      "AMICOR Nova": "AH-mih-kor Nova",
+      "getamicor.com": "get AH-mih-kor dot com",
+      "getamicor.com/nova-today": "get AH-mih-kor dot com slash nova today",
+      "Genova": "Jen-oh-vah"
+    },
+    "source_still": "Owner-approved Genova full-body presenter plate / project-approved image",
+    "duration_seconds": 5
+  },
+  "provider": {
+    "vendor": "fal",
+    "adapter": "fal_kling_video",
+    "model": "fal-ai/kling-video/v2.5-turbo/pro/image-to-video",
+    "generation_mode": "image_to_video",
+    "optional_lipsync_model": "fal-ai/kling-video/lipsync/audio-to-video",
+    "optional_avatar_model": "fal-ai/kling-video/ai-avatar/v2/standard"
+  },
+  "cost": {
+    "currency": "USD",
+    "expected_i2v_usd": "0.35",
+    "expected_i2v_basis": "unit_price $0.07/second \u00d7 5 seconds (pricing API)",
+    "optional_lipsync_unit_price_usd": "0.014",
+    "optional_lipsync_unit": "units (exact billed quantity verified at submit)",
+    "optional_avatar_usd_per_second": "0.0562",
+    "recommended_path": "kling_i2v_5s_then_optional_lipsync",
+    "maximum_expenditure_usd": "1.00",
+    "within_maximum": true,
+    "provider_billing_guaranteed": false,
+    "note": "Authorize at most $1.00 for this single five-second test. Do not regenerate all five productions until this test passes owner QC."
+  },
+  "gates_before_submit": {
+    "owner_spend_authorization_required": true,
+    "studio_checkbox_authorize_one_five_second_shot": true,
+    "max_cost_usd_field_required": true,
+    "budget_confirmation_required": true,
+    "video_live_flag": false,
+    "kling_live_flag": false,
+    "approved_genova_image_required": true,
+    "live_stripe_customer_payments": false
+  },
+  "blockers": [
+    "MODEL_SUBMISSION_PERMISSION_UNVERIFIED",
+    "ACCOUNT_BALANCE_UNVERIFIED",
+    "NOVA_CREATIVE_VIDEO_LIVE_ENABLED_OFF",
+    "NOVA_CREATIVE_KLING_LIVE_ENABLED_OFF"
+  ],
+  "local_animatic_role": {
+    "engine_id": "local_procedural_pillow_ffmpeg",
+    "customer_facing_role": "storyboard_animatic_development_preview",
+    "professional_commercial_delivery": false,
+    "counts_as_realistic_character_animation": false,
+    "note": "Geometric / stick-figure / plate-illusion renders are optional animatics only. They are not cinematic producer output."
+  },
+  "next_after_success": {
+    "if_owner_approves_5s": "Request separate authorization for the full 30s AMICOR commercial under the existing \u2264 $8 COGS ceiling.",
+    "do_not": "Do not spend on Harbor Charts, Pixel Park, or drama episodes before the 5s engine proof is accepted."
+  },
+  "pricing_probe": {
+    "checked_at": "2026-12-11T17:06:35.672915+00:00",
+    "price_status": "VERIFIED_FOR_PRICING_API",
+    "key_authenticated": "PRICING_API_ACCEPTED",
+    "generation_enabled_by_this_check": false
+  }
+}

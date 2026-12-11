@@ -77,7 +77,7 @@
     <section class="card path-card" aria-label="Second commercial path">
       <p class="path-kicker">Second commercial · 30 seconds</p>
       <h2>Walking commercial</h2>
-      <p class="hint">Full-body presenter, natural female narration, lip sync, and captions. Does not change the approved 60-second demo. Customer price <strong>$49</strong>.</p>
+      <p class="hint">Local geometric / plate animation is an <strong>animatic / storyboard preview only</strong> — not a professional commercial deliverable. Photoreal delivery uses the gated fal/Kling Genova path below (owner spend required). Customer price for an accepted photoreal commercial remains <strong>$49</strong> (≤ $8 COGS).</p>
       <p id="active-project-label" class="hint path-active" role="status">No project selected yet.</p>
       <p class="hint">To recover an existing commercial, <a href="#studio-project-history">view saved projects in Section 11</a>. Select the exact project there before any render, license change, or checkout.</p>
       <ol class="path-steps">
@@ -108,7 +108,7 @@
         <summary>Optional · 5s preview &amp; montage fallback</summary>
         <p class="hint">PREVIEW_ONLY fallback. Presenter NOT USED. Title cards and local eSpeak narration only. This is not the 30s presenter pipeline and cannot be marked commercially complete. Put a verified first-party link in the TikTok/Instagram profile Website field. Captions are not clickable.</p>
         <div class="actions wrap">
-          <button type="button" id="build-walking-presenter" class="secondary">Build 5s walking preview</button>
+          <button type="button" id="build-walking-presenter" class="secondary">Build 5s animatic preview (local)</button>
           <button type="button" id="build-offline-montage" class="secondary">Offline 30s montage (preview only)</button>
           <button type="button" id="assemble-provider-commercial-offline" class="secondary">Assemble saved provider scenes (free)</button>
           <div id="provider-commercial-assembly-result" class="hint" role="status" aria-live="polite">Requires six locally saved, lip-synced provider scenes. No provider calls; captions and final QC still pending.</div>
@@ -165,7 +165,9 @@
         <h3>fal/Kling connection check (free)</h3>
         <p class="hint">Checks only the configured server-side key against fal's pricing API. Does not enable video, submit a shot, buy credits, or establish account balance or model-generation permission.</p>
         <button type="button" class="secondary" id="run-fal-diagnostic">Check fal connection (free)</button>
+        <button type="button" class="secondary" id="prepare-genova-5s-quote">Prepare Genova 5s photoreal quote (free)</button>
         <div class="hint" id="fal-diagnostic-result" role="status" aria-live="polite">Not checked. No provider request submitted.</div>
+        <div class="hint" id="genova-5s-quote-result" role="status" aria-live="polite">Genova 5s quote not prepared. Expected path: fal Kling I2V · max $1.00 · no submit until owner authorizes.</div>
       </div>
       <div id="first-shot-readiness-status" class="hint" role="status" aria-live="polite">Select a project to check the first shot.</div>
       <div class="actions wrap">

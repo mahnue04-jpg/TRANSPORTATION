@@ -33,11 +33,22 @@ Internal $49 commercial ceiling: **$8.00** COGS. Quotes must be re-probed at sub
 | D drama pilot + ep2 | multi-voice + video | $20–$50 | Not for sale |
 | **Acceptance band total** | | **≤ $128** | Consolidated ask |
 
+## Verified pricing probe (2026-12-11, GET only — no generation)
+
+| Endpoint | Unit price | 5s estimate |
+| --- | --- | --- |
+| `fal-ai/kling-video/v2.5-turbo/pro/image-to-video` | $0.07 / second | **$0.35** |
+| `fal-ai/kling-video/lipsync/audio-to-video` | $0.014 / unit | verify units at submit |
+| `fal-ai/kling-video/ai-avatar/v2/standard` | $0.0562 / second | $0.281 / 5s (talking avatar; not walk proof) |
+
+**First proof max expenditure: $1.00.**
+
 ## Lowest-cost viable approaches
 
-1. **$49 commercial (recommended until photoreal approved):** local walking commercial + prepared plate + edge-tts — **$0 provider COGS**, already delivered.  
-2. **Photoreal commercial only:** authorize ≤ $8; keep A/B/D non-commercial.  
-3. **Full cinematic acceptance:** authorize ≤ $128 band; still no LIVE Stripe; still no store listing for A/B/D until QC accepted.
+1. **Animatic only ($0):** local storyboard preview — **not** a commercial deliverable.  
+2. **5s Genova photoreal proof:** authorize ≤ **$1.00** (expected **$0.35** I2V).  
+3. **Photoreal 30s commercial only (after 5s QC):** authorize ≤ **$8**; keep A/B/D non-commercial.  
+4. **Full cinematic acceptance:** authorize ≤ $128 band; still no LIVE Stripe; still no store listing for A/B/D until QC accepted.
 
 ## Advanced workflow prep (configured, gated)
 

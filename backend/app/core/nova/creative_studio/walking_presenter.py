@@ -61,6 +61,10 @@ class WalkingPresenterError(RuntimeError):
 
 
 _SPOKEN_REPLACEMENTS = (
+    # Longer domain forms first so they win over bare AMICOR / getamicor splits.
+    (r"\bgetamicor\.com/nova-today\b", "get AH-mih-kor dot com slash nova today"),
+    (r"\bgetamicor\.com\b", "get AH-mih-kor dot com"),
+    (r"\bAMICOR\s+Nova\b", "AH-mih-kor Nova"),
     (r"\bAMICOR\b", _AMICOR_SPOKEN),
     (r"\bVoiceLedger\b", "Voice Ledger"),
     (r"\bGenova\b", "Jen-oh-vah"),
@@ -1193,6 +1197,10 @@ def _render_walking_core(
             if visual_mode == "local_studio_plate_walk_illusion"
             else "local_procedural"
         ),
+        # Customer-facing role: animatic / storyboard only — not commercial delivery.
+        "engine_role": "storyboard_animatic_development_preview",
+        "professional_commercial_delivery": False,
+        "counts_as_realistic_character_animation": False,
         "illustrated_fallback": visual_mode
         in {"illustrated_fallback", "local_procedural_character_animation"},
         # Deprecated: never true — plate path is not photoreal.

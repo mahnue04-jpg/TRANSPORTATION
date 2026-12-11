@@ -391,6 +391,27 @@ def professional_pipeline_audit_endpoint(
     return pipeline_audit_report()
 
 
+@router.get("/cinematic/genova-5s-prepare")
+def cinematic_genova_5s_prepare_endpoint(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    """Quote the 5s photoreal Genova Kling test. Pricing GET only — never submits."""
+    _require_owner(user)
+    from app.core.nova.creative_studio.cinematic_engine import prepare_genova_5s_photoreal_test
+
+    return prepare_genova_5s_photoreal_test(probe_pricing=True)
+
+
+@router.get("/cinematic/customer-workflow")
+def cinematic_customer_workflow_endpoint(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.cinematic_engine import cinematic_customer_workflow
+
+    return cinematic_customer_workflow()
+
+
 @router.get("/professional-pipeline/capabilities")
 def professional_pipeline_capabilities_endpoint(
     user: UserContext = Depends(get_current_user_context),

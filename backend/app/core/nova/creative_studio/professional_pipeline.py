@@ -37,6 +37,9 @@ QUALITY_CLASSES: tuple[str, ...] = (
     "provider_cinematic_gated",
 )
 
+# Local engines are retained only as storyboard / animatic / development previews.
+LOCAL_ENGINE_CUSTOMER_ROLE = "storyboard_animatic_development_preview"
+
 # Stages the Studio claims to cover. `local_substitute` means the current
 # default path is synthetic/local rather than cinematic provider media.
 PIPELINE_STAGES: tuple[dict[str, Any], ...] = (
@@ -185,18 +188,24 @@ def honesty_labels_for_class(quality_class: str) -> dict[str, Any]:
     if quality_class == "local_plate_illusion":
         return {
             "production_quality_class": "local_plate_illusion",
+            "engine_role": LOCAL_ENGINE_CUSTOMER_ROLE,
+            "professional_commercial_delivery": False,
+            "counts_as_realistic_character_animation": False,
             "realistic_human_performance": False,
             "real_motion": False,
             "true_ai_motion_synthesis": False,
             "provider_cinematic": False,
             "honesty_label": (
-                "LOCAL plate walk-illusion: still image shifted with phoneme mouth overlay. "
-                "Not realistic walking or provider cinematic performance."
+                "ANIMATIC/PREVIEW only — plate walk-illusion. "
+                "Not realistic walking; not professional commercial delivery."
             ),
         }
     if quality_class == "provider_cinematic_gated":
         return {
             "production_quality_class": "provider_cinematic_gated",
+            "engine_role": "provider_cinematic_gated",
+            "professional_commercial_delivery": False,
+            "counts_as_realistic_character_animation": False,
             "realistic_human_performance": False,
             "real_motion": False,
             "true_ai_motion_synthesis": False,
@@ -207,13 +216,16 @@ def honesty_labels_for_class(quality_class: str) -> dict[str, Any]:
         }
     return {
         "production_quality_class": "local_procedural",
+        "engine_role": LOCAL_ENGINE_CUSTOMER_ROLE,
+        "professional_commercial_delivery": False,
+        "counts_as_realistic_character_animation": False,
         "realistic_human_performance": False,
         "real_motion": False,
         "true_ai_motion_synthesis": False,
         "provider_cinematic": False,
         "honesty_label": (
-            "LOCAL procedural character animation (Pillow/ffmpeg). "
-            "Not photoreal actor performance."
+            "ANIMATIC/STORYBOARD preview only — local procedural geometry. "
+            "Not cinematic AI character performance; not a commercial deliverable."
         ),
     }
 

@@ -1302,7 +1302,7 @@
     var checks = [
       { label: "Presenter", ok: presenterReady, note: presenterState, action: "preview-talking-presenter", actionLabel: presenter ? "Regenerate presenter" : "Create presenter" },
       { label: "Presenter captions", ok: presenterCaptionsReady, note: presenterCaptionsReady ? (bodyCaptionedReady ? "Burned in" : "Not required yet") : "Finalize full-body captions", action: "finalize-presenter-captions", actionLabel: "Finalize presenter captions" },
-      { label: "Final video", ok: commercialCandidate, note: !finalVideo || !finalVideo.url ? "Build the 30s presenter pipeline. The offline montage is preview only." : (illustratedPreview ? "PREVIEW_ONLY local procedural animation. Not photoreal presenter performance." : (localPlatePreview ? "PREVIEW_ONLY local plate walk-illusion. Not realistic walking." : (offlinePreview ? "PREVIEW_ONLY title cards. Presenter NOT USED." : (finalIsSlideshow ? "Blocked: still slideshow" : (!finalIsMp4 ? "Need MP4 export" : (finalCaptionsOk ? "Motion MP4 ready for owner review" : "Need captions / subtitle track")))))), action: (offlinePreview || !finalVideo || !finalVideo.url) ? "build-walking-commercial" : "build-final-promo", actionLabel: (offlinePreview || !finalVideo || !finalVideo.url) ? "Build 30s presenter" : "Build Final Promo" },
+      { label: "Final video", ok: commercialCandidate, note: !finalVideo || !finalVideo.url ? "Build the gated cinematic presenter path (or local animatic preview only)." : (illustratedPreview ? "ANIMATIC ONLY — local procedural geometry. Not a commercial deliverable." : (localPlatePreview ? "ANIMATIC ONLY — plate walk-illusion. Not realistic walking." : (offlinePreview ? "PREVIEW_ONLY title cards. Presenter NOT USED." : (finalIsSlideshow ? "Blocked: still slideshow" : (!finalIsMp4 ? "Need MP4 export" : (finalCaptionsOk ? "Motion MP4 ready for owner review" : "Need captions / subtitle track")))))), action: (offlinePreview || !finalVideo || !finalVideo.url) ? "build-walking-commercial" : "build-final-promo", actionLabel: (offlinePreview || !finalVideo || !finalVideo.url) ? "Build 30s animatic" : "Build Final Promo" },
       { label: "Commercial complete", ok: commerciallyComplete, note: commerciallyComplete ? "Real motion, lip-sync, clean narration, and provider clearance are on file." : "Held until real motion, lip-sync, clean narration, and provider/license clearance.", action: "build-walking-commercial", actionLabel: "Build 30s presenter" },
       { label: "Nova click destination", ok: clickReady, note: clickUrl ? (String(clickUrl) + (clickReady ? " verified" : " not yet verified")) : "Prepare the profile Website link. Captions are not clickable.", action: "prepare-nova-links", actionLabel: "Prepare Nova links" },
       { label: "Thumbnail / artwork", ok: !!(artwork && artwork.url), note: artwork && artwork.url ? "Ready" : "Generate image", action: "generate-image", actionLabel: "Generate image" },
@@ -1599,7 +1599,7 @@
           row.metadata.visual_mode === "genova_photoreal_plate" ||
           row.metadata.production_quality_class === "local_plate_illusion"
         );
-        var videoLabel = illustratedPreview ? "Download local procedural preview" : (localAnimation ? "Download local animation preview" : (offlineMontage
+        var videoLabel = illustratedPreview ? "Download animatic preview" : (localAnimation ? "Download animatic / plate preview" : (offlineMontage
           ? "Download offline montage"
           : (isBodyMotion ? "Download body motion preview" : (isPresenterVideo ? "Download talking presenter video" : "Download AI video"))));
         var filePath = row.id
@@ -2138,6 +2138,39 @@
         if (result) result.textContent = (err.message || "Read-only connection check failed.") + " No paid generation submitted.";
       } finally {
         falDiagnosticBtn.disabled = false;
+      }
+    });
+  }
+
+  var genova5sQuoteBtn = $("prepare-genova-5s-quote");
+  if (genova5sQuoteBtn) {
+    genova5sQuoteBtn.addEventListener("click", async function () {
+      var result = $("genova-5s-quote-result");
+      genova5sQuoteBtn.disabled = true;
+      if (result) result.textContent = "Preparing Genova 5s photoreal quote (pricing GET only; no generation)...";
+      try {
+        var report = await api("/api/nova/creative/cinematic/genova-5s-prepare");
+        var cost = report.cost || {};
+        var provider = report.provider || {};
+        if (result) {
+          result.textContent = [
+            "Status: " + String(report.status || "UNKNOWN"),
+            "Provider: " + String(provider.vendor || "fal") + " / " + String(provider.model || ""),
+            "Expected I2V cost: $" + String(cost.expected_i2v_usd || "UNVERIFIED") + " USD",
+            "Maximum expenditure: $" + String(cost.maximum_expenditure_usd || "1.00") + " USD",
+            "Optional lipsync: " + String(provider.optional_lipsync_model || "") + " @ $" + String(cost.optional_lipsync_unit_price_usd || "?") + "/" + String(cost.optional_lipsync_unit || "unit"),
+            "Blockers: " + ((report.blockers || []).join(", ") || "none"),
+            "No paid generation submitted. Owner spend approval required before first-shot submit."
+          ].join("\n");
+          result.style.whiteSpace = "pre-line";
+        }
+        if ($("first-shot-max-cost") && cost.expected_i2v_usd) {
+          $("first-shot-max-cost").placeholder = String(cost.expected_i2v_usd);
+        }
+      } catch (err) {
+        if (result) result.textContent = (err.message || "Genova 5s quote failed.") + " No paid generation submitted.";
+      } finally {
+        genova5sQuoteBtn.disabled = false;
       }
     });
   }

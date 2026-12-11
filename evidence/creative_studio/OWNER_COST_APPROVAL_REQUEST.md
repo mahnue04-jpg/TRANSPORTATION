@@ -1,51 +1,92 @@
-# Consolidated owner approval request
+# Consolidated owner spend + acceptance request
 
-LIVE payments remain **OFF**. No provider credits were purchased in this run.
+**LIVE Stripe customer payments:** remain **OFF** (dual gate untouched).  
+**Paid generation submitted this pass:** **none**.
 
-## Why one request
+Software readiness and professional media quality are reported separately below.
 
-Zero-cost acceptance is complete enough to stop and ask once. Two external items remain:
+---
 
-1. Real Stripe TEST credentials in the agent/staging runtime  
-2. Optional paid photoreal production spend  
+## Software readiness (preserved)
 
-## Part 1 — Stripe TEST (no LIVE)
+| Area | Status |
+| --- | --- |
+| Controls / auth harnesses | Preserved from prior acceptance |
+| Project storage, soft-delete, duplicate | Preserved |
+| Stripe TEST + LIVE dual-gate safeguards | Preserved; LIVE blocked |
+| Local animatic engine | Retained as **storyboard / animatic preview only** |
+| Cinematic orchestration (fal/Kling) | Wired + quoted; LIVE flags OFF until you authorize |
 
-App secrets already list `STRIPE_SECRET_KEY` / `STRIPE_PUBLISHABLE_KEY` / webhook secrets, but they are **not injected into this Cloud Agent shell**. Fake checkout PASS is recorded; real Stripe TEST Checkout is not.
+Local geometric / stick-figure / plate-illusion videos are **not** professional commercial deliverables.
 
-Please authorize injection of **TEST-only** keys into Cloud Agent secrets / Render staging:
+---
 
-- `STRIPE_SECRET_KEY` = `sk_test_…`
-- `STRIPE_PUBLISHABLE_KEY` = `pk_test_…`
-- Creative Studio webhook secret for `/api/nova/creative/stripe/webhook`
+## Professional media quality
 
-Do **not** set `NOVA_CREATIVE_STRIPE_LIVE_ENABLED` or `NOVA_CREATIVE_STRIPE_LIVE_OWNER_CONFIRM`.
+**Current five gallery clips:** animatic / development previews only.  
+**Owner quality rejection of geometric actors is accepted.**  
+Do not regenerate all five cinematic videos until the 5s engine proof succeeds.
 
-## Part 2 — Optional paid media (still no LIVE)
+---
 
-Owner rejected prior local quality. Current package improves **local procedural** media and corrects classifications (plate illusion ≠ realistic walking). Photoreal still needs spend.
+## Step 1 — authorize ONE five-second Genova photoreal test (required first)
 
-| Production | Path | Est. COGS | Commercial status |
-| --- | --- | --- | --- |
-| C — AMICOR 30s | Local procedural navy presenter (current) **or** 1× Kling/fal/D-ID pack ≤ ceiling | **$0** local / **≤ $8** paid | Only candidate for $49 sale |
-| A — Short movie | Multi-shot fal/Kling + voice | $15–$40 | Not for sale |
-| B — Cartoon | Image+video pack | $10–$30 | Not for sale |
-| D — Drama pilot + ep2 | Multi-character voice + video | $20–$50 | Not for sale |
-| **Upper band** | | **≤ $128** | Exact quotes at submit |
+| Field | Value |
+| --- | --- |
+| Goal | Photoreal Genova presenter: walking + facial movement + synchronized speech |
+| Provider | **fal** (existing `FAL_KEY`) |
+| Adapter | `fal_kling_video` |
+| Model | `fal-ai/kling-video/v2.5-turbo/pro/image-to-video` |
+| Mode | Image-to-video from approved Genova full-body still |
+| Duration | **5 seconds** |
+| Expected cost (pricing API) | **$0.35** ($0.07/second × 5) |
+| Optional lipsync model | `fal-ai/kling-video/lipsync/audio-to-video` @ **$0.014 / unit** (unit count verified at submit) |
+| **Maximum expenditure** | **$1.00** (hard first-shot ceiling) |
+| Voice for test | edge-tts with AH-mih-kor / get AH-mih-kor dot com lexicon (free) |
+| Studio path | Creative Studio → budget confirm → first-shot checkbox → max cost ≤ $1 → Generate |
+| Prepare API | `GET /api/nova/creative/cinematic/genova-5s-prepare` (quote only) |
 
-### Choose one
+Also required at submit time (not done now):
 
-1. **Hold spend** — keep improved local procedural evidence; NO-GO for LIVE and for photoreal marketing claims.  
-2. **Commercial-only ≤ $8** — photoreal walking + lip re-synthesis for the $49 offer only.  
-3. **Full acceptance band ≤ $128** — still no LIVE Stripe; still no commercial listing for A/B/D until QC accepted.
+- `NOVA_CREATIVE_VIDEO_LIVE_ENABLED=true`
+- `NOVA_CREATIVE_KLING_LIVE_ENABLED=true`
+- Owner-approved Genova image on the project
+- Explicit first-shot authorization + max-cost field in Studio
 
-## Lowest-cost viable $49 delivery
+**Account balance / model submission permission:** still UNVERIFIED by pricing GET alone.
 
-**Local procedural commercial** (edge-tts + ffmpeg + articulated illustrated presenter) stays under the $8 ceiling with ~$0 provider COGS. It is honest preview quality — not photoreal. Use until photoreal spend is approved and media is accepted.
+### Choose for Step 1
 
-## LIVE activation (separate, later)
+1. **Hold** — no spend; keep animatics only.  
+2. **Approve ≤ $1.00** for this single 5s Genova Kling I2V test (optional lipsync inside the same $1 cap if units fit).
 
-Requires explicit owner approval **after** media QC review, plus **both**:
+---
 
-- `NOVA_CREATIVE_STRIPE_LIVE_ENABLED=true`
-- `NOVA_CREATIVE_STRIPE_LIVE_OWNER_CONFIRM=OWNER_APPROVED_LIVE_CHECKOUT`
+## Step 2 — only after Step 1 passes owner QC
+
+| Work | Cap | Notes |
+| --- | --- | --- |
+| Full 30s AMICOR commercial (photoreal) | **≤ $8.00** COGS | Only $49 sale candidate |
+| Harbor Charts / Pixel Park / drama ep1+ep2 | Separate band **≤ $128** total | Not for sale until accepted |
+
+Do **not** authorize Step 2 spend in the same breath as Step 1 unless you explicitly want both.
+
+---
+
+## Part — Stripe TEST (no LIVE)
+
+Optional parallel: inject **TEST-only** Stripe keys for hosted checkout proof.  
+Do **not** enable LIVE Stripe flags.
+
+---
+
+## Reply format (one message)
+
+Please reply with one of:
+
+- `HOLD spend`  
+- `APPROVE Genova 5s test max $1.00`  
+- `APPROVE Genova 5s test max $1.00` + optional `AND approve commercial ≤ $8 after 5s QC`  
+- Plus optional `inject Stripe TEST keys`
+
+No credits will be purchased and no provider job will be submitted until that explicit authorization.
