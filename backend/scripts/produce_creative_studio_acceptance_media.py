@@ -394,20 +394,24 @@ def produce_commercial(dest: Path) -> dict[str, Any]:
         cta="Visit getamicor.com to explore AMICOR Nova.",
         brand_name="AMICOR",
     )
-    # Timed for ~30s neural speech (full storyboard pack overruns measured audio).
-    # Young-adult presenter copy; CTA must include getamicor.com for end-card path.
+    # Full ~28–30s neural speech (rate-fit inside walking renderer). CTA includes getamicor.com.
     script = (
-        "Meet AMICOR Nova — your AI workspace for everyday business work. "
-        "Clear the busywork, keep ownership, and move faster with drafts you review. "
+        "Meet AMICOR Nova — one trusted workspace for freight, creative, and growth. "
+        "Busywork piles up fast for owners, and it steals focus from work that matters. "
+        "Nova helps organize requests, follow-ups, documents, and next steps, with drafts you review first. "
+        "Plan the work, prove the quality, and deliver with owner control. "
+        "Keep ownership with you at every step. "
         "Visit getamicor.com to explore AMICOR Nova today."
     )
+    plate = Path("evidence/creative_studio/genova/genova_presenter_plate_720x1280.png")
+    presenter = plate if plate.is_file() else None
 
     result = render_walking_commercial_30s(
         output_mp4=dest,
         scenes=board["scenes"],
         script=script,
         license_status="AMBER",
-        presenter_image=None,  # illustrated Genova local path when still absent
+        presenter_image=presenter,
     )
     probe = validate_presenter_mp4(dest, min_seconds=28.0, max_seconds=32.0)
     return {

@@ -1,0 +1,216 @@
+{
+  "generated_at": "2026-12-11T08:35:51.174457+00:00",
+  "productions": [
+    {
+      "name": "A_short_movie",
+      "path": "evidence/creative_studio/productions/A_short_movie.mp4",
+      "overall": "PASS",
+      "fails": [],
+      "checks": {
+        "playback_continuity": {
+          "status": "PASS",
+          "duration_seconds": 33.567,
+          "resolution": "720x1280",
+          "video_codec": "h264",
+          "audio_codec": "aac",
+          "frame_rate": "10/1",
+          "qc_frames": [
+            "evidence/creative_studio/screenshots/media_qc_v2/A_short_movie_t2s.png",
+            "evidence/creative_studio/screenshots/media_qc_v2/A_short_movie_t17s.png",
+            "evidence/creative_studio/screenshots/media_qc_v2/A_short_movie_t32s.png"
+          ],
+          "playable_h264_aac": true
+        },
+        "movement": {
+          "status": "PASS",
+          "mean_abs_frame_diff": 8.099,
+          "samples": 7,
+          "threshold": 1.0,
+          "note": "Proxy for visible movement between sampled frames"
+        },
+        "audio_sync_coverage": {
+          "status": "WARN",
+          "duration_seconds": 27.051,
+          "active_speech_fraction": 0.519,
+          "active_speech_seconds": 14.05,
+          "threshold_fraction": 0.55
+        },
+        "captions": {
+          "status": "WARN",
+          "reason": "no_srt_sidecar"
+        }
+      }
+    },
+    {
+      "name": "B_cartoon",
+      "path": "evidence/creative_studio/productions/B_cartoon.mp4",
+      "overall": "PASS",
+      "fails": [],
+      "checks": {
+        "playback_continuity": {
+          "status": "PASS",
+          "duration_seconds": 18.209,
+          "resolution": "720x1280",
+          "video_codec": "h264",
+          "audio_codec": "aac",
+          "frame_rate": "12/1",
+          "qc_frames": [
+            "evidence/creative_studio/screenshots/media_qc_v2/B_cartoon_t2s.png",
+            "evidence/creative_studio/screenshots/media_qc_v2/B_cartoon_t9s.png",
+            "evidence/creative_studio/screenshots/media_qc_v2/B_cartoon_t16s.png"
+          ],
+          "playable_h264_aac": true
+        },
+        "movement": {
+          "status": "PASS",
+          "mean_abs_frame_diff": 9.069,
+          "samples": 7,
+          "threshold": 1.0,
+          "note": "Proxy for visible movement between sampled frames"
+        },
+        "audio_sync_coverage": {
+          "status": "WARN",
+          "duration_seconds": 18.261,
+          "active_speech_fraction": 0.526,
+          "active_speech_seconds": 9.6,
+          "threshold_fraction": 0.55
+        },
+        "captions": {
+          "status": "WARN",
+          "reason": "no_srt_sidecar"
+        }
+      }
+    },
+    {
+      "name": "C_amicor_commercial_30s",
+      "path": "evidence/creative_studio/productions/C_amicor_commercial_30s.mp4",
+      "overall": "PASS",
+      "fails": [],
+      "checks": {
+        "playback_continuity": {
+          "status": "PASS",
+          "duration_seconds": 30.0,
+          "resolution": "720x1280",
+          "video_codec": "h264",
+          "audio_codec": "aac",
+          "frame_rate": "12/1",
+          "qc_frames": [
+            "evidence/creative_studio/screenshots/media_qc_v2/C_amicor_commercial_30s_t2s.png",
+            "evidence/creative_studio/screenshots/media_qc_v2/C_amicor_commercial_30s_t15s.png",
+            "evidence/creative_studio/screenshots/media_qc_v2/C_amicor_commercial_30s_t28s.png"
+          ],
+          "playable_h264_aac": true
+        },
+        "movement": {
+          "status": "PASS",
+          "mean_abs_frame_diff": 2.201,
+          "samples": 7,
+          "threshold": 1.0,
+          "note": "Proxy for visible movement between sampled frames"
+        },
+        "audio_sync_coverage": {
+          "status": "PASS",
+          "duration_seconds": 27.792,
+          "active_speech_fraction": 0.665,
+          "active_speech_seconds": 18.45,
+          "threshold_fraction": 0.55
+        },
+        "captions": {
+          "status": "PASS",
+          "cue_count": 20,
+          "mentions_product_or_cta": true,
+          "preview": "1\n00:00:00,167 --> 00:00:01,275\nMeet AMICOR Nova \u2014\n\n2\n00:00:01,275 --> 00:00:03,739\none trusted workspace for freight,\n\n3\n00:00:03,739 --> 00:00:04,419\ncreative,\n\n4\n00:00:04,419 --> 00:00:05,017\nand growth.\n\n5\n00:00:05,184 --> 00:00:07,054\n"
+        }
+      }
+    },
+    {
+      "name": "D_drama_pilot",
+      "path": "evidence/creative_studio/productions/D_drama_pilot.mp4",
+      "overall": "PASS",
+      "fails": [],
+      "checks": {
+        "playback_continuity": {
+          "status": "PASS",
+          "duration_seconds": 21.881,
+          "resolution": "720x1280",
+          "video_codec": "h264",
+          "audio_codec": "aac",
+          "frame_rate": "12/1",
+          "qc_frames": [
+            "evidence/creative_studio/screenshots/media_qc_v2/D_drama_pilot_t2s.png",
+            "evidence/creative_studio/screenshots/media_qc_v2/D_drama_pilot_t11s.png",
+            "evidence/creative_studio/screenshots/media_qc_v2/D_drama_pilot_t20s.png"
+          ],
+          "playable_h264_aac": true
+        },
+        "movement": {
+          "status": "PASS",
+          "mean_abs_frame_diff": 4.355,
+          "samples": 7,
+          "threshold": 1.0,
+          "note": "Proxy for visible movement between sampled frames"
+        },
+        "audio_sync_coverage": {
+          "status": "WARN",
+          "duration_seconds": 21.461,
+          "active_speech_fraction": 0.415,
+          "active_speech_seconds": 8.9,
+          "threshold_fraction": 0.55
+        },
+        "captions": {
+          "status": "PASS",
+          "cue_count": 6,
+          "mentions_product_or_cta": false,
+          "preview": "1\n00:00:00,000 --> 00:00:03,422\nEli: Someone told me to leave this at midnight.\n\n2\n00:00:03,422 --> 00:00:06,868\nMaya: That envelope was supposed to disappear.\n\n3\n00:00:06,868 --> 00:00:09,594\nEli: Then why is your name on it?\n\n4\n00:00:09,5"
+        }
+      }
+    },
+    {
+      "name": "D_drama_episode2_profile_reuse",
+      "path": "evidence/creative_studio/productions/D_drama_episode2_profile_reuse.mp4",
+      "overall": "PASS",
+      "fails": [],
+      "checks": {
+        "playback_continuity": {
+          "status": "PASS",
+          "duration_seconds": 19.86,
+          "resolution": "720x1280",
+          "video_codec": "h264",
+          "audio_codec": "aac",
+          "frame_rate": "48/1",
+          "qc_frames": [
+            "evidence/creative_studio/screenshots/media_qc_v2/D_drama_episode2_profile_reuse_t2s.png",
+            "evidence/creative_studio/screenshots/media_qc_v2/D_drama_episode2_profile_reuse_t10s.png",
+            "evidence/creative_studio/screenshots/media_qc_v2/D_drama_episode2_profile_reuse_t18s.png"
+          ],
+          "playable_h264_aac": true
+        },
+        "movement": {
+          "status": "PASS",
+          "mean_abs_frame_diff": 4.107,
+          "samples": 7,
+          "threshold": 1.0,
+          "note": "Proxy for visible movement between sampled frames"
+        },
+        "audio_sync_coverage": {
+          "status": "WARN",
+          "duration_seconds": 19.413,
+          "active_speech_fraction": 0.397,
+          "active_speech_seconds": 7.7,
+          "threshold_fraction": 0.55
+        },
+        "captions": {
+          "status": "PASS",
+          "cue_count": 4,
+          "mentions_product_or_cta": false,
+          "preview": "1\n00:00:00,000 --> 00:00:03,038\nMaya: You came back without the envelope.\n\n2\n00:00:03,038 --> 00:00:07,948\nEli: I delivered the warning. The driver never arrived.\n\n3\n00:00:07,948 --> 00:00:11,034\nMaya: Then we rewrite the midnight plan.\n\n4\n"
+        }
+      }
+    }
+  ],
+  "summary": {
+    "pass_count": 5,
+    "fail_count": 0,
+    "overall": "PASS"
+  }
+}

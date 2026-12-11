@@ -1,0 +1,41 @@
+{
+  "generated_at": "2026-12-11T08:33:22.477526+00:00",
+  "script": "Meet AMICOR Nova \u2014 one trusted workspace for freight, creative, and growth. Busywork piles up fast for owners, and it steals focus from work that matters. Nova helps organize requests, follow-ups, documents, and next steps, with drafts you review first. Plan the work, prove the quality, and deliver with owner control. Keep ownership with you at every step. Visit getamicor.com to explore AMICOR Nova today.",
+  "word_count": 65,
+  "plate": "evidence/creative_studio/genova/genova_presenter_plate_720x1280.png",
+  "output": "evidence/creative_studio/productions/C_amicor_commercial_30s.mp4",
+  "visual_mode": "genova_photoreal_plate",
+  "render_mode": "local_walking_commercial_30s",
+  "duration_seconds": 30.0,
+  "narration": {
+    "engine": "edge-tts",
+    "duration_seconds": 27.79,
+    "speech_rate_used": "+8%",
+    "voice": "en-US-JennyNeural",
+    "paid_provider_charges": false,
+    "rate": "+8%"
+  },
+  "lip_sync": true,
+  "visible_end_card": "getamicor.com/nova-today",
+  "paid_provider_charges": false,
+  "validation": {
+    "ok": true,
+    "checks": {
+      "file_exists": true,
+      "duration_in_range": true,
+      "video_h264": true,
+      "audio_aac": true,
+      "has_video": true,
+      "has_audio": true
+    },
+    "duration_seconds": 30.0,
+    "width": 720,
+    "height": 1280,
+    "video_codec": "h264",
+    "audio_codec": "aac",
+    "size_bytes": 8632951
+  },
+  "honesty": "Prepared studio Genova plate + local walk-illusion + full neural edge-tts narration. Not Kling/fal/D-ID photoreal.",
+  "audio_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/C_amicor_commercial_30s.wav",
+  "subtitle_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/C_amicor_commercial_30s.srt"
+}

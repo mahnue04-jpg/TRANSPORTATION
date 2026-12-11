@@ -1,0 +1,143 @@
+{
+  "generated_at": "2026-12-11T08:35:23.951932+00:00",
+  "live_stripe_enabled": false,
+  "paid_providers_invoked": false,
+  "results": [
+    {
+      "name": "live_stripe_disabled",
+      "status": "PASS",
+      "detail": "dual-gate off"
+    },
+    {
+      "name": "guardrails",
+      "status": "PASS",
+      "detail": "{\"EXTERNAL_SUBMISSION_ENABLED\":false,\"FINANCIAL_EXECUTION_ENABLED\":false,\"EXTERNAL_PUBLISHING_ENABLED\":false,\"CLIENT_CONTACT_ENABLED\":false,\"IMAGE_PROVIDER_CONF"
+    },
+    {
+      "name": "pricing_49",
+      "status": "PASS",
+      "detail": "{\"product\":\"AMICOR Creative Studio commercial\",\"scope\":\"30-second AMICOR Creative Studio commercial\",\"customer_price_usd"
+    },
+    {
+      "name": "project_create",
+      "status": "PASS",
+      "detail": "{\"id\":\"cproj_6bae4ec4c068\",\"owner_id\":\"owner-auth-accept\",\"title\":\"Auth Accept Commercial\",\"project_type\":\"short_video\",\"platform\":\"TikTok\",\"objective\":\"awareness\",\"audience\":\"owners\",\"tone\":\"confiden"
+    },
+    {
+      "name": "project_patch",
+      "status": "PASS",
+      "detail": "{\"status\":\"UPDATED\",\"message\":\"Creative Studio project settings updated.\",\"project\":{\"id\":\"cproj_6bae4ec4c068\",\"owner_id\":\"owner-auth-accept\",\"title\":\"Auth Acce"
+    },
+    {
+      "name": "brief_save",
+      "status": "PASS",
+      "detail": "{\"id\":\"cbrief_ae7161a29608\",\"owner_id\":\"owner-auth-accept\",\"project_id\":\"cproj_6bae4ec4c068\",\"topic\":\"AMICOR Nova trusted workspace\",\"audience\":\"owners\",\"object"
+    },
+    {
+      "name": "project_duplicate",
+      "status": "PASS",
+      "detail": "{\"status\":\"DUPLICATED\",\"message\":\"Project duplicated. Generated media files were not copied; re-render when ready.\",\"project\":{\"id\":\"cproj_5b8e59b0bd04\",\"owner_id\":\"owner-auth-accept\",\"title\":\"Auth Ac"
+    },
+    {
+      "name": "project_soft_delete",
+      "status": "PASS",
+      "detail": "{\"status\":\"DELETED\",\"message\":\"Project securely soft-deleted for this owner. Use restore to reopen.\",\"project\":{\"id\":\"cproj_6bae4ec4c068\",\"owner_id\":\"owner-auth"
+    },
+    {
+      "name": "list_hides_deleted",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "list_include_deleted",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "get_deleted_410",
+      "status": "PASS",
+      "detail": "{\"detail\":{\"code\":\"PROJECT_DELETED\",\"message\":\"Project is soft-deleted. Restore it before continuing.\"}}"
+    },
+    {
+      "name": "project_restore",
+      "status": "PASS",
+      "detail": "{\"status\":\"RESTORED\",\"message\":\"Project restored and available again for this owner.\",\"project\":{\"id\":\"cproj_6bae4ec4c068\",\"owner_id\":\"owner-auth-accept\",\"title"
+    },
+    {
+      "name": "cross_tenant_get_denied",
+      "status": "PASS",
+      "detail": "status=404"
+    },
+    {
+      "name": "cross_tenant_delete_denied",
+      "status": "PASS",
+      "detail": "status=404"
+    },
+    {
+      "name": "voice_license",
+      "status": "PASS",
+      "detail": "{\"project_id\":\"cproj_6bae4ec4c068\",\"license_status\":\"GREEN\",\"voice_license_acceptance\":{\"accepted\":true,\"note\":\"accept\",\"accepted_at\":\"2026-12-11T08:35:23.84318"
+    },
+    {
+      "name": "checkout_start",
+      "status": "PASS",
+      "detail": "{\"order\":{\"id\":\"cso_336db3422635\",\"owner_id\":\"owner-auth-accept\",\"project_id\":\"cproj_6bae4ec4c068\",\"status\":\"checkout_open\",\"payment_status\":\"unpaid\",\"customer_price_usd\":49.0,\"currency\":\"USD\",\"scope\""
+    },
+    {
+      "name": "checkout_complete_test",
+      "status": "PASS",
+      "detail": "{\"order\":{\"id\":\"cso_336db3422635\",\"owner_id\":\"owner-auth-accept\",\"project_id\":\"cproj_6bae4ec4c068\",\"status\":\"paid\",\"payment_status\":\"paid\",\"customer_price_usd\":49.0,\"currency\":\"USD\",\"scope\":\"30-second"
+    },
+    {
+      "name": "receipt_issued",
+      "status": "PASS",
+      "detail": "{'receipt_id': 'rcpt_cso_336db3422635', 'paid_at': '2026-12-11T08:35:23.922518+00:00', 'customer_price_usd': 49.0, 'curr"
+    },
+    {
+      "name": "export_markdown",
+      "status": "PASS",
+      "detail": "{\"job\":{\"id\":\"cjob_ed35b530c5a8\",\"project_id\":\"cproj_6bae4ec4c068\",\"owner_id\":\"owner-auth-accept\",\"kind\":\"export\",\"status\":\"GENERATED\",\"message\":\"Export package ready for download.\",\"result_asset_ids\""
+    },
+    {
+      "name": "recovery_plan",
+      "status": "PASS",
+      "detail": "status=404"
+    },
+    {
+      "name": "genova_readiness",
+      "status": "PASS",
+      "detail": "{\"project_id\":\"cproj_6bae4ec4c068\",\"mode\":\"PREVIEW_PREFLIGHT_ONLY\",\"provider\":\"fal_kling_avatar_v2\",\"provider_status\":\"DISABLED\",\"provider_configured\":true,\"provider_block_reason\":\"live_flag_off\",\"cre"
+    },
+    {
+      "name": "secure_download",
+      "status": "PASS",
+      "detail": "status=404; cache=None"
+    },
+    {
+      "name": "download_missing_asset",
+      "status": "PASS",
+      "detail": "status=400"
+    },
+    {
+      "name": "webhook_unsigned_reject",
+      "status": "PASS",
+      "detail": "{\"detail\":\"Missing Stripe-Signature header.\"}"
+    },
+    {
+      "name": "interactive_controls_wired",
+      "status": "PASS",
+      "detail": "missing=[]"
+    },
+    {
+      "name": "button_form_counts",
+      "status": "PASS",
+      "detail": "buttons=79, forms=6"
+    }
+  ],
+  "summary": {
+    "pass_count": 26,
+    "fail_count": 0,
+    "overall": "PASS",
+    "fail_list": []
+  }
+}

@@ -34,14 +34,14 @@
       "resolution": "720x1280",
       "video_codec": "h264",
       "audio_codec": "aac",
-      "size_bytes": 9460555,
+      "size_bytes": 8632951,
       "render_mode": "local_walking_commercial_30s",
       "visual_mode": "genova_photoreal_plate",
       "presenter_image": "evidence/creative_studio/genova/genova_presenter_plate_720x1280.png",
       "plate_honesty": "prepared_studio_plate_local_walk_illusion_not_paid_photoreal",
       "plate_license_status": "unknown",
-      "narration_engine": "owner_approved_saved_audio",
-      "narration_duration_seconds": 15.12,
+      "narration_engine": "edge-tts",
+      "narration_duration_seconds": 27.79,
       "license_status_engine": "AMBER",
       "cta": "getamicor.com/nova-today",
       "audio_sync_notes": {
@@ -54,8 +54,15 @@
         "sync_timing_ok": false,
         "note": "Local plate phoneme overlay + 30s pad after 15.12s narration; not cinematic provider lipsync"
       },
-      "honesty_label": "LOCAL Genova walking commercial path — prepared studio plate walk-illusion; engine flag genova_photoreal_plate; not Kling/fal/D-ID photoreal",
-      "rerendered_this_pass": true
+      "honesty_label": "Prepared studio Genova plate + local walk-illusion + full neural edge-tts narration. Not Kling/fal/D-ID photoreal.",
+      "rerendered_this_pass": true,
+      "speech_rate_used": "+8%",
+      "word_count": 65,
+      "script": "Meet AMICOR Nova \u2014 one trusted workspace for freight, creative, and growth. Busywork piles up fast for owners, and it steals focus from work that matters. Nova helps organize requests, follow-ups, documents, and next steps, with drafts you review first. Plan the work, prove the quality, and deliver with owner control. Keep ownership with you at every step. Visit getamicor.com to explore AMICOR Nova today.",
+      "lip_sync": true,
+      "visible_end_card": "getamicor.com/nova-today",
+      "full_30s_natural_narration": true,
+      "updated_at": "2026-12-11T08:34:52.055126+00:00"
     },
     "D_drama_pilot": {
       "path": "evidence/creative_studio/productions/D_drama_pilot.mp4",
@@ -95,5 +102,6 @@
     "cartoon_pixel_park.mp4",
     "amicor_commercial_30s.mp4",
     "drama_pilot_midnight_envelope.mp4"
-  ]
+  ],
+  "full_30s_commercial_pass": true
 }
