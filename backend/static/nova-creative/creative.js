@@ -1262,13 +1262,19 @@
       presenterMeta.presenter_mode === "full_body" &&
       presenterMeta.captions_burned_in === true
     );
-    var illustratedPreview = finalVideoMeta.illustrated_fallback === true || finalVideoMeta.visual_mode === "illustrated_fallback";
-    var localPlatePreview = finalVideoMeta.motion_engine === "local_plate_walk_illusion" || finalVideoMeta.visual_mode === "genova_photoreal_plate";
+    var illustratedPreview = finalVideoMeta.illustrated_fallback === true ||
+      finalVideoMeta.visual_mode === "illustrated_fallback" ||
+      finalVideoMeta.visual_mode === "local_procedural_character_animation" ||
+      finalVideoMeta.production_quality_class === "local_procedural";
+    var localPlatePreview = finalVideoMeta.motion_engine === "local_plate_walk_illusion" ||
+      finalVideoMeta.visual_mode === "local_studio_plate_walk_illusion" ||
+      finalVideoMeta.visual_mode === "genova_photoreal_plate" ||
+      finalVideoMeta.production_quality_class === "local_plate_illusion";
     var offlinePreview = !!(
       illustratedPreview || localPlatePreview ||
       finalVideoMeta.render_mode === "offline_montage_not_lipsync" ||
       finalVideoMeta.pipeline === "offline_title_card_fallback" ||
-      (String(finalVideoMeta.quality_state || "").toUpperCase() === "PREVIEW_ONLY" && finalVideoMeta.presenter_used === false)
+      (String(finalVideoMeta.quality_state || "").toUpperCase().indexOf("PREVIEW_ONLY") === 0)
     );
     var presenterReady = !!(presenter && (presenterMarkedPublishReady(presenterMeta) || presenterDemoAccepted || bodyLipSyncReady || bodyCaptionedReady));
     var presenterState = !presenter ? "NOT USED" :
@@ -1296,7 +1302,7 @@
     var checks = [
       { label: "Presenter", ok: presenterReady, note: presenterState, action: "preview-talking-presenter", actionLabel: presenter ? "Regenerate presenter" : "Create presenter" },
       { label: "Presenter captions", ok: presenterCaptionsReady, note: presenterCaptionsReady ? (bodyCaptionedReady ? "Burned in" : "Not required yet") : "Finalize full-body captions", action: "finalize-presenter-captions", actionLabel: "Finalize presenter captions" },
-      { label: "Final video", ok: commercialCandidate, note: !finalVideo || !finalVideo.url ? "Build the 30s presenter pipeline. The offline montage is preview only." : (illustratedPreview ? "PREVIEW_ONLY illustrated fallback. Real presenter motion is not verified." : (localPlatePreview ? "PREVIEW_ONLY local image animation. Real presenter motion is not verified." : (offlinePreview ? "PREVIEW_ONLY title cards. Presenter NOT USED." : (finalIsSlideshow ? "Blocked: still slideshow" : (!finalIsMp4 ? "Need MP4 export" : (finalCaptionsOk ? "Motion MP4 ready for owner review" : "Need captions / subtitle track")))))), action: (offlinePreview || !finalVideo || !finalVideo.url) ? "build-walking-commercial" : "build-final-promo", actionLabel: (offlinePreview || !finalVideo || !finalVideo.url) ? "Build 30s presenter" : "Build Final Promo" },
+      { label: "Final video", ok: commercialCandidate, note: !finalVideo || !finalVideo.url ? "Build the 30s presenter pipeline. The offline montage is preview only." : (illustratedPreview ? "PREVIEW_ONLY local procedural animation. Not photoreal presenter performance." : (localPlatePreview ? "PREVIEW_ONLY local plate walk-illusion. Not realistic walking." : (offlinePreview ? "PREVIEW_ONLY title cards. Presenter NOT USED." : (finalIsSlideshow ? "Blocked: still slideshow" : (!finalIsMp4 ? "Need MP4 export" : (finalCaptionsOk ? "Motion MP4 ready for owner review" : "Need captions / subtitle track")))))), action: (offlinePreview || !finalVideo || !finalVideo.url) ? "build-walking-commercial" : "build-final-promo", actionLabel: (offlinePreview || !finalVideo || !finalVideo.url) ? "Build 30s presenter" : "Build Final Promo" },
       { label: "Commercial complete", ok: commerciallyComplete, note: commerciallyComplete ? "Real motion, lip-sync, clean narration, and provider clearance are on file." : "Held until real motion, lip-sync, clean narration, and provider/license clearance.", action: "build-walking-commercial", actionLabel: "Build 30s presenter" },
       { label: "Nova click destination", ok: clickReady, note: clickUrl ? (String(clickUrl) + (clickReady ? " verified" : " not yet verified")) : "Prepare the profile Website link. Captions are not clickable.", action: "prepare-nova-links", actionLabel: "Prepare Nova links" },
       { label: "Thumbnail / artwork", ok: !!(artwork && artwork.url), note: artwork && artwork.url ? "Ready" : "Generate image", action: "generate-image", actionLabel: "Generate image" },
@@ -1580,9 +1586,20 @@
           row.metadata.render_mode === "offline_montage_not_lipsync" ||
           row.metadata.pipeline === "offline_title_card_fallback"
         );
-        var illustratedPreview = row.metadata && (row.metadata.illustrated_fallback === true || row.metadata.visual_mode === "illustrated_fallback");
-        var localAnimation = row.metadata && (row.metadata.motion_engine === "local_plate_walk_illusion" || row.metadata.visual_mode === "genova_photoreal_plate");
-        var videoLabel = illustratedPreview ? "Download illustrated preview" : (localAnimation ? "Download local animation preview" : (offlineMontage
+        var illustratedPreview = row.metadata && (
+          row.metadata.illustrated_fallback === true ||
+          row.metadata.visual_mode === "illustrated_fallback" ||
+          row.metadata.visual_mode === "local_procedural_character_animation" ||
+          row.metadata.production_quality_class === "local_procedural"
+        );
+        var localAnimation = row.metadata && (
+          row.metadata.motion_engine === "local_plate_walk_illusion" ||
+          row.metadata.motion_engine === "local_procedural_articulated_walk" ||
+          row.metadata.visual_mode === "local_studio_plate_walk_illusion" ||
+          row.metadata.visual_mode === "genova_photoreal_plate" ||
+          row.metadata.production_quality_class === "local_plate_illusion"
+        );
+        var videoLabel = illustratedPreview ? "Download local procedural preview" : (localAnimation ? "Download local animation preview" : (offlineMontage
           ? "Download offline montage"
           : (isBodyMotion ? "Download body motion preview" : (isPresenterVideo ? "Download talking presenter video" : "Download AI video"))));
         var filePath = row.id

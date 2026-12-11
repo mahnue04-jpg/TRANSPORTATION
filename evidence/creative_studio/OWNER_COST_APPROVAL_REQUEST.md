@@ -23,23 +23,25 @@ Do **not** set `NOVA_CREATIVE_STRIPE_LIVE_ENABLED` or `NOVA_CREATIVE_STRIPE_LIVE
 
 ## Part 2 — Optional paid media (still no LIVE)
 
+Owner rejected prior local quality. Current package improves **local procedural** media and corrects classifications (plate illusion ≠ realistic walking). Photoreal still needs spend.
+
 | Production | Path | Est. COGS | Commercial status |
 | --- | --- | --- | --- |
-| C — AMICOR 30s | Genova plate + local walking (current) **or** 1× Kling/fal pack ≤ ceiling | **$0** local / **≤ $8** paid | Only candidate for $49 sale |
+| C — AMICOR 30s | Local procedural navy presenter (current) **or** 1× Kling/fal/D-ID pack ≤ ceiling | **$0** local / **≤ $8** paid | Only candidate for $49 sale |
 | A — Short movie | Multi-shot fal/Kling + voice | $15–$40 | Not for sale |
 | B — Cartoon | Image+video pack | $10–$30 | Not for sale |
-| D — Drama pilot | Multi-character voice + video | $20–$50 | Not for sale |
+| D — Drama pilot + ep2 | Multi-character voice + video | $20–$50 | Not for sale |
 | **Upper band** | | **≤ $128** | Exact quotes at submit |
 
 ### Choose one
 
-1. **Hold spend** — keep local evidence; NO-GO for LIVE and for photoreal marketing claims.  
-2. **Commercial-only ≤ $8** — improve $49 offer quality only.  
+1. **Hold spend** — keep improved local procedural evidence; NO-GO for LIVE and for photoreal marketing claims.  
+2. **Commercial-only ≤ $8** — photoreal walking + lip re-synthesis for the $49 offer only.  
 3. **Full acceptance band ≤ $128** — still no LIVE Stripe; still no commercial listing for A/B/D until QC accepted.
 
 ## Lowest-cost viable $49 delivery
 
-**Local walking commercial** (edge-tts + ffmpeg + prepared plate) stays under the $8 ceiling with ~$0 provider COGS. Use this until photoreal spend is approved and media is accepted.
+**Local procedural commercial** (edge-tts + ffmpeg + articulated illustrated presenter) stays under the $8 ceiling with ~$0 provider COGS. It is honest preview quality — not photoreal. Use until photoreal spend is approved and media is accepted.
 
 ## LIVE activation (separate, later)
 

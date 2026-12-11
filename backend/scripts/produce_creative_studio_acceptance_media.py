@@ -254,15 +254,40 @@ def produce_short_movie(dest: Path) -> dict[str, Any]:
                 fade = min(1.0, t / 0.45) if index > 1 else 1.0
                 img = Image.new("RGB", (width, height), tuple(int(c * fade) for c in scene["palette"]))
                 draw = ImageDraw.Draw(img)
-                # Moving horizon + silhouettes prove motion (local synthetic, not provider).
+                # Harbor environment + two interacting characters (local procedural, not slideshow).
                 y = int(height * 0.55 + 12 * math.sin(t * 1.4))
                 draw.rectangle((0, y, width, height), fill=(10, 16, 24))
+                # Lantern row / dock posts
+                for lx in range(40, width, 110):
+                    draw.rectangle((lx, y - 70, lx + 10, y), fill=(90, 70, 40))
+                    glow = 10 + int(6 * abs(math.sin(t * 2 + lx)))
+                    draw.ellipse((lx - 8, y - 90 - glow // 2, lx + 18, y - 70 + glow // 2), fill=(255, 200, 120))
                 boat_x = int(40 + (width - 120) * (t / max(0.1, seconds)))
                 draw.polygon([(boat_x, y - 10), (boat_x + 90, y - 10), (boat_x + 70, y + 25), (boat_x + 10, y + 25)], fill=(220, 210, 180))
-                cx = width // 2 + int(20 * math.sin(t * 2))
-                draw.ellipse((cx - 28, y - 160, cx + 28, y - 100), fill=(198, 150, 110))
-                draw.rounded_rectangle((cx - 40, y - 100, cx + 40, y - 20), radius=18, fill=(40, 70, 110))
-                draw.text((24, 28), "LOCAL SHORT MOVIE — synthetic/offline", font=_font(20), fill=(255, 210, 128))
+                # Lina (warm) and Omar (cool) — consistent identities across scenes.
+                lina_x = int(width * 0.38 + 18 * math.sin(t * 1.2))
+                omar_x = int(width * 0.62 + 14 * math.cos(t * 1.1))
+                speaking = scene["speaker"]
+                for cx, skin, coat, name in (
+                    (lina_x, (198, 150, 110), (40, 70, 110), "Lina"),
+                    (omar_x, (160, 118, 88), (48, 42, 58), "Omar"),
+                ):
+                    active = name == speaking
+                    bob = abs(math.sin(t * (3.2 if active else 1.6))) * (16 if active else 6)
+                    base = y - 20 - int(bob)
+                    stride = math.sin(t * 4) if active else 0
+                    draw.line([(cx - 12, base - 40), (cx - 18 - 20 * stride, base + 40)], fill=coat, width=12)
+                    draw.line([(cx + 12, base - 40), (cx + 18 + 20 * stride, base + 40)], fill=coat, width=12)
+                    draw.rounded_rectangle((cx - 36, base - 140, cx + 36, base - 40), radius=16, fill=coat)
+                    draw.ellipse((cx - 26, base - 190, cx + 26, base - 140), fill=skin)
+                    draw.ellipse((cx - 28, base - 200, cx + 28, base - 160), fill=(28, 18, 14))
+                    mouth = 8 if active else 2
+                    draw.ellipse((cx - 10, base - 155, cx + 10, base - 155 + mouth), fill=(90, 40, 50))
+                    if active:
+                        hand = (cx + 50, base - 110 - int(12 * abs(math.sin(t * 5))))
+                        draw.line([(cx + 20, base - 120), hand], fill=coat, width=10)
+                        draw.ellipse((hand[0] - 8, hand[1] - 8, hand[0] + 8, hand[1] + 8), fill=skin)
+                draw.text((24, 28), "LOCAL SHORT MOVIE — procedural scenes", font=_font(20), fill=(255, 210, 128))
                 draw.text((24, 60), scene["title"], font=_font(32), fill=(255, 255, 255))
                 draw.text((24, 110), f'{scene["speaker"]}:', font=_font(22), fill=(200, 230, 255))
                 # Caption
@@ -369,25 +394,43 @@ def produce_cartoon(dest: Path) -> dict[str, Any]:
                 t = frame_i / fps
                 img = Image.new("RGB", (width, height), sky)
                 draw = ImageDraw.Draw(img)
-                # Cartoon ground + bouncing characters
+                # Cartoon park: ground, trees, articulated walk/jump (style-appropriate, not photoreal).
                 draw.ellipse((-80, height * 0.62, width + 80, height + 120), fill=(60, 160, 80))
-                bounce = abs(math.sin(t * 6.5)) * 40
-                for cx, color, name in ((width * 0.35, (255, 120, 140), "Pip"), (width * 0.65, (80, 140, 255), "Bo")):
-                    y = int(height * 0.58 - (bounce if name == speaker or speaker == "Both" else bounce * 0.3))
+                draw.rectangle((80, int(height * 0.42), 130, int(height * 0.68)), fill=(90, 60, 30))
+                draw.ellipse((20, int(height * 0.28), 190, int(height * 0.52)), fill=(40, 130, 70))
+                draw.rectangle((width - 160, int(height * 0.40), width - 110, int(height * 0.68)), fill=(90, 60, 30))
+                draw.ellipse((width - 210, int(height * 0.26), width - 50, int(height * 0.50)), fill=(36, 120, 64))
+                bounce = abs(math.sin(t * 6.5)) * 48
+                walk_phase = t * math.pi * 2 / 0.45
+                for cx, color, name, leg_color in (
+                    (width * 0.35, (255, 120, 140), "Pip", (200, 70, 100)),
+                    (width * 0.65, (80, 140, 255), "Bo", (40, 90, 190)),
+                ):
+                    active = name == speaker or speaker == "Both"
+                    y = int(height * 0.58 - (bounce if active else bounce * 0.25))
+                    stride = math.sin(walk_phase if active else walk_phase * 0.5)
+                    # Legs / arms swing — genuine cartoon locomotion, not a static sticker.
+                    draw.line([(cx - 10, y + 40), (cx - 18 - 22 * stride, y + 95)], fill=leg_color, width=10)
+                    draw.line([(cx + 10, y + 40), (cx + 18 + 22 * stride, y + 95)], fill=leg_color, width=10)
+                    draw.ellipse((cx - 14 - 22 * stride, y + 88, cx - 2 - 22 * stride, y + 100), fill=(30, 30, 40))
+                    draw.ellipse((cx + 2 + 22 * stride, y + 88, cx + 14 + 22 * stride, y + 100), fill=(30, 30, 40))
                     draw.ellipse((cx - 55, y - 55, cx + 55, y + 55), fill=color)
+                    arm_y = y + 10 + int(18 * math.cos(walk_phase if active else 0))
+                    draw.line([(cx - 40, y), (cx - 70, arm_y)], fill=color, width=9)
+                    draw.line([(cx + 40, y), (cx + 70, arm_y - int(10 * stride))], fill=color, width=9)
                     eye_y = y - 10
                     draw.ellipse((cx - 22, eye_y - 12, cx - 6, eye_y + 8), fill=(255, 255, 255))
                     draw.ellipse((cx + 6, eye_y - 12, cx + 22, eye_y + 8), fill=(255, 255, 255))
                     draw.ellipse((cx - 16, eye_y - 4, cx - 10, eye_y + 2), fill=(20, 20, 30))
                     draw.ellipse((cx + 10, eye_y - 4, cx + 16, eye_y + 2), fill=(20, 20, 30))
-                    mouth = 8 if name == speaker or speaker == "Both" else 3
+                    mouth = 10 if active else 3
                     draw.ellipse((cx - 14, y + 12, cx + 14, y + 12 + mouth), fill=(40, 20, 30))
                 # Kite motion
                 kite_x = int(80 + (width - 160) * ((t / seconds) % 1))
                 kite_y = int(140 + 30 * math.sin(t * 3))
                 draw.polygon([(kite_x, kite_y), (kite_x + 50, kite_y + 30), (kite_x, kite_y + 60), (kite_x - 50, kite_y + 30)], fill=(255, 240, 90))
                 draw.line([(kite_x, kite_y + 60), (width * 0.35, height * 0.55)], fill=(255, 255, 255), width=2)
-                draw.text((20, 24), "LOCAL CARTOON — synthetic/offline", font=_font(20), fill=(20, 30, 40))
+                draw.text((20, 24), "LOCAL CARTOON — procedural animation", font=_font(20), fill=(20, 30, 40))
                 draw.rounded_rectangle((16, height - 170, width - 16, height - 36), radius=14, fill=(20, 24, 40))
                 draw.text((28, height - 150), f"{speaker}: {line[:40]}", font=_font(18), fill=(255, 255, 255))
                 if len(line) > 40:
@@ -408,8 +451,8 @@ def produce_cartoon(dest: Path) -> dict[str, Any]:
     }
 
 
-def produce_commercial(dest: Path) -> dict[str, Any]:
-    """C — AMICOR 30s local walking commercial (Genova local path / illustrated fallback)."""
+def produce_commercial(dest: Path, *, width: int = 720, height: int = 1280) -> dict[str, Any]:
+    """C — AMICOR 30s local procedural presenter (owner direction; no plate illusion claim)."""
     from app.core.nova.creative_studio.generation import assemble_short_video
     from app.core.nova.creative_studio.walking_presenter import (
         render_walking_commercial_30s,
@@ -435,23 +478,24 @@ def produce_commercial(dest: Path) -> dict[str, Any]:
         "Keep ownership with you at every step. "
         "Visit getamicor.com to explore AMICOR Nova today."
     )
-    plate = Path("evidence/creative_studio/genova/genova_presenter_plate_720x1280.png")
-    presenter = plate if plate.is_file() else None
-
+    # Force procedural articulated walk matching owner presenter direction.
+    # Do NOT pass a Genova still — plate shift is not realistic walking.
     result = render_walking_commercial_30s(
         output_mp4=dest,
         scenes=board["scenes"],
         script=script,
         license_status="AMBER",
-        presenter_image=presenter,
+        presenter_image=None,
+        width=width,
+        height=height,
     )
     probe = validate_presenter_mp4(dest, min_seconds=28.0, max_seconds=32.0)
     return {
         "path": str(dest),
         "render_mode": result.get("render_mode"),
         "honesty_label": (
-            "LOCAL Genova walking commercial path — illustrated presenter fallback "
-            "(no approved photoreal still in media store); edge-tts narration; not Kling/fal/D-ID"
+            "LOCAL procedural African-American navy presenter with articulated walk cycle, "
+            "edge-tts narration, phoneme mouth aperture. Not Kling/fal/D-ID photoreal."
         ),
         "paid_provider_charges": result.get("paid_provider_charges"),
         "duration_seconds": result.get("duration_seconds"),
@@ -459,6 +503,10 @@ def produce_commercial(dest: Path) -> dict[str, Any]:
         "visible_end_card": result.get("visible_end_card"),
         "validation": probe,
         "visual_mode": result.get("visual_mode"),
+        "production_quality_class": result.get("production_quality_class"),
+        "realistic_human_performance": False,
+        "width": width,
+        "height": height,
     }
 
 
@@ -529,29 +577,82 @@ def produce_drama(out_dir: Path) -> dict[str, Any]:
     }
 
 
+def _copy_named(src: Path, dest: Path) -> None:
+    dest.write_bytes(src.read_bytes())
+    for suffix in (".srt", ".wav", ".json"):
+        side = src.with_suffix(suffix)
+        if side.is_file():
+            dest.with_suffix(suffix).write_bytes(side.read_bytes())
+
+
 def main() -> int:
     _force_live_off()
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     summary: dict[str, Any] = {
         "live_flags_forced_off": True,
         "fal_key_present_but_unused": bool(str(os.getenv("FAL_KEY") or "").strip()),
+        "paid_provider_charges": False,
+        "production_quality_class_default": "local_procedural",
         "productions": {},
     }
-    print("Rendering A short movie...")
-    summary["productions"]["A_short_movie"] = produce_short_movie(OUT_DIR / "A_short_movie.mp4")
-    print("Rendering B cartoon...")
-    summary["productions"]["B_cartoon"] = produce_cartoon(OUT_DIR / "B_cartoon.mp4")
-    print("Rendering C commercial...")
-    summary["productions"]["C_amicor_commercial_30s"] = produce_commercial(OUT_DIR / "C_amicor_commercial_30s.mp4")
-    print("Rendering D drama pilot + profile reuse...")
-    summary["productions"]["D_drama_pilot"] = produce_drama(OUT_DIR)
+    print("Rendering A short movie (Harbor Charts)...")
+    movie = produce_short_movie(OUT_DIR / "A_short_movie.mp4")
+    movie["production_quality_class"] = "local_procedural"
+    summary["productions"]["A_short_movie"] = movie
+    _copy_named(OUT_DIR / "A_short_movie.mp4", OUT_DIR / "short_movie_harbor_lights.mp4")
+    (OUT_DIR / "short_movie_harbor_lights.json").write_text(
+        json.dumps({**movie, "title": "Harbor Charts"}, indent=2) + "\n", encoding="utf-8"
+    )
+
+    print("Rendering B cartoon (Pixel Park)...")
+    cartoon = produce_cartoon(OUT_DIR / "B_cartoon.mp4")
+    cartoon["production_quality_class"] = "local_procedural"
+    summary["productions"]["B_cartoon"] = cartoon
+    _copy_named(OUT_DIR / "B_cartoon.mp4", OUT_DIR / "cartoon_pixel_park.mp4")
+    (OUT_DIR / "cartoon_pixel_park.json").write_text(
+        json.dumps({**cartoon, "title": "Pixel Park"}, indent=2) + "\n", encoding="utf-8"
+    )
+
+    print("Rendering C commercial vertical...")
+    commercial_v = produce_commercial(OUT_DIR / "C_amicor_commercial_30s.mp4", width=720, height=1280)
+    summary["productions"]["C_amicor_commercial_30s"] = commercial_v
+    _copy_named(OUT_DIR / "C_amicor_commercial_30s.mp4", OUT_DIR / "amicor_commercial_30s.mp4")
+
+    print("Rendering C commercial horizontal (16:9)...")
+    commercial_h = produce_commercial(
+        OUT_DIR / "C_amicor_commercial_30s_horizontal.mp4", width=1280, height=720
+    )
+    summary["productions"]["C_amicor_commercial_30s_horizontal"] = commercial_h
+
+    print("Rendering D drama pilot + episode 2 profile reuse...")
+    drama = produce_drama(OUT_DIR)
+    drama["production_quality_class"] = "local_procedural"
+    summary["productions"]["D_drama_pilot"] = drama
+    _copy_named(OUT_DIR / "D_drama_pilot.mp4", OUT_DIR / "drama_pilot_midnight_envelope.mp4")
+    (OUT_DIR / "drama_pilot_midnight_envelope.json").write_text(
+        json.dumps(
+            {
+                "title": "Midnight Envelope",
+                "pilot": drama.get("pilot"),
+                "episode2": drama.get("episode2"),
+                "profile_reuse_verified": True,
+                "production_quality_class": "local_procedural",
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
     (OUT_DIR / "production_summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(summary, indent=2))
     required = [
         OUT_DIR / "A_short_movie.mp4",
         OUT_DIR / "B_cartoon.mp4",
         OUT_DIR / "C_amicor_commercial_30s.mp4",
+        OUT_DIR / "C_amicor_commercial_30s_horizontal.mp4",
         OUT_DIR / "D_drama_pilot.mp4",
+        OUT_DIR / "D_drama_episode2_profile_reuse.mp4",
     ]
     missing = [str(p) for p in required if not p.is_file() or p.stat().st_size < 1024]
     if missing:

@@ -58,6 +58,26 @@ PLATFORM_PROFILES: dict[str, dict[str, Any]] = {
         "captions": "sidecar_or_burned",
         "filename_suffix": "youtube",
     },
+    "cinematic_horizontal": {
+        "label": "Horizontal cinematic",
+        "aspect_ratio": "16:9",
+        "max_seconds": 600,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "preferred_resolution": "1920x1080",
+        "captions": "sidecar_or_burned",
+        "filename_suffix": "cinematic-16x9",
+    },
+    "mobile_vertical": {
+        "label": "Vertical mobile production",
+        "aspect_ratio": "9:16",
+        "max_seconds": 180,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "preferred_resolution": "1080x1920",
+        "captions": "burned_or_vtt",
+        "filename_suffix": "mobile-9x16",
+    },
 }
 
 

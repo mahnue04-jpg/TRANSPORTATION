@@ -380,6 +380,181 @@ def creative_guardrails_endpoint(
     return get_service(db).guardrails()
 
 
+@router.get("/professional-pipeline/audit")
+def professional_pipeline_audit_endpoint(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    """Read-only pipeline honesty audit + gated provider matrix. No spend."""
+    _require_owner(user)
+    from app.core.nova.creative_studio.professional_pipeline import pipeline_audit_report
+
+    return pipeline_audit_report()
+
+
+@router.get("/professional-pipeline/capabilities")
+def professional_pipeline_capabilities_endpoint(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    """Provider capability matrix without network spend or paid submit."""
+    _require_owner(user)
+    from app.core.nova.creative_studio.professional_pipeline import provider_capability_matrix
+
+    return provider_capability_matrix()
+
+
+@router.get("/workflow/customer-checklist")
+def customer_workflow_checklist_endpoint(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.scene_revision import customer_workflow_checklist
+
+    return customer_workflow_checklist()
+
+
+class CharacterProfileIn(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    appearance: str = Field(default="", max_length=2000)
+    skin_complexion: str = Field(default="", max_length=200)
+    hair: str = Field(default="", max_length=200)
+    body_proportions: str = Field(default="", max_length=200)
+    clothing: str = Field(default="", max_length=500)
+    voice: str = Field(default="alloy", max_length=40)
+    speaking_style: str = Field(default="", max_length=500)
+    personality: str = Field(default="", max_length=500)
+    age_appearance: str = Field(default="", max_length=120)
+    physical_characteristics: str = Field(default="", max_length=1000)
+    reference_asset_ids: list[str] = Field(default_factory=list)
+    project_ids: list[str] = Field(default_factory=list)
+    palette_seed: int = 0
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.get("/characters")
+def list_character_profiles(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.character_identity import character_identity_store
+
+    rows = character_identity_store().list_for_owner(user.user_id)
+    return {"characters": [row.as_dict() for row in rows], "paid_provider_charges": False}
+
+
+@router.post("/characters")
+def create_character_profile_endpoint(
+    payload: CharacterProfileIn,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.character_identity import create_character_profile
+
+    try:
+        row = create_character_profile(user.user_id, payload.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"character": row.as_dict()}
+
+
+@router.post("/characters/{character_id}/attach/{project_id}")
+def attach_character_to_project(
+    character_id: str,
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    get_service(db)._project_or_404(user.user_id, project_id)
+    from app.core.nova.creative_studio.character_identity import character_identity_store
+
+    try:
+        row = character_identity_store().attach_to_project(character_id, user.user_id, project_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Character not found") from exc
+    return {"character": row.as_dict()}
+
+
+class SceneRevisionIn(BaseModel):
+    scene_id: str = Field(..., min_length=1, max_length=80)
+    patch: dict[str, Any] = Field(default_factory=dict)
+
+
+class SceneReorderIn(BaseModel):
+    ordered_ids: list[str] = Field(..., min_length=1)
+
+
+class SelectiveRegenerateIn(BaseModel):
+    regenerate_ids: list[str] = Field(default_factory=list)
+
+
+@router.post("/projects/{project_id}/scenes/revise")
+def revise_project_scene(
+    project_id: str,
+    payload: SceneRevisionIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Patch one scene without regenerating the whole production."""
+    _require_owner(user)
+    service = get_service(db)
+    service._project_or_404(user.user_id, project_id)
+    scenes = [s.as_dict() for s in service.store.list_scenes(project_id, user.user_id)]
+    from app.core.nova.creative_studio.scene_revision import revise_scene
+
+    target = next(
+        (
+            s
+            for s in scenes
+            if str(s.get("id") or s.get("scene_id")) == payload.scene_id
+        ),
+        None,
+    )
+    if target is None:
+        raise HTTPException(status_code=404, detail="Scene not found")
+    updated = revise_scene(target, payload.patch)
+    return {
+        "scene": updated,
+        "full_production_regenerate": False,
+        "paid_provider_charges": False,
+    }
+
+
+@router.post("/projects/{project_id}/scenes/reorder")
+def reorder_project_scenes(
+    project_id: str,
+    payload: SceneReorderIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    service = get_service(db)
+    service._project_or_404(user.user_id, project_id)
+    scenes = [s.as_dict() for s in service.store.list_scenes(project_id, user.user_id)]
+    from app.core.nova.creative_studio.scene_revision import reorder_scenes
+
+    try:
+        reordered = reorder_scenes(scenes, payload.ordered_ids)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"scenes": reordered, "paid_provider_charges": False}
+
+
+@router.post("/projects/{project_id}/scenes/selective-regenerate")
+def selective_regenerate_scenes(
+    project_id: str,
+    payload: SelectiveRegenerateIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    service = get_service(db)
+    service._project_or_404(user.user_id, project_id)
+    scenes = [s.as_dict() for s in service.store.list_scenes(project_id, user.user_id)]
+    from app.core.nova.creative_studio.scene_revision import selective_regenerate_plan
+
+    return selective_regenerate_plan(scenes, regenerate_ids=payload.regenerate_ids)
+
+
 class BudgetConfirmIn(BaseModel):
     confirmed: bool = True
     acknowledged_estimate_usd: float | None = None

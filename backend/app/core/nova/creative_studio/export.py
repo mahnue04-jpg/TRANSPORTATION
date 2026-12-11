@@ -14,7 +14,13 @@ _FALLBACK_RENDER_MODES = {
     "browser_artwork_slideshow",
     "browser_safe_upload",
 }
-_FALLBACK_VISUALS = {"illustrated_fallback", "title_cards", "title_card"}
+_FALLBACK_VISUALS = {
+    "illustrated_fallback",
+    "title_cards",
+    "title_card",
+    "local_procedural_character_animation",
+    "local_studio_plate_walk_illusion",
+}
 _PRESENTER_PIPELINE = "presenter_30s"
 
 

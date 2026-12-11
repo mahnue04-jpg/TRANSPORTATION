@@ -1,19 +1,16 @@
 1
-00:00:00,000 --> 00:00:04,886
-Today we fix the broken carousel!
+00:00:00,200 --> 00:00:04,500
+Pip: The blue kite is stuck in the tallest pine again!
 
 2
-00:00:04,886 --> 00:00:09,484
-My gears are stuck on the happy song.
+00:00:04,500 --> 00:00:09,000
+Bo: I brought the springy shoes and a spare string.
 
 3
-00:00:09,484 --> 00:00:14,082
-One turn from you, one push from me.
+00:00:09,000 --> 00:00:13,500
+Pip: One bounce, two bounce — catch the string on three!
 
 4
-00:00:14,082 --> 00:00:18,200
-The music is spinning again!
+00:00:13,500 --> 00:00:18,000
+Both: We freed the kite! The sky is ours until supper.
 
-5
-00:00:18,200 --> 00:00:22,630
-Friends make broken things brave again.

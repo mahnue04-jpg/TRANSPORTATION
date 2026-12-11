@@ -1,19 +1,16 @@
 1
-00:00:00,000 --> 00:00:03,662
-The ferry never runs this late.
+00:00:00,200 --> 00:00:06,500
+Lina: The ferry lights are still on across the water.
 
 2
-00:00:03,662 --> 00:00:07,828
-Unless someone paid for a private crossing.
+00:00:06,500 --> 00:00:13,000
+Omar: If this opens the old weather room, then last night was not a dream.
 
 3
-00:00:07,828 --> 00:00:12,114
-Then we follow the wake before it disappears.
+00:00:13,000 --> 00:00:20,000
+Lina: Maps of storms that never hit this coast.
 
 4
-00:00:12,114 --> 00:00:18,056
-Keep your light low.
+00:00:20,000 --> 00:00:28,000
+Omar: We publish the charts, or we sail before sunrise.
 
-5
-00:00:18,056 --> 00:00:22,990
-If the ledger is real…

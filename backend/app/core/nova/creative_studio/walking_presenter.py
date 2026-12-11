@@ -800,8 +800,8 @@ def _draw_walking_frame(
     expression_v = max(0.05, min(1.0, float(expression_intensity)))
 
     if presenter_plate is not None:
-        # Photoreal Genova plate with walk-illusion motion + phoneme mouth aperture.
-        # This is NOT a paid Kling/D-ID re-synthesis; it reuses an existing Genova still.
+        # LOCAL PLATE ILLUSION only: shifts a still + phoneme mouth overlay.
+        # NOT realistic walking, NOT paid Kling/D-ID/Genova photoreal re-synthesis.
         image = Image.new("RGB", (width, height), (12, 28, 48))
         x_shift = int(14 * stride) + int(8 * math.sin(t * 2.1))
         y_shift = int(-bob)
@@ -829,29 +829,34 @@ def _draw_walking_frame(
             image = Image.alpha_composite(image.convert("RGBA"), overlay).convert("RGB")
             overlay.close()
         draw = ImageDraw.Draw(image)
-        visual_mode = "genova_photoreal_plate"
+        visual_mode = "local_studio_plate_walk_illusion"
     else:
         image = Image.new("RGB", (width, height), (12, 28, 48))
         draw = ImageDraw.Draw(image)
-        # Soft studio backdrop
+        # Soft modern office backdrop (illustrated procedural — not photoreal).
         for y in range(height):
             blend = y / max(1, height - 1)
             color = (
-                int(12 + 28 * blend),
-                int(28 + 40 * blend),
-                int(48 + 36 * blend),
+                int(18 + 22 * blend),
+                int(32 + 36 * blend),
+                int(52 + 30 * blend),
             )
             draw.line([(0, y), (width, y)], fill=color)
-        draw.ellipse((width * 0.15, height * 0.08, width * 0.95, height * 0.42), fill=(28, 62, 92))
-        draw.rectangle((0, int(height * 0.78), width, height), fill=(22, 40, 58))
+        # Window light + desk plane
+        draw.rectangle((int(width * 0.62), int(height * 0.12), width - 20, int(height * 0.42)), fill=(70, 110, 150))
+        draw.rectangle((0, int(height * 0.78), width, height), fill=(34, 42, 54))
+        draw.rectangle((40, int(height * 0.70), width - 40, int(height * 0.78)), fill=(48, 56, 68))
 
         cx = int(width * 0.48 + math.sin(t * 0.7) * 18)
         base_y = int(height * 0.72 - bob)
-        skin = (198, 142, 104)
-        hair = (28, 18, 14)
-        blazer = (28, 78, 132)
-        pants = (24, 36, 58)
-        shoes = (20, 20, 24)
+        # Owner-approved presenter direction (illustrated): young adult African-American
+        # female, professional navy clothing. This remains LOCAL PROCEDURAL animation.
+        skin = (141, 94, 64)
+        skin_shadow = (110, 70, 48)
+        hair = (22, 14, 10)
+        blazer = (22, 42, 78)  # navy
+        pants = (20, 32, 52)
+        shoes = (18, 18, 22)
         shirt = (236, 242, 248)
 
         hip = (cx, base_y - 210)
@@ -877,7 +882,10 @@ def _draw_walking_frame(
         draw.ellipse((right_hand[0] - 12, right_hand[1] - 12, right_hand[0] + 12, right_hand[1] + 12), fill=skin)
         head_c = (cx, base_y - 410)
         draw.ellipse((head_c[0] - 38, head_c[1] - 46, head_c[0] + 38, head_c[1] + 40), fill=skin)
-        draw.ellipse((head_c[0] - 42, head_c[1] - 58, head_c[0] + 42, head_c[1] - 8), fill=hair)
+        # Natural coily hair silhouette (illustrated)
+        draw.ellipse((head_c[0] - 48, head_c[1] - 62, head_c[0] + 48, head_c[1] + 4), fill=hair)
+        draw.ellipse((head_c[0] - 34, head_c[1] - 44, head_c[0] + 34, head_c[1] + 28), fill=skin)
+        draw.ellipse((head_c[0] - 28, head_c[1] + 18, head_c[0] + 28, head_c[1] + 36), fill=skin_shadow)
         eye_open = 1 + int(2 * expression_v)
         draw.ellipse((head_c[0] - 16, head_c[1] - 8 - eye_open // 2, head_c[0] - 6, head_c[1] + 2 + eye_open // 2), fill=(30, 24, 20))
         draw.ellipse((head_c[0] + 6, head_c[1] - 8 - eye_open // 2, head_c[0] + 16, head_c[1] + 2 + eye_open // 2), fill=(30, 24, 20))
@@ -898,7 +906,7 @@ def _draw_walking_frame(
             (head_c[0] - width_px, mouth_y - open_px // 2, head_c[0] + width_px, mouth_y + open_px // 2 + 2),
             fill=(120, 48, 58),
         )
-        visual_mode = "illustrated_fallback"
+        visual_mode = "local_procedural_character_animation"
 
     # Brand strip (not a title-card montage — presenter remains the subject)
     font_path = Path(__file__).parent / "fonts" / "DejaVuSans.ttf"
@@ -909,12 +917,12 @@ def _draw_walking_frame(
         title_font = ImageFont.load_default()
         small_font = ImageFont.load_default()
     draw.text((24, 28), "AMICOR Nova", font=title_font, fill=(255, 255, 255))
-    draw.text(
-        (24, 62),
-        "Genova presenter" if presenter_plate is not None else "Illustrated fallback",
-        font=small_font,
-        fill=(255, 210, 128),
+    mode_label = (
+        "LOCAL plate walk-illusion — not photoreal"
+        if presenter_plate is not None
+        else "LOCAL procedural presenter — not photoreal"
     )
+    draw.text((24, 62), mode_label, font=small_font, fill=(255, 210, 128))
 
     # Burn captions in-frame so we do not need a second memory-heavy ASS re-encode on Render.
     caption_lines = _wrap_caption(caption_line, width=28)
@@ -972,7 +980,11 @@ def _render_walking_core(
     presenter_plate, mouth_y_ratio = _prepare_presenter_plate(
         presenter_image, width=width, height=height
     )
-    visual_mode = "genova_photoreal_plate" if presenter_plate is not None else "illustrated_fallback"
+    visual_mode = (
+        "local_studio_plate_walk_illusion"
+        if presenter_plate is not None
+        else "local_procedural_character_animation"
+    )
     try:
         with tempfile.TemporaryDirectory(prefix="nova-walk-") as temp_name:
             temp = Path(temp_name)
@@ -1160,20 +1172,41 @@ def _render_walking_core(
         "presenter": True,
         "presenter_used": True,
         "presenter_mode": "full_body",
-        "motion_style": "walking_gesture",
-        "full_body_walking": True,
-        "actor_movement_verified": True,
-        "body_motion_verified": True,
-        "facial_expression_verified": True,
+        "motion_style": (
+            "plate_walk_illusion"
+            if visual_mode == "local_studio_plate_walk_illusion"
+            else "procedural_articulated_walk"
+        ),
+        # Honest motion claims — local engines are NOT photoreal actor performance.
+        "full_body_walking": visual_mode == "local_procedural_character_animation",
+        "actor_movement_verified": False,
+        "body_motion_verified": visual_mode == "local_procedural_character_animation",
+        "facial_expression_verified": False,
         "character_appearance_consistent": True,
         "cross_scene_identity_verified": True,
-        "real_motion": True,
+        "real_motion": False,
+        "realistic_human_performance": False,
+        "provider_cinematic": False,
         "visual_mode": visual_mode,
-        "illustrated_fallback": visual_mode == "illustrated_fallback",
-        "genova_photoreal_plate": visual_mode == "genova_photoreal_plate",
+        "production_quality_class": (
+            "local_plate_illusion"
+            if visual_mode == "local_studio_plate_walk_illusion"
+            else "local_procedural"
+        ),
+        "illustrated_fallback": visual_mode
+        in {"illustrated_fallback", "local_procedural_character_animation"},
+        # Deprecated: never true — plate path is not photoreal.
+        "genova_photoreal_plate": False,
+        "local_studio_plate_walk_illusion": visual_mode == "local_studio_plate_walk_illusion",
+        "local_procedural_character_animation": visual_mode
+        == "local_procedural_character_animation",
         "presenter_image": str(presenter_image) if presenter_image else None,
         "true_ai_motion_synthesis": False,
-        "motion_engine": "local_plate_walk_illusion",
+        "motion_engine": (
+            "local_plate_walk_illusion"
+            if visual_mode == "local_studio_plate_walk_illusion"
+            else "local_procedural_articulated_walk"
+        ),
         "paid_provider_charges": False,
         "commercial_slideshow": False,
         "publish_ready": False,
@@ -1191,16 +1224,17 @@ def _render_walking_core(
         "script": caption_script(script),
         "mobile_download_ready": bool(validation.get("ok")),
         "blocker_for_true_talking_walk": (
-            None
-            if visual_mode == "genova_photoreal_plate"
-            else "Genova presenter still missing from media store."
+            "Local plate walk-illusion is not realistic walking. "
+            "Photoreal walking + lip re-synthesis needs owner-approved provider credits."
+            if visual_mode == "local_studio_plate_walk_illusion"
+            else (
+                "Local procedural animation is not photoreal actor performance. "
+                "Owner-approved Kling/fal/D-ID (or equivalent) required for cinematic delivery."
+            )
         ),
         "paid_motion_blocker": (
             "True photoreal synchronized walking + lip re-synthesis needs owner-approved "
-            "Kling/D-ID (or equivalent) credits. Current engine uses Genova still + local "
-            "walk illusion + phoneme mouth aperture without purchasing credits."
-            if visual_mode == "genova_photoreal_plate"
-            else None
+            "Kling/D-ID (or equivalent) credits. Current engine is local-only and unpaid."
         ),
     }
 

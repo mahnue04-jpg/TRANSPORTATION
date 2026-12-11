@@ -11,9 +11,9 @@
 
 ### NO-GO for LIVE activation and commercial sales
 
-Measured readiness: **86%**
+Measured readiness: **87%** (quality-correction pass; still NO-GO for photoreal sale claims)
 
-Zero-cost work completed this pass: private owner-review gallery submitted with five playable MP4s; visual honesty QC (local animation ≠ photoreal actors); hosted desktop/iPhone studio smoke + LIVE-off messaging on production; unsigned webhook reject on production; authenticated suite **48/48**; controls **79/79** + **6/6** forms preserved. Remaining: real Stripe TEST injection, hosted multi-tenant Postgres probe, physical iPhone Safari owner open, and owner media/spend approval before sale.
+Zero-cost work completed: professional pipeline honesty audit; character identity + selective scene revision APIs; five **improved local procedural** MP4s (commercial vertical+horizontal); gallery labels corrected (plate/procedural ≠ photoreal); hosted smoke + suites preserved from prior pass. Remaining: owner media acceptance, optional ≤$8 photoreal spend, Stripe TEST injection, LIVE dual-gate stays OFF.
 
 ---
 
@@ -34,7 +34,7 @@ Zero-cost work completed this pass: private owner-review gallery submitted with 
 | --- | --- | --- | --- | --- |
 | A movie | PASS | PASS | PASS | Local illustrated animation — **not for sale** |
 | B cartoon | PASS | PASS | PASS | Local cartoon — **not for sale** |
-| C commercial | PASS | PASS | PASS | **Studio plate walk-illusion** — only $49 candidate |
+| C commercial | PASS | PASS | PASS | **Local procedural navy presenter** (not photoreal) — only $49 candidate |
 | D pilot | PASS | PASS | PASS | Local illustrated drama — **not for sale** |
 | D ep2 | PASS | PASS | PASS | Profile reuse local — **not for sale** |
 

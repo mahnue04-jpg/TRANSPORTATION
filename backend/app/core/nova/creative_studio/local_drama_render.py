@@ -181,6 +181,7 @@ def _draw_dialogue_frame(
     caption: str,
     speaker_index: int,
     setting_label: str,
+    camera_angle: str = "two_shot",
 ):
     from PIL import Image, ImageDraw, ImageFont
 
@@ -199,36 +200,72 @@ def _draw_dialogue_frame(
     phase = t * math.pi * 2 / 0.55
     bob = abs(math.sin(phase)) * 14
     sway = int(10 * math.sin(t * 1.7))
-    speaker_x = int(width * (0.35 if speaker_index == 0 else 0.65) + sway)
-    listener_x = int(width * (0.65 if speaker_index == 0 else 0.35) - sway * 0.6)
+    # Local camera grammar: two-shot, speaker close-up, listener reaction.
+    # Still local procedural — not photoreal performance.
+    if camera_angle == "speaker_closeup":
+        speaker_x = int(width * 0.52 + sway * 0.4)
+        listener_x = None
+        scale_speaker, scale_listener = 1.35, 1.0
+    elif camera_angle == "listener_reaction":
+        speaker_x = None
+        listener_x = int(width * 0.48 - sway * 0.3)
+        scale_speaker, scale_listener = 1.0, 1.25
+    else:
+        speaker_x = int(width * (0.35 if speaker_index == 0 else 0.65) + sway)
+        listener_x = int(width * (0.65 if speaker_index == 0 else 0.35) - sway * 0.6)
+        scale_speaker, scale_listener = 1.0, 1.0
     # Subtle camera-pan feel via moving light wash
     draw.ellipse(
         (width * 0.45 + sway * 2, -50, width * 1.2 + sway * 2, height * 0.38),
         fill=(56, 48, 30),
     )
 
-    def draw_person(cx: int, colors: dict, talking: bool) -> None:
+    def draw_person(cx: int, colors: dict, talking: bool, scale: float = 1.0) -> None:
         base_y = int(height * 0.78 - (bob if talking else bob * 0.35))
         skin, hair, suit = colors["skin"], colors["hair"], colors["suit"]
-        hip = (cx, base_y - 150)
-        draw.line([hip, (cx - 18, base_y - 40), (cx - 28, base_y)], fill=suit, width=14)
-        draw.line([hip, (cx + 18, base_y - 40), (cx + 28, base_y)], fill=suit, width=14)
-        draw.rounded_rectangle((cx - 40, base_y - 280, cx + 40, base_y - 150), radius=22, fill=suit)
-        head = (cx, base_y - 320)
-        draw.ellipse((head[0] - 32, head[1] - 38, head[0] + 32, head[1] + 34), fill=skin)
-        draw.ellipse((head[0] - 36, head[1] - 50, head[0] + 36, head[1] - 4), fill=hair)
+        s = max(0.85, min(1.5, scale))
+        hip = (cx, base_y - int(150 * s))
+        stride = math.sin(phase) if talking else math.sin(phase * 0.5) * 0.35
+        left_foot = (cx - int(18 * s) - int(16 * stride), base_y)
+        right_foot = (cx + int(18 * s) + int(16 * stride), base_y)
+        draw.line([hip, (cx - int(18 * s), base_y - int(40 * s)), left_foot], fill=suit, width=max(10, int(14 * s)))
+        draw.line([hip, (cx + int(18 * s), base_y - int(40 * s)), right_foot], fill=suit, width=max(10, int(14 * s)))
+        draw.rounded_rectangle(
+            (cx - int(40 * s), base_y - int(280 * s), cx + int(40 * s), base_y - int(150 * s)),
+            radius=max(14, int(22 * s)),
+            fill=suit,
+        )
+        head = (cx, base_y - int(320 * s))
+        hr = int(32 * s)
+        draw.ellipse((head[0] - hr, head[1] - int(38 * s), head[0] + hr, head[1] + int(34 * s)), fill=skin)
+        draw.ellipse((head[0] - int(36 * s), head[1] - int(50 * s), head[0] + int(36 * s), head[1] - int(4 * s)), fill=hair)
+        # Eyes + brow reaction
+        eye_y = head[1] - int(6 * s)
+        draw.ellipse((head[0] - int(14 * s), eye_y - int(5 * s), head[0] - int(4 * s), eye_y + int(5 * s)), fill=(30, 24, 20))
+        draw.ellipse((head[0] + int(4 * s), eye_y - int(5 * s), head[0] + int(14 * s), eye_y + int(5 * s)), fill=(30, 24, 20))
+        if not talking:
+            # Listening reaction: slight brow raise / head tilt cue via accent arc
+            draw.arc(
+                (head[0] - int(18 * s), head[1] - int(28 * s), head[0] + int(18 * s), head[1] - int(8 * s)),
+                start=200,
+                end=340,
+                fill=colors.get("accent", (200, 200, 210)),
+                width=2,
+            )
         mouth_open = 4 + int(12 * abs(math.sin(t * 12))) if talking else 2
         draw.ellipse(
-            (head[0] - 10, head[1] + 10, head[0] + 10, head[1] + 10 + mouth_open),
+            (head[0] - int(10 * s), head[1] + int(10 * s), head[0] + int(10 * s), head[1] + int(10 * s) + mouth_open),
             fill=(90, 40, 50),
         )
         if talking:
-            hand = (cx + 55, base_y - 240 - int(18 * abs(math.sin(phase))))
-            draw.line([(cx + 20, base_y - 250), hand], fill=suit, width=12)
-            draw.ellipse((hand[0] - 10, hand[1] - 10, hand[0] + 10, hand[1] + 10), fill=skin)
+            hand = (cx + int(55 * s), base_y - int(240 * s) - int(18 * abs(math.sin(phase))))
+            draw.line([(cx + int(20 * s), base_y - int(250 * s)), hand], fill=suit, width=max(8, int(12 * s)))
+            draw.ellipse((hand[0] - int(10 * s), hand[1] - int(10 * s), hand[0] + int(10 * s), hand[1] + int(10 * s)), fill=skin)
 
-    draw_person(speaker_x, CHARACTER_COLORS[speaker_index % 2], True)
-    draw_person(listener_x, CHARACTER_COLORS[(speaker_index + 1) % 2], False)
+    if speaker_x is not None:
+        draw_person(speaker_x, CHARACTER_COLORS[speaker_index % 2], True, scale_speaker)
+    if listener_x is not None:
+        draw_person(listener_x, CHARACTER_COLORS[(speaker_index + 1) % 2], False, scale_listener)
 
     font_path = Path(__file__).parent / "fonts" / "DejaVuSans.ttf"
     try:
@@ -237,9 +274,19 @@ def _draw_dialogue_frame(
     except Exception:
         title = ImageFont.load_default()
         body = ImageFont.load_default()
-    draw.text((20, 18), "LOCAL DRAMA — not paid provider media", font=body, fill=(255, 210, 128))
+    draw.text((20, 18), "LOCAL DRAMA — procedural / not provider cinematic", font=body, fill=(255, 210, 128))
     draw.text((20, 46), setting_label[:54], font=title, fill=(255, 255, 255))
-    draw.text((20, 78), f"{speaker} speaking · {listener} listens", font=body, fill=(200, 220, 255))
+    angle_label = {
+        "two_shot": "two-shot",
+        "speaker_closeup": "speaker close-up",
+        "listener_reaction": "listener reaction",
+    }.get(camera_angle, camera_angle)
+    draw.text(
+        (20, 78),
+        f"{speaker} speaking · {listener} listens · {angle_label}",
+        font=body,
+        fill=(200, 220, 255),
+    )
 
     caption_lines = wrap_caption(caption, body, width - 48)
     box_top = height - 40 - 28 * max(1, len(caption_lines))
@@ -291,6 +338,16 @@ def render_local_drama_episode(
             frame_dir.mkdir()
             for frame_i in range(frames):
                 t = frame_i / fps
+                # Cycle camera angles mid-line for TV-style coverage (local only).
+                progress = t / max(0.1, duration)
+                if progress < 0.28:
+                    camera_angle = "two_shot"
+                elif progress < 0.62:
+                    camera_angle = "speaker_closeup"
+                elif progress < 0.82:
+                    camera_angle = "listener_reaction"
+                else:
+                    camera_angle = "two_shot"
                 img = _draw_dialogue_frame(
                     width=width,
                     height=height,
@@ -301,6 +358,7 @@ def render_local_drama_episode(
                     caption=f"{speaker}: {line['text']}",
                     speaker_index=cast[speaker],
                     setting_label=plan["setting"],
+                    camera_angle=camera_angle,
                 )
                 img.save(frame_dir / f"{frame_i:05d}.jpg", quality=78)
                 img.close()
@@ -421,11 +479,15 @@ def render_local_drama_episode(
         "duration_seconds": round(offset + 2.5, 3),
         "timeline": timeline,
         "render_mode": "local_drama_illustrated",
+        "production_quality_class": "local_procedural",
+        "realistic_human_performance": False,
+        "provider_cinematic": False,
         "quality_state": "PREVIEW_ONLY",
         "paid_provider_charges": False,
         "lip_sync_verified": False,
         "episode_label": episode_label,
         "character_names": [c["name"] for c in plan["characters"]],
         "profiles_path": str(profiles_path) if profiles_path else None,
-        "honesty_label": "LOCAL_SYNTHETIC — illustrated dialogue motion; not Kling/fal/D-ID/Runway",
+        "camera_coverage": ["two_shot", "speaker_closeup", "listener_reaction"],
+        "honesty_label": "LOCAL_SYNTHETIC — illustrated dialogue motion with angle cutaways; not Kling/fal/D-ID/Runway",
     }

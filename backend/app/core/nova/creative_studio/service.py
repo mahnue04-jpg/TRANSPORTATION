@@ -2852,7 +2852,15 @@ class CreativeStudioService(ShortDramaMixin):
             "milestone": "5s_walking_presenter",
             "visual_mode": visual_mode,
             "illustrated_fallback": rendered.get("illustrated_fallback"),
-            "genova_photoreal_plate": rendered.get("genova_photoreal_plate"),
+            "genova_photoreal_plate": False,
+            "local_studio_plate_walk_illusion": rendered.get(
+                "local_studio_plate_walk_illusion"
+            ),
+            "local_procedural_character_animation": rendered.get(
+                "local_procedural_character_animation"
+            ),
+            "production_quality_class": rendered.get("production_quality_class"),
+            "realistic_human_performance": False,
             "true_ai_motion_synthesis": False,
             "paid_motion_blocker": rendered.get("paid_motion_blocker"),
             "validation": rendered.get("validation"),
@@ -3012,12 +3020,27 @@ class CreativeStudioService(ShortDramaMixin):
         }
         # A generated playable MP4 is not necessarily an acceptable commercial.
         # Explicitly classify missing presenter-image fallback as preview only.
-        if str(rendered.get("visual_mode") or "") == "illustrated_fallback":
-            video_metadata["quality_state"] = "PREVIEW_ONLY_ILLUSTRATED"
-            video_metadata["presenter_used"] = False
+        visual_mode_preview = str(rendered.get("visual_mode") or "")
+        if visual_mode_preview in {
+            "illustrated_fallback",
+            "local_procedural_character_animation",
+            "local_studio_plate_walk_illusion",
+            "genova_photoreal_plate",
+        }:
+            video_metadata["quality_state"] = "PREVIEW_ONLY_LOCAL_PROCEDURAL"
             video_metadata["body_lipsync"] = False
             video_metadata["publish_ready"] = False
             video_metadata["illustrated_fallback"] = True
+            video_metadata["realistic_human_performance"] = False
+            video_metadata["production_quality_class"] = rendered.get(
+                "production_quality_class"
+            ) or (
+                "local_plate_illusion"
+                if "plate" in visual_mode_preview
+                else "local_procedural"
+            )
+            # Deprecated alias — plate path is never photoreal.
+            video_metadata["genova_photoreal_plate"] = False
         video_metadata["commercial_complete"] = commercial_complete_allowed(video_metadata)
         audio_asset = self._save_text_asset(
             owner_id=owner_id,
@@ -3075,7 +3098,16 @@ class CreativeStudioService(ShortDramaMixin):
             "milestone": "30s_walking_commercial",
             "visual_mode": visual_mode,
             "illustrated_fallback": rendered.get("illustrated_fallback"),
-            "genova_photoreal_plate": rendered.get("genova_photoreal_plate"),
+            "genova_photoreal_plate": False,
+            "local_studio_plate_walk_illusion": rendered.get(
+                "local_studio_plate_walk_illusion"
+            ),
+            "local_procedural_character_animation": rendered.get(
+                "local_procedural_character_animation"
+            ),
+            "production_quality_class": rendered.get("production_quality_class")
+            or video_metadata.get("production_quality_class"),
+            "realistic_human_performance": False,
             "true_ai_motion_synthesis": False,
             "paid_motion_blocker": rendered.get("paid_motion_blocker"),
             "validation": rendered.get("validation"),

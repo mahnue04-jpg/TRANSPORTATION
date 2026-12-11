@@ -1,58 +1,203 @@
 {
-  "label": "Drama Pilot: Midnight Envelope",
-  "render_mode": "local_offline_story_assembly",
-  "paid_provider_charges": false,
-  "provider_claim": "NOT_PAID_PROVIDER",
-  "scenes": [
-    {
-      "title": "Midnight Envelope \u2014 Act 1",
-      "dialogue": "Maya: That envelope was supposed to disappear.",
-      "caption": "That envelope was supposed to disappear.",
-      "voice": "en-US-JennyNeural",
-      "engine": "edge-tts",
-      "duration": 4.07
-    },
-    {
-      "title": "Midnight Envelope \u2014 Act 1",
-      "dialogue": "Eli: Then why is your name on it?",
-      "caption": "Then why is your name on it?",
-      "voice": "en-US-GuyNeural",
-      "engine": "edge-tts",
-      "duration": 3.254
-    },
-    {
-      "title": "Midnight Envelope \u2014 Act 2",
-      "dialogue": "Maya: Because I wrote it.",
-      "caption": "Because I wrote it.",
-      "voice": "en-US-JennyNeural",
-      "engine": "edge-tts",
-      "duration": 2.942
-    },
-    {
-      "title": "Midnight Envelope \u2014 Act 2",
-      "dialogue": "Eli: Who were you trying to warn?",
-      "caption": "Who were you trying to warn?",
-      "voice": "en-US-GuyNeural",
-      "engine": "edge-tts",
-      "duration": 3.278
-    },
-    {
-      "title": "Midnight Envelope \u2014 Act 3",
-      "dialogue": "Maya: You. The man behind you is not your driver.",
-      "caption": "The man behind you is not your driver.",
-      "voice": "en-US-JennyNeural",
-      "engine": "edge-tts",
-      "duration": 5.1499999999999995
-    },
-    {
-      "title": "Midnight Envelope \u2014 Tag",
-      "dialogue": "Eli: Then we leave through the service corridor. Now.",
-      "caption": "We leave through the service corridor. Now.",
-      "voice": "en-US-GuyNeural",
-      "engine": "edge-tts",
-      "duration": 5.558
-    }
-  ],
-  "duration_seconds_approx": 27.252,
-  "path": "evidence/creative_studio/productions/drama_pilot_midnight_envelope.mp4"
+  "title": "Midnight Envelope",
+  "pilot": {
+    "status": "GENERATED",
+    "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/D_drama_pilot.mp4",
+    "subtitle_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/D_drama_pilot.srt",
+    "duration_seconds": 32.008,
+    "timeline": [
+      {
+        "speaker": "Eli",
+        "text": "Someone told me to leave this sealed envelope at midnight, no questions asked.",
+        "start": 0.0,
+        "end": 5.678,
+        "voice_meta": {
+          "engine": "edge-tts",
+          "studio_voice": "onyx",
+          "edge_voice": "en-US-ChristopherNeural",
+          "paid_provider_charges": false
+        }
+      },
+      {
+        "speaker": "Maya",
+        "text": "That envelope was supposed to disappear before the lobby cameras woke up.",
+        "start": 5.678,
+        "end": 10.66,
+        "voice_meta": {
+          "engine": "edge-tts",
+          "studio_voice": "nova",
+          "edge_voice": "en-US-JennyNeural",
+          "paid_provider_charges": false
+        }
+      },
+      {
+        "speaker": "Eli",
+        "text": "Then why is your name written on the flap in your own hand?",
+        "start": 10.66,
+        "end": 14.874,
+        "voice_meta": {
+          "engine": "edge-tts",
+          "studio_voice": "onyx",
+          "edge_voice": "en-US-ChristopherNeural",
+          "paid_provider_charges": false
+        }
+      },
+      {
+        "speaker": "Maya",
+        "text": "Because I wrote it when I still thought I could warn you in time.",
+        "start": 14.874,
+        "end": 19.04,
+        "voice_meta": {
+          "engine": "edge-tts",
+          "studio_voice": "nova",
+          "edge_voice": "en-US-JennyNeural",
+          "paid_provider_charges": false
+        }
+      },
+      {
+        "speaker": "Eli",
+        "text": "Who were you trying to warn, and why is the night desk watching us?",
+        "start": 19.04,
+        "end": 23.854,
+        "voice_meta": {
+          "engine": "edge-tts",
+          "studio_voice": "onyx",
+          "edge_voice": "en-US-ChristopherNeural",
+          "paid_provider_charges": false
+        }
+      },
+      {
+        "speaker": "Maya",
+        "text": "You. The man behind you is not your driver \u2014 walk with me now.",
+        "start": 23.854,
+        "end": 29.508,
+        "voice_meta": {
+          "engine": "edge-tts",
+          "studio_voice": "nova",
+          "edge_voice": "en-US-JennyNeural",
+          "paid_provider_charges": false
+        }
+      }
+    ],
+    "render_mode": "local_drama_illustrated",
+    "production_quality_class": "local_procedural",
+    "realistic_human_performance": false,
+    "provider_cinematic": false,
+    "quality_state": "PREVIEW_ONLY",
+    "paid_provider_charges": false,
+    "lip_sync_verified": false,
+    "episode_label": "pilot",
+    "character_names": [
+      "Maya",
+      "Eli"
+    ],
+    "profiles_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/drama_character_profiles.json",
+    "camera_coverage": [
+      "two_shot",
+      "speaker_closeup",
+      "listener_reaction"
+    ],
+    "honesty_label": "LOCAL_SYNTHETIC \u2014 illustrated dialogue motion with angle cutaways; not Kling/fal/D-ID/Runway"
+  },
+  "episode2": {
+    "status": "GENERATED",
+    "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/D_drama_episode2_profile_reuse.mp4",
+    "subtitle_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/D_drama_episode2_profile_reuse.srt",
+    "duration_seconds": 40.234,
+    "timeline": [
+      {
+        "speaker": "Maya",
+        "text": "You came back without the envelope, and the lobby cameras are still rolling on us.",
+        "start": 0.0,
+        "end": 5.558,
+        "voice_meta": {
+          "engine": "edge-tts",
+          "studio_voice": "nova",
+          "edge_voice": "en-US-JennyNeural",
+          "paid_provider_charges": false
+        }
+      },
+      {
+        "speaker": "Eli",
+        "text": "I delivered the warning to the night desk myself. The driver never arrived at the curb.",
+        "start": 5.558,
+        "end": 12.1,
+        "voice_meta": {
+          "engine": "edge-tts",
+          "studio_voice": "onyx",
+          "edge_voice": "en-US-ChristopherNeural",
+          "paid_provider_charges": false
+        }
+      },
+      {
+        "speaker": "Maya",
+        "text": "Then we rewrite the midnight plan before the next train leaves the platform.",
+        "start": 12.1,
+        "end": 17.226,
+        "voice_meta": {
+          "engine": "edge-tts",
+          "studio_voice": "nova",
+          "edge_voice": "en-US-JennyNeural",
+          "paid_provider_charges": false
+        }
+      },
+      {
+        "speaker": "Eli",
+        "text": "Same lobby. Same faces. Different exit \u2014 and this time we leave together, quietly.",
+        "start": 17.226,
+        "end": 25.226,
+        "voice_meta": {
+          "engine": "edge-tts",
+          "studio_voice": "onyx",
+          "edge_voice": "en-US-ChristopherNeural",
+          "paid_provider_charges": false
+        }
+      },
+      {
+        "speaker": "Maya",
+        "text": "Keep your voice low. The chandelier microphones catch more than music.",
+        "start": 25.226,
+        "end": 31.096,
+        "voice_meta": {
+          "engine": "edge-tts",
+          "studio_voice": "nova",
+          "edge_voice": "en-US-JennyNeural",
+          "paid_provider_charges": false
+        }
+      },
+      {
+        "speaker": "Eli",
+        "text": "Then walk beside me to the service corridor. We finish this before sunrise.",
+        "start": 31.096,
+        "end": 37.734,
+        "voice_meta": {
+          "engine": "edge-tts",
+          "studio_voice": "onyx",
+          "edge_voice": "en-US-ChristopherNeural",
+          "paid_provider_charges": false
+        }
+      }
+    ],
+    "render_mode": "local_drama_illustrated",
+    "production_quality_class": "local_procedural",
+    "realistic_human_performance": false,
+    "provider_cinematic": false,
+    "quality_state": "PREVIEW_ONLY",
+    "paid_provider_charges": false,
+    "lip_sync_verified": false,
+    "episode_label": "episode-2-profile-reuse",
+    "character_names": [
+      "Maya",
+      "Eli"
+    ],
+    "profiles_path": null,
+    "camera_coverage": [
+      "two_shot",
+      "speaker_closeup",
+      "listener_reaction"
+    ],
+    "honesty_label": "LOCAL_SYNTHETIC \u2014 illustrated dialogue motion with angle cutaways; not Kling/fal/D-ID/Runway"
+  },
+  "profile_reuse_verified": true,
+  "production_quality_class": "local_procedural"
 }

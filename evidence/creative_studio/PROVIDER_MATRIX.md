@@ -62,7 +62,7 @@ Selected video provider env: `NOVA_CREATIVE_VIDEO_PROVIDER` → **`runway`** (de
 
 | Engine | Module | Cost | Role |
 | --- | --- | --- | --- |
-| Walking commercial / Genova local path | `walking_presenter.render_walking_commercial_30s` | Free (`edge-tts`) | **C** AMICOR 30s — prepared studio plate path (`visual_mode=genova_photoreal_plate`) or illustrated fallback; not paid photoreal |
+| Walking commercial / local procedural path | `walking_presenter.render_walking_commercial_30s` | Free (`edge-tts`) | **C** AMICOR 30s — `local_procedural_character_animation` (owner direction) or `local_studio_plate_walk_illusion` if a still is forced; never labeled photoreal |
 | Offline title-card montage | `offline_commercial.render_offline_montage` | Free (`espeak-ng`) | Fallback only |
 | Synthetic motion fixture | `synthetic_motion_fixture` | Free (ffmpeg lavfi) | Probe only — never labeled as provider media |
 | Drama plan + local render | `drama.parse_plan` + `local_drama_render` | Free (edge-tts / espeak) | **D** pilot + profile reuse |

@@ -1,136 +1,294 @@
 {
   "live_flags_forced_off": true,
+  "fal_key_present_but_unused": true,
   "paid_provider_charges": false,
-  "qc_date": "2026-12-11T08:50:19.819634+00:00",
-  "worker_branch": "cursor/media-qc-worker-266f",
+  "production_quality_class_default": "local_procedural",
   "productions": {
     "A_short_movie": {
-      "path": "evidence/creative_studio/productions/A_short_movie.mp4",
-      "duration_seconds": 33.567,
-      "resolution": "720x1280",
-      "video_codec": "h264",
-      "audio_codec": "aac",
-      "size_bytes": 1276150,
+      "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/A_short_movie.mp4",
       "render_mode": "local_short_movie_assembly",
       "honesty_label": "LOCAL_SYNTHETIC multi-scene original story",
-      "preserved": true
+      "paid_provider_charges": false,
+      "scene_count": 4,
+      "production_quality_class": "local_procedural"
     },
     "B_cartoon": {
-      "path": "evidence/creative_studio/productions/B_cartoon.mp4",
-      "duration_seconds": 18.209,
-      "resolution": "720x1280",
-      "video_codec": "h264",
-      "audio_codec": "aac",
-      "size_bytes": 2722866,
+      "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/B_cartoon.mp4",
       "render_mode": "local_cartoon_assembly",
       "honesty_label": "LOCAL_SYNTHETIC original cartoon short",
-      "preserved": true
+      "paid_provider_charges": false,
+      "beat_count": 4,
+      "production_quality_class": "local_procedural"
     },
     "C_amicor_commercial_30s": {
-      "path": "evidence/creative_studio/productions/C_amicor_commercial_30s.mp4",
-      "srt_path": "evidence/creative_studio/productions/C_amicor_commercial_30s.srt",
-      "wav_path": "evidence/creative_studio/productions/C_amicor_commercial_30s.wav",
-      "duration_seconds": 30.0,
-      "resolution": "720x1280",
-      "video_codec": "h264",
-      "audio_codec": "aac",
-      "size_bytes": 8632951,
+      "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/C_amicor_commercial_30s.mp4",
       "render_mode": "local_walking_commercial_30s",
-      "visual_mode": "genova_photoreal_plate",
-      "presenter_image": "evidence/creative_studio/genova/genova_presenter_plate_720x1280.png",
-      "plate_honesty": "prepared_studio_plate_local_walk_illusion_not_paid_photoreal",
-      "plate_license_status": "unknown",
-      "narration_engine": "edge-tts",
-      "narration_duration_seconds": 27.79,
-      "license_status_engine": "AMBER",
-      "cta": "getamicor.com/nova-today",
-      "audio_sync_notes": {
-        "onset_lag_seconds": -0.0003,
-        "mouth_rms_lag_seconds": 0.0,
-        "mean_abs_lag_seconds": 0.0861,
-        "max_abs_lag_seconds": 0.6667,
-        "caption_alignment_ok": true,
-        "lip_sync_verified": false,
-        "sync_timing_ok": false,
-        "note": "Local plate phoneme overlay + 30s pad after 15.12s narration; not cinematic provider lipsync"
-      },
-      "honesty_label": "Prepared studio Genova plate + local walk-illusion + full neural edge-tts narration. Not Kling/fal/D-ID photoreal.",
-      "rerendered_this_pass": true,
-      "speech_rate_used": "+8%",
-      "word_count": 65,
-      "script": "Meet AMICOR Nova \u2014 one trusted workspace for freight, creative, and growth. Busywork piles up fast for owners, and it steals focus from work that matters. Nova helps organize requests, follow-ups, documents, and next steps, with drafts you review first. Plan the work, prove the quality, and deliver with owner control. Keep ownership with you at every step. Visit getamicor.com to explore AMICOR Nova today.",
+      "honesty_label": "LOCAL procedural African-American navy presenter with articulated walk cycle, edge-tts narration, phoneme mouth aperture. Not Kling/fal/D-ID photoreal.",
+      "paid_provider_charges": false,
+      "duration_seconds": 30.0,
       "lip_sync": true,
       "visible_end_card": "getamicor.com/nova-today",
-      "full_30s_natural_narration": true,
-      "updated_at": "2026-12-11T08:34:52.055126+00:00"
+      "validation": {
+        "ok": true,
+        "checks": {
+          "file_exists": true,
+          "duration_in_range": true,
+          "video_h264": true,
+          "audio_aac": true,
+          "has_video": true,
+          "has_audio": true
+        },
+        "duration_seconds": 30.0,
+        "width": 720,
+        "height": 1280,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "size_bytes": 3646697
+      },
+      "visual_mode": "local_procedural_character_animation",
+      "production_quality_class": "local_procedural",
+      "realistic_human_performance": false,
+      "width": 720,
+      "height": 1280
+    },
+    "C_amicor_commercial_30s_horizontal": {
+      "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/C_amicor_commercial_30s_horizontal.mp4",
+      "render_mode": "local_walking_commercial_30s",
+      "honesty_label": "LOCAL procedural African-American navy presenter with articulated walk cycle, edge-tts narration, phoneme mouth aperture. Not Kling/fal/D-ID photoreal.",
+      "paid_provider_charges": false,
+      "duration_seconds": 30.0,
+      "lip_sync": true,
+      "visible_end_card": "getamicor.com/nova-today",
+      "validation": {
+        "ok": true,
+        "checks": {
+          "file_exists": true,
+          "duration_in_range": true,
+          "video_h264": true,
+          "audio_aac": true,
+          "has_video": true,
+          "has_audio": true
+        },
+        "duration_seconds": 30.0,
+        "width": 1280,
+        "height": 720,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "size_bytes": 3687752
+      },
+      "visual_mode": "local_procedural_character_animation",
+      "production_quality_class": "local_procedural",
+      "realistic_human_performance": false,
+      "width": 1280,
+      "height": 720
     },
     "D_drama_pilot": {
-      "path": "evidence/creative_studio/productions/D_drama_pilot.mp4",
-      "duration_seconds": 21.881,
-      "resolution": "720x1280",
-      "video_codec": "h264",
-      "audio_codec": "aac",
-      "size_bytes": 1690720,
-      "episode2_path": "evidence/creative_studio/productions/D_drama_episode2_profile_reuse.mp4",
-      "episode2_duration_seconds": 19.86,
-      "profiles_path": "evidence/creative_studio/productions/drama_character_profiles.json",
+      "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/D_drama_pilot.mp4",
+      "episode2_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/D_drama_episode2_profile_reuse.mp4",
+      "profiles_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/drama_character_profiles.json",
+      "pilot": {
+        "status": "GENERATED",
+        "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/D_drama_pilot.mp4",
+        "subtitle_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/D_drama_pilot.srt",
+        "duration_seconds": 32.008,
+        "timeline": [
+          {
+            "speaker": "Eli",
+            "text": "Someone told me to leave this sealed envelope at midnight, no questions asked.",
+            "start": 0.0,
+            "end": 5.678,
+            "voice_meta": {
+              "engine": "edge-tts",
+              "studio_voice": "onyx",
+              "edge_voice": "en-US-ChristopherNeural",
+              "paid_provider_charges": false
+            }
+          },
+          {
+            "speaker": "Maya",
+            "text": "That envelope was supposed to disappear before the lobby cameras woke up.",
+            "start": 5.678,
+            "end": 10.66,
+            "voice_meta": {
+              "engine": "edge-tts",
+              "studio_voice": "nova",
+              "edge_voice": "en-US-JennyNeural",
+              "paid_provider_charges": false
+            }
+          },
+          {
+            "speaker": "Eli",
+            "text": "Then why is your name written on the flap in your own hand?",
+            "start": 10.66,
+            "end": 14.874,
+            "voice_meta": {
+              "engine": "edge-tts",
+              "studio_voice": "onyx",
+              "edge_voice": "en-US-ChristopherNeural",
+              "paid_provider_charges": false
+            }
+          },
+          {
+            "speaker": "Maya",
+            "text": "Because I wrote it when I still thought I could warn you in time.",
+            "start": 14.874,
+            "end": 19.04,
+            "voice_meta": {
+              "engine": "edge-tts",
+              "studio_voice": "nova",
+              "edge_voice": "en-US-JennyNeural",
+              "paid_provider_charges": false
+            }
+          },
+          {
+            "speaker": "Eli",
+            "text": "Who were you trying to warn, and why is the night desk watching us?",
+            "start": 19.04,
+            "end": 23.854,
+            "voice_meta": {
+              "engine": "edge-tts",
+              "studio_voice": "onyx",
+              "edge_voice": "en-US-ChristopherNeural",
+              "paid_provider_charges": false
+            }
+          },
+          {
+            "speaker": "Maya",
+            "text": "You. The man behind you is not your driver \u2014 walk with me now.",
+            "start": 23.854,
+            "end": 29.508,
+            "voice_meta": {
+              "engine": "edge-tts",
+              "studio_voice": "nova",
+              "edge_voice": "en-US-JennyNeural",
+              "paid_provider_charges": false
+            }
+          }
+        ],
+        "render_mode": "local_drama_illustrated",
+        "production_quality_class": "local_procedural",
+        "realistic_human_performance": false,
+        "provider_cinematic": false,
+        "quality_state": "PREVIEW_ONLY",
+        "paid_provider_charges": false,
+        "lip_sync_verified": false,
+        "episode_label": "pilot",
+        "character_names": [
+          "Maya",
+          "Eli"
+        ],
+        "profiles_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/drama_character_profiles.json",
+        "camera_coverage": [
+          "two_shot",
+          "speaker_closeup",
+          "listener_reaction"
+        ],
+        "honesty_label": "LOCAL_SYNTHETIC \u2014 illustrated dialogue motion with angle cutaways; not Kling/fal/D-ID/Runway"
+      },
+      "episode2": {
+        "status": "GENERATED",
+        "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/D_drama_episode2_profile_reuse.mp4",
+        "subtitle_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/D_drama_episode2_profile_reuse.srt",
+        "duration_seconds": 40.234,
+        "timeline": [
+          {
+            "speaker": "Maya",
+            "text": "You came back without the envelope, and the lobby cameras are still rolling on us.",
+            "start": 0.0,
+            "end": 5.558,
+            "voice_meta": {
+              "engine": "edge-tts",
+              "studio_voice": "nova",
+              "edge_voice": "en-US-JennyNeural",
+              "paid_provider_charges": false
+            }
+          },
+          {
+            "speaker": "Eli",
+            "text": "I delivered the warning to the night desk myself. The driver never arrived at the curb.",
+            "start": 5.558,
+            "end": 12.1,
+            "voice_meta": {
+              "engine": "edge-tts",
+              "studio_voice": "onyx",
+              "edge_voice": "en-US-ChristopherNeural",
+              "paid_provider_charges": false
+            }
+          },
+          {
+            "speaker": "Maya",
+            "text": "Then we rewrite the midnight plan before the next train leaves the platform.",
+            "start": 12.1,
+            "end": 17.226,
+            "voice_meta": {
+              "engine": "edge-tts",
+              "studio_voice": "nova",
+              "edge_voice": "en-US-JennyNeural",
+              "paid_provider_charges": false
+            }
+          },
+          {
+            "speaker": "Eli",
+            "text": "Same lobby. Same faces. Different exit \u2014 and this time we leave together, quietly.",
+            "start": 17.226,
+            "end": 25.226,
+            "voice_meta": {
+              "engine": "edge-tts",
+              "studio_voice": "onyx",
+              "edge_voice": "en-US-ChristopherNeural",
+              "paid_provider_charges": false
+            }
+          },
+          {
+            "speaker": "Maya",
+            "text": "Keep your voice low. The chandelier microphones catch more than music.",
+            "start": 25.226,
+            "end": 31.096,
+            "voice_meta": {
+              "engine": "edge-tts",
+              "studio_voice": "nova",
+              "edge_voice": "en-US-JennyNeural",
+              "paid_provider_charges": false
+            }
+          },
+          {
+            "speaker": "Eli",
+            "text": "Then walk beside me to the service corridor. We finish this before sunrise.",
+            "start": 31.096,
+            "end": 37.734,
+            "voice_meta": {
+              "engine": "edge-tts",
+              "studio_voice": "onyx",
+              "edge_voice": "en-US-ChristopherNeural",
+              "paid_provider_charges": false
+            }
+          }
+        ],
+        "render_mode": "local_drama_illustrated",
+        "production_quality_class": "local_procedural",
+        "realistic_human_performance": false,
+        "provider_cinematic": false,
+        "quality_state": "PREVIEW_ONLY",
+        "paid_provider_charges": false,
+        "lip_sync_verified": false,
+        "episode_label": "episode-2-profile-reuse",
+        "character_names": [
+          "Maya",
+          "Eli"
+        ],
+        "profiles_path": null,
+        "camera_coverage": [
+          "two_shot",
+          "speaker_closeup",
+          "listener_reaction"
+        ],
+        "honesty_label": "LOCAL_SYNTHETIC \u2014 illustrated dialogue motion with angle cutaways; not Kling/fal/D-ID/Runway"
+      },
       "profile_reuse_verified": true,
       "render_mode": "local_drama_illustrated",
-      "preserved": true
+      "honesty_label": "LOCAL_SYNTHETIC drama using drama.parse_plan + edge-tts; not paid provider media",
+      "paid_provider_charges": false,
+      "production_quality_class": "local_procedural"
     }
-  },
-  "local_vs_cinematic_gap": {
-    "presenter_still": {
-      "local": "prepared studio plate (Pillow 720x1280)",
-      "cinematic": "owner-approved photoreal Genova capture + license GREEN"
-    },
-    "motion": {
-      "local": "walk-illusion bob/stride on still plate",
-      "cinematic": "Kling/fal motion or D-ID talking head"
-    },
-    "lip_sync": {
-      "local": "phoneme + RMS mouth overlay",
-      "cinematic": "provider lipsync / avatar"
-    },
-    "paid_spend": {
-      "local": 0,
-      "cinematic": "owner cost approval required"
-    }
-  },
-  "aliases_preserved": [
-    "short_movie_harbor_lights.mp4",
-    "cartoon_pixel_park.mp4",
-    "amicor_commercial_30s.mp4",
-    "drama_pilot_midnight_envelope.mp4"
-  ],
-  "full_30s_commercial_pass": true,
-  "media_quality_overall": "PASS",
-  "speech_motion_pass": {
-    "A_short_movie": {
-      "speech": "PASS",
-      "motion": "PASS",
-      "speech_frac": 0.583
-    },
-    "B_cartoon": {
-      "speech": "PASS",
-      "motion": "PASS",
-      "speech_frac": 0.592
-    },
-    "C_amicor_commercial_30s": {
-      "speech": "PASS",
-      "motion": "PASS",
-      "speech_frac": 0.665
-    },
-    "D_drama_pilot": {
-      "speech": "PASS",
-      "motion": "PASS",
-      "speech_frac": 0.562
-    },
-    "D_drama_episode2_profile_reuse": {
-      "speech": "PASS",
-      "motion": "PASS",
-      "speech_frac": 0.555
-    }
-  },
-  "commercial_preserved_sha256": "e2d4ee0eeedbb8f1a8a95c5ea591305a3c4a73e115228f3cac61608fca20b8e8"
+  }
 }
