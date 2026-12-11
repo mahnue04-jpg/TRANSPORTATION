@@ -600,6 +600,12 @@ class DashboardOut(BaseModel):
     guardrails: dict[str, bool] = Field(default_factory=dict)
     revenue_placeholder: str
     identity_disclaimer: str
+    scheduler_evidence: dict[str, Any] = Field(default_factory=dict)
+    enterprise_metrics: dict[str, Any] = Field(default_factory=dict)
+    revenue_disclaimer: str = (
+        "Estimated pipeline, awarded/contracted value, and owner-confirmed collected "
+        "revenue stay separate. Nova does not collect payment."
+    )
 
 
 class TodaySummaryOut(BaseModel):

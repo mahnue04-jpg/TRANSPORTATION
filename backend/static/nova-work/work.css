@@ -100,6 +100,49 @@ html, body {
   grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
 }
 
+.enterprise-evidence {
+  border-color: #3b628a;
+  background:
+    linear-gradient(180deg, rgba(22, 48, 78, 0.55), rgba(13, 27, 45, 0.95)),
+    var(--nova-surface);
+}
+
+.enterprise-metrics {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  margin-top: 12px;
+}
+
+.enterprise-scheduler {
+  display: grid;
+  gap: 10px;
+  margin: 16px 0 0;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+
+.enterprise-scheduler > div {
+  border: 1px solid var(--nova-line);
+  border-radius: 12px;
+  padding: 12px;
+  background: rgba(8, 20, 34, 0.72);
+}
+
+.enterprise-scheduler dt {
+  margin: 0;
+  color: var(--nova-muted);
+  font-size: 0.78rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.enterprise-scheduler dd {
+  margin: 6px 0 0;
+  color: var(--nova-text);
+  word-break: break-word;
+  font-size: 0.95rem;
+}
+
 .dashboard { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
 .command-actions { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-top: 12px; }
 .login-grid { grid-template-columns: 1fr 1fr auto; }

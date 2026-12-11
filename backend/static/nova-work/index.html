@@ -99,6 +99,30 @@
       <div id="first-client-list"></div>
     </section>
 
+    <section class="command-card enterprise-evidence" aria-label="Enterprise Work and Revenue evidence">
+      <h2>Enterprise evidence (database only)</h2>
+      <p class="hint">Genuine owner-scoped fields when records exist. Refresh reloads saved evidence; it never invents a worker heartbeat, next run, or collected cash.</p>
+      <div class="enterprise-metrics" aria-label="Opportunity and application evidence">
+        <article class="card compact"><h3>DISCOVERED</h3><p id="count-discovered">0</p></article>
+        <article class="card compact"><h3>QUALIFIED</h3><p id="count-enterprise-qualified">0</p></article>
+        <article class="card compact"><h3>REJECTED</h3><p id="count-rejected">0</p></article>
+        <article class="card compact"><h3>PENDING APPLICATIONS</h3><p id="count-pending-apps">0</p></article>
+        <article class="card compact"><h3>SUBMISSIONS</h3><p id="count-submissions">0</p></article>
+        <article class="card compact"><h3>ESTIMATED PIPELINE</h3><p id="count-est-pipeline">0</p></article>
+        <article class="card compact"><h3>AWARDED / CONTRACTED</h3><p id="count-awarded">0</p></article>
+        <article class="card compact"><h3>COLLECTED (OWNER-CONFIRMED)</h3><p id="count-collected">0</p></article>
+      </div>
+      <dl class="enterprise-scheduler" id="enterprise-scheduler" aria-label="Scheduler evidence">
+        <div><dt>Scheduler status</dt><dd id="sched-status">NO_RECORDS</dd></div>
+        <div><dt>Last heartbeat</dt><dd id="sched-heartbeat">none</dd></div>
+        <div><dt>Heartbeat source</dt><dd id="sched-heartbeat-source">none</dd></div>
+        <div><dt>Last execution</dt><dd id="sched-last-exec">none</dd></div>
+        <div><dt>Next execution</dt><dd id="sched-next-exec">none</dd></div>
+        <div><dt>Failures</dt><dd id="sched-failures">0</dd></div>
+      </dl>
+      <p id="enterprise-refresh-note" class="hint">Owner refresh is not a worker heartbeat. Production hosting is not certified by this panel.</p>
+    </section>
+
     <section class="counts" aria-label="Work counts">
       <article class="card compact"><h3>WORK OPPORTUNITIES</h3><p id="count-opps">0</p></article>
       <article class="card compact"><h3>QUALIFIED</h3><p id="count-qualified">0</p></article>
