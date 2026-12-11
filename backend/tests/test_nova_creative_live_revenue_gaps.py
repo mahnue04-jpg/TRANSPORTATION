@@ -45,12 +45,32 @@ def test_live_checkout_blocked_without_owner_flag(monkeypatch):
         reset_studio_orders_for_tests()
 
 
+def test_render_flag_alone_does_not_enable_live_checkout(monkeypatch):
+    """Unrelated Render deploys that flip only the LIVE flag must stay blocked."""
+    reset_studio_orders_for_tests()
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_" + "live_" + "fake_for_mode_only")
+    monkeypatch.setenv("NOVA_CREATIVE_STRIPE_LIVE_ENABLED", "true")
+    monkeypatch.delenv("NOVA_CREATIVE_STRIPE_LIVE_OWNER_CONFIRM", raising=False)
+    set_studio_stripe_override(None)
+    try:
+        assert stripe_runtime_mode() == "live_blocked"
+        readiness = checkout_readiness()
+        assert readiness["live_checkout_available"] is False
+        assert readiness["live_blocked"] is True
+        assert readiness["live_flag_enabled"] is False
+    finally:
+        monkeypatch.delenv("STRIPE_SECRET_KEY", raising=False)
+        monkeypatch.delenv("NOVA_CREATIVE_STRIPE_LIVE_ENABLED", raising=False)
+        reset_studio_orders_for_tests()
+
+
 def test_gated_live_checkout_allowed_when_flag_on(monkeypatch):
     reset_studio_orders_for_tests()
     fake = FakeStudioStripeClient()
     set_studio_stripe_override(fake)
     monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_" + "live_" + "fake_for_mode_only")
     monkeypatch.setenv("NOVA_CREATIVE_STRIPE_LIVE_ENABLED", "true")
+    monkeypatch.setenv("NOVA_CREATIVE_STRIPE_LIVE_OWNER_CONFIRM", "OWNER_APPROVED_LIVE_CHECKOUT")
     # Override forces test_fake mode; clear it to exercise live path mode detection,
     # then use LiveStudioStripeClient block via override-free fake by temporarily
     # forcing mode through override after asserting readiness separately.
@@ -60,9 +80,11 @@ def test_gated_live_checkout_allowed_when_flag_on(monkeypatch):
         readiness = checkout_readiness()
         assert readiness["live_checkout_available"] is True
         assert readiness["live_blocked"] is False
+        assert readiness["live_flag_enabled"] is True
     finally:
         monkeypatch.delenv("STRIPE_SECRET_KEY", raising=False)
         monkeypatch.delenv("NOVA_CREATIVE_STRIPE_LIVE_ENABLED", raising=False)
+        monkeypatch.delenv("NOVA_CREATIVE_STRIPE_LIVE_OWNER_CONFIRM", raising=False)
         set_studio_stripe_override(None)
         reset_studio_orders_for_tests()
 

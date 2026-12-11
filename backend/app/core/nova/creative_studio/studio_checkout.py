@@ -81,13 +81,27 @@ def is_live_stripe_key(secret: str) -> bool:
     return raw.startswith("sk_" + live_suffix) or raw.startswith("rk_" + live_suffix)
 
 
+# Dual-gate phrase so a lone Render env toggle of NOVA_CREATIVE_STRIPE_LIVE_ENABLED
+# during an unrelated deploy cannot unlock LIVE customer checkout.
+LIVE_OWNER_CONFIRM_PHRASE = "OWNER_APPROVED_LIVE_CHECKOUT"
+
+
+def studio_live_owner_confirm_ok() -> bool:
+    return str(os.getenv("NOVA_CREATIVE_STRIPE_LIVE_OWNER_CONFIRM") or "").strip() == LIVE_OWNER_CONFIRM_PHRASE
+
+
 def studio_live_stripe_enabled() -> bool:
-    return str(os.getenv("NOVA_CREATIVE_STRIPE_LIVE_ENABLED") or "").strip().lower() in {
+    """LIVE checkout requires BOTH the Render flag and the owner confirm phrase.
+
+    Setting only NOVA_CREATIVE_STRIPE_LIVE_ENABLED=true is intentionally insufficient.
+    """
+    flag = str(os.getenv("NOVA_CREATIVE_STRIPE_LIVE_ENABLED") or "").strip().lower() in {
         "1",
         "true",
         "yes",
         "on",
     }
+    return flag and studio_live_owner_confirm_ok()
 
 
 def sanitize_stripe_error(message: Any, max_len: int = 240) -> str:
@@ -135,6 +149,12 @@ def checkout_readiness() -> dict[str, Any]:
     publishable_present = bool(stripe_publishable_key())
     webhook_present = bool(studio_webhook_secret())
     live_enabled = studio_live_stripe_enabled()
+    flag_only = str(os.getenv("NOVA_CREATIVE_STRIPE_LIVE_ENABLED") or "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
     return {
         "payment_mode": mode,
         "stripe_secret_configured": secret_present,
@@ -145,16 +165,19 @@ def checkout_readiness() -> dict[str, Any]:
         "live_blocked": mode == "live_blocked",
         "live_checkout_available": mode == "live" and live_enabled,
         "live_flag_enabled": live_enabled,
+        "live_flag_env_set": flag_only,
+        "live_owner_confirm_ok": studio_live_owner_confirm_ok(),
         "durable_orders": True,
         "message": (
-            "Stripe LIVE keys are configured and NOVA_CREATIVE_STRIPE_LIVE_ENABLED is on. "
+            "Stripe LIVE keys are configured and BOTH owner LIVE gates are on. "
             "Customer Checkout uses AMICOR branding for real charges."
             if mode == "live"
             else (
                 "Stripe TEST keys are configured. Customer Checkout uses AMICOR branding."
                 if mode == "test"
                 else (
-                    "Stripe LIVE keys are present but blocked until NOVA_CREATIVE_STRIPE_LIVE_ENABLED=true."
+                    "Stripe LIVE keys are present but blocked until NOVA_CREATIVE_STRIPE_LIVE_ENABLED=true "
+                    "AND NOVA_CREATIVE_STRIPE_LIVE_OWNER_CONFIRM=OWNER_APPROVED_LIVE_CHECKOUT."
                     if mode == "live_blocked"
                     else (
                         "Stripe TEST keys are not in this environment yet. Studio still creates "
