@@ -410,6 +410,17 @@ class QualificationOut(BaseModel):
     eligibility_decision: str = ""
     native_fluency_claimed: bool = False
     native_speaker_capability: bool = False
+    # Additive Work & Revenue ranking / profit-protection fields.
+    qualification_classification: str | None = None
+    qualification_explanation: str | None = None
+    scoring: dict[str, Any] | None = None
+    work_score: float | None = None
+    work_score_band: str | None = None
+    compensation_basis: str | None = None
+    profit_protection: dict[str, Any] | None = None
+    fee_required: bool = False
+    education_required: bool = False
+    subcontract_signal: bool = False
 
 
 class ApplicationCreate(BaseModel):
