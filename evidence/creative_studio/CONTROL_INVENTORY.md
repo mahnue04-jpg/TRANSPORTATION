@@ -1,26 +1,55 @@
-# Creative Studio control inventory (Phase 1)
+# Creative Studio control inventory (acceptance harness)
 
-Source tip: `e6d156ec` / branch `cursor/creative-studio-acceptance-266f`  
-Method: static HTML/JS cross-check + API route enumeration. Interactive browser click-through of authenticated flows still pending hosted staging.
+Source tip: `93d162a8` / branch `cursor/acceptance-harness-266f`  
+Method: static HTML/JS cross-check + API route enumeration + TestClient probes (no LIVE Stripe, no paid providers).  
+Generated: 2026-12-11T08:23:06Z
 
 ## Totals
 
 | Metric | Count |
 |---|---|
-| HTML element ids (index.html) | 181 |
-| Buttons with ids | 71 |
-| Buttons wired (by id or `[data-action]` delegation) | 71 |
-| Forms | 6 (all wired) |
-| API routes on `router` + `webhook_router` | 73 |
-| Controls marked FAIL (dead / missing handler) | **0 confirmed dead** after correcting false positives |
-| Controls marked RISK / gated | See below |
+| HTML element ids (index.html) | 185 |
+| Buttons with ids | 75 |
+| Buttons wired (by id or `[data-action]` delegation) | 79 / 79 |
+| Forms | 6 (6 wired) |
+| API routes on `router` + `webhook_router` | 76 |
+| Controls marked FAIL (dead / missing handler) | **0** |
+| API probe FAILs | **0** |
 | Desktop/mobile interactive auth click-through | Pending hosted session |
+
+## Lifecycle buttons
+
+| Control | HTML | JS | Result |
+|---|---|---|---|
+| `project-duplicate` | True | True | PASS |
+| `project-soft-delete` | True | True | PASS |
+| `project-restore` | True | True | PASS |
+| `project-show-deleted` | True | True | PASS |
+
+## API probe results
+
+| Probe | Result | Detail |
+|---|---|---|
+| `api_project_create` | PASS | cproj_f400d0217254 |
+| `api_project_patch` | PASS | UPDATED |
+| `api_project_duplicate` | PASS | cproj_2ce92920f1bd |
+| `api_project_soft_delete` | PASS | DELETED |
+| `api_project_list_active` | PASS | count=1 deleted_hidden=True |
+| `api_project_list_include_deleted` | PASS | count=2 found_deleted=True include_deleted=True |
+| `api_project_restore` | PASS | RESTORED |
+| `api_checkout_start_fake` | PASS | order=cso_8c00c0afbeab mode=test_fake |
+| `api_checkout_complete_test` | PASS | paid |
+| `webhook_unsigned_reject` | PASS | Missing Stripe-Signature header. |
+| `webhook_http_unsigned_reject` | PASS | status=400 body={"detail":"Missing Stripe-Signature header."} |
+| `live_stripe_disabled` | PASS | NOVA_CREATIVE_STRIPE_LIVE_ENABLED=None |
 
 ## Wiring notes
 
 - Generate steps `action-script` … `action-export` use `data-action` delegation in `creative.js` (not literal id listeners).
 - Drama `drama-plan|motion|voices|render` bind via `$("drama-" + action)`.
+- Companion scripts scanned: auth-session-guard.js, creative.js, calendar.js, director.js.
 - First-shot / fal / provider commercial submit paths remain LIVE-gated.
+- Playwright: installed; viewport notes use static CSS + API coverage (4 `@media` blocks).
 
 ## Representative control map (Studio index)
 
@@ -30,46 +59,39 @@ Method: static HTML/JS cross-check + API route enumeration. Interactive browser 
 | staging-register-form | auth | staging register | PASS (wired; staging-only) |
 | project-form / project-create-btn | form | `POST /projects` | PASS |
 | project-save-settings | button | `PATCH /projects/{id}` | PASS |
+| project-duplicate | button | `POST /projects/{id}/duplicate` | PASS |
+| project-soft-delete | button | `POST /projects/{id}/soft-delete` | PASS |
+| project-restore | button | `POST /projects/{id}/restore` | PASS |
+| project-show-deleted | button | `GET /projects?include_deleted=true` | PASS |
 | brand-form | form | brand create/attach | PASS |
 | brief-form | form | brief save | PASS |
-| build-walking-commercial-30s | button | `POST .../assemble/walking-commercial-30s` | PASS |
-| build-walking-presenter | button | walking proof assemble | PASS |
-| build-offline-montage | button | offline commercial | PASS |
 | start-studio-checkout | button | `POST .../checkout` | PASS (LIVE off) |
 | complete-studio-test-checkout | button | `POST .../complete-test` | PASS (TEST sim) |
 | data-action script/caption/storyboard/image/video/voice/export | buttons | generate/* + export | PASS (delegation) |
-| drama-sample / drama-* actions | buttons | drama sample + drama/* | PASS |
 | submit-first-shot | button | first-shot generate (gated) | RISK — LIVE flag required |
-| preview-talking-presenter | button | D-ID presenter | RISK — provider LIVE + DID key |
-| calendar-form | form | calendar planning only | PASS |
-| casting sandbox/preview pages | separate HTML | casting routers | PASS (isolated surfaces) |
 
 ## Auth / project lifecycle coverage (code + tests)
 
 | Capability | Status |
 |---|---|
 | Sign-in / sign-out | UI + session guard present |
-| Project create / list / get / patch | API + UI |
-| Duplicate project | Not a first-class control — GAP |
-| Secure delete | Soft/clear asset helpers present; confirm hard-delete policy — GAP to verify |
+| Project create / list / get / patch | API + UI — harness PASS |
+| Duplicate project | First-class control + API — harness measured |
+| Secure soft-delete + restore | First-class control + API — harness measured |
 | Recovery plan | `project-recovery-plan` API present |
 | Tenant isolation on assets | owner-scoped service + delivery grants |
 
-## Defects identified this pass
+## Measured FAILs
 
-1. **False-dead inventory risk**: naive id-string scans mislabel `data-action` and dynamic drama binders — inventory method corrected.
-2. **Misleading commercial marketing risk** (product, not a dead button): public $49 offer must not imply movies/cartoons/drama are sellable until those lanes pass photoreal QC (owner directive).
-3. **Authenticated desktop/mobile click-through** on production/staging not completed in this empty New Project VM (no linked Render session here).
+_None — all measured controls and API probes passed._
 
-## Repairs applied this pass
+## RISK / gated
 
-- None required for confirmed dead handlers in `index.html` generate/drama sets.
-- Evidence docs + four local production MP4s added under `evidence/creative_studio/`.
+- **submit-first-shot**: id_listener_or_ref; LIVE/provider gated
+- **preview-talking-presenter**: id_listener_or_ref; LIVE/provider gated
 
+## Desktop / mobile notes
 
-## Follow-up repairs (control audit findings)
-
-| Defect | Repair |
-|---|---|
-| `action-export` BUTTON_AUDIT staged as `platform_exports_prepare` while UI posts `.../export` markdown | Mapped audit stage to `export_markdown_package` |
-| Studio Guide copy claimed long-form/presenter rendering “not yet connected” | Clarified local offline/walking paths vs owner-gated paid long-form |
+- Desktop: Covered via static index.html + creative.js wiring inventory; no headed browser session in this harness VM.
+- Mobile: index.html uses responsive layout (creative.css); interactive auth click-through still pending hosted staging.
+- Method: static_html_css_api
