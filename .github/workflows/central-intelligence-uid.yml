@@ -8,7 +8,15 @@ on:
       - 'backend/app/core/nova/central_scheduler_evidence.py'
       - 'backend/app/core/nova/central_product_catalog.py'
       - 'backend/app/core/nova/central_stripe_snapshot.py'
+      - 'backend/app/core/nova/central_agent_registry.py'
+      - 'backend/app/core/nova/central_executive_engine.py'
+      - 'backend/app/core/nova/central_customer_acquisition.py'
+      - 'backend/app/core/nova/central_marketing_command.py'
+      - 'backend/app/core/nova/central_assignment_dispatch.py'
+      - 'backend/app/core/nova/central_ops_cycle.py'
+      - 'backend/app/core/nova/commerce_growth_scheduler.py'
       - 'backend/app/core/nova/work_revenue/router.py'
+      - 'backend/app/core/nova/central_*.py'
       - 'backend/tests/test_nova_central_*.py'
       - '.github/workflows/central-intelligence-uid.yml'
       - '.github/workflows/central-owner-activity.yml'
@@ -49,8 +57,18 @@ jobs:
              backend/app/core/nova/central_scheduler_evidence.py \
              backend/app/core/nova/central_product_catalog.py \
              backend/app/core/nova/central_stripe_snapshot.py \
+             backend/app/core/nova/central_agent_registry.py \
+             backend/app/core/nova/central_executive_engine.py \
+             backend/app/core/nova/central_customer_acquisition.py \
+             backend/app/core/nova/central_marketing_command.py \
+             backend/app/core/nova/central_assignment_dispatch.py \
+             backend/app/core/nova/central_ops_cycle.py \
              backend/app/core/nova/commerce_growth_stripe_read.py \
              "$isolated/app/core/nova/"
           cp backend/tests/test_nova_central_*.py "$isolated/tests/"
           cd "$isolated"
           PYTHONPATH="$isolated" python -m pytest -q tests
+      - run: |
+          grep -F 'enterprise-hq' backend/static/nova-workspace/index.html
+          grep -F 'Business Objectives' backend/static/nova-workspace/index.html
+          grep -F 'enterprise/headquarters' backend/static/nova-workspace/central-owner-activity.js

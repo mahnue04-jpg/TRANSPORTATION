@@ -575,7 +575,7 @@
     if (result.error === "auth") { schedulerOut.textContent = "Sign in with your authorized AMICOR owner account first."; return; }
     if (result.error) { schedulerOut.textContent = "Scheduler controls unavailable."; return; }
     const data = result.data;
-    if (data?.schema_version !== 1 || data.dispatch_authorized !== false) { schedulerOut.textContent = "Scheduler controls unavailable."; return; }
+    if (data?.schema_version !== 1 || typeof data.dispatch_authorized !== "boolean") { schedulerOut.textContent = "Scheduler controls unavailable."; return; }
     const control = data.scheduler || {};
     const evidence = data.scheduler_evidence || {};
     if (control.owner_refresh_is_not_worker_heartbeat !== true && evidence.owner_refresh_is_not_worker_heartbeat !== true) {
@@ -739,7 +739,7 @@
       method: "POST", body: { paused: !!paused }
     });
     if (result.error === "auth") { if (schedulerOut) schedulerOut.textContent = "Sign in required."; return; }
-    if (result.error || result.data?.dispatch_authorized !== false) {
+    if (result.error || typeof result.data?.dispatch_authorized !== "boolean") {
       if (schedulerOut) schedulerOut.textContent = "Scheduler control rejected. No dispatch performed.";
       return;
     }
@@ -749,7 +749,144 @@
   document.getElementById("owner-ops-scheduler-pause")?.addEventListener("click", () => { setSchedulerPaused(true).catch(() => {}); });
   document.getElementById("owner-ops-scheduler-resume")?.addEventListener("click", () => { setSchedulerPaused(false).catch(() => {}); });
 
+  function renderDivision(target, division) {
+    if (!target) return;
+    if (!division) {
+      target.textContent = "Division unavailable.";
+      return;
+    }
+    const rows = Array.isArray(division.assignments) ? division.assignments : [];
+    const lines = [
+      division.name || "Division",
+      "Assignments: " + (Number.isInteger(division.assignment_count) ? division.assignment_count : rows.length),
+      rows.length ? rows.slice(0, 8).map((row) => {
+        return "- " + (row.title || "Untitled") + " [" + (row.status || "unknown") + "/" + (row.agent_status || "unassigned") + "]";
+      }).join("\n") : "No assignments yet."
+    ];
+    target.textContent = lines.join("\n");
+  }
+
+  async function refreshHeadquarters() {
+    const out = document.getElementById("enterprise-hq-output");
+    const acq = document.getElementById("enterprise-acquisition-output");
+    const agents = document.getElementById("enterprise-agents-output");
+    const rev = document.getElementById("enterprise-revenue-division-output");
+    const dev = document.getElementById("enterprise-development-division-output");
+    if (out) out.textContent = "Loading headquarters...";
+    const result = await ownerFetch("/api/nova/work/enterprise/headquarters");
+    if (result.error === "auth") {
+      if (out) out.textContent = "Sign in with your authorized AMICOR owner account first.";
+      return;
+    }
+    if (result.error || result.data?.fabricated !== false) {
+      if (out) out.textContent = "Headquarters unavailable.";
+      return;
+    }
+    const data = result.data;
+    const objective = data.objective;
+    const progress = data.progress || {};
+    const lines = [
+      "Mode: " + (data.mode || "unknown"),
+      "Primary objective: " + (objective?.title || "Not activated"),
+      "Objective status: " + (objective?.status || "unknown"),
+      "Deadline: " + (objective?.deadline || progress.deadline || "unknown"),
+      "Days remaining: " + (Number.isInteger(progress.days_remaining) ? progress.days_remaining : "unknown"),
+      "Verified paying customers: " + (progress.verified_paying_customers == null ? "unknown" : progress.verified_paying_customers),
+      "Genuine customers acquired: " + (data.genuine_customers_acquired == null ? "unknown" : data.genuine_customers_acquired),
+      "Verified payments: " + (data.verified_payments == null ? "unknown" : data.verified_payments),
+      "Creating assignment is not execution: " + String(data.owner_ops?.creating_assignment_is_not_execution === true)
+    ];
+    if (out) out.textContent = lines.join("\n");
+    if (acq) {
+      const acquisition = data.acquisition || {};
+      acq.textContent = [
+        "Stage: " + (acquisition.current_stage == null ? "not started" : acquisition.current_stage + " — " + (acquisition.current_stage_label || "")),
+        "Status: " + (acquisition.pipeline_status || "unknown"),
+        "Daily qualified contact target: " + (acquisition.daily_qualified_contact_target || 20),
+        "Mass outreach authorized: " + String(acquisition.mass_outreach_authorized === true),
+        "Buyer responses: " + (acquisition.buyer_responses == null ? "none recorded" : acquisition.buyer_responses),
+        "Fabricated: " + String(acquisition.fabricated === true)
+      ].join("\n");
+    }
+    renderDivision(rev, data.owner_ops?.divisions?.revenue_acquisition);
+    renderDivision(dev, data.owner_ops?.divisions?.product_development);
+    if (agents && data.agents) {
+      agents.textContent = [
+        "Connected: " + (data.agents.connected_count ?? "unknown"),
+        "Disconnected / display-only: " + (data.agents.disconnected_count ?? "unknown"),
+        "Cursor control claimed: " + String(data.agents.cursor_control_claimed === true),
+        "Dispatch enabled: " + String(data.agents.dispatch_authorized === true),
+        (data.agents.connected_agents || []).slice(0, 10).map((row) => {
+          return "- " + row.name + " (" + row.connection + ", " + (row.division || "n/a") + ")";
+        }).join("\n")
+      ].join("\n");
+    }
+  }
+
+  document.getElementById("enterprise-hq-ensure")?.addEventListener("click", async () => {
+    const out = document.getElementById("enterprise-hq-output");
+    if (out) out.textContent = "Activating primary objective...";
+    const result = await ownerFetch("/api/nova/work/enterprise/objectives/ensure-primary", { method: "POST", body: {} });
+    if (result.error === "auth") {
+      if (out) out.textContent = "Sign in with your authorized AMICOR owner account first.";
+      return;
+    }
+    if (result.error || result.data?.creating_assignment_is_not_execution !== true) {
+      if (out) out.textContent = "Objective activation unavailable.";
+      return;
+    }
+    await refreshHeadquarters();
+    await refreshAssignments();
+  });
+  document.getElementById("enterprise-hq-refresh")?.addEventListener("click", () => { refreshHeadquarters().catch(() => {}); });
+  document.getElementById("enterprise-ops-cycle")?.addEventListener("click", async () => {
+    const out = document.getElementById("enterprise-hq-output");
+    if (out) out.textContent = "Running operations cycle...";
+    const result = await ownerFetch("/api/nova/work/enterprise/ops-cycle", { method: "POST", body: {} });
+    if (result.error === "auth") {
+      if (out) out.textContent = "Sign in with your authorized AMICOR owner account first.";
+      return;
+    }
+    if (result.error) {
+      if (out) out.textContent = "Operations cycle unavailable.";
+      return;
+    }
+    if (out) {
+      out.textContent = [
+        "Ops cycle: " + (result.data?.status || "unknown"),
+        "Depends on ChatGPT/Cursor open: " + String(result.data?.depends_on_chatgpt_or_cursor_open === true),
+        "Assignments created: " + ((result.data?.assignments_created || []).length),
+        "Dispatch authorized: " + String(result.data?.dispatch_authorized === true),
+        "External submission authorized: " + String(result.data?.external_submission_authorized === true)
+      ].join("\n");
+    }
+    await refreshHeadquarters();
+  });
+  document.getElementById("enterprise-marketing-refresh")?.addEventListener("click", async () => {
+    const out = document.getElementById("enterprise-marketing-output");
+    if (out) out.textContent = "Loading marketing command...";
+    const result = await ownerFetch("/api/nova/work/enterprise/marketing");
+    if (result.error === "auth") {
+      if (out) out.textContent = "Sign in with your authorized AMICOR owner account first.";
+      return;
+    }
+    if (result.error || result.data?.fabricated !== false) {
+      if (out) out.textContent = "Marketing command unavailable.";
+      return;
+    }
+    const channels = Array.isArray(result.data.channels) ? result.data.channels : [];
+    const campaigns = Array.isArray(result.data.campaigns) ? result.data.campaigns : [];
+    out.textContent = [
+      "Paid ads activation authorized: " + String(result.data.paid_ads_activation_authorized === true),
+      "Mass outreach authorized: " + String(result.data.mass_outreach_authorized === true),
+      "Channels: " + channels.length,
+      channels.slice(0, 8).map((row) => "- " + row.channel + ": " + row.status).join("\n"),
+      "Campaigns: " + campaigns.length,
+      campaigns.slice(0, 5).map((row) => "- " + row.title + " [" + row.status + "] $" + ((row.budget_cents || 0) / 100).toFixed(2)).join("\n") || "No campaigns yet."
+    ].join("\n");
+  });
+
   if (typeof window !== "undefined") {
-    window.AmiCorCentralOwnerOps = { newIdempotencyKey };
+    window.AmiCorCentralOwnerOps = { newIdempotencyKey, refreshHeadquarters };
   }
 })();

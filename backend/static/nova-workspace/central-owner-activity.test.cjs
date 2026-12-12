@@ -227,8 +227,11 @@ test("enterprise overview preserves honest unavailable commercial metrics",()=>{
   assert.ok(overview);
   assert.equal((overview.match(/class="enterprise-value">—<\/p>/g)||[]).length,6);
   for(const label of ["Active leads","Qualified buyers","Search visibility","Revenue opportunities","New customers","Verified revenue"])assert.ok(overview.includes(label));
-  assert.match(overview,/Live customer and payment metrics are not connected/);
+  assert.match(overview,/Unknown is never shown as zero/);
   assert.match(overview,/Live scheduler status not verified/);
+  assert.match(overview,/Business Objectives/);
+  assert.match(overview,/Revenue and Customer Acquisition Division/);
+  assert.match(overview,/Product Development and Engineering Division/);
   assert.ok((overview.match(/class="enterprise-module"/g)||[]).length >= 20);
   assert.match(overview,/VoiceLedger Personal/);
   assert.match(overview,/VoiceLedger Business/);
