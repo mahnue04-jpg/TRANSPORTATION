@@ -617,7 +617,10 @@ def enterprise_dashboard(
     """Enterprise dashboard: JWT owner/staff auth OR Nova Growth S2S service token."""
     from fastapi.security import HTTPAuthorizationCredentials
 
-    from app.core.nova.growth_enterprise_s2s import try_nova_growth_service_user  # type: ignore
+    from app.core.nova.growth_enterprise_s2s import (  # type: ignore
+        service_auth_metadata,
+        try_nova_growth_service_user,
+    )
     from app.modules.health_isf.routes import _build_enterprise_dashboard_payload  # type: ignore
     from app.modules.health_isf.security import enforce_tenant_scope  # type: ignore
 
@@ -646,8 +649,44 @@ def enterprise_dashboard(
             "auth_mode": "nova_growth_service_token",
             "stripe_live_authorized": False,
             "automatic_outreach_authorized": False,
+            "service_auth": service_auth_metadata(),
         }
     return payload
+
+
+@app.post("/api/enterprise/nova-growth/report")
+async def enterprise_nova_growth_report(
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Accept an authorized Growth pilot operational snapshot for the enterprise panel."""
+    from app.core.nova.growth_enterprise_ops_report import store_ops_report  # type: ignore
+    from app.core.nova.growth_enterprise_s2s import require_nova_growth_service_user  # type: ignore
+
+    user = require_nova_growth_service_user(request, db)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    record = store_ops_report(user.organization_id, body)
+    return {
+        "status": "accepted",
+        "organization_id": user.organization_id,
+        "received_at": record.get("received_at"),
+        "auth_mode": "nova_growth_service_token",
+        "stripe_live_authorized": False,
+        "automatic_outreach_authorized": False,
+    }
+
+
+@app.get("/api/enterprise/nova-growth/auth-metadata")
+def enterprise_nova_growth_auth_metadata():
+    """Safe auth metadata for operators (never returns secret values)."""
+    from app.core.nova.growth_enterprise_s2s import service_auth_metadata  # type: ignore
+
+    return service_auth_metadata()
 
 
 @app.get("/api/health/readiness", tags=["health"])
