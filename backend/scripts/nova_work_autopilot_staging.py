@@ -24,6 +24,11 @@ def _emit_evidence(*, cycle_result=None, readback=None, config=None) -> None:
         readback=readback,
         config=config,
     )
+    if (cycle_result or {}).get('status') == 'BLOCKED':
+        # Keep blocked CLI stdout a single JSON object; diagnostics remain in stderr logs.
+        import sys
+        print(emit_hosted_acceptance_evidence(evidence), file=sys.stderr, flush=True)
+        return
     print(emit_hosted_acceptance_evidence(evidence), flush=True)
     _publish_hq_evidence(evidence)
 
