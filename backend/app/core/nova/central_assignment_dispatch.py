@@ -181,6 +181,9 @@ def _run_prepare_handler(handler: str, *, assignment: dict, env) -> dict:
         base["worker_interface"] = "commerce_growth_dispatch.prepare"
         base["jobs_eligible"] = ["buyer_review", "lead_summary_review", "website_audit"]
         base["network_access_performed"] = False
+        base["enterprise_s2s_report_path"] = "/api/enterprise/nova-growth/report"
+        base["automatic_outreach_authorized"] = False
+        base["assignment_history_persisted"] = True
     elif handler == "work_revenue_prepare":
         base["worker_interface"] = "work_revenue.existing_scheduler"
         base["scheduler_cron_id"] = env.get("NOVA_WORK_REVENUE_CRON_ID", "crn-dca5uqek1f9s738t13p0")
