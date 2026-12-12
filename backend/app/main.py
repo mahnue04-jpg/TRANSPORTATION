@@ -604,18 +604,83 @@ def runtime_topology(request: Request) -> dict[str, str]:
 
 @app.get("/api/enterprise/dashboard")
 def enterprise_dashboard(
+    request: Request,
     organization_id: str | None = None,
-    user: UserContext = Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ):
+    """Enterprise dashboard: JWT owner/staff auth OR Nova Growth S2S service token."""
+    from fastapi.security import HTTPAuthorizationCredentials
+
+    from app.core.nova.growth_enterprise_s2s import (  # type: ignore
+        service_auth_metadata,
+        try_nova_growth_service_user,
+    )
     from app.modules.health_isf.routes import _build_enterprise_dashboard_payload  # type: ignore
     from app.modules.health_isf.security import enforce_tenant_scope  # type: ignore
+
+    service_user = try_nova_growth_service_user(request, db)
+    if service_user is not None:
+        user = service_user
+    else:
+        creds: HTTPAuthorizationCredentials | None = None
+        auth_header = (request.headers.get("Authorization") or "").strip()
+        if auth_header.lower().startswith("bearer "):
+            creds = HTTPAuthorizationCredentials(
+                scheme="Bearer",
+                credentials=auth_header[7:].strip(),
+            )
+        user_obj = get_current_user(request, creds, db)
+        user = get_current_user_context(request, user_obj, creds)
 
     if user.role not in {ROLE_ADMIN, ROLE_SUPER_ADMIN_SUPPORT, ROLE_DISPATCHER, ROLE_STAFF, ROLE_ANALYTICS_READONLY}:
         raise HTTPException(status_code=403, detail="Enterprise dashboard access required")
 
     effective_org_id = enforce_tenant_scope(user, organization_id)
-    return _build_enterprise_dashboard_payload(db, effective_org_id)
+    payload = _build_enterprise_dashboard_payload(db, effective_org_id)
+    if service_user is not None and isinstance(payload, dict):
+        payload = {
+            **payload,
+            "auth_mode": "nova_growth_service_token",
+            "stripe_live_authorized": False,
+            "automatic_outreach_authorized": False,
+            "service_auth": service_auth_metadata(),
+        }
+    return payload
+
+
+@app.post("/api/enterprise/nova-growth/report")
+async def enterprise_nova_growth_report(
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Accept an authorized Growth pilot operational snapshot for Central / Enterprise."""
+    from app.core.nova.growth_enterprise_ops_report import store_ops_report  # type: ignore
+    from app.core.nova.growth_enterprise_s2s import require_nova_growth_service_user  # type: ignore
+
+    user = require_nova_growth_service_user(request, db)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    record = store_ops_report(user.organization_id, body)
+    return {
+        "status": "accepted",
+        "organization_id": user.organization_id,
+        "received_at": record.get("received_at"),
+        "auth_mode": "nova_growth_service_token",
+        "stripe_live_authorized": False,
+        "automatic_outreach_authorized": False,
+    }
+
+
+@app.get("/api/enterprise/nova-growth/auth-metadata")
+def enterprise_nova_growth_auth_metadata():
+    """Safe auth metadata for operators (never returns secret values)."""
+    from app.core.nova.growth_enterprise_s2s import service_auth_metadata  # type: ignore
+
+    return service_auth_metadata()
 
 
 @app.get("/api/health/readiness", tags=["health"])
