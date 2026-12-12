@@ -1,13 +1,14 @@
 name: Central owner activity validation
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feature/nova-commerce-growth-foundation-20261203]
     paths:
       - 'backend/static/nova-workspace/central-owner-activity*'
       - 'backend/static/nova-workspace/index.html'
+      - 'backend/static/nova-workspace/workspace.css'
       - '.github/workflows/central-owner-activity.yml'
   push:
-    branches: [feature/central-owner-activity-20261124]
+    branches: [feature/central-owner-activity-20261124, cursor/unified-intelligence-dashboard-frontend-8d4b, cursor/unified-intelligence-dashboard-8d4b]
 permissions:
   contents: read
 jobs:
