@@ -299,6 +299,14 @@
   function sessionStill(authorization) {
     return window.AmiCorSession?.getAuthHeaders?.()?.Authorization === authorization;
   }
+  function storageDiagnosticLabel(detail) {
+    if (!detail) return "";
+    if (typeof detail === "string") return detail.slice(0, 160);
+    if (typeof detail === "object" && typeof detail.code === "string") {
+      return detail.code + (detail.message ? (": " + String(detail.message).slice(0, 120)) : "");
+    }
+    return "";
+  }
   async function ownerFetch(url, options = {}) {
     const headers = authHeadersOrNull();
     if (!headers) return { error: "auth" };
@@ -311,7 +319,16 @@
     });
     if (!sessionStill(authorization)) return { error: "session" };
     if (response.status === 401 || response.status === 403) return { error: "denied", status: response.status };
-    if (!response.ok) return { error: "http", status: response.status };
+    if (!response.ok) {
+      let detail = null;
+      try {
+        const payload = await response.json();
+        detail = payload && Object.prototype.hasOwnProperty.call(payload, "detail") ? payload.detail : payload;
+      } catch (_) {
+        detail = null;
+      }
+      return { error: "http", status: response.status, detail };
+    }
     const data = await response.json();
     if (!sessionStill(authorization)) return { error: "session" };
     return { data };
@@ -535,7 +552,11 @@
     commentsOut.textContent = "Loading comments...";
     const result = await ownerFetch("/api/nova/work/owner-ops/comments");
     if (result.error === "auth") { commentsOut.textContent = "Sign in with your authorized AMICOR owner account first."; return; }
-    if (result.error) { commentsOut.textContent = "Comments unavailable."; return; }
+    if (result.error) {
+      const why = storageDiagnosticLabel(result.detail);
+      commentsOut.textContent = why ? ("Comments unavailable (" + why + ").") : "Comments unavailable.";
+      return;
+    }
     if (result.data?.schema_version !== 1 || !Array.isArray(result.data.comments)) { commentsOut.textContent = "Comments unavailable."; return; }
     renderThreadedComments(commentsOut, result.data.comments);
   }
@@ -637,7 +658,11 @@
     };
     const result = await ownerFetch("/api/nova/work/owner-ops/comments", { method: "POST", body });
     if (result.error === "auth") { if (commentsOut) commentsOut.textContent = "Sign in required."; return; }
-    if (result.error) { if (commentsOut) commentsOut.textContent = "Comment not saved."; return; }
+    if (result.error) {
+      const why = storageDiagnosticLabel(result.detail);
+      if (commentsOut) commentsOut.textContent = why ? ("Comment not saved (" + why + ").") : "Comment not saved.";
+      return;
+    }
     const commentBody = document.getElementById("owner-ops-comment-body");
     if (commentBody) commentBody.value = "";
     const parentInput = document.getElementById("owner-ops-comment-parent");
@@ -659,7 +684,11 @@
     };
     const result = await ownerFetch("/api/nova/work/owner-ops/assignments", { method: "POST", body });
     if (result.error === "auth") { if (assignmentsOut) assignmentsOut.textContent = "Sign in required."; return; }
-    if (result.error) { if (assignmentsOut) assignmentsOut.textContent = "Assignment not saved."; return; }
+    if (result.error) {
+      const why = storageDiagnosticLabel(result.detail);
+      if (assignmentsOut) assignmentsOut.textContent = why ? ("Assignment not saved (" + why + ").") : "Assignment not saved.";
+      return;
+    }
     const assignTitle = document.getElementById("owner-ops-assign-title");
     if (assignTitle) assignTitle.value = "";
     if (assignIdem) assignIdem.value = newIdempotencyKey();

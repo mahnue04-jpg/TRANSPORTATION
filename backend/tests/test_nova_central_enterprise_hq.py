@@ -165,3 +165,32 @@ def test_operational_plan_keeps_divisions_simultaneous():
     assert plan["divisions"]["revenue_acquisition"]["simultaneous_with_development"] is True
     assert plan["divisions"]["product_development"]["simultaneous_with_revenue"] is True
     assert plan["creating_assignment_is_not_execution"] is True
+
+
+def test_revenue_division_connections_preserve_safety_and_scheduler(monkeypatch):
+    from app.core.nova.central_revenue_channels import revenue_division_connections
+
+    monkeypatch.delenv("NOVA_CENTRAL_PAID_ADS_ACTIVATION", raising=False)
+    report = revenue_division_connections(env={
+        "NOVA_WORK_REVENUE_CRON_ID": "crn-dca5uqek1f9s738t13p0",
+        "NOVA_WORK_REVENUE_STAGING_DB": "dpg-dca5ubuk1f9s738svo2g-a",
+        "NOVA_CENTRAL_METRICOOL_CONFIGURED": "true",
+        "NOVA_CENTRAL_GMAIL_CONFIGURED": "false",
+    })
+    assert report["division"] == "revenue_acquisition"
+    assert report["simultaneous_with_development"] is True
+    assert report["uncontrolled_outreach_authorized"] is False
+    assert report["unapproved_advertising_authorized"] is False
+    assert report["production_external_submission_authorized"] is False
+    assert report["creative_studio_live_payments_authorized"] is False
+    assert report["channels"]["metricool"]["configured"] is True
+    assert report["channels"]["metricool"]["paid_activation_authorized"] is False
+    assert report["channels"]["gmail"]["mass_outreach_authorized"] is False
+    assert report["work_revenue_scheduler"]["cron_id"] == "crn-dca5uqek1f9s738t13p0"
+    assert report["work_revenue_scheduler"]["new_scheduler_created"] is False
+    assert report["work_revenue_scheduler"]["new_database_created"] is False
+    agent_ids = {row["agent_id"] for row in report["agents"]}
+    assert "nova-growth-agent" in agent_ids
+    assert "work-revenue" in agent_ids
+    assert "nova-operations-agent" in agent_ids
+    assert "customer_acquisition" in report["priorities"]
