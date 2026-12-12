@@ -3,14 +3,17 @@ import assert from "node:assert/strict";
 import { listCommercialProducts } from "../lib/commercial-products.js";
 import {
   bookAppointment,
+  collapseExcessPendingFollowups,
   createCheckout,
   dashboard,
   discoverLead,
+  discoverPublicProspects,
   runWindow,
   saveFeedback,
   tickDueSchedulesAllOrgs,
   tickSchedules,
 } from "../lib/pilot-store.js";
+import { PERMITTED_PUBLIC_PROSPECTS } from "../lib/prospect-policy.js";
 
 function identity(userId) {
   return {
@@ -61,14 +64,14 @@ test("demo vs genuine leads and queued follow-ups never mark customer contacted"
   const windowRun = await runWindow(a, "prospecting");
   assert.equal(windowRun.followups_sent, 0);
   assert.equal(windowRun.customer_contacted, false);
-  // Demo + placeholder contacts are excluded; only genuine non-placeholder queues.
-  assert.ok(windowRun.followups_queued >= 1);
+  // Non-purchasing genuine emails do not enter the follow-up queue.
+  assert.equal(windowRun.followups_queued, 0);
+  assert.ok(windowRun.followups_skipped_not_purchasing >= 1);
 
   const dash = await dashboard(a);
   assert.equal(dash.metrics.genuine_leads, 1);
   assert.equal(dash.metrics.demo_leads, 1);
   assert.equal(dash.metrics.followups_sent, 0);
-  assert.ok(dash.metrics.followups_queued >= 1);
   assert.ok(dash.followups.every((fu) => fu.delivery === "queued_not_sent"));
   assert.ok(dash.followups.every((fu) => fu.customer_contacted === false));
   assert.equal(dash.customer_contact_authorized, false);
@@ -89,14 +92,15 @@ test("demo vs genuine leads and queued follow-ups never mark customer contacted"
 
 test("two-hour discovery does not duplicate pending follow-ups", async () => {
   const a = identity(`fu_dedupe_${Date.now()}`);
-  const discovered = await discoverLead(a, {
-    name: "Dedupe Prospect",
-    email: `dedupe_${Date.now()}@bizco.org`,
-    company: "Dedupe Co",
+  const prospect = PERMITTED_PUBLIC_PROSPECTS[0];
+  const discovered = await discoverPublicProspects(a, {
     consent: true,
-    source: "cloudflare_amicor_leads",
-    isSynthetic: false,
+    prospectIds: [prospect.id],
+    qualify: true,
   });
+  assert.ok(discovered.discovered_count + discovered.duplicate_count >= 1);
+  const contactId = discovered.leads[0]?.contact_id;
+  assert.ok(contactId);
   const first = await runWindow(a, "prospecting");
   assert.ok(first.followups_queued >= 1);
   assert.equal(first.window_seconds, 7200);
@@ -108,10 +112,38 @@ test("two-hour discovery does not duplicate pending follow-ups", async () => {
 
   const dash = await dashboard(a);
   const forContact = dash.followups.filter(
-    (fu) => fu.contact_id === discovered.leads[0].contact_id && fu.status === "scheduled",
+    (fu) => fu.contact_id === contactId && fu.status === "scheduled",
   );
   assert.equal(forContact.length, 1);
   assert.equal(dash.customer_contact_authorized, false);
+});
+
+test("collapse excess pending follow-ups keeps one per purchasing contact", async () => {
+  const a = identity(`fu_collapse_${Date.now()}`);
+  const prospect = PERMITTED_PUBLIC_PROSPECTS[1];
+  const discovered = await discoverPublicProspects(a, {
+    consent: true,
+    prospectIds: [prospect.id],
+    qualify: true,
+  });
+  const contactId = discovered.leads[0].contact_id;
+  const first = await runWindow(a, "prospecting");
+  assert.ok(first.followups_queued >= 1);
+  const org = (await dashboard(a)).organization_id;
+  // Inject a duplicate scheduled row to simulate historical excess.
+  const { sql } = await import("../lib/db.js");
+  await sql(
+    `insert into pilot_followups (id, org_id, contact_id, due_at, status, reason)
+     values ($1,$2,$3, now() + interval '1 day', 'scheduled', 'queued_not_sent:excess_test')`,
+    [`fu_extra_${Date.now()}`, org, contactId],
+  );
+  const collapsed = await collapseExcessPendingFollowups(org);
+  assert.ok(collapsed.collapsed >= 1);
+  const dash = await dashboard(a);
+  const forContact = dash.followups.filter(
+    (fu) => fu.contact_id === contactId && fu.status === "scheduled",
+  );
+  assert.equal(forContact.length, 1);
 });
 
 test("customer accounts are isolated by identity org", async () => {
@@ -134,10 +166,10 @@ test("customer accounts are isolated by identity org", async () => {
 
 test("autonomous due tick runs without browser identity and queues only", async () => {
   const a = identity(`cron_tenant_${Date.now()}`);
-  await discoverLead(a, {
-    name: "Cron Lead",
-    email: `cron_${Date.now()}@bizco.org`,
+  await discoverPublicProspects(a, {
     consent: true,
+    prospectIds: [PERMITTED_PUBLIC_PROSPECTS[2].id],
+    qualify: true,
   });
   // Force schedules due via identity tick once, then autonomous all-orgs path.
   await tickSchedules(a, { force: true });
