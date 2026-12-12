@@ -29,7 +29,9 @@ async function handle(request) {
   }
   try {
     const url = new URL(request.url);
-    const pushOps = url.searchParams.get("push") !== "0";
+    // Default pushOps=false: require explicit ?push=1 so a leaked cron secret
+    // does not automatically POST ops snapshots to Enterprise.
+    const pushOps = url.searchParams.get("push") === "1";
     const report = await diagnoseEnterpriseLink({ pushOps });
     return Response.json(
       {

@@ -1840,8 +1840,8 @@ export async function runWindowForOrg(org, windowKind, { scheduled = false } = {
     // Never mark as customer-contacted: outreach stays hard-off.
     await sql(
       `update pilot_leads set lead_state='followup_queued'
-       where id=$1 and lead_state in ('new','qualified')`,
-      [lead.id],
+       where org_id=$1 and id=$2 and lead_state in ('new','qualified')`,
+      [org, lead.id],
     );
     followups += 1;
   }
@@ -2001,7 +2001,10 @@ export async function bookAppointment(identity, { contactId, startsAt }) {
      values ($1,$2,$3,$4,'booked')`,
     [apptId, account.org_id, contactId, start.toISOString()],
   );
-  await sql(`update pilot_leads set lead_state='booked' where id=$1`, [contactId]);
+  await sql(`update pilot_leads set lead_state='booked' where org_id=$1 and id=$2`, [
+    account.org_id,
+    contactId,
+  ]);
   await addActivity(account.org_id, "appointment", "Appointment booked", {
     appointment_id: apptId,
     contact_id: contactId,
@@ -2297,16 +2300,33 @@ export async function applySubscriptionWebhook({
     [subId],
   );
   if (!rows[0]) {
-    const metaOrg = String(metadata.nova_growth_scope || "");
-    const offerId = String(metadata.nova_growth_offer_id || "growth_monthly_marketing_99");
-    if (!metaOrg) {
+    // Refuse metadata-only org binding: a signed Stripe event must not create
+    // lifecycle rows for an arbitrary existing tenant. Rows are created from
+    // tenant-owned checkout reconcile / fulfillment paths only.
+    const metaOrg = String(metadata.nova_growth_scope || "").trim();
+    const checkoutSessionId = String(
+      metadata.nova_growth_checkout_session_id || metadata.checkout_session_id || "",
+    ).trim();
+    if (!metaOrg || !checkoutSessionId) {
       return { status: "ignored", reason: "subscription_row_missing", subscription_id: subId };
     }
+    const ownedCheckout = await sql(
+      `select id, org_id, offer_id from pilot_checkouts
+       where org_id=$1 and session_id=$2 limit 1`,
+      [metaOrg, checkoutSessionId],
+    );
+    if (!ownedCheckout[0]) {
+      return {
+        status: "ignored",
+        reason: "subscription_tenant_unproven",
+        subscription_id: subId,
+      };
+    }
     return upsertSubscriptionLifecycle({
-      orgId: metaOrg,
-      checkoutSessionId: "",
+      orgId: ownedCheckout[0].org_id,
+      checkoutSessionId,
       stripeSubscriptionId: subId,
-      offerId,
+      offerId: String(metadata.nova_growth_offer_id || ownedCheckout[0].offer_id || ""),
       status: status || "unknown",
       metadata: { ...metadata, webhook_event_id: eventId },
     });
