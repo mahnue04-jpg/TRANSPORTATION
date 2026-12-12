@@ -10,7 +10,6 @@ from app.core.nova.central_unified_command import (
     execute_unified_owner_command,
     interpret_owner_command,
 )
-from app.core.nova.commerce_growth_sam import discover_sam
 
 
 @pytest.fixture()
