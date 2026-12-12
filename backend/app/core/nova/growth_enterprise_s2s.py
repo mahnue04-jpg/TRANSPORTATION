@@ -4,15 +4,16 @@ Uses a shared secret already managed via env / App Secrets (no new infrastructur
 Header: X-Amicor-Nova-Growth-Service-Token
 Env:    NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN (or NOVA_ENTERPRISE_SERVICE_TOKEN)
 
-Tokens are normalized (trim, strip wrapping quotes/BOM) on both expected and
-provided values so Render/App Secret formatting quirks do not cause false rejects.
-Secret values are never logged or returned.
+Tokens are normalized (trim, strip wrapping quotes/BOM, drop CR/LF) on both
+expected and provided values so Render/App Secret formatting quirks do not
+cause false rejects. Secret values are never logged or returned.
 """
 from __future__ import annotations
 
 import hashlib
 import hmac
 import os
+from pathlib import Path
 from typing import Any
 
 from fastapi import HTTPException, Request
@@ -25,6 +26,17 @@ SERVICE_ENV_NAMES = (
     "NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN",
     "NOVA_ENTERPRISE_SERVICE_TOKEN",
 )
+# Optional path env vars (Render secret-file style) — value is a filesystem path.
+SERVICE_FILE_ENV_NAMES = (
+    "NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN_FILE",
+    "NOVA_ENTERPRISE_SERVICE_TOKEN_FILE",
+)
+# Common Render / container secret-file locations (basename = env key).
+SERVICE_SECRET_FILE_DIRS = (
+    Path("/etc/secrets"),
+    Path("/var/secrets"),
+    Path("/secrets"),
+)
 
 
 def normalize_service_token(raw: str | None) -> str:
@@ -34,18 +46,94 @@ def normalize_service_token(raw: str | None) -> str:
     value = value.lstrip("\ufeff").strip()
     if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
         value = value[1:-1].strip()
-    # Reject control characters that break HTTP headers / hmac.
+    # Secret managers / dashboards often embed CR/LF inside the value.
+    # Opaque S2S tokens are single-line; drop CR/LF rather than rejecting the
+    # entire configured secret (which previously surfaced as configured:false).
+    if "\r" in value or "\n" in value:
+        value = value.replace("\r", "").replace("\n", "").strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+            value = value[1:-1].strip()
+    # Reject remaining control characters that break HTTP headers / hmac.
     if any(ord(ch) < 32 for ch in value):
         return ""
     return value
 
 
-def expected_nova_growth_service_token() -> str:
+def _read_secret_file(path: Path) -> str | None:
+    try:
+        if not path.is_file():
+            return None
+        # Bound read — S2S tokens are short opaque strings.
+        raw = path.read_text(encoding="utf-8", errors="ignore")[:8192]
+        return raw
+    except OSError:
+        return None
+
+
+def _environ_raw_for_name(name: str) -> tuple[str | None, str | None]:
+    """Return (raw_value, source_label) for an exact or whitespace-fuzzy env key.
+
+    Empty-string values are treated as unset so a blank dotenv placeholder cannot
+    mask a secret-file fallback.
+    """
+    if name in os.environ:
+        return os.environ.get(name), f"env:{name}"
+    # Fuzzy: key with accidental leading/trailing whitespace in the name.
+    target = name.strip()
+    for key, value in os.environ.items():
+        if key.strip() == target:
+            return value, f"env_fuzzy:{key.strip()}"
+    return None, None
+
+
+def _resolve_service_token_raw() -> tuple[str | None, str | None]:
+    """Locate the raw token from env, path-env, or secret-file dirs."""
     for name in SERVICE_ENV_NAMES:
-        value = normalize_service_token(os.getenv(name))
-        if value:
-            return value
-    return ""
+        raw, source = _environ_raw_for_name(name)
+        if raw is not None and str(raw).strip() != "":
+            return raw, source
+
+    for name in SERVICE_FILE_ENV_NAMES:
+        path_raw, _ = _environ_raw_for_name(name)
+        path_str = str(path_raw or "").strip().strip("'\"")
+        if not path_str:
+            continue
+        file_raw = _read_secret_file(Path(path_str))
+        if file_raw is not None and str(file_raw).strip() != "":
+            return file_raw, f"file_env:{name}"
+
+    for directory in SERVICE_SECRET_FILE_DIRS:
+        for name in SERVICE_ENV_NAMES:
+            file_raw = _read_secret_file(directory / name)
+            if file_raw is not None and str(file_raw).strip() != "":
+                return file_raw, f"secret_dir:{directory.name}/{name}"
+
+    return None, None
+
+
+def normalize_status_for_raw(raw: str | None) -> str:
+    """Safe classify why a raw value did or did not become a usable token."""
+    if raw is None:
+        return "missing"
+    if str(raw).strip() == "":
+        return "empty"
+    normalized = normalize_service_token(raw)
+    if normalized:
+        return "ok"
+    probe = str(raw).lstrip("\ufeff").strip()
+    if len(probe) >= 2 and probe[0] == probe[-1] and probe[0] in {"'", '"'}:
+        probe = probe[1:-1].strip()
+    probe = probe.replace("\r", "").replace("\n", "").strip()
+    if not probe:
+        return "empty"
+    if any(ord(ch) < 32 for ch in probe):
+        return "control_chars_rejected"
+    return "empty"
+
+
+def expected_nova_growth_service_token() -> str:
+    raw, _source = _resolve_service_token_raw()
+    return normalize_service_token(raw)
 
 
 def _extract_provided_token(request: Request) -> str:
@@ -101,14 +189,20 @@ def try_nova_growth_service_user(
     provided = _extract_provided_token(request)
     if not expected:
         if provided:
+            meta = service_auth_metadata()
             raise HTTPException(
                 status_code=401,
                 detail={
                     "message": "Growth enterprise service auth is not configured",
                     "code": "service_token_not_configured",
+                    "env_key_present": meta.get("env_key_present"),
+                    "normalize_status": meta.get("normalize_status"),
+                    "token_source_kind": meta.get("token_source_kind"),
                     "owner_action_required": (
-                        "Set matching NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN on "
-                        "amicor-health-isf-py and the Growth pilot App Secrets"
+                        "Runtime does not resolve a usable "
+                        "NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN. Confirm the web "
+                        "service env/secret-file is non-empty and restart; see "
+                        "/api/enterprise/nova-growth/auth-metadata"
                     ),
                 },
             )
@@ -170,12 +264,37 @@ def require_nova_growth_service_user(
 
 
 def service_auth_metadata() -> dict[str, Any]:
-    expected = expected_nova_growth_service_token()
+    """Operator-safe diagnostics — never includes secret values or fingerprints of secrets."""
+    raw, source = _resolve_service_token_raw()
+    primary_raw, _primary_source = _environ_raw_for_name(SERVICE_ENV_NAMES[0])
+    key_present = primary_raw is not None or any(
+        k.strip() == SERVICE_ENV_NAMES[0] for k in os.environ
+    )
+    alt_raw, _ = _environ_raw_for_name(SERVICE_ENV_NAMES[1])
+    alt_present = alt_raw is not None
+
+    expected = normalize_service_token(raw)
+    status = normalize_status_for_raw(raw)
+    source_kind = "none"
+    if source:
+        if source.startswith("env"):
+            source_kind = "environment"
+        elif source.startswith("file_env"):
+            source_kind = "token_file_env"
+        elif source.startswith("secret_dir"):
+            source_kind = "secret_file"
+        else:
+            source_kind = "other"
+
     return {
         "header": SERVICE_HEADER,
         "env": SERVICE_ENV_NAMES[0],
         "configured": bool(expected),
         "expected_len": len(expected) if expected else 0,
+        "env_key_present": bool(key_present or alt_present or (raw is not None)),
+        "env_raw_nonempty": bool(str(raw or "").strip()),
+        "normalize_status": status,
+        "token_source_kind": source_kind,
         "stripe_live_authorized": False,
         "automatic_outreach_authorized": False,
     }
