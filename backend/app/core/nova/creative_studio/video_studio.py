@@ -60,10 +60,11 @@ def video_studio_status() -> dict[str, Any]:
 
 
 def production_length_plan(seconds: int) -> dict[str, Any]:
-    if seconds not in DURATIONS and seconds < 15:
+    if seconds < 5:
         raise ValueError("Unsupported duration")
     return {
         "duration_seconds": seconds,
+        "supported_preset": seconds in DURATIONS,
         "recommended_workflow": [
             "approve_script",
             "approve_pronunciation",

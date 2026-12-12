@@ -3242,6 +3242,7 @@ async def photo_restore_upload(
     project_id: str,
     file: UploadFile = File(...),
     upscale: int = Form(2),
+    strength: float = Form(0.55),
     colorize_bw: bool = Form(False),
     optional_colorization_permission: bool = Form(False),
     user: UserContext = Depends(get_current_user_context),
@@ -3269,6 +3270,7 @@ async def photo_restore_upload(
             src_path,
             out_dir=dest_dir / "out",
             upscale=max(1, min(4, int(upscale))),
+            strength=max(0.0, min(1.0, float(strength))),
             colorize_bw=bool(colorize_bw),
             customer_permission_flags={
                 "optional_colorization": bool(optional_colorization_permission),
@@ -3298,3 +3300,59 @@ def image_studio_local_poster(
     body = payload or LocalPosterIn()
     out = Path("/tmp/nova_creative_image_studio") / str(user.user_id)
     return local_brand_poster(title=body.title, subtitle=body.subtitle, out_dir=out)
+
+
+class SyncProofPrepareIn(BaseModel):
+    pronunciation_variant_id: str = "am_ih_core"
+    speaking_rate: str = "+8%"
+    voice_catalog_id: str = "edge_jenny"
+
+
+@router.post("/sync-proof/prepare")
+def sync_proof_prepare(
+    payload: SyncProofPrepareIn,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    """Prepare still + 8s sync proof packages. Never submits paid jobs."""
+    _require_owner(user)
+    from pathlib import Path
+
+    from app.core.nova.creative_studio.sync_proof_package import prepare_sync_proof_packages
+
+    out = Path("/tmp/nova_creative_sync_proof") / str(user.user_id)
+    return prepare_sync_proof_packages(
+        out_dir=out,
+        pronunciation_variant_id=payload.pronunciation_variant_id,
+        voice_catalog_id=payload.voice_catalog_id,
+        speaking_rate=payload.speaking_rate,
+    )
+
+
+@router.get("/enterprise/bridge")
+def enterprise_studio_bridge(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.production_acceptance import enterprise_dashboard_payload
+
+    return enterprise_dashboard_payload()
+
+
+@router.get("/image-studio/capabilities")
+def image_studio_capabilities(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.image_studio import capability_matrix_for_ui
+
+    return capability_matrix_for_ui()
+
+
+@router.get("/lipsync/phoneme-evaluation")
+def lipsync_phoneme_evaluation(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.phoneme_approx import lipsync_engine_evaluation
+
+    return lipsync_engine_evaluation()

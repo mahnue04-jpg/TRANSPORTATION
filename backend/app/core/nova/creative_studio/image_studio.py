@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from PIL import Image
+from PIL import Image, ImageFilter
 
 from .flags import creative_guardrails, image_provider_configured, image_provider_live_enabled
 
@@ -176,4 +176,139 @@ def request_gated_generation(payload: dict[str, Any]) -> dict[str, Any]:
             "This facade will not submit a second unpaid path."
         ),
         "route": "POST /api/nova/creative/projects/{project_id}/images/generate",
+    }
+
+
+def local_background_replace(
+    source_path: str | Path,
+    *,
+    out_dir: str | Path,
+    replacement_color: tuple[int, int, int] = (28, 75, 115),
+    threshold: int = 245,
+) -> dict[str, Any]:
+    """Replace near-white background with a solid brand color (local, non-ML)."""
+    src = Path(source_path)
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    img = Image.open(src).convert("RGBA")
+    bg = Image.new("RGBA", img.size, (*replacement_color, 255))
+    pixels = img.getdata()
+    new_px = []
+    for r, g, b, a in pixels:
+        if r >= threshold and g >= threshold and b >= threshold:
+            new_px.append((0, 0, 0, 0))
+        else:
+            new_px.append((r, g, b, a))
+    img.putdata(new_px)
+    composed = Image.alpha_composite(bg, img).convert("RGB")
+    dest = out / f"{src.stem}_bg_replaced.png"
+    composed.save(dest)
+    return {
+        "schema": "nova_local_bg_replace_v1",
+        "created_at": _now(),
+        "output_path": str(dest),
+        "method": "near_white_threshold_solid_fill",
+        "cost_usd": 0.0,
+        "gated_ml_matting": False,
+        "honesty": "Not generative background synthesis; solid fill only.",
+    }
+
+
+def local_image_expand(
+    source_path: str | Path,
+    *,
+    out_dir: str | Path,
+    pad_px: int = 64,
+    fill: tuple[int, int, int] = (244, 247, 251),
+) -> dict[str, Any]:
+    """Canvas pad expansion — not generative outpainting."""
+    src = Path(source_path)
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    img = Image.open(src).convert("RGB")
+    canvas = Image.new("RGB", (img.size[0] + 2 * pad_px, img.size[1] + 2 * pad_px), fill)
+    canvas.paste(img, (pad_px, pad_px))
+    dest = out / f"{src.stem}_expanded.png"
+    canvas.save(dest)
+    return {
+        "schema": "nova_local_image_expand_v1",
+        "created_at": _now(),
+        "output_path": str(dest),
+        "pad_px": pad_px,
+        "cost_usd": 0.0,
+        "honesty": "Canvas padding only — not AI outpainting / content-aware expand.",
+        "gated_generative_expand": True,
+    }
+
+
+def local_object_soften(
+    source_path: str | Path,
+    *,
+    out_dir: str | Path,
+    box: tuple[int, int, int, int],
+) -> dict[str, Any]:
+    """Soft blur a rectangular region — not true object removal/inpaint."""
+    src = Path(source_path)
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    img = Image.open(src).convert("RGB")
+    x0, y0, x1, y1 = box
+    region = img.crop((x0, y0, x1, y1)).filter(ImageFilter.GaussianBlur(radius=8))
+    img.paste(region, (x0, y0))
+    dest = out / f"{src.stem}_region_softened.png"
+    img.save(dest)
+    return {
+        "schema": "nova_local_object_soften_v1",
+        "created_at": _now(),
+        "output_path": str(dest),
+        "box": list(box),
+        "cost_usd": 0.0,
+        "honesty": "Region blur only — not generative object removal.",
+        "gated_true_object_removal": True,
+    }
+
+
+def high_resolution_export(
+    source_path: str | Path,
+    *,
+    out_dir: str | Path,
+    scale: int = 2,
+    format: str = "png",
+) -> dict[str, Any]:
+    src = Path(source_path)
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    img = Image.open(src)
+    if scale > 1:
+        img = img.resize((img.size[0] * scale, img.size[1] * scale), Image.Resampling.LANCZOS)
+    ext = "png" if format.lower() == "png" else "jpg"
+    dest = out / f"{src.stem}_hires.{ext}"
+    if ext == "png":
+        img.save(dest, optimize=True)
+    else:
+        img.convert("RGB").save(dest, quality=95)
+    return {
+        "schema": "nova_hires_export_v1",
+        "created_at": _now(),
+        "output_path": str(dest),
+        "size": list(img.size),
+        "cost_usd": 0.0,
+        "method": "lanczos_interpolation",
+    }
+
+
+def capability_matrix_for_ui() -> dict[str, Any]:
+    """Clear local vs gated split for dashboard controls."""
+    local = [c for c in CAPABILITIES if not c.get("gated")]
+    gated = [c for c in CAPABILITIES if c.get("gated")]
+    return {
+        "local_available_now": local
+        + [
+            {"id": "background_replace_solid", "label": "Background replace (solid)", "local": True},
+            {"id": "canvas_expand", "label": "Canvas expand (pad)", "local": True},
+            {"id": "region_soften", "label": "Region soften (not inpaint)", "local": True},
+            {"id": "hires_export_lanczos", "label": "Hi-res export", "local": True},
+        ],
+        "gated_paid_provider": gated,
+        "status": studio_status(),
     }

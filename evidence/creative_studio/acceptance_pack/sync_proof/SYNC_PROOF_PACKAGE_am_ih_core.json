@@ -1,0 +1,477 @@
+{
+  "schema": "nova_sync_proof_package_v1",
+  "created_at": "2026-12-12T00:51:02.333464+00:00",
+  "paid_submit": false,
+  "voice_profile": {
+    "profile_id": "recovered_jenny_plus8",
+    "voice_catalog_id": "edge_jenny",
+    "label": "Recovered Jenny +8% (prior C commercial)",
+    "speaking_rate": "+8%",
+    "pitch": "+0Hz",
+    "emotion": "professional",
+    "pronunciation_variant_id": "am_ih_core",
+    "approved": false,
+    "approved_at": null,
+    "notes": "Recovered from C_amicor_full30_render.json \u2014 pronunciation still requires owner pick.",
+    "created_at": "2026-12-12T00:51:01.938539+00:00"
+  },
+  "pronunciation_variant_id": "am_ih_core",
+  "narration": {
+    "job_id": "sync_proof_am_ih_core",
+    "display_script": "Meet AMICOR Nova \u2014 your trusted AI workspace. Visit getamicor.com to explore AMICOR Nova today.",
+    "spoken_script": "Meet AM ih core Nova \u2014 your trusted AI workspace. Visit get AM ih core dot com to explore AM ih core Nova today.",
+    "voice_catalog_id": "edge_jenny",
+    "speaking_rate": "+8%",
+    "pitch": "+0Hz",
+    "pronunciation_variant_id": "am_ih_core",
+    "audio_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/acceptance_pack/sync_proof/master_narration_sync_proof_am_ih_core.wav",
+    "duration_seconds": 9.048,
+    "word_timestamps": [
+      {
+        "index": 0,
+        "word": "Meet",
+        "raw": "Meet",
+        "start": 0.0,
+        "end": 0.347,
+        "source": "proportional_estimate"
+      },
+      {
+        "index": 1,
+        "word": "AM",
+        "raw": "AM",
+        "start": 0.347,
+        "end": 0.694,
+        "source": "proportional_estimate"
+      },
+      {
+        "index": 2,
+        "word": "ih",
+        "raw": "ih",
+        "start": 0.694,
+        "end": 1.041,
+        "source": "proportional_estimate"
+      },
+      {
+        "index": 3,
+        "word": "core",
+        "raw": "core",
+        "start": 1.041,
+        "end": 1.387,
+        "source": "proportional_estimate"
+      },
+      {
+        "index": 4,
+        "word": "Nova",
+        "raw": "Nova",
+        "start": 1.387,
+        "end": 1.734,
+        "source": "proportional_estimate"
+      },
+      {
+        "index": 5,
+        "word": "\u2014",
+        "raw": "\u2014",
+        "start": 1.734,
+        "end": 2.081,
+        "source": "proportional_estimate"
+      },
+      {
+        "index": 6,
+        "word": "your",
+        "raw": "your",
+        "start": 2.081,
+        "end": 2.428,
+        "source": "proportional_estimate"
+      },
+      {
+        "index": 7,
+        "word": "trusted",
+        "raw": "trusted",
+        "start": 2.428,
+        "end": 2.775,
+        "source": "proportional_estimate"
+      },
+      {
+        "index": 8,
+        "word": "AI",
+        "raw": "AI",
+        "start": 2.775,
+        "end": 3.122,
+        "source": "proportional_estimate"
+      },
+      {
+        "index": 9,
+        "word": "workspace",
+        "raw": "workspace.",
+        "start": 3.122,
+        "end": 3.468,
+        "source": "proportional_estimate"
+      },
+      {
+        "index": 10,
+        "word": "Visit",
+        "raw": "Visit",
+        "start": 3.83,
+        "end": 4.177,
+        "source": "proportional_estimate"
+      },
+      {
+        "index": 11,
+        "word": "get",
+        "raw": "get",
+        "start": 4.177,
+        "end": 4.524,
+        "source": "proportional_estimate"
+      },
+      {
+        "index": 12,
+        "word": "AM",
+        "raw": "AM",
+        "start": 4.524,
+        "end": 4.871,
+        "source": "proportional_estimate"
+      },
+      {
+        "index": 13,
+        "word": "ih",
+        "raw": "ih",
+        "start": 4.871,
+        "end": 5.218,
+        "source": "proportional_estimate"
+      },
+      {
+        "index": 14,
+        "word": "core",
+        "raw": "core",
+        "start": 5.218,
+        "end": 5.565,
+        "source": "proportional_estimate"
+      },
+      {
+        "index": 15,
+        "word": "dot",
+        "raw": "dot",
+        "start": 5.565,
+        "end": 5.911,
+        "source": "proportional_estimate"
+      },
+      {
+        "index": 16,
+        "word": "com",
+        "raw": "com",
+        "start": 5.911,
+        "end": 6.258,
+        "source": "proportional_estimate"
+      },
+      {
+        "index": 17,
+        "word": "to",
+        "raw": "to",
+        "start": 6.258,
+        "end": 6.605,
+        "source": "proportional_estimate"
+      },
+      {
+        "index": 18,
+        "word": "explore",
+        "raw": "explore",
+        "start": 6.605,
+        "end": 6.952,
+        "source": "proportional_estimate"
+      },
+      {
+        "index": 19,
+        "word": "AM",
+        "raw": "AM",
+        "start": 6.952,
+        "end": 7.299,
+        "source": "proportional_estimate"
+      },
+      {
+        "index": 20,
+        "word": "ih",
+        "raw": "ih",
+        "start": 7.299,
+        "end": 7.646,
+        "source": "proportional_estimate"
+      },
+      {
+        "index": 21,
+        "word": "core",
+        "raw": "core",
+        "start": 7.646,
+        "end": 7.992,
+        "source": "proportional_estimate"
+      },
+      {
+        "index": 22,
+        "word": "Nova",
+        "raw": "Nova",
+        "start": 7.992,
+        "end": 8.339,
+        "source": "proportional_estimate"
+      },
+      {
+        "index": 23,
+        "word": "today",
+        "raw": "today.",
+        "start": 8.339,
+        "end": 9.048,
+        "source": "proportional_estimate"
+      }
+    ],
+    "sentence_timestamps": [
+      {
+        "index": 0,
+        "text": "Meet AM ih core Nova \u2014 your trusted AI workspace.",
+        "start": 0.0,
+        "end": 3.468,
+        "word_count": 10
+      },
+      {
+        "index": 1,
+        "text": "Visit get AM ih core dot com to explore AM ih core Nova today.",
+        "start": 3.83,
+        "end": 9.048,
+        "word_count": 14
+      }
+    ],
+    "pause_regions": [
+      {
+        "start": 3.468,
+        "end": 3.83,
+        "kind": "inter_word",
+        "gap": 0.362
+      }
+    ],
+    "transcript": "Meet AM ih core Nova \u2014 your trusted AI workspace. Visit get AM ih core dot com to explore AM ih core Nova today.",
+    "owner_approved": false,
+    "approved_at": null,
+    "status": "awaiting_owner_approval",
+    "created_at": "2026-12-12T00:51:02.319810+00:00",
+    "notes": "Authoritative single narration track. Word timestamps are proportional estimates from edge-tts duration (no phoneme stream). Do not slice into fixed 5s speech slots.",
+    "srt_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/acceptance_pack/sync_proof/master_narration_sync_proof_am_ih_core.srt",
+    "meta_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/acceptance_pack/sync_proof/master_narration_sync_proof_am_ih_core.json",
+    "phoneme_timing": {
+      "supported": false,
+      "reason": "edge-tts does not expose phoneme/viseme streams; Azure Speech would when approved."
+    }
+  },
+  "script_alignment": {
+    "schema": "nova_script_alignment_v1",
+    "passed": true,
+    "coverage": 1.0,
+    "display_script": "Meet AMICOR Nova \u2014 your trusted AI workspace. Visit getamicor.com to explore AMICOR Nova today.",
+    "expected_content_words": [
+      "meet",
+      "amicor",
+      "nova",
+      "\u2014",
+      "trusted",
+      "ai",
+      "workspace",
+      "visit",
+      "getamicor.com",
+      "explore",
+      "amicor",
+      "nova",
+      "today"
+    ],
+    "spoken_content_words": [
+      "meet",
+      "amicor",
+      "nova",
+      "\u2014",
+      "trusted",
+      "ai",
+      "workspace",
+      "visit",
+      "getamicor.com",
+      "explore",
+      "amicor",
+      "nova",
+      "today"
+    ],
+    "missing_words": [],
+    "repeated_adjacent": [],
+    "interrupted_short_words": [],
+    "ready_for_full_commercial": false,
+    "blocks_full_commercial_until_owner_approval": true
+  },
+  "phoneme_approximation": {
+    "supported": true,
+    "engine": "/usr/bin/espeak-ng",
+    "ipa_line": "m\u02c8i\u02d0t \u02cce\u026a\u02c8\u025bm \u02c8a\u026a k\u02c8o\u02d0\u0279 n\u02c8o\u028av\u0259\nj\u028a\u0279 t\u0279\u02c8\u028cst\u1d7bd \u02cce\u026a\u02c8a\u026a w\u02c8\u025c\u02d0kspe\u026as\nv\u02c8\u026az\u026at \u0261\u025bt \u02cce\u026a\u02c8\u025bm \u02c8a\u026a k\u02c8o\u02d0\u0279 d\u02c8\u0251\u02d0t k\u02c8\u0251\u02d0m t\u028a \u025bkspl\u02c8o\u02d0\u0279 \u02cce\u026a\u02c8\u025bm \u02c8a\u026a k\u02c8o\u02d0\u0279 n\u02c8o\u028av\u0259 t\u0259d\u02c8e\u026a",
+    "phoneme_tokens": [
+      "m\u02c8i\u02d0t",
+      "\u02cce\u026a\u02c8\u025bm",
+      "\u02c8a\u026a",
+      "k\u02c8o\u02d0\u0279",
+      "n\u02c8o\u028av\u0259",
+      "j\u028a\u0279",
+      "t\u0279\u02c8\u028cst\u1d7bd",
+      "\u02cce\u026a\u02c8a\u026a",
+      "w\u02c8\u025c\u02d0kspe\u026as",
+      "v\u02c8\u026az\u026at",
+      "\u0261\u025bt",
+      "\u02cce\u026a\u02c8\u025bm",
+      "\u02c8a\u026a",
+      "k\u02c8o\u02d0\u0279",
+      "d\u02c8\u0251\u02d0t",
+      "k\u02c8\u0251\u02d0m",
+      "t\u028a",
+      "\u025bkspl\u02c8o\u02d0\u0279",
+      "\u02cce\u026a\u02c8\u025bm",
+      "\u02c8a\u026a",
+      "k\u02c8o\u02d0\u0279",
+      "n\u02c8o\u028av\u0259",
+      "t\u0259d\u02c8e\u026a"
+    ],
+    "token_count": 23,
+    "audio_aligned": false,
+    "suitable_as_lipsync_proof": false,
+    "honesty": "espeak-ng IPA is a grapheme\u2192phone estimate for planning only. It is not timed to the waveform and is not professional lip-sync proof.",
+    "recommended_true_phoneme_path": "Azure Speech visemes (paid/gated) or provider talking-head viseme streams when authorized"
+  },
+  "lipsync_engine_evaluation": {
+    "schema": "nova_lipsync_engine_evaluation_v1",
+    "kling": {
+      "authorized_now": true,
+      "acceptable_for_continuous_walk_talk": false,
+      "acceptable_for_speech_length_still_talk": "conditional",
+      "defects": [
+        "mouth_through_silence_when_padded",
+        "weak_cross_cut_coarticulation"
+      ]
+    },
+    "local_waveform": {
+      "authorized_now": true,
+      "quality": "animatic_only",
+      "silence_aware": true
+    },
+    "espeak_ipa_planning": {
+      "supported": true,
+      "engine": "/usr/bin/espeak-ng",
+      "ipa_line": "\u02c8\u00e6m\u026ak\u025a n\u02c8o\u028av\u0259 \u0261\u02c8\u025b\u027e\u0250m\u02cc\u026ak\u025a d\u02c8\u0251\u02d0t k\u02c8\u0251\u02d0m",
+      "phoneme_tokens": [
+        "\u02c8\u00e6m\u026ak\u025a",
+        "n\u02c8o\u028av\u0259",
+        "\u0261\u02c8\u025b\u027e\u0250m\u02cc\u026ak\u025a",
+        "d\u02c8\u0251\u02d0t",
+        "k\u02c8\u0251\u02d0m"
+      ],
+      "token_count": 5,
+      "audio_aligned": false,
+      "suitable_as_lipsync_proof": false,
+      "honesty": "espeak-ng IPA is a grapheme\u2192phone estimate for planning only. It is not timed to the waveform and is not professional lip-sync proof.",
+      "recommended_true_phoneme_path": "Azure Speech visemes (paid/gated) or provider talking-head viseme streams when authorized"
+    },
+    "azure_viseme": {
+      "authorized_now": false,
+      "reason": "paid \u2014 disabled without owner approval",
+      "phoneme_aware": true
+    },
+    "did_talking_presenter": {
+      "authorized_now": false,
+      "reason": "LIVE talking-presenter flag + spend approval required"
+    },
+    "policy": {
+      "human_watch_listen_required": true,
+      "mouth_visible_not_proof": true,
+      "no_paid_submit_without_owner_approval": true
+    }
+  },
+  "strategy": {
+    "claim_accuracy_only_after_watch_listen": true,
+    "mouth_visible_is_not_proof": true,
+    "silence_mouth_movement_is_reject": true,
+    "prefer_separate_walk_and_talk": true,
+    "preserve_genova_identity": true
+  },
+  "proofs": [
+    {
+      "id": "still_presenter_lipsync_proof",
+      "description": "Kling lipsync on approved Genova still using this narration",
+      "estimated_usd": 0.014,
+      "authorized_to_submit": false,
+      "inputs_ready": {
+        "narration_wav": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/acceptance_pack/sync_proof/master_narration_sync_proof_am_ih_core.wav",
+        "captions_srt": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/acceptance_pack/sync_proof/master_narration_sync_proof_am_ih_core.srt",
+        "requires_genova_still": true,
+        "speech_length_clip_required": true,
+        "do_not_pad_silence": true
+      },
+      "acceptance_checks": [
+        "correct_AMICOR_Nova_pronunciation",
+        "correct_website_pronunciation",
+        "mouth_shapes_match_speech",
+        "no_mouth_during_silence",
+        "captions_match_words_and_timing",
+        "human_watch_listen"
+      ]
+    },
+    {
+      "id": "eight_second_natural_presenter_proof",
+      "description": "Short standing/natural I2V (~8s) then lipsync to speech-length audio",
+      "estimated_usd": 0.574,
+      "breakdown": {
+        "standing_i2v_8s": 0.56,
+        "lipsync": 0.014
+      },
+      "authorized_to_submit": false,
+      "do_not_force_continuous_walking": true,
+      "inputs_ready": {
+        "narration_wav": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/acceptance_pack/sync_proof/master_narration_sync_proof_am_ih_core.wav",
+        "captions_srt": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/acceptance_pack/sync_proof/master_narration_sync_proof_am_ih_core.srt",
+        "requires_genova_still": true,
+        "speech_length_clip_required": true,
+        "do_not_pad_silence": true
+      },
+      "acceptance_checks": [
+        "correct_AMICOR_Nova_pronunciation",
+        "correct_website_pronunciation",
+        "mouth_shapes_match_speech",
+        "no_mouth_during_silence",
+        "captions_match_words_and_timing",
+        "human_watch_listen"
+      ]
+    }
+  ],
+  "quote_card": {
+    "schema": "nova_short_sync_proof_quote_v1",
+    "duration_seconds_target": 9.048,
+    "approach": "standing_or_medium_talk_speech_length_clip",
+    "preserve_genova_identity": true,
+    "do_not_force_walking": true,
+    "options": [
+      {
+        "id": "A_lipsync_on_existing_still",
+        "description": "Kling lipsync on approved Genova still/plate using master narration segment",
+        "estimated_usd": 0.014,
+        "notes": "Lowest cost; best for pronunciation + mouth shape check"
+      },
+      {
+        "id": "B_short_standing_i2v_then_lipsync",
+        "description": "Short standing I2V then lipsync to speech-length audio",
+        "estimated_usd": 0.6474,
+        "notes": "More natural motion; higher cost"
+      }
+    ],
+    "not_authorized_to_submit": true,
+    "requires_owner_approval_of": [
+      "pronunciation_variant",
+      "voice_profile",
+      "master_narration_segment",
+      "spend_option_A_or_B"
+    ]
+  },
+  "full_commercial_blocked": true,
+  "owner_actions": [
+    "Approve pronunciation variant",
+    "Approve Jenny +8% (or alternate) voice profile",
+    "Approve this continuous short narration",
+    "Explicitly authorize still proof ($0.014) and/or 8s proof (~$0.574)",
+    "Human watch-and-listen acceptance before full commercial"
+  ],
+  "recovered_full_script_reference": "Meet AMICOR Nova \u2014 one trusted workspace for freight, creative, and growth. Busywork piles up fast for owners, and it steals focus from work that matters. Nova helps organize requests, follow-ups, documents, and next steps, with drafts you review first. Plan the work, prove the quality, and deliver with owner control. Keep ownership with you at every step. Visit getamicor.com to explore AMICOR Nova today."
+}

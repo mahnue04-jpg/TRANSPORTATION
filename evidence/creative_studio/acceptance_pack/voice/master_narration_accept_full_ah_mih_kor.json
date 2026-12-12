@@ -1,0 +1,639 @@
+{
+  "job_id": "accept_full_ah_mih_kor",
+  "display_script": "Meet AMICOR Nova \u2014 one trusted workspace for freight, creative, and growth. Busywork piles up fast for owners, and it steals focus from work that matters. Nova helps organize requests, follow-ups, documents, and next steps, with drafts you review first. Plan the work, prove the quality, and deliver with owner control. Keep ownership with you at every step. Visit getamicor.com to explore AMICOR Nova today.",
+  "spoken_script": "Meet AH-mih-kor Nova \u2014 one trusted workspace for freight, creative, and growth. Busywork piles up fast for owners, and it steals focus from work that matters. Nova helps organize requests, follow-ups, documents, and next steps, with drafts you review first. Plan the work, prove the quality, and deliver with owner control. Keep ownership with you at every step. Visit get AH-mih-kor dot com to explore AH-mih-kor Nova today.",
+  "voice_catalog_id": "edge_jenny",
+  "speaking_rate": "+8%",
+  "pitch": "+0Hz",
+  "pronunciation_variant_id": "ah_mih_kor",
+  "audio_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/acceptance_pack/voice/master_narration_accept_full_ah_mih_kor.wav",
+  "duration_seconds": 28.152,
+  "word_timestamps": [
+    {
+      "index": 0,
+      "word": "Meet",
+      "raw": "Meet",
+      "start": 0.0,
+      "end": 0.381,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 1,
+      "word": "AH-mih-kor",
+      "raw": "AH-mih-kor",
+      "start": 0.381,
+      "end": 0.762,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 2,
+      "word": "Nova",
+      "raw": "Nova",
+      "start": 0.762,
+      "end": 1.143,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 3,
+      "word": "\u2014",
+      "raw": "\u2014",
+      "start": 1.143,
+      "end": 1.524,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 4,
+      "word": "one",
+      "raw": "one",
+      "start": 1.524,
+      "end": 1.904,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 5,
+      "word": "trusted",
+      "raw": "trusted",
+      "start": 1.904,
+      "end": 2.285,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 6,
+      "word": "workspace",
+      "raw": "workspace",
+      "start": 2.285,
+      "end": 2.666,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 7,
+      "word": "for",
+      "raw": "for",
+      "start": 2.666,
+      "end": 3.047,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 8,
+      "word": "freight",
+      "raw": "freight,",
+      "start": 3.047,
+      "end": 3.428,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 9,
+      "word": "creative",
+      "raw": "creative,",
+      "start": 3.428,
+      "end": 3.809,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 10,
+      "word": "and",
+      "raw": "and",
+      "start": 3.809,
+      "end": 4.19,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 11,
+      "word": "growth",
+      "raw": "growth.",
+      "start": 4.19,
+      "end": 4.571,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 12,
+      "word": "Busywork",
+      "raw": "Busywork",
+      "start": 4.946,
+      "end": 5.327,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 13,
+      "word": "piles",
+      "raw": "piles",
+      "start": 5.327,
+      "end": 5.708,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 14,
+      "word": "up",
+      "raw": "up",
+      "start": 5.708,
+      "end": 6.089,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 15,
+      "word": "fast",
+      "raw": "fast",
+      "start": 6.089,
+      "end": 6.469,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 16,
+      "word": "for",
+      "raw": "for",
+      "start": 6.469,
+      "end": 6.85,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 17,
+      "word": "owners",
+      "raw": "owners,",
+      "start": 6.85,
+      "end": 7.231,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 18,
+      "word": "and",
+      "raw": "and",
+      "start": 7.231,
+      "end": 7.612,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 19,
+      "word": "it",
+      "raw": "it",
+      "start": 7.612,
+      "end": 7.993,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 20,
+      "word": "steals",
+      "raw": "steals",
+      "start": 7.993,
+      "end": 8.374,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 21,
+      "word": "focus",
+      "raw": "focus",
+      "start": 8.374,
+      "end": 8.755,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 22,
+      "word": "from",
+      "raw": "from",
+      "start": 8.755,
+      "end": 9.136,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 23,
+      "word": "work",
+      "raw": "work",
+      "start": 9.136,
+      "end": 9.516,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 24,
+      "word": "that",
+      "raw": "that",
+      "start": 9.516,
+      "end": 9.897,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 25,
+      "word": "matters",
+      "raw": "matters.",
+      "start": 9.897,
+      "end": 10.278,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 26,
+      "word": "Nova",
+      "raw": "Nova",
+      "start": 10.654,
+      "end": 11.034,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 27,
+      "word": "helps",
+      "raw": "helps",
+      "start": 11.034,
+      "end": 11.415,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 28,
+      "word": "organize",
+      "raw": "organize",
+      "start": 11.415,
+      "end": 11.796,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 29,
+      "word": "requests",
+      "raw": "requests,",
+      "start": 11.796,
+      "end": 12.177,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 30,
+      "word": "follow-ups",
+      "raw": "follow-ups,",
+      "start": 12.177,
+      "end": 12.558,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 31,
+      "word": "documents",
+      "raw": "documents,",
+      "start": 12.558,
+      "end": 12.939,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 32,
+      "word": "and",
+      "raw": "and",
+      "start": 12.939,
+      "end": 13.32,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 33,
+      "word": "next",
+      "raw": "next",
+      "start": 13.32,
+      "end": 13.701,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 34,
+      "word": "steps",
+      "raw": "steps,",
+      "start": 13.701,
+      "end": 14.082,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 35,
+      "word": "with",
+      "raw": "with",
+      "start": 14.082,
+      "end": 14.462,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 36,
+      "word": "drafts",
+      "raw": "drafts",
+      "start": 14.462,
+      "end": 14.843,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 37,
+      "word": "you",
+      "raw": "you",
+      "start": 14.843,
+      "end": 15.224,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 38,
+      "word": "review",
+      "raw": "review",
+      "start": 15.224,
+      "end": 15.605,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 39,
+      "word": "first",
+      "raw": "first.",
+      "start": 15.605,
+      "end": 15.986,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 40,
+      "word": "Plan",
+      "raw": "Plan",
+      "start": 16.361,
+      "end": 16.742,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 41,
+      "word": "the",
+      "raw": "the",
+      "start": 16.742,
+      "end": 17.123,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 42,
+      "word": "work",
+      "raw": "work,",
+      "start": 17.123,
+      "end": 17.504,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 43,
+      "word": "prove",
+      "raw": "prove",
+      "start": 17.504,
+      "end": 17.885,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 44,
+      "word": "the",
+      "raw": "the",
+      "start": 17.885,
+      "end": 18.266,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 45,
+      "word": "quality",
+      "raw": "quality,",
+      "start": 18.266,
+      "end": 18.647,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 46,
+      "word": "and",
+      "raw": "and",
+      "start": 18.647,
+      "end": 19.027,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 47,
+      "word": "deliver",
+      "raw": "deliver",
+      "start": 19.027,
+      "end": 19.408,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 48,
+      "word": "with",
+      "raw": "with",
+      "start": 19.408,
+      "end": 19.789,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 49,
+      "word": "owner",
+      "raw": "owner",
+      "start": 19.789,
+      "end": 20.17,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 50,
+      "word": "control",
+      "raw": "control.",
+      "start": 20.17,
+      "end": 20.551,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 51,
+      "word": "Keep",
+      "raw": "Keep",
+      "start": 20.926,
+      "end": 21.307,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 52,
+      "word": "ownership",
+      "raw": "ownership",
+      "start": 21.307,
+      "end": 21.688,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 53,
+      "word": "with",
+      "raw": "with",
+      "start": 21.688,
+      "end": 22.069,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 54,
+      "word": "you",
+      "raw": "you",
+      "start": 22.069,
+      "end": 22.45,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 55,
+      "word": "at",
+      "raw": "at",
+      "start": 22.45,
+      "end": 22.831,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 56,
+      "word": "every",
+      "raw": "every",
+      "start": 22.831,
+      "end": 23.212,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 57,
+      "word": "step",
+      "raw": "step.",
+      "start": 23.212,
+      "end": 23.592,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 58,
+      "word": "Visit",
+      "raw": "Visit",
+      "start": 23.968,
+      "end": 24.349,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 59,
+      "word": "get",
+      "raw": "get",
+      "start": 24.349,
+      "end": 24.73,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 60,
+      "word": "AH-mih-kor",
+      "raw": "AH-mih-kor",
+      "start": 24.73,
+      "end": 25.11,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 61,
+      "word": "dot",
+      "raw": "dot",
+      "start": 25.11,
+      "end": 25.491,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 62,
+      "word": "com",
+      "raw": "com",
+      "start": 25.491,
+      "end": 25.872,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 63,
+      "word": "to",
+      "raw": "to",
+      "start": 25.872,
+      "end": 26.253,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 64,
+      "word": "explore",
+      "raw": "explore",
+      "start": 26.253,
+      "end": 26.634,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 65,
+      "word": "AH-mih-kor",
+      "raw": "AH-mih-kor",
+      "start": 26.634,
+      "end": 27.015,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 66,
+      "word": "Nova",
+      "raw": "Nova",
+      "start": 27.015,
+      "end": 27.396,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 67,
+      "word": "today",
+      "raw": "today.",
+      "start": 27.396,
+      "end": 28.152,
+      "source": "proportional_estimate"
+    }
+  ],
+  "sentence_timestamps": [
+    {
+      "index": 0,
+      "text": "Meet AH-mih-kor Nova \u2014 one trusted workspace for freight, creative, and growth.",
+      "start": 0.0,
+      "end": 4.571,
+      "word_count": 12
+    },
+    {
+      "index": 1,
+      "text": "Busywork piles up fast for owners, and it steals focus from work that matters.",
+      "start": 4.946,
+      "end": 10.278,
+      "word_count": 14
+    },
+    {
+      "index": 2,
+      "text": "Nova helps organize requests, follow-ups, documents, and next steps, with drafts you review first.",
+      "start": 10.654,
+      "end": 15.986,
+      "word_count": 14
+    },
+    {
+      "index": 3,
+      "text": "Plan the work, prove the quality, and deliver with owner control.",
+      "start": 16.361,
+      "end": 20.551,
+      "word_count": 11
+    },
+    {
+      "index": 4,
+      "text": "Keep ownership with you at every step.",
+      "start": 20.926,
+      "end": 23.592,
+      "word_count": 7
+    },
+    {
+      "index": 5,
+      "text": "Visit get AH-mih-kor dot com to explore AH-mih-kor Nova today.",
+      "start": 23.968,
+      "end": 28.152,
+      "word_count": 10
+    }
+  ],
+  "pause_regions": [
+    {
+      "start": 4.571,
+      "end": 4.946,
+      "kind": "inter_word",
+      "gap": 0.375
+    },
+    {
+      "start": 10.278,
+      "end": 10.654,
+      "kind": "inter_word",
+      "gap": 0.376
+    },
+    {
+      "start": 15.986,
+      "end": 16.361,
+      "kind": "inter_word",
+      "gap": 0.375
+    },
+    {
+      "start": 20.551,
+      "end": 20.926,
+      "kind": "inter_word",
+      "gap": 0.375
+    },
+    {
+      "start": 23.592,
+      "end": 23.968,
+      "kind": "inter_word",
+      "gap": 0.376
+    }
+  ],
+  "transcript": "Meet AH-mih-kor Nova \u2014 one trusted workspace for freight, creative, and growth. Busywork piles up fast for owners, and it steals focus from work that matters. Nova helps organize requests, follow-ups, documents, and next steps, with drafts you review first. Plan the work, prove the quality, and deliver with owner control. Keep ownership with you at every step. Visit get AH-mih-kor dot com to explore AH-mih-kor Nova today.",
+  "owner_approved": false,
+  "approved_at": null,
+  "status": "awaiting_owner_approval",
+  "created_at": "2026-12-12T00:51:01.937233+00:00",
+  "notes": "Authoritative single narration track. Word timestamps are proportional estimates from edge-tts duration (no phoneme stream). Do not slice into fixed 5s speech slots."
+}

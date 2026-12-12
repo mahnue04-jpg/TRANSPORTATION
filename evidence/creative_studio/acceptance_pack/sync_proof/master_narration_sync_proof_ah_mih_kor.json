@@ -1,0 +1,187 @@
+{
+  "job_id": "sync_proof_ah_mih_kor",
+  "display_script": "Meet AMICOR Nova \u2014 your trusted AI workspace. Visit getamicor.com to explore AMICOR Nova today.",
+  "spoken_script": "Meet AH-mih-kor Nova \u2014 your trusted AI workspace. Visit get AH-mih-kor dot com to explore AH-mih-kor Nova today.",
+  "voice_catalog_id": "edge_jenny",
+  "speaking_rate": "+8%",
+  "pitch": "+0Hz",
+  "pronunciation_variant_id": "ah_mih_kor",
+  "audio_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/acceptance_pack/sync_proof/master_narration_sync_proof_ah_mih_kor.wav",
+  "duration_seconds": 8.376,
+  "word_timestamps": [
+    {
+      "index": 0,
+      "word": "Meet",
+      "raw": "Meet",
+      "start": 0.0,
+      "end": 0.428,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 1,
+      "word": "AH-mih-kor",
+      "raw": "AH-mih-kor",
+      "start": 0.428,
+      "end": 0.856,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 2,
+      "word": "Nova",
+      "raw": "Nova",
+      "start": 0.856,
+      "end": 1.284,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 3,
+      "word": "\u2014",
+      "raw": "\u2014",
+      "start": 1.284,
+      "end": 1.712,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 4,
+      "word": "your",
+      "raw": "your",
+      "start": 1.712,
+      "end": 2.141,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 5,
+      "word": "trusted",
+      "raw": "trusted",
+      "start": 2.141,
+      "end": 2.569,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 6,
+      "word": "AI",
+      "raw": "AI",
+      "start": 2.569,
+      "end": 2.997,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 7,
+      "word": "workspace",
+      "raw": "workspace.",
+      "start": 2.997,
+      "end": 3.425,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 8,
+      "word": "Visit",
+      "raw": "Visit",
+      "start": 3.76,
+      "end": 4.188,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 9,
+      "word": "get",
+      "raw": "get",
+      "start": 4.188,
+      "end": 4.616,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 10,
+      "word": "AH-mih-kor",
+      "raw": "AH-mih-kor",
+      "start": 4.616,
+      "end": 5.044,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 11,
+      "word": "dot",
+      "raw": "dot",
+      "start": 5.044,
+      "end": 5.472,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 12,
+      "word": "com",
+      "raw": "com",
+      "start": 5.472,
+      "end": 5.9,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 13,
+      "word": "to",
+      "raw": "to",
+      "start": 5.9,
+      "end": 6.329,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 14,
+      "word": "explore",
+      "raw": "explore",
+      "start": 6.329,
+      "end": 6.757,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 15,
+      "word": "AH-mih-kor",
+      "raw": "AH-mih-kor",
+      "start": 6.757,
+      "end": 7.185,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 16,
+      "word": "Nova",
+      "raw": "Nova",
+      "start": 7.185,
+      "end": 7.613,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 17,
+      "word": "today",
+      "raw": "today.",
+      "start": 7.613,
+      "end": 8.376,
+      "source": "proportional_estimate"
+    }
+  ],
+  "sentence_timestamps": [
+    {
+      "index": 0,
+      "text": "Meet AH-mih-kor Nova \u2014 your trusted AI workspace.",
+      "start": 0.0,
+      "end": 3.425,
+      "word_count": 8
+    },
+    {
+      "index": 1,
+      "text": "Visit get AH-mih-kor dot com to explore AH-mih-kor Nova today.",
+      "start": 3.76,
+      "end": 8.376,
+      "word_count": 10
+    }
+  ],
+  "pause_regions": [
+    {
+      "start": 3.425,
+      "end": 3.76,
+      "kind": "inter_word",
+      "gap": 0.335
+    }
+  ],
+  "transcript": "Meet AH-mih-kor Nova \u2014 your trusted AI workspace. Visit get AH-mih-kor dot com to explore AH-mih-kor Nova today.",
+  "owner_approved": false,
+  "approved_at": null,
+  "status": "awaiting_owner_approval",
+  "created_at": "2026-12-12T00:51:02.878984+00:00",
+  "notes": "Authoritative single narration track. Word timestamps are proportional estimates from edge-tts duration (no phoneme stream). Do not slice into fixed 5s speech slots."
+}

@@ -3680,6 +3680,7 @@
         var fd = new FormData();
         fd.append("file", input.files[0]);
         fd.append("upscale", ($("photo-restore-upscale") && $("photo-restore-upscale").value) || "2");
+        fd.append("strength", String((($("photo-restore-strength") && $("photo-restore-strength").value) || 55) / 100));
         fd.append("colorize_bw", "false");
         fd.append("optional_colorization_permission", "false");
         var shared = session();
