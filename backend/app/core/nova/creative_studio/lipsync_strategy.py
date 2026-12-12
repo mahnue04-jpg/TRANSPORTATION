@@ -148,6 +148,11 @@ def strategy_report() -> dict[str, Any]:
             "silence_mouth_movement_is_reject": True,
             "prefer_separate_walk_and_talk": True,
             "preserve_genova_identity": True,
+            "forbid_full_body_open_smile_still_lipsync": True,
+            "require_neutral_or_close_framing_for_speech": True,
+            "static_mouth_shapes_are_reject": True,
+            "shot_types": ["walk_motion", "speech_performance", "transition"],
         },
         "short_proof": recommended_short_proof_plan(),
+        "next_engine_evaluation": "see presenter_engine.engine_comparison_report",
     }

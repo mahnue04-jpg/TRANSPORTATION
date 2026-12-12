@@ -1,0 +1,53 @@
+{
+  "schema": "nova_presenter_facial_qc_v1",
+  "ok": false,
+  "blockers": [
+    "STATIC_MOUTH_SHAPES"
+  ],
+  "duration_seconds": 4.5,
+  "mouth_motion": {
+    "ok": false,
+    "blockers": [
+      "STATIC_MOUTH_SHAPES"
+    ],
+    "mean_abs_diff": 2.333,
+    "per_frame_diff_vs_first": [
+      2.384,
+      1.949,
+      3.08,
+      1.849,
+      2.403
+    ],
+    "static_mouth_threshold": 6.0,
+    "static_mouth_suspected": true,
+    "frame_count": 6,
+    "not_owner_listening_substitute": true
+  },
+  "silence": {
+    "duration_seconds": 4.5,
+    "silences": [
+      {
+        "start": 1.164444,
+        "end": 2.066803
+      },
+      {
+        "start": 3.727551,
+        "end": 4.435011
+      }
+    ],
+    "tail_silence_detected": false,
+    "blockers": [],
+    "ok": true
+  },
+  "sample_times_s": [
+    0.225,
+    0.9,
+    1.8,
+    2.6999999999999997,
+    3.6,
+    4.2749999999999995
+  ],
+  "human_audiovisual_inspection_required": true,
+  "automated_acceptance_forbidden": true,
+  "path": "evidence/creative_studio/sync_proofs_owner_authorized/test_a_still_presenter_lipsync.mp4"
+}

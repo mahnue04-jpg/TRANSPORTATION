@@ -3442,6 +3442,43 @@ def voice_grok_status(
     return creative_studio_voice_integration_report()
 
 
+@router.get("/presenter/engine-comparison")
+def presenter_engine_comparison(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    """Zero-cost presenter engine comparison + proposed short speaking proof."""
+    _require_owner(user)
+    from app.core.nova.creative_studio.presenter_engine import engine_comparison_report
+
+    return engine_comparison_report()
+
+
+class FacialQcIn(BaseModel):
+    video_path: str = Field(min_length=1, max_length=500)
+
+
+@router.post("/presenter/facial-qc")
+def presenter_facial_qc(
+    payload: FacialQcIn,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    """Local facial/silence QC for a presenter clip. Never paid."""
+    _require_owner(user)
+    from pathlib import Path
+
+    from app.core.nova.creative_studio.facial_qc import inspect_presenter_video
+
+    path = Path(payload.video_path)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Video not found")
+    # Restrict to creative evidence / media roots
+    allowed = ("/evidence/creative_studio/", "/nova_creative", "/creative_media", "/tmp/")
+    resolved = str(path.resolve())
+    if not any(tok in resolved for tok in allowed):
+        raise HTTPException(status_code=400, detail="Video path not in allowed media roots")
+    return inspect_presenter_video(path)
+
+
 class GrokTTSPrepareBody(BaseModel):
     text: str = Field(min_length=1, max_length=15000)
     voice_id: str = Field(default="eve", min_length=1, max_length=64)

@@ -2657,14 +2657,30 @@ class CreativeStudioService(ShortDramaMixin):
             blockers.append("missing_narration_audio")
         if not budget_confirmed:
             blockers.append("budget_not_confirmed")
-        blockers.append("avatar_route_not_activated")
+        # Engineering path is prepared; paid generation still requires explicit owner spend.
+        blockers.append("owner_spend_not_authorized_for_avatar_proof")
+        framing_ok = bool((project.metadata or {}).get("approved_genova_speech_framing") in {
+            "close_up_face", "medium_waist_up",
+        })
+        mouth_ok = bool((project.metadata or {}).get("approved_genova_mouth_pose") in {
+            "neutral", "resting", "neutral_or_resting",
+        })
+        if not framing_ok:
+            blockers.append("speech_framing_not_approved")
+        if not mouth_ok:
+            blockers.append("neutral_mouth_plate_not_approved")
         reasons = {
             "credential_missing": "FAL_KEY is not set on this service. No provider request was sent.",
             "live_flag_off": "The Kling avatar credential is present, and generation stays off until both live flags are on.",
             "missing_presenter_image": "No approved Genova image file is saved on this project.",
             "missing_narration_audio": "Saved narration still needs an explicit approval that matches the current script.",
             "budget_not_confirmed": "This project has no current owner budget confirmation for the present estimate.",
-            "avatar_route_not_activated": "The paid avatar route is not connected, so this check cannot start generation.",
+            "owner_spend_not_authorized_for_avatar_proof": (
+                "Avatar engineering is prepared, but paid avatar generation stays off until the owner "
+                "authorizes the short speaking proof spend."
+            ),
+            "speech_framing_not_approved": "Approve a close-up or medium Genova speech plate before avatar proofs.",
+            "neutral_mouth_plate_not_approved": "Approve a neutral/resting mouth plate; do not reuse open-smile full-body stills.",
         }
         from app.core.nova.creative_studio.providers import media_selection_label
 
@@ -2698,6 +2714,9 @@ class CreativeStudioService(ShortDramaMixin):
             "media_selection": media_selection_label(),
             "blockers": blockers,
             "can_generate": False,
+            "engineering_prepared": True,
+            "preferred_speech_engines": ["kling_avatar_v2", "kling_lipsync_closeup_neutral", "did_talking_presenter"],
+            "forbid_methods": ["full_body_open_smile_still_lipsync"],
             "reason": reasons[blockers[0]],
             "paid_request_submitted": False,
         }

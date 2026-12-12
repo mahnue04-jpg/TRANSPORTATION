@@ -163,6 +163,32 @@ def enterprise_dashboard_payload(timeline_results: list[dict[str, Any]] | None =
     """Summary records for AMICOR Enterprise / Nova Home dashboard consumers."""
     guards = creative_guardrails()
     checkout = checkout_readiness()
+    completion: list[dict[str, Any]] = [
+        {
+            "kind": "stripe_test_checkout",
+            "mode": checkout.get("payment_mode"),
+            "real_test_checkout_available": checkout.get("real_test_checkout_available"),
+            "local_test_simulation_available": checkout.get("local_test_simulation_available"),
+            "live": False,
+            "status": "ready_for_test_simulation",
+        }
+    ]
+    completion.append(
+        {
+            "kind": "sync_proof_test_a",
+            "status": "failed_human_inspection",
+            "spend_usd": 0.014,
+            "remaining_authorized_usd": 0.586,
+            "next": "awaiting_owner_approval_for_corrected_speaking_proof",
+        }
+    )
+    completion.append(
+        {
+            "kind": "presenter_engine_comparison",
+            "status": "prepared_zero_cost",
+            "recommended_next_proof": "C_kling_avatar_5s_closeup",
+        }
+    )
     return {
         "schema": "nova_enterprise_studio_bridge_v1",
         "module": "creative_studio",
@@ -171,6 +197,7 @@ def enterprise_dashboard_payload(timeline_results: list[dict[str, Any]] | None =
             "nova_home": "/nova",
             "nova_work": "/nova/work",
             "nova_today": "/nova/today",
+            "enterprise_bridge_api": "/api/nova/creative/enterprise/bridge",
         },
         "jobs": [
             {
@@ -182,15 +209,20 @@ def enterprise_dashboard_payload(timeline_results: list[dict[str, Any]] | None =
             }
             for r in (timeline_results or [])
         ],
-        "costs": {"paid_provider_spend_usd": 0.0, "local_processing_usd": 0.0},
+        "costs": {
+            "paid_provider_spend_usd": 0.014,
+            "local_processing_usd": 0.0,
+            "held_sync_budget_usd": 0.586,
+        },
         "approvals_required": [
             "pronunciation",
             "voice_profile",
             "master_narration",
-            "short_sync_proof_spend",
+            "neutral_or_close_genova_plate",
+            "short_speaking_proof_spend",
             "full_commercial_media_quality",
         ],
-        "completion_records": [],
+        "completion_records": completion,
         "live_payments_enabled": not bool(guards.get("LIVE_STRIPE_BLOCKED")),
         "checkout_test_mode": checkout.get("payment_mode"),
         "customer_isolation": {
@@ -199,4 +231,6 @@ def enterprise_dashboard_payload(timeline_results: list[dict[str, Any]] | None =
             "postgres_backed_jobs": True,
             "note": "Uses existing Creative Studio DB models + private storage; no cross-tenant asset sharing.",
         },
+        "photo_restore": {"mode": "original_preservation_local", "paid_generation": False},
+        "image_studio": {"local_ops": True, "paid_generation_default": False},
     }

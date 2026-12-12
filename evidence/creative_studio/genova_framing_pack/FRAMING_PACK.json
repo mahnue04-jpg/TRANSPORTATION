@@ -1,0 +1,57 @@
+{
+  "schema": "nova_genova_framing_pack_v1",
+  "created_at": "2026-12-12T03:29:58.797155+00:00",
+  "source_still": "evidence/creative_studio/productions/genova_5s_photoreal_still.png",
+  "crops": [
+    {
+      "schema": "nova_genova_framing_crop_v1",
+      "created_at": "2026-12-12T03:29:54.106100+00:00",
+      "source_path": "evidence/creative_studio/productions/genova_5s_photoreal_still.png",
+      "framing": "medium_waist_up",
+      "mouth_pose": "open_smile_inherited",
+      "mouth_pose_approved": false,
+      "neutral_mouth": false,
+      "output_path": "evidence/creative_studio/genova_framing_pack/genova_medium_waist_up.png",
+      "width": 720,
+      "height": 1280,
+      "owner_approval_required": true,
+      "note": "Crop inherits source mouth pose. Open-smile sources remain unsuitable for phoneme lipsync until a neutral-mouth plate is approved."
+    },
+    {
+      "schema": "nova_genova_framing_crop_v1",
+      "created_at": "2026-12-12T03:29:55.648137+00:00",
+      "source_path": "evidence/creative_studio/productions/genova_5s_photoreal_still.png",
+      "framing": "close_up_face",
+      "mouth_pose": "open_smile_inherited",
+      "mouth_pose_approved": false,
+      "neutral_mouth": false,
+      "output_path": "evidence/creative_studio/genova_framing_pack/genova_close_up_face.png",
+      "width": 720,
+      "height": 1280,
+      "owner_approval_required": true,
+      "note": "Crop inherits source mouth pose. Open-smile sources remain unsuitable for phoneme lipsync until a neutral-mouth plate is approved."
+    },
+    {
+      "schema": "nova_genova_framing_crop_v1",
+      "created_at": "2026-12-12T03:29:57.199829+00:00",
+      "source_path": "evidence/creative_studio/productions/genova_5s_photoreal_still.png",
+      "framing": "close_up_face",
+      "mouth_pose": "open_smile_softened_candidate",
+      "mouth_pose_approved": false,
+      "neutral_mouth": false,
+      "output_path": "evidence/creative_studio/genova_framing_pack/genova_close_up_softened_candidate.png",
+      "width": 720,
+      "height": 1280,
+      "owner_approval_required": true,
+      "note": "Crop inherits source mouth pose. Open-smile sources remain unsuitable for phoneme lipsync until a neutral-mouth plate is approved.",
+      "neutral_mouth_status": "NOT_ACHIEVED_LOCALLY",
+      "recommendation": "Approve a true neutral/resting-mouth Genova capture or generate a paid identity-locked still with closed/neutral lips before the next lipsync proof."
+    }
+  ],
+  "paid_generation": false,
+  "owner_actions": [
+    "Review medium and close-up crops for identity consistency",
+    "Provide or approve a true neutral-mouth Genova plate before lipsync retest",
+    "Do not reuse full-body open-smile still for phoneme lipsync proofs"
+  ]
+}
