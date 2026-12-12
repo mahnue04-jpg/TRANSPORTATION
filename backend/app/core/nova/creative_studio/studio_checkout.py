@@ -15,6 +15,7 @@ Hard rules:
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import uuid
@@ -862,8 +863,15 @@ def verify_studio_webhook(payload: bytes, signature: str | None) -> dict[str, An
 
     try:
         event = stripe.Webhook.construct_event(payload, signature, secret)
-    except Exception as exc:
+    except stripe.SignatureVerificationError as exc:
+        logging.getLogger(__name__).warning("creative_webhook_signature_rejected")
         raise StudioCheckoutError("Invalid Creative Studio webhook signature.", 400) from exc
+    except ValueError as exc:
+        logging.getLogger(__name__).warning("creative_webhook_payload_rejected")
+        raise StudioCheckoutError("Invalid Creative Studio webhook payload.", 400) from exc
+    except Exception as exc:
+        logging.getLogger(__name__).error("creative_webhook_sdk_failure type=%s", type(exc).__name__)
+        raise StudioCheckoutError("Creative Studio webhook verification unavailable.", 503) from exc
     if isinstance(event, dict):
         return event
     converted = getattr(event, "to_dict", lambda: {})()
@@ -967,7 +975,7 @@ def process_studio_webhook(event: dict[str, Any], *, db: Session | None = None) 
 
     if event_type == "checkout.session.completed" and order is not None:
         payment_status = str(obj.get("payment_status") or "")
-        if payment_status == "paid" or str(obj.get("status") or "") == "complete":
+        if payment_status == "paid":
             order["payment_status"] = "paid"
             order["status"] = "paid"
             order["stripe_payment_intent_id"] = str(obj.get("payment_intent") or "") or order.get(
