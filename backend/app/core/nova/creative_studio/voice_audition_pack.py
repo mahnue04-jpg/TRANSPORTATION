@@ -68,6 +68,34 @@ PAID_VIDEO_BLOCKED = {
 }
 
 
+def paid_generation_block() -> dict:
+    """Hard block unless the owner explicitly unlocks sync-proof-only spend.
+
+    Full commercials stay blocked even when sync proofs are authorized.
+    """
+    import os
+
+    unlocked = str(os.getenv("NOVA_OWNER_SYNC_PROOF_AUTHORIZED") or "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    if unlocked:
+        return {
+            "paid_video_generation_blocked": False,
+            "paid_lipsync_blocked": False,
+            "full_commercial_blocked": True,
+            "sync_proofs_only": True,
+            "max_combined_usd": 0.60,
+            "reason": (
+                "Owner authorized sync proofs A/B only after Audition 1 voice approval. "
+                "Full commercial and LIVE Stripe remain blocked."
+            ),
+        }
+    return dict(PAID_VIDEO_BLOCKED, full_commercial_blocked=True)
+
+
 def generate_three_voice_auditions(
     *,
     out_dir: str | Path,

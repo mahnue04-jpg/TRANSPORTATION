@@ -1,0 +1,538 @@
+{
+  "schema": "nova_jenny_vs_grok_comparison_prepare_v1",
+  "created_at": "2026-12-12T01:32:06.310330+00:00",
+  "identical_display_script": "Meet AMICOR Nova \u2014 one trusted workspace for freight, creative, and growth. Visit getamicor.com to explore AMICOR Nova today.",
+  "jenny_sample": {
+    "schema": "nova_voice_preview_v1",
+    "created_at": "2026-12-12T01:32:04.617691+00:00",
+    "voice_catalog_id": "edge_jenny",
+    "provider": "edge-tts",
+    "voice_id": "en-US-JennyNeural",
+    "speaking_rate": "+8%",
+    "pitch": "+0Hz",
+    "pause_ms_between_sentences": 280,
+    "emphasis_terms": [
+      "AMICOR Nova",
+      "getamicor.com",
+      "AM ih core"
+    ],
+    "ssml_used": false,
+    "pronunciation_variant_id": "am_ih_core",
+    "display_text": "Meet AMICOR Nova \u2014 one trusted workspace for freight, creative, and growth. Visit getamicor.com to explore AMICOR Nova today.",
+    "spoken_text": "Meet Ammicor Nova \u2014 one trusted workspace for freight, creative, and growth. Visit get Ammicor dot com to explore Ammicor Nova today.",
+    "audio_path": "evidence/creative_studio/grok_voice_integration/compare_jenny_plus8.wav",
+    "duration_seconds": 9.024,
+    "cost_usd": 0.0,
+    "customer_facing_phonetics": false,
+    "continuous_single_file": true,
+    "no_five_second_cuts": true,
+    "asr_verification": {
+      "transcript": "me down a core nova one trusted workspace for freight creative and growth does it get am a core dot com to explore am a cornell the today",
+      "brand_checks": {
+        "amicor_heard": false,
+        "nova_after_amicor": false,
+        "getamicor_com_heard": true
+      },
+      "missing_words": null,
+      "automated_acceptance": false,
+      "human_listening_required": true
+    }
+  },
+  "grok_prepared_auditions": [
+    {
+      "voice": {
+        "id": "grok_eve",
+        "voice_id": "eve",
+        "label": "Grok Eve (default)",
+        "gender": "female"
+      },
+      "prepare": {
+        "schema": "nova_grok_tts_prepare_v1",
+        "endpoint": "https://api.x.ai/v1/tts",
+        "body": {
+          "text": "Meet AMICOR Nova \u2014 one trusted workspace for freight, creative, and growth. Visit getamicor.com to explore AMICOR Nova today.",
+          "voice_id": "eve",
+          "language": "en",
+          "speed": 1.08,
+          "text_normalization": true,
+          "replace": {
+            "AMICOR": "Ammicor",
+            "AMICOR Nova": "Ammicor Nova",
+            "getamicor.com": "get Ammicor dot com",
+            "AH-mih-kor": "Ammicor"
+          },
+          "with_timestamps": true
+        },
+        "cost_estimate": {
+          "mode": "tts",
+          "characters": 125,
+          "estimated_usd": "0.001875",
+          "rate": "$15.00/1M chars",
+          "provider_billing_guaranteed": false
+        },
+        "submitted": false,
+        "requires_owner_approval": true
+      },
+      "live_result_status": "BLOCKED",
+      "spoken_preview_via_amicor_lexicon": "Meet Ammicor Nova \u2014 one trusted workspace for freight, creative, and growth. Visit get Ammicor dot com to explore Ammicor Nova today."
+    },
+    {
+      "voice": {
+        "id": "grok_ara",
+        "voice_id": "ara",
+        "label": "Grok Ara",
+        "gender": "female"
+      },
+      "prepare": {
+        "schema": "nova_grok_tts_prepare_v1",
+        "endpoint": "https://api.x.ai/v1/tts",
+        "body": {
+          "text": "Meet AMICOR Nova \u2014 one trusted workspace for freight, creative, and growth. Visit getamicor.com to explore AMICOR Nova today.",
+          "voice_id": "ara",
+          "language": "en",
+          "speed": 1.08,
+          "text_normalization": true,
+          "replace": {
+            "AMICOR": "Ammicor",
+            "AMICOR Nova": "Ammicor Nova",
+            "getamicor.com": "get Ammicor dot com",
+            "AH-mih-kor": "Ammicor"
+          },
+          "with_timestamps": true
+        },
+        "cost_estimate": {
+          "mode": "tts",
+          "characters": 125,
+          "estimated_usd": "0.001875",
+          "rate": "$15.00/1M chars",
+          "provider_billing_guaranteed": false
+        },
+        "submitted": false,
+        "requires_owner_approval": true
+      },
+      "live_result_status": "BLOCKED",
+      "spoken_preview_via_amicor_lexicon": "Meet Ammicor Nova \u2014 one trusted workspace for freight, creative, and growth. Visit get Ammicor dot com to explore Ammicor Nova today."
+    },
+    {
+      "voice": {
+        "id": "grok_rex",
+        "voice_id": "rex",
+        "label": "Grok Rex",
+        "gender": "male"
+      },
+      "prepare": {
+        "schema": "nova_grok_tts_prepare_v1",
+        "endpoint": "https://api.x.ai/v1/tts",
+        "body": {
+          "text": "Meet AMICOR Nova \u2014 one trusted workspace for freight, creative, and growth. Visit getamicor.com to explore AMICOR Nova today.",
+          "voice_id": "rex",
+          "language": "en",
+          "speed": 1.08,
+          "text_normalization": true,
+          "replace": {
+            "AMICOR": "Ammicor",
+            "AMICOR Nova": "Ammicor Nova",
+            "getamicor.com": "get Ammicor dot com",
+            "AH-mih-kor": "Ammicor"
+          },
+          "with_timestamps": true
+        },
+        "cost_estimate": {
+          "mode": "tts",
+          "characters": 125,
+          "estimated_usd": "0.001875",
+          "rate": "$15.00/1M chars",
+          "provider_billing_guaranteed": false
+        },
+        "submitted": false,
+        "requires_owner_approval": true
+      },
+      "live_result_status": "BLOCKED",
+      "spoken_preview_via_amicor_lexicon": "Meet Ammicor Nova \u2014 one trusted workspace for freight, creative, and growth. Visit get Ammicor dot com to explore Ammicor Nova today."
+    },
+    {
+      "voice": {
+        "id": "grok_leo",
+        "voice_id": "leo",
+        "label": "Grok Leo",
+        "gender": "male"
+      },
+      "prepare": {
+        "schema": "nova_grok_tts_prepare_v1",
+        "endpoint": "https://api.x.ai/v1/tts",
+        "body": {
+          "text": "Meet AMICOR Nova \u2014 one trusted workspace for freight, creative, and growth. Visit getamicor.com to explore AMICOR Nova today.",
+          "voice_id": "leo",
+          "language": "en",
+          "speed": 1.08,
+          "text_normalization": true,
+          "replace": {
+            "AMICOR": "Ammicor",
+            "AMICOR Nova": "Ammicor Nova",
+            "getamicor.com": "get Ammicor dot com",
+            "AH-mih-kor": "Ammicor"
+          },
+          "with_timestamps": true
+        },
+        "cost_estimate": {
+          "mode": "tts",
+          "characters": 125,
+          "estimated_usd": "0.001875",
+          "rate": "$15.00/1M chars",
+          "provider_billing_guaranteed": false
+        },
+        "submitted": false,
+        "requires_owner_approval": true
+      },
+      "live_result_status": "BLOCKED",
+      "spoken_preview_via_amicor_lexicon": "Meet Ammicor Nova \u2014 one trusted workspace for freight, creative, and growth. Visit get Ammicor dot com to explore Ammicor Nova today."
+    }
+  ],
+  "grok_stt_prepare_for_jenny_wav": {
+    "schema": "nova_grok_stt_prepare_v1",
+    "endpoint": "https://api.x.ai/v1/stt",
+    "model": "grok-voice-transcribe-2.0",
+    "language": "en",
+    "audio_path": "evidence/creative_studio/grok_voice_integration/compare_jenny_plus8.wav",
+    "cost_estimate": {
+      "mode": "stt_rest",
+      "duration_seconds": 9.024,
+      "estimated_usd": "0.000251",
+      "rate": "$0.10/hr",
+      "provider_billing_guaranteed": false
+    },
+    "submitted": false,
+    "requires_owner_approval": true
+  },
+  "grok_sts_status": {
+    "provider": "grok_sts",
+    "configured": false,
+    "live_enabled": false,
+    "can_open_session": false,
+    "websocket_url": "wss://api.x.ai/v1/realtime?model=grok-voice-latest",
+    "supports": {
+      "server_vad": true,
+      "push_to_talk": true,
+      "interruption_barge_in": true,
+      "session_recovery": "reconnect_with_new_ephemeral_token",
+      "multilingual": true
+    },
+    "privacy": {
+      "microphone_permission_required": true,
+      "recording_consent_required": true,
+      "customer_audio_retention": "product_policy_controlled",
+      "diagnostic_logging": "development_only",
+      "redact_transcripts_in_logs": true
+    },
+    "message": "Grok STS catalogued only \u2014 no realtime sessions without owner spend approval."
+  },
+  "paid_grok_audio_generated": false,
+  "owner_action_required": "Approve Grok Voice spend separately to generate comparative audio samples. Do not replace Jenny +8% without listening approval.",
+  "integration": {
+    "schema": "nova_creative_studio_grok_voice_integration_v1",
+    "created_at": "2026-12-12T01:32:06.310348+00:00",
+    "default_preserved": {
+      "voice": "en-US-JennyNeural",
+      "catalog_id": "edge_jenny",
+      "speaking_rate": "+8%",
+      "pronunciation": "am_ih_core",
+      "replace_without_comparative_approval": false
+    },
+    "grok_role": "alternate_professional_narration_provider_gated",
+    "capabilities": {
+      "schema": "nova_voice_capability_matrix_v1",
+      "capabilities": {
+        "tts": {
+          "label": "Text to speech / read-aloud / narration",
+          "required_for": [
+            "creative_studio",
+            "read_aloud",
+            "commercials",
+            "drama"
+          ]
+        },
+        "stt": {
+          "label": "Speech to text / dictation / verification",
+          "required_for": [
+            "dictation",
+            "narration_verification",
+            "captions"
+          ]
+        },
+        "sts": {
+          "label": "Speech to speech / realtime duplex",
+          "required_for": [
+            "voice_agent",
+            "nova_assistant_voice"
+          ]
+        },
+        "vad": {
+          "label": "Voice activity detection",
+          "required_for": [
+            "sts",
+            "dictation_streaming"
+          ]
+        },
+        "push_to_talk": {
+          "label": "Push-to-talk turn control",
+          "required_for": [
+            "sts",
+            "dictation"
+          ]
+        },
+        "interruption": {
+          "label": "Barge-in / interruption handling",
+          "required_for": [
+            "sts",
+            "read_aloud_streaming"
+          ]
+        },
+        "session_recovery": {
+          "label": "Resume saved realtime session / task",
+          "required_for": [
+            "sts"
+          ]
+        },
+        "multilingual": {
+          "label": "Multilingual synthesis / recognition",
+          "required_for": [
+            "global_products"
+          ]
+        },
+        "word_timestamps": {
+          "label": "Word-level or grapheme timing for captions / lipsync",
+          "required_for": [
+            "creative_studio",
+            "captions",
+            "lipsync"
+          ]
+        },
+        "brand_pronunciation": {
+          "label": "Brand replace / pronunciation lexicon",
+          "required_for": [
+            "creative_studio"
+          ]
+        }
+      },
+      "providers": {
+        "edge_tts": {
+          "tts": true,
+          "stt": false,
+          "sts": false,
+          "vad": false,
+          "push_to_talk": false,
+          "interruption": false,
+          "session_recovery": false,
+          "multilingual": "limited_neural_locales",
+          "word_timestamps": "estimated_only",
+          "brand_pronunciation": "via_amicor_lexicon_pre_tts",
+          "cost": "free",
+          "live_default": true
+        },
+        "vosk_local": {
+          "tts": false,
+          "stt": true,
+          "sts": false,
+          "vad": "implicit",
+          "push_to_talk": false,
+          "interruption": false,
+          "session_recovery": false,
+          "multilingual": "model_dependent",
+          "word_timestamps": true,
+          "brand_pronunciation": false,
+          "cost": "free",
+          "live_default": true
+        },
+        "grok_voice": {
+          "tts": true,
+          "stt": true,
+          "sts": true,
+          "vad": "server_vad",
+          "push_to_talk": true,
+          "interruption": true,
+          "session_recovery": "client_reconnect",
+          "multilingual": true,
+          "word_timestamps": "tts_with_timestamps_grapheme",
+          "brand_pronunciation": "replace_map_and_speech_tags",
+          "cost": "paid_xai_api",
+          "live_default": false,
+          "plugin_reference": "cursor marketplace grok-voice",
+          "note": "Plugin skills are not free API access. Requires XAI_API_KEY + owner spend approval."
+        }
+      }
+    },
+    "pricing": {
+      "schema": "nova_grok_voice_pricing_v1",
+      "source": "https://docs.x.ai/developers/pricing",
+      "plugin_is_not_free_api_access": true,
+      "rates_usd": {
+        "speech_to_speech_per_min": "0.08",
+        "speech_to_speech_text_input": "0.004",
+        "stt_rest_per_hour": "0.10",
+        "stt_streaming_per_hour": "0.20",
+        "tts_per_1m_chars": "15.00"
+      },
+      "models": {
+        "sts": [
+          "grok-voice-latest",
+          "grok-voice-3.0"
+        ],
+        "stt": [
+          "grok-voice-transcribe-2.0",
+          "grok-voice-transcribe-1.0"
+        ],
+        "tts": "POST https://api.x.ai/v1/tts (built-in voices via GET /v1/tts/voices)"
+      },
+      "commercial_usage": "Subject to xAI API terms; verify rights for commercial narration before production use.",
+      "amicor_policy": {
+        "no_paid_requests_without_owner_approval": true,
+        "genova_sync_budget_usd": "0.60_restricted_to_kling_sync_proofs_only",
+        "live_customer_payments": "disabled"
+      }
+    },
+    "providers": {
+      "schema": "nova_voice_provider_registry_v1",
+      "tts": [
+        {
+          "id": "edge_tts",
+          "live_default": true,
+          "cost": "free",
+          "role": "owner_approved_creative_studio_default"
+        },
+        {
+          "id": "grok_tts",
+          "live_default": false,
+          "cost": "paid",
+          "status": {
+            "provider": "grok_tts",
+            "configured": false,
+            "live_enabled": false,
+            "can_synthesize": false,
+            "message": "Grok TTS catalogued only \u2014 set XAI_API_KEY, NOVA_GROK_VOICE_LIVE_ENABLED, and NOVA_GROK_VOICE_SPEND_AUTHORIZED after owner approval. No request sent."
+          },
+          "voices": [
+            {
+              "id": "grok_eve",
+              "voice_id": "eve",
+              "label": "Grok Eve (default)",
+              "gender": "female"
+            },
+            {
+              "id": "grok_ara",
+              "voice_id": "ara",
+              "label": "Grok Ara",
+              "gender": "female"
+            },
+            {
+              "id": "grok_rex",
+              "voice_id": "rex",
+              "label": "Grok Rex",
+              "gender": "male"
+            },
+            {
+              "id": "grok_leo",
+              "voice_id": "leo",
+              "label": "Grok Leo",
+              "gender": "male"
+            },
+            {
+              "id": "grok_luna",
+              "voice_id": "luna",
+              "label": "Grok Luna",
+              "gender": "female"
+            },
+            {
+              "id": "grok_atlas",
+              "voice_id": "atlas",
+              "label": "Grok Atlas",
+              "gender": "male"
+            },
+            {
+              "id": "grok_aurora",
+              "voice_id": "aurora",
+              "label": "Grok Aurora",
+              "gender": "female"
+            },
+            {
+              "id": "grok_orion",
+              "voice_id": "orion",
+              "label": "Grok Orion",
+              "gender": "male"
+            }
+          ]
+        },
+        {
+          "id": "vosk_local_stt_companion",
+          "note": "Local STT for narration verification"
+        }
+      ],
+      "stt": [
+        {
+          "id": "vosk_local",
+          "live_default": true,
+          "cost": "free"
+        },
+        {
+          "id": "grok_stt",
+          "live_default": false,
+          "status": {
+            "provider": "grok_stt",
+            "configured": false,
+            "live_enabled": false,
+            "can_transcribe": false,
+            "default_model": "grok-voice-transcribe-2.0",
+            "message": "Grok STT catalogued only \u2014 no paid transcription without owner approval."
+          }
+        }
+      ],
+      "sts": [
+        {
+          "id": "grok_sts",
+          "live_default": false,
+          "status": {
+            "provider": "grok_sts",
+            "configured": false,
+            "live_enabled": false,
+            "can_open_session": false,
+            "websocket_url": "wss://api.x.ai/v1/realtime?model=grok-voice-latest",
+            "supports": {
+              "server_vad": true,
+              "push_to_talk": true,
+              "interruption_barge_in": true,
+              "session_recovery": "reconnect_with_new_ephemeral_token",
+              "multilingual": true
+            },
+            "privacy": {
+              "microphone_permission_required": true,
+              "recording_consent_required": true,
+              "customer_audio_retention": "product_policy_controlled",
+              "diagnostic_logging": "development_only",
+              "redact_transcripts_in_logs": true
+            },
+            "message": "Grok STS catalogued only \u2014 no realtime sessions without owner spend approval."
+          }
+        }
+      ],
+      "approved_default_profile": {
+        "voice_catalog_id": "edge_jenny",
+        "speaking_rate": "+8%",
+        "pronunciation_variant_id": "am_ih_core",
+        "do_not_replace_without_comparative_approval": true
+      }
+    },
+    "lipsync_compatibility": {
+      "audio_format": "wav_or_mp3_speech_length_clip",
+      "word_alignment": "grok_tts_with_timestamps_grapheme_or_vosk_asr",
+      "caption_sync": "display_script_keeps_AMICOR_spelling",
+      "timeline": "master_narration_continuous_no_five_second_cuts",
+      "note": "Grok timestamps are grapheme-based; map carefully \u2014 do not slice input by char index blindly."
+    },
+    "security": {
+      "xai_api_key_server_only": true,
+      "ephemeral_client_secrets_for_sts": true,
+      "live_customer_payments_disabled": true,
+      "diagnostic_logging": "development_only"
+    },
+    "paid_requests_submitted": false
+  }
+}

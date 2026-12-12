@@ -1,0 +1,135 @@
+{
+  "schema": "nova_owner_authorized_sync_proofs_v1",
+  "owner_authorized_max_usd": "0.60",
+  "live_customer_payments": false,
+  "full_commercial_blocked": true,
+  "approved_voice": {
+    "audition": "audition_1_jenny_plus8",
+    "voice": "en-US-JennyNeural",
+    "speaking_rate": "+8%",
+    "pronunciation": "am_ih_core"
+  },
+  "provider_request_submitted": true,
+  "spend_ledger": [
+    {
+      "label": "test_a_still_lipsync",
+      "usd": "0.0140",
+      "model": "fal-ai/kling-video/lipsync/audio-to-video",
+      "note": "fal-kling-lipsync:eyJyZXF1ZXN0X2lkIjogIjAxYTI2N2Q4LTk3ZWMtN2RlMC1iNzhhLTcxN2FiODhmOWU2MCIsICJzdGF0dXNfdXJsIjogImh0dHBzOi8vcXVldWUuZmFsLnJ1bi9mYWwtYWkva2xpbmctdmlkZW8vcmVxdWVzdHMvMDFhMjY3ZDgtOTdlYy03ZGUwLWI3OGEtNzE3YWI4OGY5ZTYwL3N0YXR1cyIsICJyZXNwb25zZV91cmwiOiAiaHR0cHM6Ly9xdWV1ZS5mYWwucnVuL2ZhbC1haS9rbGluZy12aWRlby9yZXF1ZXN0cy8wMWEyNjdkOC05N2VjLTdkZTAtYjc4YS03MTdhYjg4ZjllNjAifQ==",
+      "running_total_usd": "0.0140"
+    }
+  ],
+  "pre_submit_pricing": {
+    "fal-ai/kling-video/lipsync/audio-to-video": {
+      "unit_price": "0.014",
+      "unit": "units",
+      "currency": "USD"
+    },
+    "fal-ai/kling-video/v2.5-turbo/pro/image-to-video": {
+      "unit_price": "0.07",
+      "unit": "seconds",
+      "currency": "USD"
+    }
+  },
+  "voice_profile": {
+    "profile_id": "owner_approved_jenny_plus8",
+    "voice_catalog_id": "edge_jenny",
+    "label": "Recovered Jenny +8% (prior C commercial)",
+    "speaking_rate": "+8%",
+    "pitch": "+0Hz",
+    "emotion": "professional",
+    "pronunciation_variant_id": "am_ih_core",
+    "pause_ms_between_sentences": 280,
+    "emphasis_terms": [
+      "AMICOR Nova",
+      "getamicor.com",
+      "AM ih core"
+    ],
+    "reusable_for": [
+      "commercials",
+      "movies",
+      "cartoons",
+      "drama",
+      "social",
+      "presentations"
+    ],
+    "approved": true,
+    "approved_at": "2026-12-12T01:22:53.824000+00:00",
+    "notes": "Locked for sync proofs A/B and future reusable productions",
+    "created_at": "2026-12-12T01:22:53.823983+00:00"
+  },
+  "genova_still": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/productions/genova_5s_photoreal_still.png",
+  "narration": {
+    "audio_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/sync_proofs_owner_authorized/sync_proof_master_jenny_plus8.wav",
+    "duration_seconds": 4.56,
+    "spoken_text": "Meet Ammicor Nova. Visit get Ammicor dot com today.",
+    "display_script": "Meet AMICOR Nova. Visit getamicor.com today.",
+    "captions_preserve": [
+      "AMICOR Nova",
+      "getamicor.com"
+    ],
+    "srt_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/sync_proofs_owner_authorized/sync_proof_master.srt"
+  },
+  "test_a": {
+    "status": "GENERATED",
+    "local_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/sync_proofs_owner_authorized/test_a_still_presenter_lipsync.mp4",
+    "provider_source_url": "https://v3b.fal.media/files/b/0ab61040/dawMZaSFCXUEHia3xrQfJ_output.mp4",
+    "task_id": "fal-kling-lipsync:eyJyZXF1ZXN0X2lkIjogIjAxYTI2N2Q4LTk3ZWMtN2RlMC1iNzhhLTcxN2FiODhmOWU2MCIsICJzdGF0dXNfdXJsIjogImh0dHBzOi8vcXVldWUuZmFsLnJ1bi9mYWwtYWkva2xpbmctdmlkZW8vcmVxdWVzdHMvMDFhMjY3ZDgtOTdlYy03ZGUwLWI3OGEtNzE3YWI4OGY5ZTYwL3N0YXR1cyIsICJyZXNwb25zZV91cmwiOiAiaHR0cHM6Ly9xdWV1ZS5mYWwucnVuL2ZhbC1haS9rbGluZy12aWRlby9yZXF1ZXN0cy8wMWEyNjdkOC05N2VjLTdkZTAtYjc4YS03MTdhYjg4ZjllNjAifQ==",
+    "plate_duration_s": 4.56,
+    "estimated_usd": "0.0140",
+    "message": "Kling LipSync presenter generated and saved.",
+    "ffprobe": {
+      "programs": [],
+      "streams": [
+        {
+          "codec_name": "h264",
+          "codec_type": "video",
+          "width": 720,
+          "height": 1280
+        },
+        {
+          "codec_name": "aac",
+          "codec_type": "audio"
+        }
+      ],
+      "format": {
+        "duration": "4.500000",
+        "size": "517890"
+      }
+    },
+    "human_inspection_required": true,
+    "automated_pass": false,
+    "human_inspection": {
+      "inspected_at": "2026-12-12T01:32:28.857764+00:00",
+      "method": [
+        "vosk_asr",
+        "frame_mouth_region_diff",
+        "visual_frame_review"
+      ],
+      "asr_transcript": "meet am a core nova this academic or dot com today",
+      "mouth_region_mean_abs_diff_vs_first": [
+        0.0,
+        2.57,
+        3.03,
+        3.29,
+        2.36,
+        3.71
+      ],
+      "finding": "Audio present and speech-length (~4.5s). Independent ASR heard brand-ish \"am a core\" but garbled getamicor.com as \"this academic or\". Mouth-region pixel diffs across frames are very small (~2\u20134/255); faces remain near-identical open smiles \u2014 insufficient evidence of accurate phoneme-level mouth shapes.",
+      "verdict": "FAIL",
+      "proceed_to_test_b": false,
+      "reasons": [
+        "Mouth articulation across sampled frames is too subtle for professional sync acceptance",
+        "getamicor.com not clearly recovered by independent ASR",
+        "Owner rule: stop paid generation if either test fails audiovisual quality inspection"
+      ]
+    }
+  },
+  "actual_spend_usd": "0.0140",
+  "test_b": {
+    "status": "NOT_STARTED",
+    "reason": "Blocked because Test A failed human AV inspection"
+  },
+  "stopped": "test_a_failed_human_inspection",
+  "remaining_authorized_usd": "0.586"
+}

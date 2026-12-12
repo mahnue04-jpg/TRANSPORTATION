@@ -144,6 +144,60 @@ VOICE_CATALOG: list[dict[str, Any]] = [
         "requires_env": ["AZURE_SPEECH_KEY", "AZURE_SPEECH_REGION"],
         "status": "disabled_no_paid_request_without_approval",
     },
+    # Grok Voice (xAI) — marketplace plugin capabilities; API is paid and gated.
+    {
+        "id": "grok_eve",
+        "provider": "grok_voice",
+        "voice_id": "eve",
+        "label": "Grok Eve (gated TTS)",
+        "gender": "female",
+        "character": False,
+        "cost_class": "paid",
+        "live_gated": True,
+        "supports": ["speed", "replace_lexicon", "speech_tags", "timestamps", "multilingual"],
+        "requires_env": ["XAI_API_KEY", "NOVA_GROK_VOICE_LIVE_ENABLED", "NOVA_GROK_VOICE_SPEND_AUTHORIZED"],
+        "status": "catalog_only_until_owner_approval",
+        "does_not_replace_jenny_default": True,
+    },
+    {
+        "id": "grok_ara",
+        "provider": "grok_voice",
+        "voice_id": "ara",
+        "label": "Grok Ara (gated TTS)",
+        "gender": "female",
+        "character": True,
+        "cost_class": "paid",
+        "live_gated": True,
+        "supports": ["speed", "replace_lexicon", "speech_tags", "timestamps", "multilingual"],
+        "requires_env": ["XAI_API_KEY", "NOVA_GROK_VOICE_LIVE_ENABLED", "NOVA_GROK_VOICE_SPEND_AUTHORIZED"],
+        "status": "catalog_only_until_owner_approval",
+    },
+    {
+        "id": "grok_rex",
+        "provider": "grok_voice",
+        "voice_id": "rex",
+        "label": "Grok Rex (gated TTS)",
+        "gender": "male",
+        "character": True,
+        "cost_class": "paid",
+        "live_gated": True,
+        "supports": ["speed", "replace_lexicon", "speech_tags", "timestamps", "multilingual"],
+        "requires_env": ["XAI_API_KEY", "NOVA_GROK_VOICE_LIVE_ENABLED", "NOVA_GROK_VOICE_SPEND_AUTHORIZED"],
+        "status": "catalog_only_until_owner_approval",
+    },
+    {
+        "id": "grok_leo",
+        "provider": "grok_voice",
+        "voice_id": "leo",
+        "label": "Grok Leo (gated TTS)",
+        "gender": "male",
+        "character": False,
+        "cost_class": "paid",
+        "live_gated": True,
+        "supports": ["speed", "replace_lexicon", "speech_tags", "timestamps", "multilingual"],
+        "requires_env": ["XAI_API_KEY", "NOVA_GROK_VOICE_LIVE_ENABLED", "NOVA_GROK_VOICE_SPEND_AUTHORIZED"],
+        "status": "catalog_only_until_owner_approval",
+    },
 ]
 
 
@@ -179,6 +233,28 @@ PROVIDER_EVALUATION = {
         "pros": ["SSML emphasis", "Viseme / phoneme timing"],
         "cons": ["Paid", "Not currently wired"],
         "recommendation": "Catalog only until owner approves Azure spend.",
+    },
+    "grok_voice": {
+        "authorized_now": False,
+        "cost": "$15/1M chars TTS; $0.10–0.20/hr STT; $0.08/min STS (docs.x.ai pricing)",
+        "quality": "high_candidate",
+        "pros": [
+            "Natural multilingual TTS",
+            "Brand replace lexicon",
+            "Grapheme timestamps for captions/lipsync",
+            "Realtime STS with server VAD / PTT / barge-in",
+            "Ephemeral client secrets for browsers",
+        ],
+        "cons": [
+            "Paid xAI API — Cursor plugin is not free usage",
+            "Requires XAI_API_KEY + explicit owner spend approval",
+            "Must not replace approved Jenny +8% without comparative listening",
+        ],
+        "recommendation": (
+            "Wire as alternate Creative Studio narration provider. "
+            "Prepare auditions and cost estimates; submit only after separate owner approval."
+        ),
+        "plugin_reference": "cursor marketplace grok-voice",
     },
 }
 
@@ -231,6 +307,10 @@ def _provider_live_ok(provider: str) -> bool:
         return False  # blocked until owner purchase approval
     if provider == "azure_speech":
         return False
+    if provider == "grok_voice":
+        from app.core.nova.voice.flags import grok_voice_live_enabled
+
+        return grok_voice_live_enabled()
     return False
 
 
@@ -400,6 +480,42 @@ def synthesize_preview(
             f"Voice {voice_catalog_id} is gated/paid and not authorized. "
             "Use a free edge-tts voice or request owner approval."
         )
+    if voice["provider"] == "grok_voice":
+        from app.core.nova.voice.grok.tts import GrokTTSProvider, brand_replace_map_for_amicor
+
+        display = caption_text(text)
+        # Captions keep AMICOR; Grok replace map handles spoken brand forms.
+        result = GrokTTSProvider().synthesize(
+            text=display,
+            voice_id=voice["voice_id"],
+            language="en",
+            speed=_edge_rate_to_grok_speed(speaking_rate),
+            replace=brand_replace_map_for_amicor(),
+            with_timestamps=True,
+            out_dir=out_dir,
+            filename_stem=filename_stem or f"voice_preview_{voice_catalog_id}",
+        )
+        if not result.get("asset_generated"):
+            raise PermissionError(result.get("message") or "Grok TTS blocked")
+        meta = {
+            "schema": "nova_voice_preview_v1",
+            "created_at": _now(),
+            "voice_catalog_id": voice_catalog_id,
+            "provider": "grok_voice",
+            "voice_id": voice["voice_id"],
+            "speaking_rate": speaking_rate,
+            "pitch": pitch,
+            "display_text": display,
+            "spoken_text": display,
+            "audio_path": result.get("audio_path"),
+            "duration_seconds": result.get("duration"),
+            "cost_usd": result.get("cost_estimate", {}).get("estimated_usd"),
+            "grok_timestamps": result.get("audio_timestamps"),
+            "customer_facing_phonetics": False,
+            "continuous_single_file": True,
+            "does_not_replace_jenny_default": True,
+        }
+        return meta
     if voice["provider"] != "edge-tts":
         raise PermissionError(
             f"Provider {voice['provider']} synthesis is disabled until owner approval."
@@ -466,6 +582,18 @@ def synthesize_preview(
     }
     meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
     return meta
+
+
+def _edge_rate_to_grok_speed(rate: str) -> float:
+    """Map edge-tts '+8%' style rates to Grok TTS speed (0.7–1.5)."""
+    raw = str(rate or "+0%").strip()
+    try:
+        if raw.endswith("%"):
+            pct = float(raw[:-1].replace("+", "") or "0")
+            return max(0.7, min(1.5, 1.0 + pct / 100.0))
+        return max(0.7, min(1.5, float(raw)))
+    except ValueError:
+        return 1.0
 
 
 def recovered_default_profile() -> VoiceProfile:

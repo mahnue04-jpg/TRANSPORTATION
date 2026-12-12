@@ -3429,3 +3429,54 @@ def voice_corrective_auditions_status(
         "false_positive_root_cause": false_positive_root_cause(),
         "automated_acceptance_forbidden": True,
     }
+
+
+@router.get("/voice/grok/status")
+def voice_grok_status(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    """Grok Voice integration status — never submits paid requests."""
+    _require_owner(user)
+    from app.core.nova.voice.studio_bridge import creative_studio_voice_integration_report
+
+    return creative_studio_voice_integration_report()
+
+
+class GrokTTSPrepareBody(BaseModel):
+    text: str = Field(min_length=1, max_length=15000)
+    voice_id: str = Field(default="eve", min_length=1, max_length=64)
+    language: str = Field(default="en", min_length=2, max_length=16)
+    speed: float = Field(default=1.08, ge=0.7, le=1.5)
+    with_timestamps: bool = True
+
+
+@router.post("/voice/grok/tts/prepare")
+def voice_grok_tts_prepare(
+    payload: GrokTTSPrepareBody,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    """Prepare a Grok TTS request + cost estimate without submitting."""
+    _require_owner(user)
+    from app.core.nova.voice.grok.tts import GrokTTSProvider, brand_replace_map_for_amicor
+
+    return GrokTTSProvider().prepare_request(
+        text=payload.text,
+        voice_id=payload.voice_id,
+        language=payload.language,
+        speed=payload.speed,
+        replace=brand_replace_map_for_amicor(),
+        with_timestamps=payload.with_timestamps,
+    )
+
+
+@router.post("/voice/grok/realtime/ephemeral-secret")
+def voice_grok_ephemeral_secret(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    """Mint a short-lived STS client secret when spend is authorized; else blocked."""
+    _require_owner(user)
+    from app.core.nova.voice.grok.realtime import GrokRealtimeSessionFactory
+
+    result = GrokRealtimeSessionFactory().create_ephemeral_client_secret()
+    # Never return the long-lived key; ephemeral secret only when authorized.
+    return result

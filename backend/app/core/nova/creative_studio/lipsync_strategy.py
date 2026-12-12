@@ -16,6 +16,7 @@ KLING_LIPSYNC_FINDINGS = {
         "Short per-shot lines produce incomplete word shapes at scene boundaries",
         "Walking I2V + lipsync hybrid still leaves unnatural mid-scene interruptions",
         "Provider success ≠ professional lip accuracy",
+        "Still-plate lipsync on an open-smile full-body Genova frame can leave near-static mouth shapes (Test A 2026-12-12 FAIL)",
     ],
     "root_cause": (
         "Kling lipsync drives the full submitted video duration. When narration is shorter "

@@ -37,11 +37,12 @@ def prepare_sync_proof_packages(
     speaking_rate: str = "+8%",
 ) -> dict[str, Any]:
     from .brand_pronunciation import is_rejected_variant
-    from .voice_audition_pack import PAID_VIDEO_BLOCKED
+    from .voice_audition_pack import paid_generation_block
 
     if is_rejected_variant(pronunciation_variant_id):
         raise PermissionError(f"Rejected pronunciation variant: {pronunciation_variant_id}")
-    if PAID_VIDEO_BLOCKED.get("paid_video_generation_blocked"):
+    block = paid_generation_block()
+    if block.get("paid_video_generation_blocked"):
         # Still allow *preparing* narration quotes, but never authorize submit.
         pass
 
@@ -114,8 +115,8 @@ def prepare_sync_proof_packages(
         "proofs": [still, eight_s],
         "quote_card": quote,
         "full_commercial_blocked": True,
-        "paid_video_blocked_until_voice_acceptance": True,
-        "paid_generation_block": PAID_VIDEO_BLOCKED,
+        "paid_video_blocked_until_voice_acceptance": bool(block.get("paid_video_generation_blocked")),
+        "paid_generation_block": block,
         "owner_actions": [
             "Approve pronunciation variant",
             "Approve Jenny +8% (or alternate) voice profile",
