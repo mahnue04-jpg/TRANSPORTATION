@@ -166,7 +166,39 @@ def execute_assignment(
     }
 
 
+def _enterprise_api_probe(env) -> dict:
+    """Honest Growth/Health ISF enterprise dashboard connectivity (optional)."""
+    base_url = (env.get("NOVA_ENTERPRISE_API_BASE") or "").strip().rstrip("/")
+    token = (env.get("NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN") or "").strip()
+    if not base_url:
+        return {
+            "enterprise_api_base_configured": False,
+            "enterprise_dashboard_connection": False,
+            "enterprise_dashboard_session_verified": False,
+            "reason": "NOVA_ENTERPRISE_API_BASE not configured",
+        }
+    if not token:
+        return {
+            "enterprise_api_base_configured": True,
+            "enterprise_dashboard_connection": False,
+            "enterprise_dashboard_session_verified": False,
+            "reason": "NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN not configured",
+        }
+    # Configuration present only — do not invent REACHABLE without an approved probe.
+    return {
+        "enterprise_api_base_configured": True,
+        "enterprise_dashboard_connection": False,
+        "enterprise_dashboard_session_verified": False,
+        "reason": "Credentials present; live session not verified in prepare-only dispatch",
+    }
+
+
 def _run_prepare_handler(handler: str, *, assignment: dict, env) -> dict:
+    """Prepare-only adapters against existing worker interfaces.
+
+    Never performs uncontrolled outreach, live payment writes, or external bids.
+    Failures return ok=False; they must not crash the ops-cycle loop.
+    """
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     safe_handler = handler.replace("_", "-")
     base = {
@@ -175,46 +207,105 @@ def _run_prepare_handler(handler: str, *, assignment: dict, env) -> dict:
         "evidence_ref": f"prepare:{safe_handler}:{stamp}",
         "result_evidence": f"Prepare-only {safe_handler} recorded at {stamp}",
         "failure_reason": None,
+        "network_access_performed": False,
+        "simulated_result": False,
+        "verified_execution": False,
     }
-    if handler == "commerce_growth_prepare":
-        # Connect to existing prepare-only jobs conceptually; no network by default.
-        base["worker_interface"] = "commerce_growth_dispatch.prepare"
-        base["jobs_eligible"] = ["buyer_review", "lead_summary_review", "website_audit"]
-        base["network_access_performed"] = False
-    elif handler == "work_revenue_prepare":
-        base["worker_interface"] = "work_revenue.existing_scheduler"
-        base["scheduler_cron_id"] = env.get("NOVA_WORK_REVENUE_CRON_ID", "crn-dca5uqek1f9s738t13p0")
-        base["new_scheduler_created"] = False
-    elif handler == "operations_prepare":
-        base["worker_interface"] = "operations.fulfillment_prepare"
-        base["requires_genuine_acceptance"] = True
-    elif handler == "creative_prepare":
-        base["worker_interface"] = "creative_studio.assignment_prepare"
-        base["customer_payment_for_unfinished_media"] = False
-    elif handler == "receptionist_prepare":
-        base["worker_interface"] = "ai_receptionist.intake_prepare"
-        base["live_calling"] = False
-    elif handler == "commerce_read":
-        base["worker_interface"] = "central_stripe_snapshot / commerce ledger"
-        base["test_live_separated"] = True
-        base["progress_pct"] = 40
-    elif handler == "search_prepare":
-        base["worker_interface"] = "commerce_growth_search_job"
-        base["network_access_performed"] = False
-    elif handler == "central_monitor":
-        base["worker_interface"] = "central_ops_cycle"
-        base["progress_pct"] = 30
-    elif handler == "financial_read":
-        base["worker_interface"] = "financial_intelligence.read"
-        base["voiceledger_private_access"] = False
-        base["progress_pct"] = 25
-    else:
+    try:
+        if handler == "commerce_growth_prepare":
+            enabled = env.get("NOVA_COMMERCE_GROWTH_WORKER_ENABLED") == "true"
+            storage = (env.get("NOVA_COMMERCE_GROWTH_STORAGE") or "").strip()
+            base["worker_interface"] = "commerce_growth_worker"
+            base["jobs_eligible"] = ["buyer_review", "lead_summary_review", "website_audit", "sam_discovery"]
+            base["worker_enabled"] = enabled
+            base["storage_mode"] = storage or "unset"
+            base["progress_pct"] = 35 if enabled else 15
+            base["result_evidence"] = (
+                "Commerce Growth prepare linked to existing worker flags; "
+                "no new scheduler; submission_authorized=false."
+            )
+            if not enabled:
+                base["ok"] = True
+                base["failure_reason"] = None
+                base["result_evidence"] += " Worker flag disabled; prepare recorded only."
+        elif handler == "work_revenue_prepare":
+            probe = _enterprise_api_probe(env)
+            cron_id = env.get("NOVA_WORK_REVENUE_CRON_ID", "crn-dca5uqek1f9s738t13p0")
+            base["worker_interface"] = "work_revenue.existing_scheduler"
+            base["scheduler_cron_id"] = cron_id
+            base["new_scheduler_created"] = False
+            base["schedule_changed"] = False
+            base.update(probe)
+            base["progress_pct"] = 30
+            base["result_evidence"] = (
+                f"Work & Revenue prepare bound to existing cron {cron_id}; "
+                "qualification remains mandatory; no external submissions."
+            )
+        elif handler == "operations_prepare":
+            base["worker_interface"] = "operations.fulfillment_prepare"
+            base["requires_genuine_acceptance"] = True
+            base["progress_pct"] = 25
+            base["result_evidence"] = (
+                "Operations prepare only; fulfillment waits for verified acceptance/payment."
+            )
+        elif handler == "creative_prepare":
+            base["worker_interface"] = "creative_studio.assignment_prepare"
+            base["customer_payment_for_unfinished_media"] = False
+            base["progress_pct"] = 20
+        elif handler == "receptionist_prepare":
+            base["worker_interface"] = "ai_receptionist.intake_prepare"
+            base["live_calling"] = False
+            base["progress_pct"] = 20
+        elif handler == "commerce_read":
+            snap_on = env.get("NOVA_CENTRAL_STRIPE_SNAPSHOT_ENABLED") == "true"
+            base["worker_interface"] = "central_stripe_snapshot"
+            base["test_live_separated"] = True
+            base["snapshot_enabled"] = snap_on
+            base["progress_pct"] = 40 if snap_on else 20
+            base["result_evidence"] = (
+                "Commerce/financial read prepare; verified revenue stays null without settlement."
+            )
+        elif handler == "search_prepare":
+            base["worker_interface"] = "commerce_growth_search_job"
+            base["progress_pct"] = 25
+            base["result_evidence"] = "Search prepare only; unavailable metrics stay unavailable."
+        elif handler == "central_monitor":
+            cycle_on = env.get("NOVA_CENTRAL_OPS_CYCLE_ENABLED") == "true"
+            base["worker_interface"] = "central_ops_cycle"
+            base["ops_cycle_enabled"] = cycle_on
+            base["progress_pct"] = 40 if cycle_on else 20
+            base["result_evidence"] = "Central monitor prepare; cycle still fail-closed when disabled."
+        elif handler == "financial_read":
+            vl_evidence = (env.get("NOVA_VOICELEDGER_CHECKOUT_EVIDENCE") or "unknown").strip().lower()
+            base["worker_interface"] = "financial_intelligence.read"
+            base["voiceledger_private_access"] = False
+            base["voiceledger_checkout_evidence"] = (
+                vl_evidence if vl_evidence in {"unknown", "absent", "verified"} else "unknown"
+            )
+            base["progress_pct"] = 25
+            base["result_evidence"] = (
+                "Financial read prepare; VoiceLedger offline privacy preserved; "
+                f"checkout evidence={base['voiceledger_checkout_evidence']}."
+            )
+        else:
+            return {
+                "ok": False,
+                "progress_pct": int(assignment.get("progress_pct") or 0),
+                "evidence_ref": f"unsupported:{safe_handler}:{stamp}",
+                "result_evidence": None,
+                "failure_reason": "Unsupported handler",
+                "simulated_result": False,
+                "verified_execution": False,
+            }
+    except Exception as exc:  # noqa: BLE001 - never crash ops-cycle
         return {
             "ok": False,
             "progress_pct": int(assignment.get("progress_pct") or 0),
-            "evidence_ref": f"unsupported:{safe_handler}:{stamp}",
+            "evidence_ref": f"prepare-failed:{safe_handler}:{stamp}",
             "result_evidence": None,
-            "failure_reason": "Unsupported handler",
+            "failure_reason": f"Prepare adapter error: {type(exc).__name__}",
+            "simulated_result": False,
+            "verified_execution": False,
         }
     return base
 

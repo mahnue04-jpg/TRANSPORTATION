@@ -766,6 +766,34 @@ def enterprise_ops_cycle(user: UserContext = Depends(get_current_user_context)):
         raise HTTPException(status_code=503, detail="Owner ops storage unavailable") from None
 
 
+@router.post("/enterprise/unified-command")
+def enterprise_unified_command(payload: dict, user: UserContext = Depends(get_current_user_context)):
+    """Single authorized owner command → durable plan + optional ops-cycle.
+
+    Does not enable spending, outreach, live payments or external submissions.
+    """
+    _central_owner_gate(user)
+    if payload.get("dispatch") is True and os.getenv("NOVA_CENTRAL_DISPATCH_ENABLED") != "true":
+        raise HTTPException(status_code=400, detail="Dispatch is not authorized")
+    if payload.get("spending") is True:
+        raise HTTPException(status_code=400, detail="Spending is not authorized by this command")
+    try:
+        from app.core.nova.central_unified_command import execute_unified_owner_command
+        store = _owner_ops_store()
+        result = execute_unified_owner_command(
+            store,
+            organization_id=str(user.organization_id),
+            owner_user_id=str(user.user_id),
+            command=str(payload.get("command") or ""),
+            run_cycle=payload.get("run_cycle") is not False,
+        )
+        return {**result, "owner_authentication_performed": True}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    except Exception:
+        raise HTTPException(status_code=503, detail="Owner ops storage unavailable") from None
+
+
 @router.get("/enterprise/headquarters")
 def enterprise_headquarters(user: UserContext = Depends(get_current_user_context)):
     """Owner command-center rollup from genuine stored evidence only."""
