@@ -1,4 +1,5 @@
 import { toClientError } from "../../../../lib/errors.js";
+import { enforceMachineRateLimit } from "../../../../lib/machine-rate-limit.js";
 import {
   diagnoseEnterpriseLink,
   runUnattendedCommerceMaintenance,
@@ -28,6 +29,8 @@ function cronAuthorized(request) {
 }
 
 export async function GET(request) {
+  const limited = enforceMachineRateLimit(request, "cron");
+  if (limited) return limited;
   if (!cronAuthorized(request)) {
     return Response.json({ error: "cron_unauthorized" }, { status: 401 });
   }

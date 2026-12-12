@@ -1,4 +1,5 @@
 import { toClientError } from "../../../../lib/errors.js";
+import { enforceMachineRateLimit } from "../../../../lib/machine-rate-limit.js";
 import {
   applySubscriptionWebhook,
   applyWebhook,
@@ -34,6 +35,9 @@ const PAYMENT_EVENT_TYPES = new Set([
  * session id prefix / livemode.
  */
 export async function POST(request) {
+  const limited = enforceMachineRateLimit(request, "webhook");
+  if (limited) return limited;
+
   if (!webhookConfigured()) {
     return Response.json({ error: "webhook_not_configured" }, { status: 503 });
   }
