@@ -307,11 +307,17 @@ test("UID HTML preserves approved layout landmarks", () => {
     "enterprise-global-map",
     "legacy-workspace-panel",
     "legacy-workspace-toggle",
-    "enterprise-funnel-graph"
+    "enterprise-funnel-graph",
+    "owner-account-status",
+    "owner-account-sign-in",
+    "owner-account-sign-out",
+    "owner-account-renew"
   ]) assert.match(html, new RegExp(landmark));
+  assert.match(html, /\/nova\/workspace\/sign-in/);
   const css = fs.readFileSync(path.join(__dirname, "workspace.css"), "utf8");
   assert.match(css, /min-width:\s*1100px/);
   assert.match(css, /enterprise-funnel-stage/);
+  assert.match(css, /owner-account-status/);
 });
 
 function catalogHarness({auth=true,status=200,body,offline=false,switchSession=false}={}) {
@@ -346,7 +352,7 @@ test("product catalog refresh is authenticated and rejects mock-as-live", async 
 });
 test("product catalog fails closed on session change", async () => {
   const h=catalogHarness({switchSession:true}); await h.click();
-  assert.match(h.status.textContent,/unavailable|unchanged/i);
+  assert.match(h.status.textContent,/unavailable|unchanged|Session changed or expired/i);
 });
 
 function stripeHarness({auth=true,status=200,body,switchSession=false}={}) {

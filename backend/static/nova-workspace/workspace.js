@@ -89,6 +89,9 @@
     $("session-meta").textContent = on
       ? ((ident && (ident.name || ident.email)) || t("Signed in")) + " · Mrs. Nova Brain"
       : t("Sign in to use Nova Workspace.");
+    if (window.NovaOwnerAccount && window.NovaOwnerAccount.refresh) {
+      window.NovaOwnerAccount.refresh().catch(function () {});
+    }
   }
   function renderDashboard(data) {
     projects = data.active_projects || [];
@@ -443,6 +446,9 @@
     if (button.disabled) return;
     button.disabled = true;
     status.textContent = "Signing in…";
+    if (window.NovaOwnerAccount && window.NovaOwnerAccount.setSigningIn) {
+      window.NovaOwnerAccount.setSigningIn("Signing in…");
+    }
     var controller = new AbortController();
     var timer = setTimeout(function () { controller.abort(); }, 20000);
     try {
@@ -456,6 +462,9 @@
       if (!response.ok) {
         status.textContent = response.status === 401 ? "Sign-in rejected. Check your staging account credentials." : "Sign-in failed (HTTP " + response.status + ").";
         showBanner(status.textContent);
+        if (window.NovaOwnerAccount && window.NovaOwnerAccount.refresh) {
+          window.NovaOwnerAccount.refresh().catch(function () {});
+        }
         return;
       }
       if (!payload.access_token || !session() || !session().start) {
@@ -472,16 +481,27 @@
       $("login-password").value = "";
       status.textContent = "Signed in. Loading workspace…";
       await refresh();
+      if (window.NovaOwnerAccount && window.NovaOwnerAccount.refresh) {
+        await window.NovaOwnerAccount.refresh();
+      }
       showBanner(t("Signed in. Nova Workspace is available."), true);
     } catch (err) {
       status.textContent = err.name === "AbortError" ? "Sign-in timed out. Try again." : "Unable to complete sign-in or load workspace. Check connection.";
       showBanner(status.textContent);
+      if (window.NovaOwnerAccount && window.NovaOwnerAccount.refresh) {
+        window.NovaOwnerAccount.refresh().catch(function () {});
+      }
     } finally {
       clearTimeout(timer);
       button.disabled = false;
     }
   });
   $("sign-out").addEventListener("click", async function () {
+    if (window.NovaOwnerAccount && window.NovaOwnerAccount.signOut) {
+      await window.NovaOwnerAccount.signOut();
+      window.location.href = "/nova/workspace";
+      return;
+    }
     if (session() && session().logout) await session().logout();
     window.location.href = "/nova/workspace";
   });

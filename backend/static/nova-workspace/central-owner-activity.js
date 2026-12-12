@@ -299,6 +299,20 @@
   function sessionStill(authorization) {
     return window.AmiCorSession?.getAuthHeaders?.()?.Authorization === authorization;
   }
+  function ownerAuthMessage(errorCode) {
+    if (window.NovaOwnerAccount?.authMessage) return window.NovaOwnerAccount.authMessage(errorCode);
+    if (errorCode === "auth") return "Sign in with your authorized AMICOR owner account first.";
+    if (errorCode === "denied") return "Signed in, but this account is not the authorized Central Intelligence owner.";
+    if (errorCode === "session") return "Session changed or expired. Sign in again.";
+    return "Headquarters unavailable.";
+  }
+  function requireOwnerAuthorized(target) {
+    if (window.NovaOwnerAccount && window.NovaOwnerAccount.isOwnerAuthorized && !window.NovaOwnerAccount.isOwnerAuthorized()) {
+      if (target) target.textContent = ownerAuthMessage(authHeadersOrNull() ? "denied" : "auth");
+      return false;
+    }
+    return true;
+  }
   function storageDiagnosticLabel(detail) {
     if (!detail) return "";
     if (typeof detail === "string") return detail.slice(0, 160);
@@ -318,7 +332,8 @@
       credentials: "same-origin", cache: "no-store", redirect: "error"
     });
     if (!sessionStill(authorization)) return { error: "session" };
-    if (response.status === 401 || response.status === 403) return { error: "denied", status: response.status };
+    if (response.status === 401) return { error: "expired", status: response.status };
+    if (response.status === 403) return { error: "denied", status: response.status };
     if (!response.ok) {
       let detail = null;
       try {
@@ -343,8 +358,7 @@
       catalogButton.disabled = true;
       try {
         const result = await ownerFetch("/api/nova/work/central-product-directory");
-        if (result.error === "auth") { catalogStatus.textContent = "Sign in with your authorized AMICOR owner account first."; return; }
-        if (result.error) throw new Error(result.error);
+        if (result.error) { catalogStatus.textContent = ownerAuthMessage(result.error); return; }
         const data = result.data;
         const products = data?.products;
         if (data?.schema_version !== 1 || data.mode !== "read_only_product_directory" ||
@@ -801,13 +815,14 @@
     const agents = document.getElementById("enterprise-agents-output");
     const rev = document.getElementById("enterprise-revenue-division-output");
     const dev = document.getElementById("enterprise-development-division-output");
+    if (!requireOwnerAuthorized(out)) return;
     if (out) out.textContent = "Loading headquarters...";
     const result = await ownerFetch("/api/nova/work/enterprise/headquarters");
-    if (result.error === "auth") {
-      if (out) out.textContent = "Sign in with your authorized AMICOR owner account first.";
+    if (result.error) {
+      if (out) out.textContent = ownerAuthMessage(result.error);
       return;
     }
-    if (result.error || result.data?.fabricated !== false) {
+    if (result.data?.fabricated !== false || result.data?.owner_authentication_performed !== true) {
       if (out) out.textContent = "Headquarters unavailable.";
       return;
     }
@@ -854,13 +869,14 @@
 
   document.getElementById("enterprise-hq-ensure")?.addEventListener("click", async () => {
     const out = document.getElementById("enterprise-hq-output");
+    if (!requireOwnerAuthorized(out)) return;
     if (out) out.textContent = "Activating primary objective...";
     const result = await ownerFetch("/api/nova/work/enterprise/objectives/ensure-primary", { method: "POST", body: {} });
-    if (result.error === "auth") {
-      if (out) out.textContent = "Sign in with your authorized AMICOR owner account first.";
+    if (result.error) {
+      if (out) out.textContent = ownerAuthMessage(result.error);
       return;
     }
-    if (result.error || result.data?.creating_assignment_is_not_execution !== true) {
+    if (result.data?.creating_assignment_is_not_execution !== true) {
       if (out) out.textContent = "Objective activation unavailable.";
       return;
     }
@@ -870,14 +886,11 @@
   document.getElementById("enterprise-hq-refresh")?.addEventListener("click", () => { refreshHeadquarters().catch(() => {}); });
   document.getElementById("enterprise-ops-cycle")?.addEventListener("click", async () => {
     const out = document.getElementById("enterprise-hq-output");
+    if (!requireOwnerAuthorized(out)) return;
     if (out) out.textContent = "Running operations cycle...";
     const result = await ownerFetch("/api/nova/work/enterprise/ops-cycle", { method: "POST", body: {} });
-    if (result.error === "auth") {
-      if (out) out.textContent = "Sign in with your authorized AMICOR owner account first.";
-      return;
-    }
     if (result.error) {
-      if (out) out.textContent = "Operations cycle unavailable.";
+      if (out) out.textContent = ownerAuthMessage(result.error);
       return;
     }
     if (out) {
@@ -893,13 +906,14 @@
   });
   document.getElementById("enterprise-marketing-refresh")?.addEventListener("click", async () => {
     const out = document.getElementById("enterprise-marketing-output");
+    if (!requireOwnerAuthorized(out)) return;
     if (out) out.textContent = "Loading marketing command...";
     const result = await ownerFetch("/api/nova/work/enterprise/marketing");
-    if (result.error === "auth") {
-      if (out) out.textContent = "Sign in with your authorized AMICOR owner account first.";
+    if (result.error) {
+      if (out) out.textContent = ownerAuthMessage(result.error);
       return;
     }
-    if (result.error || result.data?.fabricated !== false) {
+    if (result.data?.fabricated !== false) {
       if (out) out.textContent = "Marketing command unavailable.";
       return;
     }
