@@ -276,6 +276,12 @@ def _owner_ops_store():
     return OwnerOpsStore(path)
 
 
+def _raise_owner_ops_unavailable(exc: Exception):
+    """Return credential-free 503 diagnostics for owner-ops storage failures."""
+    from app.core.nova.central_owner_ops import sanitize_owner_ops_error
+    raise HTTPException(status_code=503, detail=sanitize_owner_ops_error(exc)) from None
+
+
 def _owner_ops_execution_rows(user: UserContext):
     """Read-only Work & Revenue / Commerce Growth execution evidence for scheduler display.
 
@@ -371,8 +377,8 @@ def owner_ops_summary(user: UserContext = Depends(get_current_user_context)):
             execution_rows=execution_rows,
         )
         return {**payload, "owner_authentication_performed": True}
-    except Exception:
-        raise HTTPException(status_code=503, detail="Owner ops storage unavailable") from None
+    except Exception as exc:
+        _raise_owner_ops_unavailable(exc)
 
 
 @router.post("/owner-ops/scheduler-heartbeat")
@@ -394,8 +400,8 @@ def owner_ops_scheduler_heartbeat(user: UserContext = Depends(get_current_user_c
             "dispatch_authorized": False,
             "owner_refresh_is_not_worker_heartbeat": True,
         }
-    except Exception:
-        raise HTTPException(status_code=503, detail="Owner ops storage unavailable") from None
+    except Exception as exc:
+        _raise_owner_ops_unavailable(exc)
 
 
 @router.get("/owner-ops/comments")
@@ -405,8 +411,8 @@ def owner_ops_list_comments(user: UserContext = Depends(get_current_user_context
         store = _owner_ops_store()
         return {"schema_version": 1, "comments": store.list_comments(
             organization_id=str(user.organization_id), owner_user_id=str(user.user_id))}
-    except Exception:
-        raise HTTPException(status_code=503, detail="Owner ops storage unavailable") from None
+    except Exception as exc:
+        _raise_owner_ops_unavailable(exc)
 
 
 @router.post("/owner-ops/comments")
@@ -414,6 +420,9 @@ def owner_ops_create_comment(payload: dict, user: UserContext = Depends(get_curr
     _central_owner_gate(user)
     try:
         store = _owner_ops_store()
+    except Exception as exc:
+        _raise_owner_ops_unavailable(exc)
+    try:
         comment = store.create_comment(
             organization_id=str(user.organization_id), owner_user_id=str(user.user_id),
             product_id=payload.get("product_id"), body=payload.get("body"),
@@ -422,8 +431,8 @@ def owner_ops_create_comment(payload: dict, user: UserContext = Depends(get_curr
         return {"schema_version": 1, "comment": comment}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
-    except Exception:
-        raise HTTPException(status_code=503, detail="Owner ops storage unavailable") from None
+    except Exception as exc:
+        _raise_owner_ops_unavailable(exc)
 
 
 @router.get("/owner-ops/assignments")
@@ -433,8 +442,8 @@ def owner_ops_list_assignments(user: UserContext = Depends(get_current_user_cont
         store = _owner_ops_store()
         return {"schema_version": 1, "assignments": store.list_assignments(
             organization_id=str(user.organization_id), owner_user_id=str(user.user_id))}
-    except Exception:
-        raise HTTPException(status_code=503, detail="Owner ops storage unavailable") from None
+    except Exception as exc:
+        _raise_owner_ops_unavailable(exc)
 
 
 @router.post("/owner-ops/assignments")
@@ -442,17 +451,28 @@ def owner_ops_create_assignment(payload: dict, user: UserContext = Depends(get_c
     _central_owner_gate(user)
     try:
         store = _owner_ops_store()
+    except Exception as exc:
+        _raise_owner_ops_unavailable(exc)
+    try:
         assignment = store.create_assignment(
             organization_id=str(user.organization_id), owner_user_id=str(user.user_id),
             product_id=payload.get("product_id"), title=payload.get("title"),
             idempotency_key=payload.get("idempotency_key"),
             priority=payload.get("priority") or "normal", due_date=payload.get("due_date"),
+            objective_id=payload.get("objective_id"),
+            division=payload.get("division"),
+            task_scope=payload.get("task_scope"),
+            authorization_required=bool(payload.get("authorization_required")),
+            authorization_status=payload.get("authorization_status"),
+            spending_limit_cents=payload.get("spending_limit_cents"),
+            max_retries=int(payload.get("max_retries") or 0),
+            responsible_agent=payload.get("responsible_agent"),
         )
-        return {"schema_version": 1, "assignment": assignment}
+        return {"schema_version": 1, "assignment": assignment, "execution_claimed": False}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
-    except Exception:
-        raise HTTPException(status_code=503, detail="Owner ops storage unavailable") from None
+    except Exception as exc:
+        _raise_owner_ops_unavailable(exc)
 
 
 @router.patch("/owner-ops/assignments/{assignment_id}")
@@ -460,17 +480,23 @@ def owner_ops_patch_assignment(assignment_id: str, payload: dict, user: UserCont
     _central_owner_gate(user)
     try:
         store = _owner_ops_store()
+    except Exception as exc:
+        _raise_owner_ops_unavailable(exc)
+    try:
         assignment = store.update_assignment(
             organization_id=str(user.organization_id), owner_user_id=str(user.user_id),
             assignment_id=assignment_id, status=payload.get("status"), priority=payload.get("priority"),
             due_date=payload.get("due_date"), agent_status=payload.get("agent_status"),
             progress_pct=payload.get("progress_pct"), evidence_refs=payload.get("evidence_refs"),
+            authorization_status=payload.get("authorization_status"),
+            failure_reason=payload.get("failure_reason"),
+            result_evidence=payload.get("result_evidence"),
         )
-        return {"schema_version": 1, "assignment": assignment}
+        return {"schema_version": 1, "assignment": assignment, "execution_claimed": False}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
-    except Exception:
-        raise HTTPException(status_code=503, detail="Owner ops storage unavailable") from None
+    except Exception as exc:
+        _raise_owner_ops_unavailable(exc)
 
 
 @router.get("/owner-ops/audit")
@@ -479,27 +505,328 @@ def owner_ops_audit(user: UserContext = Depends(get_current_user_context)):
     try:
         store = _owner_ops_store()
         return {"schema_version": 1, "events": store.list_audit(organization_id=str(user.organization_id))}
-    except Exception:
-        raise HTTPException(status_code=503, detail="Owner ops storage unavailable") from None
+    except Exception as exc:
+        _raise_owner_ops_unavailable(exc)
 
 
 @router.post("/owner-ops/scheduler-control")
 def owner_ops_scheduler_control(payload: dict, user: UserContext = Depends(get_current_user_context)):
-    """Record pause/resume only. Never dispatches workers."""
+    """Record pause/resume only. Never dispatches workers unless explicit env enables cycle."""
     _central_owner_gate(user)
-    if payload.get("dispatch") is True:
+    if payload.get("dispatch") is True and os.getenv("NOVA_CENTRAL_DISPATCH_ENABLED") != "true":
         raise HTTPException(status_code=400, detail="Dispatch is not authorized")
     try:
         store = _owner_ops_store()
+    except Exception as exc:
+        _raise_owner_ops_unavailable(exc)
+    try:
         state = store.set_scheduler(
             organization_id=str(user.organization_id), actor_user_id=str(user.user_id),
             paused=bool(payload.get("paused")), next_run_at=payload.get("next_run_at"),
         )
-        return {"schema_version": 1, **state, "dispatch_authorized": False}
+        return {
+            "schema_version": 1,
+            **state,
+            "dispatch_authorized": os.getenv("NOVA_CENTRAL_DISPATCH_ENABLED") == "true",
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    except Exception as exc:
+        _raise_owner_ops_unavailable(exc)
+
+
+@router.get("/enterprise/agent-registry")
+def enterprise_agent_registry(user: UserContext = Depends(get_current_user_context)):
+    _central_owner_gate(user, require_user_id=False)
+    from app.core.nova.central_agent_registry import build_agent_connection_report
+    return {**build_agent_connection_report(), "owner_authentication_performed": True}
+
+
+@router.get("/enterprise/objectives")
+def enterprise_list_objectives(user: UserContext = Depends(get_current_user_context)):
+    _central_owner_gate(user)
+    try:
+        store = _owner_ops_store()
+        return {
+            "schema_version": 1,
+            "objectives": store.list_objectives(
+                organization_id=str(user.organization_id), owner_user_id=str(user.user_id),
+            ),
+        }
+    except Exception:
+        raise HTTPException(status_code=503, detail="Owner ops storage unavailable") from None
+
+
+@router.post("/enterprise/objectives/ensure-primary")
+def enterprise_ensure_primary_objective(user: UserContext = Depends(get_current_user_context)):
+    """Persist Dec 31 paying-customer objective and materialize both divisions."""
+    _central_owner_gate(user)
+    try:
+        from app.core.nova.central_customer_acquisition import ensure_pipeline, pipeline_report
+        from app.core.nova.central_executive_engine import (
+            build_operational_plan,
+            ensure_primary_objective,
+            materialize_division_assignments,
+            objective_progress_from_evidence,
+        )
+        store = _owner_ops_store()
+        org = str(user.organization_id)
+        uid = str(user.user_id)
+        objective = ensure_primary_objective(store, organization_id=org, owner_user_id=uid)
+        created = materialize_division_assignments(
+            store, organization_id=org, owner_user_id=uid, objective_id=objective["id"],
+        )
+        pipeline = ensure_pipeline(
+            store, organization_id=org, owner_user_id=uid, objective_id=objective["id"],
+        )
+        assignments = store.list_assignments(organization_id=org, owner_user_id=uid, limit=100)
+        return {
+            "schema_version": 1,
+            "objective": objective,
+            "plan": build_operational_plan(),
+            "assignments_created": created,
+            "acquisition": pipeline_report(pipeline, payments_verified=None),
+            "progress": objective_progress_from_evidence(
+                verified_paying_customers=None, assignments=assignments,
+            ),
+            "creating_assignment_is_not_execution": True,
+            "dispatch_authorized": os.getenv("NOVA_CENTRAL_DISPATCH_ENABLED") == "true",
+        }
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
     except Exception:
         raise HTTPException(status_code=503, detail="Owner ops storage unavailable") from None
+
+
+@router.get("/enterprise/acquisition")
+def enterprise_acquisition(user: UserContext = Depends(get_current_user_context)):
+    _central_owner_gate(user)
+    try:
+        from app.core.nova.central_customer_acquisition import pipeline_report
+        from app.core.nova.central_executive_engine import PRIMARY_OBJECTIVE_KEY
+        store = _owner_ops_store()
+        objective = store.get_objective_by_key(
+            organization_id=str(user.organization_id),
+            idempotency_key=PRIMARY_OBJECTIVE_KEY,
+        )
+        pipeline = None
+        if objective:
+            pipeline = store.get_acquisition_pipeline(
+                organization_id=str(user.organization_id),
+                objective_id=objective["id"],
+            )
+        return {
+            "schema_version": 1,
+            "objective": objective,
+            "acquisition": pipeline_report(pipeline, payments_verified=None),
+            "fabricated": False,
+        }
+    except Exception:
+        raise HTTPException(status_code=503, detail="Owner ops storage unavailable") from None
+
+
+@router.post("/enterprise/acquisition/advance")
+def enterprise_acquisition_advance(payload: dict, user: UserContext = Depends(get_current_user_context)):
+    _central_owner_gate(user)
+    try:
+        from app.core.nova.central_customer_acquisition import advance_pipeline, pipeline_report
+        store = _owner_ops_store()
+        pipeline = advance_pipeline(
+            store,
+            organization_id=str(user.organization_id),
+            owner_user_id=str(user.user_id),
+            pipeline_id=payload.get("pipeline_id"),
+            to_stage=int(payload.get("to_stage")),
+            evidence=payload.get("evidence"),
+            prospect_ref=payload.get("prospect_ref"),
+            product_id=payload.get("product_id"),
+            require_owner_authorization=bool(payload.get("require_owner_authorization")),
+            authorization_granted=bool(payload.get("authorization_granted")),
+        )
+        return {
+            "schema_version": 1,
+            "pipeline": pipeline,
+            "acquisition": pipeline_report(pipeline, payments_verified=None),
+            "fabricated": False,
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    except Exception:
+        raise HTTPException(status_code=503, detail="Owner ops storage unavailable") from None
+
+
+@router.get("/enterprise/marketing")
+def enterprise_marketing(user: UserContext = Depends(get_current_user_context)):
+    _central_owner_gate(user)
+    try:
+        from app.core.nova.central_marketing_command import marketing_report
+        store = _owner_ops_store()
+        return {
+            **marketing_report(
+                store,
+                organization_id=str(user.organization_id),
+                owner_user_id=str(user.user_id),
+            ),
+            "owner_authentication_performed": True,
+        }
+    except Exception:
+        raise HTTPException(status_code=503, detail="Owner ops storage unavailable") from None
+
+
+@router.post("/enterprise/marketing/propose")
+def enterprise_marketing_propose(payload: dict, user: UserContext = Depends(get_current_user_context)):
+    _central_owner_gate(user)
+    try:
+        from app.core.nova.central_marketing_command import propose_campaign
+        store = _owner_ops_store()
+        campaign = propose_campaign(
+            store,
+            organization_id=str(user.organization_id),
+            owner_user_id=str(user.user_id),
+            channel=payload.get("channel"),
+            title=payload.get("title"),
+            budget_cents=int(payload.get("budget_cents") or 0),
+            conversion_goal=payload.get("conversion_goal") or "Qualified inquiry",
+            idempotency_key=payload.get("idempotency_key"),
+        )
+        return {"schema_version": 1, "campaign": campaign, "paid_activation_performed": False}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    except Exception:
+        raise HTTPException(status_code=503, detail="Owner ops storage unavailable") from None
+
+
+@router.post("/enterprise/assignments/{assignment_id}/acknowledge")
+def enterprise_acknowledge_assignment(
+    assignment_id: str, payload: dict, user: UserContext = Depends(get_current_user_context),
+):
+    _central_owner_gate(user)
+    try:
+        from app.core.nova.central_assignment_dispatch import acknowledge_assignment
+        store = _owner_ops_store()
+        result = acknowledge_assignment(
+            store,
+            organization_id=str(user.organization_id),
+            owner_user_id=str(user.user_id),
+            assignment_id=assignment_id,
+            agent_id=payload.get("agent_id"),
+        )
+        return {"schema_version": 1, **result}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    except Exception:
+        raise HTTPException(status_code=503, detail="Owner ops storage unavailable") from None
+
+
+@router.post("/enterprise/assignments/{assignment_id}/execute")
+def enterprise_execute_assignment(
+    assignment_id: str, payload: dict | None = None, user: UserContext = Depends(get_current_user_context),
+):
+    _central_owner_gate(user)
+    try:
+        from app.core.nova.central_assignment_dispatch import execute_assignment
+        store = _owner_ops_store()
+        # Optional owner authorization stamp before execute.
+        if payload and payload.get("authorization_status") == "approved":
+            store.update_assignment(
+                organization_id=str(user.organization_id),
+                owner_user_id=str(user.user_id),
+                assignment_id=assignment_id,
+                authorization_status="approved",
+            )
+        result = execute_assignment(
+            store,
+            organization_id=str(user.organization_id),
+            owner_user_id=str(user.user_id),
+            assignment_id=assignment_id,
+        )
+        return {"schema_version": 1, **result}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    except Exception:
+        raise HTTPException(status_code=503, detail="Owner ops storage unavailable") from None
+
+
+@router.post("/enterprise/ops-cycle")
+def enterprise_ops_cycle(user: UserContext = Depends(get_current_user_context)):
+    """One headquarters operations tick; reuses existing durable store and scheduler gates."""
+    _central_owner_gate(user)
+    try:
+        from app.core.nova.central_ops_cycle import run_ops_cycle
+        store = _owner_ops_store()
+        result = run_ops_cycle(
+            store,
+            organization_id=str(user.organization_id),
+            owner_user_id=str(user.user_id),
+        )
+        return {"schema_version": 1, **result}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    except Exception:
+        raise HTTPException(status_code=503, detail="Owner ops storage unavailable") from None
+
+
+@router.get("/enterprise/headquarters")
+def enterprise_headquarters(user: UserContext = Depends(get_current_user_context)):
+    """Owner command-center rollup from genuine stored evidence only."""
+    _central_owner_gate(user)
+    try:
+        from app.core.nova.central_agent_registry import build_agent_connection_report
+        from app.core.nova.central_customer_acquisition import pipeline_report
+        from app.core.nova.central_executive_engine import (
+            PRIMARY_OBJECTIVE_KEY,
+            objective_progress_from_evidence,
+        )
+        from app.core.nova.central_marketing_command import marketing_report
+        from app.core.nova.central_revenue_channels import revenue_division_connections
+        store = _owner_ops_store()
+        org = str(user.organization_id)
+        uid = str(user.user_id)
+        summary = store.summary(
+            organization_id=org,
+            owner_user_id=uid,
+            execution_rows=_owner_ops_execution_rows(user),
+        )
+        objective = store.get_objective_by_key(
+            organization_id=org, idempotency_key=PRIMARY_OBJECTIVE_KEY,
+        )
+        pipeline = None
+        if objective:
+            pipeline = store.get_acquisition_pipeline(
+                organization_id=org, objective_id=objective["id"],
+            )
+        return {
+            "schema_version": 1,
+            "enterprise_engine_version": 2,
+            "mode": "enterprise_headquarters",
+            "objective": objective,
+            "progress": objective_progress_from_evidence(
+                verified_paying_customers=None,
+                assignments=summary.get("assignments") or [],
+            ),
+            "acquisition": pipeline_report(pipeline, payments_verified=None),
+            "marketing": marketing_report(store, organization_id=org, owner_user_id=uid),
+            "revenue_division": revenue_division_connections(),
+            "agents": build_agent_connection_report(),
+            "owner_ops": summary,
+            "genuine_customers_acquired": None,
+            "verified_payments": None,
+            "verified_revenue": None,
+            "fabricated": False,
+            "owner_authentication_performed": True,
+        }
+    except Exception:
+        raise HTTPException(status_code=503, detail="Owner ops storage unavailable") from None
+
+
+@router.get("/enterprise/revenue-division")
+def enterprise_revenue_division(user: UserContext = Depends(get_current_user_context)):
+    _central_owner_gate(user, require_user_id=False)
+    from app.core.nova.central_revenue_channels import revenue_division_connections
+    return {
+        **revenue_division_connections(),
+        "owner_authentication_performed": True,
+    }
 
 
 @router.get("/agent-handoff-rehearsal")
