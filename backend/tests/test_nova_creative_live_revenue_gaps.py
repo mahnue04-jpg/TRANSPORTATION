@@ -266,3 +266,44 @@ def test_stripe_sdk_objects_normalize_to_plain_dicts():
     assert _stripe_value_to_dict({"plain": True}) == {"plain": True}
     assert _stripe_attr({"id": "cs_test"}, "id") == "cs_test"
     assert _stripe_attr(type("Obj", (), {"id": "cs_obj"})(), "id") == "cs_obj"
+
+
+def test_complete_unpaid_session_does_not_fulfill():
+    reset_studio_orders_for_tests()
+    set_studio_stripe_override(FakeStudioStripeClient())
+    try:
+        started = create_studio_checkout_order(
+            owner_id="owner-unpaid", project_id="proj-unpaid",
+            success_url="https://example.test/success",
+            cancel_url="https://example.test/cancel",
+            estimated_render_cost_usd=1.0,
+        )
+        order_id = started["order"]["id"]
+        result = process_studio_webhook({
+            "id": "evt_unpaid_regression",
+            "type": "checkout.session.completed",
+            "data": {"object": {
+                "id": started["checkout"]["id"],
+                "status": "complete", "payment_status": "unpaid",
+                "client_reference_id": order_id,
+            }},
+        })
+        assert result["result"] == "awaiting_payment"
+        assert get_studio_order(order_id, owner_id="owner-unpaid")["status"] != "paid"
+    finally:
+        set_studio_stripe_override(None)
+        reset_studio_orders_for_tests()
+
+
+def test_webhook_sdk_failure_is_retryable(monkeypatch):
+    import stripe
+    import pytest
+    from app.core.nova.creative_studio.studio_checkout import StudioCheckoutError
+    set_studio_stripe_override(None)
+    monkeypatch.setenv("STRIPE_NOVA_CREATIVE_WEBHOOK_SECRET", "whsec_fixture")
+    def fail(*args, **kwargs):
+        raise RuntimeError("fixture")
+    monkeypatch.setattr(stripe.Webhook, "construct_event", fail)
+    with pytest.raises(StudioCheckoutError) as exc:
+        verify_studio_webhook(b'{}', "fixture")
+    assert exc.value.status_code == 503
