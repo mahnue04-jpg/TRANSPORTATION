@@ -8,7 +8,7 @@ America/Chicago — 2026-12-11
 | --- | --- |
 | Open / mergeable | Yes (`mergeable_state=clean`) |
 | CI | Passed (Commerce/Growth + Render diagnostic + Cloudflare Pages) |
-| Package tip (after Neon/auth merge) | `503e94ebe1cd18865b67ef8249806cfd62ae927f` |
+| Deploy package pin (immutable) | `18b5cc56b32b05420cc4f05232558e31d1e79ac2` |
 | Base | `cursor/uid-enterprise-backend-8d4b` |
 | Bugbot | Neutral (usage limit) |
 
@@ -24,7 +24,7 @@ America/Chicago — 2026-12-11
 ### Overlay release branch / commit
 
 - Staging branch: `cursor/nova-central-enterprise-hq-pin-03f6`
-- `build.sh` `package_commit=503e94ebe1cd18865b67ef8249806cfd62ae927f`
+- `build.sh` `package_commit=18b5cc56b32b05420cc4f05232558e31d1e79ac2`
 - Preserve rollback: staging `a5090d16` / Render `dep-dc31sggn74is73e4bvi0`
 
 ### Render Manual Deploy
@@ -33,7 +33,7 @@ America/Chicago — 2026-12-11
 2. **Build Command:** `./build.sh`
 3. **Start Command:** `./start.sh`
 4. Manual Deploy once env + SQL below are ready.
-5. Confirm deploy logs print `UID_PACKAGE_PINNED commit=503e94ebe1cd18865b67ef8249806cfd62ae927f`.
+5. Confirm deploy logs print `UID_PACKAGE_PINNED commit=18b5cc56b32b05420cc4f05232558e31d1e79ac2`.
 
 ## PostgreSQL (Neon) acceptance
 
