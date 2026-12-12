@@ -1,4 +1,5 @@
 import { toClientError } from "../../../../lib/errors.js";
+import { enforceMachineRateLimit } from "../../../../lib/machine-rate-limit.js";
 import { diagnoseEnterpriseLink } from "../../../../lib/pilot-store.js";
 
 export const dynamic = "force-dynamic";
@@ -24,6 +25,8 @@ function cronAuthorized(request) {
 }
 
 async function handle(request) {
+  const limited = enforceMachineRateLimit(request, "enterprise-sync");
+  if (limited) return limited;
   if (!cronAuthorized(request)) {
     return Response.json({ error: "cron_unauthorized" }, { status: 401 });
   }

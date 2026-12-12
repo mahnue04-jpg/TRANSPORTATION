@@ -38,6 +38,16 @@ export async function GET(request) {
       customer_contact_authorized: outreachAuth,
       billing_authorized: liveAuth,
       kill_switch: killSwitchEngaged(),
+      // Enrollment: existing tenants always OK; new tenants need allowlist in production.
+      owner_email_allowlist_configured: Boolean(
+        (
+          process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST ||
+          process.env.NOVA_GROWTH_ALLOWED_OWNER_EMAILS ||
+          ""
+        ).trim(),
+      ),
+      open_enrollment_explicit: process.env.NOVA_GROWTH_ALLOW_OPEN_ENROLLMENT === "1",
+      new_tenant_enrollment_locked_in_production: process.env.NODE_ENV === "production",
     };
   });
 }

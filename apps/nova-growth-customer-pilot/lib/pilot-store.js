@@ -72,10 +72,43 @@ async function addActivity(orgId, kind, title, detail = {}) {
   );
 }
 
+/**
+ * New tenant enrollment gate for Public readiness.
+ * Existing owner_sub rows always continue. New inserts require either:
+ * - NOVA_GROWTH_ALLOW_OPEN_ENROLLMENT=1 (explicit open — not for Public AMICOR), or
+ * - email on NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST, or
+ * - non-production with empty allowlist (unit tests / local).
+ * Production with empty allowlist rejects new enrollment (AMICOR ops stay closed).
+ */
+export function enrollmentAuthorizedForNewTenant(identity) {
+  if (process.env.NOVA_GROWTH_ALLOW_OPEN_ENROLLMENT === "1") return true;
+  const raw = (
+    process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST ||
+    process.env.NOVA_GROWTH_ALLOWED_OWNER_EMAILS ||
+    ""
+  ).trim();
+  const email = String(identity?.email || "")
+    .trim()
+    .toLowerCase();
+  if (raw) {
+    const allowed = raw
+      .split(/[,;\s]+/)
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    return Boolean(email) && allowed.includes(email);
+  }
+  // No allowlist configured: lock in production; allow in test/dev for unit suites.
+  if (process.env.NODE_ENV === "production") return false;
+  return true;
+}
+
 export async function ensureAccount(identity) {
   const ownerSub = identity.sub;
   const existing = await sql(`select * from pilot_accounts where owner_sub = $1`, [ownerSub]);
   if (existing[0]) return existing[0];
+  if (!enrollmentAuthorizedForNewTenant(identity)) {
+    throw exposeError("enrollment_not_authorized", 403);
+  }
   const org = orgIdFor(ownerSub);
   const rows = await sql(
     `insert into pilot_accounts (owner_sub, org_id, business_name)
