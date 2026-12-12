@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from fastapi import HTTPException
 from starlette.requests import Request
@@ -16,6 +18,7 @@ from app.core.nova.growth_enterprise_s2s import (
     SERVICE_HEADER,
     expected_nova_growth_service_token,
     normalize_service_token,
+    service_auth_metadata,
     try_nova_growth_service_user,
 )
 
@@ -37,17 +40,49 @@ def _request(headers: dict[str, str]) -> Request:
     return Request(scope)
 
 
-def test_normalize_strips_quotes_and_bom():
+def test_normalize_strips_quotes_bom_and_embedded_crlf():
     assert normalize_service_token('  "abc-token"  ') == "abc-token"
     assert normalize_service_token("\ufeffabc-token") == "abc-token"
-    assert normalize_service_token("abc\ntoken") == ""
+    # Embedded CR/LF from secret managers must not wipe a configured token.
+    assert normalize_service_token("abc\ntoken") == "abctoken"
+    assert normalize_service_token("abc-token\r\n") == "abc-token"
 
 
 def test_service_token_absent_returns_none(monkeypatch):
     monkeypatch.delenv("NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN", raising=False)
     monkeypatch.delenv("NOVA_ENTERPRISE_SERVICE_TOKEN", raising=False)
+    monkeypatch.delenv("NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN_FILE", raising=False)
+    monkeypatch.delenv("NOVA_ENTERPRISE_SERVICE_TOKEN_FILE", raising=False)
     assert expected_nova_growth_service_token() == ""
     assert try_nova_growth_service_user(_request({})) is None
+
+
+def test_empty_env_falls_through_to_secret_file(monkeypatch, tmp_path):
+    secret = tmp_path / "NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN"
+    secret.write_text("file-s2s-token-abcdef\n", encoding="utf-8")
+    monkeypatch.setenv("NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN", "   ")
+    monkeypatch.setenv("NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN_FILE", str(secret))
+    monkeypatch.setenv("NOVA_GROWTH_ENTERPRISE_ORG_ID", "org-test-1")
+    assert expected_nova_growth_service_token() == "file-s2s-token-abcdef"
+    meta = service_auth_metadata()
+    assert meta["configured"] is True
+    assert meta["expected_len"] > 0
+    assert meta["token_source_kind"] == "token_file_env"
+    assert meta["normalize_status"] == "ok"
+
+
+def test_auth_metadata_reports_missing_without_secrets(monkeypatch):
+    monkeypatch.delenv("NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN", raising=False)
+    monkeypatch.delenv("NOVA_ENTERPRISE_SERVICE_TOKEN", raising=False)
+    monkeypatch.delenv("NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN_FILE", raising=False)
+    monkeypatch.delenv("NOVA_ENTERPRISE_SERVICE_TOKEN_FILE", raising=False)
+    meta = service_auth_metadata()
+    assert meta["configured"] is False
+    assert meta["expected_len"] == 0
+    assert meta["normalize_status"] == "missing"
+    dumped = json.dumps(meta)
+    assert "file-s2s" not in dumped
+    assert "abcdef" not in dumped
 
 
 def test_service_token_match_returns_readonly_context(monkeypatch):

@@ -21,6 +21,16 @@ from typing import Any, AsyncIterator, cast
 from urllib.parse import urlparse
 from zipfile import BadZipFile
 
+# Blank dotenv placeholders must not mask Render secret-file / runtime sources.
+# load_dotenv(override=False) will not overwrite a real env value, but it can
+# introduce empty keys when the process env omitted them entirely.
+for _growth_s2s_key in (
+    "NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN",
+    "NOVA_ENTERPRISE_SERVICE_TOKEN",
+):
+    if _growth_s2s_key in os.environ and not str(os.environ.get(_growth_s2s_key) or "").strip():
+        del os.environ[_growth_s2s_key]
+
 from fastapi import FastAPI, UploadFile, File, HTTPException, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -442,7 +452,12 @@ app.add_middleware(
     allow_origins=_allowed_origins(), # type: ignore
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization", "X-Request-ID"],
+    allow_headers=[
+        "Content-Type",
+        "Authorization",
+        "X-Request-ID",
+        "X-Amicor-Nova-Growth-Service-Token",
+    ],
 )
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(RequestTracingMiddleware)
