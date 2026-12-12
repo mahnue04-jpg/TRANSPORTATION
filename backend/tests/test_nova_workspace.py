@@ -61,7 +61,10 @@ def test_nova_workspace_route_loads(client: TestClient) -> None:
     assert "Nova Workspace" in response.text
     assert "Mrs. Nova Brain" in response.text
     assert "ops-shell.js" not in response.text
-    assert 'src="/static/nova-workspace/workspace.js?v=20261210.2"' in response.text
+    assert 'src="/static/nova-workspace/workspace.js?v=20261212.1"' in response.text
+    assert 'src="/static/nova-workspace/owner-account-status.js?v=20261212.1"' in response.text
+    assert 'id="owner-account-status"' in response.text
+    assert 'href="/nova/workspace/sign-in"' in response.text
     assert "Health ISF Workspace" not in response.text
 
 
