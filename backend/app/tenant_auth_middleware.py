@@ -48,6 +48,17 @@ class TenantAuthValidationMiddleware(BaseHTTPMiddleware):
         if request.method.upper() == "POST" and path in PUBLIC_HEALTH_ISF_PATHS:
             return await call_next(request) # type: ignore
 
+        # Nova Growth S2S uses an opaque service header (not a JWT). Allow the
+        # enterprise dashboard route to authenticate inside the handler.
+        growth_service = (
+            request.headers.get("X-Amicor-Nova-Growth-Service-Token")
+            or request.headers.get("x-amicor-nova-growth-service-token")
+            or ""
+        ).strip()
+        if growth_service and path.rstrip("/").endswith("/enterprise/dashboard"):
+            request.state.auth_context = {"nova_growth_service": True}
+            return await call_next(request) # type: ignore
+
         driver_session = (
             request.headers.get("X-Driver-Session-Token")
             or request.headers.get("x-driver-session-token")
