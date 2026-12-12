@@ -720,12 +720,28 @@ def enterprise_nova_growth_self_check(db: Session = Depends(get_db)):
     from app.core.nova.growth_enterprise_s2s import (  # type: ignore
         SERVICE_HEADER,
         expected_nova_growth_service_token,
+        resolve_service_org_diagnostics,
         service_auth_metadata,
         try_nova_growth_service_user,
     )
     from app.modules.health_isf.routes import _build_enterprise_dashboard_payload  # type: ignore
 
     meta = service_auth_metadata()
+    org_diag = resolve_service_org_diagnostics(db)
+    dependency_audit = {
+        "service_token_configured": bool(meta.get("configured")),
+        "service_token_normalize_ok": meta.get("normalize_status") == "ok",
+        "organization_resolved": bool(org_diag.get("resolved")),
+        "organization_source": org_diag.get("resolution_source"),
+        "organization_matched_code": org_diag.get("matched_code"),
+        "ops_report_present": bool((meta.get("growth_ops_echo") or {}).get("ops_report_present")),
+        "enterprise_grants_growth_stripe_live": False,
+        "enterprise_grants_automatic_outreach": False,
+        "growth_stripe_live_echo": bool((meta.get("growth_ops_echo") or {}).get("stripe_live_authorized")),
+        "growth_automatic_outreach_echo": bool(
+            (meta.get("growth_ops_echo") or {}).get("automatic_outreach_authorized")
+        ),
+    }
     token = expected_nova_growth_service_token()
     if not token:
         return JSONResponse(
@@ -735,6 +751,8 @@ def enterprise_nova_growth_self_check(db: Session = Depends(get_db)):
                 "http_equivalent": 503,
                 "code": "service_token_not_configured",
                 "service_auth": meta,
+                "org_scope": org_diag,
+                "dependency_audit": dependency_audit,
             },
         )
 
@@ -762,7 +780,10 @@ def enterprise_nova_growth_self_check(db: Session = Depends(get_db)):
                 "ok": False,
                 "http_equivalent": exc.status_code,
                 "code": detail.get("code") if isinstance(detail, dict) else "service_auth_failed",
+                "detail": detail if isinstance(detail, dict) else {"message": str(detail)},
                 "service_auth": meta,
+                "org_scope": org_diag,
+                "dependency_audit": dependency_audit,
             },
         )
 
@@ -774,6 +795,8 @@ def enterprise_nova_growth_self_check(db: Session = Depends(get_db)):
                 "http_equivalent": 401,
                 "code": "service_auth_unavailable",
                 "service_auth": meta,
+                "org_scope": org_diag,
+                "dependency_audit": dependency_audit,
             },
         )
 
@@ -782,11 +805,21 @@ def enterprise_nova_growth_self_check(db: Session = Depends(get_db)):
     if not isinstance(nova_growth, dict):
         nova_growth = {}
 
+    dependency_audit["organization_resolved"] = True
+    dependency_audit["dashboard_payload_ok"] = True
+    dependency_audit["nova_growth_connected"] = bool(nova_growth.get("connected"))
+    dependency_audit["operations_linked"] = bool(nova_growth.get("operations_linked"))
+
     return {
         "ok": True,
         "http_equivalent": 200,
         "auth_mode": "nova_growth_service_token",
         "organization_id_present": bool(service_user.organization_id),
+        "org_scope": {
+            **org_diag,
+            "resolved": True,
+            "resolution_source": org_diag.get("resolution_source") or "health_isf",
+        },
         "nova_growth": {
             "connected": bool(nova_growth.get("connected")),
             "source": nova_growth.get("source"),
@@ -797,7 +830,22 @@ def enterprise_nova_growth_self_check(db: Session = Depends(get_db)):
             "automatic_outreach_authorized": bool(nova_growth.get("automatic_outreach_authorized")),
             "operations_received_at": nova_growth.get("operations_received_at"),
             "pilot_url": nova_growth.get("pilot_url"),
+            "operations_summary": {
+                "genuine_prospects": (nova_growth.get("operations") or {}).get("genuine_prospects")
+                if isinstance(nova_growth.get("operations"), dict)
+                else None,
+                "autonomous_runs": (nova_growth.get("operations") or {}).get("autonomous_runs")
+                if isinstance(nova_growth.get("operations"), dict)
+                else None,
+                "followups_queued": (nova_growth.get("operations") or {}).get("followups_queued")
+                if isinstance(nova_growth.get("operations"), dict)
+                else None,
+                "qualified_buyers": (nova_growth.get("operations") or {}).get("qualified_buyers")
+                if isinstance(nova_growth.get("operations"), dict)
+                else None,
+            },
         },
+        "dependency_audit": dependency_audit,
         "service_auth": meta,
     }
 
