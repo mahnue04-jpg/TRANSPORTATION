@@ -1,0 +1,94 @@
+name: Central Intelligence UID package
+on:
+  pull_request:
+    branches: [main, feature/nova-commerce-growth-foundation-20261203]
+    paths:
+      - 'backend/static/nova-workspace/**'
+      - 'backend/app/core/nova/central_owner_ops.py'
+      - 'backend/app/core/nova/central_scheduler_evidence.py'
+      - 'backend/app/core/nova/central_product_catalog.py'
+      - 'backend/app/core/nova/central_stripe_snapshot.py'
+      - 'backend/app/core/nova/central_agent_registry.py'
+      - 'backend/app/core/nova/central_executive_engine.py'
+      - 'backend/app/core/nova/central_customer_acquisition.py'
+      - 'backend/app/core/nova/central_marketing_command.py'
+      - 'backend/app/core/nova/central_assignment_dispatch.py'
+      - 'backend/app/core/nova/central_ops_cycle.py'
+      - 'backend/app/core/nova/central_unified_command.py'
+      - 'backend/app/core/nova/commerce_growth_sam.py'
+      - 'backend/app/core/nova/commerce_growth_scheduler.py'
+      - 'backend/app/core/nova/work_revenue/router.py'
+      - 'backend/app/core/nova/central_*.py'
+      - 'backend/tests/test_nova_central_*.py'
+      - '.github/workflows/central-intelligence-uid.yml'
+      - '.github/workflows/central-owner-activity.yml'
+  push:
+    branches: [cursor/unified-intelligence-dashboard-frontend-8d4b, cursor/unified-intelligence-dashboard-8d4b, cursor/uid-enterprise-backend-8d4b, cursor/enterprise-master-completion-8d4b]
+permissions:
+  contents: read
+jobs:
+  uid-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: node --check backend/static/nova-workspace/central-owner-activity.js
+      - run: node --check backend/static/nova-workspace/workspace.js
+      - run: node --check backend/static/nova-workspace/owner-account-status.js
+      - run: node --check backend/static/nova-workspace/staging-owner-sign-in.js
+      - run: node --test backend/static/nova-workspace/central-owner-activity.test.cjs
+      - run: node --test backend/static/nova-workspace/owner-account-status.test.cjs
+      - run: node --test backend/static/nova-workspace/staging-owner-sign-in.test.cjs
+      - run: |
+          grep -F 'Unified Intelligence Dashboard' backend/static/nova-workspace/index.html
+          grep -F 'VoiceLedger Personal' backend/static/nova-workspace/index.html
+          grep -F 'enterprise-stripe-refresh' backend/static/nova-workspace/index.html
+          grep -F 'owner-ops-comment-form' backend/static/nova-workspace/index.html
+          grep -F 'owner-account-status' backend/static/nova-workspace/index.html
+          grep -F '/nova/workspace/sign-in' backend/static/nova-workspace/index.html
+          grep -F 'workspace.js?v=20261212.1' backend/static/nova-workspace/index.html
+          grep -F 'owner-account-status.js?v=20261212.1' backend/static/nova-workspace/index.html
+          grep -F 'AbortController' backend/static/nova-workspace/workspace.js
+          grep -F 'AbortController' backend/static/nova-workspace/staging-owner-sign-in.js
+          grep -F 'Signing in…' backend/static/nova-workspace/workspace.js
+          grep -F 'Signing in…' backend/static/nova-workspace/staging-owner-sign-in.js
+      - run: python -m pip install pytest==8.3.5
+      - name: Run isolated Central Intelligence regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          isolated="$(mktemp -d)"
+          mkdir -p "$isolated/app/core/nova" "$isolated/tests"
+          printf '' > "$isolated/app/__init__.py"
+          printf '' > "$isolated/app/core/__init__.py"
+          printf '' > "$isolated/app/core/nova/__init__.py"
+          cp backend/app/core/nova/central_owner_ops.py \
+             backend/app/core/nova/central_scheduler_evidence.py \
+             backend/app/core/nova/central_product_catalog.py \
+             backend/app/core/nova/central_stripe_snapshot.py \
+             backend/app/core/nova/central_agent_registry.py \
+             backend/app/core/nova/central_executive_engine.py \
+             backend/app/core/nova/central_customer_acquisition.py \
+             backend/app/core/nova/central_marketing_command.py \
+             backend/app/core/nova/central_assignment_dispatch.py \
+             backend/app/core/nova/central_ops_cycle.py \
+             backend/app/core/nova/central_unified_command.py \
+             backend/app/core/nova/central_revenue_channels.py \
+             backend/app/core/nova/commerce_growth_stripe_read.py \
+             backend/app/core/nova/commerce_growth_sam.py \
+             "$isolated/app/core/nova/"
+          cp backend/tests/test_nova_central_*.py "$isolated/tests/"
+          # FastAPI-mounted Neon route tests are not part of the isolated package suite.
+          rm -f "$isolated/tests/test_nova_central_owner_ops_postgres.py"
+          cd "$isolated"
+          PYTHONPATH="$isolated" python -m pytest -q tests
+      - run: |
+          grep -F 'enterprise-hq' backend/static/nova-workspace/index.html
+          grep -F 'Business Objectives' backend/static/nova-workspace/index.html
+          grep -F 'enterprise/headquarters' backend/static/nova-workspace/central-owner-activity.js
