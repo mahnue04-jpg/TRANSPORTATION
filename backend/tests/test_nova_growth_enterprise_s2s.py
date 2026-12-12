@@ -19,6 +19,7 @@ from app.core.nova.growth_enterprise_s2s import (
     expected_nova_growth_service_token,
     normalize_service_token,
     service_auth_metadata,
+    token_fingerprint,
     try_nova_growth_service_user,
 )
 
@@ -79,10 +80,26 @@ def test_auth_metadata_reports_missing_without_secrets(monkeypatch):
     meta = service_auth_metadata()
     assert meta["configured"] is False
     assert meta["expected_len"] == 0
+    assert meta["expected_token_fingerprint"] == ""
     assert meta["normalize_status"] == "missing"
+    assert meta["org_scope"]["resolved"] is False
     dumped = json.dumps(meta)
     assert "file-s2s" not in dumped
     assert "abcdef" not in dumped
+
+
+def test_auth_metadata_includes_fingerprint_not_secret(monkeypatch):
+    monkeypatch.setenv("NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN", "s2s-test-token-abcdef")
+    monkeypatch.setenv("NOVA_GROWTH_ENTERPRISE_ORG_ID", "org-test-1")
+    meta = service_auth_metadata()
+    assert meta["configured"] is True
+    assert meta["expected_len"] == len("s2s-test-token-abcdef")
+    assert meta["expected_token_fingerprint"] == token_fingerprint("s2s-test-token-abcdef")
+    assert meta["expected_token_fingerprint"] != "s2s-test-token-abcdef"
+    # Without db, nested org_scope cannot resolve AMICOR rows (env pin only).
+    assert meta["org_scope"]["resolution_source"] in {"env", "none"}
+    dumped = json.dumps(meta)
+    assert "s2s-test-token-abcdef" not in dumped
 
 
 def test_service_token_match_returns_readonly_context(monkeypatch):

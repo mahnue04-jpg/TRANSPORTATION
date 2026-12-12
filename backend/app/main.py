@@ -666,7 +666,7 @@ def enterprise_dashboard(
             # Echo Growth ops gates when present; Enterprise itself never grants them.
             "stripe_live_authorized": bool(nova_growth.get("stripe_live_authorized")),
             "automatic_outreach_authorized": bool(nova_growth.get("automatic_outreach_authorized")),
-            "service_auth": service_auth_metadata(),
+            "service_auth": service_auth_metadata(db),
         }
     return payload
 
@@ -701,11 +701,11 @@ async def enterprise_nova_growth_report(
 
 
 @app.get("/api/enterprise/nova-growth/auth-metadata")
-def enterprise_nova_growth_auth_metadata():
+def enterprise_nova_growth_auth_metadata(db: Session = Depends(get_db)):
     """Safe auth metadata for operators (never returns secret values)."""
     from app.core.nova.growth_enterprise_s2s import service_auth_metadata  # type: ignore
 
-    return service_auth_metadata()
+    return service_auth_metadata(db)
 
 
 @app.get("/api/enterprise/nova-growth/self-check")
@@ -726,7 +726,7 @@ def enterprise_nova_growth_self_check(db: Session = Depends(get_db)):
     )
     from app.modules.health_isf.routes import _build_enterprise_dashboard_payload  # type: ignore
 
-    meta = service_auth_metadata()
+    meta = service_auth_metadata(db)
     org_diag = resolve_service_org_diagnostics(db)
     dependency_audit = {
         "service_token_configured": bool(meta.get("configured")),
