@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from PIL import Image, ImageDraw
 
 from app.core.nova.creative_studio import (
@@ -26,17 +27,31 @@ def test_jenny_plus8_profile_preserved() -> None:
     assert saved["profile_id"] == "recovered_jenny_plus8"
 
 
-def test_script_alignment_catches_missing_and_repeats() -> None:
+def test_script_alignment_never_auto_approves_without_owner() -> None:
+    # Even a clean normalized transcript cannot auto-approve listening quality.
     ok = script_alignment.verify_script_words(
         display_script="Meet AMICOR Nova today at getamicor.com",
         spoken_transcript="Meet AM ih core Nova today at get AM ih core dot com",
+        source="tts_input",
     )
-    assert ok["passed"] is True
+    assert ok["passed"] is False
+    assert ok["coverage_is_not_acceptance"] is True
+    assert "false_positive_warning" in ok
     bad = script_alignment.verify_script_words(
         display_script="Meet AMICOR Nova workspace freight growth",
         spoken_transcript="Meet Meet Meet Nova",
+        source="vosk_asr",
     )
     assert bad["passed"] is False
+    assert bad["cannot_approve_from_coverage_alone"] is True
+
+
+def test_ah_mih_kor_rejected() -> None:
+    from app.core.nova.creative_studio import brand_pronunciation
+
+    assert brand_pronunciation.is_rejected_variant("ah_mih_kor") is True
+    with pytest.raises(PermissionError):
+        brand_pronunciation.approve_variant("ah_mih_kor")
 
 
 def test_sync_proof_package_does_not_submit(tmp_path: Path) -> None:

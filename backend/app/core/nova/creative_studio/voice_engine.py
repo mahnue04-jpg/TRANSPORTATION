@@ -192,6 +192,11 @@ class VoiceProfile:
     pitch: str = "+0Hz"
     emotion: str = "professional"
     pronunciation_variant_id: str | None = None
+    pause_ms_between_sentences: int = 280
+    emphasis_terms: list[str] = field(default_factory=list)
+    reusable_for: list[str] = field(
+        default_factory=lambda: ["commercials", "movies", "cartoons", "drama", "social", "presentations"]
+    )
     approved: bool = False
     approved_at: str | None = None
     notes: str = ""
@@ -307,10 +312,68 @@ def _to_wav16(src: Path, dst: Path) -> None:
     )
 
 
-async def _edge_tts_save(text: str, voice: str, rate: str, pitch: str, out_path: Path) -> None:
+def build_ssml(
+    spoken: str,
+    *,
+    voice_id: str,
+    rate: str,
+    pitch: str,
+    pause_ms_between_sentences: int = 280,
+    emphasis_terms: list[str] | None = None,
+) -> str:
+    """Build Edge-compatible SSML with rate/pitch, sentence pauses, and emphasis."""
+    import html
+    import re
+
+    emphasis_terms = list(emphasis_terms or [])
+    # Split into sentences while keeping punctuation
+    parts = re.split(r"(?<=[.!?])\s+", spoken.strip())
+    body: list[str] = []
+    for i, part in enumerate(parts):
+        chunk = html.escape(part)
+        for term in sorted(emphasis_terms, key=len, reverse=True):
+            if not term.strip():
+                continue
+            esc = re.escape(html.escape(term))
+            chunk = re.sub(
+                rf"\b{esc}\b",
+                f'<emphasis level="moderate">{html.escape(term)}</emphasis>',
+                chunk,
+                flags=re.IGNORECASE,
+            )
+        body.append(chunk)
+        if i < len(parts) - 1 and pause_ms_between_sentences > 0:
+            body.append(f'<break time="{int(pause_ms_between_sentences)}ms"/>')
+    inner = " ".join(body)
+    # Edge neural voices accept prosody rate/pitch as percentages / Hz strings
+    return (
+        f"<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'>"
+        f"<voice name='{html.escape(voice_id)}'>"
+        f"<prosody rate='{html.escape(rate)}' pitch='{html.escape(pitch)}'>{inner}</prosody>"
+        f"</voice></speak>"
+    )
+
+
+async def _edge_tts_save(
+    text: str,
+    voice: str,
+    rate: str,
+    pitch: str,
+    out_path: Path,
+    *,
+    use_ssml: bool = False,
+) -> None:
     import edge_tts
 
     communicate = edge_tts.Communicate(text, voice=voice, rate=rate, pitch=pitch)
+    await communicate.save(str(out_path))
+
+
+async def _edge_tts_save_ssml(ssml: str, voice: str, out_path: Path) -> None:
+    import edge_tts
+
+    # When SSML is provided, rate/pitch are embedded; still pass voice for API compatibility.
+    communicate = edge_tts.Communicate(ssml, voice=voice)
     await communicate.save(str(out_path))
 
 
@@ -324,6 +387,9 @@ def synthesize_preview(
     out_dir: str | Path,
     filename_stem: str | None = None,
     apply_brand_pronunciation: bool = True,
+    pause_ms_between_sentences: int = 280,
+    emphasis_terms: list[str] | None = None,
+    use_ssml_controls: bool = True,
 ) -> dict[str, Any]:
     """Generate a voice-only preview. Paid providers refuse without LIVE approval."""
     voice = next((v for v in VOICE_CATALOG if v["id"] == voice_catalog_id), None)
@@ -341,15 +407,36 @@ def synthesize_preview(
 
     display = caption_text(text)
     spoken = apply_spoken(text, variant_id=pronunciation_variant_id) if apply_brand_pronunciation else text
+    emphasis_terms = list(emphasis_terms or ["AMICOR Nova", "getamicor.com", "AM ih core"])
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    digest = hashlib.sha256(f"{voice['voice_id']}|{speaking_rate}|{pitch}|{spoken}".encode()).hexdigest()[:10]
+    digest = hashlib.sha256(
+        f"{voice['voice_id']}|{speaking_rate}|{pitch}|{pause_ms_between_sentences}|{spoken}".encode()
+    ).hexdigest()[:10]
     stem = filename_stem or f"voice_preview_{voice_catalog_id}_{digest}"
     raw_path = out / f"{stem}.mp3"
     wav_path = out / f"{stem}.wav"
     meta_path = out / f"{stem}.json"
 
-    asyncio.run(_edge_tts_save(spoken, voice["voice_id"], speaking_rate, pitch, raw_path))
+    if use_ssml_controls:
+        ssml = build_ssml(
+            spoken,
+            voice_id=voice["voice_id"],
+            rate=speaking_rate,
+            pitch=pitch,
+            pause_ms_between_sentences=pause_ms_between_sentences,
+            emphasis_terms=emphasis_terms,
+        )
+        try:
+            asyncio.run(_edge_tts_save_ssml(ssml, voice["voice_id"], raw_path))
+        except Exception:
+            # Fallback to plain text if SSML rejected by service
+            asyncio.run(_edge_tts_save(spoken, voice["voice_id"], speaking_rate, pitch, raw_path))
+            ssml = None
+    else:
+        ssml = None
+        asyncio.run(_edge_tts_save(spoken, voice["voice_id"], speaking_rate, pitch, raw_path))
+
     _to_wav16(raw_path, wav_path)
     try:
         raw_path.unlink(missing_ok=True)
@@ -364,6 +451,9 @@ def synthesize_preview(
         "voice_id": voice["voice_id"],
         "speaking_rate": speaking_rate,
         "pitch": pitch,
+        "pause_ms_between_sentences": pause_ms_between_sentences,
+        "emphasis_terms": emphasis_terms,
+        "ssml_used": bool(ssml),
         "pronunciation_variant_id": pronunciation_variant_id,
         "display_text": display,
         "spoken_text": spoken,
@@ -371,6 +461,8 @@ def synthesize_preview(
         "duration_seconds": round(duration, 3),
         "cost_usd": 0.0,
         "customer_facing_phonetics": False,
+        "continuous_single_file": True,
+        "no_five_second_cuts": True,
     }
     meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
     return meta
@@ -384,7 +476,12 @@ def recovered_default_profile() -> VoiceProfile:
         speaking_rate="+8%",
         pitch="+0Hz",
         emotion="professional",
-        pronunciation_variant_id=None,  # owner must choose
+        pronunciation_variant_id="am_ih_core",  # preferred starting point — not owner-approved yet
+        pause_ms_between_sentences=280,
+        emphasis_terms=["AMICOR Nova", "getamicor.com", "AM ih core"],
         approved=False,
-        notes="Recovered from C_amicor_full30_render.json — pronunciation still requires owner pick.",
+        notes=(
+            "Recovered from C_amicor_full30_render.json. AH-mih-kor rejected by owner. "
+            "AM ih core is the preferred starting point pending listening approval."
+        ),
     )

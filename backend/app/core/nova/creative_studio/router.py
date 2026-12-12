@@ -3356,3 +3356,76 @@ def lipsync_phoneme_evaluation(
     from app.core.nova.creative_studio.phoneme_approx import lipsync_engine_evaluation
 
     return lipsync_engine_evaluation()
+
+
+class OwnerPronunciationReferenceIn(BaseModel):
+    term: str = Field(..., min_length=1, max_length=120)
+    audio_path: str = Field(..., min_length=1, max_length=500)
+    notes: str = ""
+
+
+@router.post("/brand-pronunciation/owner-reference")
+def brand_pronunciation_owner_reference(
+    payload: OwnerPronunciationReferenceIn,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    """Register an owner-recorded pronunciation reference (path already stored server-side)."""
+    _require_owner(user)
+    from app.core.nova.creative_studio.brand_pronunciation import register_owner_pronunciation_reference
+
+    try:
+        return register_owner_pronunciation_reference(
+            payload.term,
+            audio_path=payload.audio_path,
+            notes=payload.notes,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/projects/{project_id}/brand-pronunciation/owner-reference/upload")
+async def brand_pronunciation_owner_reference_upload(
+    project_id: str,
+    term: str = Form(...),
+    notes: str = Form(""),
+    file: UploadFile = File(...),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from pathlib import Path
+
+    from app.core.nova.creative_studio.brand_pronunciation import register_owner_pronunciation_reference
+
+    get_service(db).get_project(user.user_id, project_id)
+    raw = await file.read()
+    if len(raw) > 8 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Reference audio exceeds 8 MB")
+    dest = Path("/tmp/nova_creative_pronunciation_refs") / str(user.user_id) / project_id
+    dest.mkdir(parents=True, exist_ok=True)
+    suffix = Path(file.filename or "ref.wav").suffix.lower() or ".wav"
+    if suffix not in {".wav", ".mp3", ".m4a"}:
+        raise HTTPException(status_code=400, detail="Unsupported audio type")
+    path = dest / f"{term.replace(' ', '_')[:40]}{suffix}"
+    path.write_bytes(raw)
+    return register_owner_pronunciation_reference(term, audio_path=str(path), notes=notes)
+
+
+@router.get("/voice/corrective-auditions/status")
+def voice_corrective_auditions_status(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.voice_audition_pack import PAID_VIDEO_BLOCKED, SIMPLIFIED_COMMERCIAL_SCRIPT
+    from app.core.nova.creative_studio.brand_pronunciation import PREFERRED_VARIANT_ID, approval_state
+    from app.core.nova.creative_studio.script_alignment import false_positive_root_cause
+
+    return {
+        "preferred_variant": PREFERRED_VARIANT_ID,
+        "rejected_variant": "ah_mih_kor",
+        "display_script": SIMPLIFIED_COMMERCIAL_SCRIPT,
+        "paid_generation_block": PAID_VIDEO_BLOCKED,
+        "approval": approval_state(),
+        "false_positive_root_cause": false_positive_root_cause(),
+        "automated_acceptance_forbidden": True,
+    }

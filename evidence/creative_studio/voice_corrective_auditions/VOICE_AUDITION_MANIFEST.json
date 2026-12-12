@@ -1,0 +1,1440 @@
+{
+  "schema": "nova_voice_audition_corrective_pack_v1",
+  "created_at": "2026-12-12T01:08:47.005557+00:00",
+  "preferred_pronunciation": "am_ih_core",
+  "rejected_pronunciation": "ah_mih_kor",
+  "display_script": "Meet AMICOR Nova \u2014 one trusted workspace for freight, creative, and growth. Nova helps organize requests, follow-ups, and next steps, with drafts you review first. Visit getamicor.com to explore AMICOR Nova today.",
+  "auditions": [
+    {
+      "id": "audition_1_jenny_plus8",
+      "label": "Jenny Neural +8% (recovered commercial default)",
+      "voice_catalog_id": "edge_jenny",
+      "speaking_rate": "+8%",
+      "pitch": "+0Hz",
+      "pause_ms_between_sentences": 280,
+      "display_script": "Meet AMICOR Nova \u2014 one trusted workspace for freight, creative, and growth. Nova helps organize requests, follow-ups, and next steps, with drafts you review first. Visit getamicor.com to explore AMICOR Nova today.",
+      "spoken_text": "Meet Ammicor Nova \u2014 one trusted workspace for freight, creative, and growth. Nova helps organize requests, follow-ups, and next steps, with drafts you review first. Visit get Ammicor dot com to explore Ammicor Nova today.",
+      "audio_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/voice_corrective_auditions/audition_1_jenny_plus8.wav",
+      "duration_seconds": 14.88,
+      "continuous_single_file": true,
+      "no_repeated_sentences": true,
+      "no_five_second_cuts": true,
+      "asr_analysis": {
+        "ok": true,
+        "asr": {
+          "schema": "nova_asr_transcript_v1",
+          "engine": "vosk",
+          "model_path": "/tmp/vosk-models/vosk-model-small-en-us-0.15",
+          "audio_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/voice_corrective_auditions/audition_1_jenny_plus8.wav",
+          "transcript": "me down a core nova one trusted workspace for freight creative and growth nova helps organize requests follow ups and next steps with draft she review first does it get am a core dot com to explore am a core nova today",
+          "words": [
+            {
+              "word": "me",
+              "start": 0.15,
+              "end": 0.36,
+              "conf": 0.851186,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "down",
+              "start": 0.36,
+              "end": 0.56419,
+              "conf": 0.851186,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "a",
+              "start": 0.57,
+              "end": 0.6,
+              "conf": 0.835167,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "core",
+              "start": 0.6,
+              "end": 0.81,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "nova",
+              "start": 0.81,
+              "end": 1.26,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "one",
+              "start": 1.35,
+              "end": 1.62,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "trusted",
+              "start": 1.62,
+              "end": 2.01,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "workspace",
+              "start": 2.01,
+              "end": 2.49,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "for",
+              "start": 2.49,
+              "end": 2.64,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "freight",
+              "start": 2.64,
+              "end": 3.06,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "creative",
+              "start": 3.15,
+              "end": 3.72,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "and",
+              "start": 3.78,
+              "end": 3.96,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "growth",
+              "start": 3.96,
+              "end": 4.41,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "nova",
+              "start": 5.28,
+              "end": 5.58,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "helps",
+              "start": 5.58,
+              "end": 5.85,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "organize",
+              "start": 5.85,
+              "end": 6.27,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "requests",
+              "start": 6.27,
+              "end": 6.93,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "follow",
+              "start": 6.99,
+              "end": 7.35,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "ups",
+              "start": 7.35,
+              "end": 7.65,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "and",
+              "start": 7.77,
+              "end": 7.95,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "next",
+              "start": 7.95,
+              "end": 8.25,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "steps",
+              "start": 8.25,
+              "end": 8.7,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "with",
+              "start": 8.76,
+              "end": 8.97,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "draft",
+              "start": 8.97,
+              "end": 9.271439,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "she",
+              "start": 9.271439,
+              "end": 9.42,
+              "conf": 0.854655,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "review",
+              "start": 9.42436,
+              "end": 9.75,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "first",
+              "start": 9.75,
+              "end": 10.29,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "does",
+              "start": 11.04,
+              "end": 11.31,
+              "conf": 0.786582,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "it",
+              "start": 11.31,
+              "end": 11.43,
+              "conf": 0.786582,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "get",
+              "start": 11.43,
+              "end": 11.58,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "am",
+              "start": 11.58,
+              "end": 11.76,
+              "conf": 0.65082,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "a",
+              "start": 11.76,
+              "end": 11.79,
+              "conf": 0.869647,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "core",
+              "start": 11.79,
+              "end": 11.97,
+              "conf": 0.869647,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "dot",
+              "start": 11.977821,
+              "end": 12.21,
+              "conf": 0.598754,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "com",
+              "start": 12.21,
+              "end": 12.51,
+              "conf": 0.598754,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "to",
+              "start": 12.51,
+              "end": 12.66,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "explore",
+              "start": 12.66,
+              "end": 13.05,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "am",
+              "start": 13.05,
+              "end": 13.23,
+              "conf": 0.799548,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "a",
+              "start": 13.23,
+              "end": 13.26,
+              "conf": 0.799548,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "core",
+              "start": 13.26,
+              "end": 13.44,
+              "conf": 0.581411,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "nova",
+              "start": 13.44,
+              "end": 13.707341,
+              "conf": 0.686294,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "today",
+              "start": 13.707341,
+              "end": 14.1,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            }
+          ],
+          "word_count": 42,
+          "independent_of_tts_input": true,
+          "not_owner_listening_substitute": true
+        },
+        "alignment": {
+          "schema": "nova_asr_script_alignment_v1",
+          "display_script": "Meet AMICOR Nova \u2014 one trusted workspace for freight, creative, and growth. Nova helps organize requests, follow-ups, and next steps, with drafts you review first. Visit getamicor.com to explore AMICOR Nova today.",
+          "asr_transcript_raw": "me down a core nova one trusted workspace for freight creative and growth nova helps organize requests follow ups and next steps with draft she review first does it get am a core dot com to explore am a core nova today",
+          "asr_transcript_normalized": "me down a core nova one trusted workspace for freight creative and growth nova helps organize requests follow ups and next steps with draft she review first does it getamicor.com to explore amicor nova today",
+          "expected_content_words": [
+            "meet",
+            "amicor",
+            "nova",
+            "\u2014",
+            "one",
+            "trusted",
+            "workspace",
+            "freight",
+            "creative",
+            "growth",
+            "nova",
+            "helps",
+            "organize",
+            "requests",
+            "follow-ups",
+            "next",
+            "steps",
+            "drafts",
+            "review",
+            "first",
+            "visit",
+            "getamicor.com",
+            "explore",
+            "amicor",
+            "nova",
+            "today"
+          ],
+          "heard_content_words": [
+            "me",
+            "down",
+            "core",
+            "nova",
+            "one",
+            "trusted",
+            "workspace",
+            "freight",
+            "creative",
+            "growth",
+            "nova",
+            "helps",
+            "organize",
+            "requests",
+            "follow",
+            "ups",
+            "next",
+            "steps",
+            "draft",
+            "she",
+            "review",
+            "first",
+            "does",
+            "getamicor.com",
+            "explore",
+            "amicor",
+            "nova",
+            "today"
+          ],
+          "missing_words": [
+            "meet",
+            "\u2014",
+            "follow-ups",
+            "drafts",
+            "visit",
+            "amicor"
+          ],
+          "extra_or_substituted_words": [
+            "me",
+            "down",
+            "core",
+            "follow",
+            "ups",
+            "draft",
+            "she",
+            "does"
+          ],
+          "substitutions_sample": [
+            {
+              "expected": "meet",
+              "heard_extra": "me"
+            },
+            {
+              "expected": "\u2014",
+              "heard_extra": "down"
+            },
+            {
+              "expected": "follow-ups",
+              "heard_extra": "core"
+            },
+            {
+              "expected": "drafts",
+              "heard_extra": "follow"
+            },
+            {
+              "expected": "visit",
+              "heard_extra": "ups"
+            },
+            {
+              "expected": "amicor",
+              "heard_extra": "draft"
+            }
+          ],
+          "repeated_adjacent": [],
+          "truncated_short_words": [],
+          "brand_checks": {
+            "amicor_heard": true,
+            "nova_after_amicor": true,
+            "getamicor_com_heard": true
+          },
+          "coverage": 0.7692,
+          "asr_metrics_only": true,
+          "passed_automated": false,
+          "ready_for_full_commercial": false,
+          "blocks_full_commercial_until_owner_approval": true,
+          "cannot_approve_from_coverage_alone": true
+        },
+        "false_positive_root_cause": {
+          "schema": "nova_coverage_false_positive_rca_v1",
+          "what_happened": "Word-coverage tests compared the display script to the TTS *spoken_script* input after normalizing 'AM ih core' \u2192 AMICOR. That proves the synthesizer was *asked* to say the words, not that the audio is natural or correctly heard.",
+          "why_100_percent_was_misleading": [
+            "No independent speech recognition of the WAV",
+            "Word timestamps were proportional estimates, not ASR timings",
+            "Phonetic substitutions were mapped back to brand spelling before scoring",
+            "Owner listening / naturalness / pacing were not gated"
+          ],
+          "fix": [
+            "Require Vosk (or equivalent) ASR of the final WAV",
+            "Surface ASR transcript next to the approved script",
+            "Never set ready_for_full_commercial from coverage alone",
+            "Require explicit owner voice-quality approval"
+          ]
+        },
+        "human_listening_required": true,
+        "owner_approval_required": true
+      },
+      "automated_acceptance": false,
+      "owner_listening_required": true
+    },
+    {
+      "id": "audition_2_aria_plus4",
+      "label": "Aria Neural +4% (natural female alternate)",
+      "voice_catalog_id": "edge_aria",
+      "speaking_rate": "+4%",
+      "pitch": "+0Hz",
+      "pause_ms_between_sentences": 320,
+      "display_script": "Meet AMICOR Nova \u2014 one trusted workspace for freight, creative, and growth. Nova helps organize requests, follow-ups, and next steps, with drafts you review first. Visit getamicor.com to explore AMICOR Nova today.",
+      "spoken_text": "Meet Ammicor Nova \u2014 one trusted workspace for freight, creative, and growth. Nova helps organize requests, follow-ups, and next steps, with drafts you review first. Visit get Ammicor dot com to explore Ammicor Nova today.",
+      "audio_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/voice_corrective_auditions/audition_2_aria_plus4.wav",
+      "duration_seconds": 16.08,
+      "continuous_single_file": true,
+      "no_repeated_sentences": true,
+      "no_five_second_cuts": true,
+      "asr_analysis": {
+        "ok": true,
+        "asr": {
+          "schema": "nova_asr_transcript_v1",
+          "engine": "vosk",
+          "model_path": "/tmp/vosk-models/vosk-model-small-en-us-0.15",
+          "audio_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/voice_corrective_auditions/audition_2_aria_plus4.wav",
+          "transcript": "me am a core nova one trusted workspace for freight creative and growth nova helps organize requests follow ups and next steps with draft see review first visit get a core dot com to explore am a core nova today",
+          "words": [
+            {
+              "word": "me",
+              "start": 0.15,
+              "end": 0.45,
+              "conf": 0.586158,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "am",
+              "start": 0.45,
+              "end": 0.66,
+              "conf": 0.397915,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "a",
+              "start": 0.66,
+              "end": 0.72,
+              "conf": 0.397915,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "core",
+              "start": 0.72,
+              "end": 0.93,
+              "conf": 0.759662,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "nova",
+              "start": 0.93,
+              "end": 1.38,
+              "conf": 0.862719,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "one",
+              "start": 1.44,
+              "end": 1.74,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "trusted",
+              "start": 1.74,
+              "end": 2.13,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "workspace",
+              "start": 2.13,
+              "end": 2.7,
+              "conf": 0.781838,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "for",
+              "start": 2.7,
+              "end": 2.82,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "freight",
+              "start": 2.82,
+              "end": 3.27,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "creative",
+              "start": 3.39,
+              "end": 3.93,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "and",
+              "start": 3.99,
+              "end": 4.2,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "growth",
+              "start": 4.2,
+              "end": 4.68,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "nova",
+              "start": 5.55,
+              "end": 5.97,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "helps",
+              "start": 5.97,
+              "end": 6.27,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "organize",
+              "start": 6.27,
+              "end": 6.75,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "requests",
+              "start": 6.75,
+              "end": 7.41,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "follow",
+              "start": 7.5,
+              "end": 7.92,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "ups",
+              "start": 7.92,
+              "end": 8.25,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "and",
+              "start": 8.34,
+              "end": 8.49,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "next",
+              "start": 8.49,
+              "end": 8.76,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "steps",
+              "start": 8.76,
+              "end": 9.24,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "with",
+              "start": 9.33,
+              "end": 9.54,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "draft",
+              "start": 9.54,
+              "end": 9.871009,
+              "conf": 0.92129,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "see",
+              "start": 9.871009,
+              "end": 10.02,
+              "conf": 0.695684,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "review",
+              "start": 10.02,
+              "end": 10.35,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "first",
+              "start": 10.35,
+              "end": 10.86,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "visit",
+              "start": 11.79,
+              "end": 12.12,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "get",
+              "start": 12.12,
+              "end": 12.3,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "a",
+              "start": 12.54,
+              "end": 12.6,
+              "conf": 0.497407,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "core",
+              "start": 12.6,
+              "end": 12.81,
+              "conf": 0.856887,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "dot",
+              "start": 12.811221,
+              "end": 13.05,
+              "conf": 0.809678,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "com",
+              "start": 13.05,
+              "end": 13.41,
+              "conf": 0.809678,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "to",
+              "start": 13.41,
+              "end": 13.53,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "explore",
+              "start": 13.53,
+              "end": 14.01,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "am",
+              "start": 14.01,
+              "end": 14.22,
+              "conf": 0.780076,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "a",
+              "start": 14.22,
+              "end": 14.28,
+              "conf": 0.780076,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "core",
+              "start": 14.28,
+              "end": 14.52,
+              "conf": 0.852536,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "nova",
+              "start": 14.52,
+              "end": 14.85,
+              "conf": 0.852536,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "today",
+              "start": 14.85,
+              "end": 15.27,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            }
+          ],
+          "word_count": 40,
+          "independent_of_tts_input": true,
+          "not_owner_listening_substitute": true
+        },
+        "alignment": {
+          "schema": "nova_asr_script_alignment_v1",
+          "display_script": "Meet AMICOR Nova \u2014 one trusted workspace for freight, creative, and growth. Nova helps organize requests, follow-ups, and next steps, with drafts you review first. Visit getamicor.com to explore AMICOR Nova today.",
+          "asr_transcript_raw": "me am a core nova one trusted workspace for freight creative and growth nova helps organize requests follow ups and next steps with draft see review first visit get a core dot com to explore am a core nova today",
+          "asr_transcript_normalized": "me amicor nova one trusted workspace for freight creative and growth nova helps organize requests follow ups and next steps with draft see review first visit get a core dot com to explore amicor nova today",
+          "expected_content_words": [
+            "meet",
+            "amicor",
+            "nova",
+            "\u2014",
+            "one",
+            "trusted",
+            "workspace",
+            "freight",
+            "creative",
+            "growth",
+            "nova",
+            "helps",
+            "organize",
+            "requests",
+            "follow-ups",
+            "next",
+            "steps",
+            "drafts",
+            "review",
+            "first",
+            "visit",
+            "getamicor.com",
+            "explore",
+            "amicor",
+            "nova",
+            "today"
+          ],
+          "heard_content_words": [
+            "me",
+            "amicor",
+            "nova",
+            "one",
+            "trusted",
+            "workspace",
+            "freight",
+            "creative",
+            "growth",
+            "nova",
+            "helps",
+            "organize",
+            "requests",
+            "follow",
+            "ups",
+            "next",
+            "steps",
+            "draft",
+            "see",
+            "review",
+            "first",
+            "visit",
+            "get",
+            "core",
+            "dot",
+            "com",
+            "explore",
+            "amicor",
+            "nova",
+            "today"
+          ],
+          "missing_words": [
+            "meet",
+            "\u2014",
+            "follow-ups",
+            "drafts",
+            "getamicor.com"
+          ],
+          "extra_or_substituted_words": [
+            "me",
+            "follow",
+            "ups",
+            "draft",
+            "see",
+            "get",
+            "core",
+            "dot",
+            "com"
+          ],
+          "substitutions_sample": [
+            {
+              "expected": "meet",
+              "heard_extra": "me"
+            },
+            {
+              "expected": "\u2014",
+              "heard_extra": "follow"
+            },
+            {
+              "expected": "follow-ups",
+              "heard_extra": "ups"
+            },
+            {
+              "expected": "drafts",
+              "heard_extra": "draft"
+            },
+            {
+              "expected": "getamicor.com",
+              "heard_extra": "see"
+            }
+          ],
+          "repeated_adjacent": [],
+          "truncated_short_words": [],
+          "brand_checks": {
+            "amicor_heard": true,
+            "nova_after_amicor": true,
+            "getamicor_com_heard": false
+          },
+          "coverage": 0.8077,
+          "asr_metrics_only": true,
+          "passed_automated": false,
+          "ready_for_full_commercial": false,
+          "blocks_full_commercial_until_owner_approval": true,
+          "cannot_approve_from_coverage_alone": true
+        },
+        "false_positive_root_cause": {
+          "schema": "nova_coverage_false_positive_rca_v1",
+          "what_happened": "Word-coverage tests compared the display script to the TTS *spoken_script* input after normalizing 'AM ih core' \u2192 AMICOR. That proves the synthesizer was *asked* to say the words, not that the audio is natural or correctly heard.",
+          "why_100_percent_was_misleading": [
+            "No independent speech recognition of the WAV",
+            "Word timestamps were proportional estimates, not ASR timings",
+            "Phonetic substitutions were mapped back to brand spelling before scoring",
+            "Owner listening / naturalness / pacing were not gated"
+          ],
+          "fix": [
+            "Require Vosk (or equivalent) ASR of the final WAV",
+            "Surface ASR transcript next to the approved script",
+            "Never set ready_for_full_commercial from coverage alone",
+            "Require explicit owner voice-quality approval"
+          ]
+        },
+        "human_listening_required": true,
+        "owner_approval_required": true
+      },
+      "automated_acceptance": false,
+      "owner_listening_required": true
+    },
+    {
+      "id": "audition_3_jenny_plus0_pauses",
+      "label": "Jenny Neural +0% with longer natural pauses",
+      "voice_catalog_id": "edge_jenny",
+      "speaking_rate": "+0%",
+      "pitch": "+0Hz",
+      "pause_ms_between_sentences": 420,
+      "display_script": "Meet AMICOR Nova \u2014 one trusted workspace for freight, creative, and growth. Nova helps organize requests, follow-ups, and next steps, with drafts you review first. Visit getamicor.com to explore AMICOR Nova today.",
+      "spoken_text": "Meet Ammicor Nova \u2014 one trusted workspace for freight, creative, and growth. Nova helps organize requests, follow-ups, and next steps, with drafts you review first. Visit get Ammicor dot com to explore Ammicor Nova today.",
+      "audio_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/voice_corrective_auditions/audition_3_jenny_plus0_pauses.wav",
+      "duration_seconds": 16.056,
+      "continuous_single_file": true,
+      "no_repeated_sentences": true,
+      "no_five_second_cuts": true,
+      "asr_analysis": {
+        "ok": true,
+        "asr": {
+          "schema": "nova_asr_transcript_v1",
+          "engine": "vosk",
+          "model_path": "/tmp/vosk-models/vosk-model-small-en-us-0.15",
+          "audio_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/voice_corrective_auditions/audition_3_jenny_plus0_pauses.wav",
+          "transcript": "me down a core nova one trusted workspace for freight creative and growth nova helps organize requests follow ups and next steps with draft she review first does it get am a core dot com to explore am a core nova today",
+          "words": [
+            {
+              "word": "me",
+              "start": 0.15,
+              "end": 0.39,
+              "conf": 0.645742,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "down",
+              "start": 0.39,
+              "end": 0.6,
+              "conf": 0.645742,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "a",
+              "start": 0.6,
+              "end": 0.66,
+              "conf": 0.762197,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "core",
+              "start": 0.66,
+              "end": 0.87,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "nova",
+              "start": 0.87,
+              "end": 1.35,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "one",
+              "start": 1.47,
+              "end": 1.77,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "trusted",
+              "start": 1.77,
+              "end": 2.16,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "workspace",
+              "start": 2.16,
+              "end": 2.7,
+              "conf": 0.860775,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "for",
+              "start": 2.7,
+              "end": 2.85,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "freight",
+              "start": 2.85,
+              "end": 3.3,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "creative",
+              "start": 3.39,
+              "end": 4.02,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "and",
+              "start": 4.08,
+              "end": 4.29,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "growth",
+              "start": 4.29,
+              "end": 4.77,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "nova",
+              "start": 5.67,
+              "end": 6.03,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "helps",
+              "start": 6.03,
+              "end": 6.3,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "organize",
+              "start": 6.3,
+              "end": 6.78,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "requests",
+              "start": 6.78,
+              "end": 7.5,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "follow",
+              "start": 7.56,
+              "end": 7.95,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "ups",
+              "start": 7.95,
+              "end": 8.28,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "and",
+              "start": 8.4,
+              "end": 8.58,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "next",
+              "start": 8.58,
+              "end": 8.91,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "steps",
+              "start": 8.91,
+              "end": 9.42,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "with",
+              "start": 9.48,
+              "end": 9.66,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "draft",
+              "start": 9.66,
+              "end": 10.02,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "she",
+              "start": 10.02,
+              "end": 10.17,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "review",
+              "start": 10.17,
+              "end": 10.5,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "first",
+              "start": 10.5,
+              "end": 11.1,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "does",
+              "start": 12.0,
+              "end": 12.21,
+              "conf": 0.807356,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "it",
+              "start": 12.21,
+              "end": 12.33,
+              "conf": 0.659801,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "get",
+              "start": 12.33,
+              "end": 12.51,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "am",
+              "start": 12.51,
+              "end": 12.69,
+              "conf": 0.743007,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "a",
+              "start": 12.69,
+              "end": 12.75,
+              "conf": 0.872611,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "core",
+              "start": 12.75,
+              "end": 12.93,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "dot",
+              "start": 12.93,
+              "end": 13.2,
+              "conf": 0.772099,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "com",
+              "start": 13.2,
+              "end": 13.53,
+              "conf": 0.772099,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "to",
+              "start": 13.53,
+              "end": 13.68,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "explore",
+              "start": 13.68,
+              "end": 14.07,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "am",
+              "start": 14.07,
+              "end": 14.28,
+              "conf": 0.575586,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "a",
+              "start": 14.28,
+              "end": 14.34,
+              "conf": 0.575586,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "core",
+              "start": 14.34,
+              "end": 14.52,
+              "conf": 0.496678,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "nova",
+              "start": 14.52,
+              "end": 14.79,
+              "conf": 0.496678,
+              "source": "vosk_asr"
+            },
+            {
+              "word": "today",
+              "start": 14.79,
+              "end": 15.21,
+              "conf": 1.0,
+              "source": "vosk_asr"
+            }
+          ],
+          "word_count": 42,
+          "independent_of_tts_input": true,
+          "not_owner_listening_substitute": true
+        },
+        "alignment": {
+          "schema": "nova_asr_script_alignment_v1",
+          "display_script": "Meet AMICOR Nova \u2014 one trusted workspace for freight, creative, and growth. Nova helps organize requests, follow-ups, and next steps, with drafts you review first. Visit getamicor.com to explore AMICOR Nova today.",
+          "asr_transcript_raw": "me down a core nova one trusted workspace for freight creative and growth nova helps organize requests follow ups and next steps with draft she review first does it get am a core dot com to explore am a core nova today",
+          "asr_transcript_normalized": "me down a core nova one trusted workspace for freight creative and growth nova helps organize requests follow ups and next steps with draft she review first does it getamicor.com to explore amicor nova today",
+          "expected_content_words": [
+            "meet",
+            "amicor",
+            "nova",
+            "\u2014",
+            "one",
+            "trusted",
+            "workspace",
+            "freight",
+            "creative",
+            "growth",
+            "nova",
+            "helps",
+            "organize",
+            "requests",
+            "follow-ups",
+            "next",
+            "steps",
+            "drafts",
+            "review",
+            "first",
+            "visit",
+            "getamicor.com",
+            "explore",
+            "amicor",
+            "nova",
+            "today"
+          ],
+          "heard_content_words": [
+            "me",
+            "down",
+            "core",
+            "nova",
+            "one",
+            "trusted",
+            "workspace",
+            "freight",
+            "creative",
+            "growth",
+            "nova",
+            "helps",
+            "organize",
+            "requests",
+            "follow",
+            "ups",
+            "next",
+            "steps",
+            "draft",
+            "she",
+            "review",
+            "first",
+            "does",
+            "getamicor.com",
+            "explore",
+            "amicor",
+            "nova",
+            "today"
+          ],
+          "missing_words": [
+            "meet",
+            "\u2014",
+            "follow-ups",
+            "drafts",
+            "visit",
+            "amicor"
+          ],
+          "extra_or_substituted_words": [
+            "me",
+            "down",
+            "core",
+            "follow",
+            "ups",
+            "draft",
+            "she",
+            "does"
+          ],
+          "substitutions_sample": [
+            {
+              "expected": "meet",
+              "heard_extra": "me"
+            },
+            {
+              "expected": "\u2014",
+              "heard_extra": "down"
+            },
+            {
+              "expected": "follow-ups",
+              "heard_extra": "core"
+            },
+            {
+              "expected": "drafts",
+              "heard_extra": "follow"
+            },
+            {
+              "expected": "visit",
+              "heard_extra": "ups"
+            },
+            {
+              "expected": "amicor",
+              "heard_extra": "draft"
+            }
+          ],
+          "repeated_adjacent": [],
+          "truncated_short_words": [],
+          "brand_checks": {
+            "amicor_heard": true,
+            "nova_after_amicor": true,
+            "getamicor_com_heard": true
+          },
+          "coverage": 0.7692,
+          "asr_metrics_only": true,
+          "passed_automated": false,
+          "ready_for_full_commercial": false,
+          "blocks_full_commercial_until_owner_approval": true,
+          "cannot_approve_from_coverage_alone": true
+        },
+        "false_positive_root_cause": {
+          "schema": "nova_coverage_false_positive_rca_v1",
+          "what_happened": "Word-coverage tests compared the display script to the TTS *spoken_script* input after normalizing 'AM ih core' \u2192 AMICOR. That proves the synthesizer was *asked* to say the words, not that the audio is natural or correctly heard.",
+          "why_100_percent_was_misleading": [
+            "No independent speech recognition of the WAV",
+            "Word timestamps were proportional estimates, not ASR timings",
+            "Phonetic substitutions were mapped back to brand spelling before scoring",
+            "Owner listening / naturalness / pacing were not gated"
+          ],
+          "fix": [
+            "Require Vosk (or equivalent) ASR of the final WAV",
+            "Surface ASR transcript next to the approved script",
+            "Never set ready_for_full_commercial from coverage alone",
+            "Require explicit owner voice-quality approval"
+          ]
+        },
+        "human_listening_required": true,
+        "owner_approval_required": true
+      },
+      "automated_acceptance": false,
+      "owner_listening_required": true
+    }
+  ],
+  "false_positive_root_cause": {
+    "schema": "nova_coverage_false_positive_rca_v1",
+    "what_happened": "Word-coverage tests compared the display script to the TTS *spoken_script* input after normalizing 'AM ih core' \u2192 AMICOR. That proves the synthesizer was *asked* to say the words, not that the audio is natural or correctly heard.",
+    "why_100_percent_was_misleading": [
+      "No independent speech recognition of the WAV",
+      "Word timestamps were proportional estimates, not ASR timings",
+      "Phonetic substitutions were mapped back to brand spelling before scoring",
+      "Owner listening / naturalness / pacing were not gated"
+    ],
+    "fix": [
+      "Require Vosk (or equivalent) ASR of the final WAV",
+      "Surface ASR transcript next to the approved script",
+      "Never set ready_for_full_commercial from coverage alone",
+      "Require explicit owner voice-quality approval"
+    ]
+  },
+  "paid_generation_block": {
+    "paid_video_generation_blocked": true,
+    "paid_lipsync_blocked": true,
+    "reason": "Voice quality not owner-approved. Stop all paid video/lip-sync until voice acceptance."
+  },
+  "reusable_profile_template": {
+    "profile_id": "pending_owner_voice_profile",
+    "voice_catalog_id": "edge_jenny",
+    "label": "Pending owner-approved Creative Studio voice",
+    "speaking_rate": "+8%",
+    "pitch": "+0Hz",
+    "emotion": "professional",
+    "pronunciation_variant_id": "am_ih_core",
+    "pause_ms_between_sentences": 280,
+    "emphasis_terms": [],
+    "reusable_for": [
+      "commercials",
+      "movies",
+      "cartoons",
+      "drama",
+      "social",
+      "presentations"
+    ],
+    "approved": false,
+    "approved_at": null,
+    "notes": "Will be locked for commercials/movies/cartoons/drama after owner voice acceptance.",
+    "created_at": "2026-12-12T01:08:47.005469+00:00"
+  },
+  "owner_actions": [
+    "Listen to each of the three continuous auditions",
+    "Confirm AMICOR Nova and getamicor.com pronunciation",
+    "Approve one voice profile for reuse across production types",
+    "Do not authorize paid video/lipsync until voice is accepted"
+  ],
+  "cost_usd": 0.0,
+  "commercially_ready": false
+}

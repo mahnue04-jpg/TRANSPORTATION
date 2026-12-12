@@ -1,0 +1,160 @@
+{
+  "false_positive_root_cause": {
+    "schema": "nova_coverage_false_positive_rca_v1",
+    "what_happened": "Word-coverage tests compared the display script to the TTS *spoken_script* input after normalizing 'AM ih core' \u2192 AMICOR. That proves the synthesizer was *asked* to say the words, not that the audio is natural or correctly heard.",
+    "why_100_percent_was_misleading": [
+      "No independent speech recognition of the WAV",
+      "Word timestamps were proportional estimates, not ASR timings",
+      "Phonetic substitutions were mapped back to brand spelling before scoring",
+      "Owner listening / naturalness / pacing were not gated"
+    ],
+    "fix": [
+      "Require Vosk (or equivalent) ASR of the final WAV",
+      "Surface ASR transcript next to the approved script",
+      "Never set ready_for_full_commercial from coverage alone",
+      "Require explicit owner voice-quality approval"
+    ]
+  },
+  "analyses": [
+    {
+      "audio": "evidence/creative_studio/acceptance_pack/voice/master_narration_accept_full_am_ih_core.wav",
+      "asr_transcript": "media my age core nova one trusted workspace for freight creative and growth busy work piles up fast for owners and it steals focus from work that matters nova helps organize requests follow ups documents and next steps with draft she review first planned the work prove the quality and deliver with owner control keep ownership with you at every step this i get a are my age core dot com to explore am i age cornell the today",
+      "missing": [
+        "meet",
+        "amicor",
+        "\u2014",
+        "busywork",
+        "follow-ups",
+        "drafts",
+        "plan",
+        "visit",
+        "getamicor.com",
+        "amicor",
+        "nova"
+      ],
+      "extras": [
+        "media",
+        "my",
+        "age",
+        "core",
+        "busy",
+        "follow",
+        "ups",
+        "draft",
+        "she",
+        "planned",
+        "work",
+        "this",
+        "i",
+        "get",
+        "my",
+        "age",
+        "core",
+        "dot",
+        "com",
+        "am",
+        "i",
+        "age",
+        "cornell"
+      ],
+      "repeats": [],
+      "brand_checks": {
+        "amicor_heard": false,
+        "nova_after_amicor": false,
+        "getamicor_com_heard": false
+      },
+      "coverage": 0.7708
+    },
+    {
+      "audio": "evidence/creative_studio/acceptance_pack/voice/master_narration_accept_full_ah_mih_kor.wav",
+      "asr_transcript": "mediate my core nova one trusted workspace for freight creative and growth busy work piles up fast for owners and it steals focus from work that matters no that helps organize requests follow ups documents and next steps with draft she review first plan the work prove the quality and deliver with owner control keep ownership with you at every step does it get age my core dot com to explore age my core nova today",
+      "missing": [
+        "meet",
+        "amicor",
+        "\u2014",
+        "busywork",
+        "follow-ups",
+        "drafts",
+        "visit",
+        "getamicor.com",
+        "amicor",
+        "nova"
+      ],
+      "extras": [
+        "mediate",
+        "my",
+        "core",
+        "busy",
+        "no",
+        "that",
+        "follow",
+        "ups",
+        "draft",
+        "she",
+        "work",
+        "does",
+        "get",
+        "age",
+        "my",
+        "core",
+        "dot",
+        "com",
+        "age",
+        "my",
+        "core"
+      ],
+      "repeats": [],
+      "brand_checks": {
+        "amicor_heard": false,
+        "nova_after_amicor": false,
+        "getamicor_com_heard": false
+      },
+      "coverage": 0.7917
+    },
+    {
+      "audio": "evidence/creative_studio/productions/C_amicor_commercial_30s.wav",
+      "asr_transcript": "mediate my core nova one trusted workspace for freight creative and growth busy work piles up fast for owners and it steals focus from work that matters no that helps organize requests follow ups documents and next steps with draft she review first plan to work prove the quality and deliver with owner control keep ownership with you at every step does it get amazon dot com to explore a to my core nova today",
+      "missing": [
+        "meet",
+        "amicor",
+        "\u2014",
+        "busywork",
+        "follow-ups",
+        "drafts",
+        "visit",
+        "getamicor.com",
+        "amicor",
+        "nova"
+      ],
+      "extras": [
+        "mediate",
+        "my",
+        "core",
+        "busy",
+        "no",
+        "that",
+        "follow",
+        "ups",
+        "draft",
+        "she",
+        "work",
+        "does",
+        "get",
+        "amazon",
+        "dot",
+        "com",
+        "my",
+        "core"
+      ],
+      "repeats": [],
+      "brand_checks": {
+        "amicor_heard": false,
+        "nova_after_amicor": false,
+        "getamicor_com_heard": false
+      },
+      "coverage": 0.7917
+    }
+  ],
+  "ah_mih_kor_status": "rejected",
+  "preferred_starting_point": "am_ih_core"
+}

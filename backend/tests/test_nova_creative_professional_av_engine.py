@@ -30,13 +30,13 @@ def test_recovered_settings_document_prior_commercial() -> None:
 def test_display_vs_spoken_separation() -> None:
     script = "Meet AMICOR Nova at getamicor.com today."
     spoken_a = brand_pronunciation.apply_spoken(script, variant_id="am_ih_core")
-    spoken_b = brand_pronunciation.apply_spoken(script, variant_id="ah_mih_kor")
+    with pytest.raises(PermissionError):
+        brand_pronunciation.apply_spoken(script, variant_id="ah_mih_kor")
     caption = brand_pronunciation.caption_text(spoken_a)
-    assert "AM ih core" in spoken_a
-    assert "AH-mih-kor" in spoken_b
+    assert "Ammicor" in spoken_a  # TTS rendering of AM ih core intent
     assert "AMICOR" in caption
-    assert "AH-mih-kor" not in caption
-    assert "AM ih core" not in caption
+    assert "Ammicor" not in caption
+    assert brand_pronunciation.is_rejected_variant("ah_mih_kor") is True
 
 
 def test_pronunciation_approval_gate() -> None:
@@ -81,14 +81,14 @@ def test_edge_voice_preview_and_master_narration(tmp_path: Path) -> None:
     assert Path(preview["audio_path"]).is_file()
     assert preview["duration_seconds"] > 0.5
     assert "AMICOR" in preview["display_text"]
-    assert "AM ih core" in preview["spoken_text"]
+    assert "Ammicor" in preview["spoken_text"]
 
     job = master_narration.create_master_narration(
         job_id="unit_master",
         display_script="Meet AMICOR Nova. Visit getamicor.com today.",
         voice_catalog_id="edge_jenny",
         speaking_rate="+8%",
-        pronunciation_variant_id="ah_mih_kor",
+        pronunciation_variant_id="am_ih_core",
         out_dir=tmp_path,
     )
     assert job["status"] == "awaiting_owner_approval"

@@ -68,7 +68,7 @@ def test_production_pipeline_audio_gate(tmp_path: Path) -> None:
 def test_export_blocked_without_qc() -> None:
     job = production_pipeline.create_production_job(
         display_script="Hello AMICOR Nova.",
-        pronunciation_variant_id="ah_mih_kor",
+        pronunciation_variant_id="am_ih_core",
     )
     out = production_pipeline.approve_export(job["job_id"])
     assert out["status"] == "failed"

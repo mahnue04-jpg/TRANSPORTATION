@@ -1,0 +1,25 @@
+{
+  "schema": "nova_voice_preview_v1",
+  "created_at": "2026-12-12T01:08:39.077280+00:00",
+  "voice_catalog_id": "edge_jenny",
+  "provider": "edge-tts",
+  "voice_id": "en-US-JennyNeural",
+  "speaking_rate": "+8%",
+  "pitch": "+0Hz",
+  "pause_ms_between_sentences": 280,
+  "emphasis_terms": [
+    "AMICOR Nova",
+    "getamicor.com",
+    "Ammicor"
+  ],
+  "ssml_used": false,
+  "pronunciation_variant_id": "am_ih_core",
+  "display_text": "Meet AMICOR Nova \u2014 one trusted workspace for freight, creative, and growth. Nova helps organize requests, follow-ups, and next steps, with drafts you review first. Visit getamicor.com to explore AMICOR Nova today.",
+  "spoken_text": "Meet Ammicor Nova \u2014 one trusted workspace for freight, creative, and growth. Nova helps organize requests, follow-ups, and next steps, with drafts you review first. Visit get Ammicor dot com to explore Ammicor Nova today.",
+  "audio_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/voice_corrective_auditions/audition_1_jenny_plus8.wav",
+  "duration_seconds": 14.88,
+  "cost_usd": 0.0,
+  "customer_facing_phonetics": false,
+  "continuous_single_file": true,
+  "no_five_second_cuts": true
+}
