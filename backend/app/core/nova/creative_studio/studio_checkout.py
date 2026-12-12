@@ -15,6 +15,7 @@ Hard rules:
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import uuid
@@ -301,7 +302,9 @@ class LiveStudioStripeClient:
         if isinstance(retrieved, dict):
             return retrieved
         return {
-            "id": _stripe_attr(retrieved, "id", session_id),
+            "id": _stripe_attr(retrieved, "id"),
+            "livemode": _stripe_attr(retrieved, "livemode"),
+            "payment_intent": _stripe_attr(retrieved, "payment_intent"),
             "status": _stripe_attr(retrieved, "status"),
             "payment_status": _stripe_attr(retrieved, "payment_status"),
             "url": _stripe_attr(retrieved, "url"),
@@ -862,8 +865,15 @@ def verify_studio_webhook(payload: bytes, signature: str | None) -> dict[str, An
 
     try:
         event = stripe.Webhook.construct_event(payload, signature, secret)
-    except Exception as exc:
+    except stripe.SignatureVerificationError as exc:
+        logging.getLogger(__name__).warning("creative_webhook_signature_rejected")
         raise StudioCheckoutError("Invalid Creative Studio webhook signature.", 400) from exc
+    except ValueError as exc:
+        logging.getLogger(__name__).warning("creative_webhook_payload_rejected")
+        raise StudioCheckoutError("Invalid Creative Studio webhook payload.", 400) from exc
+    except Exception as exc:
+        logging.getLogger(__name__).error("creative_webhook_sdk_failure type=%s", type(exc).__name__)
+        raise StudioCheckoutError("Creative Studio webhook verification unavailable.", 503) from exc
     if isinstance(event, dict):
         return event
     converted = getattr(event, "to_dict", lambda: {})()
@@ -967,7 +977,30 @@ def process_studio_webhook(event: dict[str, Any], *, db: Session | None = None) 
 
     if event_type == "checkout.session.completed" and order is not None:
         payment_status = str(obj.get("payment_status") or "")
-        if payment_status == "paid" or str(obj.get("status") or "") == "complete":
+        if payment_status == "paid":
+            if order.get("payment_mode") == "live":
+                session_id = str(order.get("stripe_checkout_session_id") or "")
+                if not session_id or obj.get("id") != session_id or event.get("livemode") is not True:
+                    raise StudioCheckoutError("Live checkout identity mismatch.", 409)
+                if not is_live_stripe_key(stripe_secret_key()) or not studio_live_stripe_enabled():
+                    raise StudioCheckoutError("Live payment verification unavailable.", 503)
+                try:
+                    verified = get_studio_stripe_client().retrieve_checkout_session(session_id)
+                except Exception as exc:
+                    raise StudioCheckoutError("Live payment verification unavailable.", 503) from exc
+                metadata = verified.get("metadata") or {}
+                if (
+                    verified.get("id") != session_id
+                    or verified.get("livemode") is not True
+                    or verified.get("payment_status") != "paid"
+                    or verified.get("amount_total") != round(float(order["customer_price_usd"]) * 100)
+                    or str(verified.get("currency") or "").lower() != str(order["currency"]).lower()
+                    or metadata.get("order_id") != order["id"]
+                    or metadata.get("amicor_product") != "nova_creative_studio"
+                    or not verified.get("payment_intent")
+                    or verified.get("payment_intent") != obj.get("payment_intent")
+                ):
+                    raise StudioCheckoutError("Live payment does not match order.", 409)
             order["payment_status"] = "paid"
             order["status"] = "paid"
             order["stripe_payment_intent_id"] = str(obj.get("payment_intent") or "") or order.get(
