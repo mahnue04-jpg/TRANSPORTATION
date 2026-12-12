@@ -1962,12 +1962,16 @@ def _build_enterprise_dashboard_payload(db: Session, organization_id: str) -> di
 
         ops = get_ops_report(organization_id)
         if isinstance(ops, dict) and ops.get("report"):
+            report = ops.get("report") if isinstance(ops.get("report"), dict) else {}
             nova_growth_commercial = {
                 **nova_growth_commercial,
                 "operations_linked": True,
                 "operations_received_at": ops.get("received_at"),
-                "operations": ops.get("report"),
+                "operations": report,
                 "bidirectional": True,
+                # Echo Growth pilot owner-approval gates from the ops snapshot.
+                "stripe_live_authorized": bool(report.get("stripe_live_authorized")),
+                "automatic_outreach_authorized": bool(report.get("automatic_outreach_authorized")),
             }
         else:
             nova_growth_commercial = {

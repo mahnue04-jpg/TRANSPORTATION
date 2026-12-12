@@ -126,15 +126,25 @@ def test_ops_report_store_and_read_sanitizes_secrets():
         {
             "genuine_prospects": 5,
             "followups_queued": 2,
+            "stripe_live_authorized": True,
+            "automatic_outreach_authorized": False,
             "service_token": "should-never-persist",
             "api_key": "nope",
         },
     )
     assert stored["organization_id"] == "org-test-1"
+    assert stored.get("durable") is True
     assert "service_token" not in stored["report"]
     assert "api_key" not in stored["report"]
     assert stored["report"]["genuine_prospects"] == 5
+    assert stored["report"]["stripe_live_authorized"] is True
     loaded = get_ops_report("org-test-1")
     assert loaded is not None
     assert loaded["report"]["followups_queued"] == 2
+    meta = service_auth_metadata()
+    assert meta["stripe_live_authorized"] is False  # Enterprise never grants
+    assert meta["enterprise_grants_growth_stripe_live"] is False
+    assert meta["growth_ops_echo"]["ops_report_present"] is True
+    assert meta["growth_ops_echo"]["stripe_live_authorized"] is True
+    assert meta["growth_ops_echo"]["automatic_outreach_authorized"] is False
     clear_ops_reports_for_tests()
