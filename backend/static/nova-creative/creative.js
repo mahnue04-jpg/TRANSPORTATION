@@ -3546,6 +3546,167 @@
     streamProtectedMaster: streamProtectedStudioMaster
   };
 
+  // Studio mode panels (Voice / Photo / Image / Video / Lip-sync) — free status + local tools.
+  function bindStudioModePanels() {
+    function setText(id, text) {
+      var el = $(id);
+      if (el) el.textContent = text;
+    }
+    function setHtml(id, html) {
+      var el = $(id);
+      if (el) el.innerHTML = html;
+    }
+    var loadVoice = $("load-voice-studio");
+    if (loadVoice) loadVoice.addEventListener("click", async function () {
+      try {
+        var catalog = await api("/api/nova/creative/voice/catalog");
+        var pron = await api("/api/nova/creative/brand-pronunciation");
+        var voices = (catalog.voices || []).filter(function (v) { return !v.live_gated; }).map(function (v) { return v.label; });
+        setText("voice-studio-status",
+          "Free voices: " + voices.join(", ") +
+          ". Pronunciation approval: " + JSON.stringify(pron.approval || {}) +
+          ". Paid voices remain gated.");
+      } catch (err) {
+        setText("voice-studio-status", "Voice Studio unavailable: " + (err && err.message || "error"));
+      }
+    });
+    var runGate = $("run-production-audio-gate");
+    if (runGate) runGate.addEventListener("click", async function () {
+      try {
+        var script = ($("production-pipeline-script") && $("production-pipeline-script").value) || "";
+        var variant = ($("production-pronunciation-variant") && $("production-pronunciation-variant").value) || "am_ih_core";
+        var job = await api("/api/nova/creative/production/jobs", {
+          method: "POST",
+          body: JSON.stringify({
+            display_script: script,
+            pronunciation_variant_id: variant,
+            voice_catalog_id: "edge_jenny",
+            speaking_rate: "+8%",
+            project_id: activeProjectId || null
+          })
+        });
+        setText("production-pipeline-result",
+          "Job " + job.job_id + " · status " + job.status + " · stage " + job.stage +
+          (job.error ? (" · error " + job.error_code + ": " + job.error) : ""));
+        var hist = $("production-history-list");
+        if (hist) {
+          hist.innerHTML = "<div class=\"item\"><strong>" + escapeHtml(job.job_id) + "</strong> " +
+            escapeHtml(job.status) + " @ " + escapeHtml(job.stage) + "</div>" + hist.innerHTML;
+        }
+        setText("quality-inspection-status",
+          job.checkpoints && job.checkpoints.audio_quality_validation
+            ? ("Audio QC passed=" + String(job.checkpoints.audio_quality_validation.passed) +
+               "; caption gate in alignment checkpoint.")
+            : "Audio gate did not complete.");
+      } catch (err) {
+        setText("production-pipeline-result", "Pipeline failed: " + (err && err.message || "error"));
+      }
+    });
+    var loadImage = $("load-image-studio");
+    if (loadImage) loadImage.addEventListener("click", async function () {
+      try {
+        var st = await api("/api/nova/creative/image-studio/status");
+        setText("image-studio-status",
+          "LIVE image=" + st.image_provider_live_enabled +
+          "; configured=" + st.image_provider_configured +
+          "; capabilities=" + (st.capabilities || []).length);
+      } catch (err) {
+        setText("image-studio-status", "Image Studio unavailable: " + (err && err.message || "error"));
+      }
+    });
+    var poster = $("make-local-poster");
+    if (poster) poster.addEventListener("click", async function () {
+      try {
+        var made = await api("/api/nova/creative/image-studio/local-poster", {
+          method: "POST",
+          body: JSON.stringify({ title: "Nova Creative Studio", subtitle: "Images, photo restore, and professional video" })
+        });
+        setText("image-studio-result",
+          "Local poster saved ($0): " + (made.output_path || "") +
+          ". Paid text-to-image remains blocked until LIVE + spend approval.");
+      } catch (err) {
+        setText("image-studio-result", err && err.message || "error");
+      }
+    });
+    var editCaps = $("load-edit-photo-capabilities");
+    if (editCaps) editCaps.addEventListener("click", async function () {
+      try {
+        var st = await api("/api/nova/creative/image-studio/status");
+        var lines = (st.capabilities || []).map(function (c) {
+          return c.label + (c.gated ? " (gated)" : " (available)");
+        });
+        setText("edit-photo-status", lines.join(" · "));
+      } catch (err) {
+        setText("edit-photo-status", err && err.message || "error");
+      }
+    });
+    var loadVideo = $("load-video-studio");
+    if (loadVideo) loadVideo.addEventListener("click", async function () {
+      try {
+        var st = await api("/api/nova/creative/video-studio/status");
+        setText("video-studio-status",
+          "Formats " + (st.formats || []).join(", ") +
+          "; durations " + (st.durations_seconds || []).join("/") +
+          "s; LIVE video=" + st.live_video_enabled +
+          "; Stripe blocked=" + st.live_stripe_blocked);
+      } catch (err) {
+        setText("video-studio-status", err && err.message || "error");
+      }
+    });
+    var loadLipsync = $("load-lipsync-studio");
+    if (loadLipsync) loadLipsync.addEventListener("click", async function () {
+      try {
+        var st = await api("/api/nova/creative/lipsync/strategy");
+        setText("lipsync-studio-status",
+          "Walk+talk sole path suitable=" + st.kling_findings.suitable_for_continuous_walk_and_talk +
+          "; Option A estimate $" + st.short_proof.options[0].estimated_usd +
+          "; not auto-submitted.");
+      } catch (err) {
+        setText("lipsync-studio-status", err && err.message || "error");
+      }
+    });
+    var restoreBtn = $("run-photo-restore");
+    if (restoreBtn) restoreBtn.addEventListener("click", async function () {
+      if (!activeProjectId) {
+        setText("photo-restore-result", "Select a project first.");
+        return;
+      }
+      var input = $("photo-restore-file");
+      if (!input || !input.files || !input.files[0]) {
+        setText("photo-restore-result", "Choose a photograph to restore.");
+        return;
+      }
+      try {
+        var fd = new FormData();
+        fd.append("file", input.files[0]);
+        fd.append("upscale", ($("photo-restore-upscale") && $("photo-restore-upscale").value) || "2");
+        fd.append("colorize_bw", "false");
+        fd.append("optional_colorization_permission", "false");
+        var shared = session();
+        if (shared && typeof shared.ensureReady === "function") await shared.ensureReady();
+        var headers = {};
+        if (token()) headers.Authorization = "Bearer " + token();
+        var url = "/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/photo-restore/upload";
+        var response = shared && typeof shared.authFetch === "function"
+          ? await shared.authFetch(url, { method: "POST", headers: headers, body: fd })
+          : await fetch(url, { method: "POST", headers: headers, body: fd });
+        var data = await response.json().catch(function () { return {}; });
+        if (!response.ok) throw new Error(data.detail || data.message || ("HTTP " + response.status));
+        setText("photo-restore-result",
+          "Restored " + (data.restored_size || []).join("×") +
+          " from " + (data.original_size || []).join("×") +
+          ". Original preserved separately. Cost $0. Generative face rebuild: off.");
+        if (data.before_after_path) {
+          setHtml("photo-restore-preview",
+            "<p class=\"hint\">Before/after saved on server: " + escapeHtml(String(data.before_after_path)) + "</p>");
+        }
+      } catch (err) {
+        setText("photo-restore-result", "Restore failed: " + (err && err.message || "error"));
+      }
+    });
+  }
+  bindStudioModePanels();
+
   boot();
 })();
 

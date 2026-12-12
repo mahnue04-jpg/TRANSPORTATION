@@ -3098,3 +3098,203 @@ def scrub_av_timeline(
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
+
+
+# ---------------------------------------------------------------------------
+# Durable production pipeline + image / photo / video studio surfaces
+# Paid providers remain gated. LIVE Stripe stays blocked.
+# ---------------------------------------------------------------------------
+
+
+class ProductionPipelineIn(BaseModel):
+    display_script: str = Field(..., min_length=1, max_length=8000)
+    voice_catalog_id: str = "edge_jenny"
+    speaking_rate: str = "+8%"
+    pronunciation_variant_id: str | None = None
+    project_id: str | None = None
+    job_id: str | None = None
+
+
+@router.post("/production/jobs")
+def create_production_pipeline_job(
+    payload: ProductionPipelineIn,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from pathlib import Path
+
+    from app.core.nova.creative_studio.production_pipeline import (
+        create_production_job,
+        run_through_audio_gate,
+    )
+
+    job = create_production_job(
+        project_id=payload.project_id,
+        display_script=payload.display_script,
+        voice_catalog_id=payload.voice_catalog_id,
+        speaking_rate=payload.speaking_rate,
+        pronunciation_variant_id=payload.pronunciation_variant_id,
+        job_id=payload.job_id,
+    )
+    out = Path("/tmp/nova_creative_pipeline") / str(user.user_id) / job["job_id"]
+    return run_through_audio_gate(job["job_id"], out_dir=out)
+
+
+@router.get("/production/jobs/{job_id}")
+def get_production_pipeline_job(
+    job_id: str,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.production_pipeline import get_production_job
+
+    data = get_production_job(job_id)
+    if not data:
+        raise HTTPException(status_code=404, detail="production job not found")
+    return data
+
+
+@router.post("/production/jobs/{job_id}/resume")
+def resume_production_pipeline_job(
+    job_id: str,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from pathlib import Path
+
+    from app.core.nova.creative_studio.production_pipeline import resume_production_job
+
+    out = Path("/tmp/nova_creative_pipeline") / str(user.user_id) / job_id
+    try:
+        return resume_production_job(job_id, out_dir=out)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/providers/registry")
+def providers_registry(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.provider_registry import registry_report
+
+    return registry_report()
+
+
+@router.get("/image-studio/status")
+def image_studio_status_route(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.image_studio import studio_status
+
+    return studio_status()
+
+
+@router.get("/video-studio/status")
+def video_studio_status_route(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.video_studio import video_studio_status
+
+    return video_studio_status()
+
+
+class PhotoRestoreIn(BaseModel):
+    # Multipart preferred; JSON path used for server-local test assets only.
+    source_path: str = Field(..., min_length=1, max_length=500)
+    upscale: int = Field(default=2, ge=1, le=4)
+    colorize_bw: bool = False
+    optional_colorization_permission: bool = False
+
+
+@router.post("/photo-restore/preservation")
+def photo_restore_preservation(
+    payload: PhotoRestoreIn,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    """Original Preservation Mode — local only, no generative face rebuild."""
+    _require_owner(user)
+    from pathlib import Path
+
+    from app.core.nova.creative_studio.photo_restore import restore_photograph
+
+    out = Path("/tmp/nova_creative_photo_restore") / str(user.user_id)
+    try:
+        return restore_photograph(
+            payload.source_path,
+            out_dir=out,
+            upscale=payload.upscale,
+            colorize_bw=payload.colorize_bw,
+            customer_permission_flags={
+                "optional_colorization": payload.optional_colorization_permission,
+            },
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+@router.post("/projects/{project_id}/photo-restore/upload")
+async def photo_restore_upload(
+    project_id: str,
+    file: UploadFile = File(...),
+    upscale: int = Form(2),
+    colorize_bw: bool = Form(False),
+    optional_colorization_permission: bool = Form(False),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from pathlib import Path
+
+    from app.core.nova.creative_studio.photo_restore import restore_photograph
+
+    # Ensure project exists for the owner
+    get_service(db).get_project(user.user_id, project_id)
+    raw = await file.read()
+    if len(raw) > 12 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Photo exceeds 12 MB upload limit")
+    dest_dir = Path("/tmp/nova_creative_photo_restore") / str(user.user_id) / project_id
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    suffix = Path(file.filename or "photo.jpg").suffix.lower() or ".jpg"
+    if suffix not in {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"}:
+        raise HTTPException(status_code=400, detail="Unsupported image type")
+    src_path = dest_dir / f"upload{suffix}"
+    src_path.write_bytes(raw)
+    try:
+        result = restore_photograph(
+            src_path,
+            out_dir=dest_dir / "out",
+            upscale=max(1, min(4, int(upscale))),
+            colorize_bw=bool(colorize_bw),
+            customer_permission_flags={
+                "optional_colorization": bool(optional_colorization_permission),
+            },
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    result["project_id"] = project_id
+    return result
+
+
+class LocalPosterIn(BaseModel):
+    title: str = Field(default="Creative Studio", max_length=120)
+    subtitle: str = Field(default="Professional images and video", max_length=200)
+
+
+@router.post("/image-studio/local-poster")
+def image_studio_local_poster(
+    payload: LocalPosterIn | None = None,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from pathlib import Path
+
+    from app.core.nova.creative_studio.image_studio import local_brand_poster
+
+    body = payload or LocalPosterIn()
+    out = Path("/tmp/nova_creative_image_studio") / str(user.user_id)
+    return local_brand_poster(title=body.title, subtitle=body.subtitle, out_dir=out)

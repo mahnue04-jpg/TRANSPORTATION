@@ -1,0 +1,68 @@
+{
+  "photo_restore": {
+    "schema": "nova_photo_restore_v1",
+    "mode": "original_preservation",
+    "created_at": "2026-12-12T00:41:25.493366+00:00",
+    "source_path": "evidence/creative_studio/phase_quality_samples/sample_blurry_photo.jpg",
+    "original_preserved_path": "evidence/creative_studio/phase_quality_samples/restore/original_preserved_b55a9578ade0.jpg",
+    "restored_path": "evidence/creative_studio/phase_quality_samples/restore/restored_preservation_b55a9578ade0.png",
+    "before_after_path": "evidence/creative_studio/phase_quality_samples/restore/before_after_b55a9578ade0.jpg",
+    "original_size": [
+      320,
+      240
+    ],
+    "restored_size": [
+      640,
+      480
+    ],
+    "operations": {
+      "blur_reduction_sharpen": true,
+      "noise_compression_reduction": true,
+      "resolution_enhancement": true,
+      "scratch_stain_soft_reduction": true,
+      "faded_photo_contrast_lift": true,
+      "lighting_color_correction": true,
+      "optional_bw_colorization": false
+    },
+    "preservation_guarantees": {
+      "reconstruct_faces": false,
+      "change_skin_complexion": false,
+      "alter_facial_features": false,
+      "replace_clothing": false,
+      "modify_backgrounds": false,
+      "change_proportions": false,
+      "generative_fill": false,
+      "identity_swap": false
+    },
+    "honesty": {
+      "does_not_recover_absent_detail": true,
+      "upscale_is_interpolation_not_hallucination": true,
+      "colorization_is_synthetic_if_applied": false,
+      "colorize_note": null
+    },
+    "cost_usd": 0.0,
+    "provider": "local_pillow_preservation"
+  },
+  "poster": {
+    "schema": "nova_local_brand_poster_v1",
+    "created_at": "2026-12-12T00:41:25.519290+00:00",
+    "output_path": "evidence/creative_studio/phase_quality_samples/local_brand_poster.png",
+    "size": [
+      1080,
+      1350
+    ],
+    "cost_usd": 0.0,
+    "provider": "local_pillow"
+  },
+  "pipeline": {
+    "job_id": "prod_433c8bd55107",
+    "status": "awaiting_video_authorization",
+    "stage": "word_phoneme_alignment",
+    "production_success": false,
+    "error": null,
+    "audio_qc_passed": true,
+    "alignment_caption_passed": true
+  },
+  "live_payments": "disabled",
+  "paid_spend_usd": 0.0
+}

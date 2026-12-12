@@ -43,6 +43,130 @@
     </script>
     <div id="banner" class="banner hidden"></div>
 
+    <nav class="card studio-mode-nav" aria-label="Creative Studio modes">
+      <h2>Studio modes</h2>
+      <p class="hint">Production tools stay inside this Creative Studio. Paid providers and LIVE Stripe remain owner-gated.</p>
+      <div class="actions wrap path-actions">
+        <a class="button secondary" href="#mode-create-images">Create Images</a>
+        <a class="button secondary" href="#mode-restore-photos">Restore Photos</a>
+        <a class="button secondary" href="#mode-edit-photos">Edit Photos</a>
+        <a class="button secondary" href="#mode-create-videos">Create Videos</a>
+        <a class="button secondary" href="#mode-voice-studio">Voice Studio</a>
+        <a class="button secondary" href="#mode-lipsync-studio">Lip-Sync Studio</a>
+        <a class="button secondary" href="#mode-caption-editor">Caption Editor</a>
+        <a class="button secondary" href="#mode-commercial-studio">Commercial Studio</a>
+        <a class="button secondary" href="#studio-project-history">Project Library</a>
+        <a class="button secondary" href="#mode-quality-inspection">Quality Inspection</a>
+        <a class="button secondary" href="#mode-production-history">Production History</a>
+        <a class="button secondary" href="#mode-cost-usage">Cost and Usage</a>
+      </div>
+      <p class="hint">Enterprise dashboard link: <a href="/nova">AMICOR Nova Home</a> · Work queue: <a href="/nova/work">Nova Work</a></p>
+    </nav>
+
+    <section class="card" id="mode-voice-studio" aria-label="Voice Studio">
+      <h2>Voice Studio</h2>
+      <p class="hint">Preview free neural voices, approve brand pronunciation, and generate master narration before any video render. Paid OpenAI/ElevenLabs/Azure stay disabled until owner authorization.</p>
+      <div id="voice-studio-status" class="hint">Sign in to load voice catalog and pronunciation dictionary.</div>
+      <div class="actions wrap">
+        <button type="button" id="load-voice-studio" class="secondary">Load Voice Studio status</button>
+        <button type="button" id="run-production-audio-gate" class="btn-primary">Run narration pipeline (free audio gate)</button>
+      </div>
+      <label class="wide">Script for audio gate<textarea id="production-pipeline-script" rows="4" maxlength="8000">Meet AMICOR Nova — one trusted workspace for freight, creative, and growth. Visit getamicor.com to explore AMICOR Nova today.</textarea></label>
+      <label>Pronunciation variant
+        <select id="production-pronunciation-variant">
+          <option value="am_ih_core">AM ih core (OpenAI/D-ID recovered)</option>
+          <option value="ah_mih_kor">AH-mih-kor (edge-tts recovered)</option>
+        </select>
+      </label>
+      <div id="production-pipeline-result" class="hint" role="status" aria-live="polite">No production pipeline job yet.</div>
+    </section>
+
+    <section class="card" id="mode-restore-photos" aria-label="Restore Photos">
+      <h2>Restore Photos · Original Preservation Mode</h2>
+      <p class="hint">Restores blur, noise, and faded contrast locally. Does <strong>not</strong> reconstruct faces, change complexion, alter features, replace clothing, or invent missing detail.</p>
+      <div class="actions wrap">
+        <label>Photograph<input id="photo-restore-file" type="file" accept="image/png,image/jpeg,image/webp,image/tiff" /></label>
+        <label>Upscale
+          <select id="photo-restore-upscale">
+            <option value="1">1×</option>
+            <option value="2" selected>2×</option>
+            <option value="3">3×</option>
+          </select>
+        </label>
+        <button type="button" id="run-photo-restore" class="btn-primary">Restore (local, free)</button>
+      </div>
+      <div id="photo-restore-result" class="hint" role="status" aria-live="polite">No restoration yet. Select a project first for upload association.</div>
+      <div id="photo-restore-preview" class="list"></div>
+    </section>
+
+    <section class="card" id="mode-create-images" aria-label="Create Images">
+      <h2>Create Images · Generative AI Image Studio</h2>
+      <p class="hint">Text-to-image and advanced edits use gated providers. Local poster graphics and simple white-backdrop removal are available now at $0.</p>
+      <div id="image-studio-status" class="hint">Sign in to load image studio status.</div>
+      <div class="actions wrap">
+        <button type="button" id="load-image-studio" class="secondary">Load Image Studio status</button>
+        <button type="button" id="make-local-poster" class="secondary">Make local brand poster (free)</button>
+      </div>
+      <div id="image-studio-result" class="hint" role="status" aria-live="polite"></div>
+    </section>
+
+    <section class="card" id="mode-edit-photos" aria-label="Edit Photos">
+      <h2>Edit Photos</h2>
+      <p class="hint">Background removal (simple local threshold) and brand overlays are available offline. Object removal / outpainting remain gated paid capabilities.</p>
+      <div class="actions wrap">
+        <button type="button" id="load-edit-photo-capabilities" class="secondary">Show edit capabilities</button>
+      </div>
+      <div id="edit-photo-status" class="hint"></div>
+    </section>
+
+    <section class="card" id="mode-create-videos" aria-label="Create Videos">
+      <h2>Create Videos · Generative AI Video Studio</h2>
+      <p class="hint">Uses the existing commercial, cinematic, and presenter pipelines. Master narration is required before final render. Photograph animation requires explicit permission.</p>
+      <div id="video-studio-status" class="hint">Sign in to load video studio status.</div>
+      <div class="actions wrap">
+        <button type="button" id="load-video-studio" class="secondary">Load Video Studio status</button>
+      </div>
+    </section>
+
+    <section class="card" id="mode-lipsync-studio" aria-label="Lip-Sync Studio">
+      <h2>Lip-Sync Studio</h2>
+      <p class="hint">Speech-length clips only. Mouth motion during silence is an automatic reject. Prefer separate walk B-roll and standing talk takes.</p>
+      <div id="lipsync-studio-status" class="hint">Sign in to load lipsync strategy.</div>
+      <div class="actions wrap">
+        <button type="button" id="load-lipsync-studio" class="secondary">Load lip-sync strategy</button>
+      </div>
+    </section>
+
+    <section class="card" id="mode-caption-editor" aria-label="Caption Editor">
+      <h2>Caption Editor</h2>
+      <p class="hint">Captions come from finalized narration word timestamps. Phonetic TTS forms never appear in customer-facing captions.</p>
+      <p class="hint">Use Voice Studio → narration pipeline to generate SRT, then inspect under Quality Inspection.</p>
+    </section>
+
+    <section class="card" id="mode-commercial-studio" aria-label="Commercial Studio">
+      <h2>Commercial Studio</h2>
+      <p class="hint">Continue with the walking commercial / Genova path below. Pipeline gate: Script → Pronunciation → Voice → Audio QC → Alignment → (authorized) Video → Lip-sync → Captions → Final QC → Owner export.</p>
+      <p class="hint"><a href="#active-project-label">Jump to Second commercial path</a></p>
+    </section>
+
+    <section class="card" id="mode-quality-inspection" aria-label="Quality Inspection">
+      <h2>Quality Inspection</h2>
+      <p class="hint">Automated gates plus mandatory watch-and-listen. Provider job success alone never marks a production complete.</p>
+      <div id="quality-inspection-status" class="hint">Run a production audio gate or open a finished asset inspection from the project library.</div>
+    </section>
+
+    <section class="card" id="mode-production-history" aria-label="Production History">
+      <h2>Production History</h2>
+      <p class="hint">Durable pipeline jobs, checkpoints, retries, and errors appear here after Voice Studio runs.</p>
+      <div id="production-history-list" class="list"></div>
+    </section>
+
+    <section class="card" id="mode-cost-usage" aria-label="Cost and Usage Management">
+      <h2>Cost and Usage Management</h2>
+      <p class="hint">LIVE customer payments remain disabled. Preflight quotes and checkout TEST mode stay below. No new paid services are activated by these studio modes.</p>
+      <div id="cost-usage-status" class="hint">See Checkout and Render preflight sections for estimates.</div>
+    </section>
+
     <section class="card" aria-label="Approved 60-second AMICOR Nova demo">
       <h2>Approved 60-second full-body AMICOR Nova demo</h2>
       <p class="hint">Full-body Genova · Coral female narration · synchronized captions · live Nova product screens.</p>
