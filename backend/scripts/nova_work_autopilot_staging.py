@@ -24,7 +24,62 @@ def _emit_evidence(*, cycle_result=None, readback=None, config=None) -> None:
         readback=readback,
         config=config,
     )
+    if (cycle_result or {}).get('status') == 'BLOCKED':
+        # Keep blocked CLI stdout a single JSON object; diagnostics remain in stderr logs.
+        import sys
+        print(emit_hosted_acceptance_evidence(evidence), file=sys.stderr, flush=True)
+        return
     print(emit_hosted_acceptance_evidence(evidence), flush=True)
+    _publish_hq_evidence(evidence)
+
+
+def _publish_hq_evidence(evidence) -> None:
+    """Publish signed aggregate evidence from the already-completed scheduled run."""
+    import hashlib
+    import hmac
+    import re
+    import urllib.request
+    key = os.getenv("NOVA_WORK_REVENUE_EVIDENCE_KEY", "")
+    if os.getenv("NOVA_WORK_REVENUE_EVIDENCE_BRIDGE_ENABLED") != "true":
+        return
+    if not re.fullmatch(r"[0-9a-f]{64}", key):
+        print("WR_HQ_EVIDENCE_CONFIGURATION_REQUIRED", flush=True)
+        return
+    try:
+        db = evidence["database_identity"]
+        persisted = evidence["persistent_execution_records"]
+        q = evidence["mandatory_qualification_results"]
+        counts = q["qualification_counts"] if q["selected_count"] else {}
+        external = evidence["external_submission"]
+        if (evidence["cycle_status"] != "STAGING_CYCLE_COMPLETED" or not db["verified"] or not db["owner_verified"]
+                or persisted["period_marker_count"] != 1 or persisted["period_marker_status"] != "PREPARED"
+                or external["enabled"] or external["cycle_external_submission"] or external["env_nova_v3_external_submission_enabled"]):
+            print("WR_HQ_EVIDENCE_NOT_ELIGIBLE", flush=True)
+            return
+        payload = {
+            "period": evidence["scheduler_execution_period"], "observed_at": evidence["emitted_at"],
+            "source_status": evidence["live_search_status"],
+            "stored": persisted["stored_live_opportunities"], "observed": sum(evidence["source_discovery_counts"].values()),
+            "selected": q["selected_count"], "qualified": counts.get("QUALIFIED", 0),
+            "needs_review": counts.get("NEEDS_OWNER_REVIEW", 0), "ready": q["ready_for_owner_review_count"],
+            "persisted": persisted["persisted_rows"], "sam_http": evidence["federal_discovery"]["http_status"],
+            "external_submission": False,
+        }
+        raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()
+        signature = hmac.new(bytes.fromhex(key), raw, hashlib.sha256).hexdigest()
+        url = "https://nova-central-intelligence-staging.onrender.com/api/nova/work/enterprise/work-revenue-evidence"
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *args, **kwargs):
+                return None
+        request = urllib.request.Request(url, data=raw, method="POST", headers={"Content-Type": "application/json", "X-Nova-Evidence-Signature": signature})
+        with urllib.request.build_opener(NoRedirect()).open(request, timeout=15) as response:
+            result = json.loads(response.read(2048))
+            if response.status != 200 or result.get("accepted") is not True:
+                raise ValueError("not accepted")
+        print("WR_HQ_EVIDENCE_ACCEPTED", flush=True)
+    except Exception:
+        # Discovery persists locally before reporting; no secret or request data in logs.
+        print("WR_HQ_EVIDENCE_DELIVERY_UNAVAILABLE", flush=True)
 
 
 def main() -> int:
