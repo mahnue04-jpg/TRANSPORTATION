@@ -1,0 +1,16 @@
+{
+  "schema": "nova_voice_preview_v1",
+  "created_at": "2026-12-12T00:16:47.567131+00:00",
+  "voice_catalog_id": "edge_guy",
+  "provider": "edge-tts",
+  "voice_id": "en-US-GuyNeural",
+  "speaking_rate": "+8%",
+  "pitch": "+0Hz",
+  "pronunciation_variant_id": "ah_mih_kor",
+  "display_text": "AMICOR Nova. Visit getamicor.com.",
+  "spoken_text": "AH-mih-kor Nova. Visit get AH-mih-kor dot com.",
+  "audio_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/voice_auditions/brand_ah_mih_kor_edge_guy_p8pct.wav",
+  "duration_seconds": 4.896,
+  "cost_usd": 0.0,
+  "customer_facing_phonetics": false
+}

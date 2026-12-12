@@ -2898,3 +2898,203 @@ def export_project(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+
+# ---------------------------------------------------------------------------
+# Professional voice / pronunciation / narration / timeline (owner tools)
+# Paid synthesis and paid lipsync remain gated. LIVE Stripe stays blocked.
+# ---------------------------------------------------------------------------
+
+
+@router.get("/voice/catalog")
+def voice_catalog(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.voice_engine import list_voices, provider_evaluation
+
+    return {"voices": list_voices(include_gated=True), "evaluation": provider_evaluation()}
+
+
+@router.get("/brand-pronunciation")
+def brand_pronunciation_dictionary(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.brand_pronunciation import (
+        approval_state,
+        brand_dictionary,
+        pronunciation_variants,
+        recovered_settings,
+    )
+
+    return {
+        "dictionary": brand_dictionary(),
+        "variants": pronunciation_variants(),
+        "approval": approval_state(),
+        "recovered_settings": recovered_settings(),
+    }
+
+
+class PronunciationApproveIn(BaseModel):
+    variant_id: str
+    notes: str = ""
+    audition_asset_ids: list[str] = Field(default_factory=list)
+
+
+@router.post("/brand-pronunciation/approve")
+def brand_pronunciation_approve(
+    payload: PronunciationApproveIn,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.brand_pronunciation import approve_variant
+
+    try:
+        return approve_variant(
+            payload.variant_id,
+            approved_by=str(user.user_id),
+            notes=payload.notes,
+            audition_asset_ids=payload.audition_asset_ids,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+class VoicePreviewIn(BaseModel):
+    text: str = Field(..., min_length=1, max_length=4000)
+    voice_catalog_id: str = "edge_jenny"
+    speaking_rate: str = "+8%"
+    pitch: str = "+0Hz"
+    pronunciation_variant_id: str | None = None
+
+
+@router.post("/voice/preview")
+def voice_preview(
+    payload: VoicePreviewIn,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    """Free edge-tts audition only. Paid providers refuse without LIVE approval."""
+    _require_owner(user)
+    from pathlib import Path
+
+    from app.core.nova.creative_studio.voice_engine import synthesize_preview
+
+    out_dir = Path("/tmp/nova_creative_voice_previews") / str(user.user_id)
+    try:
+        return synthesize_preview(
+            text=payload.text,
+            voice_catalog_id=payload.voice_catalog_id,
+            speaking_rate=payload.speaking_rate,
+            pitch=payload.pitch,
+            pronunciation_variant_id=payload.pronunciation_variant_id,
+            out_dir=out_dir,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+class MasterNarrationIn(BaseModel):
+    job_id: str = Field(..., min_length=1, max_length=80)
+    display_script: str | None = None
+    voice_catalog_id: str = "edge_jenny"
+    speaking_rate: str = "+8%"
+    pitch: str = "+0Hz"
+    pronunciation_variant_id: str
+
+
+@router.post("/narration/master")
+def create_narration_master(
+    payload: MasterNarrationIn,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from pathlib import Path
+
+    from app.core.nova.creative_studio.master_narration import create_master_narration
+
+    out_dir = Path("/tmp/nova_creative_master_narration") / str(user.user_id)
+    try:
+        return create_master_narration(
+            job_id=payload.job_id,
+            display_script=payload.display_script,
+            voice_catalog_id=payload.voice_catalog_id,
+            speaking_rate=payload.speaking_rate,
+            pitch=payload.pitch,
+            pronunciation_variant_id=payload.pronunciation_variant_id,
+            out_dir=out_dir,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+class NarrationApproveIn(BaseModel):
+    notes: str = ""
+
+
+@router.post("/narration/master/{job_id}/approve")
+def approve_narration_master(
+    job_id: str,
+    payload: NarrationApproveIn | None = None,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.master_narration import approve_narration
+
+    try:
+        return approve_narration(job_id, notes=(payload.notes if payload else ""))
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/lipsync/strategy")
+def lipsync_strategy(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.lipsync_strategy import strategy_report
+
+    return strategy_report()
+
+
+@router.post("/timeline")
+def create_av_timeline(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.av_timeline import create_timeline
+
+    return create_timeline()
+
+
+@router.get("/timeline/{timeline_id}")
+def get_av_timeline(
+    timeline_id: str,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.av_timeline import get_timeline
+
+    data = get_timeline(timeline_id)
+    if not data:
+        raise HTTPException(status_code=404, detail="timeline not found")
+    return data
+
+
+@router.get("/timeline/{timeline_id}/scrub")
+def scrub_av_timeline(
+    timeline_id: str,
+    t: float = Query(0.0),
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.av_timeline import scrub
+
+    try:
+        return scrub(timeline_id, t)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+

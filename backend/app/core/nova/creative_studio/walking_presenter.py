@@ -73,13 +73,33 @@ _SPOKEN_REPLACEMENTS = (
 )
 
 
-def canonical_spoken_script(script: str) -> str:
-    """Apply owner-approved pronunciations for natural narration (TTS only)."""
+def canonical_spoken_script(script: str, *, pronunciation_variant_id: str | None = None) -> str:
+    """Apply brand pronunciations for natural narration (TTS only).
+
+    When the owner has approved a pronunciation variant (or one is passed),
+    use the permanent brand dictionary. Otherwise fall back to the recovered
+    edge-tts local commercial form (AH-mih-kor) — never invent a new guess.
+    """
     import re
 
     text = " ".join(str(script or "").split())
     if not text:
         raise WalkingPresenterError("SCRIPT_REQUIRED", "Walking presenter needs a short script.")
+    try:
+        from app.core.nova.creative_studio.brand_pronunciation import (
+            apply_spoken,
+            approval_state,
+        )
+
+        variant = pronunciation_variant_id
+        if not variant:
+            state = approval_state()
+            if state.get("approved") and state.get("variant_id"):
+                variant = str(state["variant_id"])
+        if variant:
+            return apply_spoken(text, variant_id=variant)
+    except Exception:
+        pass
     for pattern, spoken in _SPOKEN_REPLACEMENTS:
         text = re.sub(pattern, spoken, text, flags=re.IGNORECASE)
     return text
@@ -89,8 +109,13 @@ def caption_script(script: str) -> str:
     """Captions always show the brand spelling, never the phonetic form."""
     import re
 
-    text = " ".join(str(script or _DEFAULT_SCRIPT).split())
-    return re.sub(re.escape(_AMICOR_SPOKEN), "AMICOR", text, flags=re.IGNORECASE)
+    try:
+        from app.core.nova.creative_studio.brand_pronunciation import caption_text
+
+        return caption_text(script or _DEFAULT_SCRIPT)
+    except Exception:
+        text = " ".join(str(script or _DEFAULT_SCRIPT).split())
+        return re.sub(re.escape(_AMICOR_SPOKEN), "AMICOR", text, flags=re.IGNORECASE)
 
 
 def _ffmpeg() -> str:

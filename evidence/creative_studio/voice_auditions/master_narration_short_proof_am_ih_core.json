@@ -1,0 +1,235 @@
+{
+  "job_id": "short_proof_am_ih_core",
+  "display_script": "Meet AMICOR Nova \u2014 your trusted AI workspace. Visit getamicor.com to explore AMICOR Nova today.",
+  "spoken_script": "Meet AM ih core Nova \u2014 your trusted AI workspace. Visit get AM ih core dot com to explore AM ih core Nova today.",
+  "voice_catalog_id": "edge_jenny",
+  "speaking_rate": "+8%",
+  "pitch": "+0Hz",
+  "pronunciation_variant_id": "am_ih_core",
+  "audio_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/voice_auditions/master_narration_short_proof_am_ih_core.wav",
+  "duration_seconds": 9.048,
+  "word_timestamps": [
+    {
+      "index": 0,
+      "word": "Meet",
+      "raw": "Meet",
+      "start": 0.0,
+      "end": 0.347,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 1,
+      "word": "AM",
+      "raw": "AM",
+      "start": 0.347,
+      "end": 0.694,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 2,
+      "word": "ih",
+      "raw": "ih",
+      "start": 0.694,
+      "end": 1.041,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 3,
+      "word": "core",
+      "raw": "core",
+      "start": 1.041,
+      "end": 1.387,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 4,
+      "word": "Nova",
+      "raw": "Nova",
+      "start": 1.387,
+      "end": 1.734,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 5,
+      "word": "\u2014",
+      "raw": "\u2014",
+      "start": 1.734,
+      "end": 2.081,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 6,
+      "word": "your",
+      "raw": "your",
+      "start": 2.081,
+      "end": 2.428,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 7,
+      "word": "trusted",
+      "raw": "trusted",
+      "start": 2.428,
+      "end": 2.775,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 8,
+      "word": "AI",
+      "raw": "AI",
+      "start": 2.775,
+      "end": 3.122,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 9,
+      "word": "workspace",
+      "raw": "workspace.",
+      "start": 3.122,
+      "end": 3.468,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 10,
+      "word": "Visit",
+      "raw": "Visit",
+      "start": 3.83,
+      "end": 4.177,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 11,
+      "word": "get",
+      "raw": "get",
+      "start": 4.177,
+      "end": 4.524,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 12,
+      "word": "AM",
+      "raw": "AM",
+      "start": 4.524,
+      "end": 4.871,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 13,
+      "word": "ih",
+      "raw": "ih",
+      "start": 4.871,
+      "end": 5.218,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 14,
+      "word": "core",
+      "raw": "core",
+      "start": 5.218,
+      "end": 5.565,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 15,
+      "word": "dot",
+      "raw": "dot",
+      "start": 5.565,
+      "end": 5.911,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 16,
+      "word": "com",
+      "raw": "com",
+      "start": 5.911,
+      "end": 6.258,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 17,
+      "word": "to",
+      "raw": "to",
+      "start": 6.258,
+      "end": 6.605,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 18,
+      "word": "explore",
+      "raw": "explore",
+      "start": 6.605,
+      "end": 6.952,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 19,
+      "word": "AM",
+      "raw": "AM",
+      "start": 6.952,
+      "end": 7.299,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 20,
+      "word": "ih",
+      "raw": "ih",
+      "start": 7.299,
+      "end": 7.646,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 21,
+      "word": "core",
+      "raw": "core",
+      "start": 7.646,
+      "end": 7.992,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 22,
+      "word": "Nova",
+      "raw": "Nova",
+      "start": 7.992,
+      "end": 8.339,
+      "source": "proportional_estimate"
+    },
+    {
+      "index": 23,
+      "word": "today",
+      "raw": "today.",
+      "start": 8.339,
+      "end": 9.048,
+      "source": "proportional_estimate"
+    }
+  ],
+  "sentence_timestamps": [
+    {
+      "index": 0,
+      "text": "Meet AM ih core Nova \u2014 your trusted AI workspace.",
+      "start": 0.0,
+      "end": 3.468,
+      "word_count": 10
+    },
+    {
+      "index": 1,
+      "text": "Visit get AM ih core dot com to explore AM ih core Nova today.",
+      "start": 3.83,
+      "end": 9.048,
+      "word_count": 14
+    }
+  ],
+  "pause_regions": [
+    {
+      "start": 3.468,
+      "end": 3.83,
+      "kind": "inter_word",
+      "gap": 0.362
+    }
+  ],
+  "transcript": "Meet AM ih core Nova \u2014 your trusted AI workspace. Visit get AM ih core dot com to explore AM ih core Nova today.",
+  "owner_approved": false,
+  "approved_at": null,
+  "status": "awaiting_owner_approval",
+  "created_at": "2026-12-12T00:16:53.604038+00:00",
+  "notes": "Authoritative single narration track. Word timestamps are proportional estimates from edge-tts duration (no phoneme stream). Do not slice into fixed 5s speech slots."
+}

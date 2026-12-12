@@ -41,14 +41,30 @@ def local_engine_role() -> dict[str, Any]:
 
 
 def pronunciation_lexicon() -> dict[str, str]:
-    """TTS spoken forms; captions keep brand spelling."""
-    return {
-        "AMICOR": "AH-mih-kor",
-        "AMICOR Nova": "AH-mih-kor Nova",
-        "getamicor.com": "get AH-mih-kor dot com",
-        "getamicor.com/nova-today": "get AH-mih-kor dot com slash nova today",
-        "Genova": "Jen-oh-vah",
-    }
+    """TTS spoken forms; captions keep brand spelling.
+
+    Uses the owner-approved brand dictionary variant when available; otherwise
+    the recovered edge-tts local commercial form. Owner must audition both.
+    """
+    try:
+        from app.core.nova.creative_studio.brand_pronunciation import (
+            approval_state,
+            brand_dictionary,
+        )
+
+        state = approval_state()
+        field = "spoken_am_ih_core" if state.get("variant_id") == "am_ih_core" else "spoken_ah_mih_kor"
+        if not state.get("approved"):
+            field = "spoken_ah_mih_kor"
+        return {k: v[field] for k, v in brand_dictionary().items()}
+    except Exception:
+        return {
+            "AMICOR": "AH-mih-kor",
+            "AMICOR Nova": "AH-mih-kor Nova",
+            "getamicor.com": "get AH-mih-kor dot com",
+            "getamicor.com/nova-today": "get AH-mih-kor dot com slash nova today",
+            "Genova": "Jen-oh-vah",
+        }
 
 
 def prepare_genova_5s_photoreal_test(*, probe_pricing: bool = True) -> dict[str, Any]:
