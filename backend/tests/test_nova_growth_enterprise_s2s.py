@@ -97,6 +97,48 @@ def test_service_token_match_returns_readonly_context(monkeypatch):
     assert user.user_id.startswith("svc:")
 
 
+def test_service_org_resolves_health_isf_amicor_default(monkeypatch):
+    """Regression: must use HealthISFOrganization AMICOR-DEFAULT, not missing Organization model."""
+    from types import SimpleNamespace
+
+    from app.core.nova.growth_enterprise_s2s import _resolve_service_org_id_detailed
+
+    monkeypatch.delenv("NOVA_GROWTH_ENTERPRISE_ORG_ID", raising=False)
+    monkeypatch.delenv("DEFAULT_ORGANIZATION_ID", raising=False)
+
+    amicor = SimpleNamespace(id="amicor-org-uuid-001", code="AMICOR-DEFAULT", is_active=True)
+
+    class _Query:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def filter(self, *args, **kwargs):
+            return self
+
+        def order_by(self, *args, **kwargs):
+            return self
+
+        def all(self):
+            return list(self._rows)
+
+        def first(self):
+            return self._rows[0] if self._rows else None
+
+        def count(self):
+            return len(self._rows)
+
+    class _Session:
+        def query(self, model):
+            name = getattr(model, "__name__", "")
+            assert name == "HealthISFOrganization"
+            return _Query([amicor])
+
+    org_id, source, code = _resolve_service_org_id_detailed(_Session())
+    assert org_id == "amicor-org-uuid-001"
+    assert source == "health_isf_amicor_code"
+    assert code == "AMICOR-DEFAULT"
+
+
 def test_service_token_quoted_env_still_matches(monkeypatch):
     monkeypatch.setenv("NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN", '"s2s-test-token-abcdef"')
     monkeypatch.setenv("NOVA_GROWTH_ENTERPRISE_ORG_ID", "org-test-1")

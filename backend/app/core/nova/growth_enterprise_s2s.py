@@ -157,23 +157,116 @@ def token_fingerprint(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()[:12]
 
 
-def _resolve_service_org_id(db: Session | None) -> str | None:
-    configured = normalize_service_token(
+def _normalize_org_id(raw: str | None) -> str:
+    """Normalize organization ids (not service tokens)."""
+    value = str(raw or "").lstrip("\ufeff").strip().strip("'\"")
+    if any(ord(ch) < 32 for ch in value):
+        return ""
+    return value
+
+
+# Canonical AMICOR Health ISF tenant codes (existing production org; never invent a new tenant).
+_AMICOR_ORG_CODES = ("AMICOR-DEFAULT", "AMICOR-ISF")
+
+
+def resolve_service_org_diagnostics(db: Session | None = None) -> dict[str, Any]:
+    """Safe diagnostics for org scope resolution (no secrets)."""
+    env_org = _normalize_org_id(
         os.getenv("NOVA_GROWTH_ENTERPRISE_ORG_ID") or os.getenv("DEFAULT_ORGANIZATION_ID")
     )
-    if configured:
-        return configured
-    if db is None:
-        return None
-    try:
-        from app.db.models import Organization  # type: ignore
+    info: dict[str, Any] = {
+        "env_org_id_configured": bool(env_org),
+        "resolved": False,
+        "resolution_source": "none",
+        "matched_code": None,
+        "organization_id_present": False,
+        "health_isf_org_rows_seen": 0,
+        "amicor_code_match": False,
+    }
+    org_id, source, matched_code = _resolve_service_org_id_detailed(db)
+    if org_id:
+        info.update(
+            {
+                "resolved": True,
+                "resolution_source": source,
+                "matched_code": matched_code,
+                "organization_id_present": True,
+                "amicor_code_match": matched_code in _AMICOR_ORG_CODES if matched_code else source.startswith("env"),
+            }
+        )
+    if db is not None:
+        try:
+            from app.modules.health_isf.models import HealthISFOrganization  # type: ignore
 
-        row = db.query(Organization).order_by(Organization.created_at.asc()).first()  # type: ignore
+            info["health_isf_org_rows_seen"] = int(db.query(HealthISFOrganization).count())  # type: ignore
+        except Exception:
+            info["health_isf_org_rows_seen"] = -1
+    return info
+
+
+def _resolve_service_org_id_detailed(
+    db: Session | None,
+) -> tuple[str | None, str, str | None]:
+    """Return (org_id, source, matched_code) for the existing AMICOR tenant.
+
+    Never creates organizations. Prefers AMICOR-DEFAULT / AMICOR-ISF Health ISF rows.
+    """
+    env_org = _normalize_org_id(
+        os.getenv("NOVA_GROWTH_ENTERPRISE_ORG_ID") or os.getenv("DEFAULT_ORGANIZATION_ID")
+    )
+    if env_org and db is not None:
+        try:
+            from app.modules.health_isf.models import HealthISFOrganization  # type: ignore
+
+            row = (
+                db.query(HealthISFOrganization)
+                .filter(HealthISFOrganization.id == env_org)
+                .first()
+            )
+            if row is not None and getattr(row, "id", None):
+                return str(row.id), "env_validated", getattr(row, "code", None)
+            # Env set but unknown id — do not invent; fall through to canonical AMICOR lookup.
+        except Exception:
+            pass
+    elif env_org:
+        # No DB handle; honor configured id (deploy-time pin).
+        return env_org, "env", None
+
+    if db is None:
+        return None, "none", None
+
+    try:
+        from app.modules.health_isf.models import HealthISFOrganization  # type: ignore
+
+        # Prefer existing canonical AMICOR codes (same as Health ISF default-org path).
+        candidates = (
+            db.query(HealthISFOrganization)
+            .filter(HealthISFOrganization.code.in_(_AMICOR_ORG_CODES))
+            .all()
+        )
+        if candidates:
+            # Prefer AMICOR-DEFAULT when both legacy codes exist.
+            by_code = {str(getattr(c, "code", "") or ""): c for c in candidates}
+            chosen = by_code.get("AMICOR-DEFAULT") or candidates[0]
+            return str(chosen.id), "health_isf_amicor_code", str(getattr(chosen, "code", "") or None)
+
+        # Fall back to the oldest active Health ISF organization (no create).
+        row = (
+            db.query(HealthISFOrganization)
+            .filter(HealthISFOrganization.is_active.is_(True))
+            .order_by(HealthISFOrganization.created_at.asc())
+            .first()
+        )
         if row is not None and getattr(row, "id", None):
-            return str(row.id)
+            return str(row.id), "health_isf_oldest_active", getattr(row, "code", None)
     except Exception:
-        return None
-    return None
+        return None, "lookup_error", None
+    return None, "none", None
+
+
+def _resolve_service_org_id(db: Session | None) -> str | None:
+    org_id, _source, _code = _resolve_service_org_id_detailed(db)
+    return org_id
 
 
 def try_nova_growth_service_user(
@@ -228,12 +321,17 @@ def try_nova_growth_service_user(
 
     org_id = _resolve_service_org_id(db)
     if not org_id:
+        diag = resolve_service_org_diagnostics(db)
         raise HTTPException(
             status_code=503,
             detail={
                 "message": "Growth enterprise service org scope is not configured",
                 "code": "service_org_unconfigured",
-                "owner_action_required": "Set NOVA_GROWTH_ENTERPRISE_ORG_ID on Health ISF",
+                "org_resolution": diag,
+                "owner_action_required": (
+                    "Ensure health_isf_organizations contains the existing AMICOR-DEFAULT "
+                    "(or AMICOR-ISF) tenant. Optional pin: NOVA_GROWTH_ENTERPRISE_ORG_ID."
+                ),
             },
         )
     return UserContext(
@@ -336,5 +434,10 @@ def service_auth_metadata() -> dict[str, Any]:
                 "Growth Stripe LIVE is gated by App Secret NOVA_GROWTH_STRIPE_LIVE_AUTHORIZED "
                 "on nova-growth-pilot; Health ISF only echoes the ops snapshot."
             ),
+            "organization_scope": (
+                "S2S maps to existing Health ISF tenant AMICOR-DEFAULT / AMICOR-ISF; "
+                "never creates a duplicate organization."
+            ),
         },
+        "org_scope": resolve_service_org_diagnostics(None),
     }
