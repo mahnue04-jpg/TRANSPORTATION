@@ -1,0 +1,25 @@
+{
+  "schema": "nova_voice_preview_v1",
+  "created_at": "2026-12-12T03:40:24.748540+00:00",
+  "voice_catalog_id": "edge_jenny",
+  "provider": "edge-tts",
+  "voice_id": "en-US-JennyNeural",
+  "speaking_rate": "+8%",
+  "pitch": "+0Hz",
+  "pause_ms_between_sentences": 280,
+  "emphasis_terms": [
+    "AMICOR Nova",
+    "getamicor.com",
+    "AM ih core"
+  ],
+  "ssml_used": false,
+  "pronunciation_variant_id": "am_ih_core",
+  "display_text": "Visit getamicor.com today.",
+  "spoken_text": "Visit get Ammicor dot com today.",
+  "audio_path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/option_c_avatar_proof/opt_c_phrase_b.wav",
+  "duration_seconds": 2.664,
+  "cost_usd": 0.0,
+  "customer_facing_phonetics": false,
+  "continuous_single_file": true,
+  "no_five_second_cuts": true
+}

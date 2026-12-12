@@ -15,15 +15,17 @@ from app.core.nova.creative_studio.production_acceptance import enterprise_dashb
 from PIL import Image
 
 
-def test_remaining_budget_after_test_a() -> None:
-    assert float(remaining_sync_budget_usd()) == 0.586
+def test_remaining_budget_after_option_c() -> None:
+    assert float(remaining_sync_budget_usd()) == 0.2546
 
 
 def test_proposed_proof_not_authorized() -> None:
     prop = proposed_short_speaking_proof()
     assert prop["authorized_to_submit"] is False
+    assert prop["option_c_submitted"] is True
     assert prop["voice"]["catalog_id"] == "edge_jenny"
     assert prop["recommended_first"] == "C_kling_avatar_5s_closeup"
+    assert prop["integrated_default_speech_engine"] == "kling_avatar_v2"
     assert "Repeat Test A" in " ".join(prop["do_not"]) or any("Test A" in x for x in prop["do_not"])
 
 
@@ -33,6 +35,9 @@ def test_engine_comparison_forbids_open_smile_method() -> None:
     assert report["architecture"]["shot_types"]["speech_performance"]["lipsync"] is True
     lipsync = next(e for e in report["engines"] if e["id"] == "kling_lipsync_speech_length")
     assert lipsync.get("test_a_result") == "FAIL"
+    avatar = next(e for e in report["engines"] if e["id"] == "kling_avatar_v2")
+    assert avatar.get("route_activated") is True
+    assert avatar.get("default_speech_engine") is True
 
 
 def test_framing_pack(tmp_path: Path) -> None:
@@ -59,7 +64,7 @@ def test_static_mouth_detection(tmp_path: Path) -> None:
 def test_enterprise_bridge_has_completion_records() -> None:
     payload = enterprise_dashboard_payload([])
     assert payload["completion_records"]
-    assert payload["costs"]["held_sync_budget_usd"] == 0.586
+    assert float(payload["costs"]["held_sync_budget_usd"]) == 0.2546
     assert payload["live_payments_enabled"] is False
 
 

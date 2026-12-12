@@ -63,9 +63,15 @@ PRESENTER_ENGINES: list[dict[str, Any]] = [
         "unit": "seconds",
         "est_5s_usd": str((AVATAR_USD_PER_SECOND * 5).quantize(Decimal("0.0001"))),
         "live_gated": True,
-        "route_activated": False,
-        "blocker": "avatar_route_not_activated + owner_spend_approval",
-        "recommendation": "Best next short speaking proof after neutral/close Genova plate approval",
+        "route_activated": True,
+        "integrated": True,
+        "default_speech_engine": True,
+        "blocker": "owner_spend_authorization_required_each_submit",
+        "recommendation": (
+            "Default speech_performance engine after Option C wiring. "
+            "Requires close/medium Genova plate + Jenny master + explicit owner spend each time."
+        ),
+        "option_c_status": "PENDING_OWNER_REVIEW",
     },
     {
         "id": "kling_lipsync_speech_length",
@@ -145,18 +151,20 @@ PRESENTER_ENGINES: list[dict[str, Any]] = [
 
 
 def remaining_sync_budget_usd() -> Decimal:
-    """After Test A $0.014 spend from $0.60 authorization."""
-    return Decimal("0.586")
+    """After Test A $0.014 + Option C ~$0.3314 from the $0.60 sync authorization."""
+    return Decimal("0.2546")
 
 
 def proposed_short_speaking_proof() -> dict[str, Any]:
-    """Next owner-approval request — not authorized to submit."""
+    """Post–Option C status. No further paid submit until owner reviews the proof."""
     budget = remaining_sync_budget_usd()
     avatar_5s = (AVATAR_USD_PER_SECOND * 5).quantize(Decimal("0.0001"))
     lipsync_close = LIPSYNC_USD_PER_UNIT
     return {
         "schema": "nova_short_speaking_proof_proposal_v1",
         "authorized_to_submit": False,
+        "option_c_submitted": True,
+        "option_c_verdict": "PENDING_OWNER_REVIEW",
         "remaining_budget_usd": str(budget),
         "voice": {
             "catalog_id": "edge_jenny",
@@ -166,10 +174,10 @@ def proposed_short_speaking_proof() -> dict[str, Any]:
             "do_not_replace": True,
         },
         "prerequisites": [
-            "Owner-approved Genova close-up or medium plate",
-            "Prefer neutral/resting mouth (not open-smile full-body still)",
-            "Master narration speech-length ≤5s for single lipsync unit / short avatar",
-            "Facial QC + human watch/listen before acceptance",
+            "Owner watch/listen of Option C avatar proof before any further paid work",
+            "Close-up or medium Genova plate for speech_performance",
+            "Prefer neutral/resting mouth on reference still",
+            "Facial QC + human audiovisual inspection (provider video alone is not acceptance)",
         ],
         "options": [
             {
@@ -177,8 +185,10 @@ def proposed_short_speaking_proof() -> dict[str, Any]:
                 "engine": "kling_avatar_v2",
                 "description": "Kling AI Avatar v2 on close-up Genova plate + Jenny master audio (~5s)",
                 "estimated_usd": str(avatar_5s),
+                "list_price_reconfirmed_usd": "0.2810",
                 "within_remaining_budget": avatar_5s <= budget,
-                "why": "Audio-driven facial animation; avoids full-body still lipsync failure mode",
+                "status": "SUBMITTED_PENDING_OWNER_REVIEW",
+                "why": "Default dedicated avatar speech path; audio-driven facial animation",
             },
             {
                 "id": "D_kling_lipsync_closeup_neutral",
@@ -186,7 +196,7 @@ def proposed_short_speaking_proof() -> dict[str, Any]:
                 "description": "Kling lipsync on speech-length close-up/medium plate (neutral mouth)",
                 "estimated_usd": str(lipsync_close),
                 "within_remaining_budget": True,
-                "why": "Cheapest retest after framing correction; still risks weak articulation if mouth stays open-smile",
+                "why": "Fallback only; Test A full-body method remains forbidden",
             },
             {
                 "id": "E_did_head_talking_presenter",
@@ -194,15 +204,17 @@ def proposed_short_speaking_proof() -> dict[str, Any]:
                 "description": "D-ID head talking presenter with Jenny narration / Microsoft Jenny TTS",
                 "estimated_usd": "confirm_before_submit",
                 "within_remaining_budget": "unknown_until_DID_quote",
-                "why": "Dedicated talking-head engine; requires DID_API_KEY + LIVE flag + owner spend",
+                "why": "Alternate talking-head engine; requires DID_API_KEY + LIVE flag + owner spend",
             },
         ],
         "recommended_first": "C_kling_avatar_5s_closeup",
+        "integrated_default_speech_engine": "kling_avatar_v2",
         "do_not": [
             "Repeat Test A full-body open-smile still → lipsync",
             "Force walk-and-talk in one Kling shot",
-            "Submit full 30s commercial",
+            "Submit full 30s commercial until owner approves Option C",
             "Spend Grok Voice without separate approval",
+            "Treat provider-returned MP4 as automatic acceptance",
         ],
         "live_customer_payments": False,
     }

@@ -1,6 +1,6 @@
 {
   "schema": "nova_presenter_engine_comparison_v1",
-  "created_at": "2026-12-12T03:30:00.004534+00:00",
+  "created_at": "2026-12-12T03:49:47.042769+00:00",
   "paid_submit": false,
   "test_a_lesson": [
     "Mouth continues moving after speech ends when clip is longer than audio",
@@ -27,9 +27,12 @@
       "unit": "seconds",
       "est_5s_usd": "0.2810",
       "live_gated": true,
-      "route_activated": false,
-      "blocker": "avatar_route_not_activated + owner_spend_approval",
-      "recommendation": "Best next short speaking proof after neutral/close Genova plate approval"
+      "route_activated": true,
+      "integrated": true,
+      "default_speech_engine": true,
+      "blocker": "owner_spend_authorization_required_each_submit",
+      "recommendation": "Default speech_performance engine after Option C wiring. Requires close/medium Genova plate + Jenny master + explicit owner spend each time.",
+      "option_c_status": "PENDING_OWNER_REVIEW"
     },
     {
       "id": "kling_lipsync_speech_length",
@@ -223,7 +226,9 @@
   "proposed_short_proof": {
     "schema": "nova_short_speaking_proof_proposal_v1",
     "authorized_to_submit": false,
-    "remaining_budget_usd": "0.586",
+    "option_c_submitted": true,
+    "option_c_verdict": "PENDING_OWNER_REVIEW",
+    "remaining_budget_usd": "0.2546",
     "voice": {
       "catalog_id": "edge_jenny",
       "voice": "en-US-JennyNeural",
@@ -232,10 +237,10 @@
       "do_not_replace": true
     },
     "prerequisites": [
-      "Owner-approved Genova close-up or medium plate",
-      "Prefer neutral/resting mouth (not open-smile full-body still)",
-      "Master narration speech-length \u22645s for single lipsync unit / short avatar",
-      "Facial QC + human watch/listen before acceptance"
+      "Owner watch/listen of Option C avatar proof before any further paid work",
+      "Close-up or medium Genova plate for speech_performance",
+      "Prefer neutral/resting mouth on reference still",
+      "Facial QC + human audiovisual inspection (provider video alone is not acceptance)"
     ],
     "options": [
       {
@@ -243,8 +248,10 @@
         "engine": "kling_avatar_v2",
         "description": "Kling AI Avatar v2 on close-up Genova plate + Jenny master audio (~5s)",
         "estimated_usd": "0.2810",
-        "within_remaining_budget": true,
-        "why": "Audio-driven facial animation; avoids full-body still lipsync failure mode"
+        "list_price_reconfirmed_usd": "0.2810",
+        "within_remaining_budget": false,
+        "status": "SUBMITTED_PENDING_OWNER_REVIEW",
+        "why": "Default dedicated avatar speech path; audio-driven facial animation"
       },
       {
         "id": "D_kling_lipsync_closeup_neutral",
@@ -252,7 +259,7 @@
         "description": "Kling lipsync on speech-length close-up/medium plate (neutral mouth)",
         "estimated_usd": "0.014",
         "within_remaining_budget": true,
-        "why": "Cheapest retest after framing correction; still risks weak articulation if mouth stays open-smile"
+        "why": "Fallback only; Test A full-body method remains forbidden"
       },
       {
         "id": "E_did_head_talking_presenter",
@@ -260,19 +267,21 @@
         "description": "D-ID head talking presenter with Jenny narration / Microsoft Jenny TTS",
         "estimated_usd": "confirm_before_submit",
         "within_remaining_budget": "unknown_until_DID_quote",
-        "why": "Dedicated talking-head engine; requires DID_API_KEY + LIVE flag + owner spend"
+        "why": "Alternate talking-head engine; requires DID_API_KEY + LIVE flag + owner spend"
       }
     ],
     "recommended_first": "C_kling_avatar_5s_closeup",
+    "integrated_default_speech_engine": "kling_avatar_v2",
     "do_not": [
       "Repeat Test A full-body open-smile still \u2192 lipsync",
       "Force walk-and-talk in one Kling shot",
-      "Submit full 30s commercial",
-      "Spend Grok Voice without separate approval"
+      "Submit full 30s commercial until owner approves Option C",
+      "Spend Grok Voice without separate approval",
+      "Treat provider-returned MP4 as automatic acceptance"
     ],
     "live_customer_payments": false
   },
-  "remaining_sync_budget_usd": "0.586",
+  "remaining_sync_budget_usd": "0.2546",
   "full_commercial_blocked": true,
   "live_stripe_blocked": true
 }

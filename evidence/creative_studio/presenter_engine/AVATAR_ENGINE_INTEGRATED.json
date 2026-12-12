@@ -1,0 +1,10 @@
+{
+  "schema": "nova_avatar_engine_integrated_v1",
+  "provider": "fal_kling_avatar_v2",
+  "model": "fal-ai/kling-video/ai-avatar/v2/standard",
+  "default_speech_engine": true,
+  "route_activated": true,
+  "requires_owner_spend_each_submit": true,
+  "full_commercial_blocked_until_owner_approval": true,
+  "live_stripe": false
+}

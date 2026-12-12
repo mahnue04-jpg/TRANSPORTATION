@@ -1,0 +1,177 @@
+{
+  "schema": "nova_option_c_avatar_proof_v1",
+  "live_customer_payments": false,
+  "full_commercial_blocked": true,
+  "authorized_option": "C_kling_avatar_5s_closeup",
+  "provider_request_submitted": true,
+  "avatar_unit_price_usd": "0.0562",
+  "reconfirmed_5s_estimate_usd": "0.2810",
+  "closeup_source": "evidence/creative_studio/option_c_avatar_proof/genova_close_up_for_avatar.png",
+  "neutral_mouth": {
+    "path": "evidence/creative_studio/option_c_avatar_proof/genova_neutral_mouth_closeup.png",
+    "mouth_pose": "neutral_candidate",
+    "cost_usd_est": "0.0276"
+  },
+  "narration": {
+    "audio_path": "evidence/creative_studio/option_c_avatar_proof/option_c_master_jenny_plus8_pause.wav",
+    "srt_path": "evidence/creative_studio/option_c_avatar_proof/option_c_master.srt",
+    "duration_seconds": 5.406,
+    "display_script": "Meet AMICOR Nova. Visit getamicor.com today.",
+    "pause_seconds": 0.75,
+    "voice": "Jenny Neural +8%"
+  },
+  "avatar": {
+    "local_path": "evidence/creative_studio/option_c_avatar_proof/option_c_kling_avatar_proof.mp4",
+    "status": "GENERATED",
+    "video_duration_seconds": 7.2,
+    "estimated_usd_by_audio": "0.3038",
+    "estimated_usd_by_video": "0.4046"
+  },
+  "spend_ledger": [
+    {
+      "label": "neutral_mouth_flux_i2i",
+      "usd": "0.0276",
+      "model": "fal-ai/flux/dev/image-to-image"
+    },
+    {
+      "label": "option_c_kling_avatar",
+      "usd": "0.3038",
+      "model": "fal-ai/kling-video/ai-avatar/v2/standard",
+      "note": "billed_estimate_by_audio_duration"
+    }
+  ],
+  "actual_spend_usd_estimate": "0.3314",
+  "inspection": {
+    "facial_qc": {
+      "schema": "nova_presenter_facial_qc_v1",
+      "ok": false,
+      "blockers": [
+        "VIDEO_LONGER_THAN_SPEECH"
+      ],
+      "duration_seconds": 7.2,
+      "speech_duration_seconds": 5.406,
+      "video_pad_beyond_speech_seconds": 1.794,
+      "mouth_motion": {
+        "ok": true,
+        "blockers": [],
+        "mean_abs_diff": 15.161,
+        "per_frame_diff_vs_first": [
+          14.633,
+          14.644,
+          18.055,
+          13.309
+        ],
+        "static_mouth_threshold": 5.0,
+        "framing": "close_up_face",
+        "static_mouth_suspected": false,
+        "frame_count": 5,
+        "not_owner_listening_substitute": true
+      },
+      "silence": {
+        "duration_seconds": 7.2,
+        "silences": [
+          {
+            "start": 1.158027,
+            "end": 2.924354
+          },
+          {
+            "start": 4.582653,
+            "end": 5.41
+          }
+        ],
+        "tail_silence_detected": false,
+        "blockers": [],
+        "ok": true
+      },
+      "sample_times_s": [
+        0.43248,
+        1.3515,
+        2.4327,
+        3.5139,
+        4.5950999999999995
+      ],
+      "framing": "close_up_face",
+      "human_audiovisual_inspection_required": true,
+      "automated_acceptance_forbidden": true,
+      "path": "/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/option_c_avatar_proof/option_c_kling_avatar_proof.mp4"
+    },
+    "asr": {
+      "transcript": "meet am a core nova does it get am a core dot com today",
+      "brand_checks": {
+        "amicor_heard": true,
+        "nova_after_amicor": true,
+        "getamicor_com_heard": true
+      },
+      "missing_words": [
+        "visit"
+      ]
+    },
+    "captions": {
+      "passed": true,
+      "defect_count": 1,
+      "high_severity_count": 0,
+      "defects": [
+        {
+          "code": "caption_after_speech",
+          "severity": "medium",
+          "index": 0,
+          "caption_end": 1.992,
+          "speech_end": 1.2
+        }
+      ],
+      "note": "Phrase-level SRT verified against ASR word spans; not burned into MP4"
+    },
+    "silence_pause_in_master": true,
+    "human_audiovisual": {
+      "method": [
+        "frame_mouth_band_close_up",
+        "vosk_asr",
+        "silence_probe",
+        "visual_frame_review"
+      ],
+      "mouth_motion_mean_abs_diff": 15.161,
+      "mouth_static_suspected": false,
+      "speech_window_articulation": "present \u2014 close-up mouth band mean diff above static threshold; teeth/jaw change across spoken frames",
+      "silence_pause_window_s": [
+        1.16,
+        2.92
+      ],
+      "silence_mouth_behavior": "OPEN_SMILE_WITH_TEETH \u2014 mouth does not fully rest/close during intentional mid-clip pause",
+      "post_speech_pad_s": 1.794,
+      "post_speech_behavior": "eyes closed / resting face during ~1.8s video pad beyond speech",
+      "pronunciation": "ASR recovered am a core / am a core dot com \u2014 Ammicor family, not AH-mih-kor",
+      "burned_in_captions": false,
+      "sidecar_srt_aligned_to_master_phrases": true,
+      "identity_preserved": true,
+      "provider_video_alone_not_acceptance": true,
+      "summary": "Avatar path produces visible mouth motion during speech and preserves Genova identity. Mid-pause keeps an open smile; clip pads ~1.8s past speech with closed eyes. ASR brand checks pass. Not auto-accepted \u2014 owner watch/listen required.",
+      "inspector_verdict": "NEEDS_OWNER_REVIEW"
+    },
+    "automated_acceptance": false,
+    "human_audiovisual_inspection_required": true,
+    "blockers": [
+      "VIDEO_LONGER_THAN_SPEECH",
+      "SILENCE_MOUTH_STILL_SMILING"
+    ],
+    "preliminary_ok": false
+  },
+  "owner_acceptance": {
+    "provider_returned_video": true,
+    "automated_pass": false,
+    "preliminary_qc_ok": false,
+    "requires_owner_watch_listen": true,
+    "verdict": "PENDING_OWNER_REVIEW",
+    "do_not_mark_success_from_provider_alone": true
+  },
+  "integration": {
+    "schema": "nova_avatar_engine_integrated_v1",
+    "provider": "fal_kling_avatar_v2",
+    "model": "fal-ai/kling-video/ai-avatar/v2/standard",
+    "default_speech_engine": true,
+    "route_activated": true,
+    "requires_owner_spend_each_submit": true,
+    "full_commercial_blocked_until_owner_approval": true,
+    "live_stripe": false
+  },
+  "remaining_authorized_usd_estimate": "0.2546"
+}

@@ -178,15 +178,25 @@ def enterprise_dashboard_payload(timeline_results: list[dict[str, Any]] | None =
             "kind": "sync_proof_test_a",
             "status": "failed_human_inspection",
             "spend_usd": 0.014,
-            "remaining_authorized_usd": 0.586,
-            "next": "awaiting_owner_approval_for_corrected_speaking_proof",
+            "next": "superseded_by_option_c_avatar_path",
+        }
+    )
+    completion.append(
+        {
+            "kind": "option_c_kling_avatar_v2",
+            "status": "pending_owner_review",
+            "spend_usd_estimate": 0.3314,
+            "list_price_5s_usd": 0.281,
+            "remaining_authorized_usd": 0.2546,
+            "integrated_default_speech_engine": "kling_avatar_v2",
+            "next": "owner_watch_listen_before_full_commercial",
         }
     )
     completion.append(
         {
             "kind": "presenter_engine_comparison",
-            "status": "prepared_zero_cost",
-            "recommended_next_proof": "C_kling_avatar_5s_closeup",
+            "status": "avatar_route_activated",
+            "recommended_next_proof": "owner_decision_on_option_c",
         }
     )
     return {
@@ -210,17 +220,15 @@ def enterprise_dashboard_payload(timeline_results: list[dict[str, Any]] | None =
             for r in (timeline_results or [])
         ],
         "costs": {
-            "paid_provider_spend_usd": 0.014,
+            "paid_provider_spend_usd_estimate": 0.3454,
             "local_processing_usd": 0.0,
-            "held_sync_budget_usd": 0.586,
+            "held_sync_budget_usd": 0.2546,
+            "option_c_list_price_5s_usd": 0.281,
         },
         "approvals_required": [
-            "pronunciation",
-            "voice_profile",
-            "master_narration",
-            "neutral_or_close_genova_plate",
-            "short_speaking_proof_spend",
+            "option_c_avatar_proof_watch_listen",
             "full_commercial_media_quality",
+            "renewed_owner_spend_before_any_paid_generation",
         ],
         "completion_records": completion,
         "live_payments_enabled": not bool(guards.get("LIVE_STRIPE_BLOCKED")),

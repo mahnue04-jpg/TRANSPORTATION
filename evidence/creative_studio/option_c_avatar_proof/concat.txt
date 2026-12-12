@@ -1,0 +1,3 @@
+file '/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/option_c_avatar_proof/opt_c_phrase_a.wav'
+file '/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/option_c_avatar_proof/pause.wav'
+file '/agent/repos/TRANSPORTATION-creative-acceptance-5d47/evidence/creative_studio/option_c_avatar_proof/opt_c_phrase_b.wav'

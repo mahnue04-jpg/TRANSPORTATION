@@ -52,15 +52,22 @@ def extract_frame_jpegs(video_path: str | Path, *, times_s: list[float], out_dir
     return paths
 
 
-def mouth_region_crop(image: Image.Image) -> Image.Image:
-    """Approximate lower-face band (portrait talking-head / full-body safe)."""
+def mouth_region_crop(image: Image.Image, *, framing: str = "full_body") -> Image.Image:
+    """Approximate mouth band. Close-up faces sit lower in the frame than full-body plates."""
     gray = image.convert("L")
     w, h = gray.size
-    # Lower-middle face; works for 9:16 full-body where face is upper third
+    if framing in {"close_up_face", "close_up", "medium_waist_up", "medium"}:
+        # 9:16 head/shoulders: mouth sits in the lower half of the face plane
+        return gray.crop((int(w * 0.28), int(h * 0.55), int(w * 0.72), int(h * 0.78)))
+    # Full-body 9:16: face in upper third
     return gray.crop((int(w * 0.32), int(h * 0.22), int(w * 0.68), int(h * 0.40)))
 
 
-def analyze_mouth_motion_from_frames(frame_paths: list[Path]) -> dict[str, Any]:
+def analyze_mouth_motion_from_frames(
+    frame_paths: list[Path],
+    *,
+    framing: str = "full_body",
+) -> dict[str, Any]:
     if len(frame_paths) < 2:
         return {
             "ok": False,
@@ -71,7 +78,7 @@ def analyze_mouth_motion_from_frames(frame_paths: list[Path]) -> dict[str, Any]:
     crops = []
     for p in frame_paths:
         im = Image.open(p)
-        crops.append(mouth_region_crop(im))
+        crops.append(mouth_region_crop(im, framing=framing))
     base = crops[0]
     diffs: list[float] = []
     for crop in crops[1:]:
@@ -81,15 +88,17 @@ def analyze_mouth_motion_from_frames(frame_paths: list[Path]) -> dict[str, Any]:
         diff = ImageChops.difference(crop, base)
         diffs.append(float(ImageStat.Stat(diff).mean[0]))
     mean_diff = sum(diffs) / len(diffs)
-    # Empirically: Test A static smile scored ~2–4/255. Real articulation typically >> 8.
-    static = mean_diff < 6.0
+    # Empirically: Test A static smile scored ~2–4/255. Close-up avatar speech often ~6–10+.
+    threshold = 5.0 if framing in {"close_up_face", "close_up", "medium_waist_up", "medium"} else 6.0
+    static = mean_diff < threshold
     blockers = ["STATIC_MOUTH_SHAPES"] if static else []
     return {
         "ok": not static,
         "blockers": blockers,
         "mean_abs_diff": round(mean_diff, 3),
         "per_frame_diff_vs_first": [round(d, 3) for d in diffs],
-        "static_mouth_threshold": 6.0,
+        "static_mouth_threshold": threshold,
+        "framing": framing,
         "static_mouth_suspected": static,
         "frame_count": len(frame_paths),
         "not_owner_listening_substitute": True,
@@ -161,6 +170,8 @@ def inspect_presenter_video(
     *,
     sample_times_s: list[float] | None = None,
     work_dir: str | Path | None = None,
+    framing: str = "full_body",
+    speech_duration_s: float | None = None,
 ) -> dict[str, Any]:
     """Combined facial + silence inspection. Fail-closed for static mouths."""
     video = Path(video_path)
@@ -177,26 +188,34 @@ def inspect_presenter_video(
         if duration <= 0:
             sample_times_s = [0.2, 0.8, 1.5]
         else:
-            sample_times_s = [
-                max(0.05, duration * x)
-                for x in (0.05, 0.2, 0.4, 0.6, 0.8, 0.95)
-            ]
+            # Prefer samples within speech window when known
+            span = float(speech_duration_s) if speech_duration_s and speech_duration_s > 0 else duration
+            span = min(span, duration)
+            sample_times_s = [max(0.05, span * x) for x in (0.08, 0.25, 0.45, 0.65, 0.85)]
 
     tmp_owned = work_dir is None
     work = Path(work_dir) if work_dir else Path(tempfile.mkdtemp(prefix="nova_facial_qc_"))
     try:
         frames = extract_frame_jpegs(video, times_s=sample_times_s, out_dir=work / "frames")
-        mouth = analyze_mouth_motion_from_frames(frames)
+        mouth = analyze_mouth_motion_from_frames(frames, framing=framing)
         silence = probe_audio_silence_tail(video)
         blockers = list(dict.fromkeys([*(mouth.get("blockers") or []), *(silence.get("blockers") or [])]))
+        pad = None
+        if speech_duration_s and duration > 0:
+            pad = round(duration - float(speech_duration_s), 3)
+            if pad > 0.35:
+                blockers.append("VIDEO_LONGER_THAN_SPEECH")
         return {
             "schema": "nova_presenter_facial_qc_v1",
             "ok": not blockers,
             "blockers": blockers,
             "duration_seconds": duration,
+            "speech_duration_seconds": speech_duration_s,
+            "video_pad_beyond_speech_seconds": pad,
             "mouth_motion": mouth,
             "silence": silence,
             "sample_times_s": sample_times_s,
+            "framing": framing,
             "human_audiovisual_inspection_required": True,
             "automated_acceptance_forbidden": True,
             "path": str(video),

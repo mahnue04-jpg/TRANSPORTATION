@@ -1,0 +1,28 @@
+{
+  "schema": "nova_owner_review_option_c_summary_v1",
+  "live_customer_payments": false,
+  "full_commercial_blocked": true,
+  "option": "C_kling_avatar_v2",
+  "reconfirmed_5s_list_price_usd": "0.2810",
+  "avatar_unit_price_usd": "0.0562",
+  "actual_spend_usd_estimate": "0.3314",
+  "voice": "Jenny Neural +8%",
+  "display_script": "Meet AMICOR Nova. Visit getamicor.com today.",
+  "audio_duration_seconds": 5.406,
+  "video_duration_seconds": 7.2,
+  "provider_returned_video": true,
+  "automated_pass": false,
+  "verdict": "PENDING_OWNER_REVIEW",
+  "asr_brand_checks": {
+    "amicor_heard": true,
+    "nova_after_amicor": true,
+    "getamicor_com_heard": true
+  },
+  "asr_transcript_summary": "meet am a core nova does it get am a core dot com today",
+  "human_notes": "Avatar path produces visible mouth motion during speech and preserves Genova identity. Mid-pause keeps an open smile; clip pads ~1.8s past speech with closed eyes. ASR brand checks pass. Not auto-accepted \u2014 owner watch/listen required.",
+  "blockers": [
+    "VIDEO_LONGER_THAN_SPEECH",
+    "SILENCE_MOUTH_STILL_SMILING"
+  ],
+  "note": "No provider task tokens, CDN URLs, or absolute paths included."
+}

@@ -57,7 +57,12 @@ def verify_captions(
     defects: list[dict[str, Any]] = []
     display_script = caption_text(display_script)
     expected_words = [_norm_word(w) for w in re.findall(r"\S+", display_script)]
-    caption_words = [_norm_word(c["text"]) for c in caption_cues]
+    # Phrase-level SRT cues contain multiple words — split each cue for bag checks
+    caption_words = [
+        _norm_word(w)
+        for c in caption_cues
+        for w in re.findall(r"\S+", str(c.get("text") or ""))
+    ]
     speech_norm = [_norm_word(str(w.get("word") or w.get("text") or "")) for w in speech_words]
 
     # Phonetic leaks in captions
@@ -118,13 +123,33 @@ def verify_captions(
                 }
             )
 
-    # Timing vs speech
-    n = min(len(caption_cues), len(speech_words))
-    for i in range(n):
-        c = caption_cues[i]
-        s = speech_words[i]
-        s_start = float(s.get("start") or 0.0)
-        s_end = float(s.get("end") or s_start)
+    # Timing vs speech: align each caption cue to words covered by that cue's text,
+    # not cue[i]↔word[i] (phrase-level SRT vs word-level ASR).
+    speech_idx = 0
+    for i, c in enumerate(caption_cues):
+        cue_tokens = [_norm_word(w) for w in re.findall(r"\S+", str(c.get("text") or "")) if _norm_word(w)]
+        if not cue_tokens:
+            continue
+        matched: list[dict[str, Any]] = []
+        probe = speech_idx
+        for token in cue_tokens:
+            found = None
+            for j in range(probe, len(speech_words)):
+                sw = _norm_word(str(speech_words[j].get("word") or speech_words[j].get("text") or ""))
+                if not sw:
+                    continue
+                if sw == token or token.startswith(sw) or sw.startswith(token):
+                    found = speech_words[j]
+                    probe = j + 1
+                    break
+            if found is None:
+                break
+            matched.append(found)
+        if not matched:
+            continue
+        speech_idx = max(speech_idx, probe)
+        s_start = float(matched[0].get("start") or 0.0)
+        s_end = float(matched[-1].get("end") or s_start)
         if float(c["start"]) < s_start - premature_tol:
             defects.append(
                 {

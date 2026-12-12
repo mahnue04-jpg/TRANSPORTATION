@@ -2657,7 +2657,7 @@ class CreativeStudioService(ShortDramaMixin):
             blockers.append("missing_narration_audio")
         if not budget_confirmed:
             blockers.append("budget_not_confirmed")
-        # Engineering path is prepared; paid generation still requires explicit owner spend.
+        # Permanent avatar route is integrated; each paid submit still needs renewed owner auth.
         blockers.append("owner_spend_not_authorized_for_avatar_proof")
         framing_ok = bool((project.metadata or {}).get("approved_genova_speech_framing") in {
             "close_up_face", "medium_waist_up",
@@ -2676,8 +2676,9 @@ class CreativeStudioService(ShortDramaMixin):
             "missing_narration_audio": "Saved narration still needs an explicit approval that matches the current script.",
             "budget_not_confirmed": "This project has no current owner budget confirmation for the present estimate.",
             "owner_spend_not_authorized_for_avatar_proof": (
-                "Avatar engineering is prepared, but paid avatar generation stays off until the owner "
-                "authorizes the short speaking proof spend."
+                "Kling AI Avatar v2 is the integrated default speech_performance engine. "
+                "Paid avatar submits stay off until the owner renews spend authorization. "
+                "LIVE customer payments stay disabled. Full commercials stay blocked."
             ),
             "speech_framing_not_approved": "Approve a close-up or medium Genova speech plate before avatar proofs.",
             "neutral_mouth_plate_not_approved": "Approve a neutral/resting mouth plate; do not reuse open-smile full-body stills.",
@@ -2716,7 +2717,13 @@ class CreativeStudioService(ShortDramaMixin):
             "can_generate": False,
             "engineering_prepared": True,
             "preferred_speech_engines": ["kling_avatar_v2", "kling_lipsync_closeup_neutral", "did_talking_presenter"],
+            "default_speech_engine": "kling_avatar_v2",
+            "avatar_route_integrated": True,
             "forbid_methods": ["full_body_open_smile_still_lipsync"],
+            "list_price_5s_usd": "0.2810",
+            "unit_price_usd": "0.0562",
+            "live_customer_payments": False,
+            "full_commercial_blocked": True,
             "reason": reasons[blockers[0]],
             "paid_request_submitted": False,
         }
