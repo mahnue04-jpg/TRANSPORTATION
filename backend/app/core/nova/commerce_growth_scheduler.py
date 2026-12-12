@@ -64,10 +64,31 @@ def run_tick(env, *, now=None, runner=run_once, preflight=check_database):
     ok=bool(results) and all(r["status"] in {"SUCCEEDED","DUPLICATE_SUPPRESSED"} for r in results)
     # A configured search-only tick outside its scheduled window is a normal no-op.
     idle = not results and any(env.get(FLAGS[job]) == "true" for job in JOBS)
+    central_ops=None
+    if env.get("NOVA_CENTRAL_OPS_CYCLE_ENABLED")=="true":
+        try:
+            from .central_ops_cycle import run_ops_cycle
+            from .central_owner_ops import OwnerOpsStore
+            org=(env.get("NOVA_CENTRAL_OWNER_ORG") or env.get("NOVA_COMMERCE_GROWTH_OWNER_ORG") or "").strip()
+            uid=(env.get("NOVA_CENTRAL_OWNER_USER_ID") or env.get("NOVA_COMMERCE_GROWTH_OWNER_USER_ID") or "").strip()
+            db_path=(env.get("NOVA_CENTRAL_OWNER_OPS_DATABASE") or "").strip()
+            if org and uid and db_path:
+                central_ops=run_ops_cycle(
+                    OwnerOpsStore(db_path),
+                    organization_id=org,
+                    owner_user_id=uid,
+                    env=env,
+                )
+            else:
+                central_ops={"status":"CONFIGURATION_REQUIRED"}
+        except Exception:
+            central_ops={"status":"FAILED"}
     return {"status":"SUCCEEDED" if ok else ("NOT_DUE" if idle else "INCOMPLETE"),"jobs":results,
             "generated_at":clock.astimezone(timezone.utc).isoformat(),
             "external_submission_authorized":False,"spending_authorized":False,
-            "scheduler_activation_verified":False}
+            "scheduler_activation_verified":False,
+            "central_ops_cycle":central_ops,
+            "new_scheduler_created":False}
 
 def main():
     result=run_tick(os.environ)
