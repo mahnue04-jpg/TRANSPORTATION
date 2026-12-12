@@ -361,8 +361,15 @@ def require_nova_growth_service_user(
     return user
 
 
-def service_auth_metadata() -> dict[str, Any]:
-    """Operator-safe diagnostics — never includes secret values or fingerprints of secrets."""
+def service_auth_metadata(db: Session | None = None) -> dict[str, Any]:
+    """Operator-safe diagnostics — never includes secret values.
+
+    Includes a short non-reversible expected_token_fingerprint so Growth can
+    compare App Secret vs Render without exchanging the token. When ``db`` is
+    provided, nested org_scope uses the same Health ISF AMICOR resolution as
+    authenticated S2S (avoids false ``resolved:false`` next to a passing
+    top-level self-check org_scope).
+    """
     raw, source = _resolve_service_token_raw()
     primary_raw, _primary_source = _environ_raw_for_name(SERVICE_ENV_NAMES[0])
     key_present = primary_raw is not None or any(
@@ -406,6 +413,8 @@ def service_auth_metadata() -> dict[str, Any]:
         "env": SERVICE_ENV_NAMES[0],
         "configured": bool(expected),
         "expected_len": len(expected) if expected else 0,
+        # Short SHA-256 prefix — safe to publish; never the secret itself.
+        "expected_token_fingerprint": token_fingerprint(expected) if expected else "",
         "env_key_present": bool(key_present or alt_present or (raw is not None)),
         "env_raw_nonempty": bool(str(raw or "").strip()),
         "normalize_status": status,
@@ -439,5 +448,5 @@ def service_auth_metadata() -> dict[str, Any]:
                 "never creates a duplicate organization."
             ),
         },
-        "org_scope": resolve_service_org_diagnostics(None),
+        "org_scope": resolve_service_org_diagnostics(db),
     }
