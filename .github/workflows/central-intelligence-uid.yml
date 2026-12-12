@@ -38,15 +38,20 @@ jobs:
           python-version: '3.11'
       - run: node --check backend/static/nova-workspace/central-owner-activity.js
       - run: node --check backend/static/nova-workspace/workspace.js
+      - run: node --check backend/static/nova-workspace/owner-account-status.js
       - run: node --check backend/static/nova-workspace/staging-owner-sign-in.js
       - run: node --test backend/static/nova-workspace/central-owner-activity.test.cjs
+      - run: node --test backend/static/nova-workspace/owner-account-status.test.cjs
       - run: node --test backend/static/nova-workspace/staging-owner-sign-in.test.cjs
       - run: |
           grep -F 'Unified Intelligence Dashboard' backend/static/nova-workspace/index.html
           grep -F 'VoiceLedger Personal' backend/static/nova-workspace/index.html
           grep -F 'enterprise-stripe-refresh' backend/static/nova-workspace/index.html
           grep -F 'owner-ops-comment-form' backend/static/nova-workspace/index.html
-          grep -F 'workspace.js?v=20261210.2' backend/static/nova-workspace/index.html
+          grep -F 'owner-account-status' backend/static/nova-workspace/index.html
+          grep -F '/nova/workspace/sign-in' backend/static/nova-workspace/index.html
+          grep -F 'workspace.js?v=20261212.1' backend/static/nova-workspace/index.html
+          grep -F 'owner-account-status.js?v=20261212.1' backend/static/nova-workspace/index.html
           grep -F 'AbortController' backend/static/nova-workspace/workspace.js
           grep -F 'AbortController' backend/static/nova-workspace/staging-owner-sign-in.js
           grep -F 'Signing in…' backend/static/nova-workspace/workspace.js

@@ -7,7 +7,7 @@
 <title>AMICOR Nova Workspace</title>
 <link href="/static/branding/favicon.ico" rel="icon" sizes="any"/>
 <link href="/static/branding/brand.css" rel="stylesheet"/>
-<link href="/static/nova-workspace/workspace.css?v=20261210.2" rel="stylesheet"/>
+<link href="/static/nova-workspace/workspace.css?v=20261212.1" rel="stylesheet"/>
 </head>
 <body>
 <header class="ws-header">
@@ -55,18 +55,28 @@
 <a href="#enterprise-automation">Scheduler</a>
 <a href="#owner-ops-leads">CRM/Leads</a>
 <a href="#owner-ops">Settings</a>
-<a href="#workspace-command" id="enterprise-nav-sign-in">Sign in / workspace</a>
+<a href="/nova/workspace/sign-in" id="enterprise-nav-sign-in">Sign in</a>
 <button type="button" class="enterprise-nav-workspace-tools" id="legacy-workspace-toggle" aria-expanded="false" aria-controls="legacy-workspace-panel">Workspace tools</button>
 </nav>
 <div class="enterprise-main">
 <p class="brand-kicker">AMICOR NOVA / OWNER WORKSPACE</p><h2 id="enterprise-title">Unified Intelligence Dashboard</h2>
 <p>Central Intelligence Enterprise headquarters. Metrics stay blank until genuine operational evidence is connected. Unknown is never shown as zero.</p>
+<aside id="owner-account-status" class="owner-account-status" data-state="signed-out" aria-live="polite">
+<p class="owner-account-state" id="owner-account-state-label">Signed Out</p>
+<p class="owner-account-identity" id="owner-account-identity">No owner session</p>
+<p class="owner-account-detail" id="owner-account-detail" role="status">Sign in with your authorized AMICOR owner account to operate headquarters.</p>
+<div class="owner-account-actions">
+<a class="button" href="/nova/workspace/sign-in" id="owner-account-sign-in">Sign in</a>
+<button type="button" class="secondary hidden" id="owner-account-renew">Renew session</button>
+<button type="button" class="secondary hidden" id="owner-account-sign-out">Sign out</button>
+</div>
+</aside>
 <section id="enterprise-hq" class="enterprise-hq" aria-labelledby="enterprise-hq-title">
 <h3 id="enterprise-hq-title">Executive headquarters</h3>
-<p class="hint">Persistent business objective, simultaneous Revenue and Development divisions, agent registry and acquisition pipeline. Creating an assignment is not execution.</p>
-<button type="button" class="secondary" id="enterprise-hq-ensure">Activate Dec 31 paying-customer objective</button>
-<button type="button" class="secondary" id="enterprise-hq-refresh">Refresh headquarters</button>
-<button type="button" class="secondary" id="enterprise-ops-cycle">Run operations cycle</button>
+<p class="hint">Persistent business objective, simultaneous Revenue and Development divisions, agent registry and acquisition pipeline. Creating an assignment is not execution. Protected controls unlock only after server owner authentication succeeds.</p>
+<button type="button" class="secondary" id="enterprise-hq-ensure" disabled aria-disabled="true">Activate Dec 31 paying-customer objective</button>
+<button type="button" class="secondary" id="enterprise-hq-refresh" disabled aria-disabled="true">Refresh headquarters</button>
+<button type="button" class="secondary" id="enterprise-ops-cycle" disabled aria-disabled="true">Run operations cycle</button>
 <pre id="enterprise-hq-output" class="enterprise-activity-feed" role="status" aria-live="polite">Headquarters status not requested.</pre>
 <div class="grid-2">
 <article id="enterprise-revenue-division" aria-labelledby="enterprise-revenue-division-title">
@@ -86,7 +96,7 @@
 <article id="enterprise-marketing" aria-labelledby="enterprise-marketing-title">
 <h4 id="enterprise-marketing-title">Marketing command</h4>
 <p class="hint">Channel inventory and proposals. Paid ads stay blocked without owner approval.</p>
-<button type="button" class="secondary" id="enterprise-marketing-refresh">Refresh marketing</button>
+<button type="button" class="secondary" id="enterprise-marketing-refresh" disabled aria-disabled="true">Refresh marketing</button>
 <pre id="enterprise-marketing-output" class="enterprise-activity-feed" role="status">Marketing command not requested.</pre>
 </article>
 <article aria-labelledby="enterprise-agents-title">
@@ -401,9 +411,10 @@
 <script src="/static/nova-language/preference.js?v=20261022.2"></script>
 <script src="/static/nova-workspace/languages.js?v=20261022.2"></script>
 <script src="/static/nova-workspace/speech.js?v=20261010.1"></script>
-<script src="/static/nova-workspace/workspace.js?v=20261210.2"></script>
+<script src="/static/nova-workspace/owner-account-status.js?v=20261212.1"></script>
+<script src="/static/nova-workspace/workspace.js?v=20261212.1"></script>
 <script src="/static/ux/novaVoiceControls.js?v=20261010.1"></script>
-<script src="/static/nova-workspace/central-owner-activity.js?v=20261210.3"></script>
+<script src="/static/nova-workspace/central-owner-activity.js?v=20261212.1"></script>
 <script>
 (function () {
   function freshIdem(prefix) {
@@ -432,7 +443,8 @@
   legacyToggle?.addEventListener("click", function () {
     setLegacyOpen(legacyPanel?.classList.contains("hidden"));
   });
-  document.querySelectorAll('.enterprise-nav a[href="#workspace-command"], #enterprise-nav-sign-in').forEach(function (link) {
+  // Workspace tools / Ask Nova still open the legacy panel. Sidebar Sign in goes to /nova/workspace/sign-in.
+  document.querySelectorAll('.enterprise-nav a[href="#workspace-command"]').forEach(function (link) {
     link.addEventListener("click", function () { setLegacyOpen(true); });
   });
   if (location.hash === "#workspace-command" || location.hash === "#login-form") setLegacyOpen(true);
