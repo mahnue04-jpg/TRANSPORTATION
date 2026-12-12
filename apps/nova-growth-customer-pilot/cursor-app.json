@@ -2,6 +2,7 @@
   "database": "postgres",
   "public_paths": [
     "/api/checkout/webhook",
-    "/api/schedules/cron"
+    "/api/schedules/cron",
+    "/api/schedules/enterprise-sync"
   ]
 }

@@ -12,11 +12,13 @@ test("cursor-app.json public_paths match machine allowlist", () => {
   assert.deepEqual(cfg.public_paths, [...PUBLIC_MACHINE_PATHS]);
   assert.ok(cfg.public_paths.includes("/api/checkout/webhook"));
   assert.ok(cfg.public_paths.includes("/api/schedules/cron"));
+  assert.ok(cfg.public_paths.includes("/api/schedules/enterprise-sync"));
 });
 
 test("isPublicMachinePath only allows exact machine routes", () => {
   assert.equal(isPublicMachinePath("/api/checkout/webhook"), true);
   assert.equal(isPublicMachinePath("/api/schedules/cron"), true);
+  assert.equal(isPublicMachinePath("/api/schedules/enterprise-sync"), true);
   assert.equal(isPublicMachinePath("/api/checkout/webhook/"), true);
   assert.equal(isPublicMachinePath("/api/dashboard"), false);
   assert.equal(isPublicMachinePath("/api/checkout"), false);

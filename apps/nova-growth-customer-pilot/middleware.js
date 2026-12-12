@@ -22,5 +22,10 @@ export function middleware(request) {
 }
 
 export const config = {
-  matcher: ["/api/checkout/webhook", "/api/schedules/cron", "/api/:path*"],
+  matcher: [
+    "/api/checkout/webhook",
+    "/api/schedules/cron",
+    "/api/schedules/enterprise-sync",
+    "/api/:path*",
+  ],
 };

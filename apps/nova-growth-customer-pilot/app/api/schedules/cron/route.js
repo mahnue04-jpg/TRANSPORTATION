@@ -1,5 +1,6 @@
 import { toClientError } from "../../../../lib/errors.js";
 import {
+  diagnoseEnterpriseLink,
   runUnattendedCommerceMaintenance,
   tickDueSchedulesAllOrgs,
 } from "../../../../lib/pilot-store.js";
@@ -33,10 +34,15 @@ export async function GET(request) {
   try {
     const schedules = await tickDueSchedulesAllOrgs({ force: false });
     const commerce = await runUnattendedCommerceMaintenance();
+    // Include Enterprise link evidence on every autonomous tick (safe metadata only).
+    const enterprise = await diagnoseEnterpriseLink({ pushOps: false }).catch((err) => ({
+      error: String(err?.message || "enterprise_diagnose_failed").slice(0, 160),
+    }));
     return Response.json(
       {
         ...schedules,
         commerce,
+        enterprise_link: enterprise,
         automatic_outreach_authorized: false,
         stripe_live_authorized: false,
         customer_charged: false,
