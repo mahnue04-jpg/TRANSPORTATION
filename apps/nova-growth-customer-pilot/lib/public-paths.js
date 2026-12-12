@@ -11,6 +11,7 @@
 export const PUBLIC_MACHINE_PATHS = Object.freeze([
   "/api/checkout/webhook",
   "/api/schedules/cron",
+  "/api/schedules/enterprise-sync",
 ]);
 
 export function isPublicMachinePath(pathname) {

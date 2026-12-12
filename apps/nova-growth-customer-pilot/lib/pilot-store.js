@@ -402,6 +402,66 @@ async function summarizeProspectTaxonomy(org, leadRows = null) {
   };
 }
 
+
+function tokenFingerprint(raw) {
+  const normalized = String(raw || "")
+    .replace(/^\ufeff/, "")
+    .trim()
+    .replace(/^['"]|['"]$/g, "");
+  if (!normalized) return "";
+  return crypto.createHash("sha256").update(normalized, "utf8").digest("hex").slice(0, 12);
+}
+
+/**
+ * Fetch Health ISF auth-metadata and compare App Secret fingerprint (never the secret).
+ */
+async function fetchEnterpriseAuthMetadata(base) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 12_000);
+  try {
+    const res = await fetch(`${base}/api/enterprise/nova-growth/auth-metadata`, {
+      method: "GET",
+      headers: { accept: "application/json", "cache-control": "no-store" },
+      signal: ctrl.signal,
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      return {
+        ok: false,
+        http_status: res.status,
+        expected_len: null,
+        expected_token_fingerprint: null,
+        org_scope_resolved: null,
+      };
+    }
+    const body = await res.json();
+    return {
+      ok: true,
+      http_status: res.status,
+      header: body?.header || null,
+      env: body?.env || null,
+      configured: Boolean(body?.configured),
+      expected_len: body?.expected_len ?? null,
+      expected_token_fingerprint: body?.expected_token_fingerprint || null,
+      normalize_status: body?.normalize_status || null,
+      org_scope_resolved: Boolean(body?.org_scope?.resolved),
+      org_matched_code: body?.org_scope?.matched_code || null,
+      ops_report_present: Boolean(body?.growth_ops_echo?.ops_report_present),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      http_status: "error",
+      error: formatProbeFetchError(err).replace(/^dashboard_/, "auth_metadata_"),
+      expected_len: null,
+      expected_token_fingerprint: null,
+      org_scope_resolved: null,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function enterpriseServiceToken() {
   return (
     process.env.NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN ||
@@ -424,21 +484,25 @@ async function probeEnterpriseReadback() {
   const { listCommercialProducts } = await import("./commercial-products.js");
   const base = resolveEnterpriseApiBase();
   const dashboardPath = "/api/enterprise/dashboard";
+  const authMetadataPath = "/api/enterprise/nova-growth/auth-metadata";
   const catalogPath = "/api/nova/commercial-products";
   const local = listCommercialProducts({ limit: 5 });
   const rawServiceToken = enterpriseServiceToken();
   const tokenHeader = sanitizeServiceTokenHeader(rawServiceToken);
   const serviceToken = tokenHeader.ok ? tokenHeader.token : "";
+  const providedFingerprint = tokenFingerprint(serviceToken || rawServiceToken);
   const result = {
     nci_lane: "growth.customer_pilot",
     commercial_products_path: catalogPath,
     enterprise_dashboard_path: dashboardPath,
+    enterprise_auth_metadata_path: authMetadataPath,
     workspace_growth_panel: "/nova/workspace#growth-readonly-panel",
     paths_configured: true,
     connected: false,
     source: "central_probe_pending",
     probe_url: `${base}${dashboardPath}`,
     probe_method: "GET",
+    probe_auth_header: "X-Amicor-Nova-Growth-Service-Token",
     probe_timeout_ms: ENTERPRISE_PROBE_TIMEOUT_MS,
     probe_status: null,
     probe_error: null,
@@ -449,13 +513,26 @@ async function probeEnterpriseReadback() {
     service_auth_configured: Boolean(rawServiceToken),
     service_auth_header: "X-Amicor-Nova-Growth-Service-Token",
     service_auth_header_valid: tokenHeader.ok || !rawServiceToken,
+    service_token_provided_len: serviceToken ? serviceToken.length : 0,
+    service_token_provided_fingerprint: providedFingerprint || null,
     enterprise_api_base: base,
+    auth_metadata: null,
+    fingerprint_match: null,
     local_catalog: {
       product_count: local.count,
       sample_product_ids: local.products.map((p) => p.id),
       source: "in_process_catalog",
     },
   };
+
+  const authMeta = await fetchEnterpriseAuthMetadata(base);
+  result.auth_metadata = authMeta;
+  if (authMeta?.expected_token_fingerprint && providedFingerprint) {
+    result.fingerprint_match = authMeta.expected_token_fingerprint === providedFingerprint;
+  } else if (authMeta?.expected_len != null && serviceToken) {
+    result.fingerprint_match = null;
+    result.length_match = Number(authMeta.expected_len) === serviceToken.length;
+  }
 
   if (rawServiceToken && !tokenHeader.ok) {
     result.source = "central_enterprise_dashboard_service_token_header_invalid";
@@ -465,6 +542,24 @@ async function probeEnterpriseReadback() {
     result.owner_action_required =
       "Re-bind NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN without quotes, newlines, or non-ASCII characters";
     return result;
+  }
+
+  if (result.fingerprint_match === false) {
+    result.source = "central_enterprise_dashboard_service_auth_rejected";
+    result.connected = false;
+    result.central_reachable = authMeta?.ok ? true : null;
+    result.auth_detail = {
+      code: "service_token_fingerprint_mismatch",
+      provided_len: serviceToken ? serviceToken.length : 0,
+      expected_len: authMeta?.expected_len ?? null,
+      fingerprint_match: false,
+      provided_fingerprint: providedFingerprint || null,
+      expected_fingerprint: authMeta?.expected_token_fingerprint || null,
+      owner_action_required:
+        "Sync Cursor App Secret NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN to the exact Render amicor-health-isf-py value (do not rotate the working Render token)",
+    };
+    result.owner_action_required = result.auth_detail.owner_action_required;
+    // Still attempt the live dashboard call so hosted evidence includes HTTP 401 detail.
   }
 
   const headers = { accept: "application/json", "cache-control": "no-store" };
@@ -542,20 +637,33 @@ async function probeEnterpriseReadback() {
           if (detail && typeof detail === "object") {
             authDetail = {
               code: detail.code || null,
-              provided_len: detail.provided_len ?? null,
-              expected_len: detail.expected_len ?? null,
-              fingerprint_match: detail.fingerprint_match ?? null,
+              provided_len: detail.provided_len ?? (serviceToken ? serviceToken.length : null),
+              expected_len: detail.expected_len ?? authMeta?.expected_len ?? null,
+              fingerprint_match:
+                detail.fingerprint_match ?? result.fingerprint_match ?? null,
+              provided_fingerprint: providedFingerprint || null,
+              expected_fingerprint: authMeta?.expected_token_fingerprint || null,
               owner_action_required: detail.owner_action_required || null,
             };
           }
         } catch {
-          authDetail = null;
+          authDetail = {
+            code: null,
+            provided_len: serviceToken ? serviceToken.length : null,
+            expected_len: authMeta?.expected_len ?? null,
+            fingerprint_match: result.fingerprint_match,
+            provided_fingerprint: providedFingerprint || null,
+            expected_fingerprint: authMeta?.expected_token_fingerprint || null,
+            owner_action_required: null,
+          };
         }
         result.auth_detail = authDetail;
+        result.fingerprint_match =
+          authDetail?.fingerprint_match ?? result.fingerprint_match ?? null;
         result.owner_action_required =
           authDetail?.owner_action_required ||
           (serviceToken
-            ? "Confirm matching NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN on amicor-health-isf-py (production) and the pilot"
+            ? "Confirm matching NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN on amicor-health-isf-py (production) and the pilot App Secret (sync App Secret to Render; do not rotate the working Render token)"
             : "Bind NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN on the pilot and on amicor-health-isf-py");
         return result;
       }
@@ -588,6 +696,7 @@ async function probeEnterpriseReadback() {
       result.source = "central_enterprise_dashboard_authenticated";
       result.central_reachable = true;
       result.probe_error = null;
+      result.fingerprint_match = true;
       result.auth_mode = body.auth_mode || (serviceToken ? "nova_growth_service_token" : "jwt");
       result.nova_growth = {
         connected: Boolean(novaGrowth.connected),
@@ -634,6 +743,51 @@ async function probeEnterpriseReadback() {
   result.probe_error = formatProbeFetchError(lastErr);
   return result;
 }
+
+/** Hosted machine diagnostic: probe + optional ops push (no browser / no ChatGPT). */
+export async function diagnoseEnterpriseLink({ pushOps = false } = {}) {
+  const enterprise = await probeEnterpriseReadback();
+  let enterprise_ops_push = null;
+  if (pushOps) {
+    const orgs = await sql(
+      `select org_id from pilot_accounts where killed=false order by created_at asc limit 20`,
+    ).catch(() => []);
+    const pushes = [];
+    for (const row of orgs) {
+      try {
+        pushes.push(await pushEnterpriseOpsReport(row.org_id));
+      } catch (err) {
+        pushes.push({ status: "push_failed", error: String(err?.message || "push_failed").slice(0, 120) });
+      }
+    }
+    enterprise_ops_push = {
+      attempted: true,
+      tenants: orgs.length,
+      pushes,
+    };
+  }
+  return {
+    deploy_sha: DEPLOY_SHA,
+    deploy_sha_short: DEPLOY_SHA_SHORT,
+    deploy_built_at: DEPLOY_BUILT_AT,
+    automatic_outreach_authorized: false,
+    stripe_live_authorized: liveBillingAuthorized(),
+    enterprise_readback: enterprise,
+    enterprise_ops_push,
+    request_trace: {
+      destination: enterprise.probe_url,
+      method: enterprise.probe_method,
+      auth_header: enterprise.probe_auth_header,
+      enterprise_api_base: enterprise.enterprise_api_base,
+      provided_len: enterprise.service_token_provided_len,
+      provided_fingerprint: enterprise.service_token_provided_fingerprint,
+      expected_len: enterprise.auth_metadata?.expected_len ?? null,
+      expected_fingerprint: enterprise.auth_metadata?.expected_token_fingerprint ?? null,
+      fingerprint_match: enterprise.fingerprint_match,
+    },
+  };
+}
+
 
 export async function discoverLead(
   identity,
