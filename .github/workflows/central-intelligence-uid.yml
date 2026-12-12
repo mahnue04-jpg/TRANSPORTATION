@@ -14,6 +14,8 @@ on:
       - 'backend/app/core/nova/central_marketing_command.py'
       - 'backend/app/core/nova/central_assignment_dispatch.py'
       - 'backend/app/core/nova/central_ops_cycle.py'
+      - 'backend/app/core/nova/central_unified_command.py'
+      - 'backend/app/core/nova/commerce_growth_sam.py'
       - 'backend/app/core/nova/commerce_growth_scheduler.py'
       - 'backend/app/core/nova/work_revenue/router.py'
       - 'backend/app/core/nova/central_*.py'
@@ -21,7 +23,7 @@ on:
       - '.github/workflows/central-intelligence-uid.yml'
       - '.github/workflows/central-owner-activity.yml'
   push:
-    branches: [cursor/unified-intelligence-dashboard-frontend-8d4b, cursor/unified-intelligence-dashboard-8d4b, cursor/uid-enterprise-backend-8d4b]
+    branches: [cursor/unified-intelligence-dashboard-frontend-8d4b, cursor/unified-intelligence-dashboard-8d4b, cursor/uid-enterprise-backend-8d4b, cursor/enterprise-master-completion-8d4b]
 permissions:
   contents: read
 jobs:
@@ -76,8 +78,10 @@ jobs:
              backend/app/core/nova/central_marketing_command.py \
              backend/app/core/nova/central_assignment_dispatch.py \
              backend/app/core/nova/central_ops_cycle.py \
+             backend/app/core/nova/central_unified_command.py \
              backend/app/core/nova/central_revenue_channels.py \
              backend/app/core/nova/commerce_growth_stripe_read.py \
+             backend/app/core/nova/commerce_growth_sam.py \
              "$isolated/app/core/nova/"
           cp backend/tests/test_nova_central_*.py "$isolated/tests/"
           # FastAPI-mounted Neon route tests are not part of the isolated package suite.
