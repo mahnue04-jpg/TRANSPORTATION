@@ -286,6 +286,23 @@ def service_auth_metadata() -> dict[str, Any]:
         else:
             source_kind = "other"
 
+    # Health ISF never grants Growth Stripe LIVE or automatic outreach itself.
+    # Echo the latest Growth ops snapshot when present so operators can reconcile
+    # owner App Secret approvals without reading secret values here.
+    ops_echo: dict[str, Any] = {
+        "ops_report_present": False,
+        "stripe_live_authorized": False,
+        "automatic_outreach_authorized": False,
+    }
+    try:
+        from app.core.nova.growth_enterprise_ops_report import (  # type: ignore
+            latest_ops_authorization_echo,
+        )
+
+        ops_echo = latest_ops_authorization_echo()
+    except Exception:
+        pass
+
     return {
         "header": SERVICE_HEADER,
         "env": SERVICE_ENV_NAMES[0],
@@ -295,6 +312,29 @@ def service_auth_metadata() -> dict[str, Any]:
         "env_raw_nonempty": bool(str(raw or "").strip()),
         "normalize_status": status,
         "token_source_kind": source_kind,
+        # Enterprise-side defaults (this service does not authorize Growth billing/outreach).
         "stripe_live_authorized": False,
         "automatic_outreach_authorized": False,
+        "enterprise_grants_growth_stripe_live": False,
+        "enterprise_grants_automatic_outreach": False,
+        "growth_ops_echo": {
+            "ops_report_present": bool(ops_echo.get("ops_report_present")),
+            "stripe_live_authorized": bool(ops_echo.get("stripe_live_authorized")),
+            "automatic_outreach_authorized": bool(ops_echo.get("automatic_outreach_authorized")),
+            "received_at": ops_echo.get("received_at"),
+            "autonomous_runs": ops_echo.get("autonomous_runs"),
+            "genuine_prospects": ops_echo.get("genuine_prospects"),
+            "followups_queued": ops_echo.get("followups_queued"),
+            "deploy_sha_short": ops_echo.get("deploy_sha_short"),
+        },
+        "policy_notes": {
+            "automatic_outreach": (
+                "Growth pilot keeps automatic_outreach_authorized=false by design; "
+                "delivery requires owner-approved controlled send."
+            ),
+            "stripe_live": (
+                "Growth Stripe LIVE is gated by App Secret NOVA_GROWTH_STRIPE_LIVE_AUTHORIZED "
+                "on nova-growth-pilot; Health ISF only echoes the ops snapshot."
+            ),
+        },
     }

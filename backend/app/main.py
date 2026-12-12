@@ -653,11 +653,13 @@ def enterprise_dashboard(
     effective_org_id = enforce_tenant_scope(user, organization_id)
     payload = _build_enterprise_dashboard_payload(db, effective_org_id)
     if service_user is not None and isinstance(payload, dict):
+        nova_growth = payload.get("nova_growth") if isinstance(payload.get("nova_growth"), dict) else {}
         payload = {
             **payload,
             "auth_mode": "nova_growth_service_token",
-            "stripe_live_authorized": False,
-            "automatic_outreach_authorized": False,
+            # Echo Growth ops gates when present; Enterprise itself never grants them.
+            "stripe_live_authorized": bool(nova_growth.get("stripe_live_authorized")),
+            "automatic_outreach_authorized": bool(nova_growth.get("automatic_outreach_authorized")),
             "service_auth": service_auth_metadata(),
         }
     return payload
@@ -680,13 +682,15 @@ async def enterprise_nova_growth_report(
     if not isinstance(body, dict):
         body = {}
     record = store_ops_report(user.organization_id, body)
+    report = record.get("report") if isinstance(record.get("report"), dict) else {}
     return {
         "status": "accepted",
         "organization_id": user.organization_id,
         "received_at": record.get("received_at"),
         "auth_mode": "nova_growth_service_token",
-        "stripe_live_authorized": False,
-        "automatic_outreach_authorized": False,
+        "durable": bool(record.get("durable")),
+        "stripe_live_authorized": bool(report.get("stripe_live_authorized")),
+        "automatic_outreach_authorized": bool(report.get("automatic_outreach_authorized")),
     }
 
 
@@ -696,6 +700,100 @@ def enterprise_nova_growth_auth_metadata():
     from app.core.nova.growth_enterprise_s2s import service_auth_metadata  # type: ignore
 
     return service_auth_metadata()
+
+
+@app.get("/api/enterprise/nova-growth/self-check")
+def enterprise_nova_growth_self_check(db: Session = Depends(get_db)):
+    """Server-side S2S verification using the process env token (never returned).
+
+    Proves authenticated Growth→Enterprise dashboard resolution without requiring
+    an external caller to present the secret.
+    """
+    from starlette.requests import Request as StarletteRequest
+
+    from app.core.nova.growth_enterprise_s2s import (  # type: ignore
+        SERVICE_HEADER,
+        expected_nova_growth_service_token,
+        service_auth_metadata,
+        try_nova_growth_service_user,
+    )
+    from app.modules.health_isf.routes import _build_enterprise_dashboard_payload  # type: ignore
+
+    meta = service_auth_metadata()
+    token = expected_nova_growth_service_token()
+    if not token:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "ok": False,
+                "http_equivalent": 503,
+                "code": "service_token_not_configured",
+                "service_auth": meta,
+            },
+        )
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "https",
+        "path": "/api/enterprise/dashboard",
+        "raw_path": b"/api/enterprise/dashboard",
+        "query_string": b"",
+        "headers": [(SERVICE_HEADER.lower().encode(), token.encode("utf-8"))],
+        "client": ("127.0.0.1", 0),
+        "server": ("amicor-health-isf-py.onrender.com", 443),
+    }
+    request = StarletteRequest(scope)
+    try:
+        service_user = try_nova_growth_service_user(request, db)
+    except HTTPException as exc:
+        detail = exc.detail if isinstance(exc.detail, dict) else {"detail": str(exc.detail)}
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={
+                "ok": False,
+                "http_equivalent": exc.status_code,
+                "code": detail.get("code") if isinstance(detail, dict) else "service_auth_failed",
+                "service_auth": meta,
+            },
+        )
+
+    if service_user is None:
+        return JSONResponse(
+            status_code=401,
+            content={
+                "ok": False,
+                "http_equivalent": 401,
+                "code": "service_auth_unavailable",
+                "service_auth": meta,
+            },
+        )
+
+    payload = _build_enterprise_dashboard_payload(db, service_user.organization_id)
+    nova_growth = payload.get("nova_growth") if isinstance(payload, dict) else None
+    if not isinstance(nova_growth, dict):
+        nova_growth = {}
+
+    return {
+        "ok": True,
+        "http_equivalent": 200,
+        "auth_mode": "nova_growth_service_token",
+        "organization_id_present": bool(service_user.organization_id),
+        "nova_growth": {
+            "connected": bool(nova_growth.get("connected")),
+            "source": nova_growth.get("source"),
+            "operations_linked": bool(nova_growth.get("operations_linked")),
+            "bidirectional": bool(nova_growth.get("bidirectional")),
+            "product_count": nova_growth.get("product_count"),
+            "stripe_live_authorized": bool(nova_growth.get("stripe_live_authorized")),
+            "automatic_outreach_authorized": bool(nova_growth.get("automatic_outreach_authorized")),
+            "operations_received_at": nova_growth.get("operations_received_at"),
+            "pilot_url": nova_growth.get("pilot_url"),
+        },
+        "service_auth": meta,
+    }
 
 
 @app.get("/api/health/readiness", tags=["health"])
