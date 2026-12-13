@@ -30,13 +30,36 @@ America/Chicago — 2026-12-13
 
 | Check | Target |
 | --- | --- |
-| New deploy SHA | (filled after publish) |
+| New deploy SHA | `871953a09b77` (live after merge to `main`) |
 | `fingerprint_match` | `true` |
 | `service_token_provided_len` | `152` |
 | Dashboard probe | HTTP 200 |
 | Ops report push | HTTP 200 using genuine DB counts |
 | `operations_linked` / `bidirectional` | `true` after genuine report |
 | Stripe LIVE / auto outreach | remain **false** |
+
+## Post-publish results — 2026-12-13 23:10 UTC
+
+| Check | Result |
+| --- | --- |
+| Branch / tip | `cursor/nova-growth-enterprise-auth-fix-deef` @ `1007bb95`, pushed |
+| Deploy marker in `lib/deploy-meta.js` | `871953a09b77` (fix commit) |
+| App Secrets binding | All Growth names already bound (personal): enterprise token, `NOVA_ENTERPRISE_API_BASE`, `CRON_SECRET`, outreach, Stripe TEST/LIVE, owner allowlist. No rebind or value change |
+| `npm run build` | Pass (`migrate: nothing to do`) |
+| `npm test` | 72/72 pass |
+| Local dev `127.0.0.1:4310/api/version` | HTTP 200, `deploy_sha_short: 871953a09b77`, Stripe `fake`, LIVE/outreach `false` |
+| `publish-app` (`nova-growth-pilot`) | **Preview only**: `previewOnly: not_on_default_branch`, preview built. The live app updates only from `main`; Auto-Publish is on, so **merging this branch into `main` publishes it** |
+| Health ISF `/api/health/live` | HTTP 200 |
+| Health ISF auth-metadata | `configured:true`, `expected_len:152`, `expected_token_fingerprint:82cf91ee4bcb`, `normalize_status:ok`, `token_source_kind:environment`, org `AMICOR-DEFAULT` resolved |
+| Health ISF `growth_ops_echo.ops_report_present` | `false` (no genuine ops report received yet) |
+| Live Growth `fingerprint_match` / `provided_len` / connected / probe / `operations_linked` / `bidirectional` | **Not verified**. The app is private, so this VM gets only the Cursor sign-in page, and live still runs the pre-fix build until merge |
+| Stripe LIVE / automatic outreach | Remain `false` (Health ISF echo and local `/api/version`) |
+
+### Remaining owner steps
+
+1. Merge the auth-fix PR into `main`. Auto-Publish then updates `https://nova-growth-pilot.apps.grok.bot`.
+2. Signed in, open the app's Enterprise status and confirm `fingerprint_match:true`, `service_token_provided_len:152`, dashboard probe HTTP 200, then `operations_linked` / `bidirectional` `true` after the next genuine ops report.
+3. If it still reports `fingerprint_match:false` after merge, follow the owner note below.
 
 ## Owner note (only if fingerprint still mismatches after publish)
 
