@@ -398,27 +398,71 @@ test("enterprise S2S probe authenticates and reports nova_growth.connected", asy
   }
 });
 
-test("enterprise S2S rejects newline service tokens without TypeError unreachable", async () => {
+test("enterprise S2S strips embedded newlines to match Health ISF normalize", async () => {
+  const http = await import("node:http");
+  const { createHash } = await import("node:crypto");
+  const token = `s2s_newline_${Date.now()}`;
+  const server = http.createServer((req, res) => {
+    const url = String(req.url || "");
+    if (url.includes("/api/health/live")) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ status: "ok" }));
+      return;
+    }
+    if (url.includes("/api/enterprise/nova-growth/auth-metadata")) {
+      const fp = createHash("sha256").update(token, "utf8").digest("hex").slice(0, 12);
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          configured: true,
+          expected_len: token.length,
+          expected_token_fingerprint: fp,
+          normalize_status: "ok",
+          org_scope: { resolved: true, matched_code: "AMICOR-DEFAULT" },
+        }),
+      );
+      return;
+    }
+    if (url.includes("/api/enterprise/dashboard")) {
+      const provided = req.headers["x-amicor-nova-growth-service-token"] || "";
+      if (provided !== token) {
+        res.writeHead(401, { "content-type": "application/json" });
+        res.end(JSON.stringify({ detail: { code: "service_token_mismatch" } }));
+        return;
+      }
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          auth_mode: "nova_growth_service_token",
+          nova_growth: { connected: true, source: "central_commercial_products", product_count: 1 },
+        }),
+      );
+      return;
+    }
+    res.writeHead(404);
+    res.end("missing");
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
   const prevBase = process.env.NOVA_ENTERPRISE_API_BASE;
   const prevToken = process.env.NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN;
-  process.env.NOVA_ENTERPRISE_API_BASE = "https://amicor-health-isf-py.onrender.com";
-  process.env.NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN = "good-token\nbad-line";
+  process.env.NOVA_ENTERPRISE_API_BASE = `http://127.0.0.1:${port}`;
+  // Embedded CR/LF must be stripped (Health ISF parity), not rejected as header_invalid.
+  process.env.NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN = `${token.slice(0, 8)}\n${token.slice(8)}`;
   try {
-    const person = identity(`s2s_badhdr_${Date.now()}`);
+    const person = identity(`s2s_newline_${Date.now()}`);
     const { dashboard } = await import("../lib/pilot-store.js");
     const dash = await dashboard(person);
-    assert.equal(
-      dash.enterprise_readback.source,
-      "central_enterprise_dashboard_service_token_header_invalid",
-    );
-    assert.match(String(dash.enterprise_readback.probe_error), /service_token_header_/);
-    assert.equal(dash.enterprise_readback.connected, false);
-    assert.equal(dash.enterprise_readback.service_auth_header_valid, false);
+    assert.equal(dash.enterprise_readback.service_auth_header_valid, true);
+    assert.equal(dash.enterprise_readback.fingerprint_match, true);
+    assert.equal(dash.enterprise_readback.probe_status, 200);
+    assert.equal(dash.enterprise_readback.connected, true);
   } finally {
     if (prevBase === undefined) delete process.env.NOVA_ENTERPRISE_API_BASE;
     else process.env.NOVA_ENTERPRISE_API_BASE = prevBase;
     if (prevToken === undefined) delete process.env.NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN;
     else process.env.NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN = prevToken;
+    await new Promise((resolve) => server.close(resolve));
   }
 });
 

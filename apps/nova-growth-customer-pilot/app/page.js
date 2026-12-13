@@ -981,6 +981,41 @@ export default function PilotPage() {
                   ? ` · dashboard_http ${dash.enterprise_readback.probe_status}`
                   : ""}
               </p>
+              <p className="hint" data-testid="enterprise-token-fingerprint">
+                S2S fingerprint provided{" "}
+                <code>
+                  {dash.enterprise_readback?.service_token_provided_fingerprint ||
+                    dash.enterprise_readback?.auth_detail?.provided_fingerprint ||
+                    "n/a"}
+                </code>
+                {" · "}expected{" "}
+                <code>
+                  {dash.enterprise_readback?.auth_metadata?.expected_token_fingerprint ||
+                    dash.enterprise_readback?.auth_detail?.expected_fingerprint ||
+                    "n/a"}
+                </code>
+                {" · "}len{" "}
+                <code>
+                  {dash.enterprise_readback?.service_token_provided_len ??
+                    dash.enterprise_readback?.auth_detail?.provided_len ??
+                    "n/a"}
+                </code>
+                /
+                <code>
+                  {dash.enterprise_readback?.auth_metadata?.expected_len ??
+                    dash.enterprise_readback?.auth_detail?.expected_len ??
+                    "n/a"}
+                </code>
+                {" · "}match{" "}
+                <code>
+                  {dash.enterprise_readback?.fingerprint_match == null
+                    ? "n/a"
+                    : String(dash.enterprise_readback.fingerprint_match)}
+                </code>
+                {dash.enterprise_readback?.owner_action_required
+                  ? ` · action: ${dash.enterprise_readback.owner_action_required}`
+                  : ""}
+              </p>
             </article>
           </section>
         </>
