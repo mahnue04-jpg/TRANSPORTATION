@@ -61,6 +61,24 @@ America/Chicago — 2026-12-13
 2. Signed in, open the app's Enterprise status and confirm `fingerprint_match:true`, `service_token_provided_len:152`, dashboard probe HTTP 200, then `operations_linked` / `bidirectional` `true` after the next genuine ops report.
 3. If it still reports `fingerprint_match:false` after merge, follow the owner note below.
 
+## Post-merge results — 2026-12-13 23:07 UTC
+
+| Check | Result |
+| --- | --- |
+| PR | [#677](https://github.com/mahnue04-jpg/TRANSPORTATION/pull/677) merged 2026-12-13T23:05:59Z |
+| Merge SHA on `main` | `99934ad5316595338600673683eca0cae65f5a67` |
+| `main` deploy marker | `871953a09b77` |
+| Auto-Publish to `nova-growth-pilot` | Triggered by the merge. **Live state not confirmed from the agent VM**: the app is private (owner-only), so every route, including the machine route `/api/schedules/enterprise-sync`, returns the Cursor sign-in page there. No publish-status signal was available |
+| Health ISF auth-metadata (re-probed) | `configured:true`, `expected_len:152`, `expected_token_fingerprint:82cf91ee4bcb`, `normalize_status:ok`, org `AMICOR-DEFAULT`. **Pass** |
+| Health ISF `growth_ops_echo` | `ops_report_present:false`, LIVE/outreach `false` |
+| Growth `fingerprint_match` / `service_token_provided_len` / dashboard probe / `operations_linked` / `bidirectional` | **Pending owner check**. Needs a signed-in Cursor session (or the cron secret, which the agent VM does not hold) |
+
+### Owner acceptance steps (signed in)
+
+1. Open `https://nova-growth-pilot.apps.grok.bot/api/version` and confirm `deploy_sha_short: 871953a09b77`.
+2. Open the Enterprise status in the app and confirm `fingerprint_match:true`, `service_token_provided_len:152`, dashboard probe HTTP 200.
+3. After the next genuine ops report, confirm `operations_linked` / `bidirectional` `true` and Health ISF `growth_ops_echo.ops_report_present:true`.
+
 ## Owner note (only if fingerprint still mismatches after publish)
 
 Update the **value** of `NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN` at [Apps → App Secrets](https://cursor.com/dashboard/apps/security/secrets) so it matches Render `amicor-health-isf-py` fingerprint `82cf91ee4bcb` (len 152). Do not paste into chat. Do not rotate Render.
