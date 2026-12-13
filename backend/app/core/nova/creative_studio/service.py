@@ -11,7 +11,12 @@ from typing import Any
 
 from app.core.nova.creative_studio.export import export_project_package, presenter_publish_ready
 from app.core.nova.creative_studio.drama import ShortDramaMixin
-from app.core.nova.creative_studio.media_runtime import memory_budget, run_encoder, serialized_media
+from app.core.nova.creative_studio.media_runtime import (
+    adaptive_encoder_headroom,
+    memory_budget,
+    run_encoder,
+    serialized_media,
+)
 from app.core.nova.creative_studio.flags import creative_guardrails
 from app.core.nova.creative_studio.generation import assemble_short_video, generate_content_pack
 from app.core.nova.creative_studio.models import (
@@ -187,7 +192,12 @@ def _mux_video_with_full_narration(
         "+faststart",
         str(muxed_path),
     ]
-    mux_run = run_encoder(mux_cmd, timeout=180, required_headroom=128 * 1024 * 1024)
+    # Prefer 128 MiB headroom; adapt down on tight hosts (no Render plan upgrade).
+    mux_run = run_encoder(
+        mux_cmd,
+        timeout=180,
+        required_headroom=adaptive_encoder_headroom(128 * 1024 * 1024),
+    )
     if mux_run.returncode == 0 and muxed_path.is_file() and muxed_path.stat().st_size >= 1024:
         return
     # Fallback: if audio is shorter/equal, copy-mux and trim to audio (safe).
@@ -725,6 +735,71 @@ class CreativeStudioService(ShortDramaMixin):
             ),
         }
 
+    def import_central_assignment(
+        self,
+        owner_id: str,
+        package: dict[str, Any],
+        *,
+        project_id: str | None = None,
+        import_mode: str | None = None,
+    ) -> dict[str, Any]:
+        """Import a prepare-only Central assignment into Creative Studio.
+
+        Validates Central gates, maps to the Growth bridge shape, then reuses
+        import_growth_director_plan. Never starts provider jobs or LIVE billing.
+        """
+        from app.core.nova.creative_studio.central_assignment_import import (
+            CentralAssignmentImportError,
+            to_growth_bridge_package,
+            validate_central_assignment_package,
+        )
+
+        try:
+            validated = validate_central_assignment_package(package)
+        except CentralAssignmentImportError as exc:
+            raise CreativeStudioError(exc.code, exc.message, http_status=422) from exc
+
+        assignment_id = str(validated.get("assignment_id") or "").strip()
+        growth_package = to_growth_bridge_package(validated)
+        result = self.import_growth_director_plan(
+            owner_id,
+            growth_package,
+            project_id=project_id,
+            import_mode=import_mode,
+        )
+        project_payload = result.get("project") if isinstance(result.get("project"), dict) else {}
+        imported_project_id = str(project_payload.get("id") or project_id or "").strip()
+        if imported_project_id:
+            project = self._project_or_404(owner_id, imported_project_id)
+            metadata = dict(project.metadata or {})
+            metadata["central_assignment_id"] = assignment_id
+            metadata["central_assignment"] = {
+                "assignment_id": assignment_id,
+                "status": validated.get("status"),
+                "mode": "PREPARE_ONLY",
+            }
+            project.metadata = metadata
+            project.updated_at = _now()
+            self.store.save_project(project)
+            detail = self.get_project(owner_id, project.id)
+            if isinstance(detail, dict) and detail.get("project"):
+                result["project"] = detail["project"]
+            else:
+                result["project"] = project.as_dict()
+
+        result["status"] = "IMPORTED_PREPARE_ONLY"
+        result["assignment_id"] = assignment_id
+        result["import_endpoint"] = "/api/nova/creative/director/central-assignment"
+        result["jobs"] = []
+        result["paid_generation_authorized"] = False
+        result["provider_submission_authorized"] = False
+        result["publication_authorized"] = False
+        result["message"] = (
+            "Central assignment imported for owner review. "
+            "No providers or billing were invoked."
+        )
+        return result
+
     def _project_or_404(self, owner_id: str, project_id: str) -> CreativeProject:
         row = self.store.get_project(project_id, owner_id)
         if row is None:
@@ -995,8 +1070,19 @@ class CreativeStudioService(ShortDramaMixin):
         if aspect_ratio not in IMAGE_ASPECTS:
             raise CreativeStudioError("INVALID_INPUT", f"aspect_ratio must be one of {IMAGE_ASPECTS}")
         mode_norm = str(mode or "edit").strip().lower()
-        if mode_norm not in {"edit", "restore"}:
-            raise CreativeStudioError("INVALID_INPUT", "mode must be edit or restore")
+        allowed_modes = {
+            "edit",
+            "restore",
+            "enhance",
+            "background_remove",
+            "background_replace",
+            "object_correct",
+        }
+        if mode_norm not in allowed_modes:
+            raise CreativeStudioError(
+                "INVALID_INPUT",
+                "mode must be edit, restore, enhance, background_remove, background_replace, or object_correct",
+            )
         source = next(
             (row for row in self.store.list_assets(project_id, owner_id) if row.id == source_asset_id),
             None,
@@ -1033,7 +1119,14 @@ class CreativeStudioService(ShortDramaMixin):
             )
         status = result.get("status") or CONFIG_REQUIRED
         generated_url = str(result.get("url") or "").strip() or None if result.get("asset_generated") else None
-        title = "Photo restoration result" if mode_norm == "restore" else "Image edit result"
+        mode_titles = {
+            "restore": "Photo restoration result",
+            "enhance": "Image enhance result",
+            "background_remove": "Background remove result",
+            "background_replace": "Background replace result",
+            "object_correct": "Object correction result",
+        }
+        title = mode_titles.get(mode_norm, "Image edit result")
         asset = self._save_text_asset(
             owner_id=owner_id,
             project_id=project_id,

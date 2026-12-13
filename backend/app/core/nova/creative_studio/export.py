@@ -58,7 +58,7 @@ def export_project_package(payload: dict[str, Any], *, fmt: str = "json") -> dic
         license_status = "RED"
     audio_ok = bool((audio_asset and audio_asset.get("url")) or final_meta.get("audio_present") is True)
     duration = final_meta.get("duration_seconds")
-    duration_ok = isinstance(duration, (int, float)) and 28.0 <= float(duration) <= 32.0
+    duration_ok = _duration_band_ok(duration, project.get("duration_target"))
     lip_sync_ok = bool(final_meta.get("lip_sync") is True or final_meta.get("body_lipsync") is True)
     # Publishing stays closed unless media, a verified Nova click-through, and a GREEN license all exist.
     # An offline montage is a review file, not that approval.
@@ -157,6 +157,24 @@ def export_project_package(payload: dict[str, Any], *, fmt: str = "json") -> dic
         "url": None,
     }
 
+
+
+def _duration_band_ok(duration: Any, duration_target: Any) -> bool:
+    """Accept 15±2, 30±2, or 60±2 second bands from project.duration_target (fallback 30)."""
+    if not isinstance(duration, (int, float)) or isinstance(duration, bool):
+        return False
+    try:
+        target = int(duration_target) if duration_target is not None else 30
+    except (TypeError, ValueError):
+        target = 30
+    if target <= 20:
+        band = 15
+    elif target <= 45:
+        band = 30
+    else:
+        band = 60
+    seconds = float(duration)
+    return (band - 2.0) <= seconds <= (band + 2.0)
 
 
 def _click_destination(project: dict[str, Any], final_meta: dict[str, Any]) -> tuple[dict[str, Any], bool]:
