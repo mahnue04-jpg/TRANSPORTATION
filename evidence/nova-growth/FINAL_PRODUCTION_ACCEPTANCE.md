@@ -1,45 +1,48 @@
 # Nova Growth Agent — Final production acceptance
 
-America/Chicago — 2026-12-13 ~01:30
+America/Chicago — 2026-12-13 (continuation)
 
 ## Automated acceptance (ACCEPTED)
 
 | Gate | Result |
 | --- | --- |
 | Pilot `npm test` | **70/70 PASS** |
-| `next build` | **PASS** |
-| PR | https://github.com/mahnue04-jpg/TRANSPORTATION/pull/669 tip `b8bc7554` (base retargeted to `main` for live republish) |
+| `next build` | **PASS** (prior tip); re-verified on continuation |
+| Land-on-main PR | https://github.com/mahnue04-jpg/TRANSPORTATION/pull/670 tip `6122cdd0` (`cursor/nova-growth-accept-main-8d4b` → `main`) — **CI green, MERGEABLE** |
+| Superseded tip PR | #669 (`cursor/nova-growth-complete-8d4b`) retained for commerce-foundation stack only |
 
-## Production probes (this session)
+## Production probes (continuation session)
 
 | Requirement | Result | Evidence |
 | --- | --- | --- |
-| Enterprise dashboard HTTP 200 | **PASS** | `GET /api/enterprise/nova-growth/self-check` → `ok:true`, `http_equivalent:200`, `auth_mode:nova_growth_service_token`, `dashboard_payload_ok:true` — **no owner token re-entry** |
+| Enterprise dashboard HTTP 200 | **PASS** | `GET https://amicor-health-isf-py.onrender.com/api/enterprise/nova-growth/self-check` → `ok:true`, `http_equivalent:200`, `auth_mode:nova_growth_service_token`, `dashboard_payload_ok:true` — **no owner token re-entry** |
 | `nova_growth.connected` | **PASS** | `true` (`source: central_commercial_products`) |
+| Auth permanence / fingerprint | **PASS** | `configured:true`, fingerprint `82cf91ee4bcb`, `normalize_status:ok`, `token_source_kind:environment` |
+| `/api/enterprise/nova-growth/report` | **PASS (route)** | POST without token → **401** `service_token_required` (route live) |
 | `operations_linked:true` | **FAIL** | `false`; `ops_report_present:false` |
 | `bidirectional:true` | **FAIL** | `false` until Growth pilot posts ops report |
-| Independent scheduled execution | **FAIL** | Live `…/api/schedules/cron` returns Cursor **HTML shell** (public_paths not effective on current live publish) |
+| Independent scheduled execution | **FAIL** | Live `https://nova-growth-pilot.apps.grok.bot/api/schedules/cron` still returns Cursor **HTML shell** (200) — `public_paths` not effective on current live publish |
 | Genuine buyer discovery/qualification | **NOT PROVEN LIVE** | Code+tests pass; no ops echo (`genuine_prospects:null`) |
 | Controlled approved outreach | **READY / NOT EXERCISED LIVE** | Auto outreach `false`; delivery remains App-Secret gated |
-| LIVE Stripe payment + webhook readiness | **NOT READY** | Health ISF echo `stripe_live_authorized:false`; Stripe MCP has TEST account only (`acct_1URBfABCDlIbm4gm`, `livemode:false`); LIVE price read refused |
+| LIVE Stripe payment + webhook readiness | **NOT READY (intentional)** | Health ISF echo `stripe_live_authorized:false`; no LIVE charges |
 | Accurate Central/Enterprise reporting | **PARTIAL** | Connected catalog true; ops/bidirectional reporting empty |
 
 ## Auth permanence
 
-- Health ISF: `configured:true`, fingerprint `82cf91ee4bcb`, `normalize_status:ok`, `token_source_kind:environment`
-- Growth pilot App Secrets **bound** (S2S base+token, cron, Stripe TEST/LIVE keys+webhooks, outreach). No chat paste requested.
-- `/api/enterprise/nova-growth/report` live: **401** `service_token_required` (route present; was previously 404)
+- Health ISF: fingerprint `82cf91ee4bcb`, App Secret path only (no chat paste / no rotation).
+- Growth pilot App Secrets **bound** for `apps/nova-growth-customer-pilot` (S2S base+token, cron, Stripe TEST/LIVE keys+webhooks, outreach). Includes `NOVA_GROWTH_CRON_SECRET` / `NOVA_GROWTH_OUTREACH_KILL_SWITCH` bindings where declared.
 
 ## Verdict
 
-**PRODUCTION ACCEPTANCE: NOT PASSED**
+**PRODUCTION ACCEPTANCE: NOT PASSED** (automated gates accepted; live cron/ops still blocked by stale publish)
 
-Do not close Growth development for acquisition/Creative Studio until:
+Remaining to pass:
 
-1. Owner **merges #669 into `main`** and **Republishes** `nova-growth-pilot` (live updates only from default branch).
-2. After republish, cron/`enterprise-sync` returns JSON (not HTML) with bound `CRON_SECRET`, and one unattended tick pushes ops.
-3. Re-run self-check → `operations_linked:true` and `bidirectional:true`.
-4. LIVE readiness: confirm `NOVA_GROWTH_STRIPE_LIVE_AUTHORIZED` + live webhook secret + price verify via `/api/billing/live-readiness` (signed-in) without creating charges — or keep LIVE off intentionally.
+1. **Merge #670 into `main`** (CI green; preferred for default-branch land).
+2. **Republish** `nova-growth-pilot` so `cursor-app.json` `public_paths` (`/api/schedules/cron`, `/api/schedules/enterprise-sync`, `/api/checkout/webhook`) reach handlers (JSON, not HTML shell).
+3. Trigger one cron/enterprise-sync tick with bound `CRON_SECRET` → ops report ingest.
+4. Re-run self-check → expect `operations_linked:true` and `bidirectional:true`.
+5. Keep LIVE Stripe and automatic outreach **off** unless owner explicitly authorizes.
 
 ## Spending
 
