@@ -536,7 +536,7 @@ function enterpriseServiceAuthHeaders(serviceToken) {
   };
 }
 
-async function probeEnterpriseReadback() {
+export async function probeEnterpriseReadback() {
   const { listCommercialProducts } = await import("./commercial-products.js");
   const base = resolveEnterpriseApiBase();
   const dashboardPath = "/api/enterprise/dashboard";
