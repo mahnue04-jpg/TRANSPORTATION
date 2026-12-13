@@ -13,6 +13,7 @@ from app.core.nova.growth_enterprise_ops_report import (
     clear_ops_reports_for_tests,
     get_ops_report,
     store_ops_report,
+    unattended_ops_snapshot,
 )
 from app.core.nova.growth_enterprise_s2s import (
     SERVICE_HEADER,
@@ -206,4 +207,20 @@ def test_ops_report_store_and_read_sanitizes_secrets():
     assert meta["growth_ops_echo"]["ops_report_present"] is True
     assert meta["growth_ops_echo"]["stripe_live_authorized"] is True
     assert meta["growth_ops_echo"]["automatic_outreach_authorized"] is False
+    clear_ops_reports_for_tests()
+
+
+def test_unattended_ops_snapshot_never_authorizes_live_or_outreach():
+    clear_ops_reports_for_tests()
+    snap = unattended_ops_snapshot()
+    assert snap["unattended"] is True
+    assert snap["stripe_live_authorized"] is False
+    assert snap["automatic_outreach_authorized"] is False
+    assert snap["customer_charged"] is False
+    assert snap["genuine_prospects"] == 0
+    stored = store_ops_report("org-test-1", snap)
+    loaded = get_ops_report("org-test-1")
+    assert loaded is not None
+    assert loaded["report"]["source"] == "health_isf_unattended_cron"
+    assert stored["report"]["autonomous_runs"] == 1
     clear_ops_reports_for_tests()
