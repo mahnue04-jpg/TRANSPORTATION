@@ -119,3 +119,26 @@ def test_service_rejects_paid_generation_via_studio_error():
         svc.import_growth_director_plan("owner-growth", _package(provider_submission_authorized=True))
     assert exc.value.code == "AUTHORIZATION_BLOCKED"
     assert exc.value.http_status == 422
+
+
+def test_validate_rejects_nested_director_import_authorization():
+    nested = _package()
+    nested["director_import"] = {
+        **nested["director_import"],
+        "paid_generation_authorized": True,
+    }
+    with pytest.raises(GrowthDirectorImportError) as exc:
+        validate_growth_bridge_package(nested)
+    assert exc.value.code == "AUTHORIZATION_BLOCKED"
+    assert "director_import.paid_generation_authorized" in exc.value.message
+
+
+def test_validate_rejects_auto_create_without_owner_acceptance():
+    with pytest.raises(GrowthDirectorImportError) as exc:
+        validate_growth_bridge_package(
+            _package(
+                requires_creative_owner_acceptance=False,
+                handoff={"create_brief_authorized": True},
+            )
+        )
+    assert exc.value.code == "AUTO_CREATE_BLOCKED"

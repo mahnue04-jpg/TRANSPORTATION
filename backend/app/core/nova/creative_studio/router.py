@@ -9,7 +9,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -593,6 +593,38 @@ def generate_image(
             project_id,
             aspect_ratio=(payload.aspect_ratio if payload else "1:1"),
             prompt=(payload.prompt if payload else None),
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+class ImageEditIn(BaseModel):
+    source_asset_id: str = Field(min_length=1, max_length=120)
+    prompt: str = Field(min_length=1, max_length=4000)
+    aspect_ratio: str = Field(default="1:1", pattern="^(1:1|4:5|9:16|16:9)$")
+    mode: str = Field(default="edit", pattern="^(edit|restore)$")
+
+
+@router.post("/projects/{project_id}/generate/image-edit")
+def edit_or_restore_image(
+    project_id: str,
+    payload: ImageEditIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Owner-gated image edit/photo restore using the existing OpenAI credential."""
+    _require_owner(user)
+    try:
+        service = get_service(db)
+        service.require_budget_confirmation_for_paid(user.user_id, project_id)
+        return service.request_image_edit(
+            user.user_id,
+            project_id,
+            source_asset_id=payload.source_asset_id,
+            prompt=payload.prompt,
+            aspect_ratio=payload.aspect_ratio,
+            mode=payload.mode,
         )
     except CreativeStudioError as exc:
         _raise(exc)
@@ -1416,13 +1448,16 @@ def project_job(
 def download_asset_file(
     project_id: str,
     asset_id: str,
+    part: str | None = Query(default=None),
     user: UserContext = Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ):
     """Signed-in owner download. A different account cannot read the file."""
     _require_owner(user)
     try:
-        path, media_type, filename = get_service(db).open_asset_file(user.user_id, project_id, asset_id)
+        path, media_type, filename = get_service(db).open_asset_file(
+            user.user_id, project_id, asset_id, part=part
+        )
     except CreativeStudioError as exc:
         _raise(exc)
         raise

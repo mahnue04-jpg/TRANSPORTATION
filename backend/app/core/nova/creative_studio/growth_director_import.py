@@ -68,9 +68,25 @@ def validate_growth_bridge_package(bridge_package: Any) -> dict[str, Any]:
             )
 
     director = bridge_package.get("director_import") if isinstance(bridge_package.get("director_import"), dict) else {}
-    compatible = director.get("compatible_with") or COMPATIBLE_WITH
-    if compatible != COMPATIBLE_WITH:
+    # Nested director_import gates must also stay prepare-only when present.
+    for key in _AUTHORIZED_FALSE_KEYS:
+        if director.get(key) is True:
+            raise GrowthDirectorImportError(
+                "AUTHORIZATION_BLOCKED",
+                f"director_import.{key} must remain false for prepare-only import",
+            )
+    compatible = director.get("compatible_with")
+    if compatible is None:
+        compatible = COMPATIBLE_WITH
+    elif compatible != COMPATIBLE_WITH:
         raise GrowthDirectorImportError("INCOMPATIBLE_DIRECTOR", "Package is not compatible with Nova AI Creative Director")
+
+    handoff = bridge_package.get("handoff") if isinstance(bridge_package.get("handoff"), dict) else {}
+    if handoff.get("create_brief_authorized") is True and bridge_package.get("requires_creative_owner_acceptance") is not True:
+        raise GrowthDirectorImportError(
+            "AUTO_CREATE_BLOCKED",
+            "Auto brief creation requires creative owner acceptance",
+        )
 
     serialized = json.dumps(bridge_package, sort_keys=True, allow_nan=False, default=str)
     if "<html" in serialized.casefold() or "<body" in serialized.casefold():

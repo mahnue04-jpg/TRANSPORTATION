@@ -66,6 +66,153 @@ def _repair_guided_demo_copy(text: str) -> str:
     )
 
 
+def _ensure_complete_spoken_sentences(text: str) -> str:
+    """Keep narration from trailing into unfinished clauses before TTS."""
+    value = " ".join(str(text or "").split()).strip()
+    if not value:
+        return value
+    if value[-1] not in ".!?":
+        value = value.rstrip(",:;—-") + "."
+    return value
+
+
+def _probe_media_duration_seconds(path: Path) -> float:
+    """Best-effort media duration. Prefer walking helper, then system ffprobe/ffmpeg."""
+    try:
+        from app.core.nova.creative_studio.walking_presenter import probe_duration_seconds
+
+        value = float(probe_duration_seconds(path) or 0.0)
+        if value > 0:
+            return value
+    except Exception:
+        pass
+    import subprocess
+
+    try:
+        probe = subprocess.run(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "default=noprint_wrappers=1:nokey=1",
+                str(path),
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        if probe.returncode == 0 and probe.stdout.strip():
+            return max(0.0, float(probe.stdout.strip()))
+    except Exception:
+        pass
+    try:
+        run = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-i", str(path)],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        text = (run.stderr or "") + (run.stdout or "")
+        if "Duration:" in text:
+            stamp = text.split("Duration:", 1)[1].split(",", 1)[0].strip()
+            hours, minutes, seconds = stamp.split(":")
+            return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+    except Exception:
+        pass
+    return 0.0
+
+
+def _mux_video_with_full_narration(
+    *,
+    ffmpeg: str,
+    video_path: Path,
+    audio_path: Path,
+    muxed_path: Path,
+) -> None:
+    """Mux A/V so narration is never truncated by a shorter video track.
+
+    Pads only the shorter stream up to the longer measured duration, then cuts
+    with an explicit ``-t`` (not bare ``-shortest``, which cuts mid-sentence when
+    video outruns audio).
+    """
+    video_seconds = _probe_media_duration_seconds(video_path)
+    audio_seconds = _probe_media_duration_seconds(audio_path)
+    target = max(video_seconds, audio_seconds, 0.5)
+    pad_video = max(0.0, target - video_seconds) + 0.05
+    filter_complex = (
+        f"[0:v]tpad=stop_mode=clone:stop_duration={pad_video:.3f}[v];"
+        f"[1:a]apad,atrim=0:{target:.3f}[a]"
+    )
+    mux_cmd = [
+        ffmpeg,
+        "-y",
+        "-i",
+        str(video_path),
+        "-i",
+        str(audio_path),
+        "-filter_complex",
+        filter_complex,
+        "-map",
+        "[v]",
+        "-map",
+        "[a]",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "23",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "128k",
+        "-t",
+        f"{target:.3f}",
+        "-movflags",
+        "+faststart",
+        str(muxed_path),
+    ]
+    mux_run = run_encoder(mux_cmd, timeout=180, required_headroom=128 * 1024 * 1024)
+    if mux_run.returncode == 0 and muxed_path.is_file() and muxed_path.stat().st_size >= 1024:
+        return
+    # Fallback: if audio is shorter/equal, copy-mux and trim to audio (safe).
+    # If audio is longer, fail rather than truncate speech with -shortest.
+    if audio_seconds > 0 and video_seconds + 0.15 >= audio_seconds:
+        fallback = [
+            ffmpeg,
+            "-y",
+            "-i",
+            str(video_path),
+            "-i",
+            str(audio_path),
+            "-map",
+            "0:v:0",
+            "-map",
+            "1:a:0",
+            "-c:v",
+            "copy",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "128k",
+            "-t",
+            f"{audio_seconds:.3f}",
+            "-movflags",
+            "+faststart",
+            str(muxed_path),
+        ]
+        mux_run = run_encoder(fallback, timeout=120, required_headroom=96 * 1024 * 1024)
+        if mux_run.returncode == 0 and muxed_path.is_file() and muxed_path.stat().st_size >= 1024:
+            return
+    detail = (mux_run.stderr or mux_run.stdout or "")[-1800:]
+    raise RuntimeError("audio mux failed: " + detail)
+
+
 class CreativeStudioService(ShortDramaMixin):
     def __init__(self, store: CreativeStudioStore | DbCreativeStudioStore | None = None):
         self.store = store or get_store()
@@ -801,6 +948,77 @@ class CreativeStudioService(ShortDramaMixin):
         )
         return {"job": job.as_dict(), "asset": asset.as_dict(), "provider": result, "url": generated_url}
 
+    def request_image_edit(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        source_asset_id: str,
+        prompt: str,
+        aspect_ratio: str = "1:1",
+        mode: str = "edit",
+    ) -> dict[str, Any]:
+        """Owner-gated image edit/restore using the existing OpenAI image credential."""
+        self._project_or_404(owner_id, project_id)
+        if aspect_ratio not in IMAGE_ASPECTS:
+            raise CreativeStudioError("INVALID_INPUT", f"aspect_ratio must be one of {IMAGE_ASPECTS}")
+        mode_norm = str(mode or "edit").strip().lower()
+        if mode_norm not in {"edit", "restore"}:
+            raise CreativeStudioError("INVALID_INPUT", "mode must be edit or restore")
+        source = next(
+            (row for row in self.store.list_assets(project_id, owner_id) if row.id == source_asset_id),
+            None,
+        )
+        if source is None or source.kind != "image":
+            raise CreativeStudioError("NOT_FOUND", "Source image asset not found", http_status=404)
+        path = _resolve_creative_media_url(source.url)
+        if path is None or not path.is_file():
+            raise CreativeStudioError("MEDIA_UNAVAILABLE", "Source image file is unavailable", http_status=404)
+        job = self._start_job(owner_id, project_id, "image")
+        provider = image_provider()
+        edit_fn = getattr(provider, "edit", None)
+        if not callable(edit_fn):
+            result = {
+                "status": CONFIG_REQUIRED,
+                "message": "Configured image provider does not support edit/restore yet.",
+                "asset_generated": False,
+                "url": None,
+                "mode": mode_norm,
+            }
+        else:
+            result = edit_fn(
+                image_path=path,
+                prompt=prompt,
+                aspect_ratio=aspect_ratio,
+                mode=mode_norm,
+            )
+        status = result.get("status") or CONFIG_REQUIRED
+        generated_url = str(result.get("url") or "").strip() or None if result.get("asset_generated") else None
+        title = "Photo restoration result" if mode_norm == "restore" else "Image edit result"
+        asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="image",
+            title=title,
+            content=prompt or "",
+            status="PROVIDER_CONFIG_REQUIRED" if status == CONFIG_REQUIRED else status,
+            metadata={
+                "provider_result": {k: v for k, v in result.items() if k != "url"},
+                "aspect_ratio": aspect_ratio,
+                "source_asset_id": source_asset_id,
+                "edit_mode": mode_norm,
+            },
+            url=generated_url,
+        )
+        self._finish_job(
+            job,
+            status=status,
+            message=str(result.get("message") or status),
+            asset_ids=[asset.id],
+            provider=getattr(provider, "provider_id", "image"),
+        )
+        return {"job": job.as_dict(), "asset": asset.as_dict(), "provider": result, "url": generated_url}
+
     def clear_failed_video_assets(self, owner_id: str, project_id: str) -> dict[str, Any]:
         self._project_or_404(owner_id, project_id)
         deleted = self.store.delete_failed_video_assets(project_id, owner_id)
@@ -1260,7 +1478,7 @@ class CreativeStudioService(ShortDramaMixin):
                     if asset.kind == "voiceover":
                         text = asset.content
                         break
-        text = _repair_guided_demo_copy(text)
+        text = _ensure_complete_spoken_sentences(_repair_guided_demo_copy(text))
         voice_args = {"script": text or "No voiceover script available."}
         if voice:
             voice_args['voice'] = voice
@@ -1637,17 +1855,13 @@ class CreativeStudioService(ShortDramaMixin):
                             )[-1800:]
                             raise RuntimeError("normalized scene join failed: " + detail)
 
-                    mux_cmd = [
-                        ffmpeg, "-y", "-i", str(joined_path), "-i", str(audio_path),
-                        "-map", "0:v:0", "-map", "1:a:0",
-                        "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
-                        "-movflags", "+faststart", "-shortest", str(temp_root / "muxed.mp4"),
-                    ]
                     muxed_path = temp_root / "muxed.mp4"
-                    mux_run = run_encoder(mux_cmd, timeout=120, required_headroom=96 * 1024 * 1024)
-                    if mux_run.returncode != 0 or not muxed_path.is_file() or muxed_path.stat().st_size < 1024:
-                        detail = (mux_run.stderr or mux_run.stdout or "")[-1800:]
-                        raise RuntimeError("audio mux failed: " + detail)
+                    _mux_video_with_full_narration(
+                        ffmpeg=ffmpeg,
+                        video_path=joined_path,
+                        audio_path=audio_path,
+                        muxed_path=muxed_path,
+                    )
 
                     polished = self._polish_final_promo_mp4(
                         muxed_path,
@@ -1761,19 +1975,15 @@ class CreativeStudioService(ShortDramaMixin):
                     raise RuntimeError("local motion join failed: " + detail)
 
                 muxed_path = temp_root / "muxed.mp4"
-                mux_run = run_encoder(
-                    [
-                        ffmpeg, "-y", "-i", str(joined_path), "-i", str(audio_path),
-                        "-map", "0:v:0", "-map", "1:a:0",
-                        "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
-                        "-movflags", "+faststart", "-shortest", str(muxed_path),
-                    ],
-                    timeout=120,
-                    required_headroom=96 * 1024 * 1024,
-                )
-                if mux_run.returncode != 0 or not muxed_path.is_file() or muxed_path.stat().st_size < 1024:
-                    detail = (mux_run.stderr or mux_run.stdout or "")[-1800:]
-                    raise RuntimeError("local motion audio mux failed: " + detail)
+                try:
+                    _mux_video_with_full_narration(
+                        ffmpeg=ffmpeg,
+                        video_path=joined_path,
+                        audio_path=audio_path,
+                        muxed_path=muxed_path,
+                    )
+                except RuntimeError as mux_exc:
+                    raise RuntimeError("local motion audio mux failed: " + str(mux_exc)) from mux_exc
 
                 polished = self._polish_final_promo_mp4(
                     muxed_path,
@@ -2634,7 +2844,14 @@ class CreativeStudioService(ShortDramaMixin):
             "paid_provider_charges": paid,
         }
 
-    def open_asset_file(self, owner_id: str, project_id: str, asset_id: str) -> tuple[Path, str, str]:
+    def open_asset_file(
+        self,
+        owner_id: str,
+        project_id: str,
+        asset_id: str,
+        *,
+        part: str | None = None,
+    ) -> tuple[Path, str, str]:
         """Owner-scoped file for playback download. Another account gets not found."""
         from app.core.nova.creative_studio.providers import _creative_media_root_and_prefix, _resolve_creative_media_url
 
@@ -2642,7 +2859,18 @@ class CreativeStudioService(ShortDramaMixin):
         asset = next((row for row in self.store.list_assets(project_id, owner_id) if row.id == asset_id), None)
         if asset is None:
             raise CreativeStudioError("NOT_FOUND", "Asset not found", http_status=404)
-        path = _resolve_creative_media_url(asset.url)
+        wanted = str(part or "").strip().lower()
+        url = asset.url
+        if wanted in {"captions", "caption", "srt", "subtitles"}:
+            meta = asset.metadata or {}
+            url = meta.get("subtitle_url") or meta.get("captions_url") or url
+            if not url or url == asset.url:
+                raise CreativeStudioError(
+                    "CAPTIONS_UNAVAILABLE",
+                    "This asset has no downloadable captions sidecar.",
+                    http_status=404,
+                )
+        path = _resolve_creative_media_url(url)
         root, _prefix = _creative_media_root_and_prefix()
         if path is None or not path.is_file():
             raise CreativeStudioError("MEDIA_UNAVAILABLE", "This asset has no downloadable file.", http_status=404)
@@ -2650,7 +2878,7 @@ class CreativeStudioService(ShortDramaMixin):
         root_resolved = root.resolve()
         if resolved != root_resolved and root_resolved not in resolved.parents:
             raise CreativeStudioError("MEDIA_UNAVAILABLE", "Asset file is outside the studio media directory.", http_status=404)
-        media_types = {".mp4": "video/mp4", ".wav": "audio/wav", ".srt": "text/plain; charset=utf-8"}
+        media_types = {".mp4": "video/mp4", ".wav": "audio/wav", ".mp3": "audio/mpeg", ".srt": "text/plain; charset=utf-8"}
         media_type = media_types.get(resolved.suffix.lower(), "application/octet-stream")
         return resolved, media_type, resolved.name
 
