@@ -336,21 +336,34 @@ export function resolveEnterpriseApiBase() {
   }
 }
 
+const WRAPPING_QUOTE_CHARS = new Set(['"', "'", "\u201c", "\u201d", "\u2018", "\u2019", "\u00ab", "\u00bb", "\u2039", "\u203a"]);
+
+function stripWrappingQuotes(value) {
+  let next = value;
+  while (
+    next.length >= 2 &&
+    WRAPPING_QUOTE_CHARS.has(next[0]) &&
+    WRAPPING_QUOTE_CHARS.has(next[next.length - 1])
+  ) {
+    next = next.slice(1, -1).trim();
+  }
+  return next;
+}
+
 /**
  * Normalize opaque S2S tokens to match Health ISF `normalize_service_token`
- * (BOM / trim / wrapping quotes / embedded CR-LF stripped). Remaining control
- * chars or non-latin1 still reject — Fetch headers must be ByteStrings.
+ * (BOM / ZWSP / NBSP / typographic wrapping quotes / embedded CR-LF stripped).
+ * Remaining control chars or non-latin1 still reject — Fetch headers must be ByteStrings.
  */
-function sanitizeServiceTokenHeader(raw) {
-  let value = String(raw || "").replace(/^\ufeff/, "").trim();
-  if (value.length >= 2 && value[0] === value[value.length - 1] && (value[0] === "'" || value[0] === '"')) {
-    value = value.slice(1, -1).trim();
-  }
+export function sanitizeServiceTokenHeader(raw) {
+  let value = String(raw || "")
+    .replace(/[\ufeff\u200b\u200c\u200d\u2060]/g, "")
+    .replace(/\u00a0/g, " ")
+    .trim();
+  value = stripWrappingQuotes(value);
   if (value.includes("\r") || value.includes("\n")) {
     value = value.replace(/\r/g, "").replace(/\n/g, "").trim();
-    if (value.length >= 2 && value[0] === value[value.length - 1] && (value[0] === "'" || value[0] === '"')) {
-      value = value.slice(1, -1).trim();
-    }
+    value = stripWrappingQuotes(value);
   }
   if (!value) return { ok: false, token: "", reason: "empty" };
   if (/[\0\x01-\x08\x0b\x0c\x0e-\x1f]/.test(value)) {
@@ -448,13 +461,11 @@ async function summarizeProspectTaxonomy(org, leadRows = null) {
 }
 
 
-function tokenFingerprint(raw) {
-  const normalized = String(raw || "")
-    .replace(/^\ufeff/, "")
-    .trim()
-    .replace(/^['"]|['"]$/g, "");
-  if (!normalized) return "";
-  return crypto.createHash("sha256").update(normalized, "utf8").digest("hex").slice(0, 12);
+export function tokenFingerprint(raw) {
+  const sanitized = sanitizeServiceTokenHeader(raw);
+  const token = sanitized.ok ? sanitized.token : String(raw || "").trim();
+  if (!token) return "";
+  return crypto.createHash("sha256").update(token, "utf8").digest("hex").slice(0, 12);
 }
 
 /**
@@ -570,6 +581,7 @@ export async function probeEnterpriseReadback() {
     service_auth_header: "X-Amicor-Nova-Growth-Service-Token+Authorization-Bearer",
     service_auth_header_valid: tokenHeader.ok || !rawServiceToken,
     service_token_provided_len: serviceToken ? serviceToken.length : 0,
+    service_token_raw_len: String(rawServiceToken || "").trim().length,
     service_token_provided_fingerprint: providedFingerprint || null,
     enterprise_api_base: base,
     auth_metadata: null,

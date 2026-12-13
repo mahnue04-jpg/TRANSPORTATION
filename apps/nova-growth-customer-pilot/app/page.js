@@ -1006,6 +1006,11 @@ export default function PilotPage() {
                     dash.enterprise_readback?.auth_detail?.expected_len ??
                     "n/a"}
                 </code>
+                {dash.enterprise_readback?.service_token_raw_len != null &&
+                dash.enterprise_readback.service_token_raw_len !==
+                  dash.enterprise_readback.service_token_provided_len
+                  ? ` · raw ${dash.enterprise_readback.service_token_raw_len} before quote/ZWSP strip`
+                  : ""}
                 {" · "}match{" "}
                 <code>
                   {dash.enterprise_readback?.fingerprint_match == null
