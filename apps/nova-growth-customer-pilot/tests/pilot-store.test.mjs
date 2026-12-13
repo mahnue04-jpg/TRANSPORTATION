@@ -10,6 +10,7 @@ import {
   discoverPublicProspects,
   runWindow,
   saveFeedback,
+  resolveAlignedServiceToken,
   sanitizeServiceTokenHeader,
   tickDueSchedulesAllOrgs,
   tickSchedules,
@@ -33,6 +34,31 @@ test("S2S token sanitize strips typographic quotes to match Health ISF", () => {
   assert.equal(sanitizeServiceTokenHeader(`\u200b ${inner} \u00a0`).token, inner);
   assert.equal(tokenFingerprint(`\u201c${inner}\u201d`), tokenFingerprint(inner));
   assert.equal(sanitizeServiceTokenHeader(`\u201c${inner}\u201d`).token.length, inner.length);
+});
+
+test("S2S align prefers fingerprint match across quote-wrapped and alt env", () => {
+  const inner = "a".repeat(152);
+  const expectedFp = tokenFingerprint(inner);
+  const quoted = `"${inner}"`;
+  assert.equal(quoted.length, 154);
+  const aligned = resolveAlignedServiceToken([quoted], {
+    expectedFingerprint: expectedFp,
+    expectedLen: 152,
+  });
+  assert.equal(aligned.ok, true);
+  assert.equal(aligned.matched_expected, true);
+  assert.equal(aligned.len, 152);
+  assert.equal(aligned.fingerprint, expectedFp);
+
+  const wrongPrimary = "b".repeat(154);
+  const altAligned = resolveAlignedServiceToken([wrongPrimary, `"${inner}"`], {
+    expectedFingerprint: expectedFp,
+    expectedLen: 152,
+  });
+  assert.equal(altAligned.ok, true);
+  assert.equal(altAligned.matched_expected, true);
+  assert.equal(altAligned.len, 152);
+  assert.equal(altAligned.fingerprint, expectedFp);
 });
 
 test("commercial products catalog exposes both TEST offers", () => {

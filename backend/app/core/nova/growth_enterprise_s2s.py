@@ -58,19 +58,53 @@ def _strip_wrapping_quotes(value: str) -> str:
     return value
 
 
+def _strip_unpaired_quotes(value: str) -> str:
+    """Strip quote characters from either end when unpaired (secret paste artifacts)."""
+    guard = 0
+    while value and value[0] in _WRAPPING_QUOTE_CHARS and guard < 8:
+        value = value[1:].strip()
+        guard += 1
+    while value and value[-1] in _WRAPPING_QUOTE_CHARS and guard < 16:
+        value = value[:-1].strip()
+        guard += 1
+    return value
+
+
+def _strip_escaped_wrapping_quotes(value: str) -> str:
+    """Undo JSON-style backslash-escaped wrapping quotes."""
+    value = value.strip()
+    if len(value) >= 4 and (
+        (value.startswith('\\"') and value.endswith('\\"'))
+        or (value.startswith("\\'") and value.endswith("\\'"))
+    ):
+        value = value[2:-2].strip()
+    if (
+        len(value) >= 4
+        and value[0] == "\\"
+        and value[1] in _WRAPPING_QUOTE_CHARS
+        and value[-2] == "\\"
+        and value[-1] in _WRAPPING_QUOTE_CHARS
+    ):
+        value = value[2:-2].strip()
+    return value
+
+
 def normalize_service_token(raw: str | None) -> str:
     """Normalize opaque service tokens without exposing their values."""
     value = str(raw or "")
     for ch in _INVISIBLE_TOKEN_CHARS:
         value = value.replace(ch, "")
     value = value.replace("\u00a0", " ").strip()
+    value = _strip_escaped_wrapping_quotes(value)
     value = _strip_wrapping_quotes(value)
+    value = _strip_unpaired_quotes(value)
     # Secret managers / dashboards often embed CR/LF inside the value.
     # Opaque S2S tokens are single-line; drop CR/LF rather than rejecting the
     # entire configured secret (which previously surfaced as configured:false).
     if "\r" in value or "\n" in value:
         value = value.replace("\r", "").replace("\n", "").strip()
         value = _strip_wrapping_quotes(value)
+        value = _strip_unpaired_quotes(value)
     # Reject remaining control characters that break HTTP headers / hmac.
     if any(ord(ch) < 32 for ch in value):
         return ""

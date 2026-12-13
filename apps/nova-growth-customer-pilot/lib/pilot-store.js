@@ -350,6 +350,44 @@ function stripWrappingQuotes(value) {
   return next;
 }
 
+/** Strip quote characters from either end when unpaired (App Secret paste artifacts). */
+function stripUnpairedQuotes(value) {
+  let next = String(value || "");
+  let guard = 0;
+  while (next.length >= 1 && WRAPPING_QUOTE_CHARS.has(next[0]) && guard < 8) {
+    next = next.slice(1).trim();
+    guard += 1;
+  }
+  while (next.length >= 1 && WRAPPING_QUOTE_CHARS.has(next[next.length - 1]) && guard < 16) {
+    next = next.slice(0, -1).trim();
+    guard += 1;
+  }
+  return next;
+}
+
+/** Undo JSON-style backslash-escaped wrapping quotes without touching token body. */
+function stripEscapedWrappingQuotes(value) {
+  let next = String(value || "").trim();
+  if (
+    next.length >= 4 &&
+    ((next.startsWith('\\"') && next.endsWith('\\"')) ||
+      (next.startsWith("\\'") && next.endsWith("\\'")))
+  ) {
+    next = next.slice(2, -2).trim();
+  }
+  // Literal two-char sequences: backslash + quote at both ends.
+  if (
+    next.length >= 4 &&
+    next[0] === "\\" &&
+    WRAPPING_QUOTE_CHARS.has(next[1]) &&
+    next[next.length - 2] === "\\" &&
+    WRAPPING_QUOTE_CHARS.has(next[next.length - 1])
+  ) {
+    next = next.slice(2, -2).trim();
+  }
+  return next;
+}
+
 /**
  * Normalize opaque S2S tokens to match Health ISF `normalize_service_token`
  * (BOM / ZWSP / NBSP / typographic wrapping quotes / embedded CR-LF stripped).
@@ -360,10 +398,13 @@ export function sanitizeServiceTokenHeader(raw) {
     .replace(/[\ufeff\u200b\u200c\u200d\u2060]/g, "")
     .replace(/\u00a0/g, " ")
     .trim();
+  value = stripEscapedWrappingQuotes(value);
   value = stripWrappingQuotes(value);
+  value = stripUnpairedQuotes(value);
   if (value.includes("\r") || value.includes("\n")) {
     value = value.replace(/\r/g, "").replace(/\n/g, "").trim();
     value = stripWrappingQuotes(value);
+    value = stripUnpairedQuotes(value);
   }
   if (!value) return { ok: false, token: "", reason: "empty" };
   if (/[\0\x01-\x08\x0b\x0c\x0e-\x1f]/.test(value)) {
@@ -380,6 +421,114 @@ export function sanitizeServiceTokenHeader(raw) {
     return { ok: false, token: "", reason: "jwt_shaped" };
   }
   return { ok: true, token: value, reason: null };
+}
+
+/**
+ * Resolve the S2S token to send to Health ISF.
+ * Tries primary + fallback env names and normalize variants; when auth-metadata
+ * expected fingerprint is known, prefers the candidate that matches it.
+ * Never logs or returns secret values beyond length/fingerprint.
+ */
+export function resolveAlignedServiceToken(
+  rawOrRaws,
+  { expectedFingerprint = null, expectedLen = null } = {},
+) {
+  const raws = Array.isArray(rawOrRaws) ? rawOrRaws : [rawOrRaws];
+  const seen = new Set();
+  const candidates = [];
+
+  const pushCandidate = (label, rawValue) => {
+    const raw = String(rawValue || "");
+    if (!raw.trim()) return;
+    const stages = [
+      ["as_is", raw],
+      ["escaped_unwrap", stripEscapedWrappingQuotes(raw)],
+      ["unpaired", stripUnpairedQuotes(raw)],
+      ["escaped_unpaired", stripUnpairedQuotes(stripEscapedWrappingQuotes(raw))],
+    ];
+    for (const [stage, staged] of stages) {
+      const sanitized = sanitizeServiceTokenHeader(staged);
+      if (!sanitized.ok || !sanitized.token) continue;
+      const key = sanitized.token;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      candidates.push({
+        label: `${label}:${stage}`,
+        token: sanitized.token,
+        fingerprint: tokenFingerprint(sanitized.token),
+        len: sanitized.token.length,
+        raw_len: raw.trim().length,
+      });
+    }
+  };
+
+  for (let i = 0; i < raws.length; i += 1) {
+    pushCandidate(i === 0 ? "primary_env" : `alt_env_${i}`, raws[i]);
+  }
+
+  if (!candidates.length) {
+    const firstRaw = String(raws.find((r) => String(r || "").trim()) || "");
+    const failed = sanitizeServiceTokenHeader(firstRaw);
+    return {
+      ok: false,
+      token: "",
+      fingerprint: "",
+      len: 0,
+      raw_len: firstRaw.trim().length,
+      reason: failed.reason || "empty",
+      label: "none",
+      matched_expected: false,
+      candidates_tried: 0,
+    };
+  }
+
+  const expectedFp = String(expectedFingerprint || "").trim().toLowerCase();
+  if (expectedFp) {
+    const hit = candidates.find((c) => c.fingerprint === expectedFp);
+    if (hit) {
+      return {
+        ok: true,
+        token: hit.token,
+        fingerprint: hit.fingerprint,
+        len: hit.len,
+        raw_len: hit.raw_len,
+        reason: null,
+        label: hit.label,
+        matched_expected: true,
+        candidates_tried: candidates.length,
+      };
+    }
+  }
+
+  if (expectedLen != null && Number.isFinite(Number(expectedLen))) {
+    const lenHit = candidates.find((c) => c.len === Number(expectedLen));
+    if (lenHit && !expectedFp) {
+      return {
+        ok: true,
+        token: lenHit.token,
+        fingerprint: lenHit.fingerprint,
+        len: lenHit.len,
+        raw_len: lenHit.raw_len,
+        reason: null,
+        label: lenHit.label,
+        matched_expected: false,
+        candidates_tried: candidates.length,
+      };
+    }
+  }
+
+  const primary = candidates[0];
+  return {
+    ok: true,
+    token: primary.token,
+    fingerprint: primary.fingerprint,
+    len: primary.len,
+    raw_len: primary.raw_len,
+    reason: null,
+    label: primary.label,
+    matched_expected: false,
+    candidates_tried: candidates.length,
+  };
 }
 
 function formatProbeFetchError(err) {
@@ -526,6 +675,18 @@ function enterpriseServiceToken() {
   ).trim();
 }
 
+/** All configured S2S env values (primary first) for conflict-aware alignment. */
+function enterpriseServiceTokenRaws() {
+  const primary = process.env.NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN;
+  const alt = process.env.NOVA_ENTERPRISE_SERVICE_TOKEN;
+  const out = [];
+  if (primary != null && String(primary).trim() !== "") out.push(String(primary));
+  if (alt != null && String(alt).trim() !== "" && String(alt) !== String(primary)) {
+    out.push(String(alt));
+  }
+  return out;
+}
+
 /**
  * Probe the central AMICOR enterprise dashboard (`nova_growth`) with S2S auth.
  * Local catalog is reported as fallback only — never claimed as central connected.
@@ -554,10 +715,12 @@ export async function probeEnterpriseReadback() {
   const authMetadataPath = "/api/enterprise/nova-growth/auth-metadata";
   const catalogPath = "/api/nova/commercial-products";
   const local = listCommercialProducts({ limit: 5 });
-  const rawServiceToken = enterpriseServiceToken();
-  const tokenHeader = sanitizeServiceTokenHeader(rawServiceToken);
-  const serviceToken = tokenHeader.ok ? tokenHeader.token : "";
-  const providedFingerprint = tokenFingerprint(serviceToken || rawServiceToken);
+  const tokenRaws = enterpriseServiceTokenRaws();
+  const rawServiceToken = tokenRaws[0] || enterpriseServiceToken();
+  const preliminary = resolveAlignedServiceToken(tokenRaws.length ? tokenRaws : [rawServiceToken]);
+  let serviceToken = preliminary.ok ? preliminary.token : "";
+  let providedFingerprint = preliminary.ok ? preliminary.fingerprint : "";
+  let tokenResolveLabel = preliminary.label;
   const result = {
     nci_lane: "growth.customer_pilot",
     commercial_products_path: catalogPath,
@@ -579,10 +742,11 @@ export async function probeEnterpriseReadback() {
     nova_growth: null,
     service_auth_configured: Boolean(rawServiceToken),
     service_auth_header: "X-Amicor-Nova-Growth-Service-Token+Authorization-Bearer",
-    service_auth_header_valid: tokenHeader.ok || !rawServiceToken,
+    service_auth_header_valid: preliminary.ok || !rawServiceToken,
     service_token_provided_len: serviceToken ? serviceToken.length : 0,
     service_token_raw_len: String(rawServiceToken || "").trim().length,
     service_token_provided_fingerprint: providedFingerprint || null,
+    service_token_resolve_label: tokenResolveLabel,
     enterprise_api_base: base,
     auth_metadata: null,
     fingerprint_match: null,
@@ -595,6 +759,23 @@ export async function probeEnterpriseReadback() {
 
   const authMeta = await fetchEnterpriseAuthMetadata(base);
   result.auth_metadata = authMeta;
+
+  // Re-resolve against public expected fingerprint (quote/env conflict artifacts).
+  const aligned = resolveAlignedServiceToken(tokenRaws.length ? tokenRaws : [rawServiceToken], {
+    expectedFingerprint: authMeta?.expected_token_fingerprint || null,
+    expectedLen: authMeta?.expected_len ?? null,
+  });
+  if (aligned.ok && aligned.token) {
+    serviceToken = aligned.token;
+    providedFingerprint = aligned.fingerprint;
+    tokenResolveLabel = aligned.label;
+    result.service_auth_header_valid = true;
+    result.service_token_provided_len = aligned.len;
+    result.service_token_provided_fingerprint = providedFingerprint || null;
+    result.service_token_resolve_label = tokenResolveLabel;
+    result.service_token_matched_expected = Boolean(aligned.matched_expected);
+  }
+
   if (authMeta?.expected_token_fingerprint && providedFingerprint) {
     result.fingerprint_match = authMeta.expected_token_fingerprint === providedFingerprint;
   } else if (authMeta?.expected_len != null && serviceToken) {
@@ -602,14 +783,14 @@ export async function probeEnterpriseReadback() {
     result.length_match = Number(authMeta.expected_len) === serviceToken.length;
   }
 
-  if (rawServiceToken && !tokenHeader.ok) {
+  if (rawServiceToken && !aligned.ok && !preliminary.ok) {
     result.source = "central_enterprise_dashboard_service_token_header_invalid";
-    result.probe_error = `service_token_header_${tokenHeader.reason}`;
+    result.probe_error = `service_token_header_${aligned.reason || preliminary.reason || "invalid"}`;
     result.connected = false;
     result.central_reachable = null;
     result.owner_action_required =
       "Agent-owned: sanitize failed (" +
-      String(tokenHeader.reason || "invalid") +
+      String(aligned.reason || preliminary.reason || "invalid") +
       ") — fix App Secret via Apps → App Secrets (do not paste into chat; do not rotate Render).";
     return result;
   }
@@ -625,6 +806,7 @@ export async function probeEnterpriseReadback() {
       fingerprint_match: false,
       provided_fingerprint: providedFingerprint || null,
       expected_fingerprint: authMeta?.expected_token_fingerprint || null,
+      resolve_label: tokenResolveLabel,
       owner_action_required:
         "Agent-owned divergence: bind Cursor App Secret NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN to the existing Render amicor-health-isf-py value matching fingerprint " +
         String(authMeta?.expected_token_fingerprint || "unknown") +
@@ -1650,10 +1832,15 @@ async function postOpsReport(base, payload, serviceToken) {
 
 /** Push ops snapshot to Enterprise (and optional Central) over S2S — never logs secrets. */
 export async function pushEnterpriseOpsReport(org, dashLike = null) {
-  const tokenHeader = sanitizeServiceTokenHeader(enterpriseServiceToken());
-  const serviceToken = tokenHeader.ok ? tokenHeader.token : "";
+  const base = resolveEnterpriseApiBase();
+  const authMeta = await fetchEnterpriseAuthMetadata(base);
+  const aligned = resolveAlignedServiceToken(enterpriseServiceTokenRaws(), {
+    expectedFingerprint: authMeta?.expected_token_fingerprint || null,
+    expectedLen: authMeta?.expected_len ?? null,
+  });
+  const serviceToken = aligned.ok ? aligned.token : "";
   const payload = await buildOpsReportPayload(org, dashLike);
-  const enterprise = await postOpsReport(resolveEnterpriseApiBase(), payload, serviceToken);
+  const enterprise = await postOpsReport(base, payload, serviceToken);
   const centralBase = resolveCentralApiBase();
   const central = centralBase
     ? await postOpsReport(centralBase, payload, serviceToken)
