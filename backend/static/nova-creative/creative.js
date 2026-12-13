@@ -1219,7 +1219,11 @@
           (row.id && mediaAvailable && String(row.url || "").indexOf("/api/") !== 0 && String(row.url || "").indexOf("http") !== 0
             ? " <button type=\"button\" class=\"secondary image-restore\" data-asset-id=\"" +
             escapeHtml(row.id) + "\">Restore photo</button> <button type=\"button\" class=\"secondary image-edit\" data-asset-id=\"" +
-            escapeHtml(row.id) + "\">Edit image</button>" : "");
+            escapeHtml(row.id) + "\">Edit image</button> <button type=\"button\" class=\"secondary image-enhance\" data-asset-id=\"" +
+            escapeHtml(row.id) + "\">Enhance</button> <button type=\"button\" class=\"secondary image-bg-remove\" data-asset-id=\"" +
+            escapeHtml(row.id) + "\">Remove background</button> <button type=\"button\" class=\"secondary image-bg-replace\" data-asset-id=\"" +
+            escapeHtml(row.id) + "\">Replace background</button> <button type=\"button\" class=\"secondary image-object-correct\" data-asset-id=\"" +
+            escapeHtml(row.id) + "\">Correct object</button>" : "");
       } else if ((row.kind === "video" || row.kind === "presenter_video") && row.url && mediaAvailable) {
         var isPresenterVideo = row.kind === "presenter_video";
         var isBodyMotion = isPresenterVideo && row.metadata &&
@@ -1347,20 +1351,54 @@
         }
       });
     });
-    Array.prototype.forEach.call(document.querySelectorAll("#asset-list .image-restore, #asset-list .image-edit"), function (button) {
+    Array.prototype.forEach.call(document.querySelectorAll(
+      "#asset-list .image-restore, #asset-list .image-edit, #asset-list .image-enhance, #asset-list .image-bg-remove, #asset-list .image-bg-replace, #asset-list .image-object-correct"
+    ), function (button) {
       button.addEventListener("click", async function () {
         if (!activeProjectId) {
           showBanner("Select a project first.", false);
           return;
         }
-        var mode = button.classList.contains("image-restore") ? "restore" : "edit";
-        var defaultPrompt = mode === "restore"
-          ? "Restore clarity while preserving the original subject and framing."
-          : "Refine this image for a professional AMICOR commercial still.";
-        var prompt = window.prompt(mode === "restore" ? "Photo restore direction" : "Image edit direction", defaultPrompt);
+        var mode = "edit";
+        var defaultPrompt = "Refine this image for a professional AMICOR commercial still.";
+        var promptLabel = "Image edit direction";
+        var workingMsg = "Working: editing image...";
+        var doneMsg = "Image edit finished (or reported provider status).";
+        if (button.classList.contains("image-restore")) {
+          mode = "restore";
+          defaultPrompt = "Restore clarity while preserving the original subject and framing.";
+          promptLabel = "Photo restore direction";
+          workingMsg = "Working: restoring photo...";
+          doneMsg = "Photo restore finished (or reported provider status).";
+        } else if (button.classList.contains("image-enhance")) {
+          mode = "enhance";
+          defaultPrompt = "Enhance sharpness, color, and lighting for a polished commercial still.";
+          promptLabel = "Enhance direction";
+          workingMsg = "Working: enhancing image...";
+          doneMsg = "Image enhance finished (or reported provider status).";
+        } else if (button.classList.contains("image-bg-remove")) {
+          mode = "background_remove";
+          defaultPrompt = "Remove the background cleanly and keep the subject sharp.";
+          promptLabel = "Background remove direction";
+          workingMsg = "Working: removing background...";
+          doneMsg = "Background remove finished (or reported provider status).";
+        } else if (button.classList.contains("image-bg-replace")) {
+          mode = "background_replace";
+          defaultPrompt = "Replace the background with a clean, brand-safe studio scene.";
+          promptLabel = "Background replace direction";
+          workingMsg = "Working: replacing background...";
+          doneMsg = "Background replace finished (or reported provider status).";
+        } else if (button.classList.contains("image-object-correct")) {
+          mode = "object_correct";
+          defaultPrompt = "Correct the specified object or defect without changing unrelated areas.";
+          promptLabel = "Object correction direction";
+          workingMsg = "Working: correcting object...";
+          doneMsg = "Object correction finished (or reported provider status).";
+        }
+        var prompt = window.prompt(promptLabel, defaultPrompt);
         if (!prompt) return;
         button.disabled = true;
-        showBanner(mode === "restore" ? "Working: restoring photo..." : "Working: editing image...", true);
+        showBanner(workingMsg, true);
         try {
           await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/generate/image-edit", {
             method: "POST",
@@ -1373,7 +1411,7 @@
             })
           });
           await loadProject(activeProjectId);
-          showBanner(mode === "restore" ? "Photo restore finished (or reported provider status)." : "Image edit finished (or reported provider status).", true);
+          showBanner(doneMsg, true);
         } catch (err) {
           showBanner(err.message || "Image edit/restore failed.", false);
         } finally {

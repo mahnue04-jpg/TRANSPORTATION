@@ -519,6 +519,32 @@ def import_growth_director_plan(
         raise
 
 
+class CentralAssignmentImportIn(BaseModel):
+    package: dict[str, Any]
+    project_id: str | None = None
+    import_mode: str | None = Field(default=None, max_length=64)
+
+
+@router.post("/director/central-assignment")
+def import_central_assignment(
+    payload: CentralAssignmentImportIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Owner-initiated Central→Creative prepare-only assignment import. No paid providers."""
+    _require_owner(user)
+    try:
+        return get_service(db).import_central_assignment(
+            user.user_id,
+            payload.package,
+            project_id=payload.project_id,
+            import_mode=payload.import_mode,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
 @router.post("/projects/{project_id}/generate/script")
 def generate_script(
     project_id: str,
@@ -603,7 +629,10 @@ class ImageEditIn(BaseModel):
     source_asset_id: str = Field(min_length=1, max_length=120)
     prompt: str = Field(min_length=1, max_length=4000)
     aspect_ratio: str = Field(default="1:1", pattern="^(1:1|4:5|9:16|16:9)$")
-    mode: str = Field(default="edit", pattern="^(edit|restore)$")
+    mode: str = Field(
+        default="edit",
+        pattern="^(edit|restore|enhance|background_remove|background_replace|object_correct)$",
+    )
 
 
 @router.post("/projects/{project_id}/generate/image-edit")

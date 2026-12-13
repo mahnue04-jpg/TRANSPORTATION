@@ -31,6 +31,25 @@ def memory_budget() -> tuple[int, int] | None:
     return None
 
 
+def adaptive_encoder_headroom(preferred: int) -> int:
+    """Choose encoder headroom from free cgroup RAM — no Render plan upgrade.
+
+    When free memory is below ``preferred``, step down toward walking floors
+    (48 MiB, then 32 MiB). Never require less than 16 MiB.
+    """
+    preferred_bytes = max(16 * MIB, int(preferred))
+    budget = memory_budget()
+    if not budget:
+        return preferred_bytes
+    free = max(0, budget[1] - budget[0])
+    if free >= preferred_bytes:
+        return preferred_bytes
+    for floor in (48 * MIB, 32 * MIB, 16 * MIB):
+        if free >= floor:
+            return floor
+    return 16 * MIB
+
+
 def serialized_media(fn):
     """Images, scene motion and final promos share one reentrant capacity slot."""
     @functools.wraps(fn)

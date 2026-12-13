@@ -260,6 +260,48 @@ class OpenAIImageProvider:
         (root / filename).write_bytes(binary)
         return f"{public_prefix}/{filename}"
 
+    IMAGE_EDIT_MODES = (
+        "edit",
+        "restore",
+        "enhance",
+        "background_remove",
+        "background_replace",
+        "object_correct",
+    )
+
+    @staticmethod
+    def _edit_prompt_for_mode(mode: str, clean: str) -> str:
+        """Wrap owner direction for OpenAI images.edit — no new vendors."""
+        wrappers = {
+            "edit": clean,
+            "restore": (
+                "Professionally restore this photograph: repair damage, reduce noise, "
+                "recover clarity, and preserve the original subject and framing. "
+                f"Owner direction: {clean}"
+            ),
+            "enhance": (
+                "Enhance this image for a professional commercial still: improve "
+                "sharpness, color balance, and lighting while preserving identity and framing. "
+                f"Owner direction: {clean}"
+            ),
+            "background_remove": (
+                "Remove the background cleanly, keeping the main subject sharp with "
+                "natural edges on a transparent or neutral void. "
+                f"Owner direction: {clean}"
+            ),
+            "background_replace": (
+                "Replace the background with a clean, brand-safe scene while preserving "
+                "the main subject, scale, and lighting consistency. "
+                f"Owner direction: {clean}"
+            ),
+            "object_correct": (
+                "Correct the specified object or defect in this image without changing "
+                "unrelated regions, identity, or overall composition. "
+                f"Owner direction: {clean}"
+            ),
+        }
+        return wrappers.get(mode, clean)
+
     def edit(
         self,
         *,
@@ -268,10 +310,12 @@ class OpenAIImageProvider:
         aspect_ratio: str = "1:1",
         mode: str = "edit",
     ) -> dict[str, Any]:
-        """Edit or restore an existing studio image via the configured OpenAI credential.
+        """Edit an existing studio image via the configured OpenAI credential.
 
-        Live generation remains owner-gated. No call is made when live is OFF.
+        Modes: edit, restore, enhance, background_remove, background_replace,
+        object_correct. Live generation remains owner-gated. No call when live is OFF.
         """
+        mode_norm = str(mode or "edit").strip().lower() or "edit"
         st = self.status()
         if st.status != AVAILABLE:
             return {
@@ -281,7 +325,7 @@ class OpenAIImageProvider:
                 "aspect_ratio": aspect_ratio,
                 "url": None,
                 "asset_generated": False,
-                "mode": mode,
+                "mode": mode_norm,
             }
         clean = str(prompt or "").strip()
         if not clean:
@@ -292,7 +336,17 @@ class OpenAIImageProvider:
                 "aspect_ratio": aspect_ratio,
                 "url": None,
                 "asset_generated": False,
-                "mode": mode,
+                "mode": mode_norm,
+            }
+        if mode_norm not in self.IMAGE_EDIT_MODES:
+            return {
+                "status": ERROR,
+                "message": f"Unsupported image edit mode: {mode_norm}",
+                "prompt": clean,
+                "aspect_ratio": aspect_ratio,
+                "url": None,
+                "asset_generated": False,
+                "mode": mode_norm,
             }
         if not image_path.is_file():
             return {
@@ -302,17 +356,11 @@ class OpenAIImageProvider:
                 "aspect_ratio": aspect_ratio,
                 "url": None,
                 "asset_generated": False,
-                "mode": mode,
+                "mode": mode_norm,
             }
         model = str(os.getenv("NOVA_CREATIVE_IMAGE_EDIT_MODEL") or os.getenv("NOVA_CREATIVE_IMAGE_MODEL") or "gpt-image-1").strip()
         client = get_client().with_options(timeout=300.0, max_retries=0)
-        edit_prompt = clean
-        if mode == "restore":
-            edit_prompt = (
-                "Professionally restore this photograph: repair damage, reduce noise, "
-                "recover clarity, and preserve the original subject and framing. "
-                f"Owner direction: {clean}"
-            )
+        edit_prompt = self._edit_prompt_for_mode(mode_norm, clean)
         try:
             with image_path.open("rb") as image_file:
                 result = client.images.edit(
@@ -330,7 +378,7 @@ class OpenAIImageProvider:
                 "aspect_ratio": aspect_ratio,
                 "url": None,
                 "asset_generated": False,
-                "mode": mode,
+                "mode": mode_norm,
             }
         except Exception as exc:
             return {
@@ -340,7 +388,7 @@ class OpenAIImageProvider:
                 "aspect_ratio": aspect_ratio,
                 "url": None,
                 "asset_generated": False,
-                "mode": mode,
+                "mode": mode_norm,
             }
         image_url = self._persist_provider_image(result)
         if not image_url:
@@ -351,17 +399,24 @@ class OpenAIImageProvider:
                 "aspect_ratio": aspect_ratio,
                 "url": None,
                 "asset_generated": False,
-                "mode": mode,
+                "mode": mode_norm,
             }
+        success_messages = {
+            "restore": "Image restore completed successfully.",
+            "enhance": "Image enhance completed successfully.",
+            "background_remove": "Background remove completed successfully.",
+            "background_replace": "Background replace completed successfully.",
+            "object_correct": "Object correction completed successfully.",
+        }
         return {
             "status": "GENERATED",
-            "message": "Image restore completed successfully." if mode == "restore" else "Image edit completed successfully.",
+            "message": success_messages.get(mode_norm, "Image edit completed successfully."),
             "prompt": clean,
             "aspect_ratio": aspect_ratio,
             "url": image_url,
             "asset_generated": True,
             "model": model,
-            "mode": mode,
+            "mode": mode_norm,
         }
 
 
