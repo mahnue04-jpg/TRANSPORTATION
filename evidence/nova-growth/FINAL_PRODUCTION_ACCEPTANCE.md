@@ -32,17 +32,24 @@ America/Chicago — 2026-12-13 (continuation)
 - Health ISF: fingerprint `82cf91ee4bcb`, App Secret path only (no chat paste / no rotation).
 - Growth pilot App Secrets **bound** for `apps/nova-growth-customer-pilot` (S2S base+token, cron, Stripe TEST/LIVE keys+webhooks, outreach). Includes `NOVA_GROWTH_CRON_SECRET` / `NOVA_GROWTH_OUTREACH_KILL_SWITCH` bindings where declared.
 
-## Verdict
+## Verdict (2026-12-13 ~11:22 AM CT)
 
-**PRODUCTION ACCEPTANCE: NOT PASSED** (automated gates accepted; live cron/ops still blocked by stale publish)
+**PRODUCTION ACCEPTANCE: IN PROGRESS** — merge + republish submitted; bidirectional flags still pending first live cron push.
 
-Remaining to pass:
+Completed this session:
 
-1. **Merge #670 into `main`** (CI green; preferred for default-branch land).
-2. **Republish** `nova-growth-pilot` so `cursor-app.json` `public_paths` (`/api/schedules/cron`, `/api/schedules/enterprise-sync`, `/api/checkout/webhook`) reach handlers (JSON, not HTML shell).
-3. Trigger one cron/enterprise-sync tick with bound `CRON_SECRET` → ops report ingest.
-4. Re-run self-check → expect `operations_linked:true` and `bidirectional:true`.
-5. Keep LIVE Stripe and automatic outreach **off** unless owner explicitly authorizes.
+1. **Merged #670** → `main` at `313c1b09` (pilot + Enterprise S2S + `nova_growth` ops panel/self-check).
+2. **Republish submitted** for `nova-growth-pilot` from `main` `568789b3` (deploy-meta refresh; App Secrets bound).
+3. Local probe: `/api/schedules/cron` returns **JSON** (`cron_unauthorized`), not HTML — confirms handler + `public_paths` in repo.
+
+Remaining to pass (live):
+
+1. Confirm publish completes (Grok Build build).
+2. Live cron → **JSON** (`401 cron_unauthorized` without secret is OK).
+3. One authenticated `enterprise-sync?push=1` or cron tick → Health ISF `POST /report` ingest.
+4. `GET .../self-check` → `operations_linked:true`, `bidirectional:true`.
+5. **Health ISF Render** deploy from `main` if auto-deploy lags.
+6. Keep LIVE Stripe and automatic outreach **off** unless owner explicitly authorizes.
 
 ## Spending
 
