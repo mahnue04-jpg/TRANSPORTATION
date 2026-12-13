@@ -68,10 +68,11 @@ America/Chicago — 2026-12-13
 | PR | [#677](https://github.com/mahnue04-jpg/TRANSPORTATION/pull/677) merged 2026-12-13T23:05:59Z |
 | Merge SHA on `main` | `99934ad5316595338600673683eca0cae65f5a67` |
 | `main` deploy marker | `871953a09b77` |
-| Auto-Publish to `nova-growth-pilot` | Triggered by the merge. **Live state not confirmed from the agent VM**: the app is private (owner-only), so every route, including the machine route `/api/schedules/enterprise-sync`, returns the Cursor sign-in page there. No publish-status signal was available |
+| Auto-Publish to `nova-growth-pilot` | **Confirmed live** (Grok Build publish notice, 2026-12-13 ~23:07 UTC): `https://nova-growth-pilot.apps.grok.bot` published from `main` commit `99934ad53165`, deploy marker `871953a09b77`, replacing the previous version in place. Visibility stays private (owner-only). The app uses the bound App Secrets, not sample data |
+| Publish security review | One low-severity note, **non-blocking**: `cursor-app.json` exposes `/api/schedules/cron`, `/api/schedules/enterprise-sync` and `/api/checkout/webhook` without Cursor sign-in so machine callers can reach them. Cron and enterprise-sync still require `CRON_SECRET` / `NOVA_GROWTH_CRON_SECRET`. The checkout webhook still requires a Stripe signature. **Unchanged** in this fix |
 | Health ISF auth-metadata (re-probed) | `configured:true`, `expected_len:152`, `expected_token_fingerprint:82cf91ee4bcb`, `normalize_status:ok`, org `AMICOR-DEFAULT`. **Pass** |
 | Health ISF `growth_ops_echo` | `ops_report_present:false`, LIVE/outreach `false` |
-| Growth `fingerprint_match` / `service_token_provided_len` / dashboard probe / `operations_linked` / `bidirectional` | **Pending owner check**. Needs a signed-in Cursor session (or the cron secret, which the agent VM does not hold) |
+| Growth `fingerprint_match` / `service_token_provided_len` / dashboard probe / `operations_linked` / `bidirectional` | **Pending owner check**. Needs a signed-in Cursor session (or the cron secret, which the agent VM does not hold). From the agent VM, every route on the private app returns the Cursor sign-in page |
 
 ### Owner acceptance steps (signed in)
 
