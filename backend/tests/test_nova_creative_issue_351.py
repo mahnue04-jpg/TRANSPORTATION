@@ -127,7 +127,8 @@ def test_ui_exposes_walking_presenter_and_checkout_controls():
     assert 'id="accept-voice-license"' in HTML
     assert 'id="complete-studio-test-checkout"' in HTML
     assert 'id="studio-test-readiness"' in HTML
-    assert "TEST feature readiness" in HTML
+    assert "Studio readiness" in HTML
+    assert "TEST details" in HTML
     assert "AMICOR Studio checkout" in HTML
     assert 'id="start-studio-checkout"' in HTML
     assert "/assemble/walking-presenter-proof" in JS
