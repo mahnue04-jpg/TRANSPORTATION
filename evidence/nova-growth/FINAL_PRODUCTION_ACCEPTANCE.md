@@ -21,7 +21,7 @@ America/Chicago — 2026-12-13 (continuation)
 | `/api/enterprise/nova-growth/report` | **PASS (route)** | POST without token → **401** `service_token_required` (route live) |
 | `operations_linked:true` | **FAIL** | `false`; `ops_report_present:false` |
 | `bidirectional:true` | **FAIL** | `false` until Growth pilot posts ops report |
-| Independent scheduled execution | **FAIL** | Live `https://nova-growth-pilot.apps.grok.bot/api/schedules/cron` still returns Cursor **HTML shell** (200) — `public_paths` not effective on current live publish |
+| Independent scheduled execution | **BLOCKED** | Live `GET .../api/schedules/cron` (~11:26 AM CT) → **200 HTML** Cursor sign-in shell, not JSON — **Private** app rejects unauthenticated callers on every path before Next.js; `public_paths` apply only after **Public** visibility (publish live: `568789b3`, `b2af79fa91b0`) |
 | Genuine buyer discovery/qualification | **NOT PROVEN LIVE** | Code+tests pass; no ops echo (`genuine_prospects:null`) |
 | Controlled approved outreach | **READY / NOT EXERCISED LIVE** | Auto outreach `false`; delivery remains App-Secret gated |
 | LIVE Stripe payment + webhook readiness | **NOT READY (intentional)** | Health ISF echo `stripe_live_authorized:false`; no LIVE charges |
@@ -32,22 +32,23 @@ America/Chicago — 2026-12-13 (continuation)
 - Health ISF: fingerprint `82cf91ee4bcb`, App Secret path only (no chat paste / no rotation).
 - Growth pilot App Secrets **bound** for `apps/nova-growth-customer-pilot` (S2S base+token, cron, Stripe TEST/LIVE keys+webhooks, outreach). Includes `NOVA_GROWTH_CRON_SECRET` / `NOVA_GROWTH_OUTREACH_KILL_SWITCH` bindings where declared.
 
-## Verdict (2026-12-13 ~11:22 AM CT)
+## Verdict (2026-12-13 ~11:26 AM CT)
 
-**PRODUCTION ACCEPTANCE: IN PROGRESS** — merge + republish submitted; bidirectional flags still pending first live cron push.
+**PRODUCTION ACCEPTANCE: NOT PASSED** — hosted app is live (`568789b3`, `b2af79fa91b0`) but **Private visibility** blocks machine cron/webhooks until set to **Public** in Grok Build Publish Settings.
 
-Completed this session:
+Completed:
 
-1. **Merged #670** → `main` at `313c1b09` (pilot + Enterprise S2S + `nova_growth` ops panel/self-check).
-2. **Republish submitted** for `nova-growth-pilot` from `main` — latest tip `b2af79fa` (forced deploy-meta bump after first publish reported “already up to date” while live still served HTML shell).
-3. Local probe: `/api/schedules/cron` returns **JSON** (`cron_unauthorized`), not HTML — confirms handler + `public_paths` in repo.
+1. **Merged #670** → `main` (pilot + Enterprise S2S + `nova_growth` ops panel/self-check).
+2. **Auto-published** `nova-growth-pilot` (commits above).
+3. Local probe: `/api/schedules/cron` → JSON `cron_unauthorized` (handlers OK in repo).
+4. Health ISF self-check (~11:26 AM CT): `ok:true`, `operations_linked:false`.
 
 Remaining to pass (live):
 
-1. Confirm publish completes (Grok Build build).
-2. Live cron → **JSON** (`401 cron_unauthorized` without secret is OK).
-3. One authenticated `enterprise-sync?push=1` or cron tick → Health ISF `POST /report` ingest.
-4. `GET .../self-check` → `operations_linked:true`, `bidirectional:true`.
+1. Set **nova-growth-pilot** to **Public** (or platform-approved machine auth if offered) so cron/webhook/Stripe can reach `/api/*`.
+2. Re-probe cron → **JSON** (`401 cron_unauthorized` without secret is OK).
+3. One authenticated `enterprise-sync?push=1` (bound `CRON_SECRET`) → ops ingest.
+4. Self-check → `operations_linked:true`, `bidirectional:true`.
 5. **Health ISF Render** deploy from `main` if auto-deploy lags.
 6. Keep LIVE Stripe and automatic outreach **off** unless owner explicitly authorizes.
 
