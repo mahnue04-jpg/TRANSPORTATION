@@ -518,8 +518,19 @@ function enterpriseServiceToken() {
  * - method GET
  * - url `{NOVA_ENTERPRISE_API_BASE|/https://amicor-health-isf-py.onrender.com}/api/enterprise/dashboard`
  * - header `X-Amicor-Nova-Growth-Service-Token: $NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN`
+ * - dual-send opaque `Authorization: Bearer` (Health ISF accepts non-JWT Bearer as fallback)
  * - timeout ENTERPRISE_PROBE_TIMEOUT_MS
  */
+function enterpriseServiceAuthHeaders(serviceToken) {
+  if (!serviceToken) return {};
+  return {
+    "X-Amicor-Nova-Growth-Service-Token": serviceToken,
+    // Dual-send for Health ISF / Central receivers that read opaque Bearer.
+    // Token is never JWT-shaped after sanitize (rejects ≥2 dots).
+    Authorization: `Bearer ${serviceToken}`,
+  };
+}
+
 async function probeEnterpriseReadback() {
   const { listCommercialProducts } = await import("./commercial-products.js");
   const base = resolveEnterpriseApiBase();
@@ -542,7 +553,7 @@ async function probeEnterpriseReadback() {
     source: "central_probe_pending",
     probe_url: `${base}${dashboardPath}`,
     probe_method: "GET",
-    probe_auth_header: "X-Amicor-Nova-Growth-Service-Token",
+    probe_auth_header: "X-Amicor-Nova-Growth-Service-Token+Authorization-Bearer",
     probe_timeout_ms: ENTERPRISE_PROBE_TIMEOUT_MS,
     probe_status: null,
     probe_error: null,
@@ -551,7 +562,7 @@ async function probeEnterpriseReadback() {
     sample_product_ids: [],
     nova_growth: null,
     service_auth_configured: Boolean(rawServiceToken),
-    service_auth_header: "X-Amicor-Nova-Growth-Service-Token",
+    service_auth_header: "X-Amicor-Nova-Growth-Service-Token+Authorization-Bearer",
     service_auth_header_valid: tokenHeader.ok || !rawServiceToken,
     service_token_provided_len: serviceToken ? serviceToken.length : 0,
     service_token_provided_fingerprint: providedFingerprint || null,
@@ -580,7 +591,7 @@ async function probeEnterpriseReadback() {
     result.connected = false;
     result.central_reachable = null;
     result.owner_action_required =
-      "Re-bind NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN without quotes, newlines, or non-ASCII characters";
+      "Agent-owned: sanitize failed — App Secret has quotes/newlines/non-ASCII. Fix via Apps → App Secrets (do not paste into chat; do not rotate Render).";
     return result;
   }
 
@@ -596,16 +607,21 @@ async function probeEnterpriseReadback() {
       provided_fingerprint: providedFingerprint || null,
       expected_fingerprint: authMeta?.expected_token_fingerprint || null,
       owner_action_required:
-        "Sync Cursor App Secret NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN to the exact Render amicor-health-isf-py value (do not rotate the working Render token)",
+        "Agent-owned divergence: bind Cursor App Secret NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN to the existing Render amicor-health-isf-py value matching fingerprint " +
+        String(authMeta?.expected_token_fingerprint || "unknown") +
+        " (len " +
+        String(authMeta?.expected_len ?? "?") +
+        "). Do not rotate Render. Do not paste the token into chat.",
     };
     result.owner_action_required = result.auth_detail.owner_action_required;
     // Still attempt the live dashboard call so hosted evidence includes HTTP 401 detail.
   }
 
-  const headers = { accept: "application/json", "cache-control": "no-store" };
-  if (serviceToken) {
-    headers["X-Amicor-Nova-Growth-Service-Token"] = serviceToken;
-  }
+  const headers = {
+    accept: "application/json",
+    "cache-control": "no-store",
+    ...enterpriseServiceAuthHeaders(serviceToken),
+  };
 
   // Preflight production Health ISF only (local S2S mocks often serve dashboard alone).
   let preflightHost = "";
@@ -703,8 +719,10 @@ async function probeEnterpriseReadback() {
         result.owner_action_required =
           authDetail?.owner_action_required ||
           (serviceToken
-            ? "Confirm matching NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN on amicor-health-isf-py (production) and the pilot App Secret (sync App Secret to Render; do not rotate the working Render token)"
-            : "Bind NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN on the pilot and on amicor-health-isf-py");
+            ? "Agent-owned: S2S rejected — compare fingerprint panel to Render expected " +
+              String(authMeta?.expected_token_fingerprint || "82cf91ee4bcb") +
+              "; bind App Secret to that exact value via Apps → App Secrets (no chat paste, no Render rotate)"
+            : "Agent-owned: App Secret NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN missing on the pilot");
         return result;
       }
       if (!res.ok) {
@@ -1570,7 +1588,7 @@ async function postOpsReport(base, payload, serviceToken) {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        "X-Amicor-Nova-Growth-Service-Token": serviceToken,
+        ...enterpriseServiceAuthHeaders(serviceToken),
       },
       body: JSON.stringify(payload),
       signal: ctrl.signal,

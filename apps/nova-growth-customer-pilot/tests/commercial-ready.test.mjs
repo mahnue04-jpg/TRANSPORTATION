@@ -425,7 +425,8 @@ test("enterprise S2S strips embedded newlines to match Health ISF normalize", as
     }
     if (url.includes("/api/enterprise/dashboard")) {
       const provided = req.headers["x-amicor-nova-growth-service-token"] || "";
-      if (provided !== token) {
+      const bearer = String(req.headers.authorization || "");
+      if (provided !== token || bearer !== `Bearer ${token}`) {
         res.writeHead(401, { "content-type": "application/json" });
         res.end(JSON.stringify({ detail: { code: "service_token_mismatch" } }));
         return;
@@ -488,7 +489,10 @@ test("enterprise S2S retries TypeError after preflight 200 then authenticates", 
       req.socket.destroy();
       return;
     }
-    if (req.headers["x-amicor-nova-growth-service-token"] !== token) {
+    if (
+      req.headers["x-amicor-nova-growth-service-token"] !== token ||
+      req.headers.authorization !== `Bearer ${token}`
+    ) {
       res.writeHead(401, { "content-type": "application/json" });
       res.end(JSON.stringify({ detail: "Authentication required" }));
       return;
