@@ -1216,7 +1216,8 @@
             "\">Download branded PNG</button> <button type=\"button\" class=\"secondary promo-video\" data-image-url=\"" +
             escapeHtml(row.url) + "\" data-file-stem=\"" + escapeHtml((row.title || "amicor-nova").replace(/[^A-Za-z0-9_-]+/g, "-")) +
             "\">Create 8s branded video</button>" : "") +
-          (row.id ? " <button type=\"button\" class=\"secondary image-restore\" data-asset-id=\"" +
+          (row.id && mediaAvailable && String(row.url || "").indexOf("/api/") !== 0 && String(row.url || "").indexOf("http") !== 0
+            ? " <button type=\"button\" class=\"secondary image-restore\" data-asset-id=\"" +
             escapeHtml(row.id) + "\">Restore photo</button> <button type=\"button\" class=\"secondary image-edit\" data-asset-id=\"" +
             escapeHtml(row.id) + "\">Edit image</button>" : "");
       } else if ((row.kind === "video" || row.kind === "presenter_video") && row.url && mediaAvailable) {

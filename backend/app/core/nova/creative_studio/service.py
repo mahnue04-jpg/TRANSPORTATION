@@ -142,12 +142,23 @@ def _mux_video_with_full_narration(
     """
     video_seconds = _probe_media_duration_seconds(video_path)
     audio_seconds = _probe_media_duration_seconds(audio_path)
-    target = max(video_seconds, audio_seconds, 0.5)
-    pad_video = max(0.0, target - video_seconds) + 0.05
-    filter_complex = (
-        f"[0:v]tpad=stop_mode=clone:stop_duration={pad_video:.3f}[v];"
-        f"[1:a]apad,atrim=0:{target:.3f}[a]"
-    )
+    # When probes fail, do NOT invent a 0.5s -t (that truncates speech). Pad video
+    # generously and let -shortest stop at audio EOF so narration stays intact.
+    probes_ok = video_seconds > 0.05 and audio_seconds > 0.05
+    if probes_ok:
+        target = max(video_seconds, audio_seconds)
+        pad_video = max(0.0, target - video_seconds) + 0.05
+        filter_complex = (
+            f"[0:v]tpad=stop_mode=clone:stop_duration={pad_video:.3f}[v];"
+            f"[1:a]apad,atrim=0:{target:.3f}[a]"
+        )
+        duration_args = ["-t", f"{target:.3f}"]
+        map_audio = "[a]"
+    else:
+        filter_complex = "[0:v]tpad=stop_mode=clone:stop_duration=120[v];[1:a]anull[a]"
+        duration_args = ["-shortest"]
+        map_audio = "[a]"
+        target = 0.0
     mux_cmd = [
         ffmpeg,
         "-y",
@@ -160,7 +171,7 @@ def _mux_video_with_full_narration(
         "-map",
         "[v]",
         "-map",
-        "[a]",
+        map_audio,
         "-c:v",
         "libx264",
         "-preset",
@@ -171,8 +182,7 @@ def _mux_video_with_full_narration(
         "aac",
         "-b:a",
         "128k",
-        "-t",
-        f"{target:.3f}",
+        *duration_args,
         "-movflags",
         "+faststart",
         str(muxed_path),
@@ -588,6 +598,18 @@ class CreativeStudioService(ShortDramaMixin):
                     "Growth import only targets draft projects",
                     http_status=409,
                 )
+            # Re-import refreshes mapped project fields (title/objective/platform/etc).
+            for key in (
+                "title",
+                "project_type",
+                "platform",
+                "objective",
+                "audience",
+                "tone",
+                "duration_target",
+            ):
+                if key in project_payload and project_payload[key] is not None:
+                    setattr(project, key, project_payload[key])
             project_dict = project.as_dict()
         else:
             project_dict = self.create_project(owner_id, project_payload)
@@ -606,6 +628,15 @@ class CreativeStudioService(ShortDramaMixin):
 
         scenes_raw = map_storyboard_hints(package)
         self.store.delete_scenes(project.id, owner_id)
+        # Drop prior Growth planning assets so re-import does not duplicate them.
+        prior_planning_ids = {
+            asset.id
+            for asset in self.store.list_assets(project.id, owner_id)
+            if asset.kind in {"storyboard", "script", "caption"}
+            and str((asset.metadata or {}).get("source") or "") == "growth_bridge"
+        }
+        if prior_planning_ids:
+            self.store.delete_assets_by_ids(project.id, owner_id, prior_planning_ids)
         saved_scenes = []
         for raw in scenes_raw:
             scene = CreativeScene(
@@ -948,6 +979,7 @@ class CreativeStudioService(ShortDramaMixin):
         )
         return {"job": job.as_dict(), "asset": asset.as_dict(), "provider": result, "url": generated_url}
 
+    @serialized_media
     def request_image_edit(
         self,
         owner_id: str,
@@ -971,6 +1003,13 @@ class CreativeStudioService(ShortDramaMixin):
         )
         if source is None or source.kind != "image":
             raise CreativeStudioError("NOT_FOUND", "Source image asset not found", http_status=404)
+        source_url = str(source.url or "").strip()
+        if source_url.lower().startswith(("http://", "https://")):
+            raise CreativeStudioError(
+                "MEDIA_UNAVAILABLE",
+                "Edit/restore requires a Studio-hosted image file. Remote provider URLs are not editable here; regenerate or download into Studio media first.",
+                http_status=422,
+            )
         path = _resolve_creative_media_url(source.url)
         if path is None or not path.is_file():
             raise CreativeStudioError("MEDIA_UNAVAILABLE", "Source image file is unavailable", http_status=404)

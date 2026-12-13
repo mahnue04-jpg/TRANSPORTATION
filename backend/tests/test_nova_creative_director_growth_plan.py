@@ -142,3 +142,52 @@ def test_validate_rejects_auto_create_without_owner_acceptance():
             )
         )
     assert exc.value.code == "AUTO_CREATE_BLOCKED"
+
+
+def test_map_storyboard_rejects_non_numeric_duration():
+    from app.core.nova.creative_studio.growth_director_import import map_storyboard_hints
+
+    bad = _package(
+        storyboard_hints=[
+            {
+                "index": 1,
+                "heading": "Hook",
+                "description": "x",
+                "visual_prompt": "y",
+                "voiceover_text": "z",
+                "subtitle_text": "z",
+                "duration_seconds": "not-a-number",
+            }
+        ]
+    )
+    with pytest.raises(GrowthDirectorImportError) as exc:
+        map_storyboard_hints(bad)
+    assert exc.value.code == "INVALID_SCENE_DURATION"
+
+
+def test_reimport_refreshes_project_fields_without_duplicate_planning_assets():
+    svc = CreativeStudioService(CreativeStudioStore())
+    first = svc.import_growth_director_plan("owner-growth", _package())
+    project_id = first["project"]["id"]
+    second = svc.import_growth_director_plan(
+        "owner-growth",
+        _package(
+            creative_brief_request={
+                **_package()["creative_brief_request"],
+                "topic": "Refreshed purchasing commercial",
+                "objective": "book a follow-up",
+                "platform": "Instagram",
+            }
+        ),
+        project_id=project_id,
+    )
+    assert second["project"]["id"] == project_id
+    assert "Refreshed purchasing commercial" in second["project"]["title"]
+    assert second["project"]["platform"] == "Instagram"
+    planning = [
+        a
+        for a in second["assets"]
+        if a["kind"] in {"storyboard", "script", "caption"}
+        and (a.get("metadata") or {}).get("source") == "growth_bridge"
+    ]
+    assert len(planning) == 3

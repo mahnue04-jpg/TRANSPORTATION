@@ -162,15 +162,29 @@ def map_storyboard_hints(bridge_package: dict[str, Any]) -> list[dict[str, Any]]
     for idx, raw in enumerate(hints, start=1):
         if not isinstance(raw, dict):
             continue
+        try:
+            index = int(raw.get("index") if raw.get("index") is not None else idx)
+        except (TypeError, ValueError) as exc:
+            raise GrowthDirectorImportError(
+                "INVALID_SCENE_INDEX",
+                f"storyboard_hints[{idx}].index must be an integer",
+            ) from exc
+        try:
+            duration_seconds = float(raw.get("duration_seconds") if raw.get("duration_seconds") is not None else 5)
+        except (TypeError, ValueError) as exc:
+            raise GrowthDirectorImportError(
+                "INVALID_SCENE_DURATION",
+                f"storyboard_hints[{idx}].duration_seconds must be a number",
+            ) from exc
         scenes.append(
             {
-                "index": int(raw.get("index") or idx),
+                "index": index,
                 "heading": str(raw.get("heading") or f"Scene {idx}").strip()[:200],
                 "description": str(raw.get("description") or "").strip()[:2000],
                 "visual_prompt": str(raw.get("visual_prompt") or "").strip()[:2000],
                 "voiceover_text": str(raw.get("voiceover_text") or "").strip()[:4000],
                 "subtitle_text": str(raw.get("subtitle_text") or "").strip()[:4000],
-                "duration_seconds": float(raw.get("duration_seconds") or 5),
+                "duration_seconds": duration_seconds,
                 "transition_note": str(raw.get("transition_note") or "").strip()[:500],
                 "music_mood_note": str(raw.get("music_mood_note") or "").strip()[:500],
             }
