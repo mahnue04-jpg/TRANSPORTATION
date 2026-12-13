@@ -1215,7 +1215,11 @@
             escapeHtml(row.url) + "\" data-file-stem=\"" + escapeHtml((row.title || "amicor-nova").replace(/[^A-Za-z0-9_-]+/g, "-")) +
             "\">Download branded PNG</button> <button type=\"button\" class=\"secondary promo-video\" data-image-url=\"" +
             escapeHtml(row.url) + "\" data-file-stem=\"" + escapeHtml((row.title || "amicor-nova").replace(/[^A-Za-z0-9_-]+/g, "-")) +
-            "\">Create 8s branded video</button>" : "");
+            "\">Create 8s branded video</button>" : "") +
+          (row.id && mediaAvailable && String(row.url || "").indexOf("/api/") !== 0 && String(row.url || "").indexOf("http") !== 0
+            ? " <button type=\"button\" class=\"secondary image-restore\" data-asset-id=\"" +
+            escapeHtml(row.id) + "\">Restore photo</button> <button type=\"button\" class=\"secondary image-edit\" data-asset-id=\"" +
+            escapeHtml(row.id) + "\">Edit image</button>" : "");
       } else if ((row.kind === "video" || row.kind === "presenter_video") && row.url && mediaAvailable) {
         var isPresenterVideo = row.kind === "presenter_video";
         var isBodyMotion = isPresenterVideo && row.metadata &&
@@ -1338,6 +1342,40 @@
           downloadLink.focus();
         } catch (err) {
           showBanner(err.message || "Promo video export failed.", false);
+        } finally {
+          button.disabled = false;
+        }
+      });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll("#asset-list .image-restore, #asset-list .image-edit"), function (button) {
+      button.addEventListener("click", async function () {
+        if (!activeProjectId) {
+          showBanner("Select a project first.", false);
+          return;
+        }
+        var mode = button.classList.contains("image-restore") ? "restore" : "edit";
+        var defaultPrompt = mode === "restore"
+          ? "Restore clarity while preserving the original subject and framing."
+          : "Refine this image for a professional AMICOR commercial still.";
+        var prompt = window.prompt(mode === "restore" ? "Photo restore direction" : "Image edit direction", defaultPrompt);
+        if (!prompt) return;
+        button.disabled = true;
+        showBanner(mode === "restore" ? "Working: restoring photo..." : "Working: editing image...", true);
+        try {
+          await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/generate/image-edit", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              source_asset_id: button.getAttribute("data-asset-id"),
+              prompt: prompt,
+              aspect_ratio: ($("image-aspect") && $("image-aspect").value) || "1:1",
+              mode: mode
+            })
+          });
+          await loadProject(activeProjectId);
+          showBanner(mode === "restore" ? "Photo restore finished (or reported provider status)." : "Image edit finished (or reported provider status).", true);
+        } catch (err) {
+          showBanner(err.message || "Image edit/restore failed.", false);
         } finally {
           button.disabled = false;
         }

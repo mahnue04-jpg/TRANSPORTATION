@@ -928,7 +928,8 @@ def test_did_talking_presenter_provider_success(monkeypatch, tmp_path):
         "voice_config": {"rate": "0.92"},
     }
     assert post_payload["script"]["ssml"] is True
-    assert "AM ih core Nova" in post_payload["script"]["input"]
+    assert "AH-mih-kor Nova" in post_payload["script"]["input"]
+    assert "AM ih core" not in post_payload["script"]["input"]
     from xml.etree import ElementTree
     markup = ElementTree.fromstring("<speak>" + post_payload["script"]["input"] + "</speak>")
     assert len(markup.findall("sub")) == 2

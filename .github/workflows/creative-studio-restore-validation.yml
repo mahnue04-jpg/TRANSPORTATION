@@ -9,7 +9,9 @@ on:
 
 jobs:
   restored-studio:
-    runs-on: ubuntu-latest
+    # Pin away from ubuntu-latest (currently 26.04) — Playwright 1.56 has no
+    # Chromium build for ubuntu26.04-x64 yet, which fails the browser smoke step.
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: backend
