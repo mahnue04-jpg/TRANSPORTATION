@@ -10,6 +10,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 test("cursor-app.json public_paths match machine allowlist", () => {
   const cfg = JSON.parse(readFileSync(join(root, "cursor-app.json"), "utf8"));
   assert.deepEqual(cfg.public_paths, [...PUBLIC_MACHINE_PATHS]);
+  assert.deepEqual(cfg.machine_paths, [...PUBLIC_MACHINE_PATHS]);
   assert.ok(cfg.public_paths.includes("/api/checkout/webhook"));
   assert.ok(cfg.public_paths.includes("/api/schedules/cron"));
   assert.ok(cfg.public_paths.includes("/api/schedules/enterprise-sync"));

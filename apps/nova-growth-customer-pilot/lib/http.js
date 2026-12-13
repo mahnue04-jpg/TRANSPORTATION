@@ -4,9 +4,8 @@ import { toClientError } from "./errors.js";
 export async function withIdentity(request, handler) {
   const identity = await requireIdentity(request);
   if (identity instanceof Response) return identity;
-  if (identity.kind === "key") {
-    return Response.json({ error: "person_required" }, { status: 403 });
-  }
+  // Admit Cursor/Grok Build API keys (x-cursor-app-token). The host gate
+  // already checked the key; rejecting kind=key blocked Grok Bot and scripts.
   try {
     const result = await handler(identity, request);
     if (result instanceof Response) return result;

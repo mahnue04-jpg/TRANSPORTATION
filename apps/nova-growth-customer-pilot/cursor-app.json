@@ -1,5 +1,10 @@
 {
   "database": "postgres",
+  "machine_paths": [
+    "/api/checkout/webhook",
+    "/api/schedules/cron",
+    "/api/schedules/enterprise-sync"
+  ],
   "public_paths": [
     "/api/checkout/webhook",
     "/api/schedules/cron",
