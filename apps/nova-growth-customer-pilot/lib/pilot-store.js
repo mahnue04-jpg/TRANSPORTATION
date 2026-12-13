@@ -337,24 +337,31 @@ function resolveEnterpriseApiBase() {
 }
 
 /**
- * Fetch headers must be ByteStrings. App Secrets sometimes include CR/LF or
- * non-latin1 characters; putting those on X-Amicor-Nova-Growth-Service-Token
- * throws TypeError while unauthenticated /api/health/live still returns 200.
+ * Normalize opaque S2S tokens to match Health ISF `normalize_service_token`
+ * (BOM / trim / wrapping quotes / embedded CR-LF stripped). Remaining control
+ * chars or non-latin1 still reject — Fetch headers must be ByteStrings.
  */
 function sanitizeServiceTokenHeader(raw) {
-  const trimmed = String(raw || "")
-    .trim()
-    .replace(/^['"]|['"]$/g, "");
-  if (!trimmed) return { ok: false, token: "", reason: "empty" };
-  if (/[\r\n\0]/.test(trimmed)) {
+  let value = String(raw || "").replace(/^\ufeff/, "").trim();
+  if (value.length >= 2 && value[0] === value[value.length - 1] && (value[0] === "'" || value[0] === '"')) {
+    value = value.slice(1, -1).trim();
+  }
+  if (value.includes("\r") || value.includes("\n")) {
+    value = value.replace(/\r/g, "").replace(/\n/g, "").trim();
+    if (value.length >= 2 && value[0] === value[value.length - 1] && (value[0] === "'" || value[0] === '"')) {
+      value = value.slice(1, -1).trim();
+    }
+  }
+  if (!value) return { ok: false, token: "", reason: "empty" };
+  if (/[\0\x01-\x08\x0b\x0c\x0e-\x1f]/.test(value)) {
     return { ok: false, token: "", reason: "control_chars" };
   }
-  for (let i = 0; i < trimmed.length; i += 1) {
-    if (trimmed.charCodeAt(i) > 255) {
+  for (let i = 0; i < value.length; i += 1) {
+    if (value.charCodeAt(i) > 255) {
       return { ok: false, token: "", reason: "non_latin1" };
     }
   }
-  return { ok: true, token: trimmed, reason: null };
+  return { ok: true, token: value, reason: null };
 }
 
 function formatProbeFetchError(err) {
