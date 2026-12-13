@@ -303,6 +303,8 @@ def try_nova_growth_service_user(
     if not provided:
         return None
     if len(provided) != len(expected) or not hmac.compare_digest(provided, expected):
+        provided_fp = token_fingerprint(provided)
+        expected_fp = token_fingerprint(expected)
         raise HTTPException(
             status_code=401,
             detail={
@@ -310,11 +312,14 @@ def try_nova_growth_service_user(
                 "code": "service_token_mismatch",
                 "provided_len": len(provided),
                 "expected_len": len(expected),
-                "fingerprint_match": token_fingerprint(provided) == token_fingerprint(expected),
+                "provided_fingerprint": provided_fp,
+                "expected_fingerprint": expected_fp,
+                "fingerprint_match": provided_fp == expected_fp,
                 "owner_action_required": (
-                    "Sync NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN so Cursor App Secrets "
-                    "and Render amicor-health-isf-py use the identical value "
-                    "(no wrapping quotes)"
+                    "Compare provided_fingerprint vs expected_fingerprint. If they differ, "
+                    "the runtime values diverge (binding/injection/precedence), not only "
+                    "operator paste. Prefer re-publish / secret-binding refresh before rotating "
+                    "the Render token."
                 ),
             },
         )

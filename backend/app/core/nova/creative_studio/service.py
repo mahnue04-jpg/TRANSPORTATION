@@ -396,6 +396,157 @@ class CreativeStudioService(ShortDramaMixin):
                 self.store.save_project(project)
         return {**row.as_dict(), "safety": safety}
 
+    def import_growth_director_plan(
+        self,
+        owner_id: str,
+        bridge_package: dict[str, Any],
+        *,
+        project_id: str | None = None,
+        import_mode: str | None = None,
+    ) -> dict[str, Any]:
+        """Import a prepare-only Growth bridge package into Creative Studio.
+
+        Creates/updates draft project + brief + PLANNING_ONLY scenes/assets.
+        Never starts provider jobs, Stripe, or outreach.
+        """
+        from app.core.nova.creative_studio.growth_director_import import (
+            GrowthDirectorImportError,
+            map_brief_payload,
+            map_project_payload,
+            map_storyboard_hints,
+            validate_growth_bridge_package,
+        )
+
+        try:
+            package = validate_growth_bridge_package(bridge_package)
+        except GrowthDirectorImportError as exc:
+            raise CreativeStudioError(exc.code, exc.message, http_status=422) from exc
+
+        brief_payload = map_brief_payload(package)
+        project_payload = map_project_payload(package, brief_payload)
+        growth_meta = project_payload.pop("metadata_growth_bridge", {})
+        mode = str(
+            import_mode
+            or ((package.get("director_import") or {}) if isinstance(package.get("director_import"), dict) else {}).get(
+                "recommended_mode"
+            )
+            or "guided_studio"
+        ).strip() or "guided_studio"
+
+        if project_id:
+            project = self._project_or_404(owner_id, project_id)
+            if str(project.status or "").lower() not in {"draft", "growth_imported", ""}:
+                raise CreativeStudioError(
+                    "PROJECT_NOT_IMPORTABLE",
+                    "Growth import only targets draft projects",
+                    http_status=409,
+                )
+            project_dict = project.as_dict()
+        else:
+            project_dict = self.create_project(owner_id, project_payload)
+            project = self._project_or_404(owner_id, project_dict["id"])
+
+        metadata = dict(project.metadata or {})
+        metadata["growth_bridge"] = growth_meta
+        metadata["import_mode"] = mode
+        project.metadata = metadata
+        project.status = "growth_imported"
+        project.updated_at = _now()
+        self.store.save_project(project)
+
+        brief_payload["project_id"] = project.id
+        brief = self.create_brief(owner_id, brief_payload)
+
+        scenes_raw = map_storyboard_hints(package)
+        self.store.delete_scenes(project.id, owner_id)
+        saved_scenes = []
+        for raw in scenes_raw:
+            scene = CreativeScene(
+                id=new_id("cscene"),
+                project_id=project.id,
+                owner_id=owner_id,
+                index=int(raw["index"]),
+                heading=raw["heading"],
+                description=raw["description"],
+                visual_prompt=raw["visual_prompt"],
+                voiceover_text=raw["voiceover_text"],
+                subtitle_text=raw["subtitle_text"],
+                duration_seconds=float(raw["duration_seconds"]),
+                transition_note=raw.get("transition_note") or "",
+                music_mood_note=raw.get("music_mood_note") or "",
+                status="PLANNING_ONLY",
+            )
+            saved_scenes.append(self.store.save_scene(scene))
+
+        captions = package.get("captions") if isinstance(package.get("captions"), dict) else {}
+        storyboard_text = "\n\n".join(
+            f"{s.index}. {s.heading} ({s.duration_seconds}s)\n{s.description}\nVisual: {s.visual_prompt}"
+            for s in saved_scenes
+        ) or "Growth storyboard pending owner review."
+        script_text = "\n\n".join(s.voiceover_text for s in saved_scenes if s.voiceover_text) or brief_payload["topic"]
+        assets = [
+            self._save_text_asset(
+                owner_id=owner_id,
+                project_id=project.id,
+                kind="storyboard",
+                title="Growth storyboard (planning)",
+                content=storyboard_text,
+                status="PLANNING_ONLY",
+                metadata={"source": "growth_bridge", "import_mode": mode},
+            ),
+            self._save_text_asset(
+                owner_id=owner_id,
+                project_id=project.id,
+                kind="script",
+                title="Growth script (planning)",
+                content=script_text,
+                status="PLANNING_ONLY",
+                metadata={"source": "growth_bridge", "import_mode": mode},
+            ),
+            self._save_text_asset(
+                owner_id=owner_id,
+                project_id=project.id,
+                kind="caption",
+                title="Growth captions (planning)",
+                content=str(captions.get("short") or captions.get("long") or "").strip() or brief_payload.get("cta") or "",
+                status="PLANNING_ONLY",
+                metadata={
+                    "source": "growth_bridge",
+                    "burn_in_authorized": False,
+                    "long": captions.get("long"),
+                    "subtitle_lines": captions.get("subtitle_lines"),
+                },
+            ),
+        ]
+
+        source = package.get("source") if isinstance(package.get("source"), dict) else {}
+        detail = self.get_project(owner_id, project.id)
+        return {
+            "status": "IMPORTED_PREPARE_ONLY",
+            "compatible_with": "nova_ai_creative_director",
+            "import_endpoint": "/api/nova/creative/director/growth-plan",
+            "import_mode": mode,
+            "paid_generation_authorized": False,
+            "provider_submission_authorized": False,
+            "publication_authorized": False,
+            "billing_authorized": False,
+            "stripe_mode": str(package.get("stripe_mode") or "TEST"),
+            "project": detail.get("project") if isinstance(detail, dict) else project.as_dict(),
+            "brief": brief,
+            "scenes": [s.as_dict() for s in saved_scenes],
+            "assets": [a.as_dict() for a in assets],
+            "growth_source": {
+                "offer_id": source.get("offer_id"),
+                "site_url": source.get("site_url"),
+                "generated_at": package.get("generated_at"),
+            },
+            "jobs": [],
+            "message": (
+                "Growth commercial plan imported for owner review. "
+                "No providers or billing were invoked."
+            ),
+        }
+
     def _project_or_404(self, owner_id: str, project_id: str) -> CreativeProject:
         row = self.store.get_project(project_id, owner_id)
         if row is None:

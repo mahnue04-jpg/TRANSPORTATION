@@ -493,6 +493,32 @@ def create_brief(
         raise
 
 
+class GrowthPlanImportIn(BaseModel):
+    bridge_package: dict[str, Any]
+    project_id: str | None = None
+    import_mode: str | None = Field(default=None, max_length=64)
+
+
+@router.post("/director/growth-plan")
+def import_growth_director_plan(
+    payload: GrowthPlanImportIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Owner-initiated Growth→Creative prepare-only import. No paid providers."""
+    _require_owner(user)
+    try:
+        return get_service(db).import_growth_director_plan(
+            user.user_id,
+            payload.bridge_package,
+            project_id=payload.project_id,
+            import_mode=payload.import_mode,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
 @router.post("/projects/{project_id}/generate/script")
 def generate_script(
     project_id: str,
