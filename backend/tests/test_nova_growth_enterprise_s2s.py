@@ -13,7 +13,7 @@ from app.core.nova.growth_enterprise_ops_report import (
     clear_ops_reports_for_tests,
     get_ops_report,
     store_ops_report,
-    unattended_ops_snapshot,
+    unattended_cron_blocked,
 )
 from app.core.nova.growth_enterprise_s2s import (
     SERVICE_HEADER,
@@ -210,17 +210,22 @@ def test_ops_report_store_and_read_sanitizes_secrets():
     clear_ops_reports_for_tests()
 
 
-def test_unattended_ops_snapshot_never_authorizes_live_or_outreach():
+def test_unattended_cron_diagnostic_never_invents_or_overwrites_growth_operations(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_GROWTH_OPS_REPORT_PATH", str(tmp_path / "reports.json"))
     clear_ops_reports_for_tests()
-    snap = unattended_ops_snapshot()
-    assert snap["unattended"] is True
-    assert snap["stripe_live_authorized"] is False
-    assert snap["automatic_outreach_authorized"] is False
-    assert snap["customer_charged"] is False
-    assert snap["genuine_prospects"] == 0
-    stored = store_ops_report("org-test-1", snap)
-    loaded = get_ops_report("org-test-1")
-    assert loaded is not None
-    assert loaded["report"]["source"] == "health_isf_unattended_cron"
-    assert stored["report"]["autonomous_runs"] == 1
-    clear_ops_reports_for_tests()
+    try:
+        status = unattended_cron_blocked()
+        assert status["ok"] is False
+        assert status["code"] == "growth_machine_access_required"
+        assert status["growth_tick_executed"] is False
+        assert status["operations_report_written"] is False
+        assert status["stripe_live_authorized"] is False
+        assert status["automatic_outreach_authorized"] is False
+        assert status["customer_charged"] is False
+        assert get_ops_report("org-test-1") is None
+
+        original = store_ops_report("org-test-1", {"autonomous_runs": 7, "genuine_prospects": 3})
+        assert unattended_cron_blocked()["growth_tick_executed"] is False
+        assert get_ops_report("org-test-1") == original
+    finally:
+        clear_ops_reports_for_tests()
