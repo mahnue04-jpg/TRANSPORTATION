@@ -87,3 +87,8 @@ Update the **value** of `NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN` at [Apps → App 
 ## Spending
 
 **$0** — no new infrastructure, no LIVE charges, no credential rotation.
+
+## Live mismatch follow-up — 2026-12-13 ~23:22 UTC
+
+Owner console still reported `provided_len:154` / fingerprint `f8f436d15dce` vs expected `82cf91ee4bcb` after quote normalize shipped. Quote stripping alone was insufficient for residual wrappers (brackets/braces/parens/backticks/JSON-string encoding). Growth `resolveAlignedServiceToken` now peels small edge artifacts when auth-metadata `expected_len` is known and prefers the fingerprint match. No Render rotate; App Secret value edit only if peel still cannot match.
+

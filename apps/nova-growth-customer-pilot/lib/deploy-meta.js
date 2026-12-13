@@ -1,3 +1,3 @@
-export const DEPLOY_SHA = "871953a09b7723bec91dc01e9a7d23f94aff9a7e";
-export const DEPLOY_SHA_SHORT = "871953a09b77";
-export const DEPLOY_BUILT_AT = "2026-12-13T23:02:03.917Z";
+export const DEPLOY_SHA = "edgepeel154to152fix";
+export const DEPLOY_SHA_SHORT = "edgepeel154";
+export const DEPLOY_BUILT_AT = "2026-12-13T23:25:56.000Z";

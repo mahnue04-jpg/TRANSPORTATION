@@ -338,16 +338,68 @@ export function resolveEnterpriseApiBase() {
 
 const WRAPPING_QUOTE_CHARS = new Set(['"', "'", "\u201c", "\u201d", "\u2018", "\u2019", "\u00ab", "\u00bb", "\u2039", "\u203a"]);
 
+/** Bracket/brace/paren/backtick wrappers seen in secret-manager / shell paste artifacts. */
+const WRAPPING_PAIR_CHARS = [
+  ['"', '"'],
+  ["'", "'"],
+  ["\u201c", "\u201d"],
+  ["\u2018", "\u2019"],
+  ["\u00ab", "\u00bb"],
+  ["\u2039", "\u203a"],
+  ["`", "`"],
+  ["(", ")"],
+  ["[", "]"],
+  ["{", "}"],
+  ["<", ">"],
+];
+
 function stripWrappingQuotes(value) {
   let next = value;
-  while (
-    next.length >= 2 &&
-    WRAPPING_QUOTE_CHARS.has(next[0]) &&
-    WRAPPING_QUOTE_CHARS.has(next[next.length - 1])
-  ) {
+  let guard = 0;
+  while (next.length >= 2 && guard < 8) {
+    const left = next[0];
+    const right = next[next.length - 1];
+    const paired = WRAPPING_PAIR_CHARS.some(([l, r]) => left === l && right === r);
+    const quoted =
+      WRAPPING_QUOTE_CHARS.has(left) && WRAPPING_QUOTE_CHARS.has(right);
+    if (!paired && !quoted) break;
     next = next.slice(1, -1).trim();
+    guard += 1;
   }
   return next;
+}
+
+/** Peel only edge characters when auth-metadata expected_len is known (154→152 pattern). */
+function peelToExpectedLen(token, expectedLen) {
+  const value = String(token || "");
+  const target = Number(expectedLen);
+  if (!Number.isFinite(target) || value.length <= target) return [];
+  const delta = value.length - target;
+  // Only small edge artifacts — never middle truncation.
+  if (delta < 1 || delta > 4) return [];
+  const peels = [];
+  const seen = new Set();
+  for (let left = 0; left <= delta; left += 1) {
+    const right = delta - left;
+    const peeled = value.slice(left, value.length - right);
+    if (peeled.length !== target || seen.has(peeled)) continue;
+    seen.add(peeled);
+    peels.push({ token: peeled, peel: `edge_${left}_${right}` });
+  }
+  return peels;
+}
+
+/** Undo one layer of JSON-string encoding when App Secrets store a quoted JSON string. */
+function tryJsonStringUnwrap(raw) {
+  const text = String(raw || "").trim();
+  if (text.length < 2 || text[0] !== '"') return null;
+  try {
+    const parsed = JSON.parse(text);
+    if (typeof parsed === "string" && parsed.trim()) return parsed;
+  } catch {
+    /* not JSON */
+  }
+  return null;
 }
 
 /** Strip quote characters from either end when unpaired (App Secret paste artifacts). */
@@ -440,12 +492,25 @@ export function resolveAlignedServiceToken(
   const pushCandidate = (label, rawValue) => {
     const raw = String(rawValue || "");
     if (!raw.trim()) return;
+    const jsonUnwrapped = tryJsonStringUnwrap(raw);
     const stages = [
       ["as_is", raw],
       ["escaped_unwrap", stripEscapedWrappingQuotes(raw)],
       ["unpaired", stripUnpairedQuotes(raw)],
       ["escaped_unpaired", stripUnpairedQuotes(stripEscapedWrappingQuotes(raw))],
     ];
+    if (jsonUnwrapped != null) {
+      stages.push(["json_unwrap", jsonUnwrapped]);
+      stages.push([
+        "json_escaped_unwrap",
+        stripUnpairedQuotes(stripEscapedWrappingQuotes(jsonUnwrapped)),
+      ]);
+    }
+    // Python/shell bytes/raw-string prefixes: b"…", r'…'
+    const pyish = raw.trim().match(/^[bruBRU]?(["'])([\s\S]*)\1$/);
+    if (pyish && pyish[2]) {
+      stages.push(["pyish_unwrap", pyish[2]]);
+    }
     for (const [stage, staged] of stages) {
       const sanitized = sanitizeServiceTokenHeader(staged);
       if (!sanitized.ok || !sanitized.token) continue;
@@ -464,6 +529,27 @@ export function resolveAlignedServiceToken(
 
   for (let i = 0; i < raws.length; i += 1) {
     pushCandidate(i === 0 ? "primary_env" : `alt_env_${i}`, raws[i]);
+  }
+
+  // Fingerprint/length-guided edge peel for residual wrappers (e.g. (…) / `…`) that
+  // survive quote normalize — only when auth-metadata expected_len is known.
+  if (expectedLen != null && Number.isFinite(Number(expectedLen))) {
+    const base = [...candidates];
+    for (const c of base) {
+      for (const peel of peelToExpectedLen(c.token, expectedLen)) {
+        const sanitized = sanitizeServiceTokenHeader(peel.token);
+        if (!sanitized.ok || !sanitized.token) continue;
+        if (seen.has(sanitized.token)) continue;
+        seen.add(sanitized.token);
+        candidates.push({
+          label: `${c.label}:${peel.peel}`,
+          token: sanitized.token,
+          fingerprint: tokenFingerprint(sanitized.token),
+          len: sanitized.token.length,
+          raw_len: c.raw_len,
+        });
+      }
+    }
   }
 
   if (!candidates.length) {

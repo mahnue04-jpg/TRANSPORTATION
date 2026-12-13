@@ -49,12 +49,33 @@ _INVISIBLE_TOKEN_CHARS = (
 )
 # ASCII + typographic quotes commonly wrapped around secrets pasted from dashboards.
 _WRAPPING_QUOTE_CHARS = frozenset("\"'\u201c\u201d\u2018\u2019\u00ab\u00bb\u2039\u203a")
+# Bracket/brace/paren/backtick pairs from secret-manager / shell paste artifacts.
+_WRAPPING_PAIRS = (
+    ('"', '"'),
+    ("'", "'"),
+    ("\u201c", "\u201d"),
+    ("\u2018", "\u2019"),
+    ("\u00ab", "\u00bb"),
+    ("\u2039", "\u203a"),
+    ("`", "`"),
+    ("(", ")"),
+    ("[", "]"),
+    ("{", "}"),
+    ("<", ">"),
+)
 
 
 def _strip_wrapping_quotes(value: str) -> str:
-    """Strip matching or mixed wrapping quotes from both ends (repeatable)."""
-    while len(value) >= 2 and value[0] in _WRAPPING_QUOTE_CHARS and value[-1] in _WRAPPING_QUOTE_CHARS:
+    """Strip matching quote/bracket wrappers from both ends (repeatable)."""
+    guard = 0
+    while len(value) >= 2 and guard < 8:
+        left, right = value[0], value[-1]
+        paired = any(left == l and right == r for l, r in _WRAPPING_PAIRS)
+        quoted = left in _WRAPPING_QUOTE_CHARS and right in _WRAPPING_QUOTE_CHARS
+        if not paired and not quoted:
+            break
         value = value[1:-1].strip()
+        guard += 1
     return value
 
 

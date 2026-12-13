@@ -61,6 +61,30 @@ test("S2S align prefers fingerprint match across quote-wrapped and alt env", () 
   assert.equal(altAligned.fingerprint, expectedFp);
 });
 
+test("S2S align peels bracket/backtick wrappers via expected fingerprint", () => {
+  const inner = "c".repeat(152);
+  const expectedFp = tokenFingerprint(inner);
+  for (const wrapped of [`(${inner})`, `[${inner}]`, `{${inner}}`, `\`${inner}\``]) {
+    assert.equal(wrapped.length, 154);
+    const aligned = resolveAlignedServiceToken([wrapped], {
+      expectedFingerprint: expectedFp,
+      expectedLen: 152,
+    });
+    assert.equal(aligned.ok, true);
+    assert.equal(aligned.matched_expected, true);
+    assert.equal(aligned.len, 152);
+    assert.equal(aligned.fingerprint, expectedFp);
+  }
+  const jsonWrapped = JSON.stringify(inner);
+  assert.equal(jsonWrapped.length, 154);
+  const jsonAligned = resolveAlignedServiceToken([jsonWrapped], {
+    expectedFingerprint: expectedFp,
+    expectedLen: 152,
+  });
+  assert.equal(jsonAligned.matched_expected, true);
+  assert.equal(jsonAligned.len, 152);
+});
+
 test("commercial products catalog exposes both TEST offers", () => {
   const catalog = listCommercialProducts();
   assert.equal(catalog.count, 2);
