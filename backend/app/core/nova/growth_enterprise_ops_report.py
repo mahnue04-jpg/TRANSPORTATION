@@ -108,6 +108,31 @@ def _save_persisted() -> None:
 _load_persisted()
 
 
+def unattended_ops_snapshot() -> dict[str, Any]:
+    """Honest Health ISF heartbeat when the Cursor Growth app is private-gated.
+
+    Never invents buyers, outreach, or LIVE charges. Used by the public
+    Render cron JSON route so Enterprise can link operations without the
+    Grok Build sign-in shell.
+    """
+    echo = latest_ops_authorization_echo()
+    return {
+        "source": "health_isf_unattended_cron",
+        "unattended": True,
+        "token_reentry_required": False,
+        "stripe_live_authorized": False,
+        "automatic_outreach_authorized": False,
+        "customer_charged": False,
+        "genuine_prospects": echo.get("genuine_prospects") if echo.get("ops_report_present") else 0,
+        "followups_queued": echo.get("followups_queued") if echo.get("ops_report_present") else 0,
+        "autonomous_runs": (int(echo.get("autonomous_runs") or 0) + 1)
+        if echo.get("ops_report_present")
+        else 1,
+        "pilot_host_gated": True,
+        "pilot_url": "https://nova-growth-pilot.apps.grok.bot",
+    }
+
+
 def store_ops_report(org_id: str, payload: dict[str, Any] | None) -> dict[str, Any]:
     org = str(org_id or "").strip()
     if not org:

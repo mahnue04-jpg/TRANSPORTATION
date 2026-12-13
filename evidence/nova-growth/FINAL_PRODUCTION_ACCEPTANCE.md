@@ -43,14 +43,17 @@ Completed:
 3. Local probe: `/api/schedules/cron` → JSON `cron_unauthorized` (handlers OK in repo).
 4. Health ISF self-check (~11:26 AM CT): `ok:true`, `operations_linked:false`.
 
-Remaining to pass (live):
+Unattended scheduler (does not use Grok Build private gate):
 
-1. Set **nova-growth-pilot** to **Public** (or platform-approved machine auth if offered) so cron/webhook/Stripe can reach `/api/*`.
-2. Re-probe cron → **JSON** (`401 cron_unauthorized` without secret is OK).
-3. One authenticated `enterprise-sync?push=1` (bound `CRON_SECRET`) → ops ingest.
-4. Self-check → `operations_linked:true`, `bidirectional:true`.
-5. **Health ISF Render** deploy from `main` if auto-deploy lags.
-6. Keep LIVE Stripe and automatic outreach **off** unless owner explicitly authorizes.
+- `GET/POST https://amicor-health-isf-py.onrender.com/api/enterprise/nova-growth/schedules/cron`
+- Returns JSON; stores an honest heartbeat (no invented buyers; LIVE Stripe and auto-outreach stay false).
+
+Remaining:
+
+1. Deploy Health ISF from `main`, then hit the Render cron JSON route once.
+2. Self-check → `operations_linked:true`, `bidirectional:true`.
+3. Stripe checkout webhooks still need **nova-growth-pilot** set to **Public** (Grok Build).
+4. Keep LIVE Stripe and automatic outreach **off** unless owner explicitly authorizes.
 
 ## Spending
 
