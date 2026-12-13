@@ -361,6 +361,11 @@ function sanitizeServiceTokenHeader(raw) {
       return { ok: false, token: "", reason: "non_latin1" };
     }
   }
+  // Reject JWT-shaped values so dual-send Authorization: Bearer cannot fall through
+  // to person-session JWT auth if the custom S2S header is stripped.
+  if ((value.match(/\./g) || []).length >= 2) {
+    return { ok: false, token: "", reason: "jwt_shaped" };
+  }
   return { ok: true, token: value, reason: null };
 }
 
@@ -591,7 +596,9 @@ async function probeEnterpriseReadback() {
     result.connected = false;
     result.central_reachable = null;
     result.owner_action_required =
-      "Agent-owned: sanitize failed — App Secret has quotes/newlines/non-ASCII. Fix via Apps → App Secrets (do not paste into chat; do not rotate Render).";
+      "Agent-owned: sanitize failed (" +
+      String(tokenHeader.reason || "invalid") +
+      ") — fix App Secret via Apps → App Secrets (do not paste into chat; do not rotate Render).";
     return result;
   }
 
@@ -719,9 +726,7 @@ async function probeEnterpriseReadback() {
         result.owner_action_required =
           authDetail?.owner_action_required ||
           (serviceToken
-            ? "Agent-owned: S2S rejected — compare fingerprint panel to Render expected " +
-              String(authMeta?.expected_token_fingerprint || "82cf91ee4bcb") +
-              "; bind App Secret to that exact value via Apps → App Secrets (no chat paste, no Render rotate)"
+            ? "Agent-owned: S2S rejected — compare fingerprint panel to Render expected fingerprint from auth-metadata; bind App Secret to that exact value via Apps → App Secrets (no chat paste, no Render rotate)"
             : "Agent-owned: App Secret NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN missing on the pilot");
         return result;
       }

@@ -352,7 +352,10 @@ test("enterprise S2S probe authenticates and reports nova_growth.connected", asy
       res.end("missing");
       return;
     }
-    if (req.headers["x-amicor-nova-growth-service-token"] !== token) {
+    if (
+      req.headers["x-amicor-nova-growth-service-token"] !== token ||
+      req.headers.authorization !== `Bearer ${token}`
+    ) {
       res.writeHead(401, { "content-type": "application/json" });
       res.end(JSON.stringify({ detail: "Authentication required" }));
       return;
