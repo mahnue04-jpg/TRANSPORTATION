@@ -32,6 +32,20 @@ def test_unknown_job(ledger):
         dispatch(ledger,scope="a",job="send_email",now=NOW,handler=lambda:{})
     assert ledger.recent(scope="a") == []
 
+def test_growth_audit_review_job_is_registered(ledger):
+    result = dispatch(
+        ledger,
+        scope="a",
+        job="growth_audit_review",
+        now=NOW,
+        handler=lambda: {"observed": 2, "qualified": 0, "held": 2, "errors": 0},
+    )
+    assert result["status"] == "SUCCEEDED"
+    report = central_growth_summary(ledger, authorized_scope="a", now=NOW)
+    assert report["commercial_review_snapshots"]["growth_audit_review"]["counts"] == {
+        "observed": 2, "qualified": 0, "held": 2,
+    }
+
 def test_website_disabled(ledger):
     assert run_website_job(ledger,scope="a",now=NOW,fetcher=lambda _:pytest.fail("Unexpected fetch"))["status"] == "DISABLED"
     assert ledger.recent(scope="a") == []

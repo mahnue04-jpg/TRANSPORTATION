@@ -85,11 +85,11 @@ PRODUCTS = [
     _item(
         id="nova-growth-agent",
         name="Nova Growth Agent",
-        status="Development staging",
-        table_status="DEVELOPMENT STAGING",
-        summary="Owner CRM, consent-aware chat and booking prototypes in staging. No autonomous customer outreach or live messaging.",
-        claim="Working staging components under review; not a customer-live growth service. Paid providers and autonomous outreach are disabled.",
-        href="/early-access/?product=Nova%20Growth%20Agent",
+        status="Commercial offers available",
+        table_status="COMMERCIAL OFFERS AVAILABLE",
+        summary="Website audit ($49 one-time) and monthly marketing ($99/month) with production checkout. Owner-approved outreach only; unrestricted automatic outreach stays off.",
+        claim="Two paid Growth offers with live Stripe checkout after sign-in. Customer terms apply. Automatic mass outreach is not enabled.",
+        href="/nova-growth/",
         art="card-growth-agent.svg",
         alt="Conceptual growth workflow illustration with contact pipeline and appointment calendar. Not actual customer records.",
         lead="Nova Growth Agent",
@@ -292,7 +292,7 @@ def card_action(product: dict) -> tuple[str, str]:
     if product["id"] == "nova-operations-agent":
         return ("Compare plans and purchase", product["href"] + "#plans")
     if product["id"] == "nova-growth-agent":
-        return ("Request early access", product["href"])
+        return ("View Growth offers", product["href"])
     unfinished = any(token in status for token in ("in development", "future hardware", "coming soon")) or "coming soon" in table
     if unfinished:
         return ("Join waitlist", "/early-access/?product=" + quote(product["lead"]))

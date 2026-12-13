@@ -5149,6 +5149,33 @@
       return new Date(a.scheduled_time).getTime() - new Date(b.scheduled_time).getTime();
     }).slice(0, 6);
 
+    const novaGrowth = enterpriseReady && enterprise.nova_growth && typeof enterprise.nova_growth === 'object'
+      ? enterprise.nova_growth
+      : null;
+    const novaGrowthConnected = !!(novaGrowth && novaGrowth.connected);
+    const novaGrowthProducts = novaGrowth ? Number(novaGrowth.product_count || 0) : 0;
+    const novaGrowthSamples = novaGrowth && Array.isArray(novaGrowth.sample_product_ids)
+      ? novaGrowth.sample_product_ids.slice(0, 4).map(function (id) { return String(id); }).join(', ')
+      : '';
+    const novaGrowthHtml = [
+      '<section class="enterprise-panel-block" id="nova_growth">',
+      '<h4>Nova Growth commercial</h4>',
+      '<div class="enterprise-inline-grid">'
+        + MetricCard('Catalog', novaGrowthConnected ? 'linked' : 'standby', 'Central commercial-products readback for Growth', novaGrowthConnected ? 'ok' : 'warn')
+        + MetricCard('Products', formatNumber(novaGrowthProducts), 'Growth-tagged commercial catalog entries', novaGrowthProducts ? 'ok' : 'warn')
+        + MetricCard('LIVE billing', novaGrowth && novaGrowth.stripe_live_authorized ? 'on' : 'off', 'Stripe LIVE remains gated until commercial approval', 'ok')
+        + MetricCard('Auto outreach', novaGrowth && novaGrowth.automatic_outreach_authorized ? 'on' : 'off', 'Automatic customer contact stays disabled', 'ok')
+      + '</div>',
+      '<p class="health-summary">Source <code>' + escapeHtml(String((novaGrowth && novaGrowth.source) || 'unavailable')) + '</code>'
+        + ' · path <code>' + escapeHtml(String((novaGrowth && novaGrowth.commercial_products_path) || '/api/nova/commercial-products')) + '</code>'
+        + (novaGrowthSamples ? ' · samples ' + escapeHtml(novaGrowthSamples) : '')
+        + (novaGrowth && novaGrowth.pilot_url
+          ? ' · pilot <a href="' + escapeHtml(String(novaGrowth.pilot_url)) + '" target="_blank" rel="noopener noreferrer">open</a>'
+          : '')
+        + '</p>',
+      '</section>',
+    ].join('');
+
     els.dispatchSummary.innerHTML = [
       '<div class="enterprise-panel-grid">',
       '<section class="enterprise-panel-block">',
@@ -5175,6 +5202,7 @@
       (!enterpriseReady ? '<p class="health-summary">Enterprise dashboard adjunct metrics are unavailable for this refresh window. Core dispatch KPIs are rendered from the local operations snapshot only.</p>' : ''),
       '<p class="health-summary">' + escapeHtml(operationalSummary) + '</p>',
       '</section>',
+      novaGrowthHtml,
       '</div>',
       '<div class="health-flow-board">',
       sectionHtml,

@@ -189,6 +189,20 @@ def get_live_events(
     return NovaCoreService.get_live_events(db, organization_id=org_id, limit=max(1, min(200, int(limit))))
 
 
+@router.get("/commercial-products")
+def get_commercial_products(
+    organization_id: str | None = None,
+    limit: int = 80,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    """Central Intelligence commercial products: Growth + VoiceLedger verified signals."""
+    from app.core.nova.commercial_products import commercial_products_report
+
+    org_id = _resolve_org(user, organization_id)
+    return commercial_products_report(db, org_id, limit=max(1, min(200, int(limit))))
+
+
 @router.post("/ask", response_model=NovaAskResponse)
 def ask_nova(
     payload: NovaAskRequest,

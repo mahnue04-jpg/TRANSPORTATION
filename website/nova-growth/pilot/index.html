@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nova Growth Customer Pilot | AMICOR</title>
+<meta name="description" content="Supervised Nova Growth customer pilot with metrics, schedules, appointments, and TEST offers. No live charges or outreach.">
+<meta name="robots" content="noindex,follow">
+<meta name="nova-growth-api" content="">
+<link rel="stylesheet" href="./pilot.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/nova-growth/">AMICOR Nova · Growth</a>
+  <p class="badge" role="status">Supervised customer pilot · TEST mode · no live charges</p>
+</header>
+<main class="shell">
+  <section class="hero">
+    <h1>Nova Growth</h1>
+    <p class="lede">Consent-gated acquisition, independent two-hour schedules, appointments, feedback, $49/$99 commercial offers with LIVE checkout when safeguards pass, and enterprise dashboard readback. Uncontrolled automatic outreach stays off.</p>
+    <div class="actions">
+      <button id="boot-demo" type="button">Start / resume tenant</button>
+      <button id="tick-schedules" class="secondary" type="button">Tick due schedules</button>
+      <button id="export-state" class="secondary" type="button">Export evidence JSON</button>
+      <button id="kill-switch" class="danger" type="button">Kill switch</button>
+    </div>
+    <p id="status" class="status" role="status" aria-live="polite">Pilot idle.</p>
+    <p id="storage-banner" class="hint">Pages preview only — labeled local/browser cache unless a Growth API base is configured. The hardened durable Postgres pilot is the Cursor hosted app at <a href="https://nova-growth-pilot.apps.grok.bot/">nova-growth-pilot.apps.grok.bot</a> (not this Pages URL).</p>
+  </section>
+
+  <section id="metrics" class="metrics" aria-label="Pilot metrics"></section>
+
+  <section class="grid" aria-label="Pilot workspace">
+    <article class="panel">
+      <h2>Consent-gated discovery</h2>
+      <form id="discover-form">
+        <label>Name <input name="name" required maxlength="120" placeholder="Jordan Lee"></label>
+        <label>Email <input name="email" type="email" required maxlength="254" placeholder="jordan@business.example"></label>
+        <label>Company <input name="company" maxlength="160" placeholder="Jordan Studio"></label>
+        <label class="check"><input name="consent" type="checkbox" required> Explicit consent (growth_pilot_v1)</label>
+        <button type="submit">Qualify lead</button>
+      </form>
+    </article>
+
+    <article class="panel">
+      <h2>CRM leads</h2>
+      <div class="table-wrap"><table id="leads-table"><thead><tr><th>Name</th><th>Company</th><th>State</th><th></th></tr></thead><tbody></tbody></table></div>
+    </article>
+
+    <article class="panel">
+      <h2>Two-hour schedules</h2>
+      <div class="row">
+        <button id="run-prospect" type="button">Run prospecting</button>
+        <button id="run-reply" type="button">Run reply</button>
+      </div>
+      <div class="table-wrap"><table id="schedules-table"><thead><tr><th>Window</th><th>Last</th><th>Next due</th></tr></thead><tbody></tbody></table></div>
+    </article>
+
+    <article class="panel">
+      <h2>Appointments calendar</h2>
+      <form id="book-form">
+        <label>Lead <select name="contact_id" id="book-contact" required></select></label>
+        <label>Start (local) <input name="starts_at" type="datetime-local" required></label>
+        <button type="submit">Book appointment</button>
+      </form>
+      <div id="calendar" class="calendar" aria-live="polite"></div>
+    </article>
+
+    <article class="panel">
+      <h2>Feedback &amp; retention</h2>
+      <form id="feedback-form">
+        <label>Lead <select name="contact_id" id="feedback-contact" required></select></label>
+        <label>Satisfaction (1–5) <input name="score" type="number" min="1" max="5" value="5" required></label>
+        <label>Comment <input name="comment" maxlength="500" placeholder="What worked?"></label>
+        <label class="check"><input name="repeat" type="checkbox"> Repeat-service intent</label>
+        <button type="submit">Save feedback</button>
+      </form>
+      <h3>Retention follow-ups</h3>
+      <div class="table-wrap"><table id="followups-table"><thead><tr><th>Lead</th><th>Due</th><th>Reason</th></tr></thead><tbody></tbody></table></div>
+    </article>
+
+    <article class="panel">
+      <h2>TEST offers ($49 / $99)</h2>
+      <div class="row">
+        <button id="run-audit49" type="button">Execute $49 audit TEST</button>
+        <button id="run-monthly99" type="button">Execute $99 monthly TEST</button>
+      </div>
+      <div class="table-wrap"><table id="acceptance-table"><thead><tr><th>Offer</th><th>Status</th><th>Key</th><th>When</th></tr></thead><tbody></tbody></table></div>
+    </article>
+
+    <article class="panel wide">
+      <h2>Activity history &amp; enterprise readback</h2>
+      <div id="activity" class="timeline" aria-live="polite"></div>
+      <p id="enterprise" class="hint"></p>
+    </article>
+  </section>
+</main>
+<footer class="shell">
+  <p>AMICOR HEALTH ISF LLC · Supervised Growth pilot</p>
+  <p class="hint">Commercial $49 / $99 pricing is authorized for LIVE checkout when safeguards pass. No phone/outreach spend. Uncontrolled automatic outreach stays off. VoiceLedger production is untouched.</p>
+</footer>
+<script src="./pilot.js" type="module"></script>
+</body>
+</html>
