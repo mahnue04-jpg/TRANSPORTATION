@@ -165,6 +165,12 @@ th { color: var(--muted); font-weight: 600; }
 footer { margin-top: 2rem; color: var(--muted); font-size: 0.85rem; }
 
 @media (max-width: 860px) {
+  .shell { padding: 1rem 0.85rem 2.5rem; }
   .panel, .panel.wide { grid-column: span 12; }
   .top { flex-direction: column; align-items: flex-start; }
+  .hero h1 { font-size: clamp(1.9rem, 9vw, 2.8rem); }
+  .actions { width: 100%; }
+  .actions button { flex: 1 1 auto; min-height: 2.75rem; }
+  table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .calendar { grid-template-columns: 1fr; }
 }

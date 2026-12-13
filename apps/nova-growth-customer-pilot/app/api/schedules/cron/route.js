@@ -37,8 +37,8 @@ export async function GET(request) {
   try {
     const schedules = await tickDueSchedulesAllOrgs({ force: false });
     const commerce = await runUnattendedCommerceMaintenance();
-    // Include Enterprise link evidence on every autonomous tick (safe metadata only).
-    const enterprise = await diagnoseEnterpriseLink({ pushOps: false }).catch((err) => ({
+    // Push ops + diagnose so Enterprise/Central stay bidirectional without an open browser.
+    const enterprise = await diagnoseEnterpriseLink({ pushOps: true }).catch((err) => ({
       error: String(err?.message || "enterprise_diagnose_failed").slice(0, 160),
     }));
     return Response.json(
@@ -46,9 +46,12 @@ export async function GET(request) {
         ...schedules,
         commerce,
         enterprise_link: enterprise,
+        token_reentry_required: false,
+        auth_source: "cursor_app_secrets",
         automatic_outreach_authorized: false,
         stripe_live_authorized: false,
         customer_charged: false,
+        simulated_results_as_live: false,
       },
       { headers: { "cache-control": "no-store" } },
     );

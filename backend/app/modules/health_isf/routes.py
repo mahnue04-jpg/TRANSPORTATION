@@ -1948,6 +1948,35 @@ def _build_enterprise_dashboard_payload(db: Session, organization_id: str) -> di
         # Enterprise board stays available even if Growth catalog probe fails.
         pass
 
+    try:
+        from app.core.nova.growth_enterprise_ops_report import get_ops_report  # type: ignore
+
+        ops = get_ops_report(organization_id)
+        if isinstance(ops, dict) and ops.get("report"):
+            report = ops.get("report") if isinstance(ops.get("report"), dict) else {}
+            nova_growth_commercial = {
+                **nova_growth_commercial,
+                "operations_linked": True,
+                "operations_received_at": ops.get("received_at"),
+                "operations": report,
+                "bidirectional": True,
+                # Echo Growth pilot owner-approval gates from the ops snapshot only.
+                "stripe_live_authorized": bool(report.get("stripe_live_authorized")),
+                "automatic_outreach_authorized": bool(report.get("automatic_outreach_authorized")),
+            }
+        else:
+            nova_growth_commercial = {
+                **nova_growth_commercial,
+                "operations_linked": False,
+                "bidirectional": False,
+            }
+    except Exception:
+        nova_growth_commercial = {
+            **nova_growth_commercial,
+            "operations_linked": False,
+            "bidirectional": False,
+        }
+
     return {
         "organization_id": organization_id,
         "generated_at": snapshot.get("generated_at") or now().isoformat(),

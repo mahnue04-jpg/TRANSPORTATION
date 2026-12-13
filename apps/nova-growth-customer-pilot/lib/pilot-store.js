@@ -309,7 +309,7 @@ const ENTERPRISE_DASHBOARD_FETCH_ATTEMPTS = 3;
  * Resolve a safe absolute HTTPS origin for central Health ISF probes.
  * Rejects relative/malformed bases (which produce fetch failures → "unreachable").
  */
-function resolveEnterpriseApiBase() {
+export function resolveEnterpriseApiBase() {
   const raw = (
     process.env.NOVA_ENTERPRISE_API_BASE ||
     process.env.NOVA_GROWTH_ENTERPRISE_API_BASE ||
@@ -1531,7 +1531,13 @@ export async function collapseExcessPendingFollowups(org) {
 }
 
 function resolveCentralApiBase() {
-  const raw = (process.env.NOVA_CENTRAL_API_BASE || "").trim().replace(/\/$/, "");
+  const raw = (
+    process.env.NOVA_CENTRAL_API_BASE ||
+    process.env.NOVA_CENTRAL_INTELLIGENCE_API_BASE ||
+    ""
+  )
+    .trim()
+    .replace(/\/$/, "");
   if (!raw) return "";
   try {
     const parsed = new URL(raw.includes("://") ? raw : `https://${raw}`);
@@ -1540,6 +1546,11 @@ function resolveCentralApiBase() {
     return "";
   }
   return "";
+}
+
+/** Alias for owner auth-status surfaces (same permanent App Secret base). */
+export function resolveEnterpriseApiBaseForStatus() {
+  return resolveEnterpriseApiBase();
 }
 
 export async function buildOpsReportPayload(org, dashLike = null) {
@@ -1560,11 +1571,15 @@ export async function buildOpsReportPayload(org, dashLike = null) {
     [org],
   );
   const taxonomy = dashLike?.prospect_taxonomy || (await summarizeProspectTaxonomy(org));
+  const fictional = Number(taxonomy?.fictional_or_demo || 0);
+  // Never count fictional/demo rows as genuine buyers in Enterprise reports.
+  const genuine = Math.max(0, Number(counts?.genuine_prospects || 0) - fictional);
   return {
     nci_lane: "growth.customer_pilot",
     organization_id: org,
-    genuine_prospects: counts?.genuine_prospects || 0,
-    demo_leads: counts?.demo_leads || 0,
+    genuine_prospects: genuine,
+    demo_leads: Math.max(Number(counts?.demo_leads || 0), fictional),
+    fictional_or_demo: fictional,
     qualified_buyers: taxonomy?.qualified_buyers || 0,
     verified_business_contacts: taxonomy?.verified_business_contacts || 0,
     followups_queued: counts?.followups_queued || 0,
@@ -1576,6 +1591,9 @@ export async function buildOpsReportPayload(org, dashLike = null) {
     customer_contacts_sent: counts?.followups_sent || 0,
     automatic_outreach_authorized: false,
     stripe_live_authorized: liveBillingAuthorized(),
+    simulated_results_as_live: false,
+    revenue_claims_require_settlement: true,
+    token_reentry_required: false,
     deploy_sha: DEPLOY_SHA,
     deploy_sha_short: DEPLOY_SHA_SHORT,
     reported_at: new Date().toISOString(),
