@@ -48,9 +48,11 @@ Unattended scheduler (does not use Grok Build private gate):
 - `GET/POST https://amicor-health-isf-py.onrender.com/api/enterprise/nova-growth/schedules/cron`
 - Returns JSON; stores an honest heartbeat (no invented buyers; LIVE Stripe and auto-outreach stay false).
 
-Remaining:
+Remaining (2026-12-13 ~1:12 PM CT):
 
-1. Deploy Health ISF from `main`, then hit the Render cron JSON route once.
+Live Render **has not auto-deployed**. Probe of unattended cron → **404**. `/api/health/live` still `deploy_branch=fix/creative-studio-restore-page-20261031` `deploy_commit=a8f452642719`. Git tip of that branch is **`532edd22`** (#673). **Owner must Manual Deploy `amicor-health-isf-py`** on that branch, then:
+
+1. Hit `GET .../api/enterprise/nova-growth/schedules/cron` → JSON `ok:true`.
 2. Self-check → `operations_linked:true`, `bidirectional:true`.
 3. Stripe checkout webhooks still need **nova-growth-pilot** set to **Public** (Grok Build).
 4. Keep LIVE Stripe and automatic outreach **off** unless owner explicitly authorizes.
