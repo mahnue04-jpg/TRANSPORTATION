@@ -39,20 +39,38 @@ SERVICE_SECRET_FILE_DIRS = (
 )
 
 
+# Invisible / copy-paste artifacts that must never participate in HMAC compare.
+_INVISIBLE_TOKEN_CHARS = (
+    "\ufeff",  # BOM
+    "\u200b",  # zero-width space
+    "\u200c",
+    "\u200d",
+    "\u2060",
+)
+# ASCII + typographic quotes commonly wrapped around secrets pasted from dashboards.
+_WRAPPING_QUOTE_CHARS = frozenset("\"'\u201c\u201d\u2018\u2019\u00ab\u00bb\u2039\u203a")
+
+
+def _strip_wrapping_quotes(value: str) -> str:
+    """Strip matching or mixed wrapping quotes from both ends (repeatable)."""
+    while len(value) >= 2 and value[0] in _WRAPPING_QUOTE_CHARS and value[-1] in _WRAPPING_QUOTE_CHARS:
+        value = value[1:-1].strip()
+    return value
+
+
 def normalize_service_token(raw: str | None) -> str:
     """Normalize opaque service tokens without exposing their values."""
     value = str(raw or "")
-    # Strip UTF-8 BOM and surrounding whitespace / wrapping quotes.
-    value = value.lstrip("\ufeff").strip()
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
-        value = value[1:-1].strip()
+    for ch in _INVISIBLE_TOKEN_CHARS:
+        value = value.replace(ch, "")
+    value = value.replace("\u00a0", " ").strip()
+    value = _strip_wrapping_quotes(value)
     # Secret managers / dashboards often embed CR/LF inside the value.
     # Opaque S2S tokens are single-line; drop CR/LF rather than rejecting the
     # entire configured secret (which previously surfaced as configured:false).
     if "\r" in value or "\n" in value:
         value = value.replace("\r", "").replace("\n", "").strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
-            value = value[1:-1].strip()
+        value = _strip_wrapping_quotes(value)
     # Reject remaining control characters that break HTTP headers / hmac.
     if any(ord(ch) < 32 for ch in value):
         return ""
@@ -154,7 +172,8 @@ def token_fingerprint(token: str) -> str:
     """Non-reversible short fingerprint for mismatch diagnostics (never the secret)."""
     if not token:
         return ""
-    return hashlib.sha256(token.encode("utf-8")).hexdigest()[:12]
+    value = normalize_service_token(token) or str(token)
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()[:12]
 
 
 def _normalize_org_id(raw: str | None) -> str:
