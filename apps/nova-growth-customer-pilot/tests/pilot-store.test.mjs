@@ -10,8 +10,10 @@ import {
   discoverPublicProspects,
   runWindow,
   saveFeedback,
+  sanitizeServiceTokenHeader,
   tickDueSchedulesAllOrgs,
   tickSchedules,
+  tokenFingerprint,
 } from "../lib/pilot-store.js";
 import { PERMITTED_PUBLIC_PROSPECTS } from "../lib/prospect-policy.js";
 
@@ -23,6 +25,15 @@ function identity(userId) {
     verified: true,
   };
 }
+
+test("S2S token sanitize strips typographic quotes to match Health ISF", () => {
+  const inner = "s2s-test-token-abcdef";
+  assert.equal(sanitizeServiceTokenHeader(`\u201c${inner}\u201d`).token, inner);
+  assert.equal(sanitizeServiceTokenHeader(`"${inner}'`).token, inner);
+  assert.equal(sanitizeServiceTokenHeader(`\u200b ${inner} \u00a0`).token, inner);
+  assert.equal(tokenFingerprint(`\u201c${inner}\u201d`), tokenFingerprint(inner));
+  assert.equal(sanitizeServiceTokenHeader(`\u201c${inner}\u201d`).token.length, inner.length);
+});
 
 test("commercial products catalog exposes both TEST offers", () => {
   const catalog = listCommercialProducts();

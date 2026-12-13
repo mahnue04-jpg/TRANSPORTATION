@@ -50,6 +50,14 @@ def test_normalize_strips_quotes_bom_and_embedded_crlf():
     assert normalize_service_token("abc-token\r\n") == "abc-token"
 
 
+def test_normalize_strips_curly_quotes_zwsp_and_mixed_wrappers():
+    inner = "s2s-test-token-abcdef"
+    assert normalize_service_token(f"\u201c{inner}\u201d") == inner
+    assert normalize_service_token(f"\"{inner}'") == inner
+    assert normalize_service_token(f"\u200b {inner} \u00a0") == inner
+    assert token_fingerprint(f"\u201c{inner}\u201d") == token_fingerprint(inner)
+
+
 def test_service_token_absent_returns_none(monkeypatch):
     monkeypatch.delenv("NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN", raising=False)
     monkeypatch.delenv("NOVA_ENTERPRISE_SERVICE_TOKEN", raising=False)
