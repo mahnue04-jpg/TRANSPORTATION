@@ -92,3 +92,56 @@ Update the **value** of `NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN` at [Apps → App 
 
 Owner console still reported `provided_len:154` / fingerprint `f8f436d15dce` vs expected `82cf91ee4bcb` after quote normalize shipped. Quote stripping alone was insufficient for residual wrappers (brackets/braces/parens/backticks/JSON-string encoding). Growth `resolveAlignedServiceToken` now peels small edge artifacts when auth-metadata `expected_len` is known and prefers the fingerprint match. No Render rotate; App Secret value edit only if peel still cannot match.
 
+## Binding scope / deployment investigation — 2026-12-13 23:55 UTC (5:55 PM CT)
+
+Only normalized lengths, fingerprints, binding sources and deployment identifiers are recorded. No secret values were read: the agent VM holds no Growth, Enterprise or Render credentials.
+
+### Deployment identifiers
+
+| Component | Identifier | Source |
+| --- | --- | --- |
+| Growth live (`nova-growth-pilot`, private) | commit `1886e2bd4035`, deploy marker `06336d59de4d` (edge peel included) | Grok Build publish-live notice ~23:29 UTC |
+| Health ISF Render (`amicor-health-isf-py`) | `deploy_commit 614dd83b632d` (PR #676 merge), `deploy_branch fix/creative-studio-restore-page-20261031` | public `/api/health/live` |
+| PR #676 | merged into `fix/creative-studio-restore-page-20261031` (the Render deploy branch) | GitHub |
+| PR #677 (`99934ad5`) and the edge-peel commit `06336d59` | merged into `main`, **not** on the Render deploy branch | `git merge-base` |
+
+Health ISF at `614dd83b` normalizes only BOM, zero-width characters, NBSP, CR/LF and wrapping quotes, then requires an exact length plus an HMAC match. The ISF-side normalize additions in #677 and `06336d59` are not deployed. **That is not the cause**: Growth tries a superset of those normalizations, plus the edge peel, against ISF's published fingerprint. If any variant matched, Growth would send the exact 152-character token, which `614dd83b` accepts. A Render redeploy is not required for auth.
+
+### Token binding scope and precedence
+
+| Name | Growth app binding | Runtime precedence in Growth | Health ISF |
+| --- | --- | --- | --- |
+| `NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN` | Bound, personal secret, single owner (no team duplicate, so no ambiguity) | Primary candidate | Primary env; `env_key_present:true`, `token_source_kind:environment`, normalized **len 152 / fp `82cf91ee4bcb`** |
+| `NOVA_ENTERPRISE_SERVICE_TOKEN` | **Not bound**; no App Secret of this name exists for the user | Fallback candidate, used only if set; it is tried and fingerprint-checked as well | Secondary env name (only read if the primary is absent) |
+
+There is no conflicting Growth binding: only one token name reaches the app. A stale host variable under the fallback name could not cause the mismatch either, because Growth would fingerprint-check it and use it only if it matched.
+
+### Health ISF self-check (public, ISF uses its own Render token)
+
+`GET /api/enterprise/nova-growth/self-check` returned **HTTP 200**, `ok:true`, `nova_growth.connected:true`, org `AMICOR-DEFAULT`, `operations_linked:false`, `bidirectional:false`, `ops_report_present:false`, `deploy_sha_short:null`. Health ISF's own auth path is healthy. **Health ISF has never received a Growth ops report**, so no authenticated Growth request has ever succeeded. The Health ISF unattended tick was deliberately not triggered: it would store an ISF-generated snapshot, not an authentic Growth report.
+
+### Findings
+
+1. **Incorrect secret value (most likely root cause).** The owner's `154 / f8f436d15dce` reading came from the `nova-enterprise-auth` console, which reads the same personal App Secret. Both apps report the same normalized value, so the divergence lives in the personal App Secret value itself, not in per-app injection, precedence or Render deployment. The edge peel covers any two extra characters at either end; if the live Growth panel (`1886e2bd`) still shows `service_token_provided_len:154` with a `service_token_resolve_label` that does not end in `:edge_L_R`, the stored value differs from Render beyond its edges (or is a different token), and only a value correction fixes it.
+2. **Edge peel in production: deployed, runtime outcome unobserved.** The live build is `1886e2bd` per the publish notice. The app is private, so the agent VM sees only the Cursor sign-in page, and the panel's `service_token_resolve_label`, `fingerprint_match` and `probe_status` require the signed-in owner.
+3. **Authentic scheduled ops report is blocked by Private visibility.** Growth's `*/15` `/api/schedules/cron` pushes ops reports after re-aligning the token, but every unauthenticated request to a private app gets the Cursor sign-in page (see `FINAL_PRODUCTION_ACCEPTANCE.md`). Scheduled delivery needs the owner to set the app to Public (the machine routes stay guarded by `CRON_SECRET` / Stripe signature), **and** a correct token value.
+
+### Acceptance (required: all pass)
+
+| Criterion | Status |
+| --- | --- |
+| Health ISF auth-metadata len 152 / fp `82cf91ee4bcb` | PASS |
+| Health ISF self-check HTTP 200 (ISF's own token) | PASS |
+| Growth → ISF dashboard HTTP 200 | **NOT MET**: no evidence of a successful Growth request; last owner reading was a 154 / `f8f436d15dce` mismatch |
+| `fingerprint_match:true` | **NOT MET** |
+| `operations_linked:true` | **FAIL** (ISF self-check `false`) |
+| `bidirectional:true` | **FAIL** (ISF self-check `false`) |
+| Authentic scheduled ops report | **FAIL** (`ops_report_present:false`; cron blocked by Private visibility) |
+| No credential exposure / rotation / outreach / billing change / spend | PASS |
+
+### Owner actions (agent cannot perform: the tools bind names only and cannot set values or visibility)
+
+1. Signed in, open the Growth Enterprise status on `1886e2bd` and note `service_token_resolve_label`, `service_token_raw_len`, `service_token_provided_len`, `fingerprint_match`, `probe_status`.
+2. If not matched: at [Apps → App Secrets](https://cursor.com/dashboard/apps/security/secrets), edit the **value** of the personal `NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN` to the exact Render `amicor-health-isf-py` value (len 152, fp `82cf91ee4bcb`), then press **Apply**. Do not rotate Render, and do not paste the value into chat. This also fixes `nova-enterprise-auth`, which shares the secret.
+3. For an authentic scheduled ops report, set `nova-growth-pilot` to **Public** in Publish Settings (or accept owner-triggered reports from the signed-in dashboard instead), then confirm Health ISF `growth_ops_echo.ops_report_present:true` with `deploy_sha_short:06336d59de4d`, and self-check `operations_linked` / `bidirectional` `true`.
+
