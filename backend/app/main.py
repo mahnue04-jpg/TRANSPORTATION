@@ -679,6 +679,117 @@ def enterprise_nova_growth_auth_metadata(db: Session = Depends(get_db)):
     return service_auth_metadata(db)
 
 
+@app.get("/api/enterprise/nova-growth/self-check")
+def enterprise_nova_growth_self_check(db: Session = Depends(get_db)):
+    """Server-side S2S verification using the process env token (never returned)."""
+    from fastapi.responses import JSONResponse
+    from starlette.requests import Request as StarletteRequest
+
+    from app.core.nova.growth_enterprise_s2s import (  # type: ignore
+        SERVICE_HEADER,
+        expected_nova_growth_service_token,
+        resolve_service_org_diagnostics,
+        service_auth_metadata,
+        try_nova_growth_service_user,
+    )
+    from app.modules.health_isf.routes import _build_enterprise_dashboard_payload  # type: ignore
+
+    meta = service_auth_metadata(db)
+    org_diag = resolve_service_org_diagnostics(db)
+    dependency_audit = {
+        "service_token_configured": bool(meta.get("configured")),
+        "service_token_normalize_ok": meta.get("normalize_status") == "ok",
+        "organization_resolved": bool(org_diag.get("resolved")),
+        "organization_source": org_diag.get("resolution_source"),
+        "ops_report_present": bool((meta.get("growth_ops_echo") or {}).get("ops_report_present")),
+        "enterprise_grants_growth_stripe_live": False,
+        "enterprise_grants_automatic_outreach": False,
+    }
+    token = expected_nova_growth_service_token()
+    if not token:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "ok": False,
+                "http_equivalent": 503,
+                "code": "service_token_not_configured",
+                "service_auth": meta,
+                "org_scope": org_diag,
+                "dependency_audit": dependency_audit,
+            },
+        )
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "https",
+        "path": "/api/enterprise/dashboard",
+        "raw_path": b"/api/enterprise/dashboard",
+        "query_string": b"",
+        "headers": [(SERVICE_HEADER.lower().encode(), token.encode("utf-8"))],
+        "client": ("127.0.0.1", 0),
+        "server": ("amicor-health-isf-py.onrender.com", 443),
+    }
+    request = StarletteRequest(scope)
+    try:
+        service_user = try_nova_growth_service_user(request, db)
+    except HTTPException as exc:
+        detail = exc.detail if isinstance(exc.detail, dict) else {"detail": str(exc.detail)}
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={
+                "ok": False,
+                "http_equivalent": exc.status_code,
+                "code": detail.get("code") if isinstance(detail, dict) else "service_auth_failed",
+                "detail": detail if isinstance(detail, dict) else {"message": str(detail)},
+                "service_auth": meta,
+                "org_scope": org_diag,
+                "dependency_audit": dependency_audit,
+            },
+        )
+
+    if service_user is None:
+        return JSONResponse(
+            status_code=401,
+            content={
+                "ok": False,
+                "http_equivalent": 401,
+                "code": "service_auth_unavailable",
+                "service_auth": meta,
+                "org_scope": org_diag,
+                "dependency_audit": dependency_audit,
+            },
+        )
+
+    payload = _build_enterprise_dashboard_payload(db, service_user.organization_id)
+    nova_growth = payload.get("nova_growth") if isinstance(payload, dict) else None
+    if not isinstance(nova_growth, dict):
+        nova_growth = {}
+    dependency_audit["dashboard_payload_ok"] = True
+    dependency_audit["nova_growth_connected"] = bool(nova_growth.get("connected"))
+    dependency_audit["operations_linked"] = bool(nova_growth.get("operations_linked"))
+    dependency_audit["bidirectional"] = bool(nova_growth.get("bidirectional"))
+    return {
+        "ok": True,
+        "http_equivalent": 200,
+        "auth_mode": "nova_growth_service_token",
+        "organization_id_present": bool(service_user.organization_id),
+        "org_scope": {**org_diag, "resolved": True},
+        "service_auth": meta,
+        "dependency_audit": dependency_audit,
+        "nova_growth": {
+            "connected": bool(nova_growth.get("connected")),
+            "bidirectional": bool(nova_growth.get("bidirectional")),
+            "operations_linked": bool(nova_growth.get("operations_linked")),
+            "stripe_live_authorized": False,
+            "automatic_outreach_authorized": False,
+        },
+        "token_reentry_required": False,
+    }
+
+
 @app.get("/api/health/readiness", tags=["health"])
 def health_readiness():
     """

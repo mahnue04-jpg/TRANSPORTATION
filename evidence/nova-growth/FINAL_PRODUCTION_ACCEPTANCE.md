@@ -8,7 +8,7 @@ America/Chicago — 2026-12-13 (continuation)
 | --- | --- |
 | Pilot `npm test` | **70/70 PASS** |
 | `next build` | **PASS** (prior tip); re-verified on continuation |
-| Land-on-main PR | https://github.com/mahnue04-jpg/TRANSPORTATION/pull/670 tip `6122cdd0` (`cursor/nova-growth-accept-main-8d4b` → `main`) — **CI green, MERGEABLE** |
+| Land-on-main PR | https://github.com/mahnue04-jpg/TRANSPORTATION/pull/670 (`cursor/nova-growth-accept-main-8d4b` → `main`) — **CI green, MERGEABLE**; bidirectional dashboard + self-check on accept branch |
 | Superseded tip PR | #669 (`cursor/nova-growth-complete-8d4b`) retained for commerce-foundation stack only |
 
 ## Production probes (continuation session)
