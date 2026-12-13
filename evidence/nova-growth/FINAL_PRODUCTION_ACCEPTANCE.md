@@ -39,7 +39,7 @@ America/Chicago — 2026-12-13 (continuation)
 Completed this session:
 
 1. **Merged #670** → `main` at `313c1b09` (pilot + Enterprise S2S + `nova_growth` ops panel/self-check).
-2. **Republish submitted** for `nova-growth-pilot` from `main` `568789b3` (deploy-meta refresh; App Secrets bound).
+2. **Republish submitted** for `nova-growth-pilot` from `main` — latest tip `b2af79fa` (forced deploy-meta bump after first publish reported “already up to date” while live still served HTML shell).
 3. Local probe: `/api/schedules/cron` returns **JSON** (`cron_unauthorized`), not HTML — confirms handler + `public_paths` in repo.
 
 Remaining to pass (live):
