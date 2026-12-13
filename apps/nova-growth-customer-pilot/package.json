@@ -1,0 +1,28 @@
+{
+  "name": "nova-growth-pilot",
+  "version": "1.0.0",
+  "description": "",
+  "main": "pilot.js",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 --test-force-exit tests/*.test.mjs",
+    "dev": "next dev -H 127.0.0.1 -p 4310",
+    "build": "node scripts/write-deploy-meta.mjs && next build && node scripts/migrate.mjs",
+    "start": "next start -H 127.0.0.1 -p 4310"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "private": "true",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "next": "^15.5.29",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "stripe": "^23.3.0"
+  }
+}
