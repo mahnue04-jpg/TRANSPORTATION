@@ -2632,13 +2632,22 @@ class CreativeStudioService(ShortDramaMixin):
             "owner_review_required": True,
         }
 
-    def render_walking_commercial_30s(self, owner_id: str, project_id: str) -> dict[str, Any]:
+    def render_walking_commercial_30s(
+        self, owner_id: str, project_id: str, *, organization_id: str | None = None
+    ) -> dict[str, Any]:
         """Back-compat: 30s free walking commercial."""
-        return self.render_walking_commercial(owner_id, project_id, duration_seconds=30)
+        return self.render_walking_commercial(
+            owner_id, project_id, duration_seconds=30, organization_id=organization_id
+        )
 
     @serialized_media
     def render_walking_commercial(
-        self, owner_id: str, project_id: str, *, duration_seconds: int = 30
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        duration_seconds: int = 30,
+        organization_id: str | None = None,
     ) -> dict[str, Any]:
         """15/30/60s H.264/AAC walking talking commercial. No paid provider spend."""
         from app.core.nova.creative_studio.click_destinations import replacement_pack
@@ -2748,7 +2757,7 @@ class CreativeStudioService(ShortDramaMixin):
         )
         try:
             store_creative_ops_report(
-                "AMICOR-DEFAULT",
+                organization_id,
                 {
                     **build_creative_status_strip(),
                     "last_job": job.as_dict(),

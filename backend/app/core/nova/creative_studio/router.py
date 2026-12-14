@@ -1686,7 +1686,12 @@ def assemble_walking_commercial_30s(
     """30s walking talking commercial (H.264/AAC). No paid provider charges."""
     _require_owner(user)
     try:
-        return get_service(db).render_walking_commercial(user.user_id, project_id, duration_seconds=30)
+        return get_service(db).render_walking_commercial(
+            user.user_id,
+            project_id,
+            duration_seconds=30,
+            organization_id=user.organization_id,
+        )
     except CreativeStudioError as exc:
         _raise(exc)
         raise
@@ -1707,6 +1712,7 @@ def assemble_walking_commercial(
             user.user_id,
             project_id,
             duration_seconds=int(body.duration_seconds or 30),
+            organization_id=user.organization_id,
         )
     except CreativeStudioError as exc:
         _raise(exc)

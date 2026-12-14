@@ -23,36 +23,55 @@ def _persist_path() -> Path:
     return Path(tempfile.gettempdir()) / "nova_creative_ops_status.json"
 
 
-def store_creative_ops_report(organization_id: str, report: dict[str, Any]) -> dict[str, Any]:
+def _read_records(path: Path) -> dict[str, dict[str, Any]]:
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    if "report" in data and isinstance(data.get("organization_id"), str):
+        stored_org = str(data.get("organization_id") or "").strip()
+        return {stored_org: data} if stored_org else {}
+    return {
+        str(k).strip(): v
+        for k, v in data.items()
+        if str(k).strip() and isinstance(v, dict) and isinstance(v.get("report"), dict)
+    }
+
+
+def store_creative_ops_report(organization_id: str | None, report: dict[str, Any]) -> dict[str, Any]:
     path = _persist_path()
     path.parent.mkdir(parents=True, exist_ok=True)
+    org_id = (
+        str(organization_id or "").strip()
+        or str(os.getenv("AMICOR_DEFAULT_ORG_ID") or "AMICOR-DEFAULT").strip()
+        or "AMICOR-DEFAULT"
+    )
     payload = {
-        "organization_id": str(organization_id),
+        "organization_id": org_id,
         "received_at": datetime.now(timezone.utc).isoformat(),
         "report": report,
         "source": "nova_creative_studio",
     }
+    records = _read_records(path)
+    records[org_id] = payload
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
+    tmp.write_text(json.dumps(records, indent=2, sort_keys=True), encoding="utf-8")
     tmp.replace(path)
     return payload
 
 
 def get_creative_ops_report(organization_id: str | None = None) -> dict[str, Any] | None:
-    path = _persist_path()
-    if not path.is_file():
-        return None
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
-        return None
-    if not isinstance(data, dict):
+    records = _read_records(_persist_path())
+    if not records:
         return None
     requested_org = str(organization_id or "").strip()
-    stored_org = str(data.get("organization_id") or "").strip()
-    if requested_org and stored_org != requested_org:
-        return None
-    return data
+    if requested_org:
+        return records.get(requested_org)
+    return max(records.values(), key=lambda row: str(row.get("received_at") or ""))
 
 
 def build_creative_status_strip(*, media: dict[str, Any] | None = None) -> dict[str, Any]:

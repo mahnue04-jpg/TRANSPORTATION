@@ -1790,8 +1790,7 @@
       typeof payload[packageKey] === "object" &&
       !Array.isArray(payload[packageKey])
     ) {
-      body = Object.assign({ project_id: activeProjectId }, payload);
-      if (!body.project_id) body.project_id = activeProjectId;
+      body = Object.assign({}, payload, { project_id: activeProjectId });
     } else {
       body = { project_id: activeProjectId };
       body[packageKey] = payload;
