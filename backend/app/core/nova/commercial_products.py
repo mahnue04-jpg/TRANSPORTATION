@@ -108,7 +108,7 @@ def _assignment_progress(db: Session, organization_id: str) -> dict[str, Any]:
     open_handoffs = sum(
         by_status.get(status, 0) for status in ("open", "acknowledged", "pending")
     )
-    awaiting = 0
+    awaiting: int | None = None
     try:
         awaiting = (
             db.query(GaWorkflowRun)
@@ -119,8 +119,8 @@ def _assignment_progress(db: Session, organization_id: str) -> dict[str, Any]:
             .count()
         )
     except Exception:  # noqa: BLE001
-        awaiting = 0
-    notes_with_text = 0
+        awaiting = None
+    notes_with_text: int | None = None
     try:
         from app.core.nova.growth_agent.models import GaContact
 
@@ -134,7 +134,7 @@ def _assignment_progress(db: Session, organization_id: str) -> dict[str, Any]:
             .count()
         )
     except Exception:  # noqa: BLE001
-        notes_with_text = 0
+        notes_with_text = None
     return {
         "open_handoffs": open_handoffs,
         "handoffs_by_status": by_status,
@@ -142,7 +142,7 @@ def _assignment_progress(db: Session, organization_id: str) -> dict[str, Any]:
         "workflow_runs_awaiting_approval": awaiting,
         "leads_with_owner_notes": notes_with_text,
         "synthetic": False,
-        "verified_records": True,
+        "verified_records": awaiting is not None and notes_with_text is not None,
     }
 
 
@@ -159,6 +159,9 @@ def _durable_growth_records(db: Session, organization_id: str) -> dict[str, Any]
         svc = GrowthAgentService(db)
         analytics = svc.analytics(organization_id, days=30)
         health = svc.health(organization_id)
+        assignments_verified = isinstance(assignments, dict) and bool(
+            assignments.get("verified_records")
+        )
         return {
             "source": "durable_postgres_or_sqlite",
             "analytics": analytics,
@@ -171,7 +174,7 @@ def _durable_growth_records(db: Session, organization_id: str) -> dict[str, Any]
             "assignments": assignments,
             "billed": False,
             "is_attribution": False,
-            "verified_records": True,
+            "verified_records": assignments_verified,
         }
     except Exception:  # noqa: BLE001 — still surface assignment progress when available
         if assignments is None:
@@ -183,7 +186,7 @@ def _durable_growth_records(db: Session, organization_id: str) -> dict[str, Any]
             "assignments": assignments,
             "billed": False,
             "is_attribution": False,
-            "verified_records": True,
+            "verified_records": False,
         }
 
 
@@ -217,6 +220,11 @@ def commercial_products_report(
     if durable is not None:
         growth_block["durable_customer_records"] = durable
         growth_block["source"] = "nova.growth_agent durable records + nova_event_bus"
+    durable_verified = (
+        durable is not None and bool(durable.get("verified_records"))
+        if db is not None
+        else True
+    )
     return {
         "organization_id": organization_id,
         "generated_at": utc_now_iso(),
@@ -238,5 +246,5 @@ def commercial_products_report(
             "VoiceLedger events appear only when NOVA_NCI_REPORT_PATH is set on the validation host.",
             "Commercial sale remains BLOCKED until separate owner approvals.",
         ],
-        "verified": True,
+        "verified": durable_verified,
     }

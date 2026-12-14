@@ -12,12 +12,19 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Lock
 from typing import Any
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX fallback
+    fcntl = None  # type: ignore[assignment]
 
 _LOCK = Lock()
 _REPORTS: dict[str, dict[str, Any]] = {}
@@ -64,33 +71,58 @@ def _sanitize(value: Any, *, depth: int = 0) -> Any:
     return str(value)[:_MAX_STRING]
 
 
+@contextmanager
+def _file_lock(path: Path) -> Iterator[None]:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = path.with_name(f"{path.name}.lock")
+    with open(lock_path, "a+", encoding="utf-8") as lock_file:
+        if fcntl is not None:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if fcntl is not None:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+
+
+def _read_persisted_strict(path: Path) -> dict[str, dict[str, Any]]:
+    """Load persisted reports from disk; raise OSError on IO/parse failure so we never wipe."""
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return {}
+    try:
+        data = json.loads(raw)
+    except (json.JSONDecodeError, TypeError, ValueError) as exc:
+        raise OSError("Growth report store is unreadable or corrupted") from exc
+    if not isinstance(data, dict):
+        raise OSError("Growth report store is not a JSON object")
+    cleaned: dict[str, dict[str, Any]] = {}
+    for key, value in list(data.items())[:200]:
+        if isinstance(value, dict) and value.get("organization_id"):
+            cleaned[str(key)] = value
+    return cleaned
+
+
 def _load_persisted() -> None:
     path = _persist_path()
     try:
-        if not path.is_file():
-            return
-        raw = path.read_text(encoding="utf-8")[:_MAX_BYTES]
-        data = json.loads(raw)
-        if not isinstance(data, dict):
-            return
-        cleaned: dict[str, dict[str, Any]] = {}
-        for key, value in list(data.items())[:200]:
-            if isinstance(value, dict) and value.get("organization_id"):
-                cleaned[str(key)] = value
-        with _LOCK:
-            _REPORTS.update(cleaned)
-    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+        cleaned = _read_persisted_strict(path)
+    except OSError:
         return
+    with _LOCK:
+        _REPORTS.clear()
+        _REPORTS.update(cleaned)
 
 
-def _save_persisted(rows: dict[str, dict[str, Any]]) -> None:
-    """Caller holds _LOCK. Never acknowledge a snapshot we cannot reload."""
-    path = _persist_path()
+def _save_persisted(rows: dict[str, dict[str, Any]], *, path: Path | None = None) -> None:
+    """Caller holds _LOCK and _file_lock. Never acknowledge a snapshot we cannot reload."""
+    target = path or _persist_path()
     payload = json.dumps(rows, separators=(",", ":"), allow_nan=False).encode()
     if len(payload) > _MAX_BYTES or len(rows) > 200:
         raise OSError("Growth report store capacity exceeded")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with NamedTemporaryFile(dir=path.parent, delete=False) as f:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(dir=target.parent, delete=False) as f:
         tmp = Path(f.name)
         try:
             f.write(payload)
@@ -100,8 +132,8 @@ def _save_persisted(rows: dict[str, dict[str, Any]]) -> None:
             tmp.unlink(missing_ok=True)
             raise
     try:
-        tmp.replace(path)
-        fd = os.open(path.parent, os.O_RDONLY)
+        tmp.replace(target)
+        fd = os.open(target.parent, os.O_RDONLY)
         try:
             os.fsync(fd)
         finally:
@@ -141,25 +173,41 @@ def store_ops_report(org_id: str, payload: dict[str, Any] | None) -> dict[str, A
         "source": "nova_growth_pilot_s2s",
         "durable": True,
     }
+    path = _persist_path()
     with _LOCK:
-        _save_persisted({**_REPORTS, org: record})
-        _REPORTS[org] = record
+        with _file_lock(path):
+            existing = _read_persisted_strict(path)
+            merged = {**existing, org: record}
+            _save_persisted(merged, path=path)
+            _REPORTS.clear()
+            _REPORTS.update(merged)
     return deepcopy(record)
+
+
+def _current_reports_snapshot() -> dict[str, dict[str, Any]]:
+    path = _persist_path()
+    with _LOCK:
+        try:
+            if path.is_file():
+                fresh = _read_persisted_strict(path)
+                _REPORTS.clear()
+                _REPORTS.update(fresh)
+        except OSError:
+            pass
+        return deepcopy(_REPORTS)
 
 
 def get_ops_report(org_id: str | None) -> dict[str, Any] | None:
     org = str(org_id or "").strip()
     if not org:
         return None
-    with _LOCK:
-        row = _REPORTS.get(org)
-        return deepcopy(row) if row else None
+    row = _current_reports_snapshot().get(org)
+    return row if row else None
 
 
 def latest_ops_authorization_echo() -> dict[str, Any]:
     """Safe Growth authorization echoes from the newest ops report (no secrets)."""
-    with _LOCK:
-        rows = list(_REPORTS.values())
+    rows = list(_current_reports_snapshot().values())
     if not rows:
         return {
             "ops_report_present": False,

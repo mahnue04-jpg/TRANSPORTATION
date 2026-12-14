@@ -268,16 +268,6 @@ def _resolve_service_org_id_detailed(
             by_code = {str(getattr(c, "code", "") or ""): c for c in candidates}
             chosen = by_code.get("AMICOR-DEFAULT") or candidates[0]
             return str(chosen.id), "health_isf_amicor_code", str(getattr(chosen, "code", "") or None)
-
-        # Fall back to the oldest active Health ISF organization (no create).
-        row = (
-            db.query(HealthISFOrganization)
-            .filter(HealthISFOrganization.is_active.is_(True))
-            .order_by(HealthISFOrganization.created_at.asc())
-            .first()
-        )
-        if row is not None and getattr(row, "id", None):
-            return str(row.id), "health_isf_oldest_active", getattr(row, "code", None)
     except Exception:
         return None, "lookup_error", None
     return None, "none", None
