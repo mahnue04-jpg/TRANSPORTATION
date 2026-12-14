@@ -3070,6 +3070,8 @@ class CreativeStudioService(ShortDramaMixin):
             "click_destination": click,
             "lip_sync": False,
             "render_mode": "offline_montage_not_lipsync",
+            "pipeline": rendered["pipeline"],
+            "commercial_complete": False,
             "license_status": narration.get("license_status") or "AMBER",
             "commercial_use": narration.get("commercial_use") or "",
             "paid_provider_charges": False,
