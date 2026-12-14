@@ -222,14 +222,13 @@ export async function dashboard(identity) {
     : "pglite_local_sample";
   const [leadKinds] = await sql(
     `select
-      (select count(*)::int from pilot_leads where org_id=$1 and is_synthetic=true) as demo_leads,
-      (select count(*)::int from pilot_leads where org_id=$1 and is_synthetic=false) as genuine_leads,
       (select count(*)::int from pilot_followups where org_id=$1 and status='scheduled') as followups_queued,
       (select count(*)::int from pilot_followups where org_id=$1 and status='sent') as followups_sent
     `,
     [org],
   );
-  const taxonomy = await summarizeProspectTaxonomy(org, leads);
+  // The UI lead list is paginated. Count the full tenant for both cards and reports.
+  const taxonomy = await summarizeProspectTaxonomy(org);
   const enterprise = await probeEnterpriseReadback();
   let enterprise_ops_push = null;
   try {
@@ -247,8 +246,8 @@ export async function dashboard(identity) {
     deploy_built_at: DEPLOY_BUILT_AT,
     metrics: {
       ...metrics,
-      demo_leads: leadKinds?.demo_leads || 0,
-      genuine_leads: leadKinds?.genuine_leads || 0,
+      demo_leads: taxonomy.fictional_or_demo,
+      genuine_leads: taxonomy.genuine_prospects,
       followups_queued: leadKinds?.followups_queued || 0,
       followups_sent: leadKinds?.followups_sent || 0,
       customer_contact_authorized: false,
@@ -690,6 +689,7 @@ async function summarizeProspectTaxonomy(org, leadRows = null) {
     qualified_buyers: qualifiedBuyers,
     outreach_consent: outreachConsent,
     placeholder_emails_rejected_from_contactable: placeholderRejected,
+    genuine_prospects: rows.length - fictional,
     fictional_or_demo: fictional,
     contactable_excludes_example_domains: true,
   };
@@ -1836,8 +1836,6 @@ export function resolveEnterpriseApiBaseForStatus() {
 export async function buildOpsReportPayload(org, dashLike = null) {
   const [counts] = await sql(
     `select
-      (select count(*)::int from pilot_leads where org_id=$1 and is_synthetic=false) as genuine_prospects,
-      (select count(*)::int from pilot_leads where org_id=$1 and is_synthetic=true) as demo_leads,
       (select count(*)::int from pilot_followups where org_id=$1 and status='scheduled') as followups_queued,
       (select count(*)::int from pilot_followups where org_id=$1 and status='sent') as followups_sent,
       (select count(*)::int from pilot_appointments where org_id=$1 and status <> 'cancelled') as appointments,
@@ -1850,15 +1848,16 @@ export async function buildOpsReportPayload(org, dashLike = null) {
     `select window_kind, enabled, next_due_at from pilot_schedules where org_id=$1 order by window_kind`,
     [org],
   );
-  const taxonomy = dashLike?.prospect_taxonomy || (await summarizeProspectTaxonomy(org));
-  const fictional = Number(taxonomy?.fictional_or_demo || 0);
-  // Never count fictional/demo rows as genuine buyers in Enterprise reports.
-  const genuine = Math.max(0, Number(counts?.genuine_prospects || 0) - fictional);
+  // Synthetic and policy-identified demo records overlap. Classify each lead once.
+  const taxonomy = Number.isInteger(dashLike?.prospect_taxonomy?.genuine_prospects)
+    ? dashLike.prospect_taxonomy
+    : await summarizeProspectTaxonomy(org);
+  const fictional = taxonomy.fictional_or_demo;
   return {
     nci_lane: "growth.customer_pilot",
     organization_id: org,
-    genuine_prospects: genuine,
-    demo_leads: Math.max(Number(counts?.demo_leads || 0), fictional),
+    genuine_prospects: taxonomy.genuine_prospects,
+    demo_leads: fictional,
     fictional_or_demo: fictional,
     qualified_buyers: taxonomy?.qualified_buyers || 0,
     verified_business_contacts: taxonomy?.verified_business_contacts || 0,
