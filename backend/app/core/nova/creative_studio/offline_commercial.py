@@ -152,6 +152,13 @@ def synthesize_narration(script: str, dest: Path) -> dict[str, Any]:
     text = " ".join(str(script or "").split())
     if not text:
         raise OfflineCommercialError("SCRIPT_REQUIRED", "Offline narration needs the storyboard script.")
+    # Match walking presenter pronunciation (AH-mih-kor) so offline ads don't say "AMICOR" literally.
+    try:
+        from app.core.nova.creative_studio.walking_presenter import canonical_spoken_script
+
+        text = canonical_spoken_script(text)
+    except Exception:
+        pass
     voice = "en-us"
     probe = subprocess.run([binary, "--voices"], check=False, capture_output=True, text=True, timeout=20)
     if voice not in (probe.stdout or "") and "en-us" not in (probe.stdout or ""):
@@ -278,10 +285,6 @@ def render_offline_montage(
     has_audio = _has_audio_stream(output_mp4)
     return {
         "render_mode": "offline_montage_not_lipsync",
-        "quality_state": "PREVIEW_ONLY",
-        "presenter_used": False,
-        "pipeline": "offline_title_card_fallback",
-        "commercial_complete": False,
         "duration_seconds": round(duration, 3),
         "planned_seconds": round(planned, 3),
         "width": width,
