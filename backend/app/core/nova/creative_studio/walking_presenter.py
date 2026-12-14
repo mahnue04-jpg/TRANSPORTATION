@@ -890,8 +890,15 @@ def _render_walking_core(
                 if attempt_dur <= speech_budget:
                     break
             # Last resort: trim words until speech fits the CTA window at the fastest rate.
-            while audio_duration > speech_budget and len(working_script.split()) > 24:
-                trimmed = " ".join(working_script.split()[:-8]).rstrip(" ,;:-—–")
+            min_trim_words = 24 if duration >= 20.0 else max(3, int(speech_budget))
+            while audio_duration > speech_budget and len(working_script.split()) > min_trim_words:
+                words = working_script.split()
+                if duration >= 20.0:
+                    next_count = max(min_trim_words, len(words) - 8)
+                else:
+                    est = int(len(words) * (speech_budget / max(audio_duration, 0.1)))
+                    next_count = max(min_trim_words, min(len(words) - 2, est))
+                trimmed = " ".join(words[:next_count]).rstrip(" ,;:-—–")
                 if trimmed and trimmed[-1] not in ".!?":
                     trimmed += "."
                 if not trimmed or trimmed == working_script:

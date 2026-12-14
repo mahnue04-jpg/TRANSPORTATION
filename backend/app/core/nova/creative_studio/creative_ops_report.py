@@ -9,9 +9,17 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX fallback
+    fcntl = None  # type: ignore[assignment]
+
+_STORE_LOCK = threading.Lock()
 
 
 def _persist_path() -> Path:
@@ -56,11 +64,40 @@ def store_creative_ops_report(organization_id: str | None, report: dict[str, Any
         "report": report,
         "source": "nova_creative_studio",
     }
-    records = _read_records(path)
-    records[org_id] = payload
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(records, indent=2, sort_keys=True), encoding="utf-8")
-    tmp.replace(path)
+    lock_path = path.with_suffix(path.suffix + ".lock")
+    with _STORE_LOCK:
+        with lock_path.open("a+", encoding="utf-8") as lock_file:
+            if fcntl is not None:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+            try:
+                records = _read_records(path)
+                records[org_id] = payload
+                serialized = json.dumps(records, indent=2, sort_keys=True)
+                tmp_path: str | None = None
+                try:
+                    with tempfile.NamedTemporaryFile(
+                        mode="w",
+                        encoding="utf-8",
+                        dir=path.parent,
+                        prefix=f".{path.name}.",
+                        suffix=".tmp",
+                        delete=False,
+                    ) as tmp_file:
+                        tmp_path = tmp_file.name
+                        tmp_file.write(serialized)
+                        tmp_file.flush()
+                        os.fsync(tmp_file.fileno())
+                    os.replace(tmp_path, path)
+                    tmp_path = None
+                finally:
+                    if tmp_path is not None:
+                        try:
+                            os.unlink(tmp_path)
+                        except OSError:
+                            pass
+            finally:
+                if fcntl is not None:
+                    fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
     return payload
 
 
