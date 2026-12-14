@@ -2966,13 +2966,18 @@ if os.path.isdir(_static_dir):
 
 # Creative Studio media uses the Render persistent disk when available so
 # generated images/audio/video survive deploys and restarts.
-_nova_media_configured = str(os.getenv("NOVA_CREATIVE_MEDIA_DIR") or "").strip()
-if _nova_media_configured:
-    _nova_media_dir = _nova_media_configured
-elif os.path.isdir("/data/onboarding_docs"):
-    _nova_media_dir = "/data/onboarding_docs/nova_creative_media"
-else:
-    _nova_media_dir = os.path.join(_static_dir, "generated", "nova-creative")
+try:
+    from app.core.nova.creative_studio.media_durability import ensure_durable_marker, resolve_creative_media_root
+    _nova_media_dir = str(resolve_creative_media_root())
+    ensure_durable_marker()
+except Exception:
+    _nova_media_configured = str(os.getenv("NOVA_CREATIVE_MEDIA_DIR") or "").strip()
+    if _nova_media_configured:
+        _nova_media_dir = _nova_media_configured
+    elif os.path.isdir("/data/onboarding_docs"):
+        _nova_media_dir = "/data/onboarding_docs/nova_creative_media"
+    else:
+        _nova_media_dir = os.path.join(_static_dir, "generated", "nova-creative")
 try:
     os.makedirs(_nova_media_dir, exist_ok=True)
     app.mount(
