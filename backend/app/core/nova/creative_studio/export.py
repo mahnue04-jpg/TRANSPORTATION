@@ -49,7 +49,9 @@ def export_project_package(payload: dict[str, Any], *, fmt: str = "json") -> dic
     )
     offline_montage = str(final_meta.get("render_mode") or "") == "offline_montage_not_lipsync"
     walking_commercial = str(final_meta.get("render_mode") or "") in {
+        "local_walking_commercial_15s",
         "local_walking_commercial_30s",
+        "local_walking_commercial_60s",
         "local_walking_presenter_lipsync",
     }
     click, click_verified = _click_destination(project, final_meta)

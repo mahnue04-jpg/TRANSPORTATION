@@ -2632,14 +2632,31 @@ class CreativeStudioService(ShortDramaMixin):
             "owner_review_required": True,
         }
 
-    @serialized_media
     def render_walking_commercial_30s(self, owner_id: str, project_id: str) -> dict[str, Any]:
-        """30s H.264/AAC walking talking commercial for mobile download. No paid provider spend."""
+        """Back-compat: 30s free walking commercial."""
+        return self.render_walking_commercial(owner_id, project_id, duration_seconds=30)
+
+    @serialized_media
+    def render_walking_commercial(
+        self, owner_id: str, project_id: str, *, duration_seconds: int = 30
+    ) -> dict[str, Any]:
+        """15/30/60s H.264/AAC walking talking commercial. No paid provider spend."""
         from app.core.nova.creative_studio.click_destinations import replacement_pack
+        from app.core.nova.creative_studio.creative_ops_report import (
+            build_creative_status_strip,
+            store_creative_ops_report,
+        )
         from app.core.nova.creative_studio.walking_presenter import (
             WalkingPresenterError,
-            render_walking_commercial_30s,
+            render_walking_commercial,
         )
+
+        try:
+            seconds = int(duration_seconds)
+        except (TypeError, ValueError) as exc:
+            raise CreativeStudioError("DURATION_INVALID", "Duration must be 15, 30, or 60.", http_status=422) from exc
+        if seconds not in {15, 30, 60}:
+            raise CreativeStudioError("DURATION_INVALID", "Duration must be 15, 30, or 60.", http_status=422)
 
         project = self._project_or_404(owner_id, project_id)
         scenes = self.store.list_scenes(project_id, owner_id)
@@ -2647,13 +2664,14 @@ class CreativeStudioService(ShortDramaMixin):
             raise CreativeStudioError("STORYBOARD_REQUIRED", "Generate the storyboard first.", http_status=422)
         output_dir, public_prefix = _creative_media_root_and_prefix()
         output_dir.mkdir(parents=True, exist_ok=True)
-        token = new_id("promo30").split("_", 1)[-1]
-        output_path = output_dir / f"nova-walk-commercial-30s-{token}.mp4"
+        token = new_id(f"promo{seconds}").split("_", 1)[-1]
+        output_path = output_dir / f"nova-walk-commercial-{seconds}s-{token}.mp4"
         presenter_image = self._resolve_genova_presenter_image(owner_id, project_id)
-        job = self._start_job(owner_id, project_id, "walking_commercial_30s")
+        job = self._start_job(owner_id, project_id, f"walking_commercial_{seconds}s")
         try:
-            rendered = render_walking_commercial_30s(
+            rendered = render_walking_commercial(
                 output_mp4=output_path,
+                duration_seconds=seconds,
                 scenes=[scene.as_dict() for scene in scenes],
                 license_status=self._project_voice_license(owner_id, project_id),
                 presenter_image=presenter_image,
@@ -2669,13 +2687,13 @@ class CreativeStudioService(ShortDramaMixin):
             self._finish_job(
                 job,
                 status="ERROR",
-                message="30s walking commercial failed H.264/AAC duration validation.",
+                message=f"{seconds}s walking commercial failed H.264/AAC duration validation.",
                 asset_ids=[],
                 provider="nova_walking_commercial",
             )
             raise CreativeStudioError(
                 "WALKING_COMMERCIAL_VALIDATION_FAILED",
-                "Rendered file did not pass 30s H.264/AAC validation.",
+                f"Rendered file did not pass {seconds}s H.264/AAC validation.",
                 http_status=422,
             )
 
@@ -2687,7 +2705,7 @@ class CreativeStudioService(ShortDramaMixin):
             owner_id=owner_id,
             project_id=project_id,
             kind="audio",
-            title="30s walking commercial narration",
+            title=f"{seconds}s walking commercial narration",
             content=rendered.get("script") or "",
             status="GENERATED",
             metadata={
@@ -2702,7 +2720,7 @@ class CreativeStudioService(ShortDramaMixin):
             owner_id=owner_id,
             project_id=project_id,
             kind="video",
-            title="30s AMICOR walking talking commercial",
+            title=f"{seconds}s AMICOR walking talking commercial",
             content=rendered.get("script") or "",
             status="GENERATED",
             metadata={
@@ -2721,13 +2739,26 @@ class CreativeStudioService(ShortDramaMixin):
             job,
             status="GENERATED",
             message=(
-                f"30s walking talking commercial ready at {rendered['duration_seconds']}s "
+                f"{seconds}s walking talking commercial ready at {rendered['duration_seconds']}s "
                 f"({visual_mode}). Downloadable H.264/AAC with speech, phoneme lip motion, and captions. "
                 "No paid provider was charged. Owner review still required before public ads."
             ),
             asset_ids=[video_asset.id, audio_asset.id],
             provider="nova_walking_commercial",
         )
+        try:
+            store_creative_ops_report(
+                "AMICOR-DEFAULT",
+                {
+                    **build_creative_status_strip(),
+                    "last_job": job.as_dict(),
+                    "last_asset_id": video_asset.id,
+                    "last_duration_seconds": seconds,
+                },
+            )
+        except Exception:
+            pass
+        owner_preview = self.create_owner_preview_link(owner_id, project_id, video_asset.id)
         return {
             "job": job.as_dict(),
             "asset": video_asset.as_dict(),
@@ -2735,10 +2766,11 @@ class CreativeStudioService(ShortDramaMixin):
             "url": public_url,
             "download_url": f"/api/nova/creative/projects/{project_id}/assets/{video_asset.id}/file",
             "audio_download_url": f"/api/nova/creative/projects/{project_id}/assets/{audio_asset.id}/file",
+            "owner_preview": owner_preview,
             "poll_url": f"/api/nova/creative/projects/{project_id}/jobs/{job.id}",
             "lip_sync": True,
-            "render_mode": "local_walking_commercial_30s",
-            "milestone": "30s_walking_commercial",
+            "render_mode": f"local_walking_commercial_{seconds}s",
+            "milestone": f"{seconds}s_walking_commercial",
             "visual_mode": visual_mode,
             "illustrated_fallback": rendered.get("illustrated_fallback"),
             "genova_photoreal_plate": rendered.get("genova_photoreal_plate"),
@@ -2750,6 +2782,35 @@ class CreativeStudioService(ShortDramaMixin):
             "mobile_download_ready": True,
             "publish_ready": False,
             "owner_review_required": True,
+            "duration_target": seconds,
+        }
+
+    def create_owner_preview_link(
+        self, owner_id: str, project_id: str, asset_id: str, *, ttl_seconds: int = 3600
+    ) -> dict[str, Any]:
+        """Mint a secure, expiring owner-preview URL for one studio asset."""
+        from app.core.nova.creative_studio.owner_preview import mint_owner_preview_token
+
+        self._project_or_404(owner_id, project_id)
+        asset = next((a for a in self.store.list_assets(project_id, owner_id) if a.id == asset_id), None)
+        if asset is None:
+            raise CreativeStudioError("ASSET_NOT_FOUND", "Asset not found.", http_status=404)
+        path, _media_type, filename = self.open_asset_file(owner_id, project_id, asset_id)
+        minted = mint_owner_preview_token(
+            owner_id=owner_id,
+            project_id=project_id,
+            asset_id=asset_id,
+            filename=filename or path.name,
+            ttl_seconds=ttl_seconds,
+        )
+        return {
+            **minted,
+            "asset_id": asset_id,
+            "project_id": project_id,
+            "kind": asset.kind,
+            "title": asset.title,
+            "publish_ready": False,
+            "external_publishing": False,
         }
 
     def complete_studio_test_checkout(self, owner_id: str, project_id: str, order_id: str) -> dict[str, Any]:

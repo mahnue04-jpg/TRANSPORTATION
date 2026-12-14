@@ -239,12 +239,51 @@ def commercial_products_report(
                 "counts": {"events": len(vl_safe)},
                 "report_path_configured": bool((os.environ.get("NOVA_NCI_REPORT_PATH") or "").strip()),
             },
+            "creative_studio": _creative_studio_product_block(),
         },
         "display_hints": [
             "Growth durable_customer_records come from org-scoped DB analytics/health — not invented hosted success.",
             "Event-bus activity/readiness/revenue_signals are verified staging events, not billed revenue.",
             "VoiceLedger events appear only when NOVA_NCI_REPORT_PATH is set on the validation host.",
+            "Creative Studio reports prepare-only job/product status; paid photoreal motion stays owner-gated.",
             "Commercial sale remains BLOCKED until separate owner approvals.",
         ],
         "verified": durable_verified,
     }
+
+
+def _creative_studio_product_block() -> dict[str, Any]:
+    """Central Intelligence / Enterprise strip for Creative Studio (no new infra)."""
+    try:
+        from app.core.nova.creative_studio.creative_ops_report import (
+            build_creative_status_strip,
+            get_creative_ops_report,
+            store_creative_ops_report,
+        )
+
+        strip = build_creative_status_strip()
+        # Refresh durable ops snapshot for Central sync (same disk pattern as Growth).
+        try:
+            store_creative_ops_report(
+                str(os.environ.get("AMICOR_DEFAULT_ORG_ID") or "AMICOR-DEFAULT"),
+                strip,
+            )
+        except Exception:
+            pass
+        ops = get_creative_ops_report()
+        return {
+            "source": "nova.creative_studio + durable disk ops snapshot",
+            **strip,
+            "ops_report_present": bool(ops and ops.get("report")),
+            "ops_received_at": (ops or {}).get("received_at"),
+            "billed": False,
+            "live_payments": False,
+        }
+    except Exception as exc:
+        return {
+            "source": "nova.creative_studio",
+            "status": "unavailable",
+            "error": str(exc)[:200],
+            "commercial_sale": "BLOCKED",
+            "paid_photoreal_motion": "owner_approval_required",
+        }

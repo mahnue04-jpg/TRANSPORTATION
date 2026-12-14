@@ -1110,6 +1110,111 @@ def render_walking_presenter(
     )
 
 
+_WALKING_DURATION_BANDS: dict[int, dict[str, Any]] = {
+    15: {
+        "min_seconds": 13.0,
+        "max_seconds": 17.0,
+        "target_seconds": 15.0,
+        "min_words": 18,
+        "max_words": 32,
+        "speech_rate": "+0%",
+        "pad": "Visit getamicor.com slash nova-today to explore AMICOR Nova today.",
+    },
+    30: {
+        "min_seconds": 28.0,
+        "max_seconds": 32.0,
+        "target_seconds": 30.0,
+        "min_words": 40,
+        "max_words": 70,
+        "speech_rate": "-4%",
+        "pad": (
+            "AMICOR Nova prepares research, follow-ups, and drafts you can review first. "
+            "Visit getamicor.com slash nova-today to explore AMICOR Nova today."
+        ),
+    },
+    60: {
+        "min_seconds": 58.0,
+        "max_seconds": 62.0,
+        "target_seconds": 60.0,
+        "min_words": 90,
+        "max_words": 140,
+        "speech_rate": "-8%",
+        "pad": (
+            "AMICOR Nova prepares research, follow-ups, and drafts you can review first. "
+            "Keep owner approval in place before outreach or publishing. "
+            "Review every step with confidence while Genova presents AMICOR Nova clearly. "
+            "Visit getamicor.com slash nova-today to explore AMICOR Nova today."
+        ),
+    },
+}
+
+
+def render_walking_commercial(
+    *,
+    output_mp4: Path,
+    duration_seconds: int = 30,
+    scenes: list[dict[str, Any]] | None = None,
+    script: str | None = None,
+    voice: str = DEFAULT_VOICE,
+    width: int = WIDTH,
+    height: int = HEIGHT,
+    license_status: str | None = None,
+    presenter_image: Path | None = None,
+) -> dict[str, Any]:
+    """Free local H.264/AAC walking talking commercial for 15 / 30 / 60 seconds.
+
+    Uses Genova plate (when available) + edge-tts + phoneme lip motion.
+    Does not call fal/Kling/D-ID/OpenAI and does not purchase credits.
+    """
+    try:
+        seconds = int(duration_seconds)
+    except (TypeError, ValueError) as exc:
+        raise WalkingPresenterError("DURATION_INVALID", "Duration must be 15, 30, or 60 seconds.") from exc
+    band = _WALKING_DURATION_BANDS.get(seconds)
+    if band is None:
+        raise WalkingPresenterError("DURATION_INVALID", "Duration must be 15, 30, or 60 seconds.")
+
+    text = script or (script_from_scenes(scenes or []))
+    words = text.split()
+    if len(words) < int(band["min_words"]):
+        text = f"{text} {band['pad']}".strip()
+        words = text.split()
+        # For 60s, allow a second pad pass if still short.
+        if seconds == 60 and len(words) < int(band["min_words"]):
+            text = f"{text} {band['pad']}".strip()
+            words = text.split()
+    if len(words) > int(band["max_words"]):
+        text = " ".join(words[: int(band["max_words"])])
+
+    target = float(band["target_seconds"])
+    render_width, render_height, render_fps = _memory_profile(
+        width=width,
+        height=height,
+        fps=12 if target >= 20 else 12,
+        target_seconds=target,
+    )
+    result = _render_walking_core(
+        output_mp4=output_mp4,
+        script=text,
+        voice=voice,
+        min_seconds=float(band["min_seconds"]),
+        max_seconds=float(band["max_seconds"]),
+        target_seconds=target,
+        fps=render_fps,
+        width=render_width,
+        height=render_height,
+        milestone=f"{seconds}s_walking_commercial",
+        render_mode=f"local_walking_commercial_{seconds}s",
+        license_status=license_status,
+        speech_rate=str(band["speech_rate"]),
+        presenter_image=presenter_image,
+    )
+    result["final_promo"] = True
+    result["scope"] = f"{seconds}-second AMICOR Creative Studio commercial"
+    result["duration_target"] = seconds
+    return result
+
+
 def render_walking_commercial_30s(
     *,
     output_mp4: Path,
@@ -1121,45 +1226,15 @@ def render_walking_commercial_30s(
     license_status: str | None = None,
     presenter_image: Path | None = None,
 ) -> dict[str, Any]:
-    """Full ~30s H.264/AAC walking talking commercial for mobile download.
-
-    Uses the local walking presenter + neural female voice + phoneme lip motion.
-    Does not call fal/Kling/D-ID/OpenAI and does not purchase credits.
-    """
-    text = script or (script_from_scenes(scenes or []))
-    # Keep narration covering most of the 30s spot, ending before the CTA card.
-    # Avoid aggressive padding — oversize TTS was getting atrim-cut (voice cutoff).
-    words = text.split()
-    if len(words) < 40:
-        text = (
-            f"{text} "
-            "AMICOR Nova prepares research, follow-ups, and drafts you can review first. "
-            "Visit getamicor.com slash nova-today to explore AMICOR Nova today."
-        )
-    elif len(words) > 70:
-        text = " ".join(words[:70])
-    render_width, render_height, render_fps = _memory_profile(
+    """Back-compat wrapper for the 30s free walking commercial."""
+    return render_walking_commercial(
+        output_mp4=output_mp4,
+        duration_seconds=30,
+        scenes=scenes,
+        script=script,
+        voice=voice,
         width=width,
         height=height,
-        fps=12,
-        target_seconds=30.0,
-    )
-    result = _render_walking_core(
-        output_mp4=output_mp4,
-        script=text,
-        voice=voice,
-        min_seconds=28.0,
-        max_seconds=32.0,
-        target_seconds=30.0,
-        fps=render_fps,
-        width=render_width,
-        height=render_height,
-        milestone="30s_walking_commercial",
-        render_mode="local_walking_commercial_30s",
         license_status=license_status,
-        speech_rate="-4%",
         presenter_image=presenter_image,
     )
-    result["final_promo"] = True
-    result["scope"] = "30-second AMICOR Creative Studio commercial"
-    return result

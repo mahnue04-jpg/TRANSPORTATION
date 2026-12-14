@@ -1910,6 +1910,7 @@ def _build_enterprise_dashboard_payload(db: Session, organization_id: str) -> di
         "stripe_live_authorized": False,
         "automatic_outreach_authorized": False,
     }
+    catalog: dict[str, Any] | None = None
     try:
         from app.core.nova.commercial_products import commercial_products_report  # type: ignore
 
@@ -1986,6 +1987,43 @@ def _build_enterprise_dashboard_payload(db: Session, organization_id: str) -> di
             "bidirectional": False,
         }
 
+    nova_creative_strip: dict[str, Any] = {
+        "connected": False,
+        "source": "unavailable",
+        "status": "prepare_only",
+        "commercial_sale": "BLOCKED",
+        "paid_photoreal_motion": "owner_approval_required",
+    }
+    try:
+        products_map = catalog.get("products") if isinstance(catalog, dict) else None
+        creative_product = None
+        if isinstance(products_map, dict):
+            creative_product = products_map.get("creative_studio")
+        elif isinstance(products_map, list):
+            creative_product = next(
+                (p for p in products_map if isinstance(p, dict) and str(p.get("id") or "") == "creative_studio"),
+                None,
+            )
+        if isinstance(creative_product, dict):
+            nova_creative_strip = {
+                "connected": True,
+                "source": str(creative_product.get("source") or "central_commercial_products"),
+                **{k: v for k, v in creative_product.items() if k != "source"},
+            }
+        from app.core.nova.creative_studio.creative_ops_report import get_creative_ops_report  # type: ignore
+
+        creative_ops = get_creative_ops_report(organization_id)
+        if isinstance(creative_ops, dict) and creative_ops.get("report"):
+            nova_creative_strip = {
+                **nova_creative_strip,
+                "operations_linked": True,
+                "operations_received_at": creative_ops.get("received_at"),
+                "operations": creative_ops.get("report"),
+                "central_sync": True,
+            }
+    except Exception:
+        pass
+
     return {
         "organization_id": organization_id,
         "generated_at": snapshot.get("generated_at") or now().isoformat(),
@@ -1993,6 +2031,7 @@ def _build_enterprise_dashboard_payload(db: Session, organization_id: str) -> di
         "data_age_seconds": freshness_seconds,
         "stale": bool(freshness_seconds is not None and freshness_seconds > 90),
         "nova_growth": nova_growth_commercial,
+        "nova_creative": nova_creative_strip,
         "dispatch_health": dispatch_health,
         "active_rides": active_rides,
         "pending_rides": pending_rides,
