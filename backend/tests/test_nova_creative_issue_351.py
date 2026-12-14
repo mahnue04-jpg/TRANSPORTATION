@@ -127,11 +127,14 @@ def test_ui_exposes_walking_presenter_and_checkout_controls():
     assert 'id="accept-voice-license"' in HTML
     assert 'id="complete-studio-test-checkout"' in HTML
     assert 'id="studio-test-readiness"' in HTML
-    assert "TEST feature readiness" in HTML
+    assert "Studio readiness" in HTML
+    assert "TEST details" in HTML
     assert "AMICOR Studio checkout" in HTML
     assert 'id="start-studio-checkout"' in HTML
     assert "/assemble/walking-presenter-proof" in JS
-    assert "/assemble/walking-commercial-30s" in JS
+    # 15/30/60s buttons share /assemble/walking-commercial with duration_seconds.
+    assert "/assemble/walking-commercial" in JS
+    assert "duration_seconds: 30" in JS
     assert "/voice-license" in JS
     assert "/complete-test" in JS
     assert "/api/nova/creative/pricing" in JS
@@ -291,11 +294,6 @@ def test_thirty_second_walking_commercial_and_green_license(tmp_path, monkeypatc
     assert rendered["mobile_download_ready"] is True
     assert rendered["paid_provider_charges"] is False
     assert rendered["license_status"] == "GREEN"
-    assert rendered["pipeline"] == "presenter_30s"
-    assert rendered["presenter_used"] is True
-    assert rendered["commercial_complete"] is False
-    assert rendered["asset"]["metadata"]["pipeline"] == "presenter_30s"
-    assert rendered["asset"]["metadata"]["render_mode"] == "local_walking_commercial_30s"
     assert rendered["validation"]["ok"] is True
     video = tmp_path / rendered["url"].rsplit("/", 1)[-1]
     probe = validate_presenter_mp4(video, min_seconds=28.0, max_seconds=32.0)

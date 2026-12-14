@@ -78,12 +78,24 @@ def caption_script(script: str) -> str:
 
 
 def _ffmpeg() -> str:
+    """Prefer imageio-ffmpeg when bundled; otherwise use system ffmpeg/ffprobe PATH."""
     try:
         import imageio_ffmpeg
 
-        return imageio_ffmpeg.get_ffmpeg_exe()
-    except Exception as exc:
-        raise WalkingPresenterError("FFMPEG_UNAVAILABLE", f"Local media engine is unavailable: {exc}") from exc
+        exe = imageio_ffmpeg.get_ffmpeg_exe()
+        if exe:
+            return str(exe)
+    except Exception:
+        pass
+    import shutil
+
+    system = shutil.which("ffmpeg")
+    if system:
+        return system
+    raise WalkingPresenterError(
+        "FFMPEG_UNAVAILABLE",
+        "Local media engine is unavailable: neither imageio-ffmpeg nor system ffmpeg is installed.",
+    )
 
 
 def _run(cmd: list[str], *, timeout: int = 180) -> None:
@@ -626,8 +638,9 @@ def _prepare_presenter_plate(presenter_image: Path | None, *, width: int, height
     cropped = resized.crop((left, top, left + width, top + height))
     plate.close()
     resized.close()
-    # Full-body landscape sources → face near top; portrait headshots → mid-upper face.
-    mouth_y_ratio = 0.155 if src_w >= src_h else 0.38
+    # Full-body landscape Genova stills place the mouth ~14–16% down the 9:16 crop
+    # (face near top after cover-crop). Portrait headshots keep the mouth lower.
+    mouth_y_ratio = 0.148 if src_w >= src_h else 0.38
     return cropped, mouth_y_ratio
 
 
@@ -678,28 +691,30 @@ def _draw_walking_frame(
         # Photoreal Genova plate with walk-illusion motion + phoneme mouth aperture.
         # This is NOT a paid Kling/D-ID re-synthesis; it reuses an existing Genova still.
         image = Image.new("RGB", (width, height), (12, 28, 48))
-        x_shift = int(14 * stride) + int(8 * math.sin(t * 2.1))
-        y_shift = int(-bob)
+        # Larger walk offsets so motion reads on review (still the same plate identity).
+        x_shift = int(28 * stride) + int(12 * math.sin(t * 2.1))
+        y_shift = int(-bob * 1.4)
         _paste_plate_with_motion(image, presenter_plate, x_shift=x_shift, y_shift=y_shift)
-        # Scale mouth to face size: full-body plates have a small face near the top.
-        face_scale = max(0.45, min(1.0, float(mouth_y_ratio or 0.18) / 0.22))
+        # Full-body plates have a small face near the top — keep aperture on the mouth,
+        # visible during speech, without a neck blotch.
+        face_scale = max(0.7, min(1.25, float(mouth_y_ratio or 0.148) / 0.14))
         mx = width // 2 + x_shift // 3
-        my = int(height * float(mouth_y_ratio or 0.18)) + y_shift
-        if mouth_v > 0.08:
+        my = int(height * float(mouth_y_ratio or 0.148)) + y_shift
+        if mouth_v > 0.06:
             overlay = Image.new("RGBA", (width, height), (0, 0, 0, 0))
             odraw = ImageDraw.Draw(overlay)
-            open_px = max(1, int((1 + 7 * mouth_v) * face_scale))
-            width_px = max(3, int((5 + 6 * mouth_v) * face_scale))
-            alpha = int(40 + 90 * mouth_v)
+            open_px = max(2, int((3 + 14 * mouth_v) * face_scale))
+            width_px = max(6, int((8 + 10 * mouth_v) * face_scale))
+            alpha = int(90 + 100 * mouth_v)
             odraw.ellipse(
                 (mx - width_px, my - open_px // 2, mx + width_px, my + open_px // 2 + 1),
-                fill=(70, 25, 35, alpha),
+                fill=(85, 32, 45, min(200, alpha)),
             )
-            if mouth_v > 0.35:
-                inner = max(1, width_px - 2)
+            if mouth_v > 0.25:
+                inner = max(2, width_px - 3)
                 odraw.ellipse(
                     (mx - inner, my - max(1, open_px // 4), mx + inner, my + max(1, open_px // 3)),
-                    fill=(35, 12, 18, int(alpha * 0.85)),
+                    fill=(38, 12, 18, min(180, int(alpha * 0.85))),
                 )
             image = Image.alpha_composite(image.convert("RGBA"), overlay).convert("RGB")
             overlay.close()
@@ -753,13 +768,25 @@ def _draw_walking_frame(
         draw.ellipse((head_c[0] - 42, head_c[1] - 58, head_c[0] + 42, head_c[1] - 8), fill=hair)
         draw.ellipse((head_c[0] - 16, head_c[1] - 8, head_c[0] - 6, head_c[1] + 2), fill=(30, 24, 20))
         draw.ellipse((head_c[0] + 6, head_c[1] - 8, head_c[0] + 16, head_c[1] + 2), fill=(30, 24, 20))
-        open_px = 2 + int(18 * mouth_v)
-        width_px = 10 + int(8 * mouth_v)
+        # Exaggerate aperture so lip motion is visible on the illustrated plate.
+        open_px = 3 + int(28 * mouth_v)
+        width_px = 12 + int(14 * mouth_v)
         mouth_y = head_c[1] + 16
         draw.ellipse(
             (head_c[0] - width_px, mouth_y - open_px // 2, head_c[0] + width_px, mouth_y + open_px // 2 + 2),
             fill=(120, 48, 58),
         )
+        if mouth_v > 0.25:
+            inner = max(2, width_px - 4)
+            draw.ellipse(
+                (
+                    head_c[0] - inner,
+                    mouth_y - max(1, open_px // 4),
+                    head_c[0] + inner,
+                    mouth_y + max(1, open_px // 3),
+                ),
+                fill=(70, 28, 36),
+            )
         visual_mode = "illustrated_fallback"
 
     # Brand strip (not a title-card montage — presenter remains the subject)
@@ -838,7 +865,52 @@ def _render_walking_core(
         with tempfile.TemporaryDirectory(prefix="nova-walk-") as temp_name:
             temp = Path(temp_name)
             audio_mp3 = temp / "narration.mp3"
-            narration = synthesize_female_narration(script, audio_mp3, voice=voice, rate=speech_rate)
+            # Prefer the commercial target timeline (e.g. 30s). Pad short narration with
+            # silence through the CTA; never inflate past max_seconds when TTS runs long.
+            duration = max(float(min_seconds), min(float(max_seconds), float(target_seconds)))
+            cta_reserve = min(2.5, max(1.0, duration / 10))
+            speech_budget = max(4.0, duration - cta_reserve)
+
+            rate_candidates = [speech_rate]
+            for candidate in ("+0%", "+5%", "+10%", "+15%", "+20%"):
+                if candidate not in rate_candidates:
+                    rate_candidates.append(candidate)
+
+            narration = None
+            wav_path = None
+            audio_duration = 0.0
+            working_script = script
+            for rate in rate_candidates:
+                attempt_mp3 = audio_mp3 if rate == speech_rate else temp / f"narration-{rate.replace('%', 'p').replace('+', 'plus').replace('-', 'minus')}.mp3"
+                attempt = synthesize_female_narration(working_script, attempt_mp3, voice=voice, rate=rate)
+                attempt_dur = float(attempt["duration_seconds"] or 0.0)
+                narration = attempt
+                wav_path = Path(attempt["wav_path"])
+                audio_duration = attempt_dur
+                if attempt_dur <= speech_budget:
+                    break
+            # Last resort: trim words until speech fits the CTA window at the fastest rate.
+            min_trim_words = 24 if duration >= 20.0 else max(3, int(speech_budget))
+            while audio_duration > speech_budget and len(working_script.split()) > min_trim_words:
+                words = working_script.split()
+                if duration >= 20.0:
+                    next_count = max(min_trim_words, len(words) - 8)
+                else:
+                    est = int(len(words) * (speech_budget / max(audio_duration, 0.1)))
+                    next_count = max(min_trim_words, min(len(words) - 2, est))
+                trimmed = " ".join(words[:next_count]).rstrip(" ,;:-—–")
+                if trimmed and trimmed[-1] not in ".!?":
+                    trimmed += "."
+                if not trimmed or trimmed == working_script:
+                    break
+                working_script = trimmed
+                attempt = synthesize_female_narration(
+                    working_script, temp / "narration-trim.mp3", voice=voice, rate=rate_candidates[-1]
+                )
+                narration = attempt
+                wav_path = Path(attempt["wav_path"])
+                audio_duration = float(attempt["duration_seconds"] or 0.0)
+            script = working_script
             if license_status in {"GREEN", "AMBER", "RED"}:
                 narration = {**narration, "license_status": license_status}
                 if license_status == "GREEN":
@@ -846,9 +918,8 @@ def _render_walking_core(
                         "Owner accepted the Studio neural voice source for this AMICOR commercial. "
                         "No paid provider credits were purchased for narration."
                     )
-            wav_path = Path(narration["wav_path"])
-            audio_duration = float(narration["duration_seconds"] or 0.0)
-            duration = max(min_seconds, min(max_seconds, max(audio_duration, float(target_seconds))))
+            if audio_duration > duration and float(target_seconds) < 28.0:
+                duration = max(float(min_seconds), min(float(max_seconds), audio_duration))
             frame_count = max(int(duration * fps), 24)
             rms = _rms_envelope(wav_path, fps=fps, frame_count=frame_count)
             cues = word_aligned_cues(script, min(duration, max(audio_duration, 0.8)))
@@ -860,10 +931,15 @@ def _render_walking_core(
             def _frame_at(index: int):
                 t = index / fps
                 mouth = envelope[index] if index < len(envelope) else 0.0
+                # After the last cue, keep the final caption (or blank) — never loop to cue[0].
                 active = next(
                     (c["text"] for c in cues if c["start"] <= t <= c["end"]),
-                    cues[0]["text"] if cues else "",
+                    "",
                 )
+                if not active and cues and t > float(cues[-1].get("end") or 0):
+                    active = ""
+                elif not active and cues and t < float(cues[0].get("start") or 0):
+                    active = str(cues[0].get("text") or "")
                 return _draw_walking_frame(
                     width=width,
                     height=height,
@@ -904,7 +980,23 @@ def _render_walking_core(
             output_mp4.write_bytes(muxed.read_bytes())
             cue_payload = [{"start": c["start"], "end": c["end"], "text": c["text"]} for c in cues]
             output_mp4.with_suffix(".srt").write_text(srt_text(cue_payload), encoding="utf-8")
-            output_mp4.with_suffix(".wav").write_bytes(wav_path.read_bytes())
+            # Sidecar WAV must match the muxed timeline (apad through CTA end card),
+            # not the raw TTS clip — otherwise verify/export see a false early cutoff.
+            padded_wav = output_mp4.with_suffix(".wav")
+            _run(
+                [
+                    ffmpeg,
+                    "-y",
+                    "-i",
+                    str(muxed),
+                    "-vn",
+                    "-ac",
+                    "1",
+                    "-ar",
+                    "24000",
+                    str(padded_wav),
+                ]
+            )
     finally:
         if presenter_plate is not None:
             try:
@@ -913,6 +1005,32 @@ def _render_walking_core(
                 pass
 
     validation = validate_presenter_mp4(output_mp4, min_seconds=min_seconds, max_seconds=max_seconds)
+    from app.core.nova.creative_studio.pipeline_verify import verify_av_sync
+
+    spoken = str((narration or {}).get("spoken_script") or canonical_spoken_script(script) or "")
+    raw_narration_seconds = float((narration or {}).get("duration_seconds") or 0.0)
+    pipeline = verify_av_sync(
+        output_mp4,
+        output_mp4.with_suffix(".wav"),
+        spoken_script=spoken,
+        caption_cues=cues,
+        raw_narration_seconds=raw_narration_seconds,
+    )
+    # Ship gate: incomplete speech, AMICOR phonetic miss, caption miss, or A/V skew >0.35s
+    # cannot mark the walking commercial as validated-ready.
+    pipeline_ok = bool(
+        pipeline.get("sync_ok")
+        and pipeline.get("speech_complete")
+        and pipeline.get("pronunciation_amicor_ok")
+        and pipeline.get("captions_ok")
+    )
+    if isinstance(validation, dict):
+        validation = {
+            **validation,
+            "pipeline_verify": pipeline,
+            "pipeline_ok": pipeline_ok,
+            "ok": bool(validation.get("ok")) and pipeline_ok,
+        }
     return {
         "render_mode": render_mode,
         "milestone": milestone,
@@ -946,6 +1064,8 @@ def _render_walking_core(
         "narration": narration,
         "caption_cues": cues,
         "validation": validation,
+        "pipeline_verify": pipeline,
+        "pipeline_ok": pipeline_ok,
         "visible_end_card": "getamicor.com/nova-today",
         "script": caption_script(script),
         "mobile_download_ready": bool(validation.get("ok")),
@@ -999,6 +1119,111 @@ def render_walking_presenter(
     )
 
 
+_WALKING_DURATION_BANDS: dict[int, dict[str, Any]] = {
+    15: {
+        "min_seconds": 13.0,
+        "max_seconds": 17.0,
+        "target_seconds": 15.0,
+        "min_words": 18,
+        "max_words": 32,
+        "speech_rate": "+0%",
+        "pad": "Visit getamicor.com slash nova-today to explore AMICOR Nova today.",
+    },
+    30: {
+        "min_seconds": 28.0,
+        "max_seconds": 32.0,
+        "target_seconds": 30.0,
+        "min_words": 40,
+        "max_words": 70,
+        "speech_rate": "-4%",
+        "pad": (
+            "AMICOR Nova prepares research, follow-ups, and drafts you can review first. "
+            "Visit getamicor.com slash nova-today to explore AMICOR Nova today."
+        ),
+    },
+    60: {
+        "min_seconds": 58.0,
+        "max_seconds": 62.0,
+        "target_seconds": 60.0,
+        "min_words": 90,
+        "max_words": 140,
+        "speech_rate": "-8%",
+        "pad": (
+            "AMICOR Nova prepares research, follow-ups, and drafts you can review first. "
+            "Keep owner approval in place before outreach or publishing. "
+            "Review every step with confidence while Genova presents AMICOR Nova clearly. "
+            "Visit getamicor.com slash nova-today to explore AMICOR Nova today."
+        ),
+    },
+}
+
+
+def render_walking_commercial(
+    *,
+    output_mp4: Path,
+    duration_seconds: int = 30,
+    scenes: list[dict[str, Any]] | None = None,
+    script: str | None = None,
+    voice: str = DEFAULT_VOICE,
+    width: int = WIDTH,
+    height: int = HEIGHT,
+    license_status: str | None = None,
+    presenter_image: Path | None = None,
+) -> dict[str, Any]:
+    """Free local H.264/AAC walking talking commercial for 15 / 30 / 60 seconds.
+
+    Uses Genova plate (when available) + edge-tts + phoneme lip motion.
+    Does not call fal/Kling/D-ID/OpenAI and does not purchase credits.
+    """
+    try:
+        seconds = int(duration_seconds)
+    except (TypeError, ValueError) as exc:
+        raise WalkingPresenterError("DURATION_INVALID", "Duration must be 15, 30, or 60 seconds.") from exc
+    band = _WALKING_DURATION_BANDS.get(seconds)
+    if band is None:
+        raise WalkingPresenterError("DURATION_INVALID", "Duration must be 15, 30, or 60 seconds.")
+
+    text = script or (script_from_scenes(scenes or []))
+    words = text.split()
+    if len(words) < int(band["min_words"]):
+        text = f"{text} {band['pad']}".strip()
+        words = text.split()
+        # For 60s, allow a second pad pass if still short.
+        if seconds == 60 and len(words) < int(band["min_words"]):
+            text = f"{text} {band['pad']}".strip()
+            words = text.split()
+    if len(words) > int(band["max_words"]):
+        text = " ".join(words[: int(band["max_words"])])
+
+    target = float(band["target_seconds"])
+    render_width, render_height, render_fps = _memory_profile(
+        width=width,
+        height=height,
+        fps=12 if target >= 20 else 12,
+        target_seconds=target,
+    )
+    result = _render_walking_core(
+        output_mp4=output_mp4,
+        script=text,
+        voice=voice,
+        min_seconds=float(band["min_seconds"]),
+        max_seconds=float(band["max_seconds"]),
+        target_seconds=target,
+        fps=render_fps,
+        width=render_width,
+        height=render_height,
+        milestone=f"{seconds}s_walking_commercial",
+        render_mode=f"local_walking_commercial_{seconds}s",
+        license_status=license_status,
+        speech_rate=str(band["speech_rate"]),
+        presenter_image=presenter_image,
+    )
+    result["final_promo"] = True
+    result["scope"] = f"{seconds}-second AMICOR Creative Studio commercial"
+    result["duration_target"] = seconds
+    return result
+
+
 def render_walking_commercial_30s(
     *,
     output_mp4: Path,
@@ -1010,44 +1235,15 @@ def render_walking_commercial_30s(
     license_status: str | None = None,
     presenter_image: Path | None = None,
 ) -> dict[str, Any]:
-    """Full ~30s H.264/AAC walking talking commercial for mobile download.
-
-    Uses the local walking presenter + neural female voice + phoneme lip motion.
-    Does not call fal/Kling/D-ID/OpenAI and does not purchase credits.
-    """
-    text = script or (script_from_scenes(scenes or []))
-    # Keep narration covering ~30s without drifting far over the tolerance band.
-    words = text.split()
-    if len(words) < 55:
-        text = (
-            f"{text} "
-            "AMICOR Nova prepares research, follow-ups, and drafts you can review first. "
-            "Visit getamicor.com slash nova-today to explore AMICOR Nova today."
-        )
-    elif len(words) > 95:
-        text = " ".join(words[:95])
-    render_width, render_height, render_fps = _memory_profile(
+    """Back-compat wrapper for the 30s free walking commercial."""
+    return render_walking_commercial(
+        output_mp4=output_mp4,
+        duration_seconds=30,
+        scenes=scenes,
+        script=script,
+        voice=voice,
         width=width,
         height=height,
-        fps=12,
-        target_seconds=30.0,
-    )
-    result = _render_walking_core(
-        output_mp4=output_mp4,
-        script=text,
-        voice=voice,
-        min_seconds=28.0,
-        max_seconds=32.0,
-        target_seconds=30.0,
-        fps=render_fps,
-        width=render_width,
-        height=render_height,
-        milestone="30s_walking_commercial",
-        render_mode="local_walking_commercial_30s",
         license_status=license_status,
-        speech_rate="-4%",
         presenter_image=presenter_image,
     )
-    result["final_promo"] = True
-    result["scope"] = "30-second AMICOR Creative Studio commercial"
-    return result

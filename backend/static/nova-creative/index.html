@@ -72,21 +72,24 @@
     </section>
 
     <section class="card path-card" aria-label="Second commercial path">
-      <p class="path-kicker">Second commercial · 30 seconds</p>
+      <p class="path-kicker">Second commercial · 15 / 30 / 60 seconds</p>
       <h2>Walking commercial</h2>
-      <p class="hint">Full-body presenter, natural female narration, lip sync, and captions. Does not change the approved 60-second demo. Customer price <strong>$49</strong>.</p>
+      <p class="hint">Full-body Genova presenter plate, natural female narration (free edge-tts), phoneme lip sync, and captions. Free local assemble — no paid Kling/D-ID. Paid photoreal motion stays owner-gated. Customer price for the 30s path <strong>$49</strong>.</p>
       <p id="active-project-label" class="hint path-active" role="status">No project selected yet.</p>
       <ol class="path-steps">
-        <li>Select <strong>AMICOR Second Commercial</strong> (or create a 30s project + storyboard)</li>
+        <li>Select <strong>AMICOR Second Commercial</strong> (or create a 15/30/60s project + storyboard)</li>
         <li>Accept the voice license</li>
-        <li>Build the 30s commercial and download on your phone</li>
-        <li>Start checkout for the receipt</li>
+        <li>Build the free walking commercial and open the owner-preview link</li>
+        <li>Start checkout for the receipt (30s path)</li>
       </ol>
       <div class="actions wrap path-actions">
         <button type="button" id="select-second-commercial" class="secondary">Select Second Commercial</button>
         <button type="button" id="accept-voice-license" class="secondary">Accept voice license</button>
+        <button type="button" id="build-walking-commercial-15s" class="secondary">Build 15s</button>
         <button type="button" id="build-walking-commercial-30s" class="btn-primary">Build 30s walking commercial</button>
+        <button type="button" id="build-walking-commercial-60s" class="secondary">Build 60s</button>
       </div>
+      <p id="owner-preview-status" class="hint" role="status" aria-live="polite"></p>
       <details class="studio-details">
         <summary>Optional · 5s preview &amp; montage fallback</summary>
         <p class="hint">PREVIEW_ONLY fallback. Presenter NOT USED. Title cards and local eSpeak narration only. This is not the 30s presenter pipeline and cannot be marked commercially complete. Put a verified first-party link in the TikTok/Instagram profile Website field. Captions are not clickable.</p>
@@ -125,6 +128,23 @@
     <section class="card" aria-label="Provider status">
       <h2>Provider status</h2>
       <div id="provider-status" class="hint">Sign in to load provider status.</div>
+      <p class="hint">Image generate / edit / restore routes exist. Live OpenAI spend stays OFF until <code>NOVA_CREATIVE_IMAGE_LIVE_ENABLED</code> + owner budget confirm. Free walking assemble does not use paid image/video providers.</p>
+    </section>
+
+    <section class="card" aria-label="Studio jobs and Central sync">
+      <h2>Studio jobs · Central sync</h2>
+      <p class="hint">Prepare-only Growth / Central Intelligence assignment import. Does not start paid jobs or authorize LIVE Stripe / outreach.</p>
+      <div id="job-strip" class="hint">Select a project to load jobs.</div>
+      <form id="director-import-form" class="grid">
+        <label class="wide">Growth / Central bridge package (JSON)
+          <textarea id="director-import-json" rows="4" maxlength="20000" placeholder='{"owner_approved": true, ...}'></textarea>
+        </label>
+        <div class="actions wide wrap">
+          <button type="button" id="import-growth-plan" class="secondary">Import Growth plan</button>
+          <button type="button" id="import-central-assignment" class="secondary">Import Central assignment</button>
+        </div>
+        <p id="director-import-status" class="hint wide" role="status" aria-live="polite"></p>
+      </form>
     </section>
 
     <section class="card" aria-label="Render preflight">
@@ -328,6 +348,14 @@
 
     <section class="card" aria-label="Assets">
       <h2>13. Asset list</h2>
+      <form id="finished-video-import-form" class="grid">
+        <label class="wide">Finished commercial MP4
+          <input id="finished-video-file" type="file" accept="video/mp4,.mp4" required />
+        </label>
+        <p class="hint wide">Save an existing MP4 to the active project without changing its voice, presenter or captions. Maximum 150 MB. Import does not generate media or publish the commercial.</p>
+        <button type="submit" id="import-finished-video">Import finished MP4</button>
+        <p id="finished-video-import-status" class="hint wide" role="status" aria-live="polite"></p>
+      </form>
       <div class="actions">
         <button type="button" id="clear-legacy-preview-videos" class="secondary">Remove old headshot / short previews</button>
         <button type="button" id="reset-project-media" class="secondary">Clear all generated media from this project</button>
@@ -339,6 +367,7 @@
 
   <script src="/static/ux/sessionManager.js"></script>
   <script src="/static/nova-creative/auth-session-guard.js"></script>
-  <script src="/static/nova-creative/creative.js?v=studio-auth-download-20261022"></script>
+  <script src="/static/nova-creative/creative.js?v=studio-final-completion-20261214"></script>
 </body>
 </html>
+

@@ -225,6 +225,7 @@ def commercial_products_report(
         "live_telephony": False,
         "products": {
             "growth_agent": growth_block,
+            "creative_studio": _creative_studio_product_block(organization_id),
             "voiceledger_pro": {
                 "source": "NOVA_NCI_REPORT_PATH (optional operator ingest)",
                 "events": vl_safe,
@@ -240,3 +241,31 @@ def commercial_products_report(
         ],
         "verified": True,
     }
+
+
+def _creative_studio_product_block(organization_id: str | None = None) -> dict[str, Any]:
+    """Central Intelligence / Enterprise strip for Creative Studio (no new infra)."""
+    try:
+        from app.core.nova.creative_studio.creative_ops_report import (
+            build_creative_status_strip,
+            get_creative_ops_report,
+        )
+
+        strip = build_creative_status_strip()
+        ops = get_creative_ops_report(organization_id)
+        return {
+            "source": "nova.creative_studio + durable disk ops snapshot",
+            **strip,
+            "ops_report_present": bool(ops and ops.get("report")),
+            "ops_received_at": (ops or {}).get("received_at"),
+            "billed": False,
+            "live_payments": False,
+        }
+    except Exception as exc:
+        return {
+            "source": "nova.creative_studio",
+            "status": "unavailable",
+            "error": str(exc)[:200],
+            "commercial_sale": "BLOCKED",
+            "paid_photoreal_motion": "owner_approval_required",
+        }

@@ -3,19 +3,20 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import hashlib
 from pathlib import Path
 import tempfile
 import time
 from typing import Any
 
-from app.core.nova.creative_studio.export import (
-    commercial_complete_allowed,
-    export_project_package,
-    presenter_publish_ready,
-    providers_cleared,
-)
+from app.core.nova.creative_studio.export import export_project_package, presenter_publish_ready
 from app.core.nova.creative_studio.drama import ShortDramaMixin
-from app.core.nova.creative_studio.media_runtime import memory_budget, run_encoder, serialized_media
+from app.core.nova.creative_studio.media_runtime import (
+    adaptive_encoder_headroom,
+    memory_budget,
+    run_encoder,
+    serialized_media,
+)
 from app.core.nova.creative_studio.flags import creative_guardrails
 from app.core.nova.creative_studio.generation import assemble_short_video, generate_content_pack
 from app.core.nova.creative_studio.models import (
@@ -68,6 +69,168 @@ def _repair_guided_demo_copy(text: str) -> str:
         "Owner control stays with you while Nova prepares the work. "
         "Visit getamicor.com to explore AMICOR Nova."
     )
+
+
+def _ensure_complete_spoken_sentences(text: str) -> str:
+    """Keep narration from trailing into unfinished clauses before TTS."""
+    value = " ".join(str(text or "").split()).strip()
+    if not value:
+        return value
+    if value[-1] not in ".!?":
+        value = value.rstrip(",:;—-") + "."
+    return value
+
+
+def _probe_media_duration_seconds(path: Path) -> float:
+    """Best-effort media duration. Prefer walking helper, then system ffprobe/ffmpeg."""
+    try:
+        from app.core.nova.creative_studio.walking_presenter import probe_duration_seconds
+
+        value = float(probe_duration_seconds(path) or 0.0)
+        if value > 0:
+            return value
+    except Exception:
+        pass
+    import subprocess
+
+    try:
+        probe = subprocess.run(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "default=noprint_wrappers=1:nokey=1",
+                str(path),
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        if probe.returncode == 0 and probe.stdout.strip():
+            return max(0.0, float(probe.stdout.strip()))
+    except Exception:
+        pass
+    try:
+        run = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-i", str(path)],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        text = (run.stderr or "") + (run.stdout or "")
+        if "Duration:" in text:
+            stamp = text.split("Duration:", 1)[1].split(",", 1)[0].strip()
+            hours, minutes, seconds = stamp.split(":")
+            return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+    except Exception:
+        pass
+    return 0.0
+
+
+def _mux_video_with_full_narration(
+    *,
+    ffmpeg: str,
+    video_path: Path,
+    audio_path: Path,
+    muxed_path: Path,
+) -> None:
+    """Mux A/V so narration is never truncated by a shorter video track.
+
+    Pads only the shorter stream up to the longer measured duration, then cuts
+    with an explicit ``-t`` (not bare ``-shortest``, which cuts mid-sentence when
+    video outruns audio).
+    """
+    video_seconds = _probe_media_duration_seconds(video_path)
+    audio_seconds = _probe_media_duration_seconds(audio_path)
+    # When probes fail, do NOT invent a 0.5s -t (that truncates speech). Pad video
+    # generously and let -shortest stop at audio EOF so narration stays intact.
+    probes_ok = video_seconds > 0.05 and audio_seconds > 0.05
+    if probes_ok:
+        target = max(video_seconds, audio_seconds)
+        pad_video = max(0.0, target - video_seconds) + 0.05
+        filter_complex = (
+            f"[0:v]tpad=stop_mode=clone:stop_duration={pad_video:.3f}[v];"
+            f"[1:a]apad,atrim=0:{target:.3f}[a]"
+        )
+        duration_args = ["-t", f"{target:.3f}"]
+        map_audio = "[a]"
+    else:
+        filter_complex = "[0:v]tpad=stop_mode=clone:stop_duration=120[v];[1:a]anull[a]"
+        duration_args = ["-shortest"]
+        map_audio = "[a]"
+        target = 0.0
+    mux_cmd = [
+        ffmpeg,
+        "-y",
+        "-i",
+        str(video_path),
+        "-i",
+        str(audio_path),
+        "-filter_complex",
+        filter_complex,
+        "-map",
+        "[v]",
+        "-map",
+        map_audio,
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "23",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "128k",
+        *duration_args,
+        "-movflags",
+        "+faststart",
+        str(muxed_path),
+    ]
+    # Prefer 128 MiB headroom; adapt down on tight hosts (no Render plan upgrade).
+    mux_run = run_encoder(
+        mux_cmd,
+        timeout=180,
+        required_headroom=adaptive_encoder_headroom(128 * 1024 * 1024),
+    )
+    if mux_run.returncode == 0 and muxed_path.is_file() and muxed_path.stat().st_size >= 1024:
+        return
+    # Fallback: if audio is shorter/equal, copy-mux and trim to audio (safe).
+    # If audio is longer, fail rather than truncate speech with -shortest.
+    if audio_seconds > 0 and video_seconds + 0.15 >= audio_seconds:
+        fallback = [
+            ffmpeg,
+            "-y",
+            "-i",
+            str(video_path),
+            "-i",
+            str(audio_path),
+            "-map",
+            "0:v:0",
+            "-map",
+            "1:a:0",
+            "-c:v",
+            "copy",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "128k",
+            "-t",
+            f"{audio_seconds:.3f}",
+            "-movflags",
+            "+faststart",
+            str(muxed_path),
+        ]
+        mux_run = run_encoder(fallback, timeout=120, required_headroom=96 * 1024 * 1024)
+        if mux_run.returncode == 0 and muxed_path.is_file() and muxed_path.stat().st_size >= 1024:
+            return
+    detail = (mux_run.stderr or mux_run.stdout or "")[-1800:]
+    raise RuntimeError("audio mux failed: " + detail)
 
 
 class CreativeStudioService(ShortDramaMixin):
@@ -400,6 +563,243 @@ class CreativeStudioService(ShortDramaMixin):
                 self.store.save_project(project)
         return {**row.as_dict(), "safety": safety}
 
+    def import_growth_director_plan(
+        self,
+        owner_id: str,
+        bridge_package: dict[str, Any],
+        *,
+        project_id: str | None = None,
+        import_mode: str | None = None,
+    ) -> dict[str, Any]:
+        """Import a prepare-only Growth bridge package into Creative Studio.
+
+        Creates/updates draft project + brief + PLANNING_ONLY scenes/assets.
+        Never starts provider jobs, Stripe, or outreach.
+        """
+        from app.core.nova.creative_studio.growth_director_import import (
+            GrowthDirectorImportError,
+            map_brief_payload,
+            map_project_payload,
+            map_storyboard_hints,
+            validate_growth_bridge_package,
+        )
+
+        try:
+            package = validate_growth_bridge_package(bridge_package)
+        except GrowthDirectorImportError as exc:
+            raise CreativeStudioError(exc.code, exc.message, http_status=422) from exc
+
+        brief_payload = map_brief_payload(package)
+        project_payload = map_project_payload(package, brief_payload)
+        growth_meta = project_payload.pop("metadata_growth_bridge", {})
+        mode = str(
+            import_mode
+            or ((package.get("director_import") or {}) if isinstance(package.get("director_import"), dict) else {}).get(
+                "recommended_mode"
+            )
+            or "guided_studio"
+        ).strip() or "guided_studio"
+
+        if project_id:
+            project = self._project_or_404(owner_id, project_id)
+            if str(project.status or "").lower() not in {"draft", "growth_imported", ""}:
+                raise CreativeStudioError(
+                    "PROJECT_NOT_IMPORTABLE",
+                    "Growth import only targets draft projects",
+                    http_status=409,
+                )
+            # Re-import refreshes mapped project fields (title/objective/platform/etc).
+            for key in (
+                "title",
+                "project_type",
+                "platform",
+                "objective",
+                "audience",
+                "tone",
+                "duration_target",
+            ):
+                if key in project_payload and project_payload[key] is not None:
+                    setattr(project, key, project_payload[key])
+            project_dict = project.as_dict()
+        else:
+            project_dict = self.create_project(owner_id, project_payload)
+            project = self._project_or_404(owner_id, project_dict["id"])
+
+        metadata = dict(project.metadata or {})
+        metadata["growth_bridge"] = growth_meta
+        metadata["import_mode"] = mode
+        project.metadata = metadata
+        project.status = "growth_imported"
+        project.updated_at = _now()
+        self.store.save_project(project)
+
+        brief_payload["project_id"] = project.id
+        brief = self.create_brief(owner_id, brief_payload)
+
+        scenes_raw = map_storyboard_hints(package)
+        self.store.delete_scenes(project.id, owner_id)
+        # Drop prior Growth planning assets so re-import does not duplicate them.
+        prior_planning_ids = {
+            asset.id
+            for asset in self.store.list_assets(project.id, owner_id)
+            if asset.kind in {"storyboard", "script", "caption"}
+            and str((asset.metadata or {}).get("source") or "") == "growth_bridge"
+        }
+        if prior_planning_ids:
+            self.store.delete_assets_by_ids(project.id, owner_id, prior_planning_ids)
+        saved_scenes = []
+        for raw in scenes_raw:
+            scene = CreativeScene(
+                id=new_id("cscene"),
+                project_id=project.id,
+                owner_id=owner_id,
+                index=int(raw["index"]),
+                heading=raw["heading"],
+                description=raw["description"],
+                visual_prompt=raw["visual_prompt"],
+                voiceover_text=raw["voiceover_text"],
+                subtitle_text=raw["subtitle_text"],
+                duration_seconds=float(raw["duration_seconds"]),
+                transition_note=raw.get("transition_note") or "",
+                music_mood_note=raw.get("music_mood_note") or "",
+                status="PLANNING_ONLY",
+            )
+            saved_scenes.append(self.store.save_scene(scene))
+
+        captions = package.get("captions") if isinstance(package.get("captions"), dict) else {}
+        storyboard_text = "\n\n".join(
+            f"{s.index}. {s.heading} ({s.duration_seconds}s)\n{s.description}\nVisual: {s.visual_prompt}"
+            for s in saved_scenes
+        ) or "Growth storyboard pending owner review."
+        script_text = "\n\n".join(s.voiceover_text for s in saved_scenes if s.voiceover_text) or brief_payload["topic"]
+        assets = [
+            self._save_text_asset(
+                owner_id=owner_id,
+                project_id=project.id,
+                kind="storyboard",
+                title="Growth storyboard (planning)",
+                content=storyboard_text,
+                status="PLANNING_ONLY",
+                metadata={"source": "growth_bridge", "import_mode": mode},
+            ),
+            self._save_text_asset(
+                owner_id=owner_id,
+                project_id=project.id,
+                kind="script",
+                title="Growth script (planning)",
+                content=script_text,
+                status="PLANNING_ONLY",
+                metadata={"source": "growth_bridge", "import_mode": mode},
+            ),
+            self._save_text_asset(
+                owner_id=owner_id,
+                project_id=project.id,
+                kind="caption",
+                title="Growth captions (planning)",
+                content=str(captions.get("short") or captions.get("long") or "").strip() or brief_payload.get("cta") or "",
+                status="PLANNING_ONLY",
+                metadata={
+                    "source": "growth_bridge",
+                    "burn_in_authorized": False,
+                    "long": captions.get("long"),
+                    "subtitle_lines": captions.get("subtitle_lines"),
+                },
+            ),
+        ]
+
+        source = package.get("source") if isinstance(package.get("source"), dict) else {}
+        detail = self.get_project(owner_id, project.id)
+        return {
+            "status": "IMPORTED_PREPARE_ONLY",
+            "compatible_with": "nova_ai_creative_director",
+            "import_endpoint": "/api/nova/creative/director/growth-plan",
+            "import_mode": mode,
+            "paid_generation_authorized": False,
+            "provider_submission_authorized": False,
+            "publication_authorized": False,
+            "billing_authorized": False,
+            "stripe_mode": str(package.get("stripe_mode") or "TEST"),
+            "project": detail.get("project") if isinstance(detail, dict) else project.as_dict(),
+            "brief": brief,
+            "scenes": [s.as_dict() for s in saved_scenes],
+            "assets": [a.as_dict() for a in assets],
+            "growth_source": {
+                "offer_id": source.get("offer_id"),
+                "site_url": source.get("site_url"),
+                "generated_at": package.get("generated_at"),
+            },
+            "jobs": [],
+            "message": (
+                "Growth commercial plan imported for owner review. "
+                "No providers or billing were invoked."
+            ),
+        }
+
+    def import_central_assignment(
+        self,
+        owner_id: str,
+        package: dict[str, Any],
+        *,
+        project_id: str | None = None,
+        import_mode: str | None = None,
+    ) -> dict[str, Any]:
+        """Import a prepare-only Central assignment into Creative Studio.
+
+        Validates Central gates, maps to the Growth bridge shape, then reuses
+        import_growth_director_plan. Never starts provider jobs or LIVE billing.
+        """
+        from app.core.nova.creative_studio.central_assignment_import import (
+            CentralAssignmentImportError,
+            to_growth_bridge_package,
+            validate_central_assignment_package,
+        )
+
+        try:
+            validated = validate_central_assignment_package(package)
+        except CentralAssignmentImportError as exc:
+            raise CreativeStudioError(exc.code, exc.message, http_status=422) from exc
+
+        assignment_id = str(validated.get("assignment_id") or "").strip()
+        growth_package = to_growth_bridge_package(validated)
+        result = self.import_growth_director_plan(
+            owner_id,
+            growth_package,
+            project_id=project_id,
+            import_mode=import_mode,
+        )
+        project_payload = result.get("project") if isinstance(result.get("project"), dict) else {}
+        imported_project_id = str(project_payload.get("id") or project_id or "").strip()
+        if imported_project_id:
+            project = self._project_or_404(owner_id, imported_project_id)
+            metadata = dict(project.metadata or {})
+            metadata["central_assignment_id"] = assignment_id
+            metadata["central_assignment"] = {
+                "assignment_id": assignment_id,
+                "status": validated.get("status"),
+                "mode": "PREPARE_ONLY",
+            }
+            project.metadata = metadata
+            project.updated_at = _now()
+            self.store.save_project(project)
+            detail = self.get_project(owner_id, project.id)
+            if isinstance(detail, dict) and detail.get("project"):
+                result["project"] = detail["project"]
+            else:
+                result["project"] = project.as_dict()
+
+        result["status"] = "IMPORTED_PREPARE_ONLY"
+        result["assignment_id"] = assignment_id
+        result["import_endpoint"] = "/api/nova/creative/director/central-assignment"
+        result["jobs"] = []
+        result["paid_generation_authorized"] = False
+        result["provider_submission_authorized"] = False
+        result["publication_authorized"] = False
+        result["message"] = (
+            "Central assignment imported for owner review. "
+            "No providers or billing were invoked."
+        )
+        return result
+
     def _project_or_404(self, owner_id: str, project_id: str) -> CreativeProject:
         row = self.store.get_project(project_id, owner_id)
         if row is None:
@@ -651,6 +1051,103 @@ class CreativeStudioService(ShortDramaMixin):
             message=str(result.get("message") or status),
             asset_ids=[asset.id],
             provider=image_provider().provider_id,
+        )
+        return {"job": job.as_dict(), "asset": asset.as_dict(), "provider": result, "url": generated_url}
+
+    @serialized_media
+    def request_image_edit(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        source_asset_id: str,
+        prompt: str,
+        aspect_ratio: str = "1:1",
+        mode: str = "edit",
+    ) -> dict[str, Any]:
+        """Owner-gated image edit/restore using the existing OpenAI image credential."""
+        self._project_or_404(owner_id, project_id)
+        if aspect_ratio not in IMAGE_ASPECTS:
+            raise CreativeStudioError("INVALID_INPUT", f"aspect_ratio must be one of {IMAGE_ASPECTS}")
+        mode_norm = str(mode or "edit").strip().lower()
+        allowed_modes = {
+            "edit",
+            "restore",
+            "enhance",
+            "background_remove",
+            "background_replace",
+            "object_correct",
+        }
+        if mode_norm not in allowed_modes:
+            raise CreativeStudioError(
+                "INVALID_INPUT",
+                "mode must be edit, restore, enhance, background_remove, background_replace, or object_correct",
+            )
+        source = next(
+            (row for row in self.store.list_assets(project_id, owner_id) if row.id == source_asset_id),
+            None,
+        )
+        if source is None or source.kind != "image":
+            raise CreativeStudioError("NOT_FOUND", "Source image asset not found", http_status=404)
+        source_url = str(source.url or "").strip()
+        if source_url.lower().startswith(("http://", "https://")):
+            raise CreativeStudioError(
+                "MEDIA_UNAVAILABLE",
+                "Edit/restore requires a Studio-hosted image file. Remote provider URLs are not editable here; regenerate or download into Studio media first.",
+                http_status=422,
+            )
+        path = _resolve_creative_media_url(source.url)
+        if path is None or not path.is_file():
+            raise CreativeStudioError("MEDIA_UNAVAILABLE", "Source image file is unavailable", http_status=404)
+        job = self._start_job(owner_id, project_id, "image")
+        provider = image_provider()
+        edit_fn = getattr(provider, "edit", None)
+        if not callable(edit_fn):
+            result = {
+                "status": CONFIG_REQUIRED,
+                "message": "Configured image provider does not support edit/restore yet.",
+                "asset_generated": False,
+                "url": None,
+                "mode": mode_norm,
+            }
+        else:
+            result = edit_fn(
+                image_path=path,
+                prompt=prompt,
+                aspect_ratio=aspect_ratio,
+                mode=mode_norm,
+            )
+        status = result.get("status") or CONFIG_REQUIRED
+        generated_url = str(result.get("url") or "").strip() or None if result.get("asset_generated") else None
+        mode_titles = {
+            "restore": "Photo restoration result",
+            "enhance": "Image enhance result",
+            "background_remove": "Background remove result",
+            "background_replace": "Background replace result",
+            "object_correct": "Object correction result",
+        }
+        title = mode_titles.get(mode_norm, "Image edit result")
+        asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="image",
+            title=title,
+            content=prompt or "",
+            status="PROVIDER_CONFIG_REQUIRED" if status == CONFIG_REQUIRED else status,
+            metadata={
+                "provider_result": {k: v for k, v in result.items() if k != "url"},
+                "aspect_ratio": aspect_ratio,
+                "source_asset_id": source_asset_id,
+                "edit_mode": mode_norm,
+            },
+            url=generated_url,
+        )
+        self._finish_job(
+            job,
+            status=status,
+            message=str(result.get("message") or status),
+            asset_ids=[asset.id],
+            provider=getattr(provider, "provider_id", "image"),
         )
         return {"job": job.as_dict(), "asset": asset.as_dict(), "provider": result, "url": generated_url}
 
@@ -1113,7 +1610,7 @@ class CreativeStudioService(ShortDramaMixin):
                     if asset.kind == "voiceover":
                         text = asset.content
                         break
-        text = _repair_guided_demo_copy(text)
+        text = _ensure_complete_spoken_sentences(_repair_guided_demo_copy(text))
         voice_args = {"script": text or "No voiceover script available."}
         if voice:
             voice_args['voice'] = voice
@@ -1490,17 +1987,13 @@ class CreativeStudioService(ShortDramaMixin):
                             )[-1800:]
                             raise RuntimeError("normalized scene join failed: " + detail)
 
-                    mux_cmd = [
-                        ffmpeg, "-y", "-i", str(joined_path), "-i", str(audio_path),
-                        "-map", "0:v:0", "-map", "1:a:0",
-                        "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
-                        "-movflags", "+faststart", "-shortest", str(temp_root / "muxed.mp4"),
-                    ]
                     muxed_path = temp_root / "muxed.mp4"
-                    mux_run = run_encoder(mux_cmd, timeout=120, required_headroom=96 * 1024 * 1024)
-                    if mux_run.returncode != 0 or not muxed_path.is_file() or muxed_path.stat().st_size < 1024:
-                        detail = (mux_run.stderr or mux_run.stdout or "")[-1800:]
-                        raise RuntimeError("audio mux failed: " + detail)
+                    _mux_video_with_full_narration(
+                        ffmpeg=ffmpeg,
+                        video_path=joined_path,
+                        audio_path=audio_path,
+                        muxed_path=muxed_path,
+                    )
 
                     polished = self._polish_final_promo_mp4(
                         muxed_path,
@@ -1614,19 +2107,15 @@ class CreativeStudioService(ShortDramaMixin):
                     raise RuntimeError("local motion join failed: " + detail)
 
                 muxed_path = temp_root / "muxed.mp4"
-                mux_run = run_encoder(
-                    [
-                        ffmpeg, "-y", "-i", str(joined_path), "-i", str(audio_path),
-                        "-map", "0:v:0", "-map", "1:a:0",
-                        "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
-                        "-movflags", "+faststart", "-shortest", str(muxed_path),
-                    ],
-                    timeout=120,
-                    required_headroom=96 * 1024 * 1024,
-                )
-                if mux_run.returncode != 0 or not muxed_path.is_file() or muxed_path.stat().st_size < 1024:
-                    detail = (mux_run.stderr or mux_run.stdout or "")[-1800:]
-                    raise RuntimeError("local motion audio mux failed: " + detail)
+                try:
+                    _mux_video_with_full_narration(
+                        ffmpeg=ffmpeg,
+                        video_path=joined_path,
+                        audio_path=audio_path,
+                        muxed_path=muxed_path,
+                    )
+                except RuntimeError as mux_exc:
+                    raise RuntimeError("local motion audio mux failed: " + str(mux_exc)) from mux_exc
 
                 polished = self._polish_final_promo_mp4(
                     muxed_path,
@@ -1835,12 +2324,23 @@ class CreativeStudioService(ShortDramaMixin):
         data: bytes,
         filename: str = "amicor-nova-final-promo.webm",
         content_type: str = "video/webm",
+        source: str = "browser_assembly",
     ) -> dict[str, Any]:
         self._project_or_404(owner_id, project_id)
         if not data:
             raise CreativeStudioError("EMPTY_UPLOAD", "The browser final promo file was empty.", http_status=422)
         if len(data) > 150 * 1024 * 1024:
             raise CreativeStudioError("UPLOAD_TOO_LARGE", "The browser final promo is larger than 150 MB.", http_status=422)
+
+        if source not in {"browser_assembly", "owner_import"}:
+            raise CreativeStudioError("INVALID_UPLOAD_SOURCE", "Unsupported media upload source.", http_status=422)
+        imported = source == "owner_import"
+        if imported and (
+            Path(filename or "").suffix.lower() != ".mp4"
+            or content_type not in {"video/mp4", "application/octet-stream"}
+            or len(data) < 12 or data[4:8] != b"ftyp"
+        ):
+            raise CreativeStudioError("INVALID_MP4", "Choose a valid MP4 video file.", http_status=422)
 
         suffix = Path(filename or "").suffix.lower()
         if suffix not in {".webm", ".mp4"}:
@@ -1855,12 +2355,15 @@ class CreativeStudioService(ShortDramaMixin):
             owner_id=owner_id,
             project_id=project_id,
             kind="video",
-            title="Final AMICOR Nova promo",
-            content="Final promo assembled safely in the owner's browser from generated Creative Studio assets.",
+            title=("Imported commercial: " + Path(filename).name[:180]) if imported else "Final AMICOR Nova promo",
+            content=("Owner-imported finished MP4. Original bytes preserved; playback and commercial approval remain separate.") if imported else "Final promo assembled safely in the owner's browser from generated Creative Studio assets.",
             status="GENERATED",
             metadata={
                 "final_promo": True,
-                "render_mode": "browser_safe_upload",
+                "render_mode": "owner_import" if imported else "browser_safe_upload",
+                "source": source,
+                "original_filename": Path(filename).name[:255],
+                "sha256": hashlib.sha256(data).hexdigest(),
                 "publish_ready": False,
                 "owner_review_required": True,
                 "commercial_ready_candidate": suffix == ".mp4",
@@ -1878,9 +2381,9 @@ class CreativeStudioService(ShortDramaMixin):
         self._finish_job(
             job,
             status="GENERATED",
-            message="Browser-safe final AMICOR Nova promo saved successfully.",
+            message="Finished MP4 imported successfully." if imported else "Browser-safe final AMICOR Nova promo saved successfully.",
             asset_ids=[asset.id],
-            provider="nova_browser_mediarecorder",
+            provider="nova_owner_media_import" if imported else "nova_browser_mediarecorder",
         )
         return {"asset": asset.as_dict(), "url": asset.url, "status": "GENERATED"}
 
@@ -1939,14 +2442,11 @@ class CreativeStudioService(ShortDramaMixin):
         project.metadata = metadata
         project.updated_at = _now()
         self.store.save_project(project)
-        complete = False
         for asset in reversed(self.store.list_assets(project_id, owner_id)):
             asset_meta = dict(asset.metadata or {})
             if asset.kind != "video" or not asset_meta.get("final_promo"):
                 continue
             asset_meta["click_destination"] = stored
-            asset_meta["commercial_complete"] = commercial_complete_allowed(asset_meta)
-            complete = bool(asset_meta["commercial_complete"])
             asset.metadata = asset_meta
             self.store.save_asset(asset)
             break
@@ -1955,7 +2455,7 @@ class CreativeStudioService(ShortDramaMixin):
             **stored,
             "redirect_chain": pack.get("redirect_chain") or [],
             "brand_saved": bool(detail.get("brand")),
-            "commercial_complete": complete,
+            "commercial_complete": False,
         }
 
     def _project_voice_license(self, owner_id: str, project_id: str) -> str | None:
@@ -2146,10 +2646,6 @@ class CreativeStudioService(ShortDramaMixin):
                 "quality_state": "OWNER_REVIEW_READY",
                 "publish_ready": False,
                 "external_publishing": False,
-                "pipeline": "presenter_5s_proof",
-                "presenter_used": True,
-                "commercial_complete": False,
-                "provider_clearance": False,
             },
             url=public_url,
         )
@@ -2186,19 +2682,42 @@ class CreativeStudioService(ShortDramaMixin):
             "paid_provider_charges": False,
             "publish_ready": False,
             "owner_review_required": True,
-            "pipeline": "presenter_5s_proof",
-            "presenter_used": True,
-            "commercial_complete": False,
         }
 
+    def render_walking_commercial_30s(
+        self, owner_id: str, project_id: str, *, organization_id: str | None = None
+    ) -> dict[str, Any]:
+        """Back-compat: 30s free walking commercial."""
+        return self.render_walking_commercial(
+            owner_id, project_id, duration_seconds=30, organization_id=organization_id
+        )
+
     @serialized_media
-    def render_walking_commercial_30s(self, owner_id: str, project_id: str) -> dict[str, Any]:
-        """30s H.264/AAC walking talking commercial for mobile download. No paid provider spend."""
+    def render_walking_commercial(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        duration_seconds: int = 30,
+        organization_id: str | None = None,
+    ) -> dict[str, Any]:
+        """15/30/60s H.264/AAC walking talking commercial. No paid provider spend."""
         from app.core.nova.creative_studio.click_destinations import replacement_pack
+        from app.core.nova.creative_studio.creative_ops_report import (
+            build_creative_status_strip,
+            store_creative_ops_report,
+        )
         from app.core.nova.creative_studio.walking_presenter import (
             WalkingPresenterError,
-            render_walking_commercial_30s,
+            render_walking_commercial,
         )
+
+        try:
+            seconds = int(duration_seconds)
+        except (TypeError, ValueError) as exc:
+            raise CreativeStudioError("DURATION_INVALID", "Duration must be 15, 30, or 60.", http_status=422) from exc
+        if seconds not in {15, 30, 60}:
+            raise CreativeStudioError("DURATION_INVALID", "Duration must be 15, 30, or 60.", http_status=422)
 
         project = self._project_or_404(owner_id, project_id)
         scenes = self.store.list_scenes(project_id, owner_id)
@@ -2206,13 +2725,14 @@ class CreativeStudioService(ShortDramaMixin):
             raise CreativeStudioError("STORYBOARD_REQUIRED", "Generate the storyboard first.", http_status=422)
         output_dir, public_prefix = _creative_media_root_and_prefix()
         output_dir.mkdir(parents=True, exist_ok=True)
-        token = new_id("promo30").split("_", 1)[-1]
-        output_path = output_dir / f"nova-walk-commercial-30s-{token}.mp4"
+        token = new_id(f"promo{seconds}").split("_", 1)[-1]
+        output_path = output_dir / f"nova-walk-commercial-{seconds}s-{token}.mp4"
         presenter_image = self._resolve_genova_presenter_image(owner_id, project_id)
-        job = self._start_job(owner_id, project_id, "walking_commercial_30s")
+        job = self._start_job(owner_id, project_id, f"walking_commercial_{seconds}s")
         try:
-            rendered = render_walking_commercial_30s(
+            rendered = render_walking_commercial(
                 output_mp4=output_path,
+                duration_seconds=seconds,
                 scenes=[scene.as_dict() for scene in scenes],
                 license_status=self._project_voice_license(owner_id, project_id),
                 presenter_image=presenter_image,
@@ -2228,42 +2748,25 @@ class CreativeStudioService(ShortDramaMixin):
             self._finish_job(
                 job,
                 status="ERROR",
-                message="30s walking commercial failed H.264/AAC duration validation.",
+                message=f"{seconds}s walking commercial failed H.264/AAC duration validation.",
                 asset_ids=[],
                 provider="nova_walking_commercial",
             )
             raise CreativeStudioError(
                 "WALKING_COMMERCIAL_VALIDATION_FAILED",
-                "Rendered file did not pass 30s H.264/AAC validation.",
+                f"Rendered file did not pass {seconds}s H.264/AAC validation.",
                 http_status=422,
             )
 
         click = replacement_pack(project.platform)
-        from app.core.nova.creative_studio.providers import provider_statuses
-
-        cleared = providers_cleared(provider_statuses())
         public_url = public_prefix + "/" + output_path.name
         audio_url = public_prefix + "/" + output_path.with_suffix(".wav").name
         subtitle_url = public_prefix + "/" + output_path.with_suffix(".srt").name
-        video_metadata = {
-            "final_promo": True,
-            **{key: value for key, value in rendered.items() if key not in {"subtitle_path", "audio_path"}},
-            "subtitle_url": subtitle_url,
-            "click_destination": click,
-            "body_lipsync": True,
-            "external_publishing": False,
-            "quality_state": "OWNER_REVIEW_READY",
-            "pipeline": "presenter_30s",
-            "presenter_used": True,
-            "provider_clearance": cleared,
-            "publish_ready": False,
-        }
-        video_metadata["commercial_complete"] = commercial_complete_allowed(video_metadata)
         audio_asset = self._save_text_asset(
             owner_id=owner_id,
             project_id=project_id,
             kind="audio",
-            title="30s walking commercial narration",
+            title=f"{seconds}s walking commercial narration",
             content=rendered.get("script") or "",
             status="GENERATED",
             metadata={
@@ -2278,10 +2781,18 @@ class CreativeStudioService(ShortDramaMixin):
             owner_id=owner_id,
             project_id=project_id,
             kind="video",
-            title="30s AMICOR walking talking commercial",
+            title=f"{seconds}s AMICOR walking talking commercial",
             content=rendered.get("script") or "",
             status="GENERATED",
-            metadata=video_metadata,
+            metadata={
+                "final_promo": True,
+                **{key: value for key, value in rendered.items() if key not in {"subtitle_path", "audio_path"}},
+                "subtitle_url": subtitle_url,
+                "click_destination": click,
+                "body_lipsync": True,
+                "external_publishing": False,
+                "quality_state": "OWNER_REVIEW_READY",
+            },
             url=public_url,
         )
         visual_mode = str(rendered.get("visual_mode") or "illustrated_fallback")
@@ -2289,14 +2800,26 @@ class CreativeStudioService(ShortDramaMixin):
             job,
             status="GENERATED",
             message=(
-                f"30s presenter pipeline rendered at {rendered['duration_seconds']}s "
-                f"({visual_mode}). Separate from the title-card montage. "
-                "Commercial complete stays off until real motion, lip-sync, clean narration, "
-                "and provider/license clearance. No paid provider was charged."
+                f"{seconds}s walking talking commercial ready at {rendered['duration_seconds']}s "
+                f"({visual_mode}). Downloadable H.264/AAC with speech, phoneme lip motion, and captions. "
+                "No paid provider was charged. Owner review still required before public ads."
             ),
             asset_ids=[video_asset.id, audio_asset.id],
             provider="nova_walking_commercial",
         )
+        try:
+            store_creative_ops_report(
+                organization_id,
+                {
+                    **build_creative_status_strip(),
+                    "last_job": job.as_dict(),
+                    "last_asset_id": video_asset.id,
+                    "last_duration_seconds": seconds,
+                },
+            )
+        except Exception:
+            pass
+        owner_preview = self.create_owner_preview_link(owner_id, project_id, video_asset.id)
         return {
             "job": job.as_dict(),
             "asset": video_asset.as_dict(),
@@ -2304,10 +2827,11 @@ class CreativeStudioService(ShortDramaMixin):
             "url": public_url,
             "download_url": f"/api/nova/creative/projects/{project_id}/assets/{video_asset.id}/file",
             "audio_download_url": f"/api/nova/creative/projects/{project_id}/assets/{audio_asset.id}/file",
+            "owner_preview": owner_preview,
             "poll_url": f"/api/nova/creative/projects/{project_id}/jobs/{job.id}",
             "lip_sync": True,
-            "render_mode": "local_walking_commercial_30s",
-            "milestone": "30s_walking_commercial",
+            "render_mode": f"local_walking_commercial_{seconds}s",
+            "milestone": f"{seconds}s_walking_commercial",
             "visual_mode": visual_mode,
             "illustrated_fallback": rendered.get("illustrated_fallback"),
             "genova_photoreal_plate": rendered.get("genova_photoreal_plate"),
@@ -2319,10 +2843,35 @@ class CreativeStudioService(ShortDramaMixin):
             "mobile_download_ready": True,
             "publish_ready": False,
             "owner_review_required": True,
-            "pipeline": "presenter_30s",
-            "presenter_used": True,
-            "commercial_complete": bool(video_metadata["commercial_complete"]),
-            "provider_clearance": cleared,
+            "duration_target": seconds,
+        }
+
+    def create_owner_preview_link(
+        self, owner_id: str, project_id: str, asset_id: str, *, ttl_seconds: int = 3600
+    ) -> dict[str, Any]:
+        """Mint a secure, expiring owner-preview URL for one studio asset."""
+        from app.core.nova.creative_studio.owner_preview import mint_owner_preview_token
+
+        self._project_or_404(owner_id, project_id)
+        asset = next((a for a in self.store.list_assets(project_id, owner_id) if a.id == asset_id), None)
+        if asset is None:
+            raise CreativeStudioError("ASSET_NOT_FOUND", "Asset not found.", http_status=404)
+        path, _media_type, filename = self.open_asset_file(owner_id, project_id, asset_id)
+        minted = mint_owner_preview_token(
+            owner_id=owner_id,
+            project_id=project_id,
+            asset_id=asset_id,
+            filename=filename or path.name,
+            ttl_seconds=ttl_seconds,
+        )
+        return {
+            **minted,
+            "asset_id": asset_id,
+            "project_id": project_id,
+            "kind": asset.kind,
+            "title": asset.title,
+            "publish_ready": False,
+            "external_publishing": False,
         }
 
     def complete_studio_test_checkout(self, owner_id: str, project_id: str, order_id: str) -> dict[str, Any]:
@@ -2496,13 +3045,6 @@ class CreativeStudioService(ShortDramaMixin):
                 "subtitle_url": subtitle_url,
                 "click_destination": click,
                 "external_publishing": False,
-                "quality_state": "PREVIEW_ONLY",
-                "presenter": False,
-                "presenter_used": False,
-                "pipeline": "offline_title_card_fallback",
-                "lip_sync": False,
-                "commercial_complete": False,
-                "provider_clearance": False,
             },
             url=public_url,
         )
@@ -2528,18 +3070,13 @@ class CreativeStudioService(ShortDramaMixin):
             "click_destination": click,
             "lip_sync": False,
             "render_mode": "offline_montage_not_lipsync",
+            "pipeline": rendered["pipeline"],
+            "commercial_complete": False,
             "license_status": narration.get("license_status") or "AMBER",
             "commercial_use": narration.get("commercial_use") or "",
             "paid_provider_charges": False,
             "paid_render_allowed": False,
-            "quality_state": "PREVIEW_ONLY",
-            "presenter_used": False,
-            "pipeline": "offline_title_card_fallback",
-            "commercial_complete": False,
-            "readiness_note": (
-                "PREVIEW_ONLY title-card montage. Presenter was not used. "
-                "License stays AMBER until a cleared narration replaces eSpeak. Publishing is held."
-            ),
+            "readiness_note": "License stays AMBER until the owner accepts the local narration license. Publishing is held.",
         }
 
     def get_generation_job(self, owner_id: str, project_id: str, job_id: str) -> dict[str, Any]:
@@ -2550,41 +3087,17 @@ class CreativeStudioService(ShortDramaMixin):
             raise CreativeStudioError("NOT_FOUND", "Job not found", http_status=404)
         lip_sync = None
         paid = None
-        quality_state = None
-        presenter_used = None
-        commercial_complete = None
-        pipeline = None
         if job.provider == "nova_offline_montage":
             lip_sync = False
             paid = False
-            quality_state = "PREVIEW_ONLY"
-            presenter_used = False
-            commercial_complete = False
-            pipeline = "offline_title_card_fallback"
-        elif job.provider == "nova_walking_presenter":
+        elif job.provider in {"nova_walking_presenter", "nova_walking_commercial"}:
             lip_sync = True
             paid = False
-            presenter_used = True
-            commercial_complete = False
-            pipeline = "presenter_5s_proof"
-        elif job.provider == "nova_walking_commercial":
-            lip_sync = True
-            paid = False
-            presenter_used = True
-            pipeline = "presenter_30s"
-            commercial_complete = False
-            for asset in self.store.list_assets(project_id, owner_id):
-                if asset.kind == "video" and asset.id in (job.result_asset_ids or []):
-                    commercial_complete = commercial_complete_allowed(asset.metadata or {})
         return {
             "job": job.as_dict(),
             "ready": job.status in {"GENERATED", "ERROR"},
             "lip_sync": lip_sync,
             "paid_provider_charges": paid,
-            "quality_state": quality_state,
-            "presenter_used": presenter_used,
-            "commercial_complete": commercial_complete,
-            "pipeline": pipeline,
         }
 
     def open_asset_file(
@@ -2593,27 +3106,37 @@ class CreativeStudioService(ShortDramaMixin):
         project_id: str,
         asset_id: str,
         *,
-        part: str = "media",
+        part: str | None = None,
     ) -> tuple[Path, str, str]:
         """Owner-scoped file for playback download. Another account gets not found."""
         from app.core.nova.creative_studio.providers import _creative_media_root_and_prefix, _resolve_creative_media_url
 
-        requested = str(part or "media").strip().lower()
-        if requested not in {"media", "captions"}:
+        wanted = str(part or "media").strip().lower()
+        is_captions = wanted in {"captions", "caption", "srt", "subtitles"}
+        if wanted != "media" and not is_captions:
             raise CreativeStudioError("INVALID_INPUT", "Unknown download part.", http_status=400)
         self._project_or_404(owner_id, project_id)
         asset = next((row for row in self.store.list_assets(project_id, owner_id) if row.id == asset_id), None)
         if asset is None:
             raise CreativeStudioError("NOT_FOUND", "Asset not found", http_status=404)
-        path = _resolve_creative_media_url(asset.url)
+        base_path = _resolve_creative_media_url(asset.url)
+        if is_captions:
+            meta = asset.metadata or {}
+            caption_url = meta.get("subtitle_url") or meta.get("captions_url")
+            path = _resolve_creative_media_url(caption_url) if caption_url else None
+            if path is None and base_path is not None:
+                path = base_path.with_suffix(".srt")
+            if path is None or not path.is_file():
+                raise CreativeStudioError(
+                    "CAPTIONS_UNAVAILABLE",
+                    "This asset has no downloadable captions sidecar.",
+                    http_status=404,
+                )
+        else:
+            path = base_path
+            if path is None or not path.is_file():
+                raise CreativeStudioError("MEDIA_UNAVAILABLE", "This asset has no downloadable file.", http_status=404)
         root, _prefix = _creative_media_root_and_prefix()
-        if path is None:
-            raise CreativeStudioError("MEDIA_UNAVAILABLE", "This asset has no downloadable file.", http_status=404)
-        if requested == "captions":
-            path = path.with_suffix(".srt")
-        if not path.is_file():
-            message = "Caption file is not available." if requested == "captions" else "This asset has no downloadable file."
-            raise CreativeStudioError("MEDIA_UNAVAILABLE", message, http_status=404)
         resolved = path.resolve()
         root_resolved = root.resolve()
         if resolved != root_resolved and root_resolved not in resolved.parents:
@@ -2629,7 +3152,7 @@ class CreativeStudioService(ShortDramaMixin):
             ".srt": "application/x-subrip",
         }
         media_type = media_types.get(resolved.suffix.lower(), "application/octet-stream")
-        filename = _download_filename(asset.title, resolved.suffix.lower(), captions=requested == "captions")
+        filename = _download_filename(asset.title, resolved.suffix.lower(), captions=is_captions)
         return resolved, media_type, filename
 
     def export_project(self, owner_id: str, project_id: str, *, fmt: str = "json") -> dict[str, Any]:
