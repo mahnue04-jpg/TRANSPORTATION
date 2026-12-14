@@ -119,6 +119,7 @@ def export_project_package(payload: dict[str, Any], *, fmt: str = "json") -> dic
         "voiceover_copy": _first_content(assets, "voiceover"),
         "social_media_package": {
             "production_ready": production_ready,
+            "commercial_complete": bool(production_ready and final_meta.get("commercial_complete") is True),
             "platform": project.get("platform"),
             "final_video": _asset_ref(final_video),
             "presenter_video": _asset_ref(presenter_video),
