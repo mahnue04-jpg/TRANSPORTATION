@@ -60,6 +60,21 @@ def export_project_package(payload: dict[str, Any], *, fmt: str = "json") -> dic
     duration = final_meta.get("duration_seconds")
     duration_ok = _duration_band_ok(duration, project.get("duration_target"))
     lip_sync_ok = bool(final_meta.get("lip_sync") is True or final_meta.get("body_lipsync") is True)
+    pipeline = final_meta.get("pipeline_verify") if isinstance(final_meta.get("pipeline_verify"), dict) else None
+    # When prepare-only A/V verify ran, require sync + speech + AMICOR phonetic + captions.
+    # Missing pipeline_verify stays soft (legacy assets) so older exports are not silently RED.
+    pipeline_ok = True
+    if pipeline is not None:
+        pipeline_ok = bool(
+            final_meta.get("pipeline_ok") is True
+            or (
+                pipeline.get("sync_ok")
+                and pipeline.get("speech_complete")
+                and pipeline.get("pronunciation_amicor_ok")
+                and pipeline.get("captions_ok")
+            )
+        )
+    commercial_ready_candidate = bool(commercial_ready_candidate and pipeline_ok and duration_ok)
     # Publishing stays closed unless media, a verified Nova click-through, and a GREEN license all exist.
     # An offline montage is a review file, not that approval.
     production_ready = bool(
@@ -69,6 +84,7 @@ def export_project_package(payload: dict[str, Any], *, fmt: str = "json") -> dic
         and click_verified
         and license_status == "GREEN"
         and audio_ok
+        and pipeline_ok
     )
     readiness = _montage_readiness(
         artifact_ok=bool(final_video_ready and not slideshow_blocked and str((final_video or {}).get("url") or "").lower().endswith(".mp4")),
@@ -81,6 +97,7 @@ def export_project_package(payload: dict[str, Any], *, fmt: str = "json") -> dic
         offline_montage=offline_montage,
         lip_sync_ok=lip_sync_ok,
         walking_commercial=walking_commercial,
+        pipeline_ok=pipeline_ok,
     )
 
     package = {
@@ -209,6 +226,7 @@ def _montage_readiness(
     offline_montage: bool,
     lip_sync_ok: bool = False,
     walking_commercial: bool = False,
+    pipeline_ok: bool = True,
 ) -> dict[str, str]:
     captions = "GREEN" if captions_burned else ("AMBER" if captions_ok else "RED")
     if offline_montage or not artifact_ok:
@@ -224,12 +242,13 @@ def _montage_readiness(
         "license": license_status,
         "click_through": "GREEN" if click_verified else "AMBER",
         "lip_sync_presenter": lip,
+        "av_pipeline": "GREEN" if pipeline_ok else "RED",
         "public_publish": "HOLD",
     }
-    scored = [checks[name] for name in ("artifact", "audio", "captions", "license", "click_through")]
+    scored = [checks[name] for name in ("artifact", "audio", "captions", "license", "click_through", "av_pipeline")]
     if all(item == "GREEN" for item in scored):
         checks["overall"] = "GREEN"
-    elif checks["artifact"] == "RED" or checks["audio"] == "RED" or checks["captions"] == "RED":
+    elif checks["artifact"] == "RED" or checks["audio"] == "RED" or checks["captions"] == "RED" or checks["av_pipeline"] == "RED":
         checks["overall"] = "RED"
     else:
         checks["overall"] = "AMBER"

@@ -9,11 +9,26 @@ from app.core.nova.creative_studio.media_runtime import MIB, run_encoder, serial
 
 
 def _encode(args, headroom=96 * MIB):
-    import imageio_ffmpeg
-    result = run_encoder([imageio_ffmpeg.get_ffmpeg_exe(), '-hide_banner', '-y', *args],
-                         timeout=180, required_headroom=headroom)
+    import shutil
+
+    ffmpeg_exe = None
+    try:
+        import imageio_ffmpeg
+
+        ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        ffmpeg_exe = None
+    if not ffmpeg_exe:
+        ffmpeg_exe = shutil.which("ffmpeg")
+    if not ffmpeg_exe:
+        raise RuntimeError("Presenter media processing failed: ffmpeg unavailable")
+    result = run_encoder(
+        [ffmpeg_exe, "-hide_banner", "-y", *args],
+        timeout=180,
+        required_headroom=headroom,
+    )
     if result.returncode:
-        raise RuntimeError('Presenter media processing failed: ' + result.stderr[-600:])
+        raise RuntimeError("Presenter media processing failed: " + result.stderr[-600:])
     return result
 
 

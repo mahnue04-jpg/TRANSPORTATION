@@ -109,6 +109,7 @@ def verify_av_sync(
     *,
     spoken_script: str | None = None,
     caption_cues: Any = None,
+    raw_narration_seconds: float | None = None,
 ) -> dict[str, Any]:
     """Measure A/V duration delta and speech/caption readiness for owner review."""
     video = Path(video_path) if video_path is not None else None
@@ -121,6 +122,13 @@ def verify_av_sync(
     delta = float(video_seconds) - float(audio_seconds)
     sync_ok = abs(delta) < _SYNC_TOLERANCE_SECONDS
     speech_complete = _speech_complete(spoken_script)
+    # Fail speech_complete when raw TTS was longer than the shipped video
+    # (atrim would cut mid-sentence — the voice-interruption defect).
+    raw = float(raw_narration_seconds or 0.0)
+    truncated = False
+    if raw > 0 and video_seconds > 0 and raw > video_seconds + 0.5:
+        truncated = True
+        speech_complete = False
     pronunciation_amicor_ok = _pronunciation_amicor_ok(spoken_script)
     captions_ok = _captions_ok(caption_cues)
     return {
@@ -128,6 +136,8 @@ def verify_av_sync(
         "audio_seconds": audio_seconds,
         "delta": delta,
         "speech_complete": speech_complete,
+        "speech_truncated": truncated,
+        "raw_narration_seconds": raw if raw > 0 else None,
         "pronunciation_amicor_ok": pronunciation_amicor_ok,
         "sync_ok": sync_ok,
         "captions_ok": captions_ok,
