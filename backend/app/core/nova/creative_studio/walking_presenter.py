@@ -891,8 +891,10 @@ def _render_walking_core(
                     break
             # Last resort: trim words until speech fits the CTA window at the fastest rate.
             while audio_duration > speech_budget and len(working_script.split()) > 24:
-                trimmed = " ".join(working_script.split()[:-8])
-                if trimmed == working_script:
+                trimmed = " ".join(working_script.split()[:-8]).rstrip(" ,;:-—–")
+                if trimmed and trimmed[-1] not in ".!?":
+                    trimmed += "."
+                if not trimmed or trimmed == working_script:
                     break
                 working_script = trimmed
                 attempt = synthesize_female_narration(

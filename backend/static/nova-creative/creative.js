@@ -1766,7 +1766,7 @@
     });
   }
 
-  async function importDirectorPackage(endpoint, label) {
+  async function importDirectorPackage(endpoint, packageKey, label) {
     var statusEl = $("director-import-status");
     var raw = ($("director-import-json") && $("director-import-json").value) || "";
     if (!activeProjectId) {
@@ -1780,10 +1780,26 @@
       showBanner("Director package must be valid JSON.", false);
       return;
     }
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      showBanner("Director package must be a JSON object.", false);
+      return;
+    }
+    var body;
+    if (
+      payload[packageKey] &&
+      typeof payload[packageKey] === "object" &&
+      !Array.isArray(payload[packageKey])
+    ) {
+      body = Object.assign({ project_id: activeProjectId }, payload);
+      if (!body.project_id) body.project_id = activeProjectId;
+    } else {
+      body = { project_id: activeProjectId };
+      body[packageKey] = payload;
+    }
     try {
       var result = await api(
-        "/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + endpoint,
-        { method: "POST", body: JSON.stringify(payload) }
+        "/api/nova/creative" + endpoint,
+        { method: "POST", body: JSON.stringify(body) }
       );
       renderOutput(result);
       if (statusEl) statusEl.textContent = label + " imported (prepare-only). Owner approval preserved; no paid jobs started.";
@@ -1797,13 +1813,13 @@
   var importGrowthBtn = $("import-growth-plan");
   if (importGrowthBtn) {
     importGrowthBtn.addEventListener("click", function () {
-      return importDirectorPackage("/director/growth-plan", "Growth plan");
+      return importDirectorPackage("/director/growth-plan", "bridge_package", "Growth plan");
     });
   }
   var importCentralBtn = $("import-central-assignment");
   if (importCentralBtn) {
     importCentralBtn.addEventListener("click", function () {
-      return importDirectorPackage("/director/central-assignment", "Central assignment");
+      return importDirectorPackage("/director/central-assignment", "package", "Central assignment");
     });
   }
 

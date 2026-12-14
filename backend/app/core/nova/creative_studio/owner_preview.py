@@ -10,19 +10,31 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
+import secrets
 import time
 from pathlib import Path
 from typing import Any
 
+logger = logging.getLogger(__name__)
+_EPHEMERAL_SIGNING_KEY: bytes | None = None
+
 
 def _signing_key() -> bytes:
+    global _EPHEMERAL_SIGNING_KEY
     raw = (
         str(os.getenv("JWT_SECRET") or "").strip()
         or str(os.getenv("SECRET_KEY") or "").strip()
-        or "nova-creative-owner-preview-dev"
     )
-    return raw.encode("utf-8")
+    if raw:
+        return raw.encode("utf-8")
+    if _EPHEMERAL_SIGNING_KEY is None:
+        _EPHEMERAL_SIGNING_KEY = secrets.token_bytes(32)
+        logger.warning(
+            "JWT_SECRET/SECRET_KEY not set — using ephemeral owner-preview signing key."
+        )
+    return _EPHEMERAL_SIGNING_KEY
 
 
 def _b64url(data: bytes) -> str:
@@ -81,6 +93,8 @@ def verify_owner_preview_token(token: str) -> dict[str, Any]:
     except Exception as exc:
         raise ValueError("INVALID_PREVIEW_TOKEN") from exc
     if payload.get("purpose") != "nova_creative_owner_preview":
+        raise ValueError("INVALID_PREVIEW_TOKEN")
+    if payload.get("publish") is not False:
         raise ValueError("INVALID_PREVIEW_TOKEN")
     if int(payload.get("exp") or 0) < int(time.time()):
         raise ValueError("PREVIEW_TOKEN_EXPIRED")

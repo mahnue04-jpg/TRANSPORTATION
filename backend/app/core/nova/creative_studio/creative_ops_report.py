@@ -46,11 +46,13 @@ def get_creative_ops_report(organization_id: str | None = None) -> dict[str, Any
         data = json.loads(path.read_text(encoding="utf-8"))
     except Exception:
         return None
-    if organization_id and str(data.get("organization_id") or "") not in {"", str(organization_id)}:
-        # Single-tenant AMICOR disk file — still return when org matches default/empty.
-        if str(organization_id) not in {"AMICOR-DEFAULT", str(data.get("organization_id") or "")}:
-            return data
-    return data if isinstance(data, dict) else None
+    if not isinstance(data, dict):
+        return None
+    requested_org = str(organization_id or "").strip()
+    stored_org = str(data.get("organization_id") or "").strip()
+    if requested_org and stored_org != requested_org:
+        return None
+    return data
 
 
 def build_creative_status_strip(*, media: dict[str, Any] | None = None) -> dict[str, Any]:

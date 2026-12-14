@@ -16,7 +16,7 @@ def resolve_creative_media_root() -> Path:
     else:
         # Local/dev fallback only — production Render mounts /data/onboarding_docs.
         here = Path(__file__).resolve()
-        root = here.parents[3] / "static" / "generated" / "nova-creative"
+        root = here.parents[4] / "static" / "generated" / "nova-creative"
     root.mkdir(parents=True, exist_ok=True)
     return root
 

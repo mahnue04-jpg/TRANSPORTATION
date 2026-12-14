@@ -239,7 +239,7 @@ def commercial_products_report(
                 "counts": {"events": len(vl_safe)},
                 "report_path_configured": bool((os.environ.get("NOVA_NCI_REPORT_PATH") or "").strip()),
             },
-            "creative_studio": _creative_studio_product_block(),
+            "creative_studio": _creative_studio_product_block(organization_id),
         },
         "display_hints": [
             "Growth durable_customer_records come from org-scoped DB analytics/health — not invented hosted success.",
@@ -252,25 +252,16 @@ def commercial_products_report(
     }
 
 
-def _creative_studio_product_block() -> dict[str, Any]:
+def _creative_studio_product_block(organization_id: str | None = None) -> dict[str, Any]:
     """Central Intelligence / Enterprise strip for Creative Studio (no new infra)."""
     try:
         from app.core.nova.creative_studio.creative_ops_report import (
             build_creative_status_strip,
             get_creative_ops_report,
-            store_creative_ops_report,
         )
 
         strip = build_creative_status_strip()
-        # Refresh durable ops snapshot for Central sync (same disk pattern as Growth).
-        try:
-            store_creative_ops_report(
-                str(os.environ.get("AMICOR_DEFAULT_ORG_ID") or "AMICOR-DEFAULT"),
-                strip,
-            )
-        except Exception:
-            pass
-        ops = get_creative_ops_report()
+        ops = get_creative_ops_report(organization_id)
         return {
             "source": "nova.creative_studio + durable disk ops snapshot",
             **strip,
