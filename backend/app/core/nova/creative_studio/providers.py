@@ -55,18 +55,19 @@ def resolve_studio_voice(voice: str | None, *, presenter: bool) -> str:
 
 
 def _creative_media_root_and_prefix() -> tuple[Path, str]:
-    configured = str(os.getenv("NOVA_CREATIVE_MEDIA_DIR") or "").strip()
-    if configured:
-        root = Path(configured)
-        prefix = str(os.getenv("NOVA_CREATIVE_MEDIA_PUBLIC_PREFIX") or "/media/nova-creative").rstrip("/")
-        return root, prefix
+    from app.core.nova.creative_studio.media_durability import (
+        media_storage_status,
+        resolve_creative_media_root,
+    )
 
-    persistent_parent = Path("/data/onboarding_docs")
-    if persistent_parent.exists():
-        return persistent_parent / "nova_creative_media", "/media/nova-creative"
-
-    root = Path(__file__).resolve().parents[4] / "static" / "generated" / "nova-creative"
-    return root, "/static/generated/nova-creative"
+    root = resolve_creative_media_root()
+    status = media_storage_status()
+    prefix = str(status.get("public_prefix") or "/media/nova-creative").rstrip("/")
+    # Local/dev fallback keeps the historic static prefix when not on durable disk.
+    if not status.get("durable") and not str(os.getenv("NOVA_CREATIVE_MEDIA_DIR") or "").strip():
+        if "static/generated/nova-creative" in str(root).replace("\\", "/"):
+            prefix = "/static/generated/nova-creative"
+    return root, prefix
 
 
 def _resolve_creative_media_url(value: str | None) -> Path | None:
@@ -215,28 +216,7 @@ class OpenAIImageProvider:
                 "url": None,
                 "asset_generated": False,
             }
-        rows = list(getattr(result, "data", None) or [])
-        row = rows[0] if rows else None
-        image_url = str(getattr(row, "url", "") or "").strip() or None
-        encoded = str(getattr(row, "b64_json", "") or "").strip() or None
-        if not image_url and encoded:
-            try:
-                binary = base64.b64decode(encoded)
-            except Exception as exc:
-                raise RuntimeError("Image provider returned invalid image data") from exc
-            configured_dir = str(os.getenv("NOVA_CREATIVE_IMAGE_ASSET_DIR") or "").strip()
-            if configured_dir:
-                root = Path(configured_dir)
-                public_prefix = str(
-                    os.getenv("NOVA_CREATIVE_IMAGE_PUBLIC_PREFIX")
-                    or "/media/nova-creative"
-                ).rstrip("/")
-            else:
-                root, public_prefix = _creative_media_root_and_prefix()
-            root.mkdir(parents=True, exist_ok=True)
-            filename = f"nova-{uuid.uuid4().hex}.png"
-            (root / filename).write_bytes(binary)
-            image_url = f"{public_prefix}/{filename}"
+        image_url = self._persist_provider_image(result)
         if not image_url:
             return {
                 "status": ERROR,
@@ -254,6 +234,190 @@ class OpenAIImageProvider:
             "url": image_url,
             "asset_generated": True,
             "model": model,
+        }
+
+    def _persist_provider_image(self, result: Any) -> str | None:
+        rows = list(getattr(result, "data", None) or [])
+        row = rows[0] if rows else None
+        image_url = str(getattr(row, "url", "") or "").strip() or None
+        encoded = str(getattr(row, "b64_json", "") or "").strip() or None
+        if image_url or not encoded:
+            return image_url
+        try:
+            binary = base64.b64decode(encoded)
+        except Exception as exc:
+            raise RuntimeError("Image provider returned invalid image data") from exc
+        configured_dir = str(os.getenv("NOVA_CREATIVE_IMAGE_ASSET_DIR") or "").strip()
+        if configured_dir:
+            root = Path(configured_dir)
+            public_prefix = str(
+                os.getenv("NOVA_CREATIVE_IMAGE_PUBLIC_PREFIX")
+                or "/media/nova-creative"
+            ).rstrip("/")
+        else:
+            root, public_prefix = _creative_media_root_and_prefix()
+        root.mkdir(parents=True, exist_ok=True)
+        filename = f"nova-{uuid.uuid4().hex}.png"
+        (root / filename).write_bytes(binary)
+        return f"{public_prefix}/{filename}"
+
+    IMAGE_EDIT_MODES = (
+        "edit",
+        "restore",
+        "enhance",
+        "background_remove",
+        "background_replace",
+        "object_correct",
+    )
+
+    @staticmethod
+    def _edit_prompt_for_mode(mode: str, clean: str) -> str:
+        """Wrap owner direction for OpenAI images.edit — no new vendors."""
+        wrappers = {
+            "edit": clean,
+            "restore": (
+                "Professionally restore this photograph: repair damage, reduce noise, "
+                "recover clarity, and preserve the original subject and framing. "
+                f"Owner direction: {clean}"
+            ),
+            "enhance": (
+                "Enhance this image for a professional commercial still: improve "
+                "sharpness, color balance, and lighting while preserving identity and framing. "
+                f"Owner direction: {clean}"
+            ),
+            "background_remove": (
+                "Remove the background cleanly, keeping the main subject sharp with "
+                "natural edges on a transparent or neutral void. "
+                f"Owner direction: {clean}"
+            ),
+            "background_replace": (
+                "Replace the background with a clean, brand-safe scene while preserving "
+                "the main subject, scale, and lighting consistency. "
+                f"Owner direction: {clean}"
+            ),
+            "object_correct": (
+                "Correct the specified object or defect in this image without changing "
+                "unrelated regions, identity, or overall composition. "
+                f"Owner direction: {clean}"
+            ),
+        }
+        return wrappers.get(mode, clean)
+
+    def edit(
+        self,
+        *,
+        image_path: Path,
+        prompt: str,
+        aspect_ratio: str = "1:1",
+        mode: str = "edit",
+    ) -> dict[str, Any]:
+        """Edit an existing studio image via the configured OpenAI credential.
+
+        Modes: edit, restore, enhance, background_remove, background_replace,
+        object_correct. Live generation remains owner-gated. No call when live is OFF.
+        """
+        mode_norm = str(mode or "edit").strip().lower() or "edit"
+        st = self.status()
+        if st.status != AVAILABLE:
+            return {
+                "status": st.status,
+                "message": st.message,
+                "prompt": prompt,
+                "aspect_ratio": aspect_ratio,
+                "url": None,
+                "asset_generated": False,
+                "mode": mode_norm,
+            }
+        clean = str(prompt or "").strip()
+        if not clean:
+            return {
+                "status": ERROR,
+                "message": "Image edit requires a prompt.",
+                "prompt": clean,
+                "aspect_ratio": aspect_ratio,
+                "url": None,
+                "asset_generated": False,
+                "mode": mode_norm,
+            }
+        if mode_norm not in self.IMAGE_EDIT_MODES:
+            return {
+                "status": ERROR,
+                "message": f"Unsupported image edit mode: {mode_norm}",
+                "prompt": clean,
+                "aspect_ratio": aspect_ratio,
+                "url": None,
+                "asset_generated": False,
+                "mode": mode_norm,
+            }
+        if not image_path.is_file():
+            return {
+                "status": ERROR,
+                "message": "Source image file is unavailable for edit/restore.",
+                "prompt": clean,
+                "aspect_ratio": aspect_ratio,
+                "url": None,
+                "asset_generated": False,
+                "mode": mode_norm,
+            }
+        model = str(os.getenv("NOVA_CREATIVE_IMAGE_EDIT_MODEL") or os.getenv("NOVA_CREATIVE_IMAGE_MODEL") or "gpt-image-1").strip()
+        client = get_client().with_options(timeout=300.0, max_retries=0)
+        edit_prompt = self._edit_prompt_for_mode(mode_norm, clean)
+        try:
+            with image_path.open("rb") as image_file:
+                result = client.images.edit(
+                    model=model,
+                    image=image_file,
+                    prompt=edit_prompt[:4000],
+                    size=self._size(aspect_ratio),
+                    n=1,
+                )
+        except APITimeoutError:
+            return {
+                "status": "ERROR",
+                "message": "Image edit timed out after waiting up to 300 seconds. No image was saved.",
+                "prompt": clean,
+                "aspect_ratio": aspect_ratio,
+                "url": None,
+                "asset_generated": False,
+                "mode": mode_norm,
+            }
+        except Exception as exc:
+            return {
+                "status": "ERROR",
+                "message": f"Image edit/restore failed safely: {type(exc).__name__}: {exc}",
+                "prompt": clean,
+                "aspect_ratio": aspect_ratio,
+                "url": None,
+                "asset_generated": False,
+                "mode": mode_norm,
+            }
+        image_url = self._persist_provider_image(result)
+        if not image_url:
+            return {
+                "status": ERROR,
+                "message": "Image edit provider returned no image asset.",
+                "prompt": clean,
+                "aspect_ratio": aspect_ratio,
+                "url": None,
+                "asset_generated": False,
+                "mode": mode_norm,
+            }
+        success_messages = {
+            "restore": "Image restore completed successfully.",
+            "enhance": "Image enhance completed successfully.",
+            "background_remove": "Background remove completed successfully.",
+            "background_replace": "Background replace completed successfully.",
+            "object_correct": "Object correction completed successfully.",
+        }
+        return {
+            "status": "GENERATED",
+            "message": success_messages.get(mode_norm, "Image edit completed successfully."),
+            "prompt": clean,
+            "aspect_ratio": aspect_ratio,
+            "url": image_url,
+            "asset_generated": True,
+            "model": model,
+            "mode": mode_norm,
         }
 
 
@@ -611,16 +775,26 @@ class OpenAIVoiceProvider:
                 "url": None,
                 "asset_generated": False,
             }
+        # Spoken form uses canonical AH-mih-kor; captions/script retain AMICOR branding.
+        from app.core.nova.creative_studio.walking_presenter import (
+            canonical_spoken_script,
+            caption_script,
+        )
+
+        spoken = canonical_spoken_script(clean)
+        if spoken and spoken[-1] not in ".!?":
+            spoken = spoken.rstrip(",:;—-") + "."
         model = str(os.getenv("NOVA_CREATIVE_VOICE_MODEL") or "gpt-4o-mini-tts").strip()
         voice = resolve_studio_voice(voice, presenter=presenter)
-        speech_args = dict(model=model, voice=voice, input=clean[:4000], response_format="mp3")
+        speech_args = dict(model=model, voice=voice, input=spoken[:4000], response_format="mp3")
         if presenter and model.startswith("gpt-4o-mini-tts"):
             speech_args['instructions'] = (
                 'Speak as a young adult woman in her twenties with an unmistakably feminine voice. '
                 'Use a bright, warm, confident contemporary American English delivery with natural conversational pacing. '
                 'Keep the pitch and resonance light and youthful; do not use a deep, masculine, announcer, or whispering register. '
                 'Sound polished and friendly, like a modern small-business product presenter. '
-                'Read every word exactly. Pronounce AMICOR as AM ih core. Do not add any words.'
+                'Read every word exactly through the final period. Never trail off, stop mid-sentence, or omit the last word. '
+                'Pronounce AH-mih-kor as the brand name AMICOR. Do not add any words.'
             )
         response = get_client().audio.speech.create(**speech_args)
         binary = getattr(response, "content", None)
@@ -664,11 +838,20 @@ class OpenAIVoiceProvider:
             with audio_path.open('rb') as audio_file:
                 transcript = get_client().audio.transcriptions.create(
                     model='whisper-1', file=audio_file, response_format='verbose_json',
-                    timestamp_granularities=['word'], language='en', prompt=clean[:4000],
+                    timestamp_granularities=['word'], language='en', prompt=spoken[:4000],
                 )
             data = transcript.model_dump() if hasattr(transcript, 'model_dump') else transcript
-            cues = caption_cues(clean, data.get('words') or [], float(data['duration']))
-            presenter_result = {'caption_cues': cues, 'loudness': loudness, 'presenter_audio_version': 2}
+            # Align cues against spoken audio; display branded AMICOR spelling in captions.
+            cues = caption_cues(spoken, data.get('words') or [], float(data['duration']))
+            for cue in cues:
+                cue['text'] = caption_script(str(cue.get('text') or ''))
+            presenter_result = {
+                'caption_cues': cues,
+                'loudness': loudness,
+                'presenter_audio_version': 2,
+                'spoken_script': spoken,
+                'branded_script': clean,
+            }
         return {
             "status": "GENERATED",
             "message": "Voice narration generated successfully.",
@@ -834,7 +1017,7 @@ class DidTalkingPresenterProvider:
             spoken_script = escape_xml(spoken_script)
             spoken_script = re.sub(
                 r"\bAMICOR(?:\s+Nova)?\b",
-                lambda match: '<sub alias="AM ih core' + (' Nova' if 'Nova' in match.group(0) else '') + '">' + match.group(0) + '</sub>',
+                lambda match: '<sub alias="AH-mih-kor' + (' Nova' if 'Nova' in match.group(0) else '') + '">' + match.group(0) + '</sub>',
                 spoken_script,
             )
         provider_config: dict[str, Any] = {
