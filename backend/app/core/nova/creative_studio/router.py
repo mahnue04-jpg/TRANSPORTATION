@@ -9,7 +9,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Header, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -105,6 +105,32 @@ async def studio_stripe_webhook(
     except StudioCheckoutError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     return {"ok": True, **result}
+
+
+@webhook_router.get("/owner-preview/{token}")
+def serve_owner_preview(token: str, db: Session = Depends(get_db)) -> FileResponse:
+    """Read-only secure preview via HMAC token. Not a publish action."""
+    from app.core.nova.creative_studio.owner_preview import verify_owner_preview_token
+
+    try:
+        claims = verify_owner_preview_token(token)
+    except ValueError as exc:
+        code = str(exc)
+        status = 410 if code == "PREVIEW_TOKEN_EXPIRED" else 403
+        raise HTTPException(status_code=status, detail=code) from exc
+    try:
+        path, media_type, filename = get_service(db).open_asset_file(
+            str(claims["owner_id"]),
+            str(claims["project_id"]),
+            str(claims["asset_id"]),
+        )
+    except CreativeStudioError as exc:
+        raise HTTPException(status_code=exc.http_status or 404, detail=exc.message) from exc
+    response = FileResponse(path, media_type=media_type, filename=filename)
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["X-Amicor-Preview"] = "owner-only"
+    response.headers["X-Amicor-Publish-Ready"] = "false"
+    return response
 
 _final_promo_lock = threading.Lock()
 _final_promo_running: set[tuple[str, str]] = set()
@@ -493,6 +519,58 @@ def create_brief(
         raise
 
 
+class GrowthPlanImportIn(BaseModel):
+    bridge_package: dict[str, Any]
+    project_id: str | None = None
+    import_mode: str | None = Field(default=None, max_length=64)
+
+
+@router.post("/director/growth-plan")
+def import_growth_director_plan(
+    payload: GrowthPlanImportIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Owner-initiated Growth→Creative prepare-only import. No paid providers."""
+    _require_owner(user)
+    try:
+        return get_service(db).import_growth_director_plan(
+            user.user_id,
+            payload.bridge_package,
+            project_id=payload.project_id,
+            import_mode=payload.import_mode,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+class CentralAssignmentImportIn(BaseModel):
+    package: dict[str, Any]
+    project_id: str | None = None
+    import_mode: str | None = Field(default=None, max_length=64)
+
+
+@router.post("/director/central-assignment")
+def import_central_assignment(
+    payload: CentralAssignmentImportIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Owner-initiated Central→Creative prepare-only assignment import. No paid providers."""
+    _require_owner(user)
+    try:
+        return get_service(db).import_central_assignment(
+            user.user_id,
+            payload.package,
+            project_id=payload.project_id,
+            import_mode=payload.import_mode,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
 @router.post("/projects/{project_id}/generate/script")
 def generate_script(
     project_id: str,
@@ -567,6 +645,41 @@ def generate_image(
             project_id,
             aspect_ratio=(payload.aspect_ratio if payload else "1:1"),
             prompt=(payload.prompt if payload else None),
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+class ImageEditIn(BaseModel):
+    source_asset_id: str = Field(min_length=1, max_length=120)
+    prompt: str = Field(min_length=1, max_length=4000)
+    aspect_ratio: str = Field(default="1:1", pattern="^(1:1|4:5|9:16|16:9)$")
+    mode: str = Field(
+        default="edit",
+        pattern="^(edit|restore|enhance|background_remove|background_replace|object_correct)$",
+    )
+
+
+@router.post("/projects/{project_id}/generate/image-edit")
+def edit_or_restore_image(
+    project_id: str,
+    payload: ImageEditIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Owner-gated image edit/photo restore using the existing OpenAI credential."""
+    _require_owner(user)
+    try:
+        service = get_service(db)
+        service.require_budget_confirmation_for_paid(user.user_id, project_id)
+        return service.request_image_edit(
+            user.user_id,
+            project_id,
+            source_asset_id=payload.source_asset_id,
+            prompt=payload.prompt,
+            aspect_ratio=payload.aspect_ratio,
+            mode=payload.mode,
         )
     except CreativeStudioError as exc:
         _raise(exc)
@@ -1340,18 +1453,20 @@ def prepare_talking_presenter_preview(
 async def save_browser_final_promo(
     project_id: str,
     file: UploadFile = File(...),
+    source: str = Form("browser_assembly"),
     user: UserContext = Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     _require_owner(user)
     try:
-        payload = await file.read()
+        payload = await file.read(150 * 1024 * 1024 + 1)
         return get_service(db).persist_browser_final_promo(
             user.user_id,
             project_id,
             data=payload,
             filename=file.filename or "amicor-nova-final-promo.webm",
             content_type=file.content_type or "video/webm",
+            source=source,
         )
     except CreativeStudioError as exc:
         _raise(exc)
@@ -1366,22 +1481,6 @@ def click_destinations(
 ) -> dict[str, Any]:
     _require_owner(user)
     return get_service().click_destinations(platform, verify=verify)
-
-
-@router.post("/projects/{project_id}/click-destination")
-def save_click_destination(
-    project_id: str,
-    platform: str = "TikTok",
-    user: UserContext = Depends(get_current_user_context),
-    db: Session = Depends(get_db),
-) -> dict[str, Any]:
-    """Probe the first-party Nova URL and store the result. verified is computed here."""
-    _require_owner(user)
-    try:
-        return get_service(db).record_click_destination(user.user_id, project_id, platform)
-    except CreativeStudioError as exc:
-        _raise(exc)
-        raise
 
 
 @router.get("/projects/{project_id}/jobs/{job_id}")
@@ -1404,40 +1503,20 @@ def project_job(
 def download_asset_file(
     project_id: str,
     asset_id: str,
-    request: Request,
-    part: str = Query(default="media"),
+    part: str | None = Query(default=None),
     user: UserContext = Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ):
-    """Signed-in owner download. The bearer token is never accepted from the URL."""
-    leaked = (
-        request.query_params.get("token")
-        or request.query_params.get("access_token")
-        or request.query_params.get("authorization")
-    )
-    if leaked:
-        raise HTTPException(
-            status_code=400,
-            detail="Send the bearer token in the Authorization header, not the URL.",
-        )
+    """Signed-in owner download. A different account cannot read the file."""
     _require_owner(user)
     try:
         path, media_type, filename = get_service(db).open_asset_file(
-            user.user_id,
-            project_id,
-            asset_id,
-            part=part,
+            user.user_id, project_id, asset_id, part=part
         )
     except CreativeStudioError as exc:
         _raise(exc)
         raise
-    return FileResponse(
-        path,
-        media_type=media_type,
-        filename=filename,
-        content_disposition_type="attachment",
-        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
-    )
+    return FileResponse(path, media_type=media_type, filename=filename)
 
 
 class WalkingPresenterIn(BaseModel):
@@ -1594,6 +1673,10 @@ def assemble_walking_presenter_proof(
         raise
 
 
+class WalkingCommercialIn(BaseModel):
+    duration_seconds: int = Field(default=30, description="Free local assemble: 15, 30, or 60.")
+
+
 @router.post("/projects/{project_id}/assemble/walking-commercial-30s")
 def assemble_walking_commercial_30s(
     project_id: str,
@@ -1603,7 +1686,53 @@ def assemble_walking_commercial_30s(
     """30s walking talking commercial (H.264/AAC). No paid provider charges."""
     _require_owner(user)
     try:
-        return get_service(db).render_walking_commercial_30s(user.user_id, project_id)
+        return get_service(db).render_walking_commercial(
+            user.user_id,
+            project_id,
+            duration_seconds=30,
+            organization_id=user.organization_id,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/assemble/walking-commercial")
+def assemble_walking_commercial(
+    project_id: str,
+    payload: WalkingCommercialIn | None = None,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Free local 15 / 30 / 60s walking talking commercial. No paid provider charges."""
+    _require_owner(user)
+    body = payload or WalkingCommercialIn()
+    try:
+        return get_service(db).render_walking_commercial(
+            user.user_id,
+            project_id,
+            duration_seconds=int(body.duration_seconds or 30),
+            organization_id=user.organization_id,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/assets/{asset_id}/owner-preview")
+def create_owner_preview(
+    project_id: str,
+    asset_id: str,
+    ttl_seconds: int = Query(default=3600, ge=300, le=86400),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Mint a secure expiring owner-preview link (not public publishing)."""
+    _require_owner(user)
+    try:
+        return get_service(db).create_owner_preview_link(
+            user.user_id, project_id, asset_id, ttl_seconds=ttl_seconds
+        )
     except CreativeStudioError as exc:
         _raise(exc)
         raise
