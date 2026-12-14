@@ -106,6 +106,32 @@ async def studio_stripe_webhook(
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     return {"ok": True, **result}
 
+
+@webhook_router.get("/owner-preview/{token}")
+def serve_owner_preview(token: str, db: Session = Depends(get_db)) -> FileResponse:
+    """Read-only secure preview via HMAC token. Not a publish action."""
+    from app.core.nova.creative_studio.owner_preview import verify_owner_preview_token
+
+    try:
+        claims = verify_owner_preview_token(token)
+    except ValueError as exc:
+        code = str(exc)
+        status = 410 if code == "PREVIEW_TOKEN_EXPIRED" else 403
+        raise HTTPException(status_code=status, detail=code) from exc
+    try:
+        path, media_type, filename = get_service(db).open_asset_file(
+            str(claims["owner_id"]),
+            str(claims["project_id"]),
+            str(claims["asset_id"]),
+        )
+    except CreativeStudioError as exc:
+        raise HTTPException(status_code=exc.http_status or 404, detail=exc.message) from exc
+    response = FileResponse(path, media_type=media_type, filename=filename)
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["X-Amicor-Preview"] = "owner-only"
+    response.headers["X-Amicor-Publish-Ready"] = "false"
+    return response
+
 _final_promo_lock = threading.Lock()
 _final_promo_running: set[tuple[str, str]] = set()
 
@@ -1647,6 +1673,10 @@ def assemble_walking_presenter_proof(
         raise
 
 
+class WalkingCommercialIn(BaseModel):
+    duration_seconds: int = Field(default=30, description="Free local assemble: 15, 30, or 60.")
+
+
 @router.post("/projects/{project_id}/assemble/walking-commercial-30s")
 def assemble_walking_commercial_30s(
     project_id: str,
@@ -1656,7 +1686,47 @@ def assemble_walking_commercial_30s(
     """30s walking talking commercial (H.264/AAC). No paid provider charges."""
     _require_owner(user)
     try:
-        return get_service(db).render_walking_commercial_30s(user.user_id, project_id)
+        return get_service(db).render_walking_commercial(user.user_id, project_id, duration_seconds=30)
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/assemble/walking-commercial")
+def assemble_walking_commercial(
+    project_id: str,
+    payload: WalkingCommercialIn | None = None,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Free local 15 / 30 / 60s walking talking commercial. No paid provider charges."""
+    _require_owner(user)
+    body = payload or WalkingCommercialIn()
+    try:
+        return get_service(db).render_walking_commercial(
+            user.user_id,
+            project_id,
+            duration_seconds=int(body.duration_seconds or 30),
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/assets/{asset_id}/owner-preview")
+def create_owner_preview(
+    project_id: str,
+    asset_id: str,
+    ttl_seconds: int = Query(default=3600, ge=300, le=86400),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Mint a secure expiring owner-preview link (not public publishing)."""
+    _require_owner(user)
+    try:
+        return get_service(db).create_owner_preview_link(
+            user.user_id, project_id, asset_id, ttl_seconds=ttl_seconds
+        )
     except CreativeStudioError as exc:
         _raise(exc)
         raise

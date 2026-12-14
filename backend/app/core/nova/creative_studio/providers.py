@@ -55,18 +55,19 @@ def resolve_studio_voice(voice: str | None, *, presenter: bool) -> str:
 
 
 def _creative_media_root_and_prefix() -> tuple[Path, str]:
-    configured = str(os.getenv("NOVA_CREATIVE_MEDIA_DIR") or "").strip()
-    if configured:
-        root = Path(configured)
-        prefix = str(os.getenv("NOVA_CREATIVE_MEDIA_PUBLIC_PREFIX") or "/media/nova-creative").rstrip("/")
-        return root, prefix
+    from app.core.nova.creative_studio.media_durability import (
+        media_storage_status,
+        resolve_creative_media_root,
+    )
 
-    persistent_parent = Path("/data/onboarding_docs")
-    if persistent_parent.exists():
-        return persistent_parent / "nova_creative_media", "/media/nova-creative"
-
-    root = Path(__file__).resolve().parents[4] / "static" / "generated" / "nova-creative"
-    return root, "/static/generated/nova-creative"
+    root = resolve_creative_media_root()
+    status = media_storage_status()
+    prefix = str(status.get("public_prefix") or "/media/nova-creative").rstrip("/")
+    # Local/dev fallback keeps the historic static prefix when not on durable disk.
+    if not status.get("durable") and not str(os.getenv("NOVA_CREATIVE_MEDIA_DIR") or "").strip():
+        if "static/generated/nova-creative" in str(root).replace("\\", "/"):
+            prefix = "/static/generated/nova-creative"
+    return root, prefix
 
 
 def _resolve_creative_media_url(value: str | None) -> Path | None:

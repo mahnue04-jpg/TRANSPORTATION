@@ -1177,11 +1177,27 @@
     return last;
   }
 
+  function renderJobStrip(detail) {
+    var el = $("job-strip");
+    if (!el) return;
+    var jobs = (detail && detail.jobs) || [];
+    if (!jobs.length) {
+      el.innerHTML = "<p class=\"hint\">No studio jobs yet for this project.</p>";
+      return;
+    }
+    el.innerHTML = "<ul class=\"job-strip-list\">" + jobs.slice(0, 12).map(function (job) {
+      return "<li><strong>" + escapeHtml(job.kind || "job") + "</strong> · " +
+        escapeHtml(job.status || "") + " · " + escapeHtml(job.message || "") +
+        " <code>" + escapeHtml(job.id || "") + "</code></li>";
+    }).join("") + "</ul>";
+  }
+
   async function refreshAssets() {
     if (!activeProjectId) {
       $("asset-list").innerHTML = "<p class=\"hint\">Select a project.</p>";
       refreshDrama(null);
       renderProductionReadiness(null);
+      renderJobStrip(null);
       return;
     }
     var detail = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId));
@@ -1202,6 +1218,7 @@
     if ($("image-aspect") && production.image_aspect) $("image-aspect").value = production.image_aspect;
     refreshDrama(detail);
     renderProductionReadiness(detail);
+    renderJobStrip(detail);
     $("asset-list").innerHTML = (detail.assets || []).map(function (row) {
       var media = "";
       var mediaAvailable = row.media_available !== false;
@@ -1649,7 +1666,7 @@
 
   var latestStudioOrderId = null;
 
-  async function runWalkingRender(endpoint, button, startMessage, successMessage) {
+  async function runWalkingRender(endpoint, button, startMessage, successMessage, body) {
     button.disabled = true;
     try {
       // Never rely on a bare localStorage id — always resolve against the live project list.
@@ -1661,7 +1678,7 @@
       showBanner(startMessage + " Active: " + projectId, true);
       var rendered = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + endpoint, {
         method: "POST",
-        body: JSON.stringify({})
+        body: JSON.stringify(body || {})
       });
       var polled = rendered;
       if (rendered.job && rendered.job.id) {
@@ -1669,6 +1686,18 @@
       }
       renderOutput(polled || rendered);
       await refreshAssets();
+      var preview = (polled && polled.owner_preview) || (rendered && rendered.owner_preview);
+      var previewEl = $("owner-preview-status");
+      if (previewEl) {
+        if (preview && preview.preview_path) {
+          var abs = window.location.origin + preview.preview_path;
+          previewEl.innerHTML = "Owner preview (expires, not publish): <a href=\"" +
+            escapeHtml(preview.preview_path) + "\" target=\"_blank\" rel=\"noopener\">Open secure preview</a>" +
+            " · <code>" + escapeHtml(abs) + "</code>";
+        } else {
+          previewEl.textContent = "";
+        }
+      }
       var status = polled && polled.job && polled.job.status;
       if (status === "ERROR") {
         showBanner("Render failed: " + (polled.job.message || "Unknown error."), false);
@@ -1704,11 +1733,77 @@
   if (walkingCommercialButton) {
     walkingCommercialButton.addEventListener("click", function () {
       return runWalkingRender(
-        "/assemble/walking-commercial-30s",
+        "/assemble/walking-commercial",
         walkingCommercialButton,
         "Rendering the 30s walking talking commercial. No paid provider is charged.",
-        "30s presenter pipeline is ready for owner review and download. This is separate from the title-card montage."
+        "30s presenter pipeline is ready for owner review and download. This is separate from the title-card montage.",
+        { duration_seconds: 30 }
       );
+    });
+  }
+  var walkingCommercial15 = $("build-walking-commercial-15s");
+  if (walkingCommercial15) {
+    walkingCommercial15.addEventListener("click", function () {
+      return runWalkingRender(
+        "/assemble/walking-commercial",
+        walkingCommercial15,
+        "Rendering the 15s walking talking commercial. No paid provider is charged.",
+        "15s presenter pipeline is ready for owner review.",
+        { duration_seconds: 15 }
+      );
+    });
+  }
+  var walkingCommercial60 = $("build-walking-commercial-60s");
+  if (walkingCommercial60) {
+    walkingCommercial60.addEventListener("click", function () {
+      return runWalkingRender(
+        "/assemble/walking-commercial",
+        walkingCommercial60,
+        "Rendering the 60s walking talking commercial. No paid provider is charged.",
+        "60s presenter pipeline is ready for owner review.",
+        { duration_seconds: 60 }
+      );
+    });
+  }
+
+  async function importDirectorPackage(endpoint, label) {
+    var statusEl = $("director-import-status");
+    var raw = ($("director-import-json") && $("director-import-json").value) || "";
+    if (!activeProjectId) {
+      showBanner("Select a project before importing a Growth/Central package.", false);
+      return;
+    }
+    var payload;
+    try {
+      payload = JSON.parse(raw);
+    } catch (err) {
+      showBanner("Director package must be valid JSON.", false);
+      return;
+    }
+    try {
+      var result = await api(
+        "/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + endpoint,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+      renderOutput(result);
+      if (statusEl) statusEl.textContent = label + " imported (prepare-only). Owner approval preserved; no paid jobs started.";
+      showBanner(label + " imported for owner review.", true);
+      await refreshAssets();
+    } catch (err) {
+      if (statusEl) statusEl.textContent = err.message || (label + " import failed.");
+      showBanner(err.message || (label + " import failed."), false);
+    }
+  }
+  var importGrowthBtn = $("import-growth-plan");
+  if (importGrowthBtn) {
+    importGrowthBtn.addEventListener("click", function () {
+      return importDirectorPackage("/director/growth-plan", "Growth plan");
+    });
+  }
+  var importCentralBtn = $("import-central-assignment");
+  if (importCentralBtn) {
+    importCentralBtn.addEventListener("click", function () {
+      return importDirectorPackage("/director/central-assignment", "Central assignment");
     });
   }
 

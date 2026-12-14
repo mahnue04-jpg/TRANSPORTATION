@@ -2952,15 +2952,24 @@ if os.path.isdir(_static_dir):
     # Keep an assets alias for SPA bundle compatibility.
     app.mount("/assets", StaticFiles(directory=_static_dir), name="assets")
 
-# Creative Studio media uses the Render persistent disk when available so
-# generated images/audio/video survive deploys and restarts.
-_nova_media_configured = str(os.getenv("NOVA_CREATIVE_MEDIA_DIR") or "").strip()
-if _nova_media_configured:
-    _nova_media_dir = _nova_media_configured
-elif os.path.isdir("/data/onboarding_docs"):
-    _nova_media_dir = "/data/onboarding_docs/nova_creative_media"
-else:
-    _nova_media_dir = os.path.join(_static_dir, "generated", "nova-creative")
+# Creative Studio media uses the existing Render `/data/onboarding_docs` disk
+# (same mount as Growth ops reports) so generated media survives deploys.
+try:
+    from app.core.nova.creative_studio.media_durability import (  # type: ignore
+        ensure_durable_marker,
+        resolve_creative_media_root,
+    )
+
+    _nova_media_dir = str(resolve_creative_media_root())
+    ensure_durable_marker()
+except Exception:
+    _nova_media_configured = str(os.getenv("NOVA_CREATIVE_MEDIA_DIR") or "").strip()
+    if _nova_media_configured:
+        _nova_media_dir = _nova_media_configured
+    elif os.path.isdir("/data/onboarding_docs"):
+        _nova_media_dir = "/data/onboarding_docs/nova_creative_media"
+    else:
+        _nova_media_dir = os.path.join(_static_dir, "generated", "nova-creative")
 try:
     os.makedirs(_nova_media_dir, exist_ok=True)
     app.mount(
@@ -4297,10 +4306,17 @@ def serve_nova_work() -> Response:
 
 
 @app.get("/nova/creative")
+@app.get("/nova/creative/")
 def serve_nova_creative() -> Response:
+    """Serve Creative Studio for both `/nova/creative` and trailing-slash URLs.
+
+    Without the slash twin, SPA catch-all served the wrong shell at `/nova/creative/`.
+    """
     page = os.path.join(_static_dir, "nova-creative", "index.html")
     if os.path.isfile(page):
-        return FileResponse(page, media_type="text/html")
+        response = FileResponse(page, media_type="text/html")
+        response.headers["Cache-Control"] = "no-store"
+        return response
     return JSONResponse({"error": "Nova Creative Studio page not found"}, status_code=404)
 
 
