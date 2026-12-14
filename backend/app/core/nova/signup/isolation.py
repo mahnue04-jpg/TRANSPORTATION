@@ -140,7 +140,7 @@ class NovaCustomerProductGuardMiddleware(BaseHTTPMiddleware):
             return await call_next(request)  # type: ignore[misc]
 
         # Internal AMICOR operator/owner accounts must never be treated as
-        # customer trials, even when their organization also has a Nova signup
+        # customer trials, even when their organization also has an AMICOR AI signup
         # tenant record. This guard is only for external Nova SaaS customers.
         email = str(payload.get("email") or "").strip().lower()
         if email and email in _operator_owner_emails():
@@ -174,7 +174,7 @@ class NovaCustomerProductGuardMiddleware(BaseHTTPMiddleware):
                     status_code=403,
                     content={
                         "detail": (
-                            "Your 7-day AMICOR Nova trial has ended. "
+                            "Your 7-day AMICOR AI trial has ended. "
                             "Your account and prior work remain available to review; upgrade to continue new Nova work."
                         )
                     },
@@ -182,15 +182,15 @@ class NovaCustomerProductGuardMiddleware(BaseHTTPMiddleware):
         if global_block:
             return JSONResponse(
                 status_code=403,
-                content={"detail": "Nova customer access is limited to AMICOR Nova."},
+                content={"detail": "Nova customer access is limited to AMICOR AI."},
             )
         if free_candidate and str(tenant.subscription_status or "").lower() == "free":
             return JSONResponse(
                 status_code=403,
                 content={
                     "detail": (
-                        "This module is available on paid AMICOR Nova plans. "
-                        "Free accounts include Ask Nova, Today, Workspace, and live search."
+                        "This module is available on paid AMICOR AI plans. "
+                        "Free accounts include Ask AMICOR, Today, Workspace, and live search."
                     )
                 },
             )

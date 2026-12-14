@@ -1,4 +1,4 @@
-"""Today Ask Nova: user prompt is primary; unconfigured mailbox is not an error."""
+"""Today Ask AMICOR: user prompt is primary; unconfigured mailbox is not an error."""
 from __future__ import annotations
 
 from datetime import timedelta
@@ -51,7 +51,7 @@ def _enable_llm(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         prompts.append(message)
         text = _primary_text(message).lower()
         if "my name is not" in text:
-            return "Understood. You are not Mrs. Nova Brain."
+            return "Understood. You are not AMICOR AI."
         if "my name is" in text:
             return "Nice to meet you. I heard your name as a conversational statement."
         if "attention" in text:
@@ -105,7 +105,7 @@ def test_today_supporting_context_relevance_rules() -> None:
     assert today_supporting_context_relevant("What is today's news?", selected_item=False) is False
     assert today_supporting_context_relevant("best AI news", selected_item=False) is False
     assert today_supporting_context_relevant("my name is Saye", selected_item=False) is False
-    assert today_supporting_context_relevant("my name is not Mrs. Nova Brain", selected_item=False) is False
+    assert today_supporting_context_relevant("my name is not AMICOR AI", selected_item=False) is False
     assert today_supporting_context_relevant("What needs my attention today?", selected_item=False) is True
     assert today_supporting_context_relevant("hello there", selected_item=True) is True
 
@@ -179,7 +179,7 @@ def _assert_conversational_prompt(prompt: str, user_text: str) -> None:
         ("What is today's news?", ("news", "do not currently have")),
         ("best AI news", ("news", "do not currently have")),
         ("my name is Saye", ("name",)),
-        ("my name is not Mrs. Nova Brain", ("not mrs. nova brain", "understood")),
+        ("my name is not AMICOR AI", ("not mrs. nova brain", "understood")),
     ],
 )
 def test_conversational_ask_does_not_stuff_today_ops(

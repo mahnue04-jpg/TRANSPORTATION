@@ -594,7 +594,7 @@
     wrap.className = "item";
 
     var title = document.createElement("strong");
-    title.textContent = "Final AMICOR Nova promo";
+    title.textContent = "Final AMICOR AI promo";
     var meta = document.createElement("div");
     meta.className = "muted";
     var visualCount = result.clipCount || result.artworkCount || 0;
@@ -1031,7 +1031,7 @@
           if (brandForm && brandForm.scrollIntoView) brandForm.scrollIntoView({ behavior: "smooth", block: "center" });
           var defaults = $("load-amicor-brand-defaults");
           if (defaults) defaults.focus();
-          showBanner("Set up or select the AMICOR Nova brand profile, then return to production readiness.", true);
+          showBanner("Set up or select the AMICOR AI brand profile, then return to production readiness.", true);
           return;
         }
         if (targetButton) {
@@ -1567,7 +1567,7 @@
       var detail = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId));
       var assets = detail.assets || [];
       var fresh = assets.filter(function (row) {
-        if (row.title !== "Final AMICOR Nova promo") return false;
+        if (row.title !== "Final AMICOR AI promo") return false;
         var createdMs = Date.parse(row.created_at || "") || 0;
         return createdMs >= startedMs - 2000;
       });
@@ -2085,7 +2085,7 @@
         showBanner(started.message || "Final promo render started.", true);
         var result = await waitForFinalPromo(selectedProjectId, started.queued_at);
         renderOutput(result);
-        showBanner("Final AMICOR Nova promo created successfully. Scrolling to the finished video now.", true);
+        showBanner("Final AMICOR AI promo created successfully. Scrolling to the finished video now.", true);
         await refreshAssets();
         var assetList = $("asset-list");
         if (assetList && assetList.scrollIntoView) {
@@ -2229,12 +2229,12 @@
     }
   });
   var amicorDefaults = {
-    business_name: "AMICOR Nova",
+    business_name: "AMICOR AI",
     tagline: "AI help for everyday business operations",
     tone: "Professional, friendly, trustworthy",
     target_audience: "Small business owners, service businesses, local businesses, and growing teams",
-    preferred_cta: "Visit getamicor.com to explore AMICOR Nova.",
-    brand_description: "AMICOR Nova helps small businesses handle documents, emails, reports, scheduling, outreach, and other day-to-day operational tasks with AI-assisted drafts you review first. Save time, stay organized, and stay in control."
+    preferred_cta: "Visit getamicor.com to explore AMICOR AI.",
+    brand_description: "AMICOR AI helps small businesses handle documents, emails, reports, scheduling, outreach, and other day-to-day operational tasks with AI-assisted drafts you review first. Save time, stay organized, and stay in control."
   };
   var latestPreflight = null;
 
@@ -2245,7 +2245,7 @@
     $("brand-audience").value = amicorDefaults.target_audience;
     $("brand-cta").value = amicorDefaults.preferred_cta;
     $("brand-description").value = amicorDefaults.brand_description;
-    showBanner("AMICOR Nova brand defaults loaded. Review them, then save the brand.", true);
+    showBanner("AMICOR AI brand defaults loaded. Review them, then save the brand.", true);
   }
 
   var loadAmicorDefaults = $("load-amicor-brand-defaults");

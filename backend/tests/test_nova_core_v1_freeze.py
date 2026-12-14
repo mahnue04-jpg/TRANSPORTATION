@@ -67,8 +67,8 @@ def _counts() -> dict[str, int]:
 
 def test_nova_core_v1_routes_and_home_entrance(client: TestClient) -> None:
     for path, needle in (
-        ("/nova", "AMICOR NOVA"),
-        ("/nova/workspace", "Nova Workspace"),
+        ("/nova", "AMICOR AI"),
+        ("/nova/workspace", "AMICOR Workspace"),
         ("/nova/communications", "Communications"),
         ("/nova/government", "Government Services"),
         ("/nova/business", "Business OS"),
@@ -76,7 +76,7 @@ def test_nova_core_v1_routes_and_home_entrance(client: TestClient) -> None:
         response = client.get(path)
         assert response.status_code == 200, path
         assert needle in response.text
-        assert "Mrs. Nova Brain" in response.text
+        assert "AMICOR AI" in response.text
         assert "ops-shell.js" not in response.text
     home = client.get("/nova")
     assert 'href="/nova/today"' in home.text
@@ -97,7 +97,7 @@ def test_nova_core_v1_routes_and_home_entrance(client: TestClient) -> None:
 
 
 def test_nova_core_v1_single_brain_and_trust_labels() -> None:
-    assert CORE_HTML.count("Mrs. Nova Brain") >= 5
+    assert CORE_HTML.count("AMICOR AI") >= 5
     assert "Mr. Nova Brain" not in CORE_HTML
     assert "second assistant" not in CORE_JS.lower()
     assert "competing intelligence" not in CORE_JS.lower()
@@ -121,7 +121,7 @@ def test_nova_core_v1_navigation_mesh() -> None:
     assert 'href="/nova/business"' in HOME_HTML
     assert 'href="/nova/government"' in HOME_HTML
     for html in (WS_HTML, COMMS_HTML, GOV_HTML, BIZ_HTML):
-        assert 'href="/nova">Nova Home' in html
+        assert 'href="/nova">AMICOR Home' in html
         assert 'href="/workspace">Health' in html
         assert 'href="/app">Delivery' in html
         assert 'href="/nova/freight">Freight' in html

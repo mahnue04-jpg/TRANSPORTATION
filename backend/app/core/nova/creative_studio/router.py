@@ -1,4 +1,4 @@
-"""Nova Creative Studio HTTP API. Planning/script mode. No publishing."""
+"""AMICOR Creative Studio HTTP API. Planning/script mode. No publishing."""
 
 from __future__ import annotations
 
@@ -149,7 +149,7 @@ def _run_final_promo_background(owner_id: str, project_id: str) -> None:
                     owner_id=owner_id,
                     project_id=project_id,
                     kind="video",
-                    title="Final AMICOR Nova promo",
+                    title="Final AMICOR AI promo",
                     content=f"Background final promo render failed: {type(exc).__name__}: {exc}",
                     status="ERROR",
                     metadata={"background_final_promo": True, "error_type": type(exc).__name__},
@@ -191,7 +191,7 @@ def _require_owner(user: UserContext) -> None:
     # Fall back: authenticated Nova users may use planning studio in V1 lab mode.
     if getattr(user, "user_id", None):
         return
-    raise HTTPException(status_code=403, detail="Nova Creative Studio access required")
+    raise HTTPException(status_code=403, detail="AMICOR Creative Studio access required")
 
 
 def _raise(exc: CreativeStudioError) -> None:

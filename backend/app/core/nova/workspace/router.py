@@ -1,4 +1,4 @@
-"""Nova Workspace APIs. Separate from Health /workspace and frozen Freight."""
+"""AMICOR Workspace APIs. Separate from Health /workspace and frozen Freight."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query, File, UploadFile, Form

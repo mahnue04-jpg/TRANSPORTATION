@@ -1,4 +1,4 @@
-"""Worldwide remote and B2B constraints for Nova Work & Revenue.
+"""Worldwide remote and B2B constraints for AMICOR Work & Revenue.
 
 Tested languages are the Workspace languages that already have acceptance
 coverage: English, Somali, Arabic, French, and Spanish. Matching them means
@@ -17,7 +17,7 @@ from typing import Any
 # Shown on tested-language matches. This is not a native-speaker claim.
 AI_ASSISTED_TRANSLATION_LABEL = "AI-assisted translation"
 
-# Keep this aligned with Nova Workspace answer languages that have tests.
+# Keep this aligned with AMICOR Workspace answer languages that have tests.
 # Somali speech remains experimental and is not a fluency claim.
 TESTED_WORK_LANGUAGES: dict[str, str] = {
     "en": "English",

@@ -1,4 +1,4 @@
-"""Nova Workspace persistence. Isolated from Health, Delivery, and Freight."""
+"""AMICOR Workspace persistence. Isolated from Health, Delivery, and Freight."""
 from __future__ import annotations
 
 from sqlalchemy.exc import IntegrityError
@@ -363,7 +363,7 @@ def create_conversation(
     workspace_id = payload.workspace_id
     if workspace_id:
         get_project(db, workspace_id, organization_id=organization_id, user=user)
-    title = (payload.title or "").strip() or "Mrs. Nova Brain conversation"
+    title = (payload.title or "").strip() or "AMICOR AI conversation"
     row = NovaWorkspaceConversation(
         conversation_id=_new_id("NWC-"),
         workspace_id=workspace_id,
@@ -684,7 +684,7 @@ def _project_context(db: Session, workspace_id: str, *, organization_id: str, us
     convo_line = "\n".join(f"{item.title}: {preview or 'No messages yet'}" for item, preview in convos) or "none"
     change_line = "; ".join(item.title for item in activities) or "none"
     return (
-        f"Nova Workspace project {row.title} ({row.workspace_id}). "
+        f"AMICOR Workspace project {row.title} ({row.workspace_id}). "
         f"Description: {row.description or 'none'}. "
         f"Files: {file_line}. Conversations: {convo_line}. Recent changes: {change_line}."
     )
@@ -703,7 +703,7 @@ def _answer_workspace_task(question: str, context: str, answer_language: str = "
         "bilingual": "Answer in both English and Somali (Af-Soomaali), with clearly labeled matching sections.",
     }[answer_language]
     prompt = (
-        "You are Mrs. Nova Brain, a customer's workspace assistant.\n"
+        "You are AMICOR AI, a customer's workspace assistant.\n"
         + language_instruction + " Preserve names, dates, amounts and service codes. "
         "Translate faithfully; mark uncertain terms for review. Never rewrite original saved records when translating.\n"
         +
@@ -784,7 +784,7 @@ def ask_workspace(
         return NovaWorkspaceBrainOut(
             action=action,
             answer=_localized_result({
-                "en": f"Mrs. Nova Brain searched prior Nova Workspace work for “{search.query}”.",
+                "en": f"AMICOR AI searched prior AMICOR Workspace work for “{search.query}”.",
                 "so": f"Nova waxay raadisay shaqadii hore: “{search.query}”.",
                 "ar": f"بحثت Nova في العمل السابق عن «{search.query}».",
                 "fr": f"Nova a recherché les travaux précédents : « {search.query} ».",
@@ -823,7 +823,7 @@ def ask_workspace(
             "explain_changed": "Explain the recent saved changes shown in the workspace context. Do not invent changes.",
         }
         if action == "ask" and len(question) < 3:
-            raise NovaWorkspaceError("Ask Mrs. Nova Brain at least 3 characters", status_code=422)
+            raise NovaWorkspaceError("Ask AMICOR at least 3 characters", status_code=422)
         answer = _answer_workspace_task(question or defaults.get(action, "Help with this workspace."), context_prefix, payload.answer_language)
         next_actions = []
 

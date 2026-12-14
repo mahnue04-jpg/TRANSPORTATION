@@ -167,7 +167,7 @@ def send_email(
     if not recipient or "@" not in recipient:
         raise ValueError("Valid recipient email is required")
 
-    subject_text = str(subject or "Amicor Nova notification").strip()
+    subject_text = str(subject or "Amicor AMICOR AI notification").strip()
     body_text = str(body or "").strip()
     if not body_text:
         raise ValueError("Email body is required")

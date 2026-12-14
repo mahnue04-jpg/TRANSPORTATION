@@ -90,7 +90,7 @@ def test_nova_today_route_loads(client: TestClient) -> None:
     response = client.get("/nova/today")
     assert response.status_code == 200
     assert "Today / Command Center" in response.text
-    assert "Mrs. Nova Brain" in response.text
+    assert "AMICOR AI" in response.text
     assert "What needs attention now" in response.text
     assert "ACTION REQUIRES APPROVAL" in response.text
     assert "ops-shell.js" not in response.text
@@ -101,7 +101,7 @@ def test_nova_today_route_loads(client: TestClient) -> None:
 def test_nova_today_trust_labels_and_responsive() -> None:
     for label in ("VERIFIED DATA", "USER-SAVED INFORMATION", "AI SUGGESTION", "ACTION REQUIRES APPROVAL"):
         assert label in TODAY_HTML
-    assert "Mrs. Nova Brain" in TODAY_HTML
+    assert "AMICOR AI" in TODAY_HTML
     assert "mrs-nova-avatar" in TODAY_HTML
     assert 'name="viewport"' in TODAY_HTML
     assert "@media (max-width: 720px)" in TODAY_CSS
@@ -788,7 +788,7 @@ def test_nova_today_anonymous_client_intent_routes_to_discovery(monkeypatch, cli
         return today_service.NovaTodayBrainOut(
             answer="Nova Anonymous client search completed.",
             fact_label="VERIFIED DATA",
-            next_actions=["Review Nova Work & Revenue client files"],
+            next_actions=["Review AMICOR Work & Revenue client files"],
             generated_at="2026-09-23T00:00:00Z",
             source_href="/nova/work",
             verification_status="verified",
@@ -798,7 +798,7 @@ def test_nova_today_anonymous_client_intent_routes_to_discovery(monkeypatch, cli
     response = client.post(
         "/api/nova/today/ask",
         headers=headers,
-        json={"question": "Nova Today, find a client for AMICOR Nova Anonymous Operations Agent"},
+        json={"question": "AMICOR Today, find a client for AMICOR Operations Agent"},
     )
     assert response.status_code == 200, response.text
     body = response.json()
@@ -811,7 +811,7 @@ def test_nova_today_anonymous_intent_requires_buyer_discovery_language() -> None
     from app.core.nova.today.service import _is_nova_anonymous_client_request
 
     assert _is_nova_anonymous_client_request(
-        "Nova Today, find clients for Nova Anonymous operations agent"
+        "AMICOR Today, find clients for Nova Anonymous operations agent"
     )
     assert not _is_nova_anonymous_client_request(
         "Explain what Nova Anonymous operations agent does"
@@ -830,7 +830,7 @@ def test_nova_today_work_revenue_job_intent_routes_to_autopilot(monkeypatch, cli
         return today_service.NovaTodayBrainOut(
             answer="Work & Revenue search completed.",
             fact_label="VERIFIED DATA",
-            next_actions=["Review Nova Work & Revenue applications"],
+            next_actions=["Review AMICOR Work & Revenue applications"],
             generated_at="2026-09-23T00:00:00Z",
             source_href="/nova/work",
             verification_status="verified",
@@ -840,7 +840,7 @@ def test_nova_today_work_revenue_job_intent_routes_to_autopilot(monkeypatch, cli
     response = client.post(
         "/api/nova/today/ask",
         headers=headers,
-        json={"question": "Nova Today, find suitable revenue-ready jobs for me and prepare the best applications"},
+        json={"question": "AMICOR Today, find suitable revenue-ready jobs for me and prepare the best applications"},
     )
     assert response.status_code == 200, response.text
     body = response.json()
@@ -859,7 +859,7 @@ def test_nova_today_work_revenue_intent_does_not_steal_client_searches() -> None
         "Find suitable job opportunities and prepare applications for my review"
     )
     assert not _is_work_revenue_job_request(
-        "Find clients for AMICOR Nova Anonymous Operations Agent"
+        "Find clients for AMICOR Operations Agent"
     )
     assert not _is_work_revenue_job_request(
         "Explain what Work & Revenue does"
@@ -898,13 +898,13 @@ def test_nova_anonymous_preserves_safe_owner_review_candidates(monkeypatch, clie
     response = client.post(
         "/api/nova/today/ask",
         headers=headers,
-        json={"question": "Find clients for AMICOR Nova Anonymous Operations Agent"},
+        json={"question": "Find clients for AMICOR Operations Agent"},
     )
     assert response.status_code == 200, response.text
     body = response.json()
     assert "1 legitimate opportunity" in body["answer"]
     assert "held for owner review" in body["answer"]
-    assert body["next_actions"] == ["Review Nova Work & Revenue client files"]
+    assert body["next_actions"] == ["Review AMICOR Work & Revenue client files"]
 
 
 
@@ -942,7 +942,7 @@ def test_nova_anonymous_uses_public_buyer_intent_fallback(monkeypatch, client: T
     response = client.post(
         "/api/nova/today/ask",
         headers=headers,
-        json={"question": "Find clients for AMICOR Nova Anonymous Operations Agent"},
+        json={"question": "Find clients for AMICOR Operations Agent"},
     )
     assert response.status_code == 200, response.text
     body = response.json()
@@ -970,7 +970,7 @@ def test_nova_anonymous_reports_zero_result_search_diagnostics(monkeypatch, clie
     response = client.post(
         "/api/nova/today/ask",
         headers=headers,
-        json={"question": "Find clients for AMICOR Nova Anonymous Operations Agent"},
+        json={"question": "Find clients for AMICOR Operations Agent"},
     )
     assert response.status_code == 200, response.text
     answer = response.json()["answer"]
@@ -1015,7 +1015,7 @@ def test_nova_anonymous_uses_source_snippet_for_buyer_intent(monkeypatch, client
     response = client.post(
         "/api/nova/today/ask",
         headers=headers,
-        json={"question": "Find clients for AMICOR Nova Anonymous Operations Agent"},
+        json={"question": "Find clients for AMICOR Operations Agent"},
     )
     assert response.status_code == 200, response.text
     assert len(captured["jobs"]) == 1
@@ -1059,7 +1059,7 @@ def test_nova_anonymous_held_opportunity_surfaces_in_today_approval_queue(monkey
     response = client.post(
         "/api/nova/today/ask",
         headers=headers,
-        json={"question": "Find clients for AMICOR Nova Anonymous Operations Agent"},
+        json={"question": "Find clients for AMICOR Operations Agent"},
     )
     assert response.status_code == 200, response.text
 
@@ -1098,7 +1098,7 @@ def test_nova_anonymous_rejects_generic_bid_portal_homepage(monkeypatch, client:
     response = client.post(
         "/api/nova/today/ask",
         headers=headers,
-        json={"question": "Find clients for AMICOR Nova Anonymous Operations Agent"},
+        json={"question": "Find clients for AMICOR Operations Agent"},
     )
     assert response.status_code == 200, response.text
     body = response.json()
@@ -1141,7 +1141,7 @@ def test_nova_anonymous_accepts_specific_procurement_record(monkeypatch, client:
     response = client.post(
         "/api/nova/today/ask",
         headers=headers,
-        json={"question": "Find clients for AMICOR Nova Anonymous Operations Agent"},
+        json={"question": "Find clients for AMICOR Operations Agent"},
     )
     assert response.status_code == 200, response.text
     assert len(captured["jobs"]) == 1
@@ -1176,7 +1176,7 @@ def test_nova_anonymous_uses_dedicated_sources_without_web_fallback(monkeypatch,
     response = client.post(
         "/api/nova/today/ask",
         headers=headers,
-        json={"question": "Find clients for AMICOR Nova Anonymous Operations Agent"},
+        json={"question": "Find clients for AMICOR Operations Agent"},
     )
     assert response.status_code == 200, response.text
     assert calls
@@ -1227,7 +1227,7 @@ def test_nova_anonymous_reports_qualification_rejection_diagnostics(monkeypatch,
     response = client.post(
         "/api/nova/today/ask",
         headers=headers,
-        json={"question": "Find clients for AMICOR Nova Anonymous Operations Agent"},
+        json={"question": "Find clients for AMICOR Operations Agent"},
     )
     assert response.status_code == 200, response.text
     answer = response.json()["answer"]
@@ -1262,7 +1262,7 @@ def test_nova_anonymous_search_uses_capability_first_queries(monkeypatch, client
     response = client.post(
         "/api/nova/today/ask",
         headers=headers,
-        json={"question": "Find clients for AMICOR Nova Anonymous Operations Agent"},
+        json={"question": "Find clients for AMICOR Operations Agent"},
     )
     assert response.status_code == 200, response.text
     blob = "\n".join(seen_queries).lower()
@@ -1300,7 +1300,7 @@ def test_nova_anonymous_query_failure_isolated_and_reported(monkeypatch, client:
     response = client.post(
         "/api/nova/today/ask",
         headers=headers,
-        json={"question": "Find clients for AMICOR Nova Anonymous Operations Agent"},
+        json={"question": "Find clients for AMICOR Operations Agent"},
     )
     assert response.status_code == 200, response.text
     answer = response.json()["answer"]
@@ -1320,7 +1320,7 @@ def test_nova_anonymous_outer_failure_returns_safe_error_class(monkeypatch, clie
     response = client.post(
         "/api/nova/today/ask",
         headers=headers,
-        json={"question": "Find clients for AMICOR Nova Anonymous Operations Agent"},
+        json={"question": "Find clients for AMICOR Operations Agent"},
     )
     assert response.status_code == 200, response.text
     answer = response.json()["answer"]
@@ -1347,7 +1347,7 @@ def test_nova_anonymous_surfaces_integrity_stage_without_values(monkeypatch, cli
     response = client.post(
         "/api/nova/today/ask",
         headers=headers,
-        json={"question": "Find clients for AMICOR Nova Anonymous Operations Agent"},
+        json={"question": "Find clients for AMICOR Operations Agent"},
     )
     assert response.status_code == 200, response.text
     answer = response.json()["answer"]
@@ -1420,7 +1420,7 @@ def test_nova_anonymous_surfaces_today_approval_commit_integrity_stage(monkeypat
     response = client.post(
         "/api/nova/today/ask",
         headers=headers,
-        json={"question": "Find clients for AMICOR Nova Anonymous Operations Agent"},
+        json={"question": "Find clients for AMICOR Operations Agent"},
     )
     assert response.status_code == 200, response.text
     answer = response.json()["answer"]
@@ -1585,7 +1585,7 @@ def test_saved_sam_refresh_requalifies_enriched_notice_and_preserves_set_aside_g
 
 
 def test_find_referenced_work_opportunity_skips_null_listing_row(monkeypatch, db_session, owner_user):
-    """A malformed/null historical listing row must not crash Nova Today."""
+    """A malformed/null historical listing row must not crash AMICOR Today."""
     from app.core.nova.today import service as today_service
     from app.core.nova.work_revenue import service as work_service
 

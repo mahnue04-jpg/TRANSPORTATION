@@ -1,4 +1,4 @@
-"""Nova Work & Revenue Engine Phase 1. Local foundation. No Stripe. No external apply."""
+"""AMICOR Work & Revenue Engine Phase 1. Local foundation. No Stripe. No external apply."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -2645,7 +2645,7 @@ def test_external_submission_backfill_is_idempotent(client: TestClient) -> None:
         "compensation_amount": 350,
         "compensation_period": "project",
         "currency": "USD",
-        "notes": "Confirmed outside submission; track in Nova Work & Revenue.",
+        "notes": "Confirmed outside submission; track in AMICOR Work & Revenue.",
         "receipt": "Owner confirmed application was sent.",
         "confirm_already_submitted": True,
     }

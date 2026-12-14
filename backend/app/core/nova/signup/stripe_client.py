@@ -1,4 +1,4 @@
-"""Dedicated AMICOR Nova SaaS Stripe TEST client. Not Health, Freight, or Delivery billing."""
+"""Dedicated AMICOR AI SaaS Stripe TEST client. Not Health, Freight, or Delivery billing."""
 from __future__ import annotations
 
 import logging

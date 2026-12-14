@@ -65,7 +65,7 @@ def test_homepage_renders_product_illustrations() -> None:
     assert 'src="../assets/img/' not in home
     assert 'href="/products/"' in home
     assert "Join waitlist" in home
-    assert "Nova Snap" in home
+    assert "AMICOR Snap" in home
     snap = next(product for product in PRODUCTS if product["id"] == "nova-snap")
     assert snap["status"] == "Coming Soon"
     assert "calling is not available" in home.lower() or "Live calling is not available." in home
@@ -154,7 +154,7 @@ def test_product_catalog_uses_distinct_images() -> None:
     assert "public submissions disabled" in html.lower()
     assert 'href="/early-access/?product=Nova%20Casting%20%26%20Auditions"' in html
     assert "Nova%20Casting%20and%20Auditions" not in html
-    assert "\\n              <tr><td>Nova Creative Studio" not in html
+    assert "\\n              <tr><td>AMICOR Creative Studio" not in html
     assert "card-home-hub.jpg" in html
     assert "card-farm-app.svg" in html
     assert "AMICOR Health" in html
@@ -220,7 +220,7 @@ def test_public_claim_safety() -> None:
 def test_casting_ctas_use_the_canonical_product() -> None:
     from urllib.parse import parse_qs, unquote
 
-    canonical = "Nova Casting & Auditions"
+    canonical = "AMICOR Casting & Auditions"
     href = "/early-access/?product=Nova%20Casting%20%26%20Auditions"
     assert parse_qs(href.split("?", 1)[1])["product"] == [canonical]
     assert unquote(href.split("product=", 1)[1]) == canonical
@@ -273,11 +273,11 @@ def test_one_catalog_card_per_product() -> None:
         assert name not in resources
     assert "Home Hub &amp; Car Hub" not in home
     assert "<h1>Nova Create</h1>" not in _html(PAGES["/nova-create/"])
-    assert "<h3>AMICOR Nova Create</h3>" not in _html(PAGES["/products/"])
-    assert "<h1>Nova Creative Studio</h1>" in _html(PAGES["/nova-create/"])
+    assert "<h3>AMICOR Creative Studio</h3>" not in _html(PAGES["/products/"])
+    assert "<h1>AMICOR Creative Studio</h1>" in _html(PAGES["/nova-create/"])
     snap = _html(PAGES["/nova-snap/"])
-    assert "<h1>Nova Snap</h1>" in snap
-    assert "Nova Snap is not Synapse Meeting." in snap
+    assert "<h1>AMICOR Snap</h1>" in snap
+    assert "AMICOR Snap is not Synapse Meeting." in snap
     assert "Live phone calling and video calling are not available." in snap
     assert "External email send is disabled." in snap
     assert "https://amicor-health-isf-py.onrender.com/nova/communications" in snap
@@ -287,8 +287,8 @@ def test_one_catalog_card_per_product() -> None:
     assert nav.count('href="/nova-snap/"') == 1
     assert footer.count('href="/nova-snap/"') == 1
     early = _html(PAGES["/early-access/"])
-    assert "<option>Nova Snap</option>" in early
-    assert "<option>AMICOR Nova Create</option>" not in early
+    assert "<option>AMICOR Snap</option>" in early
+    assert "<option>AMICOR Creative Studio</option>" not in early
     assert "<option>Autonomous Operations Agent</option>" not in early
     assert 'label="Business services"' in early
     assert 'label="Products"' in early

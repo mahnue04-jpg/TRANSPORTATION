@@ -135,7 +135,7 @@ def require_quality(result: dict[str, Any]) -> dict[str, Any]:
 
 
 def _product_name(product: str) -> str:
-    mapping = {"delivery": "AMICOR Delivery", "nova": "AMICOR Nova", "health": "AMICOR Health"}
+    mapping = {"delivery": "AMICOR Delivery", "nova": "AMICOR AI", "health": "AMICOR Health"}
     return mapping.get((product or "").lower(), "AMICOR")
 
 

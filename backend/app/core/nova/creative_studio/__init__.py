@@ -1,4 +1,4 @@
-"""Nova Creative Studio V1 — planning/script/storyboard foundation.
+"""AMICOR Creative Studio V1 — planning/script/storyboard foundation.
 
 No external publishing. No financial execution. Providers stay CONFIG_REQUIRED
 until owner-approved credentials exist. Never invent completed media assets.

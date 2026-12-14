@@ -69,7 +69,7 @@ test('a response that claims live interpretation is not applied', async () => {
   assert.equal(state.storage.amicor_nova_screen_language, 'es');
 });
 
-test('Nova Today reuses the workspace catalog and states the unavailable capabilities', () => {
+test('AMICOR Today reuses the workspace catalog and states the unavailable capabilities', () => {
   const home = fs.readFileSync(path.join(__dirname, '../static/nova-home/index.html'), 'utf8');
   const workspace = fs.readFileSync(path.join(__dirname, '../static/nova-workspace/index.html'), 'utf8');
   const synapse = fs.readFileSync(path.join(__dirname, '../static/nova-synapse/index.html'), 'utf8');

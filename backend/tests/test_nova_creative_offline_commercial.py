@@ -115,7 +115,7 @@ def test_offline_thirty_second_montage_is_downloadable_and_not_a_paid_render(tmp
     project = svc.create_project(
         "owner-offline",
         {
-            "title": "AMICOR Nova 30s commercial",
+            "title": "AMICOR AI 30s commercial",
             "project_type": "short_video",
             "platform": "TikTok",
             "duration_target": 30,
