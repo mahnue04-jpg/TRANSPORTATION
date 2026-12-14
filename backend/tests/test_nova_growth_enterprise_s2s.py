@@ -265,3 +265,68 @@ def test_growth_persistence_failure_keeps_last_snapshot(tmp_path, monkeypatch):
     with pytest.raises(OSError):
         ops.store_ops_report("B", {"autonomous_runs": 1})
     assert ops.get_ops_report("B") is None
+
+
+def test_growth_dir_fsync_failure_restores_previous_snapshot(tmp_path, monkeypatch):
+    from app.core.nova import growth_enterprise_ops_report as ops
+
+    monkeypatch.setenv("NOVA_GROWTH_OPS_REPORT_PATH", str(tmp_path / "growth.json"))
+    monkeypatch.setattr(ops, "_REPORTS", {})
+    prior = ops.store_ops_report("A", {"autonomous_runs": 1})
+    real_fsync = ops.os.fsync
+    calls = 0
+
+    def fail_dir_fsync(fd):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise OSError("dir fsync failed")
+        return real_fsync(fd)
+
+    with monkeypatch.context() as failure:
+        failure.setattr(ops.os, "fsync", fail_dir_fsync)
+        with pytest.raises(OSError):
+            ops.store_ops_report("A", {"autonomous_runs": 2})
+
+    assert ops.get_ops_report("A") == prior
+    ops._REPORTS.clear()
+    ops._load_persisted()
+    assert ops.get_ops_report("A") == prior
+
+
+def test_growth_default_path_requires_mounted_disk(tmp_path, monkeypatch):
+    from app.core.nova import growth_enterprise_ops_report as ops
+
+    monkeypatch.delenv("NOVA_GROWTH_OPS_REPORT_PATH", raising=False)
+    unmounted_dir = tmp_path / "onboarding_docs"
+    monkeypatch.setattr(ops, "_persist_path", lambda: unmounted_dir / "nova_growth_ops_reports.json")
+    monkeypatch.setattr(ops, "_REPORTS", {})
+
+    with pytest.raises(OSError):
+        ops.store_ops_report("A", {"autonomous_runs": 1})
+    assert not unmounted_dir.exists()
+
+    unmounted_dir.mkdir()
+    with pytest.raises(OSError):
+        ops.store_ops_report("A", {"autonomous_runs": 1})
+
+
+def test_growth_store_sanitizes_non_finite_floats(tmp_path, monkeypatch):
+    from app.core.nova import growth_enterprise_ops_report as ops
+
+    monkeypatch.setenv("NOVA_GROWTH_OPS_REPORT_PATH", str(tmp_path / "growth.json"))
+    monkeypatch.setattr(ops, "_REPORTS", {})
+    stored = ops.store_ops_report(
+        "A",
+        {
+            "autonomous_runs": 1,
+            "nan_metric": float("nan"),
+            "inf_metric": float("inf"),
+            "neg_inf_metric": float("-inf"),
+            "ok_metric": 1.5,
+        },
+    )
+    assert stored["report"]["nan_metric"] is None
+    assert stored["report"]["inf_metric"] is None
+    assert stored["report"]["neg_inf_metric"] is None
+    assert stored["report"]["ok_metric"] == 1.5

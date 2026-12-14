@@ -11,6 +11,7 @@ fields are never persisted.
 from __future__ import annotations
 
 import json
+import math
 import os
 from copy import deepcopy
 from datetime import datetime, timezone
@@ -44,8 +45,10 @@ def _utcnow() -> str:
 def _sanitize(value: Any, *, depth: int = 0) -> Any:
     if depth > 4:
         return None
-    if value is None or isinstance(value, (bool, int, float)):
+    if value is None or isinstance(value, (bool, int)):
         return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
     if isinstance(value, str):
         return value[:_MAX_STRING]
     if isinstance(value, list):
@@ -89,7 +92,12 @@ def _save_persisted(rows: dict[str, dict[str, Any]]) -> None:
     payload = json.dumps(rows, separators=(",", ":"), allow_nan=False).encode()
     if len(payload) > _MAX_BYTES or len(rows) > 200:
         raise OSError("Growth report store capacity exceeded")
-    path.parent.mkdir(parents=True, exist_ok=True)
+    configured = bool((os.environ.get("NOVA_GROWTH_OPS_REPORT_PATH") or "").strip())
+    if not configured:
+        if not path.parent.is_dir() or not os.path.ismount(path.parent):
+            raise OSError(f"Persistent disk not mounted at {path.parent}")
+    else:
+        path.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(dir=path.parent, delete=False) as f:
         tmp = Path(f.name)
         try:
@@ -99,15 +107,38 @@ def _save_persisted(rows: dict[str, dict[str, Any]]) -> None:
         except BaseException:
             tmp.unlink(missing_ok=True)
             raise
+    dir_fd: int | None = None
+    backup: Path | None = None
+    had_existing = False
+    replaced = False
     try:
+        dir_fd = os.open(path.parent, os.O_RDONLY)
+        had_existing = path.exists()
+        if had_existing:
+            backup = path.with_name(f".{tmp.name}.bak")
+            try:
+                os.link(path, backup)
+            except OSError:
+                backup.write_bytes(path.read_bytes())
         tmp.replace(path)
-        fd = os.open(path.parent, os.O_RDONLY)
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
+        replaced = True
+        os.fsync(dir_fd)
+    except BaseException:
+        if replaced:
+            try:
+                if backup is not None and backup.exists():
+                    backup.replace(path)
+                elif not had_existing:
+                    path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        raise
     finally:
+        if dir_fd is not None:
+            os.close(dir_fd)
         tmp.unlink(missing_ok=True)
+        if backup is not None:
+            backup.unlink(missing_ok=True)
 
 
 _load_persisted()
