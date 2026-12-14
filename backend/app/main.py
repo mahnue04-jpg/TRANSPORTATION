@@ -4309,10 +4309,13 @@ def serve_nova_work() -> Response:
 
 
 @app.get("/nova/creative")
+@app.get("/nova/creative/")
 def serve_nova_creative() -> Response:
     page = os.path.join(_static_dir, "nova-creative", "index.html")
     if os.path.isfile(page):
-        return FileResponse(page, media_type="text/html")
+        response = FileResponse(page, media_type="text/html")
+        response.headers["Cache-Control"] = "no-store"
+        return response
     return JSONResponse({"error": "Nova Creative Studio page not found"}, status_code=404)
 
 
