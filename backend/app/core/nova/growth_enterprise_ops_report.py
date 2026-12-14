@@ -15,6 +15,7 @@ import os
 from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from threading import Lock
 from typing import Any
 
@@ -32,18 +33,8 @@ def _persist_path() -> Path:
     configured = (os.environ.get("NOVA_GROWTH_OPS_REPORT_PATH") or "").strip()
     if configured:
         return Path(configured)
-    for candidate in (
-        Path("/data/nova_growth_ops_reports.json"),
-        Path("/data/onboarding_docs/nova_growth_ops_reports.json"),
-        Path("/tmp/nova_growth_ops_reports.json"),
-    ):
-        parent = candidate.parent
-        try:
-            if parent.is_dir() and os.access(parent, os.W_OK):
-                return candidate
-        except OSError:
-            continue
-    return Path("/tmp/nova_growth_ops_reports.json")
+    # Render mounts this subdirectory, not its writable ephemeral parent.
+    return Path("/data/onboarding_docs/nova_growth_ops_reports.json")
 
 
 def _utcnow() -> str:
@@ -92,17 +83,31 @@ def _load_persisted() -> None:
         return
 
 
-def _save_persisted() -> None:
+def _save_persisted(rows: dict[str, dict[str, Any]]) -> None:
+    """Caller holds _LOCK. Never acknowledge a snapshot we cannot reload."""
     path = _persist_path()
+    payload = json.dumps(rows, separators=(",", ":"), allow_nan=False).encode()
+    if len(payload) > _MAX_BYTES or len(rows) > 200:
+        raise OSError("Growth report store capacity exceeded")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(dir=path.parent, delete=False) as f:
+        tmp = Path(f.name)
+        try:
+            f.write(payload)
+            f.flush()
+            os.fsync(f.fileno())
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with _LOCK:
-            payload = deepcopy(_REPORTS)
-        tmp = path.with_suffix(path.suffix + ".tmp")
-        tmp.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
         tmp.replace(path)
-    except OSError:
-        return
+        fd = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 _load_persisted()
@@ -137,8 +142,8 @@ def store_ops_report(org_id: str, payload: dict[str, Any] | None) -> dict[str, A
         "durable": True,
     }
     with _LOCK:
+        _save_persisted({**_REPORTS, org: record})
         _REPORTS[org] = record
-    _save_persisted()
     return deepcopy(record)
 
 
