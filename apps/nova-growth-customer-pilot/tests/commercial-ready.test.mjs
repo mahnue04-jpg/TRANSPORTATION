@@ -3,6 +3,7 @@ import test from "node:test";
 import { sql } from "../lib/db.js";
 import {
   approveOutreachDraft,
+  buildOpsReportPayload,
   correctFictionalLeadRecords,
   discoverLead,
   discoverPublicProspects,
@@ -570,4 +571,24 @@ test("invalid pending follow-ups are suppressed with audit preserved", async () 
   const [row] = await sql(`select status, reason from pilot_followups where id=$1`, [fuId]);
   assert.equal(row.status, "suppressed");
   assert.match(row.reason, /suppressed_invalid_or_fictional/);
+});
+
+test("Enterprise counts each fictional lead once, including unflagged demos", async () => {
+  const tag = "report_" + Date.now();
+  const account = await ensureAccount(identity(tag));
+  for (let i = 0; i < 12; i++) {
+    await sql(
+      `insert into pilot_leads (id, org_id, name, email, company, lead_state, source, is_synthetic)
+       values ($1,$2,$3,$4,'Test Firm','qualified','cloudflare_amicor_leads',$5)`,
+      [tag + i, account.org_id, i === 11 ? "Jordan Demo" : "Desk Contact",
+        tag + i + "@test.invalid", i >= 8],
+    );
+  }
+  const report = await buildOpsReportPayload(account.org_id);
+  assert.equal(report.genuine_prospects, 8);
+  assert.equal(report.demo_leads, 4);
+  await sql("update pilot_leads set is_synthetic=false where org_id=$1 and id=$2", [account.org_id, tag + 11]);
+  const corrected = await buildOpsReportPayload(account.org_id);
+  assert.equal(corrected.genuine_prospects, 8);
+  assert.equal(corrected.demo_leads, 4);
 });
