@@ -5019,6 +5019,55 @@
     ].join("");
   }
 
+  function renderNovaCreativeEnterpriseStrip(enterprise) {
+    const creative = enterprise && enterprise.nova_creative && typeof enterprise.nova_creative === "object"
+      ? enterprise.nova_creative
+      : null;
+    const growth = enterprise && enterprise.nova_growth && typeof enterprise.nova_growth === "object"
+      ? enterprise.nova_growth
+      : null;
+    if (!creative && !growth) {
+      return [
+        '<section class="enterprise-panel-block" id="nova-creative-enterprise-strip">',
+        '<h4>Nova Creative Studio · Central sync</h4>',
+        '<p class="health-summary">Creative Studio status not present on this enterprise snapshot yet.</p>',
+        '</section>',
+      ].join('');
+    }
+    const connected = !!(creative && creative.connected);
+    const mediaDurable = !!(creative && creative.media_durable);
+    const opsLinked = !!(creative && (creative.operations_linked || creative.central_sync));
+    const status = String((creative && (creative.status || creative.product_id)) || 'prepare_only');
+    const sale = String((creative && creative.commercial_sale) || 'BLOCKED');
+    const paidMotion = String((creative && creative.paid_photoreal_motion) || 'owner_approval_required');
+    const freeAssemble = Array.isArray(creative && creative.free_walking_assemble_seconds)
+      ? creative.free_walking_assemble_seconds.join('/')
+      : 'unverified';
+    const growthLinked = !!(growth && growth.operations_linked && growth.bidirectional);
+    const received = creative && creative.operations_received_at
+      ? formatDateShort(creative.operations_received_at)
+      : '—';
+    return [
+      '<section class="enterprise-panel-block" id="nova-creative-enterprise-strip">',
+      '<h4>Nova Creative Studio · Central sync</h4>',
+      '<div class="enterprise-inline-grid">',
+      MetricCard('Studio link', connected ? 'connected' : 'offline', 'Enterprise nova_creative field from commercial products / disk ops', connected ? 'ok' : 'warn'),
+      MetricCard('Status', status, 'Prepare-only until owner publish approval', connected ? 'ok' : 'warn'),
+      MetricCard('Media disk', mediaDurable ? 'durable' : 'local/dev', 'Existing /data/onboarding_docs Render disk', mediaDurable ? 'ok' : 'warn'),
+      MetricCard('Central ops', opsLinked ? 'synced' : 'pending', 'Creative ops snapshot for Central Intelligence', opsLinked ? 'ok' : 'warn'),
+      MetricCard('Sale gate', sale, 'Commercial sale remains blocked without owner approval', sale === 'BLOCKED' ? 'ok' : 'warn'),
+      MetricCard('Paid motion', paidMotion === 'owner_approval_required' ? 'owner-gated' : paidMotion, 'Kling/D-ID photoreal motion stays an owner credit dependency', 'ok'),
+      MetricCard('Free assemble', freeAssemble + 's', 'Local Genova walking commercials without paid providers', 'ok'),
+      MetricCard('Growth link', growthLinked ? 'bidirectional' : 'check', 'Growth Agent ops link must stay intact beside Creative', growthLinked ? 'ok' : 'warn'),
+      '</div>',
+      '<p class="health-summary">Ops received: ' + escapeHtml(String(received)) +
+        '. Owner preview links are HMAC-expiring and never mark publish_ready. External publishing stays OFF.</p>',
+      '<p class="health-summary"><a href="/nova/creative" target="_blank" rel="noopener">Open Creative Studio</a>' +
+        ' · <a href="/api/nova/commercial-products" target="_blank" rel="noopener">Commercial products API</a></p>',
+      '</section>',
+    ].join('');
+  }
+
   function renderDashboard() {
     const els = getEls();
     const d = state.dashboard;
@@ -5175,6 +5224,7 @@
       (!enterpriseReady ? '<p class="health-summary">Enterprise dashboard adjunct metrics are unavailable for this refresh window. Core dispatch KPIs are rendered from the local operations snapshot only.</p>' : ''),
       '<p class="health-summary">' + escapeHtml(operationalSummary) + '</p>',
       '</section>',
+      renderNovaCreativeEnterpriseStrip(enterpriseReady ? enterprise : {}),
       '</div>',
       '<div class="health-flow-board">',
       sectionHtml,
