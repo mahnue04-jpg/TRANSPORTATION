@@ -57,12 +57,19 @@ Growth pilot uses personal App Secrets: `CRON_SECRET`, `NOVA_ENTERPRISE_API_BASE
 
 ## Publish action
 
-Republish `nova-growth-pilot` from folder `apps/nova-growth-customer-pilot` with deploy marker `b78a49cff5ed` via Grok Build `publish-app` (existing app, no new infra). Visibility remains whatever the owner last set (**private** at probe time).
+| Step | Result |
+| --- | --- |
+| `publish-app` (`nova-growth-pilot`) | **Preview built** — `previewOnly: not_on_default_branch`, proposal `7ac4dcda-59ce-4f33-a9fe-ac256cb323ee`, change `883d75fa0ec9` |
+| Live update path | **Merge PR #683** → Auto-Publish on `main` (no separate republish) |
+| Visibility | Remains **private** |
+| Local preview | `http://127.0.0.1:4310/api/version` → `deploy_sha_short:b78a49cff5ed`, LIVE/outreach `false` |
 
-## Post-publish acceptance targets
+Publish PR: https://github.com/mahnue04-jpg/TRANSPORTATION/pull/683
+
+## Post-merge acceptance targets
 
 1. Signed-in `/api/version` shows `deploy_sha_short:b78a49cff5ed`.
-2. Next authentic ops report → Health ISF `growth_ops_echo.genuine_prospects:8` (not 4) and matching self-check summary.
+2. Trigger (or wait for) authentic ops report → Health ISF `growth_ops_echo.genuine_prospects:8` (not 4).
 3. For machine cron without a browser: set app to **Public** in Publish Settings (machine paths stay guarded by `CRON_SECRET` / Stripe signature). Agent cannot change visibility.
 4. Keep LIVE Stripe charges and automatic outreach off unless owner explicitly authorizes.
 
@@ -74,9 +81,9 @@ Republish `nova-growth-pilot` from folder `apps/nova-growth-customer-pilot` with
 
 | Gate | Status |
 | --- | --- |
-| Prospect-count code + regression | **PASS** |
-| Publish of corrected build | **In progress / see publish result** |
-| Enterprise connected + ops linked + bidirectional | **PASS** (already true on current durable echo) |
-| Corrected live count (8) | **Pending** next authentic report after publish |
+| Prospect-count code + regression | **PASS** (74/74; isolated 8/4) |
+| Publish of corrected build | **PREVIEW READY** — live waits on merge of #683 |
+| Enterprise connected + ops linked + bidirectional | **PASS** (already true on durable echo) |
+| Corrected live count (8) | **Pending** next authentic report after merge publish |
 | Unattended Growth cron without browser | **Blocked by Private visibility** (owner setting) |
 | First verified LIVE revenue | **Not claimed** — commercial paths preserved; no unauthorized charge |
