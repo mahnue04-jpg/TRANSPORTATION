@@ -187,7 +187,8 @@ def test_service_token_mismatch_raises_structured_detail(monkeypatch):
     assert "owner_action_required" in detail
 
 
-def test_ops_report_store_and_read_sanitizes_secrets():
+def test_ops_report_store_and_read_sanitizes_secrets(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_GROWTH_OPS_REPORT_PATH", str(tmp_path / "reports.json"))
     clear_ops_reports_for_tests()
     stored = store_ops_report(
         "org-test-1",
@@ -237,3 +238,30 @@ def test_unattended_cron_diagnostic_never_invents_or_overwrites_growth_operation
         assert get_ops_report("org-test-1") == original
     finally:
         clear_ops_reports_for_tests()
+
+
+def test_growth_persistence_failure_keeps_last_snapshot(tmp_path, monkeypatch):
+    from app.core.nova import growth_enterprise_ops_report as ops
+
+    monkeypatch.setenv("NOVA_GROWTH_OPS_REPORT_PATH", str(tmp_path / "growth.json"))
+    monkeypatch.setattr(ops, "_REPORTS", {})
+    prior = ops.store_ops_report("A", {"autonomous_runs": 1, "service_token": "redacted"})
+    assert "service_token" not in prior["report"]
+    ops._REPORTS.clear()
+    ops._load_persisted()
+    assert ops.get_ops_report("A") == prior
+    assert ops.get_ops_report("B") is None
+    with monkeypatch.context() as failure:
+        def fail_write(fd):
+            raise OSError("disk unavailable")
+        failure.setattr(ops.os, "fsync", fail_write)
+        with pytest.raises(OSError):
+            ops.store_ops_report("A", {"autonomous_runs": 2})
+    assert ops.get_ops_report("A") == prior
+    ops._REPORTS.clear()
+    ops._load_persisted()
+    assert ops.get_ops_report("A") == prior
+    monkeypatch.setattr(ops, "_MAX_BYTES", 10)
+    with pytest.raises(OSError):
+        ops.store_ops_report("B", {"autonomous_runs": 1})
+    assert ops.get_ops_report("B") is None

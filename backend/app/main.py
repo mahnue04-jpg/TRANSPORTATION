@@ -680,14 +680,27 @@ async def enterprise_nova_growth_report(
     from app.core.nova.growth_enterprise_ops_report import store_ops_report  # type: ignore
     from app.core.nova.growth_enterprise_s2s import require_nova_growth_service_user  # type: ignore
 
-    user = require_nova_growth_service_user(request, db)
+    try:
+        user = require_nova_growth_service_user(request, db)
+    except HTTPException as exc:
+        detail = exc.detail if isinstance(exc.detail, dict) else {}
+        code = detail.get("code")
+        if code in ("service_token_mismatch", "service_token_required", "service_org_unconfigured", "service_token_not_configured"):
+            logger.warning("growth_report_rejected reason=%s provided_len=%s expected_len=%s",
+                           code, detail.get("provided_len"), detail.get("expected_len"))
+        raise
     try:
         body = await request.json()
-    except Exception:
-        body = {}
-    if not isinstance(body, dict):
-        body = {}
-    record = store_ops_report(user.organization_id, body)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid Growth JSON") from exc
+    if (not isinstance(body, dict) or body.get("nci_lane") != "growth.customer_pilot"
+            or any(type(body.get(key)) is not int or body[key] < 0
+                   for key in ("genuine_prospects", "autonomous_runs"))):
+        raise HTTPException(status_code=422, detail="Invalid Growth snapshot")
+    try:
+        record = store_ops_report(user.organization_id, body)
+    except (ValueError, OSError) as exc:
+        raise HTTPException(status_code=503, detail="Growth report storage unavailable") from exc
     report = record.get("report") if isinstance(record.get("report"), dict) else {}
     return {
         "status": "accepted",
