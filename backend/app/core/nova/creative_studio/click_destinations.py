@@ -129,9 +129,9 @@ def replacement_pack(platform: str) -> dict[str, Any]:
         "platform": str(platform or "TikTok"),
         "website_field_url": url,
         "classification": classify_destination(url),
-        "spoken_cta": "Visit getamicor.com to explore AMICOR Nova.",
+        "spoken_cta": "Visit getamicor.com to explore AMICOR AI.",
         "visible_end_card": "getamicor.com/nova-today",
-        "caption_close": "Explore AMICOR Nova from the link in our profile.",
+        "caption_close": "Explore AMICOR AI from the link in our profile.",
         "platform_limits": (
             "Instagram and TikTok captions and comments are not clickable links. "
             "The profile Website field is the click destination. "
