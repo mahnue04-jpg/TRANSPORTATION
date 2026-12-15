@@ -952,6 +952,25 @@
       { label: "Presenter", ok: presenterReady, note: presenterState, action: "preview-talking-presenter", actionLabel: presenter ? "Regenerate presenter" : "Create presenter" },
       { label: "Presenter captions", ok: presenterCaptionsReady, note: presenterCaptionsReady ? (bodyCaptionedReady ? "Burned in" : "Not required yet") : "Finalize full-body captions", action: "finalize-presenter-captions", actionLabel: "Finalize presenter captions" },
       { label: "Final video", ok: commercialCandidate, note: !finalVideo || !finalVideo.url ? "Build the 30s presenter pipeline. The offline montage is preview only." : (offlinePreview ? "PREVIEW_ONLY title cards. Presenter NOT USED." : (finalIsSlideshow ? "Blocked: still slideshow" : (!finalIsMp4 ? "Need MP4 export" : (finalCaptionsOk ? "Motion MP4 ready for owner review" : "Need captions / subtitle track")))), action: (offlinePreview || !finalVideo || !finalVideo.url) ? "build-walking-commercial" : "build-final-promo", actionLabel: (offlinePreview || !finalVideo || !finalVideo.url) ? "Build 30s presenter" : "Build Final Promo" },
+      { label: "Narration script", ok: (function () {
+        var source = String(finalVideoMeta.script_source || "").toLowerCase();
+        var matches = finalVideoMeta.script_matches_selected !== false;
+        var complete = finalVideoMeta.speech_complete !== false && finalVideoMeta.script_trimmed !== true;
+        var quality = String(finalVideoMeta.quality_state || "").toUpperCase();
+        if (!finalVideo || !finalVideo.url) return false;
+        if (quality === "NEEDS_REPAIR" || quality === "PREVIEW_ONLY") return false;
+        if (source === "storyboard" && assets.some(function (a) { return a.kind === "presenter_script" && String(a.content || "").trim(); })) return false;
+        return matches && complete && (source === "presenter_script" || !assets.some(function (a) { return a.kind === "presenter_script" && String(a.content || "").trim(); }));
+      })(), note: (function () {
+        var source = String(finalVideoMeta.script_source || "unknown");
+        if (!finalVideo || !finalVideo.url) return "Build after saving the presenter script.";
+        if (finalVideoMeta.script_trimmed === true || finalVideoMeta.speech_complete === false) return "Narration was truncated — rebuild with the selected script.";
+        if (finalVideoMeta.script_matches_selected === false) return "Video narration does not match the selected presenter script.";
+        if (source === "storyboard" && assets.some(function (a) { return a.kind === "presenter_script" && String(a.content || "").trim(); })) {
+          return "Older storyboard narration is on file. Rebuild so the selected presenter script is used.";
+        }
+        return source === "presenter_script" ? "Using selected presenter script." : ("Narration source: " + source);
+      })(), action: "build-walking-commercial", actionLabel: "Rebuild 30s with selected script" },
       { label: "Commercial complete", ok: commerciallyComplete, note: commerciallyComplete ? "Real motion, lip-sync, clean narration, and provider clearance are on file." : "Held until real motion, lip-sync, clean narration, and provider/license clearance.", action: "build-walking-commercial", actionLabel: "Build 30s presenter" },
       { label: "Nova click destination", ok: clickReady, note: clickUrl ? (String(clickUrl) + (clickReady ? " verified" : " not yet verified")) : "Prepare the profile Website link. Captions are not clickable.", action: "prepare-nova-links", actionLabel: "Prepare Nova links" },
       { label: "Thumbnail / artwork", ok: !!(artwork && artwork.url), note: artwork && artwork.url ? "Ready" : "Generate image", action: "generate-image", actionLabel: "Generate image" },

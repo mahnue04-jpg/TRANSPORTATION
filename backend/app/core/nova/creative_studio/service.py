@@ -2465,6 +2465,107 @@ class CreativeStudioService(ShortDramaMixin):
             return "GREEN"
         return None
 
+    def save_selected_presenter_script(
+        self,
+        owner_id: str,
+        project_id: str,
+        script: str,
+        *,
+        presenter_style: str | None = None,
+        title: str = "Talking presenter script",
+        extra_metadata: dict[str, Any] | None = None,
+    ) -> CreativeAsset:
+        """Persist a presenter script and mark it as the production narration source.
+
+        Saving is the owner’s explicit selection/approval for walking-commercial assembly.
+        Older storyboard scripts remain available for planning but must not override this.
+        """
+        project = self._project_or_404(owner_id, project_id)
+        text = " ".join(str(script or "").split())
+        if not text:
+            raise CreativeStudioError("SCRIPT_REQUIRED", "Presenter script cannot be empty.", http_status=422)
+        text = _ensure_complete_spoken_sentences(_repair_guided_demo_copy(text))
+        selected_at = _now()
+        for asset in self.store.list_assets(project_id, owner_id):
+            if asset.kind != "presenter_script":
+                continue
+            meta = dict(asset.metadata or {})
+            if meta.get("selected_for_production") is True or meta.get("owner_approved") is True:
+                meta["selected_for_production"] = False
+                meta["owner_approved"] = False
+                meta["superseded_at"] = selected_at
+                asset.metadata = meta
+                self.store.save_asset(asset)
+        metadata = {
+            "presenter_style": presenter_style or "warm professional small-business presenter",
+            "talking_presenter": True,
+            "selected_for_production": True,
+            "owner_approved": True,
+            "selected_at": selected_at,
+            "script_role": "production_narration",
+        }
+        if extra_metadata:
+            metadata.update({key: value for key, value in extra_metadata.items() if key not in metadata})
+        asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="presenter_script",
+            title=title,
+            content=text,
+            status="GENERATED",
+            metadata=metadata,
+            url=None,
+        )
+        project_meta = dict(project.metadata or {})
+        project_meta["approved_presenter_script_asset_id"] = asset.id
+        project_meta["approved_presenter_script"] = text
+        project_meta["approved_presenter_script_selected_at"] = selected_at
+        project.metadata = project_meta
+        project.updated_at = selected_at
+        self.store.save_project(project)
+        return asset
+
+    def _resolve_selected_presenter_script(self, owner_id: str, project_id: str) -> dict[str, Any] | None:
+        """Return the latest explicitly selected/approved presenter script, if any."""
+        project = self._project_or_404(owner_id, project_id)
+        assets = [
+            asset
+            for asset in self.store.list_assets(project_id, owner_id)
+            if asset.kind == "presenter_script" and str(asset.content or "").strip()
+        ]
+        if not assets:
+            return None
+
+        def _payload(asset: CreativeAsset) -> dict[str, Any]:
+            return {
+                "script": " ".join(str(asset.content or "").split()),
+                "asset_id": asset.id,
+                "title": asset.title,
+                "source": "presenter_script",
+                "metadata": dict(asset.metadata or {}),
+            }
+
+        approved_id = str((project.metadata or {}).get("approved_presenter_script_asset_id") or "").strip()
+        if approved_id:
+            match = next((asset for asset in assets if asset.id == approved_id), None)
+            if match is not None:
+                return _payload(match)
+
+        selected = [
+            asset
+            for asset in assets
+            if (asset.metadata or {}).get("selected_for_production") is True
+            or (asset.metadata or {}).get("owner_approved") is True
+        ]
+        if selected:
+            return _payload(selected[-1])
+
+        # Legacy saves before selection flags: newest GENERATED presenter_script wins.
+        generated = [asset for asset in assets if str(asset.status or "").upper() == "GENERATED"]
+        if generated:
+            return _payload(generated[-1])
+        return _payload(assets[-1])
+
     def accept_voice_license(
         self,
         owner_id: str,
@@ -2721,7 +2822,8 @@ class CreativeStudioService(ShortDramaMixin):
 
         project = self._project_or_404(owner_id, project_id)
         scenes = self.store.list_scenes(project_id, owner_id)
-        if not scenes:
+        selected_script = self._resolve_selected_presenter_script(owner_id, project_id)
+        if not scenes and not selected_script:
             raise CreativeStudioError("STORYBOARD_REQUIRED", "Generate the storyboard first.", http_status=422)
         output_dir, public_prefix = _creative_media_root_and_prefix()
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -2734,8 +2836,10 @@ class CreativeStudioService(ShortDramaMixin):
                 output_mp4=output_path,
                 duration_seconds=seconds,
                 scenes=[scene.as_dict() for scene in scenes],
+                script=(selected_script or {}).get("script"),
                 license_status=self._project_voice_license(owner_id, project_id),
                 presenter_image=presenter_image,
+                preserve_full_script=bool(selected_script),
             )
         except WalkingPresenterError as exc:
             self._finish_job(job, status="ERROR", message=exc.message, asset_ids=[], provider="nova_walking_commercial")
@@ -2762,18 +2866,63 @@ class CreativeStudioService(ShortDramaMixin):
         public_url = public_prefix + "/" + output_path.name
         audio_url = public_prefix + "/" + output_path.with_suffix(".wav").name
         subtitle_url = public_prefix + "/" + output_path.with_suffix(".srt").name
+        script_source = str(rendered.get("script_source") or ("presenter_script" if selected_script else "storyboard"))
+        narration_text = str(rendered.get("script") or (selected_script or {}).get("script") or "")
+        selected_text = " ".join(str((selected_script or {}).get("script") or rendered.get("selected_script") or "").split())
+        narration_norm = " ".join(narration_text.split())
+        if selected_text:
+            # Duration-band CTA padding may append after the approved script; the approved
+            # wording itself must remain intact and never be silently replaced by storyboard copy.
+            script_matches_selected = (
+                not bool(rendered.get("script_trimmed"))
+                and script_source == "presenter_script"
+                and (
+                    narration_norm == selected_text
+                    or narration_norm.startswith(selected_text)
+                    or selected_text in narration_norm
+                )
+            )
+        else:
+            script_matches_selected = script_source != "presenter_script" or not bool(rendered.get("script_trimmed"))
+        visual_mode = str(rendered.get("visual_mode") or "illustrated_fallback")
+        pipeline_ok = bool((rendered.get("validation") or {}).get("pipeline_ok") or rendered.get("pipeline_ok"))
+        speech_complete = bool(rendered.get("speech_complete") is True) and not bool(rendered.get("script_trimmed"))
+        if visual_mode == "illustrated_fallback":
+            quality_state = "PREVIEW_ONLY"
+        elif not pipeline_ok or not speech_complete or not script_matches_selected:
+            quality_state = "NEEDS_REPAIR"
+        else:
+            quality_state = "OWNER_REVIEW_READY"
+        production_assets_ready = bool(
+            pipeline_ok
+            and speech_complete
+            and script_matches_selected
+            and visual_mode != "illustrated_fallback"
+            and quality_state == "OWNER_REVIEW_READY"
+        )
+        script_meta = {
+            "script_source": script_source,
+            "selected_presenter_script_asset_id": (selected_script or {}).get("asset_id"),
+            "selected_script": selected_text,
+            "script_matches_selected": script_matches_selected,
+            "speech_complete": speech_complete,
+            "script_trimmed": bool(rendered.get("script_trimmed")),
+            "production_assets_ready": production_assets_ready,
+            "quality_state": quality_state,
+        }
         audio_asset = self._save_text_asset(
             owner_id=owner_id,
             project_id=project_id,
             kind="audio",
             title=f"{seconds}s walking commercial narration",
-            content=rendered.get("script") or "",
+            content=narration_text,
             status="GENERATED",
             metadata={
                 "provider_result": rendered.get("narration") or {},
                 "paid_provider_charges": False,
                 "lip_sync": True,
                 "natural_female_voice": True,
+                **script_meta,
             },
             url=audio_url,
         )
@@ -2782,7 +2931,7 @@ class CreativeStudioService(ShortDramaMixin):
             project_id=project_id,
             kind="video",
             title=f"{seconds}s AMICOR walking talking commercial",
-            content=rendered.get("script") or "",
+            content=narration_text,
             status="GENERATED",
             metadata={
                 "final_promo": True,
@@ -2791,17 +2940,17 @@ class CreativeStudioService(ShortDramaMixin):
                 "click_destination": click,
                 "body_lipsync": True,
                 "external_publishing": False,
-                "quality_state": "OWNER_REVIEW_READY",
+                **script_meta,
             },
             url=public_url,
         )
-        visual_mode = str(rendered.get("visual_mode") or "illustrated_fallback")
         self._finish_job(
             job,
             status="GENERATED",
             message=(
                 f"{seconds}s walking talking commercial ready at {rendered['duration_seconds']}s "
-                f"({visual_mode}). Downloadable H.264/AAC with speech, phoneme lip motion, and captions. "
+                f"({visual_mode}; narration from {script_source}). "
+                "Downloadable H.264/AAC with speech, phoneme lip motion, and captions. "
                 "No paid provider was charged. Owner review still required before public ads."
             ),
             asset_ids=[video_asset.id, audio_asset.id],
@@ -2840,10 +2989,17 @@ class CreativeStudioService(ShortDramaMixin):
             "validation": rendered.get("validation"),
             "license_status": rendered.get("license_status") or "AMBER",
             "paid_provider_charges": False,
-            "mobile_download_ready": True,
+            "mobile_download_ready": bool((rendered.get("validation") or {}).get("ok")),
             "publish_ready": False,
             "owner_review_required": True,
             "duration_target": seconds,
+            "script_source": script_source,
+            "selected_presenter_script_asset_id": (selected_script or {}).get("asset_id"),
+            "script_matches_selected": script_matches_selected,
+            "speech_complete": speech_complete,
+            "production_assets_ready": production_assets_ready,
+            "quality_state": quality_state,
+            "script": narration_text,
         }
 
     def create_owner_preview_link(
