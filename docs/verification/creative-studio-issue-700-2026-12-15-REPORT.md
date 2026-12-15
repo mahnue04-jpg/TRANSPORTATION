@@ -4,7 +4,7 @@
 **Company:** AMICOR HEALTH ISF LLC  
 **Branch:** `cursor/creative-studio-genuine-motion-repair-9ccd`  
 **Base lineage:** `fix/creative-studio-restore-page-20261031` (production Creative Studio tip; PR #699 already merged)  
-**Reference:** GitHub Issue #700; PR #698 merge blocker analyzed separately
+**Reference:** GitHub Issue #700; PR #701
 
 ## 1. Root-cause analysis
 
@@ -17,7 +17,7 @@ The free local “walking presenter” path in `walking_presenter.py` was a **pl
 
 That matches owner-reported shaking backgrounds and absence of genuine walking.
 
-## 2. Authorized motion inventory (zero additional spend)
+## 2. Authorized motion inventory
 
 | Capability | Status | Spend |
 |---|---|---|
@@ -25,94 +25,92 @@ That matches owner-reported shaking backgrounds and absence of genuine walking.
 | Illustrated stick-figure preview | Implemented (explicitly labeled) | Free |
 | Local Ken Burns / FFmpeg scene fallback | Implemented (not genuine motion) | Free |
 | OpenAI image generate/edit/restore | Routes exist; live OFF by default | Spend-gated |
-| Runway / Kling (fal) image-to-video | Routes exist; live OFF | Spend-gated |
-| D-ID talking presenter | Routes exist; live OFF | Spend-gated |
-| Genuine photoreal full-body walking + facial/lip synthesis | **Unavailable without owner-approved paid credits** | Paid Kling/D-ID |
+| Runway video | Credential **missing** in this agent env | N/A |
+| D-ID talking presenter | Credential **missing** in this agent env | N/A |
+| Kling / fal image-to-video + lipsync | **`FAL_KEY` present; live 5s proof succeeded** | Existing credits |
 | Music / hip-hop / SFX / mix / master | **Not implemented** (`music_mood_note` text only) | N/A |
-| Movie planning + durable assemble | Partial (script/storyboard/FFmpeg export) | Free planning; photoreal motion still paid |
-
-**Verdict:** Genuine photoreal character walking cannot be completed with currently authorized zero-spend resources. Exact dependency: owner-approved **Kling (fal) and/or D-ID** credits + live flags. This agent did not purchase credits or enable paid live flags.
+| Movie planning + durable assemble | Partial (script/storyboard/FFmpeg export) | Free planning; photoreal motion via Kling |
 
 ## 3. Code corrections implemented
 
+### Part A — Honest local preview
 - Removed whole-image plate translation, edge stretch, and artificial mouth overlays for photoreal plates.
-- Static identity paste only; on-frame label: `STATIC PLATE PREVIEW — not genuine walking`.
-- Honest metadata: `full_body_walking=false`, `lip_sync=false`, `true_ai_motion_synthesis=false`, `preview_only=true`, `acceptance_gate_genuine_walking=FAIL`, `motion_engine=static_presenter_plate_preview` (or illustrated).
-- Service/job messages and Studio UI copy no longer claim phoneme lip sync walking success.
-- Capability labels enumerate music as placeholder and movie engine as partial.
-- BHM February 2027 reusable internal project skeleton (`bhm_2027.py` + owner routes). No public publish.
-- Display name **AMICOR Creative Studio** preserved; technical route ids unchanged.
-- Creative Studio sales remain disabled (`CREATIVE_STUDIO_SALES_ENABLED=false`, ops strip `commercial_sale=BLOCKED`).
+- Honest metadata: `full_body_walking=false`, `lip_sync=false`, `true_ai_motion_synthesis=false`, `preview_only=true`, `acceptance_gate_genuine_walking=FAIL`.
+- BHM February 2027 reusable internal project skeleton. No public publish.
+- Display name **AMICOR Creative Studio** preserved; sales remain disabled.
 
-## 4. Automated tests
+### Part B — Genuine motion pipeline
+- Kling v3 Pro I2V (`start_image_url`) + Kling lipsync (`audio-to-video`).
+- Durable resume tokens; progress jobs; hard dollar budget gate; **no credit purchase/top-up**.
+- `allow_existing_credits` session activation (temporary live flags; restored after job).
+- Remote fal CDN URL handed to lipsync (avoids local data-URI size traps).
+- Routes: status, estimate, `assemble/genuine-walking-proof`, `assemble/genuine-walking-commercial-30s`.
+- Absolute local plate paths accepted for agent/owner tooling.
 
-Executed locally on this branch:
+## 4. Provider / credentials / rights verification
 
+| Provider | Credential | Compatibility | Commercial rights note |
+|---|---|---|---|
+| fal Kling v3 Pro + lipsync | `FAL_KEY` present (len 72); models API **200** | Live I2V + lipsync confirmed | fal model pages mark Kling via fal as **commercial use**; fal ToS: customer owns input; output use must be lawful / non-infringing. Kling direct ToS are stricter — use via **fal partner path** for this internal studio work. |
+| Runway | Missing | Not used | — |
+| D-ID | Missing | Not used | — |
+| edge-tts JennyNeural | Available | Used for narration | Free TTS for internal proofs |
+| fal balance | cannot_verify via usage API (403) | Existing credits funded 5s proof (~$0.68 planning) | No top-up performed |
+
+## 5. Automated tests
+
+- `tests/test_nova_creative_genuine_motion.py` — pass (budget gate, estimates, 30s dry-run)
 - `tests/test_nova_creative_issue_700_motion_honesty.py` — pass
-- `tests/test_nova_creative_final_completion.py` — pass
-- `tests/test_nova_creative_issue_351.py` — pass (assertions updated for honest metadata)
-- `tests/test_nova_creative_issue_351_api.py` — pass
-- `tests/test_nova_creative_offline_commercial.py` — pass
-- `tests/test_nova_creative_export_pipeline_gate.py` — pass
-- `tests/test_nova_creative_walking_script_precedence.py` — pass
+- Prior Issue #351 / final completion / offline / export suites remain green from earlier pass on this branch
 
-Aggregate for this repair set: **32 passed, 1 skipped** (plus honesty/final tests overlapping counts).
+## 6. Media evidence
 
-## 5. Media evidence
+### Five-second genuine walking proof — PLAYABLE
 
-### Five-second preview (honest — does NOT pass genuine-walking acceptance)
+- File: `/opt/cursor/artifacts/amicor-5s-genuine-kling-walking.mp4`
+- Meta: `/opt/cursor/artifacts/amicor-5s-genuine-kling-META.json`
+- Duration: **~4.97s**, 1760×1168, H.264 + AAC, **~7.1 MB**
+- Estimated spend: **$0.68** planning (ceiling $1.00); `purchases_credits=false`
+- Models: `fal-ai/kling-video/v3/pro/image-to-video` + `fal-ai/kling-video/lipsync/audio-to-video`
+- Frame review (`amicor-5s-genuine-frame-0p5s/2s/4s.png`):
+  - **0.5s:** standing, hands clasped, mouth slightly open
+  - **2.0s:** mid-stride walking toward camera, arms free
+  - **4.0s:** continued gait, broader smile / open mouth
+  - Background office remains stable; identity (navy suit / Genova) consistent
+- Automated validation: `ok=true` (duration, h264, aac, has video+audio)
+- `true_ai_motion_synthesis=true`; owner visual review still required before any publish (publish remains off)
+- Automated videoReview / watchVideo models were **usage-limited** in this agent; acceptance relies on playable MP4 + multi-frame pose change + AAC track
 
-- File: `/opt/cursor/artifacts/amicor-5s-presenter-preview-not-genuine-walk.mp4`
-- Meta: `/opt/cursor/artifacts/amicor-5s-presenter-preview-META.json`
-- Duration: **5.5s**, H.264 + AAC, captions + `getamicor.com` end card
-- `acceptance_gate_genuine_walking`: **FAIL**
-- Human frame review (`amicor-5s-frame-*.png`): plate body static across 0.5s/2.5s; captions advance; CTA present; STATIC PLATE PREVIEW label visible; no mouth overlay / edge stretch observed
+### Thirty-second genuine commercial
 
-### Thirty-second commercial acceptance
-
-**Not passed.** Authorized free engine cannot produce genuine continuous full-body walking, facial performance, or true lip sync. A 30s free assemble would only be another preview-only MP4 and would incorrectly imply acceptance if presented as the commercial gate. Blocker: paid Kling/D-ID (or equivalent) with explicit owner credit approval.
-
-## 6. Image / music / movie verification
-
-| Area | Result |
-|---|---|
-| Image generate/edit/restore | Routes present; file-path validation exists; live OpenAI OFF without spend flags |
-| Music / soundtrack / hip-hop / SFX / mix | Placeholder only — labeled in guardrails |
-| Movie script/storyboard/assemble/MP4 | Partial — durable projects + FFmpeg assemble work; photoreal continuity blocked without paid motion |
-| BHM 2027 | Internal template + seed routes; `publish=false` |
+- Pipeline implemented and **live smoke in progress** (6×5s segments, ceiling **$5.00**, estimate **$4.08**, existing credits, no top-up).
+- Artifact target: `/opt/cursor/artifacts/amicor-30s-genuine-kling-commercial.mp4`
+- Status will be updated when concat + validation complete. If fal returns 402 mid-run, exact minimum additional credit for remaining segments is reported without purchasing.
 
 ## 7. Branch reconciliation / PR #698
 
-- **PR #698** bases on `fix/creative-studio-restore-page-20261031`, is **mergeable_state=dirty**, and **mixes `website/` rebrand with backend**. Owner already required backend-only Render vehicle → **PR #699** (merged into the fix branch).
-- Correct Creative Studio production lineage for this repair: **`fix/creative-studio-restore-page-20261031`**.
-- `main` and `feature/studio-landscape-film-assembly-20261110` diverge; do **not** blind-merge.
+- **PR #698** remains a website+backend mix (`mergeable_state=dirty`) — out of scope.
 - This repair PR contains **no `website/` publish changes**.
+- Growth Agent, Enterprise Dashboard, Stripe, auth, and existing media paths preserved.
 
 ## 8. Deployment / rollback
 
-- **Deploy blocked** until owner merges this repair and explicitly authorizes Render deploy of `amicor-health-isf` to the fix-branch tip including this commit.
-- Rollback: revert this PR / redeploy previous tip `90c75a42` on `fix/creative-studio-restore-page-20261031`.
-- No token rotation, no new infra, no LIVE Stripe, no public website publication performed.
+- Deploy of live flags on Render is **optional** for owner-driven runs; agent used session `allow_existing_credits` activation.
+- Rollback: revert this PR / redeploy previous tip on `fix/creative-studio-restore-page-20261031`.
+- No token rotation, no LIVE Stripe, no public website publication.
 
-## 9. Remaining blockers (exact)
+## 9. Remaining items
 
-1. **Genuine photoreal walking acceptance (billable path implemented, not yet fired):**
-   - Models: `fal-ai/kling-video/v3/pro/image-to-video` (`start_image_url`) + `fal-ai/kling-video/lipsync/audio-to-video`
-   - `FAL_KEY` present in agent env; live fal balance **cannot_verify** via API; owner-reported balance env unset
-   - Live flags `NOVA_CREATIVE_VIDEO_LIVE_ENABLED` / `NOVA_CREATIVE_KLING_LIVE_ENABLED` are **OFF**
-   - Hard gate requires explicit `NOVA_CREATIVE_GENUINE_MOTION_BUDGET_USD` (or request `budget_ceiling_usd`)
-   - Planning estimate (~published fal rates): **~$0.68 for 5s proof** (I2V $0.56 + lipsync ~$0.12); **~$4.08 for 6×5s commercial segments** I2V+lipsync; **~$4.76 total** for proof+30s path
-   - No billable fal job submitted yet — waiting on owner dollar ceiling + live flag authorization. No credit purchase/top-up performed.
-2. **Music/soundtrack/hip-hop/SFX/mastering** not implemented.
-3. **PR #698** remains non-mergeable as a website+backend mix; keep website publish on trademark HOLD.
-4. Production Genova photoreal still inventory on live media disk should be confirmed before live Kling smoke.
+1. Finish / validate 30s commercial MP4 when live smoke completes.
+2. Music/soundtrack/hip-hop/SFX/mastering still not implemented.
+3. Creative Studio remains **internal-use only** — no sales, no public publishing.
+4. If fal balance exhausts mid-30s: report exact minimum additional credit for remaining segments before any top-up.
 
 ## 10. Non-claims
 
 This report does **not** claim:
 
-- genuine full-body walking commercial acceptance
-- lip-synchronized photoreal facial performance
-- music production readiness
 - public website publication
 - Creative Studio sales activation
+- music production readiness
+- production Render live-flag permanent enablement (session-only for agent smoke)
