@@ -1,6 +1,6 @@
 import { liveBillingAuthorized, OFFER_LIVE_PRICE_IDS, OFFER_LIVE_PRODUCT_IDS } from "./stripe.js";
 
-/** Read-only Nova Growth commercial product catalog for enterprise dashboard. */
+/** Read-only AMICOR Growth commercial product catalog for enterprise dashboard. */
 export function buildCommercialProducts() {
   const live = liveBillingAuthorized();
   const priceStatus = live ? "authorized" : "test_catalog";

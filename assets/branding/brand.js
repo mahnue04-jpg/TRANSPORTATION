@@ -4,7 +4,7 @@
   var BRAND = {
     name: "AMICOR",
     productName: "AMICOR",
-    assistantName: "Amicor Nova",
+    assistantName: "AMICOR AI",
     tagline: "Transport. Care. Connect.",
     logoSrc: "/static/branding/amicor-mark.png",
     logoFullSrc: "/static/branding/amicor-logo-full.png",

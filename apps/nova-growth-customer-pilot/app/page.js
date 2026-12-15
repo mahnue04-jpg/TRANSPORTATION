@@ -141,7 +141,7 @@ export default function PilotPage() {
     <div className="shell">
       <header className="top">
         <a className="brand" href="/">
-          AMICOR Nova · Growth
+          AMICOR · Growth
         </a>
         <p className="badge" role="status">
           {dash?.stripe_live_authorized
@@ -151,7 +151,7 @@ export default function PilotPage() {
       </header>
 
       <section className="hero">
-        <h1>Nova Growth</h1>
+        <h1>AMICOR Growth</h1>
         <p className="lede">
           Durable acquisition and retention workspace with identity-scoped accounts, two-hour
           schedules, consented lead qualification, checkout fulfillment, and enterprise dashboard

@@ -17,7 +17,7 @@
     "analytics": { path: APP_BASE_PATH + "/analytics", title: "Reports & Analytics", subtitle: "Operational and financial analytics across dispatch and delivery." },
     "alerts": { path: APP_BASE_PATH + "/alerts", title: "Alerts", subtitle: "Operational alerts, escalations, and supervision-critical notices." },
     "mobile": { path: APP_BASE_PATH + "/mobile", title: "Driver Mobile", subtitle: "Field driver sign-in, delivery workflow, and assignment sync." },
-    "ai-assistant": { path: APP_BASE_PATH + "/ai-assistant", title: "Amicor Nova", subtitle: "Unified AMICOR NOVA home. Governance, authenticated conversation, and voice are live here. /workspace remains the live conversation source as fallback." },
+    "ai-assistant": { path: APP_BASE_PATH + "/ai-assistant", title: "AMICOR AI", subtitle: "Unified AMICOR AI home. Governance, authenticated conversation, and voice are live here. /workspace remains the live conversation source as fallback." },
     "settings": { path: APP_BASE_PATH + "/settings", title: "Settings", subtitle: "Organization, permissions, and platform configuration controls." },
     "system-health": { path: APP_BASE_PATH + "/system-health", title: "Operations Status", subtitle: "Operational readiness and live monitoring posture." }
   };
@@ -88,7 +88,7 @@
     { route: "vehicles", title: "Vehicles", description: "Fleet inventory, availability, and maintenance." },
     { route: "billing", title: "Billing", description: "Completed-delivery revenue and payouts." },
     { route: "analytics", title: "Analytics", description: "Operational and financial reports." },
-    { route: "ai-assistant", title: "AI Assistant / Amicor Nova", description: "Unified Nova home: supervised governance now, later capability areas in this shell." },
+    { route: "ai-assistant", title: "AI Assistant / AMICOR AI", description: "Unified Nova home: supervised governance now, later capability areas in this shell." },
     { route: "alerts", title: "Alerts", description: "Operational alerts, escalations, and notices." },
     { route: "system-health", title: "System Health", description: "Operational readiness and monitoring posture." },
     { route: "settings", title: "Settings / Admin", description: "Organization, permissions, and platform controls." }
@@ -10571,7 +10571,7 @@
 
   function renderNovaShellNav() {
     var current = normalizeNovaPane(state.assistant.novaShellPane);
-    return '<nav class="nova-shell-nav" role="tablist" aria-label="Amicor Nova areas">' +
+    return '<nav class="nova-shell-nav" role="tablist" aria-label="AMICOR AI areas">' +
       NOVA_SHELL_PANES.map(function (pane) {
         var selected = pane.id === current;
         var active = selected ? " is-active" : "";
@@ -10600,7 +10600,7 @@
   function renderNovaShellChrome() {
     return '<section class="panel nova-shell-chrome" data-nova-shell="true">' +
       '<div class="ops-launcher-session">' +
-        '<span class="badge badge-soft">AMICOR NOVA home</span>' +
+        '<span class="badge badge-soft">AMICOR AI home</span>' +
         '<span class="badge badge-soft">governance live</span>' +
         '<span class="badge badge-soft">conversation live</span>' +
         '<span class="badge badge-soft">voice live</span>' +
@@ -10612,7 +10612,7 @@
         '<span class="badge badge-soft">health-isf live</span>' +
         '<span class="badge badge-soft">/workspace remains the live conversation source</span>' +
       "</div>" +
-      "<h3>Amicor Nova</h3>" +
+      "<h3>AMICOR AI</h3>" +
       '<p class="section-subtitle">Unified Nova shell inside /app/ai-assistant. Supervised governance, authenticated conversation, voice, files, memory/continuity, business tools, Approval Center, workflows/tasks, and Health ISF intelligence are live here. /workspace stays available as fallback.</p>' +
       (getAccessToken()
         ? '<div class="ops-launcher-actions"><button type="button" class="preview-action secondary" data-launcher-action="sign-out">Sign out</button></div>'
@@ -10797,7 +10797,7 @@
 
   function renderNovaConversationMessages(messages, streaming) {
     if (!Array.isArray(messages) || messages.length === 0) {
-      return '<p class="muted" id="nova-conversation-empty">No messages yet. Ask Nova a question to start this authenticated conversation.</p>';
+      return '<p class="muted" id="nova-conversation-empty">No messages yet. Ask AMICOR AI a question to start this authenticated conversation.</p>';
     }
     return '<div class="nova-conversation-thread" id="nova-conversation-thread">' + messages.map(function (message, index) {
       var role = safeText(message.role, "assistant") === "user" ? "user" : "assistant";

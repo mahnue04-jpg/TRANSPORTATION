@@ -1,0 +1,40 @@
+TAP version 13
+# Subtest: public visitors never read lead KV without Cloudflare Access configuration
+ok 1 - public visitors never read lead KV without Cloudflare Access configuration
+  ---
+  duration_ms: 21.666269
+  type: 'test'
+  ...
+# Subtest: owner config without a signed Access JWT still blocks KV
+ok 2 - owner config without a signed Access JWT still blocks KV
+  ---
+  duration_ms: 0.541858
+  type: 'test'
+  ...
+# Subtest: a forged JWT cannot bypass authentication
+ok 3 - a forged JWT cannot bypass authentication
+  ---
+  duration_ms: 0.854679
+  type: 'test'
+  ...
+# Subtest: the inbox rejects write methods without accessing KV
+ok 4 - the inbox rejects write methods without accessing KV
+  ---
+  duration_ms: 0.283051
+  type: 'test'
+  ...
+# Subtest: signed owner JWT reads only consented Growth inquiries
+ok 5 - signed owner JWT reads only consented Growth inquiries
+  ---
+  duration_ms: 100.119745
+  type: 'test'
+  ...
+1..5
+# tests 5
+# suites 0
+# pass 5
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 177.957689

@@ -1,4 +1,4 @@
-"""Nova Freight V1 Phase 2 — dispatch board, offers, first-accept-wins."""
+"""AMICOR Freight V1 Phase 2 — dispatch board, offers, first-accept-wins."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -84,7 +84,7 @@ def _create_driver_user(email: str, organization_id: str) -> str:
             display_name=email.split("@")[0],
             role="driver",
             organization_id=organization_id,
-            organization_name="Nova Freight Test Org",
+            organization_name="AMICOR Freight Test Org",
             is_active=True,
             is_verified=True,
         )
@@ -123,7 +123,7 @@ def test_ready_for_dispatch_appears_on_board(client: TestClient) -> None:
     page = client.get("/nova/freight/dispatch")
     assert page.status_code == 200
     assert "Freight Dispatch Board" in page.text
-    assert "AMICOR Nova" in DISPATCH_HTML
+    assert "AMICOR AI" in DISPATCH_HTML
 
 
 def test_offer_can_be_created(client: TestClient) -> None:
@@ -309,9 +309,9 @@ def test_carrier_offer_page_and_persona_display(client: TestClient) -> None:
     assert "Freight Carrier Offers" in page.text
     assert "ACCEPT" in CARRIER_JS
     assert "DECLINE" in CARRIER_JS
-    assert "Mrs. Nova Brain" in INDEX_HTML
-    assert "Ask Mrs. Nova Brain" in INDEX_HTML
-    assert "Mrs. Nova Brain" in NOVA_JS
+    assert "AMICOR AI" in INDEX_HTML
+    assert "Ask AMICOR AI" in INDEX_HTML
+    assert "AMICOR AI" in NOVA_JS
     assert "Mr. Nova Brain" not in INDEX_HTML
     assert "Mr. Nova Brin" not in INDEX_HTML
     assert "Mrs. Nova Brin" not in INDEX_HTML

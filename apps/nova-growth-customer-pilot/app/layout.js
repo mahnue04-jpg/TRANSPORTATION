@@ -1,9 +1,9 @@
 import "./globals.css";
 
 export const metadata = {
-  title: "Nova Growth Customer Pilot | AMICOR",
+  title: "AMICOR Growth Customer Pilot | AMICOR",
   description:
-    "Supervised Nova Growth customer pilot with durable server storage, schedules, TEST checkout, and enterprise readback.",
+    "Supervised AMICOR Growth customer pilot with durable server storage, schedules, TEST checkout, and enterprise readback.",
   robots: { index: false, follow: true },
 };
 

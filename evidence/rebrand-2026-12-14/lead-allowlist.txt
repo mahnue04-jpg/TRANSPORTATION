@@ -1,0 +1,5 @@
+STAGING_PROBES_PASSED=7 stored_in_memory=4
+(node:2716) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///agent/repos/TRANSPORTATION/website/functions/api/leads.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /agent/repos/TRANSPORTATION/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)

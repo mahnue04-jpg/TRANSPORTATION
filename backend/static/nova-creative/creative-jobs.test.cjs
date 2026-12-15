@@ -283,7 +283,7 @@ test('offline montage readiness stays preview-only and does not false-green the 
 
   await ctx.renderProductionReadiness({
     project: {project_type: "short_video"},
-    brand: {id: "brand-1", business_name: "AMICOR Nova"},
+    brand: {id: "brand-1", business_name: "AMICOR AI"},
     assets: [{
       id: "vid",
       kind: "video",

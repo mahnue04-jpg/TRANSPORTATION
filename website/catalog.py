@@ -1,7 +1,7 @@
 """Canonical public catalog. One id, one card, one primary route.
 
-Business services are not products. Nova Creative Studio is the only public
-name for the creative product (route /nova-create/). Nova Snap is the
+Business services are not products. AMICOR Creative Studio is the only public
+name for the creative product (route /nova-create/ preserved). AMICOR Snap is the
 communications product and is not Synapse Meeting.
 """
 
@@ -19,6 +19,14 @@ LEGACY_LEAD_NAMES = (
     "AMICOR Nova Today",
     "AMICOR Nova Create",
     "AMICOR Deliver",
+    # Pre–2026-12-14 Nova display names (forms may still submit these).
+    "Nova Growth Agent",
+    "Nova Operations Agent",
+    "Nova Creative Studio",
+    "Nova Casting & Auditions",
+    "Ask Nova",
+    "Nova Snap",
+    "Nova Today",
 )
 
 OTHER_INQUIRIES = ("Partnership", "Other")
@@ -84,7 +92,7 @@ PRODUCTS = [
     ),
     _item(
         id="nova-growth-agent",
-        name="Nova Growth Agent",
+        name="AMICOR Growth Agent",
         status="Commercially Available",
         table_status="COMMERCIALLY AVAILABLE",
         summary="Website Audit — $49 one-time. Monthly Marketing — $99/month. Production checkout after sign-in. Owner-approved outreach only; unrestricted automatic outreach stays off.",
@@ -92,12 +100,12 @@ PRODUCTS = [
         href="/nova-growth/",
         art="card-growth-agent.svg",
         alt="Conceptual growth workflow illustration with contact pipeline and appointment calendar. Not actual customer records.",
-        lead="Nova Growth Agent",
+        lead="AMICOR Growth Agent",
         group="software",
     ),
     _item(
         id="nova-operations-agent",
-        name="Nova Operations Agent",
+        name="AMICOR Operations Agent",
         status="Paid plans available",
         table_status="PAID PLANS AVAILABLE",
         summary="Self-service workspace from $9.99/month, plus scoped digital operations, research and managed task support with human review. No free trial.",
@@ -105,7 +113,7 @@ PRODUCTS = [
         href="/nova-operations/",
         art="card-operations.jpg",
         alt="Conceptual illustration of a digital operations workspace with people reviewing a workflow. Not a live screenshot.",
-        lead="Nova Operations Agent",
+        lead="AMICOR Operations Agent",
         group="software",
     ),
     _item(
@@ -123,7 +131,7 @@ PRODUCTS = [
     ),
     _item(
         id="nova-creative-studio",
-        name="Nova Creative Studio",
+        name="AMICOR Creative Studio",
         status="Supervised release",
         table_status="SUPERVISED RELEASE",
         summary="Scripts, storyboards and configured media tools.",
@@ -131,25 +139,25 @@ PRODUCTS = [
         href="/nova-create/",
         art="card-nova-create.jpg",
         alt="Conceptual illustration of an image and video editing studio with storyboard frames.",
-        lead="Nova Creative Studio",
+        lead="AMICOR Creative Studio",
         group="software",
     ),
     _item(
         id="nova-casting",
-        name="Nova Casting & Auditions",
+        name="AMICOR Casting & Auditions",
         status="Sandbox preview",
         table_status="SANDBOX PREVIEW",
         summary="Casting workflows and human-reviewed auditions; public submissions disabled.",
         claim="Authenticated preview for casting campaigns and human-reviewed auditions. Public audition intake is disabled.",
-        href="/early-access/?product=" + quote("Nova Casting & Auditions"),
+        href="/early-access/?product=" + quote("AMICOR Casting & Auditions"),
         art="card-casting.jpg",
         alt="Conceptual illustration of an audition camera and a reviewer at a monitor. Public submissions are off.",
-        lead="Nova Casting & Auditions",
+        lead="AMICOR Casting & Auditions",
         group="software",
     ),
     _item(
         id="ask-nova",
-        name="Ask Nova",
+        name="Ask AMICOR AI",
         status="Account access",
         table_status="ACCOUNT ACCESS",
         summary="Research, ideas and assisted drafts.",
@@ -157,12 +165,12 @@ PRODUCTS = [
         href="/ask-nova/",
         art="card-ask-nova.jpg",
         alt="Conceptual illustration of a person asking a question at a laptop. Sign-in required. Not a live transcript.",
-        lead="Ask Nova",
+        lead="Ask AMICOR AI",
         group="software",
     ),
     _item(
         id="nova-snap",
-        name="Nova Snap",
+        name="AMICOR Snap",
         status="Coming Soon",
         table_status="COMING SOON / IN DEVELOPMENT",
         summary="Signed-in messages, drafts, and local calendar notes. Live calling is not available.",
@@ -170,12 +178,12 @@ PRODUCTS = [
         href="/nova-snap/",
         art="card-nova-snap.jpg",
         alt="Conceptual illustration of a person on a desk phone with handwritten message notes. Calling is not live. Not a video meeting and not a camera.",
-        lead="Nova Snap",
+        lead="AMICOR Snap",
         group="software",
     ),
     _item(
         id="nova-today",
-        name="Nova Today",
+        name="AMICOR Today",
         status="Early access",
         table_status="EARLY ACCESS / IN DEVELOPMENT",
         summary="Signed-in operations command center.",
@@ -183,7 +191,7 @@ PRODUCTS = [
         href="/nova-today/",
         art="card-nova-today.jpg",
         alt="Conceptual illustration of a morning command desk. Not live operator data.",
-        lead="Nova Today",
+        lead="AMICOR Today",
         group="software",
     ),
     _item(

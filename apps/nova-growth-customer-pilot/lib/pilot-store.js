@@ -1411,7 +1411,7 @@ export async function prepareOutreachDraft(identity, { contactId, subject, body 
   const safeSubject = requireBoundedString(subject || `Growth intro for ${lead[0].company || lead[0].name}`, "subject");
   const safeBody = requireBoundedString(
     body ||
-      `Hi ${lead[0].name},\n\nWe'd like to share a supervised Nova Growth website audit option. No automated follow-up will send until you approve.\n\n— AMICOR Nova Growth`,
+      `Hi ${lead[0].name},\n\nWe'd like to share a supervised AMICOR Growth website audit option. No automated follow-up will send until you approve.\n\n— AMICOR Growth`,
     "body",
   );
   const draftId = id("draft");

@@ -1,6 +1,6 @@
 (function () {
   var SESSION_MISMATCH_MESSAGE =
-    "Nova rejected these sign-in credentials (401). This is not a new casting password issue. The current browser session is tied to a different Nova account. Sign in with the existing account used by Creative Studio for this Render sandbox, and do not create a second casting password or a new sandbox account.";
+    "Nova rejected these sign-in credentials (401). This is not a new casting password issue. The current browser session is tied to a different AMICOR AI account. Sign in with the existing account used by Creative Studio for this Render sandbox, and do not create a second casting password or a new sandbox account.";
 
   function showBannerMessage(message) {
     var banner = document.getElementById("banner");

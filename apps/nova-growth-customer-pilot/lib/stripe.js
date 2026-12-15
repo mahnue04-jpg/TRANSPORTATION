@@ -18,13 +18,13 @@ export const OFFER_LIVE_PRODUCT_IDS = Object.freeze({
 });
 
 const OFFER_LABELS_TEST = Object.freeze({
-  growth_website_audit_49: "Nova Growth website audit (TEST $49)",
-  growth_monthly_marketing_99: "Nova Growth monthly marketing (TEST $99)",
+  growth_website_audit_49: "AMICOR Growth website audit (TEST $49)",
+  growth_monthly_marketing_99: "AMICOR Growth monthly marketing (TEST $99)",
 });
 
 const OFFER_LABELS_LIVE = Object.freeze({
-  growth_website_audit_49: "Nova Growth website audit ($49)",
-  growth_monthly_marketing_99: "Nova Growth monthly marketing ($99/month)",
+  growth_website_audit_49: "AMICOR Growth website audit ($49)",
+  growth_monthly_marketing_99: "AMICOR Growth monthly marketing ($99/month)",
 });
 
 const cache = globalThis;

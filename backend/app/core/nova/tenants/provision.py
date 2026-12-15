@@ -48,7 +48,7 @@ from app.modules.health_isf.service import DEFAULT_ORGANIZATION, LEGACY_ORG_CODE
 
 logger = logging.getLogger(__name__)
 
-DEMO_ORGANIZATION_NAME = "AMICOR Nova Demo"
+DEMO_ORGANIZATION_NAME = "AMICOR AI Demo"
 DEMO_OWNER_DISPLAY_NAME = "Nova Demo Owner"
 DEMO_OWNER_EMAIL = "nova.demo.owner@amicor.local"
 

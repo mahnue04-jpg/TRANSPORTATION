@@ -1,4 +1,4 @@
-"""Nova Core Phase 2: True Nova Workspace. Does not convert Health /workspace."""
+"""Nova Core Phase 2: True AMICOR Workspace. Does not convert Health /workspace."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -58,8 +58,8 @@ def _counts() -> dict[str, int]:
 def test_nova_workspace_route_loads(client: TestClient) -> None:
     response = client.get("/nova/workspace")
     assert response.status_code == 200
-    assert "Nova Workspace" in response.text
-    assert "Mrs. Nova Brain" in response.text
+    assert "AMICOR Workspace" in response.text
+    assert "AMICOR AI" in response.text
     assert "ops-shell.js" not in response.text
     assert 'src="/static/nova-workspace/workspace.js?v=20261010.1"' in response.text
     assert "Health ISF Workspace" not in response.text
@@ -68,7 +68,7 @@ def test_nova_workspace_route_loads(client: TestClient) -> None:
 def test_nova_workspace_signed_out_blocks_apis(client: TestClient) -> None:
     page = client.get("/nova/workspace")
     assert page.status_code == 200
-    assert "Sign in to use Nova Workspace." in page.text
+    assert "Sign in to use AMICOR Workspace." in page.text
     assert client.get("/api/nova/workspace/dashboard").status_code == 401
     assert client.get("/api/nova/workspace/transfers").status_code == 401
     assert client.post("/api/nova/workspace/transfers/x/accept").status_code == 401
@@ -118,14 +118,14 @@ def test_nova_workspace_authenticated_dashboard_and_brain(client: TestClient) ->
     asked = client.post(
         "/api/nova/workspace/ask",
         headers=headers,
-        json={"action": "ask", "question": "What should I work on next in Nova Workspace?"},
+        json={"action": "ask", "question": "What should I work on next in AMICOR Workspace?"},
     )
     assert asked.status_code == 200, asked.text
     payload = asked.json()
     assert payload["answer"]
     assert payload["conversation_id"]
     assert "/api/nova/workspace/ask" in WS_JS
-    assert "Mrs. Nova Brain" in WS_HTML
+    assert "AMICOR AI" in WS_HTML
 
 
 def test_nova_workspace_project_crud_and_archive(client: TestClient) -> None:
@@ -202,7 +202,7 @@ def test_nova_workspace_file_and_conversation_association(client: TestClient) ->
             "filename": "briefing.txt",
             "content_type": "text/plain",
             "size_bytes": 12,
-            "excerpt": "Nova workspace briefing notes",
+            "excerpt": "AMICOR workspace briefing notes",
             "workspace_id": workspace_id,
         },
     )
@@ -261,7 +261,7 @@ def test_nova_workspace_recent_work_and_search(client: TestClient) -> None:
 
 def test_nova_home_and_workspace_navigation() -> None:
     assert 'href="/nova/workspace" data-destination="workspace"' in HOME_HTML
-    assert 'href="/nova">Nova Home' in WS_HTML
+    assert 'href="/nova">AMICOR Home' in WS_HTML
     assert 'href="/nova/communications">Communications' in WS_HTML
     assert 'href="/nova/government">Government' in WS_HTML
     assert 'href="/nova/business">Business' in WS_HTML

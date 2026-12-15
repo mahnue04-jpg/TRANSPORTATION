@@ -18,7 +18,7 @@
     $("selected-project").textContent = project ? t("Selected project: {title}", {title: project.title}) : t("All workspace projects");
     $("transfer-project").value = state.projectId || "";
     $("ask-input").value = "";
-    $("ask-input").placeholder = project ? t("Ask Nova to work on {title}", {title: project.title}) : t("Ask Mrs. Nova Brain about this workspace");
+    $("ask-input").placeholder = project ? t("Ask AMICOR AI to work on {title}", {title: project.title}) : t("Ask AMICOR AI about this workspace");
     if (focus) {
       $("workspace-command").scrollIntoView({ behavior: "smooth", block: "start" });
       $("ask-input").focus({ preventScroll: true });
@@ -87,8 +87,8 @@
     $("login-form").classList.add("hidden");
     var ident = identity();
     $("session-meta").textContent = on
-      ? ((ident && (ident.name || ident.email)) || t("Signed in")) + " · Mrs. Nova Brain"
-      : t("Sign in to use Nova Workspace.");
+      ? ((ident && (ident.name || ident.email)) || t("Signed in")) + " · AMICOR AI"
+      : t("Sign in to use AMICOR Workspace.");
   }
   function renderDashboard(data) {
     projects = data.active_projects || [];
@@ -99,7 +99,7 @@
     var selected = projects.find(function (row) { return row.workspace_id === state.projectId; });
     if (selected) {
       $("selected-project").textContent = t("Selected project: {title}", {title: selected.title});
-      $("ask-input").placeholder = t("Ask Nova to work on {title}", {title: selected.title});
+      $("ask-input").placeholder = t("Ask AMICOR AI to work on {title}", {title: selected.title});
     }
     $("transfer-project-help").textContent = projects.length ? t("No file is required. Create a project first if this account has none.") : t("No projects in this signed-in account. Create a project below, or sign in to the account that owns your projects.");
     $("transfer-project").disabled = !projects.length;
@@ -125,7 +125,7 @@
     $("recent-searches").innerHTML = listHtml(data.saved_searches, t("Search above to save a search here."), function (row) {
       return "<div class=\"item\"><button class=\"linkish\" data-repeat-search=\"" + escapeHtml(row.query) + "\">" + escapeHtml(row.query) + "</button><div class=\"muted\">" + row.result_count + " " + t("results") + "</div></div>";
     });
-    $("assistant-history").innerHTML = listHtml(data.assistant_history, t("Ask Nova to start your saved Workspace history."), function (row) {
+    $("assistant-history").innerHTML = listHtml(data.assistant_history, t("Ask AMICOR AI to start your saved Workspace history."), function (row) {
       return "<div class=\"item\"><button class=\"linkish\" data-open-convo=\"" + escapeHtml(row.conversation_id) + "\">" + escapeHtml(t(row.role)) + " · " + t("Reopen conversation") + "</button><div class=\"muted\">" +
         escapeHtml((row.content || "").slice(0, 180)) + "</div></div>";
     });
@@ -133,7 +133,7 @@
   async function refresh(preserveBrain) {
     if (!token()) {
       setSignedIn(false);
-      $("brain-output").textContent = t("Mrs. Nova Brain is ready when you are signed in.");
+      $("brain-output").textContent = t("AMICOR AI is ready when you are signed in.");
       return;
     }
     setSignedIn(true);
@@ -145,13 +145,13 @@
         "<p>" + escapeHtml(t("Instructions + {conversations} conversations + {files} file texts. Expires {date}", {conversations: row.conversation_count, files: row.file_text_count, date: row.expires_at})) + "</p>" +
         "<button data-accept-transfer=\"" + escapeHtml(row.transfer_id) + "\">" + t("Accept and copy this project") + "</button></div>";
     });
-    if (!preserveBrain) $("brain-output").textContent = t("Mrs. Nova Brain is connected to this Nova Workspace.");
+    if (!preserveBrain) $("brain-output").textContent = t("AMICOR AI is connected to this AMICOR Workspace.");
   }
   async function runBrain(action, question) {
     if (recordingBusy) { showBanner(t("Finish recording and review the transcript before asking Nova.")); return; }
     if (brainBusy) return;
     if (!token()) {
-      showBanner(t("Sign in to ask Mrs. Nova Brain."));
+      showBanner(t("Sign in to ask AMICOR AI."));
       $("login-form").classList.remove("hidden");
       return;
     }
@@ -171,7 +171,7 @@
       })
     });
     state.conversationId = result.conversation_id || state.conversationId;
-    $("brain-output").textContent = (result.fact_label || "AI SUGGESTION") + "\n\n" + (result.answer || t("No response from Mrs. Nova Brain."));
+    $("brain-output").textContent = (result.fact_label || "AI SUGGESTION") + "\n\n" + (result.answer || t("No response from AMICOR AI."));
     (result.sources || []).concat(result.source_href ? [{title: "Open Work & Revenue", url: result.source_href}] : []).forEach(function (source) {
       if (!/^https?:\/\//i.test(source.url || "") && source.url !== "/nova/work") return;
       var link = document.createElement("a");
@@ -213,7 +213,7 @@
   $("record-somali").addEventListener("click", async function () {
     if (!token()) { showBanner(t("Sign in before recording speech.")); return; }
     if (!window.MediaRecorder || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      $("recording-status").textContent = t("Recording is unavailable in this browser. Type your request in Ask Nova."); return;
+      $("recording-status").textContent = t("Recording is unavailable in this browser. Type your request in Ask AMICOR AI."); return;
     }
     recordingBusy = true;
     if (window.NovaWorkspaceSpeech) window.NovaWorkspaceSpeech.stop();
@@ -244,7 +244,7 @@
           $("answer-language").value = recordedLanguage;
           $("answer-language").dispatchEvent(new Event("change"));
           $("ask-input").focus();
-          $("recording-status").textContent = (sizeLimitReached ? t("Recording size limit reached. Your words were transcribed. ") : "") + t("Transcript ready. Review or correct the words, then press Ask Nova.");
+          $("recording-status").textContent = (sizeLimitReached ? t("Recording size limit reached. Your words were transcribed. ") : "") + t("Transcript ready. Review or correct the words, then press Ask AMICOR AI.");
         } catch (err) { $("recording-status").textContent = err.message; }
         finally {
           $("record-somali").disabled = false;
@@ -318,7 +318,7 @@
     event.preventDefault();
     var query = $("workspace-search").value.trim();
     if (query.length < 2) {
-      showBanner(t("Enter at least 2 characters to search Nova Workspace."));
+      showBanner(t("Enter at least 2 characters to search AMICOR Workspace."));
       return;
     }
     try {
@@ -376,7 +376,7 @@
           workspace_id: state.projectId || null
         })
       });
-      showBanner(t("Added {title} to Nova Workspace.", {title: associated.filename}), true);
+      showBanner(t("Added {title} to AMICOR Workspace.", {title: associated.filename}), true);
       $("file-input").value = "";
       await refresh(true);
     } catch (err) { showBanner(err.message); }
@@ -396,7 +396,7 @@
           selectProject(copied, true);
           $("brain-output").textContent = "USER-SAVED INFORMATION\n\n" + copied.title + "\n\n" + (copied.description || "");
           await refresh(true);
-          showBanner(t("Accepted project copy. You can now work on it in Ask Nova."), true);
+          showBanner(t("Accepted project copy. You can now work on it in Ask AMICOR AI."), true);
         } finally { transferBtn.disabled = false; }
       }
       if (searchBtn) {
@@ -407,7 +407,7 @@
         var project = await api("/api/nova/workspace/projects/" + encodeURIComponent(projectBtn.getAttribute("data-open-project")));
         selectProject(project, true);
         $("brain-output").textContent = "USER-SAVED INFORMATION\n\n" + project.title + "\n\n" + (project.description || t("No description saved."));
-        showBanner(t("Selected {title}. Enter your request in Ask Nova.", {title: project.title}), true);
+        showBanner(t("Selected {title}. Enter your request in Ask AMICOR AI.", {title: project.title}), true);
       }
       if (fileBtn) {
         var fileId = fileBtn.getAttribute("data-open-file");
@@ -424,7 +424,7 @@
         state.conversationId = openedId;
         $("brain-output").textContent = (convo.messages || []).map(function (row) {
           return row.role + ": " + row.content;
-        }).join("\n") || t("Continue this Mrs. Nova Brain thread.");
+        }).join("\n") || t("Continue this AMICOR AI thread.");
         showBanner(t("Continuing conversation {id}.", {id: state.conversationId}), true);
       }
     } catch (err) { showBanner(err.message); }
@@ -458,7 +458,7 @@
       });
     }
     await refresh();
-    showBanner(t("Signed in. Nova Workspace is available."), true);
+    showBanner(t("Signed in. AMICOR Workspace is available."), true);
   });
   $("sign-out").addEventListener("click", async function () {
     if (session() && session().logout) await session().logout();

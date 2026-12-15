@@ -209,8 +209,9 @@ def test_every_inquiry_option_is_on_the_lead_allowlist() -> None:
     assert select, "Inquiry select is missing"
     options = [html_lib.unescape(item) for item in re.findall(r"<option>([^<]+)</option>", select.group(1))]
     assert options == lead_names()
-    assert "Nova Snap" in options
-    assert "Nova Casting & Auditions" in options
+    assert "AMICOR Snap" in options
+    assert "AMICOR Casting & Auditions" in options
+    assert "Nova Snap" not in options  # retired display name kept only on lead allowlist legacy set
     assert 'type="file"' not in HTML
     match = re.search(r"const PRODUCTS = new Set\(\[(.*?)\]\);", LEADS, re.S)
     assert match, "Lead allowlist is missing"
