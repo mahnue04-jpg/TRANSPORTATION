@@ -1728,6 +1728,8 @@ def _is_work_revenue_job_request(question: str) -> bool:
         "buyer",
         "buyers",
         "nova anonymous",
+        "amicor anonymous",
+        "amicor anonymous operations agent",
         "anonymous operations agent",
         "anonymous operation agent",
     )
@@ -1824,6 +1826,7 @@ def _is_nova_anonymous_client_request(question: str) -> bool:
     names = (
         "nova anonymous",
         "amicor anonymous",
+        "amicor anonymous operations agent",
         "anonymous operations agent",
         "anonymous operation agent",
         "autonomous operations agent",
@@ -2017,7 +2020,7 @@ def _discover_nova_anonymous_web_buyers(question: str, *, max_candidates: int = 
                     "compensation_text": None,
                     "simulated": False,
                     "search_family": "nova_anonymous_clients",
-                    "search_family_label": "Nova Anonymous client acquisition",
+                    "search_family_label": "AMICOR Anonymous client acquisition",
                     "why_searched": question,
                     "qualification_status": "NEEDS_OWNER_REVIEW",
                     "live_qualification": {
@@ -2105,7 +2108,7 @@ def _find_nova_anonymous_clients(
         for raw in multi.get("jobs") or []:
             item = dict(raw)
             item["search_family"] = str(planned.get("search_family") or "nova_anonymous_clients")
-            item["search_family_label"] = str(planned.get("search_family_label") or "Nova Anonymous client acquisition")
+            item["search_family_label"] = str(planned.get("search_family_label") or "AMICOR Anonymous client acquisition")
             item["why_searched"] = str(planned.get("why_searched") or question)
             item["capability_registry_matches"] = list(planned.get("capability_registry_matches") or [])
             collected.append(item)
@@ -2199,7 +2202,7 @@ def _find_nova_anonymous_clients(
         sources.append({
             "title": str(row.get("company_name") or row.get("client") or row.get("title") or "Buyer"),
             "url": url,
-            "label": str(row.get("title") or "Nova Anonymous client opportunity"),
+            "label": str(row.get("title") or "AMICOR Anonymous client opportunity"),
         })
 
     ready = [row for row in persisted if row.get("ready_for_owner_review")]
@@ -2267,7 +2270,7 @@ def _find_nova_anonymous_clients(
                 status_code=500,
             ) from exc
     answer = (
-        f"Nova Anonymous client search completed. I replaced {reset.get('archived_count', 0)} prior "
+        f"AMICOR Anonymous client search completed. I replaced {reset.get('archived_count', 0)} prior "
         f"unprotected live-search opportunities and found {len(qualified)} revenue-ready client "
         f"opportunit{'y' if len(qualified) == 1 else 'ies'} plus {len(reviewable)} legitimate "
         f"opportunit{'y' if len(reviewable) == 1 else 'ies'} that need owner review "
@@ -2295,7 +2298,7 @@ def _find_nova_anonymous_clients(
             ) or "none"
 
         answer = (
-            f"Nova Anonymous dedicated-source search completed. I replaced {reset.get('archived_count', 0)} prior "
+            f"AMICOR Anonymous dedicated-source search completed. I replaced {reset.get('archived_count', 0)} prior "
             "unprotected live-search opportunities. "
             f"Dedicated providers queried: {providers}. "
             f"Provider accepted-result counts: {count_text}. Provider screened counts: {screened_text}. "
@@ -2307,7 +2310,7 @@ def _find_nova_anonymous_clients(
             f"Discovery bands: {_fmt_counts(qualification_diagnostics['discovery_band_counts'])}. "
             f"Capability classifications: {_fmt_counts(qualification_diagnostics['capability_classification_counts'])}. "
             f"Provider qualification outcomes: {_fmt_counts(qualification_diagnostics['provider_status_counts'])}. "
-            "No qualified buyer opportunity passed Nova's capability and safety gates. "
+            "No qualified buyer opportunity passed AMICOR AI's capability and safety gates. "
             "Public-web fallback was intentionally not used. "
             "No client was contacted and nothing was submitted."
         )
@@ -2939,7 +2942,7 @@ def _today_live_or_memory_answer(
                 safe_detail = "pipeline_error=NovaTodayError"
             return NovaTodayBrainOut(
                 answer=(
-                    "I couldn't complete the Nova Anonymous client search right now. "
+                    "I couldn't complete the AMICOR Anonymous client search right now. "
                     f"Safe diagnostic: {safe_detail}. "
                     "I did not contact any client or submit anything. "
                     "The failure was recorded in server logs for diagnosis."
@@ -2956,7 +2959,7 @@ def _today_live_or_memory_answer(
             safe_error = type(exc).__name__
             return NovaTodayBrainOut(
                 answer=(
-                    "I couldn't complete the Nova Anonymous client search right now. "
+                    "I couldn't complete the AMICOR Anonymous client search right now. "
                     f"Safe diagnostic: pipeline_error={safe_error}. "
                     "I did not contact any client or submit anything. "
                     "The failure was recorded in server logs for diagnosis."

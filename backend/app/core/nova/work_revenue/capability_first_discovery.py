@@ -577,7 +577,7 @@ SEARCH_FAMILIES: dict[str, dict[str, Any]] = {
         "verified_only": True,
     },
     "nova_anonymous_clients": {
-        "label": "Nova Anonymous client acquisition",
+        "label": "AMICOR Anonymous client acquisition",
         "capability_ids": (
             "administrative_operations",
             "business_research",

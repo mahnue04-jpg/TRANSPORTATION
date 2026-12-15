@@ -726,7 +726,7 @@ def _answer_workspace_task(question: str, context: str, answer_language: str = "
             return str(answer).strip()
     except Exception:
         pass
-    return "Nova could not generate this draft right now. Your saved project is unchanged. Please retry the request."
+    return "AMICOR AI could not generate this draft right now. Your saved project is unchanged. Please retry the request."
 
 
 def _localized_result(messages: dict[str, str], language: str) -> str:
