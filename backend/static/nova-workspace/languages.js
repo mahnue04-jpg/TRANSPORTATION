@@ -488,10 +488,10 @@
   ],
   [
     "AMICOR AI spoken answer",
-    "Jawaabta codka Nova",
-    "إجابة Nova الصوتية",
-    "Réponse vocale Nova",
-    "Respuesta hablada de Nova"
+    "Jawaabta codka AMICOR AI",
+    "إجابة AMICOR AI الصوتية",
+    "Réponse vocale AMICOR AI",
+    "Respuesta hablada de AMICOR AI"
   ],
   [
     "Read Nova answer aloud",
