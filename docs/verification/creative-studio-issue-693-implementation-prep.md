@@ -10,10 +10,11 @@
 
 1. Creative Studio live host on accepted tip (`67a95b0d` or later approved tip on `fix/creative-studio-restore-page-20261031`).
 2. Trailing-slash Creative shell + durable Genova media — **passed** in final live accept.
-3. Free commercial path (narration / phoneme lip-sync / captions / export / playback) — **pipeline passed**; host-side assemble registration still needs owner JWT.
-4. Existing commercial product stabilization (Growth/Enterprise `operations_linked` + `bidirectional`) — **passed**.
+3. Free commercial path (narration / phoneme lip-sync / captions / export / playback) — **pipeline passed**; host-side assemble still **HOLD** until owner voice-license acceptance on `cproj_b2f02eb88e8c`, then preview/download + visual lip-sync verify.
+4. Existing commercial product stabilization (Growth/Enterprise `operations_linked` + `bidirectional`) — **passed**. Signed-in project list (14 records) cleared via owner UI evidence.
 5. Rebrand trademark clearance (#691/#692) before any customer-facing rename publish — **still held**.
-6. No new paid providers, infrastructure, token rotation, or spend without approval.
+6. No new paid providers, infrastructure, token rotation, credential sharing, or spend without approval.
+7. Historical film asset reconciliation — **separate** from commercial inventory; do not block optional #693 prep docs, but feature slate work waits on film inventory.
 
 ## Owner-approved scope (from Issue #693 + roadmap)
 
@@ -85,9 +86,10 @@
 
 ## Current blockers before coding #693
 
-1. Owner-signed live project list + host assemble registration for final 99% commercial gate.
-2. Trademark clearance for public rename surfaces.
-3. Explicit owner “start #693 implementation” after gates above.
+1. Owner voice-license acceptance on `cproj_b2f02eb88e8c`, then free host 30s assemble + preview/download + visual lip-sync (readiness still **NEEDS WORK**).
+2. Historical film asset reconciliation (separate from the 14 commercial projects).
+3. Trademark clearance for public rename surfaces.
+4. Explicit owner “start #693 implementation” after gates above.
 
 ## Spend
 

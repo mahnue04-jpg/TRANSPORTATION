@@ -1,10 +1,11 @@
 # AMICOR Creative Studio — Final live production acceptance
 
 **Authorized:** AMICOR HEALTH ISF LLC  
-**America/Chicago:** 2026-12-14 ~21:20 CST  
+**America/Chicago:** 2026-12-14 ~21:20 CST (agent probes); owner UI evidence recorded ~2026-12-14 23:13 CST  
 **Production host:** `https://amicor-health-isf-py.onrender.com`  
 **Deploy commit (live):** `67a95b0d4cd09924f48acb5bdb63ffbb51cd0c23`  
 **Deploy branch:** `fix/creative-studio-restore-page-20261031`  
+**Active readiness:** **NEEDS WORK** (host assemble / preview / visual lip-sync still open)  
 **Spend:** **$0** (no paid generation, no token rotation, no new infrastructure, no unauthorized charges)
 
 ## Verdict
@@ -15,12 +16,14 @@
 | Trailing-slash Creative shell (`/nova/creative` and `/nova/creative/`) | **PASS** (both title `AMICOR Nova Creative Studio`) |
 | Durable Genova media preserved | **PASS** |
 | Free 30s commercial (production Genova plate + free edge-tts path) | **PASS** (pipeline) |
-| Narration / lip-sync / captions / export / playback | **PASS** (pipeline evidence) |
+| Narration / lip-sync / captions / export / playback | **PASS** (pipeline evidence); host visual verify still open |
 | Growth ↔ Enterprise `operations_linked` / `bidirectional` | **PASS** |
-| Live signed-in project list + host-side assemble/import | **BLOCKED** — no owner JWT / seed password in this agent environment |
-| “99% ready / no critical product defects” for host-side owner workflow | **CONDITIONAL** — product path proven; live project-API step needs owner auth |
+| Live signed-in project-list visibility | **PASS** (owner-supplied signed-in UI evidence; see §2a) |
+| Host-side free 30s assemble + preview/download | **HOLD** — only after owner accepts applicable voice license on the active commercial |
+| Historical film asset inventory | **SEPARATE** — not in the 14-project commercial inventory; reconcile later |
+| Overall readiness | **NEEDS WORK** |
 
-Do **not** redeploy. Do **not** repeat full local regression suites already recorded under #695 / `4126570e`.
+Do **not** redeploy. Do **not** share credentials. Do **not** repeat full local regression suites already recorded under #695 / `4126570e`. Do **not** start Issue #693 expansion until acceptance gates pass.
 
 ## 1. Deploy + shell
 
@@ -39,9 +42,21 @@ Artifacts: `/opt/cursor/artifacts/creative-accept-health-live-final.json`, `crea
 | `/media/nova-creative/nova-c4edd02f88a04f7081a79a18fd98a935.png` | HTTP **200**, 1,927,858 bytes, PNG 1536×1024 |
 | `/media/nova-creative/nova-18f6ccddce0249f7a77e696c808fdf89.png` | HTTP **200**, 2,075,975 bytes |
 
-These are the preferred Genova full-body plates wired into free walking-commercial assemble. Durable media mount survived Manual Deploy.
+These are the preferred Genova full-body plates wired into free walking-commercial assemble. Durable media mount survived Manual Deploy. Preserve existing media; do not reset or replace plates.
 
-**Honest limit:** Listing `nova_creative_projects` / movie project rows requires authenticated `GET /api/nova/creative/projects` (401 without owner Bearer). Media plate preservation is verified; DB project inventory is not re-listed in this session.
+### 2a. Owner signed-in project inventory (production UI)
+
+Owner-supplied signed-in evidence (PR [#696](https://github.com/mahnue04-jpg/TRANSPORTATION/pull/696#issuecomment-7724366755); America/Chicago ~2026-12-14 23:13):
+
+| Item | Value |
+|---|---|
+| Project records visible | **14** |
+| Active approved 30s commercial | `cproj_b2f02eb88e8c` |
+| Imported finished MP4 job | `cjob_0adb592e518b` (visible) |
+| Stripe | **TEST connected** |
+| Live billing / paid providers / publish | **OFF** |
+
+This clears **authenticated project-list visibility** based on owner evidence. It does **not** clear host assembly or in-studio playback. Historical film assets were **not** visible in this inventory and must be reconciled separately.
 
 ## 3. Free 30-second commercial (existing Genova asset)
 
@@ -61,7 +76,7 @@ Produced with the **same** free local engine deployed on the host (`walking_pres
 
 Companion: `.json`, `.srt`, `.wav`, `.ffprobe.json`, frames `commercial-30s-frame-{02,08,15,26,end}.png`
 
-**Honest limit:** Host-side `POST /api/nova/creative/projects/{id}/assemble/walking-commercial` was **not** called live (Authentication required). Engine + production asset path are verified; registering the MP4 into a live owner project needs a signed-in owner session.
+**Honest limit:** Host-side `POST /api/nova/creative/projects/{id}/assemble/walking-commercial` was **not** called in this agent session (no credential sharing). Engine + production asset path are verified offline. Per owner direction, free host-side 30s assembly on `cproj_b2f02eb88e8c` proceeds **only after** the owner accepts the applicable voice license (`POST .../voice-license`, AMBER → GREEN), then verify owner-preview/download, narration completeness, and visual lip-sync.
 
 ## 4. Growth Agent + Enterprise
 
@@ -85,15 +100,18 @@ Artifact: `/opt/cursor/artifacts/creative-accept-growth-self-check-final.json`
 |---|---|
 | Trailing-slash wrong shell on `/nova/creative/` | **RESOLVED** by live deploy `67a95b0d` |
 | New product code defects demonstrated | **None** requiring a code change this cycle |
-| Live authenticated project list / host assemble / owner-preview mint | **Operational blocker** — agent lacks production owner JWT; weak default seed `Amicor123!` correctly rejected (401) |
+| Project-list visibility without agent JWT | **CLEARED** via owner signed-in UI evidence (§2a) |
+| Host assemble / preview / visual lip-sync | **OPEN** — gated on owner voice-license acceptance |
 
-No Render redeploy. No secret rotation. Injected `FAL_KEY` was **not** used.
+No Render redeploy. No secret rotation. No credential sharing. Injected `FAL_KEY` was **not** used.
 
-## 6. Remaining blockers
+## 6. Remaining blockers / next gates
 
-1. **Owner JWT / signed-in Creative session** for this agent (or owner-run checklist): list projects, confirm movie rows, run host `assemble/walking-commercial` 30s, mint owner-preview, confirm in-studio playback.
-2. Trademark / rebrand publish hold (#691/#692/#694) — out of scope for this acceptance; do not publish customer-facing rename.
-3. Issue **#693** professional music/cinematic expansion — **gated**; see `creative-studio-issue-693-implementation-prep.md`. Do not start expansion code until owner clears the live project-API step and commercial stabilization.
+1. **Owner accepts voice license** on active commercial `cproj_b2f02eb88e8c` (Studio neural voice AMBER → GREEN).
+2. **Then** free host-side 30s assemble on that project; verify owner-preview/download, narration completeness, and visual lip-sync. Preserve existing media.
+3. **Separately** reconcile historical film assets (not in the 14-project commercial inventory).
+4. Trademark / rebrand publish hold (#691/#692/#694) — do not publish customer-facing rename.
+5. Issue **#693** — remain gated; see `creative-studio-issue-693-implementation-prep.md`. No expansion until acceptance gates pass.
 
 ## 7. Spend
 
