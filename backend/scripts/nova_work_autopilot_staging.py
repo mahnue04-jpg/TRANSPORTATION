@@ -72,11 +72,30 @@ def _publish_hq_evidence(evidence) -> None:
             def redirect_request(self, *args, **kwargs):
                 return None
         request = urllib.request.Request(url, data=raw, method="POST", headers={"Content-Type": "application/json", "X-Nova-Evidence-Signature": signature})
-        with urllib.request.build_opener(NoRedirect()).open(request, timeout=15) as response:
-            result = json.loads(response.read(2048))
-            if response.status != 200 or result.get("accepted") is not True:
-                raise ValueError("not accepted")
-        print("WR_HQ_EVIDENCE_ACCEPTED", flush=True)
+        # Free-tier HQ may take longer than 15 seconds to start. Retry only
+        # explicit pre-delivery failures; ambiguous POST outcomes need receiver
+        # idempotency before retrying.
+        import time
+        import urllib.error
+        opener = urllib.request.build_opener(NoRedirect())
+        for attempt in range(3):
+            try:
+                with opener.open(request, timeout=60) as response:
+                    result = json.loads(response.read(2048))
+                    if response.status != 200 or result.get("accepted") is not True:
+                        raise ValueError("not accepted")
+                print("WR_HQ_EVIDENCE_ACCEPTED", flush=True)
+                break
+            except urllib.error.HTTPError as exc:
+                print(f"WR_HQ_EVIDENCE_HTTP_{exc.code}", flush=True)
+                # Only retry explicit throttling; other errors may be ambiguous.
+                if exc.code != 429 or attempt == 2:
+                    raise
+                time.sleep(2 ** (attempt + 1))
+            except urllib.error.URLError as exc:
+                if not isinstance(exc.reason, ConnectionRefusedError) or attempt == 2:
+                    raise
+                time.sleep(2 ** (attempt + 1))
     except Exception:
         # Discovery persists locally before reporting; no secret or request data in logs.
         print("WR_HQ_EVIDENCE_DELIVERY_UNAVAILABLE", flush=True)
