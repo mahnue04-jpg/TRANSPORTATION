@@ -132,7 +132,8 @@ def test_ui_exposes_walking_presenter_and_checkout_controls():
     assert "AMICOR Studio checkout" in HTML
     assert 'id="start-studio-checkout"' in HTML
     assert "/assemble/walking-presenter-proof" in JS
-    assert "/assemble/walking-commercial-30s" in JS
+    # UI uses the duration-aware assemble path (15/30/60); legacy *-30s route remains on the API.
+    assert "/assemble/walking-commercial" in JS
     assert "/voice-license" in JS
     assert "/complete-test" in JS
     assert "/api/nova/creative/pricing" in JS

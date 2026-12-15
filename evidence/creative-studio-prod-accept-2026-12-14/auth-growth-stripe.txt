@@ -1,0 +1,217 @@
+/home/ubuntu/.local/lib/python3.12/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+.................F.F..FF.............s.F.....F.F.FFFFFFFF.FF.FFFFFF..... [ 83%]
+FFFFFFF.FFF..F                                                           [100%]
+=================================== FAILURES ===================================
+E   AssertionError: 400 != 200 : {"detail":"Ride already has an assigned driver"}
+------------------------------ Captured log call -------------------------------
+WARNING  amicor.health_isf.service:service.py:1051 {'event': 'runtime_governor_register_failed', 'ride_id': 'b1b914a0-8b3a-4aa6-9a99-a819938bf0a2', 'source': 'create_ride', 'error': 'RuntimeGovernorService is not initialized'}
+WARNING  amicor.health_isf.service:service.py:1051 {'event': 'runtime_governor_register_failed', 'ride_id': 'b1b914a0-8b3a-4aa6-9a99-a819938bf0a2', 'source': 'assign_driver_to_ride', 'error': 'RuntimeGovernorService is not initialized'}
+WARNING  amicor.health_isf.service:service.py:11584 {'event': 'assignment_rejected', 'ride_id': 'b1b914a0-8b3a-4aa6-9a99-a819938bf0a2', 'driver_id': 'ab50ff13-5a2e-4d08-bf00-e9fde49274fc', 'current_driver_id': '6180d240-3fc2-478f-b116-966295f4d50c', 'reason': 'Ride already assigned'}
+/usr/lib/python3.12/unittest/case.py:878: AssertionError: 400 != 200 : {"detail":"Ride already has an assigned driver"}
+E   AssertionError: 'dispatcher' != 'admin'
+    - dispatcher
+    + admin
+/usr/lib/python3.12/unittest/case.py:715: AssertionError: 'dispatcher' != 'admin'
+E   AssertionError: assert 'on_trip' == 'available'
+      
+      - available
+      + on_trip
+/agent/repos/TRANSPORTATION/backend/tests/test_auth_session_consistency.py:73: AssertionError: assert 'on_trip' == 'available'
+E   assert False is True
+------------------------------ Captured log call -------------------------------
+INFO     health_isf.driver_mobile_assignment_sync:driver_mobile_sync_log.py:118 {"ts":"2026-12-15T01:41:19.183222+00:00","source":"backend","event":"driver_login","request_id":"4946c06f-6a72-45e1-9d15-58891498d8ca","authenticated_driver_id":"8d5d6429-cf8a-44a6-815f-d9cf63976c9a","driver_session_id":null,"requested_ride_id":null,"assignment_state":"available","api_response":{"session_id":"a37410e9-5a7d-4b49-9c16-c1367507cf1e","session_state":"active","auth_state":"active"},"frontend_state_transition":null,"http_status":200,"route":"/api/health-isf/drivers/login","http_method":"POST","error":null}
+INFO     health_isf.driver_mobile_assignment_sync:driver_mobile_sync_log.py:118 {"ts":"2026-12-15T01:41:19.200651+00:00","source":"backend","event":"active_ride_fetch","request_id":"bafadeb7-dea4-4a2f-bcf5-a7cd63169e52","authenticated_driver_id":"8d5d6429-cf8a-44a6-815f-d9cf63976c9a","driver_session_id":null,"requested_ride_id":null,"assignment_state":null,"api_response":{"has_active_ride":false,"assignment_state":"","ride_id":null},"frontend_state_transition":null,"http_status":200,"route":"/api/health-isf/drivers/8d5d6429-cf8a-44a6-815f-d9cf63976c9a/active-ride","http_method":"GET","error":null}
+/agent/repos/TRANSPORTATION/backend/tests/test_auth_session_consistency.py:137: assert False is True
+E   AssertionError: assert '/api/payments/stripe/webhook' in {'/api/reset', '/sitemap.xml', '/nova/forgot-password', '/nova-product', '/platform-ops/driver-onboarding', '/nova/payments/readiness', ...}
+/agent/repos/TRANSPORTATION/backend/tests/test_customer_payment_webhook.py:382: AssertionError: assert '/api/payments/stripe/webhook' in {'/api/reset', '/sitemap.xml', '/nova/forgot-password', '/nova-product', '/platform-ops/driver-onboarding', '/nova/payments/readiness', ...}
+E   assert 'down_revision = "20260818_stripe_connect_onboarding"' in '"""Shared Ride + Deliver customer payment webhook ledger.\n\nRevision ID: 20260823_customer_payment_hook\nRevises: 20...stomer_payments_service_type", table_name="amicor_customer_payments")\n    op.drop_table("amicor_customer_payments")\n'
+/agent/repos/TRANSPORTATION/backend/tests/test_customer_payment_webhook.py:510: assert 'down_revision = "20260818_stripe_connect_onboarding"' in '"""Shared Ride + Deliver customer payment webhook ledger.\n\nRevision ID: 20260823_customer_payment_hook\nRevises: 20...stomer_payments_service_type", table_name="amicor_customer_payments")\n    op.drop_table("amicor_customer_payments")\n'
+E   AssertionError: {"detail":"Owner or admin role required"}
+    assert 403 == 200
+     +  where 403 = <Response [403 Forbidden]>.status_code
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_stripe_subscriptions_phase1.py:137: AssertionError: {"detail":"Owner or admin role required"}
+E   assert 403 == 422
+     +  where 403 = <Response [403 Forbidden]>.status_code
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_stripe_subscriptions_phase1.py:194: assert 403 == 422
+E   assert 403 == 200
+     +  where 403 = <Response [403 Forbidden]>.status_code
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_stripe_subscriptions_phase1.py:209: assert 403 == 200
+E   KeyError: 'trial_applied'
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_stripe_subscriptions_phase1.py:228: KeyError: 'trial_applied'
+E   assert 403 == 200
+     +  where 403 = <Response [403 Forbidden]>.status_code
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_stripe_subscriptions_phase1.py:251: assert 403 == 200
+E   StopIteration
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_stripe_subscriptions_phase1.py:284: StopIteration
+E   assert 403 == 200
+     +  where 403 = <Response [403 Forbidden]>.status_code
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_stripe_subscriptions_phase1.py:403: assert 403 == 200
+E   assert 403 == 200
+     +  where 403 = <Response [403 Forbidden]>.status_code
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_stripe_subscriptions_phase1.py:416: assert 403 == 200
+E   assert 403 == 503
+     +  where 403 = <Response [403 Forbidden]>.status_code
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_stripe_subscriptions_phase1.py:508: assert 403 == 503
+E   assert 'href="/nova/payments/readiness"' in '<!DOCTYPE html>\n<html lang="en">\n<head>\n  <meta charset="UTF-8" />\n  <meta name="viewport" content="width=device-...js?v=20261101.3"></script>\n  <script src="/static/ux/novaVoiceControls.js?v=20261010.1"></script>\n</body>\n</html>\n'
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_payments_readiness.py:166: assert 'href="/nova/payments/readiness"' in '<!DOCTYPE html>\n<html lang="en">\n<head>\n  <meta charset="UTF-8" />\n  <meta name="viewport" content="width=device-...js?v=20261101.3"></script>\n  <script src="/static/ux/novaVoiceControls.js?v=20261010.1"></script>\n</body>\n</html>\n'
+E   AssertionError: assert 403 == 200
+     +  where 403 = <Response [403 Forbidden]>.status_code
+     +    where <Response [403 Forbidden]> = get('/api/nova/payments/readiness', headers={'Authorization': 'Bearer eyJhbGciOiAiSFMyNTYiLCAidHlwIjogIkpXVCJ9.eyJzdWIiOiAiYTVmNTBhZDktODZmMy00YmVhLThlYzAtMzE0ZWI...GY0MmYxYiIsICJhdXRoX3ZlcnNpb24iOiAwLCAiZXhwIjogMTc5NzMwMjQ5MS4xMjMwMzY0fQ.nu8c4mMWK7h5_AIlmhytq6HsX-x9wUcnBO1gkq8U9K4'})
+     +      where get = <starlette.testclient.TestClient object at 0x7fd3bbe97f50>.get
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_payments_readiness.py:197: AssertionError: assert 403 == 200
+E   KeyError: 'go_live_displayed'
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_payments_readiness.py:246: KeyError: 'go_live_displayed'
+E   AssertionError: missing check key_modes_match
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_payments_readiness.py:128: AssertionError: missing check key_modes_match
+E   AssertionError: missing check secret_key_mode
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_payments_readiness.py:128: AssertionError: missing check secret_key_mode
+E   KeyError: 'sections'
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_payments_readiness.py:304: KeyError: 'sections'
+E   assert 403 == 200
+     +  where 403 = <Response [403 Forbidden]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     amicor.audit:logging_utils.py:76 REQUEST_START | event=REQUEST_START method=GET request_id=3544c630-ba2f-45c1-9131-27293983de0f route=/api/nova/payments/readiness status=started
+INFO     amicor.audit:logging_utils.py:76 HTTP request completed | event=http.request.complete latency_ms=2 method=GET path=/api/nova/payments/readiness request_id=3544c630-ba2f-45c1-9131-27293983de0f status_code=403
+INFO     amicor.audit:logging_utils.py:76 REQUEST_COMPLETE | event=REQUEST_COMPLETE latency_ms=2 method=GET request_id=3544c630-ba2f-45c1-9131-27293983de0f route=/api/nova/payments/readiness status=403
+INFO     httpx2:_client.py:1085 HTTP Request: GET http://testserver/api/nova/payments/readiness "HTTP/1.1 403 Forbidden"
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_payments_readiness.py:321: assert 403 == 200
+E   AssertionError: missing check required_policy_count
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_payments_readiness.py:128: AssertionError: missing check required_policy_count
+E   KeyError: 'go_live_displayed'
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_payments_stripe_test_verify.py:178: KeyError: 'go_live_displayed'
+E   AssertionError: missing check test_platform_auth
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_payments_stripe_test_verify.py:117: AssertionError: missing check test_platform_auth
+E   AssertionError: missing check test_platform_auth
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_payments_stripe_test_verify.py:117: AssertionError: missing check test_platform_auth
+E   AssertionError: assert 403 == 200
+     +  where 403 = <Response [403 Forbidden]>.status_code
+     +    where <Response [403 Forbidden]> = get('/api/nova/payments/readiness', headers={'Authorization': 'Bearer eyJhbGciOiAiSFMyNTYiLCAidHlwIjogIkpXVCJ9.eyJzdWIiOiAiYTVmNTBhZDktODZmMy00YmVhLThlYzAtMzE0ZWI...GY0MmYxYiIsICJhdXRoX3ZlcnNpb24iOiAwLCAiZXhwIjogMTc5NzMwMjQ5Ny42ODE2OTM2fQ.3H7wn0NdzZw3wWoJXLJ1u3DjIwwX5cI4Ia-MCexWP9A'})
+     +      where get = <starlette.testclient.TestClient object at 0x7fd3bb5f7110>.get
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_payments_stripe_test_verify.py:219: AssertionError: assert 403 == 200
+E   AssertionError: missing check test_platform_auth
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_payments_stripe_test_verify.py:117: AssertionError: missing check test_platform_auth
+E   AssertionError: missing check test_platform_auth
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_payments_stripe_test_verify.py:117: AssertionError: missing check test_platform_auth
+E   AssertionError: missing check test_platform_auth
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_payments_stripe_test_verify.py:117: AssertionError: missing check test_platform_auth
+E   AssertionError: missing check customer_webhook_registration
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_payments_stripe_test_verify.py:117: AssertionError: missing check customer_webhook_registration
+E   AssertionError: missing check test_platform_auth
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_payments_stripe_test_verify.py:117: AssertionError: missing check test_platform_auth
+E   AssertionError: assert 403 == 200
+     +  where 403 = <Response [403 Forbidden]>.status_code
+     +    where <Response [403 Forbidden]> = get('/api/nova/payments/readiness/verify', headers={'Authorization': 'Bearer eyJhbGciOiAiSFMyNTYiLCAidHlwIjogIkpXVCJ9.eyJzdWIiOiAiYTVmNTBhZDktODZmMy00YmVhLThlYzAtMzE0ZWI...GY0MmYxYiIsICJhdXRoX3ZlcnNpb24iOiAwLCAiZXhwIjogMTc5NzMwMjUwMi4yNzY5NTQyfQ.TBkMHUNnT8CEeowFSzgewLcYVmsQ9IZb_FUT0FV7HUA'})
+     +      where get = <starlette.testclient.TestClient object at 0x7fd3c1a84c80>.get
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_payments_stripe_test_verify.py:371: AssertionError: assert 403 == 200
+E   KeyError: 'go_live_displayed'
+------------------------------ Captured log call -------------------------------
+INFO     amicor.audit:logging_utils.py:76 REQUEST_START | event=REQUEST_START method=GET request_id=db57d2d6-6ecd-4dcb-ab95-3d208c3a65dc route=/api/nova/payments/readiness/verify status=started
+INFO     amicor.audit:logging_utils.py:76 HTTP request completed | event=http.request.complete latency_ms=3 method=GET path=/api/nova/payments/readiness/verify request_id=db57d2d6-6ecd-4dcb-ab95-3d208c3a65dc status_code=403
+INFO     amicor.audit:logging_utils.py:76 REQUEST_COMPLETE | event=REQUEST_COMPLETE latency_ms=3 method=GET request_id=db57d2d6-6ecd-4dcb-ab95-3d208c3a65dc route=/api/nova/payments/readiness/verify status=403
+INFO     httpx2:_client.py:1085 HTTP Request: GET http://testserver/api/nova/payments/readiness/verify "HTTP/1.1 403 Forbidden"
+INFO     amicor.audit:logging_utils.py:76 REQUEST_START | event=REQUEST_START method=GET request_id=28a2a3f5-2606-4b20-9c21-7a11db664066 route=/nova/payments/readiness status=started
+INFO     amicor.audit:logging_utils.py:76 HTTP request completed | event=http.request.complete latency_ms=3 method=GET path=/nova/payments/readiness request_id=28a2a3f5-2606-4b20-9c21-7a11db664066 status_code=200
+INFO     amicor.audit:logging_utils.py:76 REQUEST_COMPLETE | event=REQUEST_COMPLETE latency_ms=3 method=GET request_id=28a2a3f5-2606-4b20-9c21-7a11db664066 route=/nova/payments/readiness status=200
+INFO     httpx2:_client.py:1085 HTTP Request: GET http://testserver/nova/payments/readiness "HTTP/1.1 200 OK"
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_payments_stripe_test_verify.py:429: KeyError: 'go_live_displayed'
+=============================== warnings summary ===============================
+app/modules/health_isf/schemas.py:49
+  /agent/repos/TRANSPORTATION/backend/app/modules/health_isf/schemas.py:49: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class ProviderResponse(ProviderBase):
+
+app/modules/health_isf/schemas.py:104
+  /agent/repos/TRANSPORTATION/backend/app/modules/health_isf/schemas.py:104: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class DriverResponse(DriverBase):
+
+app/modules/health_isf/schemas.py:127
+  /agent/repos/TRANSPORTATION/backend/app/modules/health_isf/schemas.py:127: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class VehicleResponse(BaseModel):
+
+app/modules/health_isf/schemas.py:913
+  /agent/repos/TRANSPORTATION/backend/app/modules/health_isf/schemas.py:913: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class RideResponse(RideBase):
+
+app/modules/health_isf/schemas.py:1122
+  /agent/repos/TRANSPORTATION/backend/app/modules/health_isf/schemas.py:1122: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class RideHistoryEventResponse(BaseModel):
+
+app/modules/health_isf/schemas.py:1137
+  /agent/repos/TRANSPORTATION/backend/app/modules/health_isf/schemas.py:1137: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class TripResponse(BaseModel):
+
+app/modules/health_isf/schemas.py:1154
+  /agent/repos/TRANSPORTATION/backend/app/modules/health_isf/schemas.py:1154: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class PayoutResponse(BaseModel):
+
+app/modules/health_isf/schemas.py:1192
+  /agent/repos/TRANSPORTATION/backend/app/modules/health_isf/schemas.py:1192: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class DispatchLogResponse(BaseModel):
+
+app/modules/health_isf/schemas.py:1266
+  /agent/repos/TRANSPORTATION/backend/app/modules/health_isf/schemas.py:1266: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class DispatcherActivityResponse(BaseModel):
+
+../../../../home/ubuntu/.local/lib/python3.12/site-packages/pydantic/_internal/_generate_schema.py:340
+  /home/ubuntu/.local/lib/python3.12/site-packages/pydantic/_internal/_generate_schema.py:340: PydanticDeprecatedSince20: `json_encoders` is deprecated. See https://pydantic.dev/docs/validation/2.14/concepts/serialization/#custom-serializers for alternatives. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    warnings.warn(
+
+app/core/nova/action_models.py:48
+  /agent/repos/TRANSPORTATION/backend/app/core/nova/action_models.py:48: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class NovaAction(BaseModel):
+
+app/models.py:11
+  /agent/repos/TRANSPORTATION/backend/app/models.py:11: PydanticDeprecatedSince20: Using extra keyword arguments on `Field` is deprecated and will be removed. Use `json_schema_extra` instead. (Extra keys: 'strip_whitespace'). Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    user_id: str = Field( # type: ignore
+
+app/models.py:18
+  /agent/repos/TRANSPORTATION/backend/app/models.py:18: PydanticDeprecatedSince20: Using extra keyword arguments on `Field` is deprecated and will be removed. Use `json_schema_extra` instead. (Extra keys: 'strip_whitespace'). Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    message: str = Field( # type: ignore
+
+app/models.py:40
+  /agent/repos/TRANSPORTATION/backend/app/models.py:40: PydanticDeprecatedSince20: Using extra keyword arguments on `Field` is deprecated and will be removed. Use `json_schema_extra` instead. (Extra keys: 'strip_whitespace'). Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    user_id: str = Field( # type: ignore
+
+app/responses.py:20
+  /agent/repos/TRANSPORTATION/backend/app/responses.py:20: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class NormalizedResponse(BaseModel):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_auth_rbac.py::AuthRbacTests::test_dispatcher_persists_updates_and_history_timeline
+FAILED tests/test_auth_rbac.py::AuthRbacTests::test_seeded_admin_login_and_me
+FAILED tests/test_auth_session_consistency.py::test_driver_login_clears_stale_on_trip_without_active_assignment
+FAILED tests/test_auth_session_consistency.py::test_driver_login_succeeds_with_offer_pending_availability_and_active_assignment
+FAILED tests/test_customer_payment_webhook.py::test_payment_router_is_registered
+FAILED tests/test_customer_payment_webhook.py::test_migration_20260823_stores_money_as_integer_minor_units
+FAILED tests/test_nova_stripe_subscriptions_phase1.py::test_owner_and_admin_can_create_own_tenant_checkout
+FAILED tests/test_nova_stripe_subscriptions_phase1.py::test_cross_tenant_invalid_plan_and_missing_price
+FAILED tests/test_nova_stripe_subscriptions_phase1.py::test_customer_reused_and_checkout_idempotent
+FAILED tests/test_nova_stripe_subscriptions_phase1.py::test_repeat_trial_not_applied
+FAILED tests/test_nova_stripe_subscriptions_phase1.py::test_portal_tenant_isolation
+FAILED tests/test_nova_stripe_subscriptions_phase1.py::test_webhook_signature_required_and_events
+FAILED tests/test_nova_stripe_subscriptions_phase1.py::test_enforcement_defaults_off_and_existing_nova_access
+FAILED tests/test_nova_stripe_subscriptions_phase1.py::test_paid_invoice_and_refund_are_persisted_once
+FAILED tests/test_nova_stripe_subscriptions_phase1.py::test_live_stripe_remains_fail_closed_without_explicit_enable
+FAILED tests/test_nova_payments_readiness.py::test_payments_readiness_page_and_nav
+FAILED tests/test_nova_payments_readiness.py::test_payments_readiness_auth_matrix
+FAILED tests/test_nova_payments_readiness.py::test_configured_versus_verified_and_missing_versus_unverified
+FAILED tests/test_nova_payments_readiness.py::test_mismatched_key_modes_are_blocked
+FAILED tests/test_nova_payments_readiness.py::test_unclassifiable_secret_is_not_verified
+FAILED tests/test_nova_payments_readiness.py::test_section_fail_soft - KeyErr...
+FAILED tests/test_nova_payments_readiness.py::test_secret_and_token_exclusion_and_log_safety
+FAILED tests/test_nova_payments_readiness.py::test_policy_draft_and_human_approval_reporting
+FAILED tests/test_nova_payments_stripe_test_verify.py::test_live_credential_blocks_without_stripe_calls
+FAILED tests/test_nova_payments_stripe_test_verify.py::test_missing_credential_returns_missing
+FAILED tests/test_nova_payments_stripe_test_verify.py::test_ambiguous_credential_not_verified
+FAILED tests/test_nova_payments_stripe_test_verify.py::test_successful_test_authentication_and_exact_webhooks
+FAILED tests/test_nova_payments_stripe_test_verify.py::test_executor_timeout_becomes_not_verified
+FAILED tests/test_nova_payments_stripe_test_verify.py::test_timeout_and_sdk_failures_are_not_verified
+FAILED tests/test_nova_payments_stripe_test_verify.py::test_network_failure_not_verified
+FAILED tests/test_nova_payments_stripe_test_verify.py::test_incomplete_events_and_separate_endpoints
+FAILED tests/test_nova_payments_stripe_test_verify.py::test_cache_keeps_successful_verified
+FAILED tests/test_nova_payments_stripe_test_verify.py::test_rate_limiting - A...
+FAILED tests/test_nova_payments_stripe_test_verify.py::test_secret_and_id_exclusion
+34 failed, 51 passed, 1 skipped, 15 warnings in 34.16s

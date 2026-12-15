@@ -1,0 +1,93 @@
+/home/ubuntu/.local/lib/python3.12/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+.................F.F..FF...                                              [100%]
+=================================== FAILURES ===================================
+E   AssertionError: 400 != 200 : {"detail":"Driver already has an active ride assignment"}
+------------------------------ Captured log call -------------------------------
+WARNING  amicor.health_isf.service:service.py:1051 {'event': 'runtime_governor_register_failed', 'ride_id': '299d8970-04cb-4bfa-a549-fb52873e2843', 'source': 'create_ride', 'error': 'RuntimeGovernorService is not initialized'}
+WARNING  amicor.health_isf.service:service.py:1051 {'event': 'runtime_governor_register_failed', 'ride_id': '299d8970-04cb-4bfa-a549-fb52873e2843', 'source': 'assign_driver_to_ride', 'error': 'RuntimeGovernorService is not initialized'}
+/usr/lib/python3.12/unittest/case.py:878: AssertionError: 400 != 200 : {"detail":"Driver already has an active ride assignment"}
+E   AssertionError: 'dispatcher' != 'admin'
+    - dispatcher
+    + admin
+/usr/lib/python3.12/unittest/case.py:715: AssertionError: 'dispatcher' != 'admin'
+E   AssertionError: assert 'on_trip' == 'available'
+      
+      - available
+      + on_trip
+/agent/repos/TRANSPORTATION/backend/tests/test_auth_session_consistency.py:73: AssertionError: assert 'on_trip' == 'available'
+E   assert False is True
+------------------------------ Captured log call -------------------------------
+INFO     health_isf.driver_mobile_assignment_sync:driver_mobile_sync_log.py:118 {"ts":"2026-12-15T01:41:57.139024+00:00","source":"backend","event":"driver_login","request_id":"7fae36ca-0bf2-4e57-a120-58824aebe577","authenticated_driver_id":"2c06ca6c-43a7-4ee6-a1bf-40c332065390","driver_session_id":null,"requested_ride_id":null,"assignment_state":"available","api_response":{"session_id":"f7a48f99-74c0-42e4-bb13-1c6a9b61d522","session_state":"active","auth_state":"active"},"frontend_state_transition":null,"http_status":200,"route":"/api/health-isf/drivers/login","http_method":"POST","error":null}
+INFO     health_isf.driver_mobile_assignment_sync:driver_mobile_sync_log.py:118 {"ts":"2026-12-15T01:41:57.156482+00:00","source":"backend","event":"active_ride_fetch","request_id":"cbab429e-08fe-49ad-9c52-276e2a7c7c99","authenticated_driver_id":"2c06ca6c-43a7-4ee6-a1bf-40c332065390","driver_session_id":null,"requested_ride_id":null,"assignment_state":null,"api_response":{"has_active_ride":false,"assignment_state":"","ride_id":null},"frontend_state_transition":null,"http_status":200,"route":"/api/health-isf/drivers/2c06ca6c-43a7-4ee6-a1bf-40c332065390/active-ride","http_method":"GET","error":null}
+/agent/repos/TRANSPORTATION/backend/tests/test_auth_session_consistency.py:137: assert False is True
+=============================== warnings summary ===============================
+app/modules/health_isf/schemas.py:49
+  /agent/repos/TRANSPORTATION/backend/app/modules/health_isf/schemas.py:49: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class ProviderResponse(ProviderBase):
+
+app/modules/health_isf/schemas.py:104
+  /agent/repos/TRANSPORTATION/backend/app/modules/health_isf/schemas.py:104: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class DriverResponse(DriverBase):
+
+app/modules/health_isf/schemas.py:127
+  /agent/repos/TRANSPORTATION/backend/app/modules/health_isf/schemas.py:127: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class VehicleResponse(BaseModel):
+
+app/modules/health_isf/schemas.py:913
+  /agent/repos/TRANSPORTATION/backend/app/modules/health_isf/schemas.py:913: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class RideResponse(RideBase):
+
+app/modules/health_isf/schemas.py:1122
+  /agent/repos/TRANSPORTATION/backend/app/modules/health_isf/schemas.py:1122: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class RideHistoryEventResponse(BaseModel):
+
+app/modules/health_isf/schemas.py:1137
+  /agent/repos/TRANSPORTATION/backend/app/modules/health_isf/schemas.py:1137: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class TripResponse(BaseModel):
+
+app/modules/health_isf/schemas.py:1154
+  /agent/repos/TRANSPORTATION/backend/app/modules/health_isf/schemas.py:1154: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class PayoutResponse(BaseModel):
+
+app/modules/health_isf/schemas.py:1192
+  /agent/repos/TRANSPORTATION/backend/app/modules/health_isf/schemas.py:1192: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class DispatchLogResponse(BaseModel):
+
+app/modules/health_isf/schemas.py:1266
+  /agent/repos/TRANSPORTATION/backend/app/modules/health_isf/schemas.py:1266: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class DispatcherActivityResponse(BaseModel):
+
+../../../../home/ubuntu/.local/lib/python3.12/site-packages/pydantic/_internal/_generate_schema.py:340
+  /home/ubuntu/.local/lib/python3.12/site-packages/pydantic/_internal/_generate_schema.py:340: PydanticDeprecatedSince20: `json_encoders` is deprecated. See https://pydantic.dev/docs/validation/2.14/concepts/serialization/#custom-serializers for alternatives. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    warnings.warn(
+
+app/core/nova/action_models.py:48
+  /agent/repos/TRANSPORTATION/backend/app/core/nova/action_models.py:48: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class NovaAction(BaseModel):
+
+app/models.py:11
+  /agent/repos/TRANSPORTATION/backend/app/models.py:11: PydanticDeprecatedSince20: Using extra keyword arguments on `Field` is deprecated and will be removed. Use `json_schema_extra` instead. (Extra keys: 'strip_whitespace'). Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    user_id: str = Field( # type: ignore
+
+app/models.py:18
+  /agent/repos/TRANSPORTATION/backend/app/models.py:18: PydanticDeprecatedSince20: Using extra keyword arguments on `Field` is deprecated and will be removed. Use `json_schema_extra` instead. (Extra keys: 'strip_whitespace'). Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    message: str = Field( # type: ignore
+
+app/models.py:40
+  /agent/repos/TRANSPORTATION/backend/app/models.py:40: PydanticDeprecatedSince20: Using extra keyword arguments on `Field` is deprecated and will be removed. Use `json_schema_extra` instead. (Extra keys: 'strip_whitespace'). Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    user_id: str = Field( # type: ignore
+
+app/responses.py:20
+  /agent/repos/TRANSPORTATION/backend/app/responses.py:20: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class NormalizedResponse(BaseModel):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_auth_rbac.py::AuthRbacTests::test_dispatcher_persists_updates_and_history_timeline
+FAILED tests/test_auth_rbac.py::AuthRbacTests::test_seeded_admin_login_and_me
+FAILED tests/test_auth_session_consistency.py::test_driver_login_clears_stale_on_trip_without_active_assignment
+FAILED tests/test_auth_session_consistency.py::test_driver_login_succeeds_with_offer_pending_availability_and_active_assignment
+4 failed, 23 passed, 15 warnings in 11.40s

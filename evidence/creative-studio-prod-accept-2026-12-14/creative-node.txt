@@ -1,0 +1,106 @@
+TAP version 13
+# Subtest: import preserves the selected file and verifies its saved asset before success
+ok 1 - import preserves the selected file and verifies its saved asset before success
+  ---
+  duration_ms: 2.278432
+  type: 'test'
+  ...
+# Subtest: switching projects during upload cannot change the destination or refresh the wrong project
+ok 2 - switching projects during upload cannot change the destination or refresh the wrong project
+  ---
+  duration_ms: 0.923486
+  type: 'test'
+  ...
+# Subtest: repeated submit during upload does not send a second file
+ok 3 - repeated submit during upload does not send a second file
+  ---
+  duration_ms: 0.849034
+  type: 'test'
+  ...
+# Subtest: missing media is not reported as a successful playable import
+ok 4 - missing media is not reported as a successful playable import
+  ---
+  duration_ms: 0.920745
+  type: 'test'
+  ...
+# Subtest: unknown upload outcome is not retried automatically
+ok 5 - unknown upload outcome is not retried automatically
+  ---
+  duration_ms: 0.811745
+  type: 'test'
+  ...
+# Subtest: invalid files and missing project/session never send an upload
+ok 6 - invalid files and missing project/session never send an upload
+  ---
+  duration_ms: 2.946646
+  type: 'test'
+  ...
+# Subtest: multipart upload uses the shared session and no JSON content type or generation endpoint
+ok 7 - multipart upload uses the shared session and no JSON content type or generation endpoint
+  ---
+  duration_ms: 1.571882
+  type: 'test'
+  ...
+# Subtest: saved motion failures render the provider reason safely after a project reload
+ok 8 - saved motion failures render the provider reason safely after a project reload
+  ---
+  duration_ms: 3.115591
+  type: 'test'
+  ...
+# Subtest: polling ignores an older job and returns the asset of the requested job
+ok 9 - polling ignores an older job and returns the asset of the requested job
+  ---
+  duration_ms: 1.934839
+  type: 'test'
+  ...
+# Subtest: worker errors surface their reason instead of a success banner
+ok 10 - worker errors surface their reason instead of a success banner
+  ---
+  duration_ms: 1.193268
+  type: 'test'
+  ...
+# Subtest: project switching does not change the job being polled
+ok 11 - project switching does not change the job being polled
+  ---
+  duration_ms: 0.828593
+  type: 'test'
+  ...
+# Subtest: a gateway failure reconnects to the same job and retrieves its completed clip
+ok 12 - a gateway failure reconnects to the same job and retrieves its completed clip
+  ---
+  duration_ms: 0.961058
+  type: 'test'
+  ...
+# Subtest: persistent connection failures report unknown job state, not generation failure
+ok 13 - persistent connection failures report unknown job state, not generation failure
+  ---
+  duration_ms: 1.216827
+  type: 'test'
+  ...
+# Subtest: session expiry is surfaced immediately without retries
+ok 14 - session expiry is surfaced immediately without retries
+  ---
+  duration_ms: 0.807631
+  type: 'test'
+  ...
+# Subtest: HTTP API marks gateway and network failures retryable but preserves session errors
+ok 15 - HTTP API marks gateway and network failures retryable but preserves session errors
+  ---
+  duration_ms: 2.673844
+  type: 'test'
+  ...
+# Subtest: sign-in uses one unauthenticated request and surfaces the login error without clearing the project session
+ok 16 - sign-in uses one unauthenticated request and surfaces the login error without clearing the project session
+  ---
+  duration_ms: 1.268897
+  type: 'test'
+  ...
+1..16
+# tests 16
+# suites 0
+# pass 16
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 69.320577
