@@ -96,7 +96,7 @@
     ['Reopen conversation','Dib u fur wada hadalka','إعادة فتح المحادثة','Rouvrir la conversation','Reabrir conversación'],
     ['Accept and copy this project','Aqbal oo koobi mashruucan','قبول ونسخ المشروع','Accepter et copier ce projet','Aceptar y copiar proyecto'],
     ['🎤 Talk','🎤 Hadal','🎤 تحدث','🎤 Parler','🎤 Hablar'],
-    ['▶ Start Nova','▶ Bilow Nova','▶ ابدأ Nova','▶ Lancer Nova','▶ Iniciar Nova'],
+    ['▶ Start AMICOR AI','▶ Bilow AMICOR AI','▶ ابدأ AMICOR AI','▶ Lancer AMICOR AI','▶ Iniciar AMICOR AI'],
     ['⏹ Stop','⏹ Jooji','⏹ إيقاف','⏹ Arrêter','⏹ Detener'],
     ['🎙 Read aloud','🎙 Kor u akhri','🎙 قراءة بصوت عالٍ','🎙 Lire à voix haute','🎙 Leer en voz alta'],
     ['Voice ready.','Codku waa diyaar.','الصوت جاهز.','Voix prête.','Voz lista.'],
