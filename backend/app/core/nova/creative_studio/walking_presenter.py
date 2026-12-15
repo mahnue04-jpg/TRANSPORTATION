@@ -60,12 +60,25 @@ class WalkingPresenterError(RuntimeError):
 
 
 def canonical_spoken_script(script: str) -> str:
-    """Replace AMICOR with the owner-approved pronunciation for TTS only."""
+    """Replace AMICOR / getamicor.com with owner-approved pronunciation for TTS only."""
     import re
 
     text = " ".join(str(script or "").split())
     if not text:
         raise WalkingPresenterError("SCRIPT_REQUIRED", "Walking presenter needs a short script.")
+    # Speak the public domain clearly before brand-token substitution.
+    text = re.sub(
+        r"\bgetamicor\.com\b",
+        "get AH-mih-kor dot com",
+        text,
+        flags=re.IGNORECASE,
+    )
+    text = re.sub(
+        r"\bgetamicor\b",
+        "get AH-mih-kor",
+        text,
+        flags=re.IGNORECASE,
+    )
     return re.sub(r"\bAMICOR\b", _AMICOR_SPOKEN, text, flags=re.IGNORECASE)
 
 
@@ -74,6 +87,8 @@ def caption_script(script: str) -> str:
     import re
 
     text = " ".join(str(script or _DEFAULT_SCRIPT).split())
+    text = re.sub(r"\bget AH-mih-kor dot com\b", "getamicor.com", text, flags=re.IGNORECASE)
+    text = re.sub(r"\bget AH-mih-kor\b", "getamicor", text, flags=re.IGNORECASE)
     return re.sub(re.escape(_AMICOR_SPOKEN), "AMICOR", text, flags=re.IGNORECASE)
 
 

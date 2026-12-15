@@ -75,7 +75,7 @@ def chrome_like_visible_autofill() -> dict[str, str]:
 def would_reach_lead_submit(form_data: dict[str, str]) -> bool:
     if honeypot_blocks(form_data):
         return False
-    for field in ("name", "company", "email", "industry", "companySize", "product", "message"):
+    for field in ("name", "email", "product", "message"):
         if not str(form_data.get(field) or "").strip():
             return False
     if form_data.get("consent") not in {"yes", "true", True}:
@@ -87,11 +87,11 @@ def build_payload(form_data: dict[str, str]) -> dict[str, object]:
     return {
         "receivedAt": "2026-09-15T03:00:00.000Z",
         "name": form_data["name"].strip(),
-        "company": form_data["company"].strip(),
+        "company": str(form_data.get("company") or "").strip(),
         "email": form_data["email"].strip(),
         "phone": str(form_data.get("phone") or "").strip(),
-        "industry": form_data["industry"].strip(),
-        "companySize": form_data["companySize"],
+        "industry": str(form_data.get("industry") or "").strip(),
+        "companySize": str(form_data.get("companySize") or ""),
         "product": form_data["product"],
         "message": form_data["message"].strip(),
         "consent": True,
@@ -133,6 +133,8 @@ def test_site_js_uses_new_honeypot_and_preserves_submit_path() -> None:
         assert f"{field}:" in JS or f"data.{field}" in JS
     assert "consent: true" in JS
     assert 'source: "amicor-public-website-w8"' in JS
+    assert "marketingSource: leadCampaignSource()" in JS
+    assert "amicor-campaign-source" in JS
 
 
 def test_empty_honeypot_reaches_lead_submit_path() -> None:
@@ -156,6 +158,39 @@ def test_visible_autofill_does_not_populate_honeypot() -> None:
     assert would_reach_lead_submit(completed) is True
 
 
+def test_individual_can_inquire_without_business_details() -> None:
+    individual = {
+        "name": "Taylor Example", "email": "taylor@example.com",
+        "product": "VoiceLedger Pro", "message": "I'd like a free demo.",
+        "consent": "yes", HONEYPOT: "",
+    }
+    assert would_reach_lead_submit(individual)
+    payload = build_payload(individual)
+    assert payload["company"] == ""
+    assert payload["industry"] == ""
+    assert payload["companySize"] == ""
+    assert "company" in _form_html() and 'name="company" autocomplete="organization"></label>' in _form_html()
+    assert 'name="companySize">' in _form_html()
+    assert 'name="industry"></label>' in _form_html()
+    script = r"""
+globalThis.caches = {default: {async match(){return null}, async put(){}}};
+const {onRequest} = await import("./functions/api/leads.js");
+const writes=[];
+const response=await onRequest({
+  request: new Request("https://staging.invalid/api/leads", {
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({name:"Taylor Example",email:"taylor@example.com",product:"VoiceLedger Pro",message:"Fictional individual request",consent:true})
+  }),
+  env:{AMICOR_LEADS:{async put(_k,value){writes.push(JSON.parse(value))}}}
+});
+if (response.status!==202 || writes.length!==1) throw Error("Individual inquiry rejected: "+response.status);
+if(writes[0].company!=="" || writes[0].industry!=="" || writes[0].companySize!=="") throw Error("Optional business fields not empty");
+"""
+    import subprocess
+    completed = subprocess.run(["node","--input-type=module","-e",script],cwd=ROOT,text=True,capture_output=True,check=False)
+    assert completed.returncode == 0, completed.stderr or completed.stdout
+
+
 def test_nonempty_honeypot_still_blocks() -> None:
     blocked = valid_visible_form(honeypot="https://autofill.example")
     assert honeypot_blocks(blocked) is True
@@ -174,8 +209,8 @@ def test_every_inquiry_option_is_on_the_lead_allowlist() -> None:
     assert select, "Inquiry select is missing"
     options = [html_lib.unescape(item) for item in re.findall(r"<option>([^<]+)</option>", select.group(1))]
     assert options == lead_names()
-    assert "Nova Snap" in options
-    assert "Nova Casting & Auditions" in options
+    assert "AMICOR Snap" in options
+    assert "AMICOR Casting & Auditions" in options
     assert 'type="file"' not in HTML
     match = re.search(r"const PRODUCTS = new Set\(\[(.*?)\]\);", LEADS, re.S)
     assert match, "Lead allowlist is missing"
@@ -194,7 +229,7 @@ const { plain, onRequest } = await import("./functions/api/leads.js");
 const message = plain("Project goal:\nDeliverables needed:\r\nDeadline", 2000, true);
 if (message !== "Project goal:\nDeliverables needed:\nDeadline") process.exit(2);
 if (plain("A\nB", 20) !== "A B") process.exit(4);
-if (plain("Nova Casting & Auditions", 80) !== "Nova Casting & Auditions") process.exit(5);
+if (plain("AMICOR Casting & Auditions", 80) !== "AMICOR Casting & Auditions") process.exit(5);
 const store = { saved: "", async put(_key, value) { this.saved = value; } };
 const body = {
   name: "Ada Owner",
@@ -203,7 +238,7 @@ const body = {
   phone: "",
   industry: "Services",
   companySize: "1-10",
-  product: "Nova Casting & Auditions",
+  product: "AMICOR Casting & Auditions",
   message: "Project goal:\nDeadline",
   consent: true,
   middle_name_confirm: "",
@@ -219,10 +254,10 @@ if (response.status !== 202) {
   process.exit(6);
 }
 const stored = JSON.parse(store.saved);
-if (stored.product !== "Nova Casting & Auditions") process.exit(7);
+if (stored.product !== "AMICOR Casting & Auditions") process.exit(7);
 if (!stored.message.includes("\n")) process.exit(8);
 const rejected = await onRequest({
-  request: new Request("https://getamicor.com/api/leads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, product: "Nova Casting and Auditions" }) }),
+  request: new Request("https://getamicor.com/api/leads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, product: "AMICOR Casting and Auditions" }) }),
   env: { AMICOR_LEADS: store },
 });
 if (rejected.status !== 400) process.exit(9);
@@ -254,14 +289,65 @@ def test_staging_lead_probe_rejects_nonconsent_and_stores_nova_snap_in_memory() 
         check=False,
     )
     assert completed.returncode == 0, completed.stderr or completed.stdout
-    assert "STAGING_PROBES_PASSED=5" in completed.stdout
-    assert "stored_in_memory=2" in completed.stdout
+    assert "STAGING_PROBES_PASSED=7" in completed.stdout
+    assert "stored_in_memory=4" in completed.stdout
+
+
+def test_social_source_attribution_allowlist() -> None:
+    """Exercise the server handler using synthetic leads and an in-memory KV."""
+    import subprocess
+
+    script = r"""
+globalThis.caches = { default: { async match() { return null; }, async put() {} } };
+const { onRequest } = await import("./functions/api/leads.js");
+const saved = [];
+const store = { async put(_key, value) { saved.push(JSON.parse(value)); } };
+const base = {
+  name: "Sample Owner", company: "Sample Co", email: "owner@example.com",
+  phone: "", industry: "Services", companySize: "1-10",
+  product: "AMICOR Operations Agent", message: "Please contact me",
+  consent: true, middle_name_confirm: "",
+};
+for (const [source, expected] of [
+  ["tiktok", "tiktok"],
+  ["facebook", "facebook"],
+  ["pinterest", "pinterest"],
+  ["not-a-network", ""],
+  ["<script>alert(1)</script>", ""],
+  ["", ""],
+]) {
+  const response = await onRequest({
+    request: new Request("https://staging.invalid/api/leads", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({...base, marketingSource: source}),
+    }),
+    env: {AMICOR_LEADS: store},
+  });
+  if (response.status !== 202) throw new Error("Unexpected HTTP " + response.status);
+  const result = saved.at(-1);
+  if (result.marketingSource !== expected) {
+    throw new Error("Bad attribution for " + source + ": " + result.marketingSource);
+  }
+  if (result.source !== "amicor-public-website-w8") {
+    throw new Error("Existing source field changed");
+  }
+}
+console.log("SOCIAL_ATTRIBUTION_PASSED=6");
+"""
+    completed = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        cwd=ROOT, capture_output=True, text=True, check=False,
+    )
+    assert completed.returncode == 0, completed.stderr or completed.stdout
+    assert "SOCIAL_ATTRIBUTION_PASSED=6" in completed.stdout
 
 
 def test_leads_function_and_kv_path_unchanged() -> None:
     assert "plain(raw.middle_name_confirm, 200)" in LEADS
     assert "env.AMICOR_LEADS" in LEADS
     assert 'source: "amicor-public-website-w8"' in LEADS
+    assert "marketingSource:" in LEADS
     assert "store.put(`lead:${payload.receivedAt}:${id}`" in LEADS
     assert 'return json(202, { ok: true, stored, notified });' in LEADS
 
@@ -276,6 +362,7 @@ def main() -> None:
         test_every_inquiry_option_is_on_the_lead_allowlist,
         test_quote_message_keeps_line_breaks_and_casting_value,
         test_staging_lead_probe_rejects_nonconsent_and_stores_nova_snap_in_memory,
+        test_social_source_attribution_allowlist,
         test_leads_function_and_kv_path_unchanged,
     ]
     for test in tests:

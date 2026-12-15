@@ -1486,6 +1486,117 @@ def click_destinations(
     return get_service().click_destinations(platform, verify=verify)
 
 
+class ClickDestinationIn(BaseModel):
+    platform: str = Field(default="TikTok", max_length=40)
+    verify: bool = True
+    destinations: dict[str, str] | None = None
+    visit_website: str | None = Field(default=None, max_length=500)
+    learn_more: str | None = Field(default=None, max_length=500)
+    book_appointment: str | None = Field(default=None, max_length=500)
+    buy_now: str | None = Field(default=None, max_length=500)
+
+
+class ConversionEventIn(BaseModel):
+    cta_intent: str = Field(..., max_length=40)
+    destination: str = Field(..., max_length=500)
+    consent_granted: bool = False
+    asset_id: str | None = Field(default=None, max_length=80)
+    platform: str | None = Field(default=None, max_length=40)
+
+
+@router.post("/projects/{project_id}/click-destination")
+def persist_project_click_destination(
+    project_id: str,
+    payload: ClickDestinationIn | None = None,
+    platform: str = Query(default="TikTok"),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Persist verified interactive commercial destinations on the project."""
+    _require_owner(user)
+    body = payload or ClickDestinationIn()
+    destinations = dict(body.destinations or {})
+    for intent in ("visit_website", "learn_more", "book_appointment", "buy_now"):
+        value = getattr(body, intent, None)
+        if value:
+            destinations[intent] = value
+    try:
+        return get_service(db).persist_click_destination(
+            user.user_id,
+            project_id,
+            platform=body.platform or platform,
+            destinations=destinations or None,
+            verify=bool(body.verify),
+            organization_id=getattr(user, "organization_id", None),
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.get("/projects/{project_id}/interactive-player")
+def interactive_player(
+    project_id: str,
+    asset_id: str | None = Query(default=None),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """First-party interactive player config with clickable overlays."""
+    _require_owner(user)
+    try:
+        return get_service(db).interactive_player_config(
+            user.user_id, project_id, asset_id=asset_id
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/conversion-event")
+def conversion_event(
+    project_id: str,
+    payload: ConversionEventIn,
+    request: Request,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Consent-aware click/conversion tracking for Growth and Enterprise reporting."""
+    _require_owner(user)
+    try:
+        return get_service(db).record_project_conversion(
+            user.user_id,
+            project_id,
+            cta_intent=payload.cta_intent,
+            destination=payload.destination,
+            consent_granted=bool(payload.consent_granted),
+            asset_id=payload.asset_id,
+            platform=payload.platform,
+            organization_id=getattr(user, "organization_id", None),
+            user_agent=request.headers.get("user-agent"),
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.get("/projects/{project_id}/conversion-summary")
+def conversion_summary_endpoint(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        return get_service(db).project_conversion_summary(
+            user.user_id,
+            project_id,
+            organization_id=getattr(user, "organization_id", None),
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
 @router.get("/projects/{project_id}/jobs/{job_id}")
 def project_job(
     project_id: str,

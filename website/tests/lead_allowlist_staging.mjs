@@ -59,32 +59,44 @@ if (empty.status !== 400 || empty.body.error !== "missing_fields" || puts.length
   process.exit(1);
 }
 
-const denied = await post(lead("Nova Snap", false));
+const denied = await post(lead("AMICOR Snap", false));
 if (denied.status !== 400 || denied.body.error !== "consent_required" || puts.length !== 0) {
   console.error("denied", denied, puts.length);
   process.exit(2);
 }
 
-const snap = await post(lead("Nova Snap", true));
+const snap = await post(lead("AMICOR Snap", true));
 if (snap.status !== 202 || snap.body.stored !== true || puts.length !== 1) {
   console.error("snap", snap, puts.length);
   process.exit(3);
 }
-if (puts[0].value.product !== "Nova Snap" || puts[0].value.consent !== true) {
+if (puts[0].value.product !== "AMICOR Snap" || puts[0].value.consent !== true) {
   console.error("snap stored", puts[0]);
   process.exit(4);
 }
 
-const casting = await post(lead("Nova Casting & Auditions", true));
-if (casting.status !== 202 || puts.length !== 2 || puts[1].value.product !== "Nova Casting & Auditions") {
+const casting = await post(lead("AMICOR Casting & Auditions", true));
+if (casting.status !== 202 || puts.length !== 2 || puts[1].value.product !== "AMICOR Casting & Auditions") {
   console.error("casting", casting, puts);
   process.exit(5);
 }
 
-const unknown = await post(lead("Nova Casting and Auditions", true));
-if (unknown.status !== 400 || unknown.body.error !== "invalid_product" || puts.length !== 2) {
+const voiceledger = await post(lead("VoiceLedger Pro", true));
+if (voiceledger.status !== 202 || puts.length !== 3 || puts[2].value.product !== "VoiceLedger Pro") {
+  console.error("voiceledger", voiceledger, puts.length);
+  process.exit(7);
+}
+
+const cfss = await post(lead("CFSS Budget Co-Pilot", true));
+if (cfss.status !== 202 || puts.length !== 4 || puts[3].value.product !== "CFSS Budget Co-Pilot") {
+  console.error("cfss", cfss, puts.length);
+  process.exit(8);
+}
+
+const unknown = await post(lead("AMICOR Casting and Auditions", true));
+if (unknown.status !== 400 || unknown.body.error !== "invalid_product" || puts.length !== 4) {
   console.error("unknown", unknown, puts.length);
   process.exit(6);
 }
 
-console.log(`STAGING_PROBES_PASSED=5 stored_in_memory=${puts.length}`);
+console.log(`STAGING_PROBES_PASSED=7 stored_in_memory=${puts.length}`);

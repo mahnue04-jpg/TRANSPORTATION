@@ -129,17 +129,19 @@ def replacement_pack(platform: str) -> dict[str, Any]:
         "platform": str(platform or "TikTok"),
         "website_field_url": url,
         "classification": classify_destination(url),
-        "spoken_cta": "Visit getamicor.com to explore AMICOR Nova.",
+        "spoken_cta": "Visit get AH-mih-kor dot com to explore AMICOR.",
         "visible_end_card": "getamicor.com/nova-today",
-        "caption_close": "Explore AMICOR Nova from the link in our profile.",
+        "caption_close": "Explore AMICOR from the link in our profile.",
         "platform_limits": (
             "Instagram and TikTok captions and comments are not clickable links. "
             "The profile Website field is the click destination. "
-            "Do not point it at tiktok.com, instagram.com, a link-in-bio page, or an affiliate shortener."
+            "Do not point it at tiktok.com, instagram.com, a link-in-bio page, or an affiliate shortener. "
+            "Burned-in MP4 end-card text is not clickable; use the Creative Studio player overlays."
         ),
         "publish": False,
         "http_status": None,
         "verified": False,
+        "burned_mp4_text_clickable": False,
         "connected_account_audit": connected_account_audit(),
     }
 
