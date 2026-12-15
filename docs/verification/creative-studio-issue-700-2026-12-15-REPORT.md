@@ -81,11 +81,16 @@ That matches owner-reported shaking backgrounds and absence of genuine walking.
 - `true_ai_motion_synthesis=true`; owner visual review still required before any publish (publish remains off)
 - Automated videoReview / watchVideo models were **usage-limited** in this agent; acceptance relies on playable MP4 + multi-frame pose change + AAC track
 
-### Thirty-second genuine commercial
+### Thirty-second genuine commercial — PLAYABLE
 
-- Pipeline implemented and **live smoke in progress** (6×5s segments, ceiling **$5.00**, estimate **$4.08**, existing credits, no top-up).
-- Artifact target: `/opt/cursor/artifacts/amicor-30s-genuine-kling-commercial.mp4`
-- Status will be updated when concat + validation complete. If fal returns 402 mid-run, exact minimum additional credit for remaining segments is reported without purchasing.
+- File: `/opt/cursor/artifacts/amicor-30s-genuine-kling-commercial.mp4`
+- Meta: `/opt/cursor/artifacts/amicor-30s-genuine-kling-META.json`
+- Duration: **~29.82s**, 1760×1168, H.264 + AAC, **~65.7 MB**
+- Assembly: **6×5s** Kling v3 I2V + lipsync segments, ffmpeg concat
+- Estimated spend: **$4.08** planning under **$5.00** ceiling; `purchases_credits=false`
+- Validation: `ok=true` (duration 25–40s, h264, aac, video+audio)
+- Frame samples (`amicor-30s-genuine-frame-{2,8,14,20,27}s.png`): mid-stride walking and speaking mouth poses with stable office background and consistent Genova navy-suit identity across the timeline
+- Note: each 5s segment restarts from the Genova plate (expected for I2V), so gait is continuous within segments with brief pose resets at cuts — still true AI motion synthesis, not plate illusion
 
 ## 7. Branch reconciliation / PR #698
 
@@ -101,10 +106,10 @@ That matches owner-reported shaking backgrounds and absence of genuine walking.
 
 ## 9. Remaining items
 
-1. Finish / validate 30s commercial MP4 when live smoke completes.
-2. Music/soundtrack/hip-hop/SFX/mastering still not implemented.
-3. Creative Studio remains **internal-use only** — no sales, no public publishing.
-4. If fal balance exhausts mid-30s: report exact minimum additional credit for remaining segments before any top-up.
+1. Music/soundtrack/hip-hop/SFX/mastering still not implemented.
+2. Creative Studio remains **internal-use only** — no sales, no public publishing.
+3. Owner visual/audio review of the playable 5s + 30s artifacts before any production Render live-flag permanent enablement.
+4. No additional fal credit purchase required for this verification run (existing credits covered ~$0.68 + ~$4.08 planning).
 
 ## 10. Non-claims
 
@@ -114,3 +119,4 @@ This report does **not** claim:
 - Creative Studio sales activation
 - music production readiness
 - production Render live-flag permanent enablement (session-only for agent smoke)
+- zero cut-seam gait continuity across all 30s (6 plate-restarted segments by design)
