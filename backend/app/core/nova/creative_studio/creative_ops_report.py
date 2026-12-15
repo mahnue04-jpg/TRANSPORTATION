@@ -9,9 +9,17 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX fallback
+    fcntl = None  # type: ignore[assignment]
+
+_STORE_LOCK = threading.Lock()
 
 
 def _persist_path() -> Path:
@@ -23,23 +31,26 @@ def _persist_path() -> Path:
     return Path(tempfile.gettempdir()) / "nova_creative_ops_status.json"
 
 
-def _read_records(path: Path) -> dict[str, dict[str, Any]]:
-    if not path.is_file():
-        return {}
+def _read_records(path: Path, *, strict: bool = False) -> dict[str, dict[str, Any]]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
+    except FileNotFoundError:
         return {}
-    if not isinstance(data, dict):
+    except (OSError, ValueError) as exc:
+        if strict:
+            raise OSError("Creative ops report unreadable") from exc
         return {}
-    if "report" in data and isinstance(data.get("organization_id"), str):
-        stored_org = str(data.get("organization_id") or "").strip()
-        return {stored_org: data} if stored_org else {}
-    return {
-        str(k).strip(): v
-        for k, v in data.items()
-        if str(k).strip() and isinstance(v, dict) and isinstance(v.get("report"), dict)
-    }
+    if isinstance(data, dict):
+        if "report" in data and isinstance(data.get("organization_id"), str):
+            org = data["organization_id"].strip()
+            if org and isinstance(data["report"], dict):
+                return {org: data}
+        elif all(isinstance(k, str) and k.strip() and isinstance(v, dict)
+                 and isinstance(v.get("report"), dict) for k, v in data.items()):
+            return data
+    if strict:
+        raise OSError("Creative ops report invalid")
+    return {}
 
 
 def store_creative_ops_report(organization_id: str | None, report: dict[str, Any]) -> dict[str, Any]:
@@ -56,11 +67,40 @@ def store_creative_ops_report(organization_id: str | None, report: dict[str, Any
         "report": report,
         "source": "nova_creative_studio",
     }
-    records = _read_records(path)
-    records[org_id] = payload
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(records, indent=2, sort_keys=True), encoding="utf-8")
-    tmp.replace(path)
+    lock_path = path.with_suffix(path.suffix + ".lock")
+    with _STORE_LOCK:
+        with lock_path.open("a+", encoding="utf-8") as lock_file:
+            if fcntl is not None:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+            try:
+                records = _read_records(path, strict=True)
+                records[org_id] = payload
+                serialized = json.dumps(records, indent=2, sort_keys=True)
+                tmp_path: str | None = None
+                try:
+                    with tempfile.NamedTemporaryFile(
+                        mode="w",
+                        encoding="utf-8",
+                        dir=path.parent,
+                        prefix=f".{path.name}.",
+                        suffix=".tmp",
+                        delete=False,
+                    ) as tmp_file:
+                        tmp_path = tmp_file.name
+                        tmp_file.write(serialized)
+                        tmp_file.flush()
+                        os.fsync(tmp_file.fileno())
+                    os.replace(tmp_path, path)
+                    tmp_path = None
+                finally:
+                    if tmp_path is not None:
+                        try:
+                            os.unlink(tmp_path)
+                        except OSError:
+                            pass
+            finally:
+                if fcntl is not None:
+                    fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
     return payload
 
 
