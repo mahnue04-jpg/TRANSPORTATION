@@ -1047,8 +1047,13 @@ def _render_walking_core(
         caption_cues=cues,
         raw_narration_seconds=raw_narration_seconds,
     )
-    if script_was_trimmed:
+    # Selected/approved presenter scripts must never ship after silent word-trimming.
+    # Storyboard-only fits may still shorten for duration bands (legacy behavior).
+    presenter_trim_blocked = bool(script_was_trimmed and preserve_full_script)
+    if presenter_trim_blocked:
         pipeline = {**pipeline, "speech_complete": False, "speech_truncated": True, "script_trimmed": True}
+    elif script_was_trimmed:
+        pipeline = {**pipeline, "script_trimmed": True}
     # Ship gate: incomplete speech, AMICOR phonetic miss, caption miss, or A/V skew >0.35s
     # cannot mark the walking commercial as validated-ready.
     pipeline_ok = bool(
@@ -1056,7 +1061,7 @@ def _render_walking_core(
         and pipeline.get("speech_complete")
         and pipeline.get("pronunciation_amicor_ok")
         and pipeline.get("captions_ok")
-        and not script_was_trimmed
+        and not presenter_trim_blocked
     )
     if isinstance(validation, dict):
         validation = {
@@ -1105,7 +1110,7 @@ def _render_walking_core(
         "selected_script": caption_script(original_script),
         "script_source": script_source,
         "script_trimmed": bool(script_was_trimmed),
-        "speech_complete": bool(pipeline.get("speech_complete")) and not script_was_trimmed,
+        "speech_complete": bool(pipeline.get("speech_complete")) and not presenter_trim_blocked,
         "mobile_download_ready": bool(validation.get("ok")),
         "blocker_for_true_talking_walk": (
             None

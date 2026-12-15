@@ -2886,10 +2886,12 @@ class CreativeStudioService(ShortDramaMixin):
             script_matches_selected = script_source != "presenter_script" or not bool(rendered.get("script_trimmed"))
         visual_mode = str(rendered.get("visual_mode") or "illustrated_fallback")
         pipeline_ok = bool((rendered.get("validation") or {}).get("pipeline_ok") or rendered.get("pipeline_ok"))
-        speech_complete = bool(rendered.get("speech_complete") is True) and not bool(rendered.get("script_trimmed"))
+        # Truncation is a hard fail only for an explicitly selected presenter script.
+        presenter_trim_blocked = script_source == "presenter_script" and bool(rendered.get("script_trimmed"))
+        speech_complete = bool(rendered.get("speech_complete") is True) and not presenter_trim_blocked
         if visual_mode == "illustrated_fallback":
             quality_state = "PREVIEW_ONLY"
-        elif not pipeline_ok or not speech_complete or not script_matches_selected:
+        elif not pipeline_ok or not speech_complete or (selected_script and not script_matches_selected):
             quality_state = "NEEDS_REPAIR"
         else:
             quality_state = "OWNER_REVIEW_READY"
