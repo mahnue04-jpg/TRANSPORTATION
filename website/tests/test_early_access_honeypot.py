@@ -257,7 +257,7 @@ const stored = JSON.parse(store.saved);
 if (stored.product !== "AMICOR Casting & Auditions") process.exit(7);
 if (!stored.message.includes("\n")) process.exit(8);
 const rejected = await onRequest({
-  request: new Request("https://getamicor.com/api/leads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, product: "AMICOR Casting & Auditions" }) }),
+  request: new Request("https://getamicor.com/api/leads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, product: "AMICOR Casting and Auditions" }) }),
   env: { AMICOR_LEADS: store },
 });
 if (rejected.status !== 400) process.exit(9);

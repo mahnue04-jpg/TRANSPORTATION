@@ -341,8 +341,8 @@ add(
         </article>
         <div class="grid grid-3">
           <article class="card">{card_visual("", "card-nova-today.jpg", "Illustrative AMICOR Today command center. Sample workspace, not live operator data.")}<span class="chip chip-early">Early Access</span><h3>AMICOR Today</h3><p>Intelligent daily command center for signed-in operators.</p><a class="card-link" href="/nova-today/">Learn more</a></article>
-          <article class="card">{card_visual("", "card-nova-create.jpg", "Conceptual illustration of an image and video editing studio with storyboard frames.")}<span class="chip chip-dev">Supervised release</span><h3>AMICOR Creative Studio</h3><p>Plan scripts, storyboards, captions, and branded assets. This is not a separate Nova Create product.</p><a class="card-link" href="/nova-create/">Learn more</a></article>
-          <article class="card featured-work">{card_visual("", "card-work-revenue.jpg", "Illustrative AMICOR Work & Revenue workspace showing a sample pipeline, work queue, and owner-confirmed revenue labels. Not live customer or payment data.")}<span class="chip chip-early">Early Access</span><h3>Nova Work &amp; Revenue</h3><p>Find work. Manage work. Track owner-confirmed revenue.</p><a class="card-link" href="/work-revenue/">Learn more</a></article>
+          <article class="card">{card_visual("", "card-nova-create.jpg", "Conceptual illustration of an image and video editing studio with storyboard frames.")}<span class="chip chip-dev">Supervised release</span><h3>AMICOR Creative Studio</h3><p>Plan scripts, storyboards, captions, and branded assets. This is not a separate AMICOR Creative Studio product.</p><a class="card-link" href="/nova-create/">Learn more</a></article>
+          <article class="card featured-work">{card_visual("", "card-work-revenue.jpg", "Illustrative AMICOR Work & Revenue workspace showing a sample pipeline, work queue, and owner-confirmed revenue labels. Not live customer or payment data.")}<span class="chip chip-early">Early Access</span><h3>AMICOR Work &amp; Revenue</h3><p>Find work. Manage work. Track owner-confirmed revenue.</p><a class="card-link" href="/work-revenue/">Learn more</a></article>
           <article class="card">{card_visual("", "card-delivery.jpg", "Illustrative AMICOR Delivery operations map. Coming soon. Not a live ordering service.")}<span class="chip chip-soon">Coming Soon</span><h3>AMICOR Delivery</h3><p>Delivery technology and operations. Not commercially available.</p><a class="card-link" href="/deliver/">Learn more</a></article>
           <article class="card">{card_visual("", "card-lifesaver.jpg", "Illustrative Lifesaver connected-care concept. In development. Not a medical device or emergency service.")}<span class="chip chip-dev">In Development</span><h3>Lifesaver AI Care Cloud</h3><p>Connected care and health-technology initiative. Not a medical device or emergency service.</p><a class="card-link" href="/lifesaver/">Learn more</a></article>
           <article class="card">{card_visual("", "card-home-hub.jpg", "AMICOR Home Hub rotating tabletop smart hub concept. Future hardware. Not for sale.")}<span class="chip chip-future">Future Hardware</span><h3>AMICOR Home Hub</h3><p>Rotating tabletop smart hub for a connected home. Not for sale.</p><a class="card-link" href="/home-hub/">Learn more</a></article>
@@ -376,7 +376,7 @@ add(
         <h2>Built for real businesses</h2>
         <div class="grid grid-3">
           <article class="card"><h3>Human oversight</h3><p>Recommendations and drafts wait for owner or operator review. Approval is not submission.</p></article>
-          <article class="card"><h3>AI-assisted workflows</h3><p>Nova assists with work intake, drafts, and operational context. It does not claim unattended production autonomy.</p></article>
+          <article class="card"><h3>AI-assisted workflows</h3><p>AMICOR AI assists with work intake, drafts, and operational context. It does not claim unattended production autonomy.</p></article>
           <article class="card"><h3>Secure architecture goals</h3><p>Tenant isolation, owner confirmation, and audit-minded records are product-design goals. This page is not a certification.</p></article>
           <article class="card"><h3>Scalable platform</h3><p>AMICOR AI is designed as one software platform across work, operations, and future hardware gateways.</p></article>
           <article class="card"><h3>Connected ecosystem</h3><p>Health, Delivery, Lifesaver, Home Hub, and AMICOR Farm App sit under the AMICOR parent brand on different timelines.</p></article>
@@ -950,8 +950,8 @@ add(
 add(
     "/products/",
     "products/index.html",
-    "AMICOR Products — Nova, Delivery, Lifesaver, Hardware",
-    "AMICOR products include AMICOR Today, Nova Create, AMICOR Work & Revenue, Delivery, Lifesaver, Home Hub, and AMICOR Farm App. Status labels limit what is available today.",
+    "AMICOR Products — AMICOR AI, Delivery, Lifesaver, Hardware",
+    "AMICOR products include AMICOR Today, AMICOR Creative Studio, AMICOR Work & Revenue, Delivery, Lifesaver, Home Hub, and AMICOR Farm App. Status labels limit what is available today.",
     "/products/",
     1,
     f"""
@@ -964,8 +964,8 @@ add(
     </section>
     <section class="section">
       <div class="wrap grid grid-2">
-        <article class="card featured-work">{card_visual("../", "card-work-revenue.jpg", "Illustrative AMICOR Work & Revenue workspace showing a sample pipeline, work queue, and owner-confirmed revenue labels. Not live customer or payment data.")}<span class="chip chip-early">Early Access</span><h3>Nova Work &amp; Revenue</h3><p>Find work. Manage work. Track owner-confirmed revenue.</p><a class="card-link" href="/work-revenue/">Open product page</a></article>
-        <article class="card">{card_visual("../", "card-casting.jpg", "Illustrative AMICOR Casting & Auditions candidate review. Sandbox preview only; no public applications.")}<span class="chip chip-early">Sandbox Preview</span><h3>Nova Casting &amp; Auditions</h3><p>Explore consent-aware audition and casting workflows with human review. Public submissions are not enabled.</p><a class="card-link" href="{CASTING_EARLY_ACCESS}">Request preview</a></article>
+        <article class="card featured-work">{card_visual("../", "card-work-revenue.jpg", "Illustrative AMICOR Work & Revenue workspace showing a sample pipeline, work queue, and owner-confirmed revenue labels. Not live customer or payment data.")}<span class="chip chip-early">Early Access</span><h3>AMICOR Work &amp; Revenue</h3><p>Find work. Manage work. Track owner-confirmed revenue.</p><a class="card-link" href="/work-revenue/">Open product page</a></article>
+        <article class="card">{card_visual("../", "card-casting.jpg", "Illustrative AMICOR Casting & Auditions candidate review. Sandbox preview only; no public applications.")}<span class="chip chip-early">Sandbox Preview</span><h3>AMICOR Casting &amp; Auditions</h3><p>Explore consent-aware audition and casting workflows with human review. Public submissions are not enabled.</p><a class="card-link" href="{CASTING_EARLY_ACCESS}">Request preview</a></article>
         <article class="card">{card_visual("../", "card-nova-today.jpg", "Illustrative AMICOR Today command center. Sample workspace, not live operator data.")}<span class="chip chip-early">Early Access</span><h3>AMICOR Today</h3><p>Intelligent daily command center.</p><a class="card-link" href="/nova-today/">Open product page</a></article>
         <article class="card">{card_visual("../", "card-nova-create.jpg", "Conceptual illustration of an image and video editing studio with storyboard frames.")}<span class="chip chip-dev">Supervised release</span><h3>AMICOR Creative Studio</h3><p>Plan scripts, storyboards, captions, and branded assets.</p><a class="card-link" href="/nova-create/">Open product page</a></article>
         <article class="card">{card_visual("../", "card-delivery.jpg", "Illustrative AMICOR Delivery operations map. Coming soon. Not a live ordering service.")}<span class="chip chip-soon">Coming Soon</span><h3>AMICOR Delivery</h3><p>Delivery technology and operations.</p><a class="card-link" href="/deliver/">Open product page</a></article>
@@ -999,7 +999,7 @@ add(
         <article class="card"><h3>Find and manage work</h3><p>Opportunity intake, work queues, and owner-review gates. <a href="/business-services/">Business Services</a>
           <a href="/ask-nova/">Ask AMICOR</a>
           <a href="/nova-operations/">Operations Agent</a>
-          <a href="/work-revenue/">Nova Work &amp; Revenue</a></p></article>
+          <a href="/work-revenue/">AMICOR Work &amp; Revenue</a></p></article>
         <article class="card"><h3>Track revenue honestly</h3><p>Expected, billed, and received stay separate. Received means owner-confirmed. <a href="/work-revenue/">Revenue tracking</a></p></article>
         <article class="card"><h3>Daily command</h3><p>A signed-in Today view for operator attention. <a href="/nova-today/">AMICOR Today</a></p></article>
         <article class="card"><h3>Supervised operations AI</h3><p>Observe, recommend, approve, verify, audit. <a href="/nova-operations/">AMICOR Operations Agent</a></p></article>
@@ -1024,7 +1024,7 @@ add(
         <p class="kicker">Pricing</p>
         <h1>Talk first. No checkout here.</h1>
         <p class="lede">This website does not sell software, rides, delivery, or hardware. Preliminary Operations Agent prices live on the product page and are subject to change.</p>
-        <p class="notice">Nova Work &amp; Revenue, AMICOR Today, and Nova Create do not have public list prices on this site. Use Early Access to start a conversation.</p>
+        <p class="notice">AMICOR Work &amp; Revenue, AMICOR Today, and AMICOR Creative Studio do not have public list prices on this site. Use Early Access to start a conversation.</p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="/early-access/">Request Early Access</a>
           <a class="btn btn-ghost" href="/technologies/autonomous-operations-agent/">Operations Agent prices</a>
@@ -1099,7 +1099,7 @@ add(
           <p class="kicker">AMICOR AI</p>
           <h1>Work &amp; Revenue</h1>
           <p class="lede">Find work. Manage work. Track revenue. Stay in control.</p>
-          <p class="notice">Status: Early Access / In Development. This public page does not enable live external submissions, client contact, or financial execution.</p><p class="notice">Owner-reviewed opportunity intake and saved task/CSV processing are in staged development. This public site cannot autonomously submit job applications or confirm earned revenue. <a href="/launch-status/">See the current status of all Nova agents</a>.</p>
+          <p class="notice">Status: Early Access / In Development. This public page does not enable live external submissions, client contact, or financial execution.</p><p class="notice">Owner-reviewed opportunity intake and saved task/CSV processing are in staged development. This public site cannot autonomously submit job applications or confirm earned revenue. <a href="/launch-status/">See the current status of all AMICOR AI agents</a>.</p>
           <div class="hero-actions">
             <a class="btn btn-primary" href="/early-access/?product=AMICOR%20Nova%20Work%20%26%20Revenue">Request Early Access</a>
             <a class="btn btn-ghost" href="/early-access/?intent=demo&amp;product=AMICOR%20Nova%20Work%20%26%20Revenue">Watch Demo</a>
@@ -1172,8 +1172,8 @@ add(
         <p class="kicker">AMICOR AI</p>
         <h1>AMICOR Creative Studio</h1>
         <p class="lede">Develop ideas into scripts, captions, storyboards, and branded creative assets.</p>
-        <p class="notice">AMICOR Creative Studio is the only public name for this product. Nova Create is not a separate product.</p>
-        <div class="hero-actions"><a class="btn btn-primary" href="/early-access/?product=Nova%20Creative%20Studio">Request a Demo</a></div>
+        <p class="notice">AMICOR Creative Studio is the only public name for this product. AMICOR Creative Studio is not a separate product.</p>
+        <div class="hero-actions"><a class="btn btn-primary" href="/early-access/?product=AMICOR%20Creative%20Studio">Request a Demo</a></div>
       </div>
     </section>
     """,

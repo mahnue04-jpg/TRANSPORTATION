@@ -279,7 +279,7 @@ def _short_script(
             hook,
             f"Teams like {aud} still spend too much energy on repeatable tasks.",
             f"{brand} is built to help you {benefit} with owner-approved workflows.",
-            "You review what matters. Nova prepares the rest.",
+            "You review what matters. AMICOR AI prepares the rest.",
             cta,
         ]
     return "\n".join(_preserve_brands(line) for line in lines)
@@ -473,7 +473,7 @@ def assemble_short_video(
         ),
         "Progress": "Keep ownership, clear the busywork, and make room for real business progress.",
         "Solution": f"{brand} helps you {benefit} with drafts you can review first.",
-        "Proof": "Owner controls stay with you. Nova prepares the next step.",
+        "Proof": "Owner controls stay with you. AMICOR AI prepares the next step.",
         "Value": f"{brand} helps you {benefit} without handing over the keys.",
         "CTA": cta,
     }

@@ -16,6 +16,7 @@ COMMUNICATIONS_WORKSPACE = "https://amicor-health-isf-py.onrender.com/nova/commu
 LEGACY_LEAD_NAMES = (
     "Autonomous Operations Agent",
     "AMICOR Work & Revenue",
+    "Work & Revenue",
     "AMICOR Today",
     "AMICOR Creative Studio",
     "AMICOR Deliver",

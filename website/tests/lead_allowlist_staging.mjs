@@ -93,7 +93,7 @@ if (cfss.status !== 202 || puts.length !== 4 || puts[3].value.product !== "CFSS 
   process.exit(8);
 }
 
-const unknown = await post(lead("AMICOR Casting & Auditions", true));
+const unknown = await post(lead("AMICOR Casting and Auditions", true));
 if (unknown.status !== 400 || unknown.body.error !== "invalid_product" || puts.length !== 4) {
   console.error("unknown", unknown, puts.length);
   process.exit(6);

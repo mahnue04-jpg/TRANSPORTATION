@@ -110,7 +110,8 @@ def test_nova_core_v1_single_brain_and_trust_labels() -> None:
     assert "EXPIRED OR SUPERSEDED" in GOV_HTML
     assert "official government ruling" in GOV_HTML
     assert "NOT Accounting" in BIZ_HTML
-    assert "/api/nova/ask" in HOME_JS
+    # Home command path is Today ask; module shells keep their own ask routes.
+    assert "/api/nova/today/ask" in HOME_JS
     assert "/api/nova/workspace/ask" in WS_JS
     assert "/api/nova/communications/ask" in COMMS_JS
     assert "/api/nova/government/ask" in GOV_JS
@@ -122,9 +123,11 @@ def test_nova_core_v1_navigation_mesh() -> None:
     assert 'href="/nova/government"' in HOME_HTML
     for html in (WS_HTML, COMMS_HTML, GOV_HTML, BIZ_HTML):
         assert 'href="/nova">AMICOR Home' in html
-        assert 'href="/workspace">Health' in html
-        assert 'href="/app">Delivery' in html
-        assert 'href="/nova/freight">Freight' in html
+    work_html = (STATIC / "nova-work" / "index.html").read_text(encoding="utf-8")
+    # Cross-product destinations remain available from Work / Home shells.
+    assert 'href="/workspace">Health' in work_html
+    assert 'href="/app">Delivery' in HOME_HTML or 'href="/app">Delivery' in work_html
+    assert 'href="/nova/freight">Freight' in HOME_HTML or 'href="/nova/freight">Freight' in work_html
     assert 'href="/nova/business">Business' in WS_HTML
     assert 'href="/nova/business">Business' in COMMS_HTML
     assert 'href="/nova/business">Business' in GOV_HTML

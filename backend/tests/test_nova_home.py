@@ -60,7 +60,7 @@ def test_nova_home_route_loads(client: TestClient) -> None:
         assert response.status_code == 200, path
         assert "AMICOR AI" in response.text
         assert "AMICOR AI" in response.text
-        assert "Search the world, your work, or ask Nova." in response.text
+        assert "Search the world, your work, or ask AMICOR AI." in response.text
         assert "Let's make today count." in response.text
         assert "ops-shell.js" not in response.text
         assert 'src="/static/nova-home/home.js"' in response.text

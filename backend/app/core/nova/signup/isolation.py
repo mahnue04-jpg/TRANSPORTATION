@@ -175,14 +175,14 @@ class NovaCustomerProductGuardMiddleware(BaseHTTPMiddleware):
                     content={
                         "detail": (
                             "Your 7-day AMICOR AI trial has ended. "
-                            "Your account and prior work remain available to review; upgrade to continue new Nova work."
+                            "Your account and prior work remain available to review; upgrade to continue new AMICOR AI work."
                         )
                     },
                 )
         if global_block:
             return JSONResponse(
                 status_code=403,
-                content={"detail": "Nova customer access is limited to AMICOR AI."},
+                content={"detail": "Customer access is limited to AMICOR AI."},
             )
         if free_candidate and str(tenant.subscription_status or "").lower() == "free":
             return JSONResponse(

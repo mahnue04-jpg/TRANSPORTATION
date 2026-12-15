@@ -928,7 +928,7 @@ def test_did_talking_presenter_provider_success(monkeypatch, tmp_path):
         "voice_config": {"rate": "0.92"},
     }
     assert post_payload["script"]["ssml"] is True
-    assert "AH-mih-kor Nova" in post_payload["script"]["input"]
+    assert 'alias="AH-mih-kor AI"' in post_payload["script"]["input"]
     assert "AM ih core" not in post_payload["script"]["input"]
     from xml.etree import ElementTree
     markup = ElementTree.fromstring("<speak>" + post_payload["script"]["input"] + "</speak>")

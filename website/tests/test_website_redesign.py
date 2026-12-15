@@ -152,8 +152,9 @@ def test_product_catalog_uses_distinct_images() -> None:
             raise AssertionError(f"Unexpected image type: {src}")
     assert 'type="file"' not in html
     assert "public submissions disabled" in html.lower()
-    assert 'href="/early-access/?product=Nova%20Casting%20%26%20Auditions"' in html
+    assert 'href="/early-access/?product=AMICOR%20Casting%20%26%20Auditions"' in html
     assert "Nova%20Casting%20and%20Auditions" not in html
+    assert "AMICOR%20Casting%20and%20Auditions" not in html
     assert "\\n              <tr><td>AMICOR Creative Studio" not in html
     assert "card-home-hub.jpg" in html
     assert "card-farm-app.svg" in html
@@ -221,16 +222,16 @@ def test_casting_ctas_use_the_canonical_product() -> None:
     from urllib.parse import parse_qs, unquote
 
     canonical = "AMICOR Casting & Auditions"
-    href = "/early-access/?product=Nova%20Casting%20%26%20Auditions"
+    href = "/early-access/?product=AMICOR%20Casting%20%26%20Auditions"
     assert parse_qs(href.split("?", 1)[1])["product"] == [canonical]
     assert unquote(href.split("product=", 1)[1]) == canonical
     leads = (ROOT / "functions" / "api" / "leads.js").read_text(encoding="utf-8")
     assert f'"{canonical}"' in leads
     early = _html(PAGES["/early-access/"])
-    assert "<option>Nova Casting &amp; Auditions</option>" in early
+    assert "<option>AMICOR Casting &amp; Auditions</option>" in early
     site_js = (ROOT / "assets" / "js" / "site.js").read_text(encoding="utf-8")
     assert "product.value = requestedProduct" in site_js
-    wrong = "Nova%20Casting%20and%20Auditions"
+    wrong = "AMICOR%20Casting%20and%20Auditions"
     for path in ROOT.rglob("*.html"):
         text = path.read_text(encoding="utf-8")
         assert wrong not in text, path.relative_to(ROOT)
@@ -273,7 +274,8 @@ def test_one_catalog_card_per_product() -> None:
         assert name not in resources
     assert "Home Hub &amp; Car Hub" not in home
     assert "<h1>Nova Create</h1>" not in _html(PAGES["/nova-create/"])
-    assert "<h3>AMICOR Creative Studio</h3>" not in _html(PAGES["/products/"])
+    assert "<h3>AMICOR Nova Create</h3>" not in _html(PAGES["/products/"])
+    assert "<h3>AMICOR Creative Studio</h3>" in _html(PAGES["/products/"])
     assert "<h1>AMICOR Creative Studio</h1>" in _html(PAGES["/nova-create/"])
     snap = _html(PAGES["/nova-snap/"])
     assert "<h1>AMICOR Snap</h1>" in snap
@@ -288,7 +290,7 @@ def test_one_catalog_card_per_product() -> None:
     assert footer.count('href="/nova-snap/"') == 1
     early = _html(PAGES["/early-access/"])
     assert "<option>AMICOR Snap</option>" in early
-    assert "<option>AMICOR Creative Studio</option>" not in early
+    assert "<option>AMICOR Nova Create</option>" not in early
     assert "<option>Autonomous Operations Agent</option>" not in early
     assert 'label="Business services"' in early
     assert 'label="Products"' in early
