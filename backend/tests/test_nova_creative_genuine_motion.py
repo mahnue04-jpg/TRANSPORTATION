@@ -5,6 +5,14 @@ from __future__ import annotations
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def _clear_genuine_motion_spend(monkeypatch):
+    """record_genuine_motion_spend mutates process env; isolate every test."""
+    monkeypatch.delenv("NOVA_CREATIVE_GENUINE_MOTION_SPENT_USD", raising=False)
+    yield
+    monkeypatch.delenv("NOVA_CREATIVE_GENUINE_MOTION_SPENT_USD", raising=False)
+
+
 def test_estimate_line_items_and_rates():
     from app.core.nova.creative_studio.genuine_motion import (
         estimate_genuine_commercial_usd,
