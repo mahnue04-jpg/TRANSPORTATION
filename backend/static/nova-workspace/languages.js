@@ -488,45 +488,45 @@
   ],
   [
     "AMICOR AI spoken answer",
-    "Jawaabta codka Nova",
-    "إجابة Nova الصوتية",
-    "Réponse vocale Nova",
-    "Respuesta hablada de Nova"
+    "Jawaabta codka AMICOR AI",
+    "إجابة AMICOR AI الصوتية",
+    "Réponse vocale AMICOR AI",
+    "Respuesta hablada de AMICOR AI"
   ],
   [
-    "Read Nova answer aloud",
-    "Kor u akhri jawaabta Nova",
-    "اقرأ إجابة Nova بصوت عالٍ",
-    "Lire la réponse Nova",
-    "Leer la respuesta de Nova"
+    "Read AMICOR AI answer aloud",
+    "Kor u akhri jawaabta AMICOR AI",
+    "اقرأ إجابة AMICOR AI بصوت عالٍ",
+    "Lire la réponse AMICOR AI",
+    "Leer la respuesta de AMICOR AI"
   ],
   [
-    "Stop Nova reading",
-    "Jooji akhrinta Nova",
-    "أوقف قراءة Nova",
-    "Arrêter la lecture Nova",
-    "Detener lectura de Nova"
+    "Stop AMICOR AI reading",
+    "Jooji akhrinta AMICOR AI",
+    "أوقف قراءة AMICOR AI",
+    "Arrêter la lecture AMICOR AI",
+    "Detener lectura de AMICOR AI"
   ],
   [
-    "Talk to Nova",
-    "La hadal Nova",
-    "تحدث إلى Nova",
-    "Parler à Nova",
-    "Hablar con Nova"
+    "Talk to AMICOR AI",
+    "La hadal AMICOR AI",
+    "تحدث إلى AMICOR AI",
+    "Parler à AMICOR AI",
+    "Hablar con AMICOR AI"
   ],
   [
-    "Start Nova with this request",
-    "Ku bilow Nova codsigan",
-    "ابدأ Nova بهذا الطلب",
-    "Lancer Nova avec cette demande",
-    "Iniciar Nova con esta solicitud"
+    "Start AMICOR AI with this request",
+    "Ku bilow AMICOR AI codsigan",
+    "ابدأ AMICOR AI بهذا الطلب",
+    "Lancer AMICOR AI avec cette demande",
+    "Iniciar AMICOR AI con esta solicitud"
   ],
   [
-    "Stop Nova voice",
-    "Jooji codka Nova",
-    "أوقف صوت Nova",
-    "Arrêter la voix Nova",
-    "Detener voz de Nova"
+    "Stop AMICOR AI voice",
+    "Jooji codka AMICOR AI",
+    "أوقف صوت AMICOR AI",
+    "Arrêter la voix AMICOR AI",
+    "Detener voz de AMICOR AI"
   ],
   [
     "Live voice interpretation is not available.",
