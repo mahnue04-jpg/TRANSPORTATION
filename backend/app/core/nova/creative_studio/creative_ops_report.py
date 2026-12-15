@@ -120,9 +120,12 @@ def build_creative_status_strip(*, media: dict[str, Any] | None = None) -> dict[
 
     guardrails = creative_guardrails()
     media_status = media or media_storage_status()
+    from app.core.nova.creative_studio.conversion_tracking import conversion_summary
+
+    interactive = conversion_summary()
     return {
         "product_id": "creative_studio",
-        "name": "AMICOR Nova Creative Studio",
+        "name": "AMICOR Creative Studio",
         "status": "prepare_only",
         "commercial_sale": "BLOCKED",
         "free_walking_assemble_seconds": [15, 30, 60],
@@ -132,6 +135,13 @@ def build_creative_status_strip(*, media: dict[str, Any] | None = None) -> dict[
         "owner_approval_required": True,
         "publish_ready": False,
         "external_publishing": False,
+        "paid_advertising": False,
+        "interactive_commercial": {
+            "player_overlays": True,
+            "burned_mp4_text_clickable": False,
+            "default_website": "https://getamicor.com/",
+            "conversion_summary": interactive,
+        },
         "capability_labels": guardrails.get("CAPABILITY_LABELS"),
         "growth_preserved": True,
         "jobs_channel": "/api/nova/creative/projects/{project_id} (jobs[])",

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>AMICOR Nova Creative Studio</title>
+  <title>AMICOR Creative Studio</title>
   <link rel="icon" href="/static/branding/favicon.ico" sizes="any" />
   <link rel="stylesheet" href="/static/branding/brand.css" />
   <link rel="stylesheet" href="/static/nova-creative/creative.css" />
@@ -13,14 +13,14 @@
     <div class="amicor-brand-lockup">
       <img class="amicor-logo-full" src="/static/branding/amicor-logo-full.png" alt="AMICOR" />
       <div>
-        <p class="brand-kicker">AMICOR NOVA</p>
+        <p class="brand-kicker">AMICOR</p>
         <h1>Creative Studio</h1>
       </div>
     </div>
-    <nav class="studio-nav" aria-label="Nova destinations">
-      <a href="/nova">Nova Home</a>
-      <a href="/nova/work">Work</a>
-      <a href="/nova/creative" aria-current="page">Creative</a>
+    <nav class="studio-nav" aria-label="AMICOR destinations">
+      <a href="/nova">Home</a>
+      <a href="/nova/work">Work &amp; Revenue</a>
+      <a href="/nova/creative" aria-current="page">Creative Studio</a>
       <a href="/static/nova-creative/casting-preview.html">Casting &amp; Auditions</a>
       <a href="/static/nova-creative/casting-sandbox.html">Casting sandbox</a>
       <a href="/nova/one-minute-demo">60s Demo</a>
@@ -96,9 +96,30 @@
         <div class="actions wrap">
           <button type="button" id="build-walking-presenter" class="secondary">Build 5s walking preview</button>
           <button type="button" id="build-offline-montage" class="secondary">Offline 30s montage (preview only)</button>
-          <button type="button" id="prepare-nova-links" class="secondary">Prepare Nova links</button>
+          <button type="button" id="prepare-nova-links" class="secondary">Prepare website CTAs</button>
         </div>
       </details>
+    </section>
+
+    <section class="card" aria-label="Interactive commercial player">
+      <h2>Interactive commercial player</h2>
+      <p class="hint">First-party overlays open HTTPS destinations (default getamicor.com). Burned-in MP4 text is not clickable. No auto-publish and no unauthorized checkout.</p>
+      <div id="interactive-player" class="interactive-player" aria-live="polite">
+        <div class="interactive-player-stage">
+          <video id="interactive-video" controls playsinline preload="metadata"></video>
+          <div id="interactive-overlays" class="interactive-overlays" hidden></div>
+        </div>
+        <div class="interactive-player-side">
+          <label class="consent-row"><input type="checkbox" id="conversion-consent" /> I consent to click and conversion tracking for Growth / Enterprise reporting</label>
+          <div id="interactive-qr" class="interactive-qr hint">Prepare CTAs to show a scannable destination QR.</div>
+          <div id="social-caption-pack" class="hint">Platform captions stay non-clickable; use the profile Website field.</div>
+          <div class="actions wrap">
+            <button type="button" id="load-interactive-player" class="secondary">Load newest video + CTAs</button>
+            <button type="button" id="refresh-conversion-summary" class="secondary">Conversion summary</button>
+          </div>
+          <div id="conversion-summary" class="hint"></div>
+        </div>
+      </div>
     </section>
 
     <section class="card" aria-label="AMICOR Studio checkout">
