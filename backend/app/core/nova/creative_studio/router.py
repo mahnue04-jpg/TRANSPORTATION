@@ -797,18 +797,23 @@ def save_presenter_script(
     _require_owner(user)
     service = get_service(db)
     try:
-        service._project_or_404(user.user_id, project_id)
-        asset = service._save_text_asset(
-            owner_id=user.user_id,
-            project_id=project_id,
-            kind="presenter_script",
+        asset = service.save_selected_presenter_script(
+            user.user_id,
+            project_id,
+            payload.script,
+            presenter_style=payload.presenter_style,
             title="Talking presenter script",
-            content=payload.script,
-            status="GENERATED",
-            metadata={"presenter_style": payload.presenter_style, "talking_presenter": True},
-            url=None,
         )
-        return {"status": "GENERATED", "message": "Presenter script saved for the next demo video.", "asset": asset.as_dict()}
+        return {
+            "status": "GENERATED",
+            "message": (
+                "Presenter script saved and selected for walking-commercial narration. "
+                "Storyboard copy will not override this script."
+            ),
+            "asset": asset.as_dict(),
+            "selected_for_production": True,
+            "script_source": "presenter_script",
+        }
     except CreativeStudioError as exc:
         _raise(exc)
         raise
@@ -1033,15 +1038,13 @@ def prepare_talking_presenter_preview(
             "body_motion_review_required": payload.presenter_mode != "head",
             "preview": True,
         }
-        service._save_text_asset(
-            owner_id=user.user_id,
-            project_id=project_id,
-            kind="presenter_script",
+        service.save_selected_presenter_script(
+            user.user_id,
+            project_id,
+            payload.script,
+            presenter_style=payload.presenter_style,
             title="Talking presenter preview script",
-            content=payload.script,
-            status="GENERATED",
-            metadata=presenter_meta,
-            url=None,
+            extra_metadata=presenter_meta,
         )
 
         # Talking-head mode keeps the dedicated D-ID lip-sync path.
