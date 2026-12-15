@@ -4,6 +4,7 @@ const PRODUCTS = new Set([
   "AMICOR Health", "AMICOR Delivery",
   "Lifesaver AI Care Cloud", "Home Hub", "AMICOR Farm App", "Partnership", "Other",
   "VoiceLedger Pro", "CFSS Budget Co-Pilot", "AMICOR Growth Agent",
+  "AMICOR AI Watch", "AMICOR AI Glasses",
   "Autonomous Operations Agent", "AMICOR Work & Revenue", "AMICOR Today",
   "AMICOR Creative Studio", "AMICOR Deliver",
   // Legacy public labels retained so historical links and in-flight forms still accept.
