@@ -2413,22 +2413,283 @@ class CreativeStudioService(ShortDramaMixin):
 
 
     def click_destinations(self, platform: str, *, verify: bool = False) -> dict[str, Any]:
-        from app.core.nova.creative_studio.click_destinations import replacement_pack, verify_click_destination
+        from app.core.nova.creative_studio.interactive_commercial import interactive_commercial_pack
 
-        pack = replacement_pack(platform)
-        if verify:
-            probed = verify_click_destination(pack["website_field_url"])
-            pack.update(
-                {
-                    "http_status": probed["http_status"],
-                    "final_url": probed["final_url"],
-                    "redirect_chain": probed["chain"],
-                    "classification": probed["classification"],
-                    "verified": probed["verified"],
-                }
-            )
+        pack = interactive_commercial_pack(platform, verify=verify)
         pack["publish"] = False
         return pack
+
+    def persist_click_destination(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        platform: str = "TikTok",
+        destinations: dict[str, Any] | None = None,
+        verify: bool = True,
+        organization_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Persist verified interactive commercial pack on project metadata."""
+        from app.core.nova.creative_studio.interactive_commercial import (
+            interactive_commercial_pack,
+            merge_destination_overrides,
+        )
+
+        project = self._project_or_404(owner_id, project_id)
+        metadata = dict(project.metadata or {})
+        prior = metadata.get("interactive_commercial") if isinstance(metadata.get("interactive_commercial"), dict) else {}
+        merged = merge_destination_overrides(prior, destinations)
+        pack = interactive_commercial_pack(platform, destinations=merged, verify=verify)
+        pack["destinations"] = {
+            overlay["intent"]: overlay["destination"] for overlay in pack.get("overlays") or []
+        }
+        metadata["interactive_commercial"] = pack
+        metadata["click_destination"] = {
+            "website_field_url": pack.get("website_field_url"),
+            "classification": pack.get("classification"),
+            "verified": pack.get("verified"),
+            "publish": False,
+            "burned_mp4_text_clickable": False,
+        }
+        project.metadata = metadata
+        self.store.save_project(project)
+        pack["project_id"] = project_id
+        pack["organization_id"] = organization_id
+        return pack
+
+    def interactive_player_config(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        asset_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Authenticated first-party player config with overlays (not public publish)."""
+        from app.core.nova.creative_studio.interactive_commercial import interactive_commercial_pack
+
+        project = self._project_or_404(owner_id, project_id)
+        assets = self.store.list_assets(project_id, owner_id)
+        videos = [
+            asset
+            for asset in assets
+            if asset.kind in {"video", "presenter_video"}
+            and str(asset.status or "").upper() == "GENERATED"
+            and (asset.url or asset.id)
+        ]
+        selected = None
+        if asset_id:
+            selected = next((asset for asset in videos if asset.id == asset_id), None)
+            if selected is None:
+                raise CreativeStudioError("ASSET_NOT_FOUND", "Video asset not found.", http_status=404)
+        elif videos:
+            # Newest GENERATED video for playback/CTA verification.
+            selected = videos[-1]
+        meta = dict(project.metadata or {})
+        pack = meta.get("interactive_commercial")
+        if not isinstance(pack, dict) or not pack.get("overlays"):
+            pack = interactive_commercial_pack(str(project.platform or "website"))
+        video_url = None
+        download_url = None
+        selected_id = None
+        if selected is not None:
+            selected_id = selected.id
+            download_url = f"/api/nova/creative/projects/{project_id}/assets/{selected.id}/file"
+            video_url = download_url
+        return {
+            "project_id": project_id,
+            "asset_id": selected_id,
+            "video_url": video_url,
+            "download_url": download_url,
+            "interactive_commercial": pack,
+            "overlays": pack.get("overlays") or [],
+            "qr": pack.get("qr"),
+            "burned_mp4_text_clickable": False,
+            "publish": False,
+            "external_publishing": False,
+        }
+
+    def record_project_conversion(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        cta_intent: str,
+        destination: str,
+        consent_granted: bool,
+        asset_id: str | None = None,
+        platform: str | None = None,
+        organization_id: str | None = None,
+        user_agent: str | None = None,
+    ) -> dict[str, Any]:
+        from app.core.nova.creative_studio.conversion_tracking import record_conversion_event
+        from app.core.nova.creative_studio.creative_ops_report import (
+            build_creative_status_strip,
+            store_creative_ops_report,
+        )
+
+        self._project_or_404(owner_id, project_id)
+        result = record_conversion_event(
+            organization_id=organization_id,
+            project_id=project_id,
+            asset_id=asset_id,
+            cta_intent=cta_intent,
+            destination=destination,
+            consent_granted=consent_granted,
+            platform=platform,
+            user_agent=user_agent,
+        )
+        if result.get("recorded"):
+            try:
+                store_creative_ops_report(
+                    organization_id,
+                    {
+                        **build_creative_status_strip(),
+                        "last_conversion": result.get("event"),
+                    },
+                )
+            except Exception:
+                pass
+        return result
+
+    def project_conversion_summary(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        organization_id: str | None = None,
+    ) -> dict[str, Any]:
+        from app.core.nova.creative_studio.conversion_tracking import conversion_summary
+
+        self._project_or_404(owner_id, project_id)
+        return conversion_summary(organization_id=organization_id, project_id=project_id)
+
+    def approve_public_viewer_commercial(
+        self,
+        owner_id: str,
+        project_id: str,
+        asset_id: str,
+    ) -> dict[str, Any]:
+        """Owner-only: mark one GENERATED video for public viewer CTAs (no social publish)."""
+        from app.core.nova.creative_studio.interactive_commercial import interactive_commercial_pack
+        from app.core.nova.creative_studio.public_viewer import public_player_urls, register_public_viewer
+
+        project = self._project_or_404(owner_id, project_id)
+        asset = next((row for row in self.store.list_assets(project_id, owner_id) if row.id == asset_id), None)
+        if asset is None:
+            raise CreativeStudioError("ASSET_NOT_FOUND", "Asset not found.", http_status=404)
+        if asset.kind not in {"video", "presenter_video"}:
+            raise CreativeStudioError("ASSET_NOT_VIDEO", "Only video assets can be public-viewer approved.", http_status=422)
+        if str(asset.status or "").upper() != "GENERATED":
+            raise CreativeStudioError("ASSET_NOT_READY", "Asset must be GENERATED before public viewer approval.", http_status=422)
+
+        pack = (project.metadata or {}).get("interactive_commercial")
+        if not isinstance(pack, dict) or not pack.get("overlays"):
+            pack = interactive_commercial_pack(str(project.platform or "website"))
+        record = register_public_viewer(owner_id=owner_id, project_id=project_id, asset_id=asset_id)
+        meta = dict(asset.metadata or {})
+        meta["public_viewer"] = {
+            "enabled": True,
+            "slug": record["slug"],
+            "approved_at": record["approved_at"],
+            "burned_mp4_text_clickable": False,
+            "owner_preview_token_used": False,
+            "external_publishing": False,
+            "unauthorized_checkout": False,
+        }
+        asset.metadata = meta
+        self.store.save_asset(asset)
+        urls = public_player_urls(record["slug"])
+        return {
+            "slug": record["slug"],
+            "asset_id": asset_id,
+            "project_id": project_id,
+            "approved": True,
+            "viewer_page": urls["viewer_page"],
+            "config_url": urls["config_url"],
+            "media_url": urls["media_url"],
+            "interactive_commercial": pack,
+            "burned_mp4_text_clickable": False,
+            "owner_preview_token": None,
+            "publish": False,
+            "external_publishing": False,
+            "unauthorized_checkout": False,
+            "authorized_buy_now": "https://getamicor.com/store/",
+        }
+
+    def public_commercial_config(self, slug: str) -> dict[str, Any]:
+        """Unauthenticated viewer config for an explicitly approved commercial only."""
+        from app.core.nova.creative_studio.interactive_commercial import interactive_commercial_pack
+        from app.core.nova.creative_studio.public_viewer import public_player_urls, resolve_public_viewer
+
+        record = resolve_public_viewer(slug)
+        if record is None:
+            raise CreativeStudioError("PUBLIC_VIEWER_NOT_FOUND", "Public commercial not found.", http_status=404)
+        owner_id = str(record["owner_id"])
+        project_id = str(record["project_id"])
+        asset_id = str(record["asset_id"])
+        project = self._project_or_404(owner_id, project_id)
+        asset = next((row for row in self.store.list_assets(project_id, owner_id) if row.id == asset_id), None)
+        if asset is None or str(asset.status or "").upper() != "GENERATED":
+            raise CreativeStudioError("PUBLIC_VIEWER_NOT_FOUND", "Public commercial not found.", http_status=404)
+        viewer_meta = (asset.metadata or {}).get("public_viewer") or {}
+        if viewer_meta.get("enabled") is not True or str(viewer_meta.get("slug") or "") != str(slug):
+            raise CreativeStudioError("PUBLIC_VIEWER_NOT_FOUND", "Public commercial not found.", http_status=404)
+        pack = (project.metadata or {}).get("interactive_commercial")
+        if not isinstance(pack, dict) or not pack.get("overlays"):
+            pack = interactive_commercial_pack(str(project.platform or "website"))
+        urls = public_player_urls(slug)
+        return {
+            "slug": slug,
+            "title": asset.title,
+            "media_url": urls["media_url"],
+            "overlays": pack.get("overlays") or [],
+            "qr": pack.get("qr"),
+            "caption_close": pack.get("caption_close"),
+            "website_field_url": pack.get("website_field_url"),
+            "burned_mp4_text_clickable": False,
+            "owner_preview_token": None,
+            "publish": False,
+            "external_publishing": False,
+            "unauthorized_checkout": False,
+            "authorized_checkout": False,
+            "consent_required_for_tracking": True,
+            "default_website": "https://getamicor.com/",
+        }
+
+    def open_public_commercial_media(self, slug: str):
+        """Open the approved public commercial media file (no owner-preview token)."""
+        from app.core.nova.creative_studio.public_viewer import resolve_public_viewer
+
+        record = resolve_public_viewer(slug)
+        if record is None:
+            raise CreativeStudioError("PUBLIC_VIEWER_NOT_FOUND", "Public commercial not found.", http_status=404)
+        return self.open_asset_file(str(record["owner_id"]), str(record["project_id"]), str(record["asset_id"]))
+
+    def record_public_conversion(
+        self,
+        slug: str,
+        *,
+        cta_intent: str,
+        destination: str,
+        consent_granted: bool,
+        user_agent: str | None = None,
+    ) -> dict[str, Any]:
+        from app.core.nova.creative_studio.conversion_tracking import record_conversion_event
+        from app.core.nova.creative_studio.public_viewer import resolve_public_viewer
+
+        record = resolve_public_viewer(slug)
+        if record is None:
+            raise CreativeStudioError("PUBLIC_VIEWER_NOT_FOUND", "Public commercial not found.", http_status=404)
+        return record_conversion_event(
+            organization_id=None,
+            project_id=str(record["project_id"]),
+            asset_id=str(record["asset_id"]),
+            cta_intent=cta_intent,
+            destination=destination,
+            consent_granted=consent_granted,
+            platform="public_viewer",
+            user_agent=user_agent,
+        )
 
     def _project_voice_license(self, owner_id: str, project_id: str) -> str | None:
         project = self._project_or_404(owner_id, project_id)
@@ -2816,11 +3077,11 @@ class CreativeStudioService(ShortDramaMixin):
         organization_id: str | None = None,
     ) -> dict[str, Any]:
         """15/30/60s H.264/AAC walking talking commercial. No paid provider spend."""
-        from app.core.nova.creative_studio.click_destinations import replacement_pack
         from app.core.nova.creative_studio.creative_ops_report import (
             build_creative_status_strip,
             store_creative_ops_report,
         )
+        from app.core.nova.creative_studio.interactive_commercial import interactive_commercial_pack
         from app.core.nova.creative_studio.walking_presenter import (
             WalkingPresenterError,
             reject_legacy_override,
@@ -2921,7 +3182,11 @@ class CreativeStudioService(ShortDramaMixin):
             and not bool(pipeline.get("speech_truncated"))
             and not bool(rendered.get("script_trimmed"))
         )
-        click = replacement_pack(project.platform)
+        prior_interactive = (project.metadata or {}).get("interactive_commercial")
+        if isinstance(prior_interactive, dict) and prior_interactive.get("overlays"):
+            click = prior_interactive
+        else:
+            click = interactive_commercial_pack(str(project.platform or "TikTok"))
         public_url = public_prefix + "/" + output_path.name
         audio_url = public_prefix + "/" + output_path.with_suffix(".wav").name
         subtitle_url = public_prefix + "/" + output_path.with_suffix(".srt").name
@@ -3170,7 +3435,7 @@ class CreativeStudioService(ShortDramaMixin):
 
     def render_offline_commercial(self, owner_id: str, project_id: str) -> dict[str, Any]:
         """30s-style montage from the saved storyboard. Does not call image, voice, or video providers."""
-        from app.core.nova.creative_studio.click_destinations import replacement_pack
+        from app.core.nova.creative_studio.interactive_commercial import interactive_commercial_pack
         from app.core.nova.creative_studio.offline_commercial import OfflineCommercialError, render_offline_montage
 
         project = self._project_or_404(owner_id, project_id)
@@ -3198,7 +3463,11 @@ class CreativeStudioService(ShortDramaMixin):
             self._finish_job(job, status="ERROR", message=str(exc), asset_ids=[], provider="nova_offline_montage")
             raise CreativeStudioError("OFFLINE_MONTAGE_FAILED", str(exc)[:500], http_status=422) from exc
 
-        click = replacement_pack(project.platform)
+        prior_interactive = (project.metadata or {}).get("interactive_commercial")
+        if isinstance(prior_interactive, dict) and prior_interactive.get("overlays"):
+            click = prior_interactive
+        else:
+            click = interactive_commercial_pack(str(project.platform or "TikTok"))
         public_url = public_prefix + "/" + output_path.name
         audio_url = public_prefix + "/" + audio_path.name
         subtitle_url = public_prefix + "/" + output_path.with_suffix(".srt").name

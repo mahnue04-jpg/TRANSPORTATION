@@ -346,3 +346,74 @@ button.btn-primary {
   margin-left: auto;
   white-space: nowrap;
 }
+
+.interactive-player {
+  display: grid;
+  gap: 1rem;
+}
+
+@media (min-width: 900px) {
+  .interactive-player {
+    grid-template-columns: minmax(0, 1.4fr) minmax(240px, 0.9fr);
+    align-items: start;
+  }
+}
+
+.interactive-player-stage {
+  position: relative;
+  background: #111;
+  border-radius: 12px;
+  overflow: hidden;
+  min-height: 220px;
+}
+
+.interactive-player-stage video {
+  display: block;
+  width: 100%;
+  max-height: 70vh;
+  background: #000;
+}
+
+.interactive-overlays {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.72));
+}
+
+.interactive-overlays .cta-btn {
+  border: 0;
+  border-radius: 8px;
+  padding: 0.55rem 0.85rem;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  background: #f4efe4;
+  color: #1a1a1a;
+}
+
+.interactive-overlays .cta-btn:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.consent-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  margin: 0.4rem 0 0.8rem;
+}
+
+.interactive-qr svg,
+.interactive-qr img {
+  width: 160px;
+  height: 160px;
+  display: block;
+  margin-top: 0.5rem;
+  background: #fff;
+}

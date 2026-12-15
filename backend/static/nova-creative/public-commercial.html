@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>AMICOR commercial</title>
+  <link rel="icon" href="/static/branding/favicon.ico" sizes="any" />
+  <link rel="stylesheet" href="/static/branding/brand.css" />
+  <link rel="stylesheet" href="/static/nova-creative/creative.css" />
+  <style>
+    body { margin: 0; background: #0f1418; color: #f4efe4; font-family: Georgia, "Times New Roman", serif; }
+    .wrap { max-width: 920px; margin: 0 auto; padding: 1.25rem; }
+    .brand { letter-spacing: 0.08em; text-transform: uppercase; font-size: 0.85rem; opacity: 0.85; }
+    h1 { font-size: 1.6rem; margin: 0.35rem 0 1rem; }
+    .stage { position: relative; background: #000; border-radius: 12px; overflow: hidden; }
+    .stage video { width: 100%; display: block; max-height: 78vh; background: #000; }
+    .overlays { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0.75rem; background: linear-gradient(transparent, rgba(0,0,0,.75)); }
+    .overlays button { border: 0; border-radius: 8px; padding: 0.55rem 0.85rem; font: inherit; font-weight: 600; cursor: pointer; background: #f4efe4; color: #1a1a1a; }
+    .consent { margin: 1rem 0; display: flex; gap: 0.5rem; align-items: flex-start; }
+    .hint { opacity: 0.8; font-size: 0.95rem; }
+    .error { color: #ffb4a8; }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <p class="brand">AMICOR</p>
+    <h1 id="title">Commercial</h1>
+    <p class="hint">Clickable CTAs are website player overlays only. Burned-in video text is not clickable. Checkout opens getamicor.com only when you choose Buy Now.</p>
+    <div class="stage">
+      <video id="video" controls playsinline preload="metadata"></video>
+      <div id="overlays" class="overlays" hidden></div>
+    </div>
+    <label class="consent"><input type="checkbox" id="consent" /> I consent to click and conversion tracking for AMICOR Growth / Enterprise reporting</label>
+    <p id="status" class="hint" role="status"></p>
+  </main>
+  <script>
+  (function () {
+    var params = new URLSearchParams(location.search);
+    var slug = String(params.get("slug") || "").trim();
+    var status = document.getElementById("status");
+    var overlays = document.getElementById("overlays");
+    var video = document.getElementById("video");
+    var title = document.getElementById("title");
+    if (!slug) {
+      status.className = "error";
+      status.textContent = "Missing commercial slug.";
+      return;
+    }
+    function escapeHtml(value) {
+      return String(value || "").replace(/[&<>"']/g, function (ch) {
+        return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch];
+      });
+    }
+    fetch("/api/nova/creative/public/commercial/" + encodeURIComponent(slug))
+      .then(function (res) {
+        if (!res.ok) throw new Error("This commercial is not available.");
+        return res.json();
+      })
+      .then(function (config) {
+        if (config.owner_preview_token) throw new Error("Invalid public commercial response.");
+        title.textContent = config.title || "AMICOR commercial";
+        video.src = config.media_url;
+        var rows = config.overlays || [];
+        overlays.innerHTML = rows.map(function (row) {
+          return "<button type=\"button\" data-intent=\"" + escapeHtml(row.intent) +
+            "\" data-destination=\"" + escapeHtml(row.destination) + "\">" +
+            escapeHtml(row.label) + "</button>";
+        }).join("");
+        overlays.hidden = !rows.length;
+        Array.prototype.forEach.call(overlays.querySelectorAll("button"), function (button) {
+          button.addEventListener("click", function () {
+            var destination = button.getAttribute("data-destination") || "https://getamicor.com/";
+            var intent = button.getAttribute("data-intent") || "visit_website";
+            window.open(destination, "_blank", "noopener,noreferrer");
+            var consent = document.getElementById("consent");
+            fetch("/api/nova/creative/public/commercial/" + encodeURIComponent(slug) + "/conversion-event", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                cta_intent: intent,
+                destination: destination,
+                consent_granted: !!(consent && consent.checked)
+              })
+            }).catch(function () { /* tracking best-effort */ });
+          });
+        });
+        status.textContent = "Viewer CTAs ready. No sign-in required.";
+      })
+      .catch(function (err) {
+        status.className = "error";
+        status.textContent = err.message || "Could not load commercial.";
+      });
+  })();
+  </script>
+</body>
+</html>
