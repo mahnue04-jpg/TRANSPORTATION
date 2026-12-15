@@ -53,4 +53,4 @@ phase*_*.json
 phase*_*.txt
 diff_output.txt
 final_json_output.txt
-backend/static/generated/
+backend/static/generated/nova-creative/.nova_creative_media_durable
