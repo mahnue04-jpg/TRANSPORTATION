@@ -48,6 +48,7 @@ def test_budget_gate_requires_explicit_ceiling(monkeypatch):
     record_genuine_motion_spend(0.68)
     ok2 = assert_budget_allows(4.08, ceiling_usd=5.0)
     assert ok2["projected_cumulative_usd"] == pytest.approx(4.76)
+    record_genuine_motion_spend(4.08)
     with pytest.raises(GenuineMotionBudgetError) as cum:
         assert_budget_allows(0.50, ceiling_usd=5.0)
     assert cum.value.code == "GENUINE_MOTION_BUDGET_EXCEEDED"
