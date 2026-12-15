@@ -344,6 +344,8 @@ class CreativeStudioService(ShortDramaMixin):
             "image_aspects": list(IMAGE_ASPECTS),
             "studio_test_feature": {
                 "walking_commercial_ready": True,
+                "walking_commercial_is_preview_only": True,
+                "genuine_motion_without_spend": False,
                 "pricing": public_pricing(),
                 "checkout": readiness,
                 "live_billing": bool(readiness.get("live_checkout_available")),
@@ -351,8 +353,53 @@ class CreativeStudioService(ShortDramaMixin):
                 "webhook_configured": bool(readiness.get("stripe_webhook_configured")),
                 "paid_providers_default_off": True,
                 "publish_default_off": True,
+                "sales_enabled": False,
                 "approved_60s_commercial_unchanged": True,
             },
+        }
+
+    def black_history_month_2027_template(self) -> dict[str, Any]:
+        from app.core.nova.creative_studio.bhm_2027 import black_history_month_project_template
+
+        return black_history_month_project_template()
+
+    def seed_black_history_month_2027(self, owner_id: str, project_id: str) -> dict[str, Any]:
+        from app.core.nova.creative_studio.bhm_2027 import seed_bhm_project_metadata
+
+        project = self._project_or_404(owner_id, project_id)
+        project.metadata = seed_bhm_project_metadata(project.metadata)
+        project.updated_at = _now()
+        self.store.save_project(project)
+        template = (project.metadata or {}).get("black_history_month_2027") or {}
+        # Persist a planning asset so durable resume has the skeleton on file.
+        asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="script",
+            title="BHM 2027 production skeleton (internal — do not publish)",
+            content=(
+                f"{template.get('working_title')}\n\n"
+                + "\n\n".join(
+                    f"{beat.get('heading')}: {beat.get('voiceover')}"
+                    for beat in (template.get("script_outline") or [])
+                )
+            ),
+            status="GENERATED",
+            metadata={
+                "program": "black_history_month_2027",
+                "publish": False,
+                "external_publishing": False,
+                "owner_approval_required_before_publish": True,
+                "folder_structure": template.get("folder_structure"),
+            },
+            url=None,
+        )
+        return {
+            "project": project.as_dict(),
+            "template": template,
+            "script_asset": asset.as_dict(),
+            "publish": False,
+            "external_publishing": False,
         }
 
     def _studio_db(self):
@@ -2929,8 +2976,9 @@ class CreativeStudioService(ShortDramaMixin):
         script: str | None = None,
         voice: str | None = None,
     ) -> dict[str, Any]:
-        """Issue #351 milestone: 5–6s full-body walking presenter with speech, lip motion, captions.
+        """Issue #351/#700: 5–6s presenter preview MP4 with narration and captions.
 
+        Static Genova plate or illustrated preview only — not genuine photoreal walking.
         No fal/Kling/D-ID/OpenAI calls and no credit purchases.
         """
         from app.core.nova.creative_studio.walking_presenter import (
@@ -3001,7 +3049,7 @@ class CreativeStudioService(ShortDramaMixin):
             metadata={
                 "provider_result": rendered.get("narration") or {},
                 "paid_provider_charges": False,
-                "lip_sync": True,
+                "lip_sync": False,
                 "natural_female_voice": True,
             },
             url=audio_url,
@@ -3010,15 +3058,19 @@ class CreativeStudioService(ShortDramaMixin):
             owner_id=owner_id,
             project_id=project_id,
             kind="presenter_video",
-            title="5s full-body walking presenter proof",
+            title="5s presenter preview (static/illustrated — not genuine walking)",
             content=rendered.get("script") or "",
             status="GENERATED",
             metadata={
                 **{key: value for key, value in rendered.items() if key not in {"subtitle_path", "audio_path"}},
                 "subtitle_url": subtitle_url,
-                "body_lipsync": True,
+                "body_lipsync": False,
+                "lip_sync": False,
+                "full_body_walking": False,
+                "true_ai_motion_synthesis": False,
+                "preview_only": True,
                 "captions_burned_in": True,
-                "quality_state": "OWNER_REVIEW_READY",
+                "quality_state": "PREVIEW_ONLY",
                 "publish_ready": False,
                 "external_publishing": False,
             },
@@ -3029,9 +3081,9 @@ class CreativeStudioService(ShortDramaMixin):
             job,
             status="GENERATED",
             message=(
-                f"Walking presenter proof ready at {rendered['duration_seconds']}s with "
-                f"{visual_mode}, natural female narration, phoneme lip motion, and word-aligned captions. "
-                "No paid provider was charged."
+                f"Presenter preview ready at {rendered['duration_seconds']}s ({visual_mode}). "
+                "Static plate or illustrated preview with narration and captions — "
+                "NOT certified as genuine photoreal walking or lip sync. No paid provider charged."
             ),
             asset_ids=[video_asset.id, audio_asset.id],
             provider="nova_walking_presenter",
@@ -3044,13 +3096,18 @@ class CreativeStudioService(ShortDramaMixin):
             "download_url": f"/api/nova/creative/projects/{project_id}/assets/{video_asset.id}/file",
             "audio_download_url": f"/api/nova/creative/projects/{project_id}/assets/{audio_asset.id}/file",
             "poll_url": f"/api/nova/creative/projects/{project_id}/jobs/{job.id}",
-            "lip_sync": True,
+            "lip_sync": False,
+            "full_body_walking": False,
+            "genuine_motion_certified": False,
+            "preview_only": True,
             "render_mode": "local_walking_presenter_lipsync",
             "milestone": "5s_walking_presenter",
             "visual_mode": visual_mode,
             "illustrated_fallback": rendered.get("illustrated_fallback"),
             "genova_photoreal_plate": rendered.get("genova_photoreal_plate"),
+            "motion_engine": rendered.get("motion_engine"),
             "true_ai_motion_synthesis": False,
+            "acceptance_gate_genuine_walking": "FAIL",
             "paid_motion_blocker": rendered.get("paid_motion_blocker"),
             "validation": rendered.get("validation"),
             "license_status": (rendered.get("narration") or {}).get("license_status") or "AMBER",
@@ -3076,7 +3133,11 @@ class CreativeStudioService(ShortDramaMixin):
         duration_seconds: int = 30,
         organization_id: str | None = None,
     ) -> dict[str, Any]:
-        """15/30/60s H.264/AAC walking talking commercial. No paid provider spend."""
+        """15/30/60s H.264/AAC presenter preview commercial. No paid provider spend.
+
+        Output is a static plate or illustrated preview with narration — not genuine
+        photoreal walking. Commercial-complete / genuine-motion gates stay FAIL.
+        """
         from app.core.nova.creative_studio.creative_ops_report import (
             build_creative_status_strip,
             store_creative_ops_report,
@@ -3215,7 +3276,7 @@ class CreativeStudioService(ShortDramaMixin):
             metadata={
                 "provider_result": rendered.get("narration") or {},
                 "paid_provider_charges": False,
-                "lip_sync": True,
+                "lip_sync": False,
                 "natural_female_voice": True,
                 **script_meta,
             },
@@ -3225,7 +3286,7 @@ class CreativeStudioService(ShortDramaMixin):
             owner_id=owner_id,
             project_id=project_id,
             kind="video",
-            title=f"{seconds}s AMICOR walking talking commercial",
+            title=f"{seconds}s AMICOR presenter preview (not genuine walking)",
             content=synced_script,
             status="GENERATED",
             metadata={
@@ -3233,9 +3294,13 @@ class CreativeStudioService(ShortDramaMixin):
                 **{key: value for key, value in rendered.items() if key not in {"subtitle_path", "audio_path"}},
                 "subtitle_url": subtitle_url,
                 "click_destination": click,
-                "body_lipsync": True,
+                "body_lipsync": False,
+                "lip_sync": False,
+                "full_body_walking": False,
+                "true_ai_motion_synthesis": False,
+                "preview_only": True,
                 "external_publishing": False,
-                "quality_state": "OWNER_REVIEW_READY",
+                "quality_state": "PREVIEW_ONLY",
                 **script_meta,
             },
             url=public_url,
@@ -3245,9 +3310,10 @@ class CreativeStudioService(ShortDramaMixin):
             job,
             status="GENERATED",
             message=(
-                f"{seconds}s walking talking commercial ready at {rendered['duration_seconds']}s "
-                f"({visual_mode}). Downloadable H.264/AAC with speech, phoneme lip motion, and captions. "
-                "No paid provider was charged. Owner review still required before public ads."
+                f"{seconds}s presenter preview ready at {rendered['duration_seconds']}s "
+                f"({visual_mode}). Downloadable H.264/AAC with narration and captions. "
+                "NOT certified as genuine photoreal walking or lip sync. "
+                "No paid provider was charged. Genuine-motion acceptance remains FAIL."
             ),
             asset_ids=[video_asset.id, audio_asset.id],
             provider="nova_walking_commercial",
@@ -3274,13 +3340,18 @@ class CreativeStudioService(ShortDramaMixin):
             "audio_download_url": f"/api/nova/creative/projects/{project_id}/assets/{audio_asset.id}/file",
             "owner_preview": owner_preview,
             "poll_url": f"/api/nova/creative/projects/{project_id}/jobs/{job.id}",
-            "lip_sync": True,
+            "lip_sync": False,
+            "full_body_walking": False,
+            "genuine_motion_certified": False,
+            "preview_only": True,
             "render_mode": f"local_walking_commercial_{seconds}s",
             "milestone": f"{seconds}s_walking_commercial",
             "visual_mode": visual_mode,
             "illustrated_fallback": rendered.get("illustrated_fallback"),
             "genova_photoreal_plate": rendered.get("genova_photoreal_plate"),
+            "motion_engine": rendered.get("motion_engine"),
             "true_ai_motion_synthesis": False,
+            "acceptance_gate_genuine_walking": "FAIL",
             "paid_motion_blocker": rendered.get("paid_motion_blocker"),
             "validation": rendered.get("validation"),
             "license_status": rendered.get("license_status") or "AMBER",

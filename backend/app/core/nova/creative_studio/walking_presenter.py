@@ -1,10 +1,14 @@
-"""Local 5–6 second full-body walking presenter proof (Issue #351).
+"""Local presenter preview assemble (Issue #351 / #700).
 
 Produces a real H.264/AAC MP4 with:
-- full-body walking / gesturing motion (not a still or title-card slideshow)
+- a stable Genova still plate (no whole-image walk translation or edge stretch), or
+  an explicitly labeled illustrated stick-figure preview when no plate exists
 - natural female narration when a free neural TTS endpoint is reachable
-- mouth aperture driven by the narration waveform (lip motion locked to speech)
 - word-aligned burned-in captions with canonical AMICOR spelling in captions
+
+Does NOT synthesize genuine photoreal full-body walking, facial performance, or
+lip re-synthesis. Artificial mouth overlays and plate-walk illusions are removed.
+Metadata must not certify preview output as true AI motion.
 
 Does not call fal, Kling, D-ID, Runway, or OpenAI. Does not purchase credits.
 Paid provider activation remains owner-gated elsewhere in Creative Studio.
@@ -725,26 +729,9 @@ def _prepare_presenter_plate(presenter_image: Path | None, *, width: int, height
     return cropped, mouth_y_ratio
 
 
-def _paste_plate_with_motion(image, plate, *, x_shift: int, y_shift: int) -> None:
-    """Paste the Genova plate with walk offsets and fill edge gaps from plate borders."""
-    width, height = image.size
-    image.paste(plate, (x_shift, y_shift))
-    if x_shift > 0:
-        strip = plate.crop((0, 0, 1, height)).resize((x_shift, height))
-        image.paste(strip, (0, max(0, y_shift)))
-        strip.close()
-    elif x_shift < 0:
-        strip = plate.crop((width - 1, 0, width, height)).resize((-x_shift, height))
-        image.paste(strip, (width + x_shift, max(0, y_shift)))
-        strip.close()
-    if y_shift > 0:
-        strip = plate.crop((0, 0, width, 1)).resize((width, y_shift))
-        image.paste(strip, (0, 0))
-        strip.close()
-    elif y_shift < 0:
-        strip = plate.crop((0, height - 1, width, height)).resize((width, -y_shift))
-        image.paste(strip, (0, height + y_shift))
-        strip.close()
+def _paste_static_plate(image, plate) -> None:
+    """Paste the Genova plate at identity (no translation, no edge stretch)."""
+    image.paste(plate, (0, 0))
 
 
 def _draw_walking_frame(
@@ -755,52 +742,33 @@ def _draw_walking_frame(
     duration: float,
     mouth: float,
     caption_line: str,
-    cta_text: str = "getamicor.com/nova-today",
+    cta_text: str = "getamicor.com",
     fade_seconds: float = 2.0,
     presenter_plate=None,
     mouth_y_ratio: float = 0.18,
 ):
+    """Compose one preview frame.
+
+    Photoreal Genova plates stay fully static: no whole-image walk illusion, no
+    edge stretch, and no artificial mouth overlays. Illustrated fallback keeps a
+    stick-figure walk that is labeled as non-photoreal preview only.
+    """
     from PIL import Image, ImageDraw, ImageFont
 
-    # Walk cycle: one full step ~0.55s
+    # Illustrated walk cycle only (never applied to photoreal plates).
     phase = (t / 0.55) * math.pi * 2
     stride = math.sin(phase)
     bob = abs(math.sin(phase)) * 10
-    mouth_v = max(0.0, min(1.0, float(mouth)))
+    _ = mouth  # reserved: genuine facial/lip synthesis requires paid providers
+    _ = mouth_y_ratio
 
     if presenter_plate is not None:
-        # Photoreal Genova plate with walk-illusion motion + phoneme mouth aperture.
-        # This is NOT a paid Kling/D-ID re-synthesis; it reuses an existing Genova still.
+        # Static photoreal plate preview — identity paste only (Issue #700).
         image = Image.new("RGB", (width, height), (12, 28, 48))
-        # Larger walk offsets so motion reads on review (still the same plate identity).
-        x_shift = int(28 * stride) + int(12 * math.sin(t * 2.1))
-        y_shift = int(-bob * 1.4)
-        _paste_plate_with_motion(image, presenter_plate, x_shift=x_shift, y_shift=y_shift)
-        # Full-body plates have a small face near the top — keep aperture on the mouth,
-        # visible during speech, without a neck blotch.
-        face_scale = max(0.7, min(1.25, float(mouth_y_ratio or 0.148) / 0.14))
-        mx = width // 2 + x_shift // 3
-        my = int(height * float(mouth_y_ratio or 0.148)) + y_shift
-        if mouth_v > 0.06:
-            overlay = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-            odraw = ImageDraw.Draw(overlay)
-            open_px = max(2, int((3 + 14 * mouth_v) * face_scale))
-            width_px = max(6, int((8 + 10 * mouth_v) * face_scale))
-            alpha = int(90 + 100 * mouth_v)
-            odraw.ellipse(
-                (mx - width_px, my - open_px // 2, mx + width_px, my + open_px // 2 + 1),
-                fill=(85, 32, 45, min(200, alpha)),
-            )
-            if mouth_v > 0.25:
-                inner = max(2, width_px - 3)
-                odraw.ellipse(
-                    (mx - inner, my - max(1, open_px // 4), mx + inner, my + max(1, open_px // 3)),
-                    fill=(38, 12, 18, min(180, int(alpha * 0.85))),
-                )
-            image = Image.alpha_composite(image.convert("RGBA"), overlay).convert("RGB")
-            overlay.close()
+        _paste_static_plate(image, presenter_plate)
         draw = ImageDraw.Draw(image)
         visual_mode = "genova_photoreal_plate"
+        preview_label = "STATIC PLATE PREVIEW — not genuine walking"
     else:
         image = Image.new("RGB", (width, height), (12, 28, 48))
         draw = ImageDraw.Draw(image)
@@ -849,28 +817,15 @@ def _draw_walking_frame(
         draw.ellipse((head_c[0] - 42, head_c[1] - 58, head_c[0] + 42, head_c[1] - 8), fill=hair)
         draw.ellipse((head_c[0] - 16, head_c[1] - 8, head_c[0] - 6, head_c[1] + 2), fill=(30, 24, 20))
         draw.ellipse((head_c[0] + 6, head_c[1] - 8, head_c[0] + 16, head_c[1] + 2), fill=(30, 24, 20))
-        # Exaggerate aperture so lip motion is visible on the illustrated plate.
-        open_px = 3 + int(28 * mouth_v)
-        width_px = 12 + int(14 * mouth_v)
-        mouth_y = head_c[1] + 16
+        # Neutral closed mouth — illustrated preview is not facial lip synthesis.
         draw.ellipse(
-            (head_c[0] - width_px, mouth_y - open_px // 2, head_c[0] + width_px, mouth_y + open_px // 2 + 2),
+            (head_c[0] - 10, head_c[1] + 14, head_c[0] + 10, head_c[1] + 20),
             fill=(120, 48, 58),
         )
-        if mouth_v > 0.25:
-            inner = max(2, width_px - 4)
-            draw.ellipse(
-                (
-                    head_c[0] - inner,
-                    mouth_y - max(1, open_px // 4),
-                    head_c[0] + inner,
-                    mouth_y + max(1, open_px // 3),
-                ),
-                fill=(70, 28, 36),
-            )
         visual_mode = "illustrated_fallback"
+        preview_label = "ILLUSTRATED PREVIEW — not photoreal motion"
 
-    # Brand strip (not a title-card montage — presenter remains the subject)
+    # Brand strip + honest capability label
     font_path = Path(__file__).parent / "fonts" / "DejaVuSans.ttf"
     try:
         title_font = ImageFont.truetype(str(font_path), 28) if font_path.is_file() else ImageFont.load_default()
@@ -878,13 +833,8 @@ def _draw_walking_frame(
     except Exception:
         title_font = ImageFont.load_default()
         small_font = ImageFont.load_default()
-    draw.text((24, 28), "AMICOR Nova", font=title_font, fill=(255, 255, 255))
-    draw.text(
-        (24, 62),
-        "Genova presenter" if presenter_plate is not None else "Illustrated fallback",
-        font=small_font,
-        fill=(255, 210, 128),
-    )
+    draw.text((24, 28), "AMICOR Creative Studio", font=title_font, fill=(255, 255, 255))
+    draw.text((24, 62), preview_label, font=small_font, fill=(255, 210, 128))
 
     # Burn captions in-frame so we do not need a second memory-heavy ASS re-encode on Render.
     caption_lines = _wrap_caption(caption_line, width=28)
@@ -906,10 +856,10 @@ def _draw_walking_frame(
         strength = min(1.0, (t - (duration - fade)) / fade)
         shade = int(12 + 40 * strength)
         draw.rectangle((0, int(height * 0.42), width, int(height * 0.62)), fill=(shade, shade + 8, shade + 18))
-        cta = str(cta_text or "getamicor.com/nova-today")
+        cta = str(cta_text or "getamicor.com")
         draw.text((28, int(height * 0.48)), cta, font=title_font, fill=(255, 255, 255))
 
-    # Progress of walk across the shot (proves continuous motion)
+    # Timeline progress for narration/export review only — not a claim of body motion.
     progress = min(1.0, t / max(0.1, duration))
     draw.rectangle((24, height - 28, 24 + int((width - 48) * progress), height - 18), fill=(64, 168, 214))
     image.info["visual_mode"] = visual_mode
@@ -1022,7 +972,7 @@ def _render_walking_core(
             envelope = phoneme_mouth_envelope(cues, fps=fps, frame_count=frame_count, rms=rms)
 
             fade_seconds = min(2.5, max(1.0, duration / 10))
-            cta_text = "getamicor.com/nova-today"
+            cta_text = "getamicor.com"
 
             def _frame_at(index: int):
                 t = index / fps
@@ -1127,6 +1077,16 @@ def _render_walking_core(
             "pipeline_ok": pipeline_ok,
             "ok": bool(validation.get("ok")) and pipeline_ok,
         }
+    plate_preview = visual_mode == "genova_photoreal_plate"
+    motion_engine = (
+        "static_presenter_plate_preview" if plate_preview else "illustrated_stick_figure_preview"
+    )
+    paid_motion_blocker = (
+        "Genuine photoreal full-body walking, facial expression, and lip re-synthesis require "
+        "owner-approved paid Kling (fal) and/or D-ID (or equivalent) credits with live flags "
+        "enabled. Authorized zero-spend engines only produce static plate or illustrated "
+        "previews with free edge-tts narration — not true AI motion synthesis."
+    )
     return {
         "render_mode": render_mode,
         "milestone": milestone,
@@ -1140,18 +1100,23 @@ def _render_walking_core(
         "subtitle_path": str(output_mp4.with_suffix(".srt")),
         "audio_path": str(output_mp4.with_suffix(".wav")),
         "audio_present": _has_audio_stream(output_mp4),
-        "lip_sync": True,
-        "lip_sync_method": "phoneme_viseme_plus_waveform",
+        # Honest motion / lip claims (Issue #700): previews are not certified motion.
+        "lip_sync": False,
+        "lip_sync_method": "none_preview_only",
+        "body_lipsync": False,
         "presenter": True,
-        "presenter_mode": "full_body",
-        "motion_style": "walking_gesture",
-        "full_body_walking": True,
+        "presenter_mode": "full_body_still" if plate_preview else "illustrated_full_body",
+        "motion_style": "static_still_with_narration" if plate_preview else "illustrated_walk_preview",
+        "full_body_walking": False,
+        "genuine_motion_certified": False,
+        "preview_only": True,
+        "static_plate_preview": plate_preview,
         "visual_mode": visual_mode,
         "illustrated_fallback": visual_mode == "illustrated_fallback",
-        "genova_photoreal_plate": visual_mode == "genova_photoreal_plate",
+        "genova_photoreal_plate": plate_preview,
         "presenter_image": str(presenter_image) if presenter_image else None,
         "true_ai_motion_synthesis": False,
-        "motion_engine": "local_plate_walk_illusion",
+        "motion_engine": motion_engine,
         "paid_provider_charges": False,
         "commercial_slideshow": False,
         "publish_ready": False,
@@ -1162,25 +1127,20 @@ def _render_walking_core(
         "validation": validation,
         "pipeline_verify": pipeline,
         "pipeline_ok": pipeline_ok,
-        "visible_end_card": "getamicor.com/nova-today",
+        "visible_end_card": "getamicor.com",
         "script": caption_script(script),
         "selected_script": caption_script(original_script),
         "script_source": script_source,
         "script_trimmed": bool(script_was_trimmed),
         "speech_complete": True,
         "mobile_download_ready": bool(validation.get("ok")),
+        "acceptance_gate_genuine_walking": "FAIL",
         "blocker_for_true_talking_walk": (
-            None
-            if visual_mode == "genova_photoreal_plate"
-            else "Genova presenter still missing from media store."
+            paid_motion_blocker
+            if plate_preview
+            else "Genova presenter still missing from media store; illustrated preview is not photoreal motion."
         ),
-        "paid_motion_blocker": (
-            "True photoreal synchronized walking + lip re-synthesis needs owner-approved "
-            "Kling/D-ID (or equivalent) credits. Current engine uses Genova still + local "
-            "walk illusion + phoneme mouth aperture without purchasing credits."
-            if visual_mode == "genova_photoreal_plate"
-            else None
-        ),
+        "paid_motion_blocker": paid_motion_blocker,
     }
 
 

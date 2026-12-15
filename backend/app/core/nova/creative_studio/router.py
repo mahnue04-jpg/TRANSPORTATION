@@ -419,6 +419,31 @@ def creative_guardrails_endpoint(
     return get_service(db).guardrails()
 
 
+@router.get("/programs/black-history-month-2027")
+def black_history_month_2027_template(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Reusable BHM 2027 production skeleton. Does not publish."""
+    _require_owner(user)
+    return get_service(db).black_history_month_2027_template()
+
+
+@router.post("/projects/{project_id}/programs/black-history-month-2027")
+def seed_black_history_month_2027(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Attach BHM 2027 folder/script/storyboard skeleton to an existing project."""
+    _require_owner(user)
+    try:
+        return get_service(db).seed_black_history_month_2027(user.user_id, project_id)
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
 class BudgetConfirmIn(BaseModel):
     confirmed: bool = True
     acknowledged_estimate_usd: float | None = None

@@ -129,6 +129,8 @@ def build_creative_status_strip(*, media: dict[str, Any] | None = None) -> dict[
         "status": "prepare_only",
         "commercial_sale": "BLOCKED",
         "free_walking_assemble_seconds": [15, 30, 60],
+        "free_walking_assemble_is_preview_only": True,
+        "genuine_motion_available_without_spend": False,
         "paid_photoreal_motion": "owner_approval_required",
         "media_durable": bool(media_status.get("durable")),
         "media_root": media_status.get("media_root"),
