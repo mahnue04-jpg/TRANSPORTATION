@@ -531,6 +531,11 @@ class RunwayVideoProvider:
         # Runway having to fetch an ephemeral Render static URL that can return
         # 404 across instances or after a deploy.
         local_path = _resolve_creative_media_url(raw)
+        # Absolute filesystem paths (agent smoke / owner tooling) are accepted when present.
+        if local_path is None:
+            candidate = Path(raw)
+            if candidate.is_file() and candidate.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}:
+                local_path = candidate
         if local_path is not None:
             try:
                 data = local_path.read_bytes()

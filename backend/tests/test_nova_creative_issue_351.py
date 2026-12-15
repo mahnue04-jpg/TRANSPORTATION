@@ -237,15 +237,25 @@ def test_walking_presenter_render_and_ffprobe(tmp_path, monkeypatch):
         },
     )
     rendered = svc.render_walking_presenter_proof("owner-351", project["id"])
-    assert rendered["lip_sync"] is True
+    assert rendered["lip_sync"] is False
+    assert rendered["full_body_walking"] is False
+    assert rendered["true_ai_motion_synthesis"] is False
+    assert rendered["preview_only"] is True
+    assert rendered["acceptance_gate_genuine_walking"] == "FAIL"
     assert rendered["paid_provider_charges"] is False
     assert rendered["milestone"] == "5s_walking_presenter"
     assert rendered["validation"]["ok"] is True
     meta = rendered["asset"]["metadata"]
-    assert meta["full_body_walking"] is True
+    assert meta["full_body_walking"] is False
+    assert meta["true_ai_motion_synthesis"] is False
+    assert meta["preview_only"] is True
     assert meta["word_aligned_captions"] is True
     assert meta["commercial_slideshow"] is False
-    assert meta["lip_sync_method"] == "phoneme_viseme_plus_waveform"
+    assert meta["lip_sync_method"] == "none_preview_only"
+    assert meta["motion_engine"] in {
+        "static_presenter_plate_preview",
+        "illustrated_stick_figure_preview",
+    }
     assert "AMICOR" in (rendered["asset"]["content"] or "")
 
     video = tmp_path / rendered["url"].rsplit("/", 1)[-1]
@@ -289,7 +299,11 @@ def test_thirty_second_walking_commercial_and_green_license(tmp_path, monkeypatc
     svc.accept_voice_license("owner-351", project["id"], accepted=True, note="Owner accepted for #351")
     rendered = svc.render_walking_commercial_30s("owner-351", project["id"])
     assert rendered["milestone"] == "30s_walking_commercial"
-    assert rendered["lip_sync"] is True
+    assert rendered["lip_sync"] is False
+    assert rendered["full_body_walking"] is False
+    assert rendered["true_ai_motion_synthesis"] is False
+    assert rendered["preview_only"] is True
+    assert rendered["acceptance_gate_genuine_walking"] == "FAIL"
     assert rendered["mobile_download_ready"] is True
     assert rendered["paid_provider_charges"] is False
     assert rendered["license_status"] == "GREEN"
