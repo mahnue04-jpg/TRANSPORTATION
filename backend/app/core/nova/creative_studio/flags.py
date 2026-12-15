@@ -148,10 +148,15 @@ def creative_guardrails() -> dict[str, bool | str | dict]:
                 "live_enabled": video_live or talking_live,
                 "owner_approval_dependency": True,
                 "required_for_genuine_walking_acceptance": True,
+                "models": {
+                    "image_to_video": "fal-ai/kling-video/v3/pro/image-to-video",
+                    "lipsync": "fal-ai/kling-video/lipsync/audio-to-video",
+                },
+                "budget_env": "NOVA_CREATIVE_GENUINE_MOTION_BUDGET_USD",
                 "note": (
-                    "Paid photoreal motion (Kling via fal and/or D-ID) is the authorized path "
-                    "for genuine walking + lip re-synthesis. Requires owner credit approval; "
-                    "do not purchase credits from this agent."
+                    "Paid photoreal motion (Kling v3 Pro via fal + lipsync) is the authorized path "
+                    "for genuine walking + lip re-synthesis. Requires live flags, an explicit dollar "
+                    "ceiling, and existing fal credits. Do not purchase or top up credits from this agent."
                 ),
             },
             "neural_voice_openai": {

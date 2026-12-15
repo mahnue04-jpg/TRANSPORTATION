@@ -15,8 +15,10 @@ from app.core.nova.creative_studio.providers import (
 )
 
 MODEL = "fal-ai/kling-video/v2.5-turbo/pro/image-to-video"
+MODEL_V3 = "fal-ai/kling-video/v3/pro/image-to-video"
 QUEUE = "https://queue.fal.run/"
 TOKEN_PREFIX = "fal-kling25:"
+TOKEN_PREFIX_V3 = "fal-kling-v3:"
 
 
 class _SafeKlingError(RuntimeError):
@@ -78,10 +80,19 @@ class FalKlingVideoProvider(RunwayVideoProvider):
             if not isinstance(value, str):
                 raise _SafeKlingError("Missing fal queue tracking URL.")
             url = urllib.parse.urlsplit(value)
-            if (url.scheme != "https" or url.netloc != "queue.fal.run"
-                    or not url.path.startswith("/fal-ai/kling-video/requests/")
-                    or request_id not in url.path.split("/")
-                    or url.query or url.fragment):
+            # Accept legacy /fal-ai/kling-video/requests/... and model-scoped
+            # /fal-ai/kling-video/v3/pro/image-to-video/requests/... paths.
+            path_ok = url.path.startswith("/fal-ai/kling-video/") and (
+                "/requests/" in url.path
+            )
+            if (
+                url.scheme != "https"
+                or url.netloc != "queue.fal.run"
+                or not path_ok
+                or request_id not in url.path.split("/")
+                or url.query
+                or url.fragment
+            ):
                 raise _SafeKlingError("Invalid fal queue tracking URL.")
 
     def generate(self, *, brief):
@@ -162,6 +173,38 @@ class FalKlingLipSyncProvider(FalKlingVideoProvider):
         raw = str(value or "").strip()
         if raw.startswith("https://"):
             return raw
+        if raw.startswith("data:"):
+            return raw
+        # Local creative-media paths → data URI so fal does not depend on Render fetch.
+        from pathlib import Path
+
+        from app.core.nova.creative_studio.providers import _resolve_creative_media_url
+
+        candidate = Path(raw) if (raw.startswith("/") or "://" not in raw) else None
+        local = None
+        if candidate is not None and candidate.is_file():
+            local = candidate
+        if local is None:
+            local = _resolve_creative_media_url(raw)
+        if local is not None and local.is_file():
+            try:
+                data = local.read_bytes()
+            except OSError:
+                data = b""
+            if data and len(data) <= 5 * 1024 * 1024:
+                suffix = local.suffix.lower()
+                mime = {
+                    ".mp3": "audio/mpeg",
+                    ".wav": "audio/wav",
+                    ".m4a": "audio/mp4",
+                    ".mp4": "video/mp4",
+                    ".mov": "video/quicktime",
+                    ".png": "image/png",
+                    ".jpg": "image/jpeg",
+                    ".jpeg": "image/jpeg",
+                    ".webp": "image/webp",
+                }.get(suffix, "application/octet-stream")
+                return f"data:{mime};base64," + base64.b64encode(data).decode("ascii")
         if raw.startswith("/"):
             base = str(
                 os.getenv("AMICOR_PUBLIC_URL")
@@ -276,4 +319,140 @@ class FalKlingLipSyncProvider(FalKlingVideoProvider):
                 status=ERROR,
                 task_id=token or None,
                 message="Kling LipSync could not proceed. Keep the saved task and review fal usage before retrying.",
+            )
+
+
+class FalKlingV3VideoProvider(FalKlingVideoProvider):
+    """Kling Video v3 Pro image-to-video (owner-gated). Uses start_image_url schema."""
+
+    provider_id = "fal_kling_v3_video"
+
+    def _encode_task(self, response):
+        task = {key: response.get(key) for key in ("request_id", "status_url", "response_url")}
+        self._validate_task(task)
+        return TOKEN_PREFIX_V3 + base64.urlsafe_b64encode(json.dumps(task).encode()).decode()
+
+    def generate(self, *, brief):
+        result = {
+            "brief": brief,
+            "url": None,
+            "asset_generated": False,
+            "provider": self.provider_id,
+            "model": MODEL_V3,
+            "duration_seconds": int(brief.get("duration_seconds") or 5),
+            "generation_mode": "image_to_motion_v3",
+            "watermark_free": False,
+            "true_ai_motion_synthesis": True,
+        }
+        state = self.status()
+        if state.status != AVAILABLE:
+            return dict(result, status=state.status, message=state.message)
+
+        token = str(brief.get("resume_task_id") or "")
+        try:
+            if token:
+                if not token.startswith(TOKEN_PREFIX_V3) or len(token) > 4000:
+                    raise _SafeKlingError("This saved task does not belong to Kling v3.")
+                task = json.loads(base64.urlsafe_b64decode(token[len(TOKEN_PREFIX_V3) :]))
+                self._validate_task(task)
+            else:
+                image = self._prompt_image_value(brief.get("prompt_image_url"))
+                if not image:
+                    raise _SafeKlingError("Nova could not load source artwork for Kling v3.")
+                duration = str(int(brief.get("duration_seconds") or 5))
+                if duration not in {str(n) for n in range(3, 16)}:
+                    duration = "5"
+                payload = {
+                    "prompt": str(
+                        brief.get("prompt_text") or brief.get("objective") or "Natural full-body walking"
+                    )[:2500],
+                    "start_image_url": image,
+                    "duration": duration,
+                    "generate_audio": bool(brief.get("generate_audio") or False),
+                    "negative_prompt": str(
+                        brief.get("negative_prompt")
+                        or "blur, distort, and low quality, morphing face, identity change"
+                    )[:500],
+                    "cfg_scale": float(brief.get("cfg_scale") or 0.5),
+                    "enable_safety_checker": True,
+                }
+                submitted = self._request_json("POST", QUEUE + MODEL_V3, payload=payload)
+                token = self._encode_task(submitted)
+                task = json.loads(base64.urlsafe_b64decode(token[len(TOKEN_PREFIX_V3) :]))
+                if brief.get("persist_task_before_poll"):
+                    return dict(
+                        result,
+                        status="PROCESSING",
+                        task_id=token,
+                        message="Kling v3 task submitted; its queue reference is saved.",
+                    )
+
+            deadline = time.monotonic() + int(brief.get("poll_seconds") or 90)
+            while time.monotonic() < deadline:
+                try:
+                    status = self._request_json("GET", task["status_url"])
+                except RuntimeError:
+                    return dict(
+                        result,
+                        status="PROCESSING",
+                        task_id=token,
+                        message="Kling v3 queue could not be checked; retry the saved task.",
+                    )
+                provider_state = str(status.get("status") or "").upper()
+                if provider_state == "COMPLETED":
+                    if status.get("error"):
+                        return dict(
+                            result,
+                            status=ERROR,
+                            task_id=token,
+                            message="Kling v3 generation failed. Review fal usage before starting another shot.",
+                        )
+                    try:
+                        output = self._request_json("GET", task["response_url"])
+                        url = (output.get("video") or {}).get("url")
+                        if not isinstance(url, str) or not url.startswith("https://"):
+                            raise ValueError("Kling v3 returned no video output.")
+                        saved = self._save_remote_video(url)
+                    except Exception:
+                        return dict(
+                            result,
+                            status="PROCESSING",
+                            task_id=token,
+                            message="Kling v3 output is not saved yet; retry the same task to recover it.",
+                        )
+                    return dict(
+                        result,
+                        status="GENERATED",
+                        task_id=token,
+                        url=saved,
+                        asset_generated=True,
+                        message="Kling v3 motion clip generated and saved.",
+                    )
+                if provider_state not in {"IN_QUEUE", "IN_PROGRESS"}:
+                    return dict(
+                        result,
+                        status="PROCESSING",
+                        task_id=token,
+                        message="Kling v3 returned an unfamiliar queue state; keep this task for review.",
+                    )
+                time.sleep(5)
+            return dict(
+                result,
+                status="PROCESSING",
+                task_id=token,
+                message="Kling v3 is generating; continue checking this saved task.",
+            )
+        except _SafeKlingError as exc:
+            return dict(
+                result,
+                status=ERROR,
+                task_id=token or None,
+                message=f"Kling v3 request failed: {str(exc).rstrip('.')}. Check fal usage before retrying.",
+            )
+        except (RuntimeError, ValueError, TypeError, KeyError, json.JSONDecodeError):
+            return dict(
+                result,
+                status=ERROR,
+                task_id=token or None,
+                message="Kling v3 request could not proceed. Check fal key, funding, input and queue usage before retrying.",
             )

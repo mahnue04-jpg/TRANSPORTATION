@@ -363,6 +363,284 @@ class CreativeStudioService(ShortDramaMixin):
 
         return black_history_month_project_template()
 
+    def genuine_motion_status(self) -> dict[str, Any]:
+        from app.core.nova.creative_studio.genuine_motion import genuine_motion_readiness
+
+        return genuine_motion_readiness()
+
+    def genuine_motion_estimate(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        include_30s: bool = True,
+    ) -> dict[str, Any]:
+        from app.core.nova.creative_studio.genuine_motion import estimate_genuine_commercial_usd
+
+        self._project_or_404(owner_id, project_id)
+        estimate = estimate_genuine_commercial_usd(
+            proof_seconds=5,
+            commercial_seconds=30 if include_30s else 5,
+        )
+        if not include_30s:
+            # Proof-only estimate: first two line items.
+            items = [row for row in estimate["line_items"] if str(row.get("id") or "").startswith("proof_")]
+            total = round(sum(float(row["estimated_usd"]) for row in items), 4)
+            estimate = {**estimate, "line_items": items, "estimated_total_usd": total}
+        return {
+            "project_id": project_id,
+            "readiness": self.genuine_motion_status(),
+            "estimate": estimate,
+            "purchases_credits": False,
+            "publish": False,
+            "sales_enabled": False,
+        }
+
+    @serialized_media
+    def assemble_genuine_walking_proof(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        budget_ceiling_usd: float | None = None,
+        script: str | None = None,
+        resume_i2v_task_id: str | None = None,
+        resume_lipsync_task_id: str | None = None,
+        dry_run: bool = False,
+    ) -> dict[str, Any]:
+        """5s genuine Kling v3 walk + lipsync. Hard budget gate; no credit purchase."""
+        from app.core.nova.creative_studio.genuine_motion import (
+            GenuineMotionBudgetError,
+            WALK_PROMPT_5S,
+            NEGATIVE_PROMPT,
+            assert_budget_allows,
+            estimate_kling_v3_i2v_usd,
+            estimate_lipsync_usd,
+            genuine_motion_readiness,
+        )
+        from app.core.nova.creative_studio.kling import FalKlingLipSyncProvider, FalKlingV3VideoProvider
+        from app.core.nova.creative_studio.walking_presenter import (
+            DEFAULT_SCRIPT,
+            synthesize_female_narration,
+            validate_presenter_mp4,
+        )
+
+        project = self._project_or_404(owner_id, project_id)
+        readiness = genuine_motion_readiness()
+        est_i2v = estimate_kling_v3_i2v_usd(duration_seconds=5, generate_audio=False)
+        est_lip = estimate_lipsync_usd(clip_count=1)
+        estimated = round(est_i2v + est_lip, 4)
+        try:
+            budget = assert_budget_allows(estimated, ceiling_usd=budget_ceiling_usd)
+        except GenuineMotionBudgetError as exc:
+            raise CreativeStudioError(exc.code, exc.message, http_status=422) from exc
+
+        if dry_run or not readiness.get("live_ready"):
+            return {
+                "status": "BLOCKED" if not readiness.get("live_ready") else "DRY_RUN",
+                "dry_run": True,
+                "estimated_usd": estimated,
+                "budget": budget,
+                "readiness": readiness,
+                "true_ai_motion_synthesis": False,
+                "message": (
+                    readiness.get("blocker")
+                    or "Dry run only — set live Kling flags and a dollar ceiling, then retry without dry_run."
+                ),
+                "purchases_credits": False,
+                "publish": False,
+            }
+
+        presenter_image = self._resolve_genova_presenter_image(owner_id, project_id)
+        if presenter_image is None:
+            raise CreativeStudioError(
+                "PRESENTER_IMAGE_REQUIRED",
+                "Genuine walking needs a Genova/full-body presenter still on the project media store.",
+                http_status=422,
+            )
+
+        output_dir, public_prefix = _creative_media_root_and_prefix()
+        output_dir.mkdir(parents=True, exist_ok=True)
+        token = new_id("gwalk").split("_", 1)[-1]
+        job = self._start_job(owner_id, project_id, "genuine_walking_proof_5s")
+        narration_script = " ".join(str(script or DEFAULT_SCRIPT).split())
+        audio_mp3 = output_dir / f"nova-genuine-narration-{token}.mp3"
+        try:
+            narration = synthesize_female_narration(
+                narration_script,
+                audio_mp3,
+                voice="en-US-JennyNeural",
+                rate="+0%",
+            )
+        except Exception as exc:
+            self._finish_job(job, status="ERROR", message=str(exc)[:400], asset_ids=[], provider="fal_kling_v3")
+            raise CreativeStudioError("NARRATION_FAILED", str(exc)[:400], http_status=422) from exc
+
+        i2v = FalKlingV3VideoProvider().generate(
+            brief={
+                "prompt_image_url": str(presenter_image),
+                "prompt_text": WALK_PROMPT_5S,
+                "negative_prompt": NEGATIVE_PROMPT,
+                "duration_seconds": 5,
+                "generate_audio": False,
+                "resume_task_id": resume_i2v_task_id,
+                "persist_task_before_poll": False,
+                "poll_seconds": 120,
+            }
+        )
+        if i2v.get("status") == "PROCESSING":
+            self._finish_job(
+                job,
+                status="PROCESSING",
+                message=str(i2v.get("message") or "Kling v3 still processing"),
+                asset_ids=[],
+                provider="fal_kling_v3",
+            )
+            return {
+                "status": "PROCESSING",
+                "stage": "image_to_video",
+                "task_id": i2v.get("task_id"),
+                "job": job.as_dict(),
+                "estimated_usd": estimated,
+                "budget": budget,
+                "true_ai_motion_synthesis": False,
+                "message": i2v.get("message"),
+                "resume": {"resume_i2v_task_id": i2v.get("task_id")},
+            }
+        if i2v.get("status") != "GENERATED" or not i2v.get("url"):
+            self._finish_job(
+                job,
+                status="ERROR",
+                message=str(i2v.get("message") or "Kling v3 failed"),
+                asset_ids=[],
+                provider="fal_kling_v3",
+            )
+            raise CreativeStudioError(
+                "GENUINE_I2V_FAILED",
+                str(i2v.get("message") or "Kling v3 image-to-video failed"),
+                http_status=422,
+            )
+
+        lipsync = FalKlingLipSyncProvider().generate_lipsync(
+            video_url=str(i2v.get("url")),
+            audio_url=str(audio_mp3),
+            resume_task_id=resume_lipsync_task_id,
+        )
+        if lipsync.get("status") == "PROCESSING":
+            self._finish_job(
+                job,
+                status="PROCESSING",
+                message=str(lipsync.get("message") or "Kling lipsync still processing"),
+                asset_ids=[],
+                provider="fal_kling_lipsync",
+            )
+            return {
+                "status": "PROCESSING",
+                "stage": "lipsync",
+                "task_id": lipsync.get("task_id"),
+                "i2v_url": i2v.get("url"),
+                "job": job.as_dict(),
+                "estimated_usd": estimated,
+                "budget": budget,
+                "true_ai_motion_synthesis": False,
+                "resume": {
+                    "resume_i2v_task_id": i2v.get("task_id"),
+                    "resume_lipsync_task_id": lipsync.get("task_id"),
+                },
+            }
+        if lipsync.get("status") != "GENERATED" or not lipsync.get("url"):
+            self._finish_job(
+                job,
+                status="ERROR",
+                message=str(lipsync.get("message") or "Kling lipsync failed"),
+                asset_ids=[],
+                provider="fal_kling_lipsync",
+            )
+            raise CreativeStudioError(
+                "GENUINE_LIPSYNC_FAILED",
+                str(lipsync.get("message") or "Kling lipsync failed"),
+                http_status=422,
+            )
+
+        final_url = str(lipsync.get("url"))
+        local = _resolve_creative_media_url(final_url)
+        if local is None or not local.is_file():
+            self._finish_job(job, status="ERROR", message="Saved Kling video missing on disk", asset_ids=[], provider="fal_kling_lipsync")
+            raise CreativeStudioError("GENUINE_MEDIA_MISSING", "Kling output was not saved locally.", http_status=422)
+        try:
+            validation = validate_presenter_mp4(local, min_seconds=3.0, max_seconds=12.0)
+        except Exception as exc:
+            validation = {"ok": False, "error": str(exc)[:200]}
+
+        meta = {
+            "true_ai_motion_synthesis": True,
+            "full_body_walking": True,
+            "lip_sync": True,
+            "lip_sync_method": "kling_lipsync_audio_to_video",
+            "motion_engine": "fal_kling_v3_pro_i2v_plus_lipsync",
+            "preview_only": False,
+            "acceptance_gate_genuine_walking": "PENDING_OWNER_VISUAL_REVIEW",
+            "paid_provider_charges": True,
+            "estimated_usd": estimated,
+            "budget_ceiling_usd": budget.get("budget_ceiling_usd"),
+            "i2v_task_id": i2v.get("task_id"),
+            "lipsync_task_id": lipsync.get("task_id"),
+            "provider_models": {
+                "i2v": i2v.get("model"),
+                "lipsync": lipsync.get("model"),
+            },
+            "narration": narration,
+            "validation": validation,
+            "publish_ready": False,
+            "external_publishing": False,
+            "quality_state": "OWNER_REVIEW_REQUIRED",
+        }
+        video_asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="presenter_video",
+            title="5s genuine Kling walking proof (owner review)",
+            content=narration_script,
+            status="GENERATED",
+            metadata=meta,
+            url=final_url,
+        )
+        self._finish_job(
+            job,
+            status="GENERATED",
+            message=(
+                f"Genuine 5s Kling walking+lipsync saved (~${estimated:.2f} estimated). "
+                "Owner visual review required. Not publish-ready."
+            ),
+            asset_ids=[video_asset.id],
+            provider="fal_kling_v3",
+        )
+        project_meta = dict(project.metadata or {})
+        project_meta["genuine_motion_last_proof"] = {
+            "asset_id": video_asset.id,
+            "estimated_usd": estimated,
+            "at": _now(),
+        }
+        project.metadata = project_meta
+        project.updated_at = _now()
+        self.store.save_project(project)
+        return {
+            "status": "GENERATED",
+            "job": job.as_dict(),
+            "asset": video_asset.as_dict(),
+            "url": final_url,
+            "download_url": f"/api/nova/creative/projects/{project_id}/assets/{video_asset.id}/file",
+            "true_ai_motion_synthesis": True,
+            "full_body_walking": True,
+            "lip_sync": True,
+            "estimated_usd": estimated,
+            "budget": budget,
+            "validation": validation,
+            "publish_ready": False,
+            "owner_review_required": True,
+            "purchases_credits": False,
+        }
+
     def seed_black_history_month_2027(self, owner_id: str, project_id: str) -> dict[str, Any]:
         from app.core.nova.creative_studio.bhm_2027 import seed_bhm_project_metadata
 

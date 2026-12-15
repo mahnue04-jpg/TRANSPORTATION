@@ -429,6 +429,72 @@ def black_history_month_2027_template(
     return get_service(db).black_history_month_2027_template()
 
 
+@router.get("/genuine-motion/status")
+def genuine_motion_status(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Readiness for Kling v3 genuine walking (no secrets, no spend)."""
+    _require_owner(user)
+    return get_service(db).genuine_motion_status()
+
+
+class GenuineMotionEstimateIn(BaseModel):
+    include_30s: bool = True
+
+
+@router.post("/projects/{project_id}/genuine-motion/estimate")
+def genuine_motion_estimate(
+    project_id: str,
+    payload: GenuineMotionEstimateIn | None = None,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Planning estimate for 5s proof (+ optional 30s). Never submits fal jobs."""
+    _require_owner(user)
+    body = payload or GenuineMotionEstimateIn()
+    try:
+        return get_service(db).genuine_motion_estimate(
+            user.user_id, project_id, include_30s=body.include_30s
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+class GenuineMotionProofIn(BaseModel):
+    budget_ceiling_usd: float | None = Field(default=None, ge=0.01, le=500.0)
+    script: str | None = Field(default=None, max_length=2000)
+    resume_i2v_task_id: str | None = Field(default=None, max_length=4000)
+    resume_lipsync_task_id: str | None = Field(default=None, max_length=4000)
+    dry_run: bool = False
+
+
+@router.post("/projects/{project_id}/assemble/genuine-walking-proof")
+def assemble_genuine_walking_proof(
+    project_id: str,
+    payload: GenuineMotionProofIn | None = None,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """5s genuine Kling walk+lipsync. Requires live flags + dollar ceiling. No credit purchase."""
+    _require_owner(user)
+    body = payload or GenuineMotionProofIn()
+    try:
+        return get_service(db).assemble_genuine_walking_proof(
+            user.user_id,
+            project_id,
+            budget_ceiling_usd=body.budget_ceiling_usd,
+            script=body.script,
+            resume_i2v_task_id=body.resume_i2v_task_id,
+            resume_lipsync_task_id=body.resume_lipsync_task_id,
+            dry_run=body.dry_run,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
 @router.post("/projects/{project_id}/programs/black-history-month-2027")
 def seed_black_history_month_2027(
     project_id: str,

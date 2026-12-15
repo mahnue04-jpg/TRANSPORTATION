@@ -96,10 +96,16 @@ Aggregate for this repair set: **32 passed, 1 skipped** (plus honesty/final test
 
 ## 9. Remaining blockers (exact)
 
-1. **Genuine photoreal walking acceptance** requires owner-approved paid **Kling (fal) / D-ID** credits and live enablement — currently forbidden by no-spend directive.
+1. **Genuine photoreal walking acceptance (billable path implemented, not yet fired):**
+   - Models: `fal-ai/kling-video/v3/pro/image-to-video` (`start_image_url`) + `fal-ai/kling-video/lipsync/audio-to-video`
+   - `FAL_KEY` present in agent env; live fal balance **cannot_verify** via API; owner-reported balance env unset
+   - Live flags `NOVA_CREATIVE_VIDEO_LIVE_ENABLED` / `NOVA_CREATIVE_KLING_LIVE_ENABLED` are **OFF**
+   - Hard gate requires explicit `NOVA_CREATIVE_GENUINE_MOTION_BUDGET_USD` (or request `budget_ceiling_usd`)
+   - Planning estimate (~published fal rates): **~$0.68 for 5s proof** (I2V $0.56 + lipsync ~$0.12); **~$4.08 for 6×5s commercial segments** I2V+lipsync; **~$4.76 total** for proof+30s path
+   - No billable fal job submitted yet — waiting on owner dollar ceiling + live flag authorization. No credit purchase/top-up performed.
 2. **Music/soundtrack/hip-hop/SFX/mastering** not implemented.
 3. **PR #698** remains non-mergeable as a website+backend mix; keep website publish on trademark HOLD.
-4. Production Genova photoreal still inventory on live media disk was not required for the static-preview evidence path; live host plate presence should be confirmed at deploy smoke.
+4. Production Genova photoreal still inventory on live media disk should be confirmed before live Kling smoke.
 
 ## 10. Non-claims
 
