@@ -25,7 +25,7 @@
     ['All workspace projects','Mashruucyada oo dhan','جميع المشاريع','Tous les projets','Todos los proyectos'],
     ['Selected project: {title}','Mashruuca la doortay: {title}','المشروع المحدد: {title}','Projet sélectionné : {title}','Proyecto seleccionado: {title}'],
     ['Search AMICOR Workspace','Raadi goobta shaqada Nova','ابحث في مساحة عمل Nova','Rechercher dans Nova','Buscar en Nova'],
-    ['Search projects, files, and prior Nova work','Raadi mashruucyo, faylal iyo shaqadii hore','ابحث عن المشاريع والملفات والعمل السابق','Rechercher projets, fichiers et travaux précédents','Buscar proyectos, archivos y trabajo anterior'],
+    ['Search projects, files, and prior AMICOR AI work','Raadi mashruucyo, faylal iyo shaqadii hore','ابحث عن المشاريع والملفات والعمل السابق','Rechercher projets, fichiers et travaux précédents','Buscar proyectos, archivos y trabajo anterior'],
     ['Search workspace','Raadi goobta shaqada','ابحث في مساحة العمل','Rechercher','Buscar'],
     ['Ask AMICOR','Weydii AMICOR AI','اسأل AMICOR AI','Demander à AMICOR AI','Preguntar a AMICOR AI'],
     ['Ask AMICOR about this workspace','Weydii Nova wax ku saabsan shaqadan','اسأل Nova عن مساحة العمل هذه','Interrogez Nova sur cet espace de travail','Pregunte an AMICOR AI sobre este espacio'],
@@ -452,11 +452,11 @@
     "Leyendo el resultado de Nova."
   ],
   [
-    "Nova destinations",
-    "Goobaha Nova",
-    "وجهات Nova",
-    "Rubriques Nova",
-    "Secciones Nova"
+    "AMICOR AI destinations",
+    "Goobaha AMICOR AI",
+    "وجهات AMICOR AI",
+    "Rubriques AMICOR AI",
+    "Secciones AMICOR AI"
   ],
   [
     "AMICOR AI demo",
@@ -487,7 +487,7 @@
     "Panel de trabajo"
   ],
   [
-    "Nova spoken answer",
+    "AMICOR AI spoken answer",
     "Jawaabta codka Nova",
     "إجابة Nova الصوتية",
     "Réponse vocale Nova",
