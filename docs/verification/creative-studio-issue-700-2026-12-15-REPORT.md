@@ -104,19 +104,33 @@ That matches owner-reported shaking backgrounds and absence of genuine walking.
 - Rollback: revert this PR / redeploy previous tip on `fix/creative-studio-restore-page-20261031`.
 - No token rotation, no LIVE Stripe, no public website publication.
 
-## 9. Remaining items
+## 9. Owner $5 authorization close-out (2026-12-15 America/Chicago)
+
+- Owner (Saye) authorized **maximum one-time $5.00** for controlled Kling live testing (PR #701 comment).
+- Controlled run already completed under that ceiling using existing fal credits (**no top-up**):
+  - 5s proof ~**$0.68** + 30s commercial ~**$4.08** = cumulative planning **~$4.76** (remaining ~$0.24)
+  - Fal balance API still cannot_verify; jobs completed without HTTP 402
+- **Billable generation DISABLED after test** in this agent session (`NOVA_CREATIVE_VIDEO_LIVE_ENABLED=false`, `NOVA_CREATIVE_KLING_LIVE_ENABLED=false`). Code restores session flags after `allow_existing_credits` jobs. Cumulative spend ledger added (`NOVA_CREATIVE_GENUINE_MOTION_SPENT_USD`).
+- Mobile downloads (faststart H.264/AAC):
+  - `amicor-5s-genuine-kling-walking-mobile.mp4` (~1.1 MB)
+  - `amicor-30s-genuine-kling-commercial-mobile.mp4` (~5.5 MB)
+- Expenditure ledger: `/opt/cursor/artifacts/amicor-owner-auth-5usd-expenditure-2026-12-15.json`
+- **Render:** service `amicor-health-isf` / host `amicor-health-isf-py.onrender.com`; promote from base `fix/creative-studio-restore-page-20261031` after merge via **Manual Deploy**. Do **not** leave Kling live flags ON in Render. Agent has no Render API key.
+- Growth Agent / Enterprise / Stripe / auth / existing media preserved. No sales, no public publish.
+
+## 10. Remaining items
 
 1. Music/soundtrack/hip-hop/SFX/mastering still not implemented.
 2. Creative Studio remains **internal-use only** — no sales, no public publishing.
-3. Owner visual/audio review of the playable 5s + 30s artifacts before any production Render live-flag permanent enablement.
-4. No additional fal credit purchase required for this verification run (existing credits covered ~$0.68 + ~$4.08 planning).
+3. Owner Manual Deploy of merged tip to `amicor-health-isf` with live flags kept OFF unless a new controlled authorization is issued.
 
-## 10. Non-claims
+## 11. Non-claims
 
 This report does **not** claim:
 
 - public website publication
 - Creative Studio sales activation
 - music production readiness
-- production Render live-flag permanent enablement (session-only for agent smoke)
+- production Render live-flag permanent enablement (session-only for agent smoke; disabled after test)
+- exact fal invoice line-items (API cannot_verify; planning rates used)
 - zero cut-seam gait continuity across all 30s (6 plate-restarted segments by design)

@@ -25,9 +25,11 @@ def test_budget_gate_requires_explicit_ceiling(monkeypatch):
     from app.core.nova.creative_studio.genuine_motion import (
         GenuineMotionBudgetError,
         assert_budget_allows,
+        record_genuine_motion_spend,
     )
 
     monkeypatch.delenv("NOVA_CREATIVE_GENUINE_MOTION_BUDGET_USD", raising=False)
+    monkeypatch.delenv("NOVA_CREATIVE_GENUINE_MOTION_SPENT_USD", raising=False)
     with pytest.raises(GenuineMotionBudgetError) as blocked:
         assert_budget_allows(0.68)
     assert blocked.value.code == "GENUINE_MOTION_BUDGET_CEILING_REQUIRED"
@@ -41,6 +43,14 @@ def test_budget_gate_requires_explicit_ceiling(monkeypatch):
     ok = assert_budget_allows(0.68)
     assert ok["allowed"] is True
     assert ok["budget_ceiling_usd"] == 5.0
+
+    # Cumulative ceiling: prior spend + new estimate must fit.
+    record_genuine_motion_spend(0.68)
+    ok2 = assert_budget_allows(4.08, ceiling_usd=5.0)
+    assert ok2["projected_cumulative_usd"] == pytest.approx(4.76)
+    with pytest.raises(GenuineMotionBudgetError) as cum:
+        assert_budget_allows(0.50, ceiling_usd=5.0)
+    assert cum.value.code == "GENUINE_MOTION_BUDGET_EXCEEDED"
 
 
 def test_script_segments_cover_thirty_seconds():

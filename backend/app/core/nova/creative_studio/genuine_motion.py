@@ -120,6 +120,25 @@ def genuine_motion_budget_ceiling_usd() -> float | None:
     return value
 
 
+def genuine_motion_spent_usd() -> float:
+    """Cumulative planning spend already recorded for the current owner authorization window."""
+    raw = str(os.getenv("NOVA_CREATIVE_GENUINE_MOTION_SPENT_USD") or "").strip()
+    if not raw:
+        return 0.0
+    try:
+        value = float(raw)
+    except ValueError:
+        return 0.0
+    return max(0.0, round(value, 4))
+
+
+def record_genuine_motion_spend(amount_usd: float) -> float:
+    """Accumulate planning spend against the owner ceiling (never purchases credits)."""
+    total = round(genuine_motion_spent_usd() + max(0.0, float(amount_usd)), 4)
+    os.environ["NOVA_CREATIVE_GENUINE_MOTION_SPENT_USD"] = f"{total:.4f}"
+    return total
+
+
 def estimate_kling_v3_i2v_usd(*, duration_seconds: int, generate_audio: bool = False) -> float:
     seconds = max(3, min(15, int(duration_seconds)))
     rate = KLING_V3_PRO_USD_PER_SEC_AUDIO_ON if generate_audio else KLING_V3_PRO_USD_PER_SEC_AUDIO_OFF
@@ -173,9 +192,14 @@ def estimate_genuine_commercial_usd(*, proof_seconds: int = 5, commercial_second
 
 
 def assert_budget_allows(estimated_usd: float, *, ceiling_usd: float | None = None) -> dict[str, Any]:
-    """Hard gate: refuse billable work without an explicit positive dollar ceiling."""
+    """Hard gate: refuse billable work without an explicit positive dollar ceiling.
+
+    Enforces a *cumulative* ceiling: prior recorded spend
+    (`NOVA_CREATIVE_GENUINE_MOTION_SPENT_USD`) plus this estimate must fit.
+    """
     ceiling = ceiling_usd if ceiling_usd is not None else genuine_motion_budget_ceiling_usd()
     estimate = round(float(estimated_usd), 4)
+    spent = genuine_motion_spent_usd()
     if ceiling is None or float(ceiling) <= 0:
         raise GenuineMotionBudgetError(
             "GENUINE_MOTION_BUDGET_CEILING_REQUIRED",
@@ -184,16 +208,20 @@ def assert_budget_allows(estimated_usd: float, *, ceiling_usd: float | None = No
             "Existing credentials alone are not authorization to spend.",
         )
     ceiling_f = round(float(ceiling), 4)
-    if estimate > ceiling_f:
+    projected = round(spent + estimate, 4)
+    if projected > ceiling_f:
         raise GenuineMotionBudgetError(
             "GENUINE_MOTION_BUDGET_EXCEEDED",
-            f"Estimated ${estimate:.2f} exceeds owner ceiling ${ceiling_f:.2f}. "
+            f"Cumulative projected ${projected:.2f} (spent ${spent:.2f} + estimate ${estimate:.2f}) "
+            f"exceeds owner ceiling ${ceiling_f:.2f}. "
             "Raise the ceiling or reduce segments. No fal job was submitted.",
         )
     return {
         "estimated_usd": estimate,
+        "spent_usd": spent,
+        "projected_cumulative_usd": projected,
         "budget_ceiling_usd": ceiling_f,
-        "remaining_ceiling_usd": round(ceiling_f - estimate, 4),
+        "remaining_ceiling_usd": round(ceiling_f - projected, 4),
         "allowed": True,
     }
 

@@ -689,6 +689,9 @@ class CreativeStudioService(ShortDramaMixin):
             metadata=meta,
             url=final_url,
         )
+        from app.core.nova.creative_studio.genuine_motion import record_genuine_motion_spend
+
+        spent_total = record_genuine_motion_spend(estimated)
         self._finish_job(
             job,
             status="GENERATED",
@@ -703,6 +706,7 @@ class CreativeStudioService(ShortDramaMixin):
         project_meta["genuine_motion_last_proof"] = {
             "asset_id": video_asset.id,
             "estimated_usd": estimated,
+            "cumulative_spent_usd": spent_total,
             "at": _now(),
             "url": final_url,
         }
@@ -719,6 +723,7 @@ class CreativeStudioService(ShortDramaMixin):
             "full_body_walking": True,
             "lip_sync": True,
             "estimated_usd": estimated,
+            "cumulative_spent_usd": spent_total,
             "budget": budget,
             "validation": validation,
             "publish_ready": False,
@@ -1023,6 +1028,9 @@ class CreativeStudioService(ShortDramaMixin):
                 metadata=meta,
                 url=final_url,
             )
+            from app.core.nova.creative_studio.genuine_motion import record_genuine_motion_spend
+
+            spent_total = record_genuine_motion_spend(estimated)
             self._finish_job(
                 job,
                 status="GENERATED",
@@ -1037,6 +1045,7 @@ class CreativeStudioService(ShortDramaMixin):
             project_meta["genuine_motion_last_commercial_30s"] = {
                 "asset_id": video_asset.id,
                 "estimated_usd": estimated,
+                "cumulative_spent_usd": spent_total,
                 "at": _now(),
                 "url": final_url,
             }
@@ -1053,6 +1062,7 @@ class CreativeStudioService(ShortDramaMixin):
                 "full_body_walking": True,
                 "lip_sync": True,
                 "estimated_usd": estimated,
+                "cumulative_spent_usd": spent_total,
                 "budget": budget,
                 "segments": segment_meta,
                 "validation": validation,
