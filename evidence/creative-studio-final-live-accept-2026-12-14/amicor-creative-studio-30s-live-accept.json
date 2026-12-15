@@ -1,0 +1,228 @@
+{
+  "audio_path": "/opt/cursor/artifacts/amicor-creative-studio-30s-live-accept.wav",
+  "audio_present": true,
+  "blocker_for_true_talking_walk": null,
+  "caption_cues": [
+    {
+      "start": 0.0,
+      "end": 3.11,
+      "text": "AMICOR Nova helps Minnesota care teams",
+      "words": [
+        "AMICOR",
+        "Nova",
+        "helps",
+        "Minnesota",
+        "care",
+        "teams"
+      ]
+    },
+    {
+      "start": 3.11,
+      "end": 4.524,
+      "text": "move with clarity.",
+      "words": [
+        "move",
+        "with",
+        "clarity."
+      ]
+    },
+    {
+      "start": 4.524,
+      "end": 5.938,
+      "text": "Review schedules,",
+      "words": [
+        "Review",
+        "schedules,"
+      ]
+    },
+    {
+      "start": 5.938,
+      "end": 7.352,
+      "text": "coordinate rides,",
+      "words": [
+        "coordinate",
+        "rides,"
+      ]
+    },
+    {
+      "start": 7.352,
+      "end": 9.52,
+      "text": "and keep families informed.",
+      "words": [
+        "and",
+        "keep",
+        "families",
+        "informed."
+      ]
+    },
+    {
+      "start": 9.52,
+      "end": 12.253,
+      "text": "Visit getamicor.com to see how Nova",
+      "words": [
+        "Visit",
+        "getamicor.com",
+        "to",
+        "see",
+        "how",
+        "Nova"
+      ]
+    },
+    {
+      "start": 12.253,
+      "end": 14.986,
+      "text": "supports your organization today.",
+      "words": [
+        "supports",
+        "your",
+        "organization",
+        "today."
+      ]
+    },
+    {
+      "start": 14.986,
+      "end": 17.437,
+      "text": "AMICOR Nova prepares research,",
+      "words": [
+        "AMICOR",
+        "Nova",
+        "prepares",
+        "research,"
+      ]
+    },
+    {
+      "start": 17.437,
+      "end": 18.285,
+      "text": "follow-ups,",
+      "words": [
+        "follow-ups,"
+      ]
+    },
+    {
+      "start": 18.285,
+      "end": 20.736,
+      "text": "and drafts you can review first.",
+      "words": [
+        "and",
+        "drafts",
+        "you",
+        "can",
+        "review",
+        "first."
+      ]
+    },
+    {
+      "start": 20.736,
+      "end": 24.506,
+      "text": "Visit getamicor.com slash nova-today to explore",
+      "words": [
+        "Visit",
+        "getamicor.com",
+        "slash",
+        "nova-today",
+        "to",
+        "explore"
+      ]
+    },
+    {
+      "start": 24.506,
+      "end": 25.92,
+      "text": "AMICOR Nova today.",
+      "words": [
+        "AMICOR",
+        "Nova",
+        "today."
+      ]
+    }
+  ],
+  "captions_burned_in": true,
+  "commercial_slideshow": false,
+  "duration_seconds": 30.0,
+  "duration_target": 30,
+  "final_promo": true,
+  "fps": 12,
+  "full_body_walking": true,
+  "genova_photoreal_plate": true,
+  "height": 1280,
+  "illustrated_fallback": false,
+  "license_status": "AMBER",
+  "lip_sync": true,
+  "lip_sync_method": "phoneme_viseme_plus_waveform",
+  "milestone": "30s_walking_commercial",
+  "mobile_download_ready": true,
+  "motion_engine": "local_plate_walk_illusion",
+  "motion_style": "walking_gesture",
+  "narration": {
+    "engine": "edge-tts",
+    "voice": "en-US-JennyNeural",
+    "spoken_script": "AH-mih-kor Nova helps Minnesota care teams move with clarity. Review schedules, coordinate rides, and keep families informed. Visit getamicor.com to see how Nova supports your organization today. AH-mih-kor Nova prepares research, follow-ups, and drafts you can review first. Visit getamicor.com slash nova-today to explore AH-mih-kor Nova today.",
+    "caption_script": "AMICOR Nova helps Minnesota care teams move with clarity. Review schedules, coordinate rides, and keep families informed. Visit getamicor.com to see how Nova supports your organization today. AMICOR Nova prepares research, follow-ups, and drafts you can review first. Visit getamicor.com slash nova-today to explore AMICOR Nova today.",
+    "duration_seconds": 25.92,
+    "wav_path": "/tmp/nova-walk-iitz3ok7/narration.wav",
+    "source_path": "/tmp/nova-walk-iitz3ok7/narration.mp3",
+    "paid_provider_charges": false,
+    "license_status": "AMBER",
+    "commercial_use": "Narration used free Microsoft Edge neural TTS for proof generation. No credits were purchased. Commercial redistribution clearance stays AMBER until the owner approves the voice source for public ads.",
+    "natural_female_voice": true,
+    "lip_sync": true,
+    "rate": "-4%"
+  },
+  "owner_review_required": true,
+  "paid_motion_blocker": "True photoreal synchronized walking + lip re-synthesis needs owner-approved Kling/D-ID (or equivalent) credits. Current engine uses Genova still + local walk illusion + phoneme mouth aperture without purchasing credits.",
+  "paid_provider_charges": false,
+  "pipeline_ok": true,
+  "pipeline_verify": {
+    "video_seconds": 30.0,
+    "audio_seconds": 30.0,
+    "delta": 0.0,
+    "speech_complete": true,
+    "speech_truncated": false,
+    "raw_narration_seconds": 25.92,
+    "pronunciation_amicor_ok": true,
+    "sync_ok": true,
+    "captions_ok": true
+  },
+  "planned_seconds": 30.0,
+  "presenter": true,
+  "presenter_image": "/tmp/creative-accept/genova.png",
+  "presenter_mode": "full_body",
+  "publish_ready": false,
+  "render_mode": "local_walking_commercial_30s",
+  "scope": "30-second AMICOR Creative Studio commercial",
+  "script": "AMICOR Nova helps Minnesota care teams move with clarity. Review schedules, coordinate rides, and keep families informed. Visit getamicor.com to see how Nova supports your organization today. AMICOR Nova prepares research, follow-ups, and drafts you can review first. Visit getamicor.com slash nova-today to explore AMICOR Nova today.",
+  "subtitle_path": "/opt/cursor/artifacts/amicor-creative-studio-30s-live-accept.srt",
+  "true_ai_motion_synthesis": false,
+  "validation": {
+    "ok": true,
+    "checks": {
+      "file_exists": true,
+      "duration_in_range": true,
+      "video_h264": true,
+      "audio_aac": true,
+      "has_video": true,
+      "has_audio": true
+    },
+    "duration_seconds": 30.0,
+    "width": 720,
+    "height": 1280,
+    "video_codec": "h264",
+    "audio_codec": "aac",
+    "size_bytes": 11489680,
+    "pipeline_verify": {
+      "video_seconds": 30.0,
+      "audio_seconds": 30.0,
+      "delta": 0.0,
+      "speech_complete": true,
+      "speech_truncated": false,
+      "raw_narration_seconds": 25.92,
+      "pronunciation_amicor_ok": true,
+      "sync_ok": true,
+      "captions_ok": true
+    },
+    "pipeline_ok": true
+  },
+  "visible_end_card": "getamicor.com/nova-today",
+  "visual_mode": "genova_photoreal_plate",
+  "width": 720,
+  "word_aligned_captions": true
+}
