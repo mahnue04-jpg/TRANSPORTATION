@@ -1,0 +1,7 @@
+pr: https://github.com/mahnue04-jpg/TRANSPORTATION/pull/694
+branch: cursor/amicor-ecosystem-rebrand-2ef9
+tip: 7acf0128da57413f8e1dd82e9fe15a39b62848e0
+observed_at_utc: 2026-12-15T01:30:00Z
+observed_at_america_chicago: 2026-12-14 19:30 CST
+result: all required checks SUCCESS (18 checks; 15 successful, 3 neutral)
+notes: publish still gated on trademark clearance + owner acceptance checklist

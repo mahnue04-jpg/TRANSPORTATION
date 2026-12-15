@@ -23,6 +23,11 @@ Render live version observed: `2026.08.01-phase56a-fast-boot.1`
 - Legal entity string `AMICOR HEALTH ISF LLC` retained on public site
 - Pricing amounts unchanged in Operations / Growth copy
 
+## CI (PR #694)
+
+Tip: `7acf0128` on `cursor/amicor-ecosystem-rebrand-2ef9`  
+All required GitHub Actions checks green (2026-12-14 America/Chicago): qualification-regression, backend-diagnostic, work-and-revenue, website leads, casting preview, creative narration smoke, Jekyll, packaging, owner-activity.
+
 ## Publish status
 
 **Not published.** Trademark clearance and acceptance checklist remain open (`docs/rebrand/ACCEPTANCE_CHECKLIST.md`). Rollback documented in `docs/rebrand/ROLLBACK.md`.

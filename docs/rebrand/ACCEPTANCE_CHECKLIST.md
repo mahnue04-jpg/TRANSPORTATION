@@ -28,5 +28,9 @@ Publish is blocked until every item is checked.
 
 ## Evidence
 
-- [ ] Regression test log attached under `evidence/rebrand-2026-12-14/`
+- [x] Regression test log attached under `evidence/rebrand-2026-12-14/` (local brand suites + PR #694 CI green at `7acf0128`)
 - [ ] Production post-deploy smoke evidence attached (after approved publish only)
+
+## CI gate (agent)
+
+- [x] PR #694 CI complete with no failures on tip `7acf0128` (2026-12-14 America/Chicago)
