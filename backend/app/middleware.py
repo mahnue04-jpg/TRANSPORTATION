@@ -8,6 +8,7 @@ Provides:
   - log_provider_call()      : records provider latency to platform_provider_logs table
 """
 import logging
+import posixpath
 import re
 import time
 import uuid
@@ -87,6 +88,17 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     })
 
     async def dispatch(self, request: Request, call_next: Callable) -> Response: # type: ignore
+        # Cover both static mounts and the generic SPA fallback, not just the registered routes.
+        path = posixpath.normpath("/" + request.url.path.lstrip("/"))
+        if any(path == root or path.startswith(root + "/") for root in (
+            "/nova/snap", "/api/nova/snap", "/static/nova-snap", "/assets/nova-snap",
+        )):
+            from app.core.nova.snap_preview_gate import snap_test_preview_enabled
+            if not snap_test_preview_enabled():
+                return Response(status_code=404, headers={
+                    "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                    "X-Frame-Options": "DENY", "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+                })
         response = await call_next(request) # type: ignore
         headers = dict(self._HEADERS)
         if request.url.path in self._MASTER_DEMO_FRAME_PATHS:
@@ -113,6 +125,15 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
                 "default-src 'self'; script-src 'self'; style-src 'self'; "
                 "img-src 'self' data:; connect-src 'self'" + connections + "; "
                 "media-src 'self' blob:; worker-src 'self' blob:; frame-ancestors 'none';")
+        if request.url.path.rstrip("/") == "/nova/snap":
+            from app.core.nova.snap_preview_gate import snap_test_preview_enabled
+            if snap_test_preview_enabled():
+                headers["Permissions-Policy"] = "camera=(self), microphone=(self), display-capture=(), geolocation=()"
+                headers["Referrer-Policy"] = "no-referrer"
+                headers["Content-Security-Policy"] = (
+                    "default-src 'self'; script-src 'self'; style-src 'self'; "
+                    "img-src 'self' data: blob:; connect-src 'self' stun: turn:; "
+                    "media-src 'self' blob:; worker-src 'self' blob:; frame-ancestors 'none';")
         for header, value in headers.items():
             response.headers.setdefault(header, value) # type: ignore
         return response # type: ignore
