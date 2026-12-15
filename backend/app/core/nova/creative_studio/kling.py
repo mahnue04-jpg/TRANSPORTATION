@@ -191,7 +191,10 @@ class FalKlingLipSyncProvider(FalKlingVideoProvider):
                 data = local.read_bytes()
             except OSError:
                 data = b""
-            if data and len(data) <= 5 * 1024 * 1024:
+            # Audio narration is small; video clips may exceed 5 MiB — allow up to 20 MiB
+            # data URIs when no public https base is available (agent/local smoke).
+            max_bytes = 20 * 1024 * 1024 if local.suffix.lower() in {".mp4", ".mov"} else 5 * 1024 * 1024
+            if data and len(data) <= max_bytes:
                 suffix = local.suffix.lower()
                 mime = {
                     ".mp3": "audio/mpeg",
@@ -227,7 +230,7 @@ class FalKlingLipSyncProvider(FalKlingVideoProvider):
         self._validate_task(task)
         return task
 
-    def generate_lipsync(self, *, video_url, audio_url, resume_task_id=None):
+    def generate_lipsync(self, *, video_url, audio_url, resume_task_id=None, poll_seconds=180):
         result = {
             "url": None,
             "asset_generated": False,
@@ -240,8 +243,9 @@ class FalKlingLipSyncProvider(FalKlingVideoProvider):
         if state.status != AVAILABLE:
             return dict(result, status=state.status, message=state.message)
 
-        video = self._public_media_url(video_url)
-        audio = self._public_media_url(audio_url)
+        # Prefer an already-public https URL (fal CDN) over local data-URI encoding.
+        video = str(video_url or "").strip() if str(video_url or "").startswith("https://") else self._public_media_url(video_url)
+        audio = str(audio_url or "").strip() if str(audio_url or "").startswith("https://") else self._public_media_url(audio_url)
         if not video or not audio:
             return dict(
                 result,
@@ -261,7 +265,7 @@ class FalKlingLipSyncProvider(FalKlingVideoProvider):
                 token = self._encode_lipsync_task(submitted)
                 task = self._decode_lipsync_task(token)
 
-            deadline = time.monotonic() + 75
+            deadline = time.monotonic() + max(60, int(poll_seconds or 180))
             while time.monotonic() < deadline:
                 status = self._request_json("GET", task["status_url"])
                 provider_state = str(status.get("status") or "").upper()
@@ -425,6 +429,8 @@ class FalKlingV3VideoProvider(FalKlingVideoProvider):
                         status="GENERATED",
                         task_id=token,
                         url=saved,
+                        # Keep fal CDN URL so lipsync can fetch without local data-URI size limits.
+                        provider_video_url=url,
                         asset_generated=True,
                         message="Kling v3 motion clip generated and saved.",
                     )

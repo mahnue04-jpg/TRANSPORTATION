@@ -105,3 +105,49 @@ def test_assemble_genuine_proof_dry_run_without_live(tmp_path, monkeypatch):
     assert result["true_ai_motion_synthesis"] is False
     assert result["estimated_usd"] > 0
     assert result["purchases_credits"] is False
+
+
+def test_assemble_genuine_30s_dry_run_and_budget(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_PUBLIC_PREFIX", "/media/nova-creative")
+    monkeypatch.setenv("FAL_KEY", "test-key-not-real")
+    monkeypatch.setenv("NOVA_CREATIVE_GENUINE_MOTION_BUDGET_USD", "5.00")
+    monkeypatch.delenv("NOVA_CREATIVE_VIDEO_LIVE_ENABLED", raising=False)
+    monkeypatch.delenv("NOVA_CREATIVE_KLING_LIVE_ENABLED", raising=False)
+
+    from app.core.nova.creative_studio.service import CreativeStudioError, CreativeStudioService
+    from app.core.nova.creative_studio.store import CreativeStudioStore
+
+    svc = CreativeStudioService(CreativeStudioStore())
+    project = svc.create_project(
+        "owner-genuine-30",
+        {
+            "title": "Genuine 30s dry run",
+            "project_type": "short_video",
+            "platform": "TikTok",
+            "duration_target": 30,
+        },
+    )
+    # $5 ceiling is below ~$4.08 commercial-only? Commercial alone is 6*0.56+6*0.12=4.08
+    # but default ceiling 5.00 should allow dry_run estimate path.
+    result = svc.assemble_genuine_walking_commercial_30s(
+        "owner-genuine-30",
+        project["id"],
+        budget_ceiling_usd=5.0,
+        dry_run=True,
+        allow_existing_credits=True,
+    )
+    assert result["dry_run"] is True
+    assert result["segments_planned"] == 6
+    assert result["true_ai_motion_synthesis"] is False
+    assert result["purchases_credits"] is False
+    assert result["estimated_usd"] == pytest.approx(4.08)
+
+    with pytest.raises(CreativeStudioError) as blocked:
+        svc.assemble_genuine_walking_commercial_30s(
+            "owner-genuine-30",
+            project["id"],
+            budget_ceiling_usd=1.0,
+            dry_run=True,
+        )
+    assert blocked.value.code == "GENUINE_MOTION_BUDGET_EXCEEDED"

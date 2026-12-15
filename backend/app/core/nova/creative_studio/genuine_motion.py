@@ -9,6 +9,7 @@ before any billable queue submit.
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from typing import Any
 
 # Published fal Kling v3 Pro rates (audio off / on). Planning estimates only.
@@ -28,10 +29,82 @@ WALK_PROMPT_5S = (
     "no morphing, no text, no logos, no watermark."
 )
 
+DEFAULT_COMMERCIAL_SCRIPT_30S = (
+    "Welcome to AMICOR. AMICOR helps everyday business work stay clear and organized. "
+    "Walk through research, drafts, and follow-ups you can review first. "
+    "See product benefits with genuine software demonstration. "
+    "Owner control stays with you while AMICOR prepares the next step. "
+    "Visit getamicor.com today."
+)
+
 NEGATIVE_PROMPT = (
     "blur, distort, low quality, morphing face, identity change, background shake, "
     "edge stretch, cartoon, illustrated, extra limbs, text overlay, watermark"
 )
+
+
+def activate_genuine_motion_session_live() -> dict[str, str | None]:
+    """Temporarily enable Kling live flags for an owner-authorized existing-credits session.
+
+    Restores prior values via restore_genuine_motion_session_live. Never purchases credits.
+    """
+    keys = (
+        "NOVA_CREATIVE_VIDEO_LIVE_ENABLED",
+        "NOVA_CREATIVE_KLING_LIVE_ENABLED",
+        "NOVA_CREATIVE_VIDEO_PROVIDER",
+    )
+    previous = {key: os.environ.get(key) for key in keys}
+    os.environ["NOVA_CREATIVE_VIDEO_LIVE_ENABLED"] = "true"
+    os.environ["NOVA_CREATIVE_KLING_LIVE_ENABLED"] = "true"
+    os.environ["NOVA_CREATIVE_VIDEO_PROVIDER"] = "fal_kling"
+    return previous
+
+
+def restore_genuine_motion_session_live(previous: dict[str, str | None]) -> None:
+    for key, value in previous.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
+
+
+def concat_segment_mp4s(segment_paths: list[Path | str], *, output_mp4: Path | str) -> dict[str, Any]:
+    """Concatenate Kling segment MP4s with ffmpeg stream-copy (stable audio+video)."""
+    from app.core.nova.creative_studio.walking_presenter import WalkingPresenterError, _ffmpeg, _run
+
+    paths = [Path(p) for p in segment_paths]
+    out = Path(output_mp4)
+    if not paths:
+        raise WalkingPresenterError("CONCAT_EMPTY", "No segment videos to concatenate.")
+    for path in paths:
+        if not path.is_file():
+            raise WalkingPresenterError("CONCAT_MISSING", f"Missing segment: {path.name}")
+    if len(paths) == 1:
+        out.write_bytes(paths[0].read_bytes())
+        return {"ok": True, "segments": 1, "path": str(out)}
+    manifest = out.parent / f"{out.stem}-concat.txt"
+    manifest.write_text(
+        "".join(f"file '{path.resolve().as_posix()}'\n" for path in paths),
+        encoding="utf-8",
+    )
+    _run(
+        [
+            _ffmpeg(),
+            "-y",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            str(manifest),
+            "-c",
+            "copy",
+            str(out),
+        ]
+    )
+    if not out.is_file() or out.stat().st_size < 1000:
+        raise WalkingPresenterError("CONCAT_FAILED", "ffmpeg concat produced an empty commercial.")
+    return {"ok": True, "segments": len(paths), "path": str(out), "bytes": out.stat().st_size}
 
 
 def genuine_motion_budget_ceiling_usd() -> float | None:
@@ -167,14 +240,20 @@ def commercial_script_segments(script: str, *, segment_count: int = 6) -> list[d
         cta_words = words[cut:] or cta_words
     body_n = max(1, n - 1)
     chunk = max(1, (len(body_words) + body_n - 1) // body_n)
+    fillers = [
+        "AMICOR keeps everyday business work clear.",
+        "Review drafts before anything goes out.",
+        "Stay in control while AMICOR prepares the next step.",
+        "See practical software demonstration in action.",
+    ]
     segments: list[dict[str, Any]] = []
     for index in range(n):
         if index < n - 1:
             part = " ".join(body_words[index * chunk : (index + 1) * chunk]).strip()
+            if not part:
+                part = fillers[index % len(fillers)]
         else:
             part = " ".join(cta_words).strip() or "Visit getamicor.com today."
-        if not part:
-            continue
         if part[-1] not in ".!?":
             part += "."
         start = index * 5

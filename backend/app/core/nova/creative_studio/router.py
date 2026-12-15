@@ -468,6 +468,8 @@ class GenuineMotionProofIn(BaseModel):
     resume_i2v_task_id: str | None = Field(default=None, max_length=4000)
     resume_lipsync_task_id: str | None = Field(default=None, max_length=4000)
     dry_run: bool = False
+    allow_existing_credits: bool = False
+    poll_seconds: int = Field(default=300, ge=60, le=900)
 
 
 @router.post("/projects/{project_id}/assemble/genuine-walking-proof")
@@ -477,7 +479,7 @@ def assemble_genuine_walking_proof(
     user: UserContext = Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """5s genuine Kling walk+lipsync. Requires live flags + dollar ceiling. No credit purchase."""
+    """5s genuine Kling walk+lipsync. Requires dollar ceiling. No credit purchase."""
     _require_owner(user)
     body = payload or GenuineMotionProofIn()
     try:
@@ -489,6 +491,43 @@ def assemble_genuine_walking_proof(
             resume_i2v_task_id=body.resume_i2v_task_id,
             resume_lipsync_task_id=body.resume_lipsync_task_id,
             dry_run=body.dry_run,
+            allow_existing_credits=body.allow_existing_credits,
+            poll_seconds=body.poll_seconds,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+class GenuineMotionCommercial30sIn(BaseModel):
+    budget_ceiling_usd: float | None = Field(default=None, ge=0.01, le=500.0)
+    script: str | None = Field(default=None, max_length=4000)
+    dry_run: bool = False
+    allow_existing_credits: bool = False
+    poll_seconds: int = Field(default=300, ge=60, le=900)
+    resume_segments: list[dict[str, Any]] | None = None
+
+
+@router.post("/projects/{project_id}/assemble/genuine-walking-commercial-30s")
+def assemble_genuine_walking_commercial_30s(
+    project_id: str,
+    payload: GenuineMotionCommercial30sIn | None = None,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """30s genuine Kling walk+lipsync commercial (6×5s). Dollar ceiling required. No credit purchase."""
+    _require_owner(user)
+    body = payload or GenuineMotionCommercial30sIn()
+    try:
+        return get_service(db).assemble_genuine_walking_commercial_30s(
+            user.user_id,
+            project_id,
+            budget_ceiling_usd=body.budget_ceiling_usd,
+            script=body.script,
+            dry_run=body.dry_run,
+            allow_existing_credits=body.allow_existing_credits,
+            poll_seconds=body.poll_seconds,
+            resume_segments=body.resume_segments,
         )
     except CreativeStudioError as exc:
         _raise(exc)
