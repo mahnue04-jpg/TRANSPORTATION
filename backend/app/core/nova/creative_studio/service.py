@@ -2413,6 +2413,66 @@ class CreativeStudioService(ShortDramaMixin):
             return "GREEN"
         return None
 
+    def _resolve_walking_commercial_script(
+        self,
+        owner_id: str,
+        project_id: str,
+        scenes: list[Any],
+    ) -> dict[str, Any]:
+        """Select narration for free walking assemble with explicit precedence.
+
+        Precedence (owner acceptance evidence 2026-12-14):
+        1. Latest GENERATED ``presenter_script`` asset content (owner-approved copy)
+        2. Storyboard scene voiceover/subtitle join (legacy fallback)
+
+        Returns the same text for TTS, captions, and saved asset ``content`` so
+        metadata cannot diverge from audio. Does not rewrite "AMICOR AI" branding.
+        """
+        from app.core.nova.creative_studio.walking_presenter import script_from_scenes
+
+        assets = self.store.list_assets(project_id, owner_id)
+        presenter_scripts = [
+            asset
+            for asset in assets
+            if asset.kind == "presenter_script"
+            and str(asset.status or "").upper() == "GENERATED"
+            and str(asset.content or "").strip()
+        ]
+        # list_assets is created_at ascending — last entry is the latest saved script.
+        if presenter_scripts:
+            latest = presenter_scripts[-1]
+            text = _ensure_complete_spoken_sentences(str(latest.content or "").strip())
+            storyboard_text = ""
+            try:
+                storyboard_text = script_from_scenes(
+                    [scene.as_dict() if hasattr(scene, "as_dict") else dict(scene) for scene in scenes]
+                )
+            except Exception:
+                storyboard_text = ""
+            return {
+                "script": text,
+                "script_source": "presenter_script",
+                "script_asset_id": latest.id,
+                "approved_presenter_script_used": True,
+                "storyboard_script_diverged": bool(
+                    storyboard_text
+                    and " ".join(storyboard_text.split()).casefold()
+                    != " ".join(text.split()).casefold()
+                ),
+            }
+
+        scene_dicts = [
+            scene.as_dict() if hasattr(scene, "as_dict") else dict(scene) for scene in scenes
+        ]
+        text = _ensure_complete_spoken_sentences(script_from_scenes(scene_dicts))
+        return {
+            "script": text,
+            "script_source": "storyboard_scenes",
+            "script_asset_id": None,
+            "approved_presenter_script_used": False,
+            "storyboard_script_diverged": False,
+        }
+
     def accept_voice_license(
         self,
         owner_id: str,
@@ -2671,6 +2731,14 @@ class CreativeStudioService(ShortDramaMixin):
         scenes = self.store.list_scenes(project_id, owner_id)
         if not scenes:
             raise CreativeStudioError("STORYBOARD_REQUIRED", "Generate the storyboard first.", http_status=422)
+        script_selection = self._resolve_walking_commercial_script(owner_id, project_id, scenes)
+        selected_script = str(script_selection.get("script") or "").strip()
+        if not selected_script:
+            raise CreativeStudioError(
+                "SCRIPT_REQUIRED",
+                "Save an approved presenter script or generate the storyboard before walking assemble.",
+                http_status=422,
+            )
         output_dir, public_prefix = _creative_media_root_and_prefix()
         output_dir.mkdir(parents=True, exist_ok=True)
         token = new_id(f"promo{seconds}").split("_", 1)[-1]
@@ -2678,10 +2746,13 @@ class CreativeStudioService(ShortDramaMixin):
         presenter_image = self._resolve_genova_presenter_image(owner_id, project_id)
         job = self._start_job(owner_id, project_id, f"walking_commercial_{seconds}s")
         try:
+            # Pass explicit script so TTS/captions/metadata share one approved source.
+            # Scenes remain for storyboard presence checks only when presenter_script wins.
             rendered = render_walking_commercial(
                 output_mp4=output_path,
                 duration_seconds=seconds,
                 scenes=[scene.as_dict() for scene in scenes],
+                script=selected_script,
                 license_status=self._project_voice_license(owner_id, project_id),
                 presenter_image=presenter_image,
             )
@@ -2706,22 +2777,35 @@ class CreativeStudioService(ShortDramaMixin):
                 http_status=422,
             )
 
+        # Keep asset content aligned to the selected script (not a stale storyboard join).
+        synced_script = str(rendered.get("script") or selected_script)
+        pipeline = rendered.get("pipeline_verify") or (rendered.get("validation") or {}).get("pipeline_verify") or {}
+        speech_complete = bool(pipeline.get("speech_complete", True)) and not bool(pipeline.get("speech_truncated"))
         click = replacement_pack(project.platform)
         public_url = public_prefix + "/" + output_path.name
         audio_url = public_prefix + "/" + output_path.with_suffix(".wav").name
         subtitle_url = public_prefix + "/" + output_path.with_suffix(".srt").name
+        script_meta = {
+            "script_source": script_selection.get("script_source"),
+            "script_asset_id": script_selection.get("script_asset_id"),
+            "approved_presenter_script_used": bool(script_selection.get("approved_presenter_script_used")),
+            "storyboard_script_diverged": bool(script_selection.get("storyboard_script_diverged")),
+            "speech_complete": speech_complete,
+            "speech_truncated": bool(pipeline.get("speech_truncated")),
+        }
         audio_asset = self._save_text_asset(
             owner_id=owner_id,
             project_id=project_id,
             kind="audio",
             title=f"{seconds}s walking commercial narration",
-            content=rendered.get("script") or "",
+            content=synced_script,
             status="GENERATED",
             metadata={
                 "provider_result": rendered.get("narration") or {},
                 "paid_provider_charges": False,
                 "lip_sync": True,
                 "natural_female_voice": True,
+                **script_meta,
             },
             url=audio_url,
         )
@@ -2730,7 +2814,7 @@ class CreativeStudioService(ShortDramaMixin):
             project_id=project_id,
             kind="video",
             title=f"{seconds}s AMICOR walking talking commercial",
-            content=rendered.get("script") or "",
+            content=synced_script,
             status="GENERATED",
             metadata={
                 "final_promo": True,
@@ -2740,6 +2824,7 @@ class CreativeStudioService(ShortDramaMixin):
                 "body_lipsync": True,
                 "external_publishing": False,
                 "quality_state": "OWNER_REVIEW_READY",
+                **script_meta,
             },
             url=public_url,
         )
@@ -2792,6 +2877,13 @@ class CreativeStudioService(ShortDramaMixin):
             "publish_ready": False,
             "owner_review_required": True,
             "duration_target": seconds,
+            "script": synced_script,
+            "script_source": script_selection.get("script_source"),
+            "script_asset_id": script_selection.get("script_asset_id"),
+            "approved_presenter_script_used": bool(script_selection.get("approved_presenter_script_used")),
+            "storyboard_script_diverged": bool(script_selection.get("storyboard_script_diverged")),
+            "speech_complete": speech_complete,
+            "speech_truncated": bool(pipeline.get("speech_truncated")),
         }
 
     def create_owner_preview_link(

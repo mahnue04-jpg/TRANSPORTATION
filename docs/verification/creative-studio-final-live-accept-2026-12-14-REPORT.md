@@ -19,7 +19,7 @@
 | Narration / lip-sync / captions / export / playback | **PASS** (pipeline evidence); host visual verify still open |
 | Growth ↔ Enterprise `operations_linked` / `bidirectional` | **PASS** |
 | Live signed-in project-list visibility | **PASS** (owner-supplied signed-in UI evidence; see §2a) |
-| Host-side free 30s assemble + preview/download | **HOLD** — only after owner accepts applicable voice license on the active commercial |
+| Host-side free 30s assemble + preview/download | **PARTIAL** — owner ran free assemble (`cjob_d4685546b74d`, 30s, lip_sync, unpaid); script/metadata divergence found and fixed in code (deploy pending) |
 | Historical film asset inventory | **SEPARATE** — not in the 14-project commercial inventory; reconcile later |
 | Overall readiness | **NEEDS WORK** |
 
@@ -101,17 +101,30 @@ Artifact: `/opt/cursor/artifacts/creative-accept-growth-self-check-final.json`
 | Trailing-slash wrong shell on `/nova/creative/` | **RESOLVED** by live deploy `67a95b0d` |
 | New product code defects demonstrated | **None** requiring a code change this cycle |
 | Project-list visibility without agent JWT | **CLEARED** via owner signed-in UI evidence (§2a) |
-| Host assemble / preview / visual lip-sync | **OPEN** — gated on owner voice-license acceptance |
+| Host assemble / preview / visual lip-sync | **OPEN** — re-assemble needed after script-precedence fix deploys |
+| Presenter script vs storyboard divergence | **FIXED in branch** — walking assemble now prefers latest `presenter_script` |
 
-No Render redeploy. No secret rotation. No credential sharing. Injected `FAL_KEY` was **not** used.
+No Render redeploy from this agent (Manual Deploy still required for the fix). No secret rotation. No credential sharing. Injected `FAL_KEY` was **not** used. Signed preview URLs are not published in evidence.
+
+### 5a. Script precedence defect (owner live evidence)
+
+Owner host assemble `cjob_d4685546b74d` succeeded (30s, `lip_sync:true`, `paid_provider_charges:false`) after storyboard `cjob_8d33ec8a0029`, but:
+
+- Latest saved `presenter_script` began **“Meet AMICOR AI, your intelligent business workspace…”**
+- Generated narration / MP4 asset descriptions still began old storyboard copy **“Meet AMICOR Nova, your AI operations workspace…”**
+
+**Root cause:** `render_walking_commercial` passed only storyboard scenes into the free engine and never selected the latest GENERATED `presenter_script` asset, so TTS/captions/metadata followed storyboard voiceover join.
+
+**Fix (this PR):** `_resolve_walking_commercial_script` prefers latest approved `presenter_script`, falls back to storyboard only when absent; audio/video asset `content` + metadata (`script_source`, `speech_complete`) stay synchronized. Prior assets preserved. Regression: `backend/tests/test_nova_creative_walking_script_precedence.py` (3 passed).
 
 ## 6. Remaining blockers / next gates
 
-1. **Owner accepts voice license** on active commercial `cproj_b2f02eb88e8c` (Studio neural voice AMBER → GREEN).
-2. **Then** free host-side 30s assemble on that project; verify owner-preview/download, narration completeness, and visual lip-sync. Preserve existing media.
-3. **Separately** reconcile historical film assets (not in the 14-project commercial inventory).
-4. Trademark / rebrand publish hold (#691/#692/#694) — do not publish customer-facing rename.
-5. Issue **#693** — remain gated; see `creative-studio-issue-693-implementation-prep.md`. No expansion until acceptance gates pass.
+1. **Manual Deploy** of this tip onto `fix/creative-studio-restore-page-20261031` (no agent Render API).
+2. **Re-run free host 30s assemble** on `cproj_b2f02eb88e8c` after deploy; confirm narration/captions/metadata open with the latest presenter script; verify download + visual lip-sync; preserve prior assets.
+3. Voice-license readiness semantics remain owner-gated for publish (`publish_ready` stays false until GREEN + review).
+4. **Separately** reconcile historical film assets (not in the 14-project commercial inventory).
+5. Trademark / rebrand publish hold (#691/#692/#694).
+6. Issue **#693** — remain gated.
 
 ## 7. Spend
 
