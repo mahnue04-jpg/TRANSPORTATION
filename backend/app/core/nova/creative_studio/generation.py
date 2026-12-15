@@ -158,11 +158,11 @@ def _benefit_seed(topic: str) -> str:
 
 def _subject_brand(topic: str, brand_name: str) -> str:
     low = topic.lower()
-    if "amicor ai" in low or "amicor nova" in low:
+    if re.search(r"\bamicor\s+ai\b", low) or re.search(r"\bamicor\s+nova\b", low):
         return "AMICOR AI"
-    if "amicor" in low:
+    if re.search(r"\bamicor\b", low):
         return "AMICOR"
-    if "nova" in low and brand_name:
+    if re.search(r"\bnova\b", low) and brand_name:
         return _preserve_brands(brand_name)
     return _preserve_brands(brand_name) or "AMICOR AI"
 
@@ -208,7 +208,7 @@ def _hashtags(topic: str, platform: str, brand_name: str) -> list[str]:
     tags: list[str] = []
     brand = _subject_brand(topic, brand_name)
     if "AMICOR" in brand.upper():
-        tags.append("#AMICORAI" if "AI" in brand.upper() else "#AMICOR")
+        tags.append("#AMICORAI" if re.search(r"\bAI\b", brand.upper()) else "#AMICOR")
     else:
         tags.append("#" + re.sub(r"[^A-Za-z0-9]", "", brand)[:24])
 
@@ -249,7 +249,8 @@ def _hashtags(topic: str, platform: str, brand_name: str) -> list[str]:
         seen.add(key)
         out.append(tag)
     # Guarantee a few useful defaults if topic was sparse.
-    for fallback in ("#AMICORAI", "#AIForBusiness", "#BusinessProductivity"):
+    brand_fallback = "#AMICORAI" if re.search(r"\bAI\b", brand.upper()) else "#AMICOR"
+    for fallback in (brand_fallback, "#AIForBusiness", "#BusinessProductivity"):
         if fallback.lower() not in seen and len(out) < 8:
             seen.add(fallback.lower())
             out.append(fallback)

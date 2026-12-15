@@ -52,7 +52,6 @@ DEMO_ORGANIZATION_NAME = "AMICOR AI Demo"
 LEGACY_DEMO_ORGANIZATION_NAMES = (
     "AMICOR Nova Demo",
     "Amicor Nova Demo",
-    "Nova Demo",
 )
 DEMO_OWNER_DISPLAY_NAME = "AMICOR AI Demo Owner"
 DEMO_OWNER_EMAIL = "nova.demo.owner@amicor.local"
@@ -320,14 +319,24 @@ def provision_isolated_nova_tenant(
         .first()
     )
     # Idempotent demo re-provision after the AMICOR AI display rename.
-    if existing_org is None and organization_name.strip().lower() == DEMO_ORGANIZATION_NAME.lower():
+    # Only reclaim the known demo owner email + legacy demo org names.
+    if (
+        existing_org is None
+        and organization_name.strip().lower() == DEMO_ORGANIZATION_NAME.lower()
+        and owner_email == DEMO_OWNER_EMAIL
+    ):
         legacy_names = {name.strip().lower() for name in LEGACY_DEMO_ORGANIZATION_NAMES}
-        for org in db.query(HealthISFOrganization).all():
-            if str(org.name or "").strip().lower() in legacy_names:
-                existing_org = org
-                if str(org.name or "").strip() != DEMO_ORGANIZATION_NAME:
-                    org.name = DEMO_ORGANIZATION_NAME
-                break
+        legacy_org = (
+            db.query(HealthISFOrganization)
+            .filter(func.lower(HealthISFOrganization.name).in_(sorted(legacy_names)))
+            .order_by(HealthISFOrganization.id.asc())
+            .first()
+        )
+        if legacy_org is not None and existing_user is not None:
+            if str(existing_user.organization_id or "") == str(legacy_org.id):
+                existing_org = legacy_org
+                if str(legacy_org.name or "").strip() != DEMO_ORGANIZATION_NAME:
+                    legacy_org.name = DEMO_ORGANIZATION_NAME
 
     if existing_org is not None:
         if default_org is not None and str(existing_org.id) == str(default_org.id):
