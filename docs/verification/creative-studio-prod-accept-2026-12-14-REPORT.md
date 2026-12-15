@@ -11,7 +11,7 @@
 |---|---|
 | Upstream production tip verified | `57b623e7` (`test(creative): cover concurrent tenant writes…`) |
 | Prior org fix (do not redo) | `24e2bb22` |
-| Acceptance follow-up (UI contract test sync) | `4126570e` on `cursor/creative-studio-prod-accept-2ef9` |
+| Acceptance follow-up (UI contract test sync) | `c584b82c` on `cursor/creative-studio-prod-accept-2ef9` (includes `4126570e`) |
 | Prior documented live commit | `e367e7ef` (ancestor of tip) |
 | Live host Growth ops echo (pre-deploy) | `b78a49cff5ed` |
 
