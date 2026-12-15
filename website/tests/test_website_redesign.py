@@ -50,7 +50,7 @@ def test_homepage_renders_product_illustrations() -> None:
     from catalog import PRODUCTS
 
     home = _html(PAGES["/"])
-    assert home.count("product-visual-card") == 12
+    assert home.count("product-visual-card") == len(PRODUCTS)
     assert 'id="home-product-catalog"' in home
     assert "These are business services, not catalog products." in home
     assert 'data-listing="service"' in home
@@ -65,7 +65,7 @@ def test_homepage_renders_product_illustrations() -> None:
     assert 'src="../assets/img/' not in home
     assert 'href="/products/"' in home
     assert "Join waitlist" in home
-    assert "Nova Snap" in home
+    assert "AMICOR Snap" in home
     snap = next(product for product in PRODUCTS if product["id"] == "nova-snap")
     assert snap["status"] == "Coming Soon"
     assert "calling is not available" in home.lower() or "Live calling is not available." in home
@@ -124,33 +124,40 @@ def test_product_catalog_uses_distinct_images() -> None:
                 if self._depth <= 0:
                     self._card = False
 
+    from catalog import PRODUCTS
     html = _html(PAGES["/products/"])
     parser = Cards()
     parser.feed(html)
-    assert len(parser.pairs) == 12
+    assert len(parser.pairs) == len(PRODUCTS)
     srcs = [src for src, _alt in parser.pairs]
     alts = [alt for _src, alt in parser.pairs]
-    assert len(set(srcs)) == 12
-    assert len(set(alts)) == 12
+    assert len(set(srcs)) == len(PRODUCTS)
+    assert len(set(alts)) == len(PRODUCTS)
     hashes = []
     for src, alt in parser.pairs:
         path = (ROOT / "products" / src).resolve()
         assert path.is_file(), src
         assert len(alt) > 24, alt
         hashes.append(hashlib.sha256(path.read_bytes()).hexdigest())
-    assert len(set(hashes)) == 12
+    assert len(set(hashes)) == len(PRODUCTS)
     for src, _alt in parser.pairs:
         path = (ROOT / "products" / src).resolve()
-        assert src.endswith(".jpg"), src
-        assert path.stat().st_size > 40_000, src
-        assert path.read_bytes()[:3] == b"\xff\xd8\xff"
+        if src.endswith(".jpg"):
+            assert path.stat().st_size > 40_000, src
+            assert path.read_bytes()[:3] == b"\xff\xd8\xff"
+        elif src.endswith(".svg"):
+            assert path.stat().st_size > 100, src
+            assert b"<svg" in path.read_bytes(), src
+        else:
+            raise AssertionError(f"Unexpected image type: {src}")
     assert 'type="file"' not in html
     assert "public submissions disabled" in html.lower()
-    assert 'href="/early-access/?product=Nova%20Casting%20%26%20Auditions"' in html
+    assert 'href="/early-access/?product=AMICOR%20Casting%20%26%20Auditions"' in html
     assert "Nova%20Casting%20and%20Auditions" not in html
-    assert "\\n              <tr><td>Nova Creative Studio" not in html
+    assert "AMICOR%20Casting%20and%20Auditions" not in html
+    assert "\\n              <tr><td>AMICOR Creative Studio" not in html
     assert "card-home-hub.jpg" in html
-    assert "card-car-hub.jpg" in html
+    assert "card-farm-app.svg" in html
     assert "AMICOR Health" in html
     assert 'src="../assets/img/card-health.jpg"' in html
     assert "No public rides and no licensed-market claim." in html
@@ -168,7 +175,7 @@ def test_product_catalog_uses_distinct_images() -> None:
     assert ">AMICOR Health</h3>" in html
     assert "Conceptual illustrations." in html
     assert 'src="../assets/img/card-home-hub.jpg"' in _html(PAGES["/home-hub/"])
-    assert 'src="../assets/img/card-car-hub.jpg"' in _html(PAGES["/car-hub/"])
+    assert 'AMICOR Farm App' in _html(PAGES["/car-hub/"])
 
 
 def test_hardware_assets_exist() -> None:
@@ -177,7 +184,7 @@ def test_hardware_assets_exist() -> None:
         assert path.is_file(), name
         assert path.stat().st_size > 40_000, name
     assert "See More. Care More. Be There." in _html(PAGES["/home-hub/"])
-    assert "On the Road. On Your Team." in _html(PAGES["/car-hub/"])
+    assert "AMICOR Farm App" in _html(PAGES["/car-hub/"])
 
 
 def test_customer_paths_and_price_consistency() -> None:
@@ -185,10 +192,21 @@ def test_customer_paths_and_price_consistency() -> None:
     assert 'href="https://amicor-health-isf-py.onrender.com/nova?signin=1"' in login
     for path in (PAGES["/pricing/"], PAGES["/nova-operations/"]):
         text = _html(path)
-        for price in ("$49", "$99/month", "$299/month"):
+        for price in ("$9.99/month", "$49", "$99/month", "$299/month"):
             assert price in text
         assert "$29/month" not in text
-        assert "does not collect payment" in text
+        assert "There is no free trial." in text
+        assert "paid customer access are not yet enabled" not in text
+        from html import unescape
+        from urllib.parse import urlsplit, parse_qs
+        links = re.findall(r'<a\b[^>]*data-operations-package="([^"]+)"[^>]*href="([^"]+)"[^>]*>Sign in to purchase</a>', text)
+        assert sorted(package for package, _ in links) == ["business_299", "launch_99", "starter", "starter_49"]
+        for package, href in links:
+            target = urlsplit(unescape(href))
+            assert target.scheme == "https"
+            assert target.netloc == "nova-operations-checkout-sandbox.onrender.com"
+            assert target.path == "/nova/operations/customer"
+            assert parse_qs(target.query) == {"signin": ["1"], "operations_package": [package]}
     assert "class=\"footer-links\"" in _html(PAGES["/"])
 
 
@@ -203,17 +221,17 @@ def test_public_claim_safety() -> None:
 def test_casting_ctas_use_the_canonical_product() -> None:
     from urllib.parse import parse_qs, unquote
 
-    canonical = "Nova Casting & Auditions"
-    href = "/early-access/?product=Nova%20Casting%20%26%20Auditions"
+    canonical = "AMICOR Casting & Auditions"
+    href = "/early-access/?product=AMICOR%20Casting%20%26%20Auditions"
     assert parse_qs(href.split("?", 1)[1])["product"] == [canonical]
     assert unquote(href.split("product=", 1)[1]) == canonical
     leads = (ROOT / "functions" / "api" / "leads.js").read_text(encoding="utf-8")
     assert f'"{canonical}"' in leads
     early = _html(PAGES["/early-access/"])
-    assert "<option>Nova Casting &amp; Auditions</option>" in early
+    assert "<option>AMICOR Casting &amp; Auditions</option>" in early
     site_js = (ROOT / "assets" / "js" / "site.js").read_text(encoding="utf-8")
     assert "product.value = requestedProduct" in site_js
-    wrong = "Nova%20Casting%20and%20Auditions"
+    wrong = "AMICOR%20Casting%20and%20Auditions"
     for path in ROOT.rglob("*.html"):
         text = path.read_text(encoding="utf-8")
         assert wrong not in text, path.relative_to(ROOT)
@@ -257,10 +275,11 @@ def test_one_catalog_card_per_product() -> None:
     assert "Home Hub &amp; Car Hub" not in home
     assert "<h1>Nova Create</h1>" not in _html(PAGES["/nova-create/"])
     assert "<h3>AMICOR Nova Create</h3>" not in _html(PAGES["/products/"])
-    assert "<h1>Nova Creative Studio</h1>" in _html(PAGES["/nova-create/"])
+    assert "<h3>AMICOR Creative Studio</h3>" in _html(PAGES["/products/"])
+    assert "<h1>AMICOR Creative Studio</h1>" in _html(PAGES["/nova-create/"])
     snap = _html(PAGES["/nova-snap/"])
-    assert "<h1>Nova Snap</h1>" in snap
-    assert "Nova Snap is not Synapse Meeting." in snap
+    assert "<h1>AMICOR Snap</h1>" in snap
+    assert "AMICOR Snap is not Synapse Meeting." in snap
     assert "Live phone calling and video calling are not available." in snap
     assert "External email send is disabled." in snap
     assert "https://amicor-health-isf-py.onrender.com/nova/communications" in snap
@@ -270,7 +289,7 @@ def test_one_catalog_card_per_product() -> None:
     assert nav.count('href="/nova-snap/"') == 1
     assert footer.count('href="/nova-snap/"') == 1
     early = _html(PAGES["/early-access/"])
-    assert "<option>Nova Snap</option>" in early
+    assert "<option>AMICOR Snap</option>" in early
     assert "<option>AMICOR Nova Create</option>" not in early
     assert "<option>Autonomous Operations Agent</option>" not in early
     assert 'label="Business services"' in early
@@ -282,7 +301,7 @@ def test_one_catalog_card_per_product() -> None:
 
 def test_sitemap_includes_new_routes() -> None:
     sitemap = (ROOT / "sitemap.xml").read_text(encoding="utf-8")
-    for route in ("/work-revenue/", "/car-hub/", "/products/", "/signin/", "/nova-snap/"):
+    for route in ("/work-revenue/", "/farm-app/", "/products/", "/signin/", "/nova-snap/"):
         assert f"https://getamicor.com{route}" in sitemap
 
 

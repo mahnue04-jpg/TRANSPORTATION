@@ -29,14 +29,29 @@
   if (printButton) printButton.addEventListener("click", function () { window.print(); });
 
   var params = new URLSearchParams(window.location.search);
+  // Persist only bounded campaign labels across navigation to the inquiry form.
+  var allowedSources = ["facebook", "instagram", "tiktok", "youtube", "pinterest", "twitter", "x"];
+  var campaignSource = (params.get("utm_source") || "").trim().toLowerCase();
+  if (campaignSource === "x") campaignSource = "twitter";
+  try {
+    if (allowedSources.indexOf(campaignSource) !== -1) {
+      sessionStorage.setItem("amicor-campaign-source", campaignSource);
+    }
+  } catch (err) { /* Storage can be unavailable. */ }
+  function leadCampaignSource() {
+    try {
+      var saved = sessionStorage.getItem("amicor-campaign-source") || "";
+      return allowedSources.indexOf(saved) !== -1 ? saved : "";
+    } catch (err) { return allowedSources.indexOf(campaignSource) !== -1 ? campaignSource : ""; }
+  }
   var productAliases = {
-    "Autonomous Operations Agent": "Nova Operations Agent",
-    "AMICOR Nova Create": "Nova Creative Studio",
-    "Nova Create": "Nova Creative Studio",
-    "Creative Studio": "Nova Creative Studio",
-    "AMICOR Nova Today": "Nova Today",
-    "AMICOR Nova Work & Revenue": "Work & Revenue",
-    "Nova Work & Revenue": "Work & Revenue",
+    "Autonomous Operations Agent": "AMICOR Operations Agent",
+    "AMICOR Creative Studio": "AMICOR Creative Studio",
+    "Nova Create": "AMICOR Creative Studio",
+    "Creative Studio": "AMICOR Creative Studio",
+    "AMICOR Today": "AMICOR Today",
+    "AMICOR Work & Revenue": "Work & Revenue",
+    "AMICOR Work & Revenue": "Work & Revenue",
     "AMICOR Deliver": "AMICOR Delivery"
   };
   var product = document.getElementById("product");
@@ -44,6 +59,12 @@
   if (requestedProduct && productAliases[requestedProduct]) requestedProduct = productAliases[requestedProduct];
   if (product && requestedProduct) product.value = requestedProduct;
   var message = document.querySelector("[name=message]");
+  var selectedPlan = params.get("plan");
+  var operationsPlans = ["Starter Plan", "Starter Task", "Launch Operations", "Business Operations"];
+  if (message && requestedProduct === "AMICOR Operations Agent" && operationsPlans.indexOf(selectedPlan) !== -1 && !message.value) {
+    message.value = "Requested Operations plan: " + selectedPlan + "\nBusiness goal or task:\n";
+  }
+
   if (message && params.get("intent") === "demo" && !message.value) {
     message.value = "I would like a product demo.";
   }
@@ -98,7 +119,7 @@
       return;
     }
 
-    ["name", "company", "email", "industry", "companySize", "product", "message"].forEach(function (name) {
+    ["name", "email", "product", "message"].forEach(function (name) {
       var input = form.elements[name];
       if (!input) return;
       var value = String(data[name] || "").trim();
@@ -130,15 +151,16 @@
     var payload = {
       receivedAt: new Date().toISOString(),
       name: data.name.trim(),
-      company: data.company.trim(),
+      company: (data.company || "").trim(),
       email: data.email.trim(),
       phone: (data.phone || "").trim(),
-      industry: data.industry.trim(),
-      companySize: data.companySize,
+      industry: (data.industry || "").trim(),
+      companySize: data.companySize || "",
       product: data.product,
       message: data.message.trim(),
       consent: true,
-      source: "amicor-public-website-w8"
+      source: "amicor-public-website-w8",
+      marketingSource: leadCampaignSource()
     };
 
     function saveLocal() {

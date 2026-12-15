@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-label="Conceptual AMICOR AI Glasses illustration">
+  <defs>
+    <linearGradient id="gbg" x2="1" y2="1">
+      <stop stop-color="#1d2a24"/>
+      <stop offset="1" stop-color="#4d6a5a"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="720" fill="url(#gbg)"/>
+  <path d="M290 330h220a70 70 0 0 1 70 70v20a70 70 0 0 1-70 70H290a70 70 0 0 1-70-70v-20a70 70 0 0 1 70-70z" fill="#e7f3ea"/>
+  <path d="M770 330h220a70 70 0 0 1 70 70v20a70 70 0 0 1-70 70H770a70 70 0 0 1-70-70v-20a70 70 0 0 1 70-70z" fill="#e7f3ea"/>
+  <path d="M580 380h120" stroke="#cfe3d6" stroke-width="28" stroke-linecap="round"/>
+  <path d="M220 360h-70M1130 360h70" stroke="#cfe3d6" stroke-width="24" stroke-linecap="round"/>
+  <text x="640" y="210" text-anchor="middle" fill="#eef8f1" font-family="Georgia, serif" font-size="36">AMICOR AI Glasses</text>
+</svg>
