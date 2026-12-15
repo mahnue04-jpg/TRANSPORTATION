@@ -1,0 +1,14 @@
+{
+  "production_job_referenced": "cjob_4df1f66ac9d7",
+  "selected_script": "Meet AMICOR AI, your selected presenter script for the walking commercial. Nova prepares drafts you can review first. Visit getamicor.com to explore AMICOR Nova.",
+  "tts_engine": "edge-tts",
+  "amicor_ai_spoken_script": "Meet AH-mih-kor AI, your selected presenter script for the walking commercial. Nova prepares drafts you can review first. Visit getamicor.com to explore AH-mih-kor Nova.",
+  "amicor_ai_wav_bytes": 614094,
+  "amicor_ai_duration_seconds": 12.79,
+  "amicor_ai_matches_selected": true,
+  "legacy_spoken_script": "Meet AH-mih-kor Nova, your AI operations workspace. Busywork piles up fast for small business owners \u2014 and it steals focus from real work.",
+  "legacy_rejected_against_selected": "LEGACY_STORYBOARD_OVERRIDE",
+  "legacy_normalized_contains_operations_workspace": true,
+  "amicor_ai_normalized_contains_operations_workspace": false,
+  "paid_provider_charges": false
+}

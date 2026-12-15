@@ -440,6 +440,69 @@ def choose_walking_commercial_script(
     return script_from_scenes(scenes or []), "storyboard"
 
 
+# Legacy storyboard / Operations Agent pitch markers. When an owner-selected
+# presenter script does not include these phrases, spoken audio must not either.
+LEGACY_STORYBOARD_MARKERS = (
+    "ai operations workspace",
+    "busywork piles up",
+    "steals focus from real work",
+    "autonomous operations agent",
+    "nova operations agent",
+)
+
+
+def normalize_script_for_compare(text: str | None) -> str:
+    """Normalize caption/spoken forms so AMICOR vs AH-mih-kor compare equal."""
+    import re
+
+    value = " ".join(str(text or "").split()).casefold()
+    value = re.sub(r"\bah-mih-kor\b", "amicor", value)
+    value = re.sub(r"[^\w\s]", " ", value)
+    return " ".join(value.split())
+
+
+def spoken_matches_selected_script(
+    spoken: str | None,
+    selected: str | None,
+    *,
+    allow_duration_pad: bool = True,
+) -> bool:
+    """True when TTS/spoken narration carries the owner-selected script wording.
+
+    Rejects legacy storyboard/Operations Agent markers that are absent from the
+    selected script, even if metadata claims presenter_script.
+    """
+    selected_n = normalize_script_for_compare(selected)
+    spoken_n = normalize_script_for_compare(spoken)
+    if not selected_n or not spoken_n:
+        return False
+    aligned = (
+        spoken_n == selected_n
+        or spoken_n.startswith(selected_n)
+        or selected_n in spoken_n
+        or (allow_duration_pad and selected_n.split()[:12] == spoken_n.split()[:12])
+    )
+    if not aligned:
+        return False
+    for marker in LEGACY_STORYBOARD_MARKERS:
+        if marker in spoken_n and marker not in selected_n:
+            return False
+    return True
+
+
+def reject_legacy_override(spoken: str | None, selected: str | None) -> str | None:
+    """Return an error code when spoken audio is a legacy storyboard override."""
+    if not selected:
+        return None
+    if spoken_matches_selected_script(spoken, selected):
+        return None
+    spoken_n = normalize_script_for_compare(spoken)
+    for marker in LEGACY_STORYBOARD_MARKERS:
+        if marker in spoken_n and marker not in normalize_script_for_compare(selected):
+            return "LEGACY_STORYBOARD_OVERRIDE"
+    return "NARRATION_MISMATCH"
+
+
 def _viseme_openness(token: str) -> float:
     """Map a spoken token to a rough mouth openness (0 closed → 1 open)."""
     raw = re_sub_punct(token).casefold()

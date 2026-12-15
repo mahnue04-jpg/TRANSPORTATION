@@ -1598,6 +1598,10 @@ class CreativeStudioService(ShortDramaMixin):
             return self.generate_drama_voices(owner_id, project_id)
         job = self._start_job(owner_id, project_id, "voice")
         text = script or ""
+        selected_presenter = None if text else self._resolve_selected_presenter_script(owner_id, project_id)
+        if not text and selected_presenter:
+            # Owner-selected presenter script always wins over storyboard voiceover assets.
+            text = selected_presenter["script"]
         if not text:
             assets = self.store.list_assets(project_id, owner_id)
             # For short/promo video, narrate the full storyboard script first.
@@ -1847,9 +1851,19 @@ class CreativeStudioService(ShortDramaMixin):
                 image_paths.append(image_path)
     
         all_assets = self.store.list_assets(project_id, owner_id)
+        selected_presenter = self._resolve_selected_presenter_script(owner_id, project_id)
+        selected_text = " ".join(str((selected_presenter or {}).get("script") or "").split())
         audio: CreativeAsset | None = None
         for candidate in reversed(all_assets):
             if candidate.kind != "audio" or str(candidate.status or "").upper() != "GENERATED" or not candidate.url:
+                continue
+            meta = candidate.metadata or {}
+            if meta.get("invalidated_by_presenter_script") is True or meta.get("stale_narration") is True:
+                continue
+            candidate_text = " ".join(str(candidate.content or "").split())
+            if selected_text and candidate_text and candidate_text != selected_text and selected_text not in candidate_text:
+                # Cached Operations Agent / storyboard narration must not override
+                # the owner's newly selected presenter script.
                 continue
             candidate_path = _resolve_creative_media_url(candidate.url)
             if candidate_path is None or candidate_path.is_file():
@@ -1858,7 +1872,11 @@ class CreativeStudioService(ShortDramaMixin):
         if audio is not None and "website guided demo" in str(audio.content or "").lower():
             audio = None
         if audio is None:
-            voice_result = self.request_voice_generation(owner_id, project_id)
+            voice_result = self.request_voice_generation(
+                owner_id,
+                project_id,
+                script=selected_text or None,
+            )
             audio_url = str(voice_result.get("url") or "").strip()
             if not audio_url:
                 raise CreativeStudioError(
@@ -2487,15 +2505,26 @@ class CreativeStudioService(ShortDramaMixin):
         text = _ensure_complete_spoken_sentences(_repair_guided_demo_copy(text))
         selected_at = _now()
         for asset in self.store.list_assets(project_id, owner_id):
-            if asset.kind != "presenter_script":
+            if asset.kind == "presenter_script":
+                meta = dict(asset.metadata or {})
+                if meta.get("selected_for_production") is True or meta.get("owner_approved") is True:
+                    meta["selected_for_production"] = False
+                    meta["owner_approved"] = False
+                    meta["superseded_at"] = selected_at
+                    asset.metadata = meta
+                    self.store.save_asset(asset)
                 continue
-            meta = dict(asset.metadata or {})
-            if meta.get("selected_for_production") is True or meta.get("owner_approved") is True:
-                meta["selected_for_production"] = False
-                meta["owner_approved"] = False
-                meta["superseded_at"] = selected_at
-                asset.metadata = meta
-                self.store.save_asset(asset)
+            # Invalidate previously generated narration that does not match the
+            # newly selected script so final-promo assembly cannot reuse it.
+            if asset.kind == "audio" and str(asset.status or "").upper() == "GENERATED":
+                prior = " ".join(str(asset.content or "").split())
+                if prior and prior != text:
+                    meta = dict(asset.metadata or {})
+                    meta["invalidated_by_presenter_script"] = True
+                    meta["invalidated_at"] = selected_at
+                    meta["stale_narration"] = True
+                    asset.metadata = meta
+                    self.store.save_asset(asset)
         metadata = {
             "presenter_style": presenter_style or "warm professional small-business presenter",
             "talking_presenter": True,
@@ -2810,7 +2839,9 @@ class CreativeStudioService(ShortDramaMixin):
         )
         from app.core.nova.creative_studio.walking_presenter import (
             WalkingPresenterError,
+            reject_legacy_override,
             render_walking_commercial,
+            spoken_matches_selected_script,
         )
 
         try:
@@ -2868,20 +2899,51 @@ class CreativeStudioService(ShortDramaMixin):
         subtitle_url = public_prefix + "/" + output_path.with_suffix(".srt").name
         script_source = str(rendered.get("script_source") or ("presenter_script" if selected_script else "storyboard"))
         narration_text = str(rendered.get("script") or (selected_script or {}).get("script") or "")
-        selected_text = " ".join(str((selected_script or {}).get("script") or rendered.get("selected_script") or "").split())
+        # Hard spoken-audio gate applies only when the owner explicitly selected a
+        # presenter script. Do not treat storyboard render input as "selected".
+        selected_text = " ".join(str((selected_script or {}).get("script") or "").split())
+        spoken_text = str((rendered.get("narration") or {}).get("spoken_script") or "")
         narration_norm = " ".join(narration_text.split())
-        if selected_text:
-            # Duration-band CTA padding may append after the approved script; the approved
-            # wording itself must remain intact and never be silently replaced by storyboard copy.
+        if selected_script and selected_text:
+            # Gate on the actual TTS spoken string, not metadata alone — cjob_4df1f66ac9d7
+            # shipped Operations Agent storyboard audio while assets claimed readiness.
+            override_code = reject_legacy_override(spoken_text or narration_text, selected_text)
             script_matches_selected = (
-                not bool(rendered.get("script_trimmed"))
+                override_code is None
+                and not bool(rendered.get("script_trimmed"))
                 and script_source == "presenter_script"
-                and (
-                    narration_norm == selected_text
-                    or narration_norm.startswith(selected_text)
-                    or selected_text in narration_norm
-                )
+                and spoken_matches_selected_script(spoken_text or narration_text, selected_text)
             )
+            if override_code is not None or not script_matches_selected:
+                detail = (
+                    "Spoken narration does not match the selected presenter script. "
+                    "Rebuild after confirming the active project holds the AMICOR AI script; "
+                    "legacy storyboard/Operations Agent audio was rejected."
+                )
+                self._finish_job(
+                    job,
+                    status="ERROR",
+                    message=detail,
+                    asset_ids=[],
+                    provider="nova_walking_commercial",
+                )
+                # Remove the mismatched render so it cannot be played as final.
+                try:
+                    if output_path.is_file():
+                        output_path.unlink()
+                    wav_side = output_path.with_suffix(".wav")
+                    if wav_side.is_file():
+                        wav_side.unlink()
+                    srt_side = output_path.with_suffix(".srt")
+                    if srt_side.is_file():
+                        srt_side.unlink()
+                except OSError:
+                    pass
+                raise CreativeStudioError(
+                    override_code or "NARRATION_MISMATCH",
+                    detail,
+                    http_status=422,
+                )
         else:
             script_matches_selected = script_source != "presenter_script" or not bool(rendered.get("script_trimmed"))
         visual_mode = str(rendered.get("visual_mode") or "illustrated_fallback")
