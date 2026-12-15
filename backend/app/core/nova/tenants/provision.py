@@ -49,7 +49,12 @@ from app.modules.health_isf.service import DEFAULT_ORGANIZATION, LEGACY_ORG_CODE
 logger = logging.getLogger(__name__)
 
 DEMO_ORGANIZATION_NAME = "AMICOR AI Demo"
-DEMO_OWNER_DISPLAY_NAME = "Nova Demo Owner"
+LEGACY_DEMO_ORGANIZATION_NAMES = (
+    "AMICOR Nova Demo",
+    "Amicor Nova Demo",
+    "Nova Demo",
+)
+DEMO_OWNER_DISPLAY_NAME = "AMICOR AI Demo Owner"
 DEMO_OWNER_EMAIL = "nova.demo.owner@amicor.local"
 
 _BLOCKED_ORG_NAMES = frozenset(
@@ -314,6 +319,15 @@ def provision_isolated_nova_tenant(
         .filter(func.lower(HealthISFOrganization.name) == organization_name.lower())
         .first()
     )
+    # Idempotent demo re-provision after the AMICOR AI display rename.
+    if existing_org is None and organization_name.strip().lower() == DEMO_ORGANIZATION_NAME.lower():
+        legacy_names = {name.strip().lower() for name in LEGACY_DEMO_ORGANIZATION_NAMES}
+        for org in db.query(HealthISFOrganization).all():
+            if str(org.name or "").strip().lower() in legacy_names:
+                existing_org = org
+                if str(org.name or "").strip() != DEMO_ORGANIZATION_NAME:
+                    org.name = DEMO_ORGANIZATION_NAME
+                break
 
     if existing_org is not None:
         if default_org is not None and str(existing_org.id) == str(default_org.id):

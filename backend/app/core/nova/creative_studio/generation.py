@@ -84,6 +84,7 @@ _SHORT_FORM = frozenset({"TikTok", "Instagram", "YouTube Shorts", "Facebook"})
 _PRO_FORM = frozenset({"LinkedIn", "YouTube"})
 
 _BRAND_TOKENS = (
+    ("amicor nova", "AMICOR AI"),
     ("AMICOR AI", "AMICOR AI"),
     ("amicor", "AMICOR"),
     ("nova", "Nova"),
@@ -157,7 +158,7 @@ def _benefit_seed(topic: str) -> str:
 
 def _subject_brand(topic: str, brand_name: str) -> str:
     low = topic.lower()
-    if "AMICOR AI" in low:
+    if "amicor ai" in low or "amicor nova" in low:
         return "AMICOR AI"
     if "amicor" in low:
         return "AMICOR"
@@ -207,7 +208,7 @@ def _hashtags(topic: str, platform: str, brand_name: str) -> list[str]:
     tags: list[str] = []
     brand = _subject_brand(topic, brand_name)
     if "AMICOR" in brand.upper():
-        tags.append("#AMICORNova" if "Nova" in brand else "#AMICOR")
+        tags.append("#AMICORAI" if "AI" in brand.upper() else "#AMICOR")
     else:
         tags.append("#" + re.sub(r"[^A-Za-z0-9]", "", brand)[:24])
 
@@ -248,7 +249,7 @@ def _hashtags(topic: str, platform: str, brand_name: str) -> list[str]:
         seen.add(key)
         out.append(tag)
     # Guarantee a few useful defaults if topic was sparse.
-    for fallback in ("#AMICORNova", "#AIForBusiness", "#BusinessProductivity"):
+    for fallback in ("#AMICORAI", "#AIForBusiness", "#BusinessProductivity"):
         if fallback.lower() not in seen and len(out) < 8:
             seen.add(fallback.lower())
             out.append(fallback)
@@ -446,7 +447,13 @@ def assemble_short_video(
     # Prefer getamicor.com on the closing beat when the brief CTA is empty/generic.
     cta_text = cta
     generic = re.sub(r"[.!?]+$", "", str(cta_text or "").strip().lower())
-    if generic in {"", "learn more", "learn more about AMICOR AI", "start free today"}:
+    if generic in {
+        "",
+        "learn more",
+        "learn more about amicor ai",
+        "learn more about amicor nova",
+        "start free today",
+    }:
         cta_text = "Visit getamicor.com to explore AMICOR AI."
     cta = _preserve_brands(cta_text)
 

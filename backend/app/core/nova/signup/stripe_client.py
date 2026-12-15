@@ -379,14 +379,54 @@ class LiveNovaSaasStripeClient:
             "metadata": getattr(created, "metadata", {}) or {},
         }
 
+    def _sync_existing_product_display_name(
+        self,
+        client: Any,
+        *,
+        price_obj: Any,
+        product_name: str,
+    ) -> None:
+        """Rename Stripe product display text only. Never changes price IDs or amounts.
+
+        TEST catalog only. LIVE metadata updates stay owner-controlled and gated.
+        """
+        if is_live_stripe_key(self.api_key):
+            return
+        product_ref = (
+            price_obj.get("product")
+            if isinstance(price_obj, dict)
+            else getattr(price_obj, "product", None)
+        )
+        product_id = None
+        if isinstance(product_ref, dict):
+            product_id = product_ref.get("id")
+        elif isinstance(product_ref, str):
+            product_id = product_ref
+        else:
+            product_id = getattr(product_ref, "id", None)
+        if not product_id or not product_name:
+            return
+        try:
+            client.v1.products.update(str(product_id), {"name": product_name})
+        except Exception as exc:  # noqa: BLE001 — display sync must not break checkout
+            logger.warning(
+                "Stripe TEST product display rename skipped product_id=%s err=%s",
+                product_id,
+                sanitize_stripe_error(exc),
+            )
+
     def _ensure_price(self, client: Any, *, lookup_key: str, product_name: str, unit_amount: int) -> str:
         if lookup_key in self._price_ids:
             return self._price_ids[lookup_key]
         listed = client.v1.prices.list({"lookup_keys": [lookup_key], "limit": 1})
         data = listed.get("data") if isinstance(listed, dict) else getattr(listed, "data", None)
         if data:
-            price_id = data[0]["id"] if isinstance(data[0], dict) else getattr(data[0], "id", None)
+            price_obj = data[0]
+            price_id = price_obj["id"] if isinstance(price_obj, dict) else getattr(price_obj, "id", None)
             if price_id:
+                self._sync_existing_product_display_name(
+                    client, price_obj=price_obj, product_name=product_name
+                )
                 self._price_ids[lookup_key] = str(price_id)
                 return str(price_id)
         product = client.v1.products.create(

@@ -65,8 +65,8 @@ def _repair_guided_demo_copy(text: str) -> str:
     return (
         "Meet AMICOR AI, your AI operations workspace for everyday business work. "
         "Busywork piles up fast for small business owners, and it steals focus from the work that matters. "
-        "Nova helps organize requests, follow-ups, documents, and next steps, with drafts you can review first. "
-        "Owner control stays with you while Nova prepares the work. "
+        "AMICOR AI helps organize requests, follow-ups, documents, and next steps, with drafts you can review first. "
+        "Owner control stays with you while AMICOR AI prepares the work. "
         "Visit getamicor.com to explore AMICOR AI."
     )
 

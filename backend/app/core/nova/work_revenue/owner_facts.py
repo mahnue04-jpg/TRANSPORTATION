@@ -95,7 +95,7 @@ OWNER_APPROVED_SAFE_FACTS: dict[str, str] = {
         "capacity, and owner approval."
     ),
     "workforce": (
-        "Owner-operated business using AMICOR AI AI-assisted systems. Human owner approval remains "
+        "Owner-operated business using AMICOR AI-assisted systems. Human owner approval remains "
         "required for external commitments, submissions, contracts, and financial actions."
     ),
     "equipment": (

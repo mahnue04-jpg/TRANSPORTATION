@@ -1730,6 +1730,8 @@ def _is_work_revenue_job_request(question: str) -> bool:
         "nova anonymous",
         "amicor anonymous",
         "amicor anonymous operations agent",
+        "amicor operations agent",
+        "nova operations agent",
         "anonymous operations agent",
         "anonymous operation agent",
     )
@@ -1827,6 +1829,8 @@ def _is_nova_anonymous_client_request(question: str) -> bool:
         "nova anonymous",
         "amicor anonymous",
         "amicor anonymous operations agent",
+        "amicor operations agent",
+        "nova operations agent",
         "anonymous operations agent",
         "anonymous operation agent",
         "autonomous operations agent",

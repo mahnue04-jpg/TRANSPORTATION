@@ -73,9 +73,20 @@ Tooling: `scripts/rebrand_nova_display_names.py` (guarded phrase rewrite with pa
 
 Revert merge commit of this PR / reset branch to prior `main` SHA. No schema or Stripe ID mutations require reverse migrations.
 
+## Bugbot follow-up (owner review on PR #692)
+
+Addressed on branch after review of commit `1b18a32a`:
+
+- Lowercase-safe brand/CTA matching; legacy `amicor nova` token → AMICOR AI
+- Hashtag fallback `#AMICORAI` (retired `#AMICORNova`)
+- Demo tenant idempotency via legacy org-name aliases
+- Stripe TEST-only product **display** rename for existing lookup-key prices (IDs/amounts unchanged; LIVE metadata remains owner-gated)
+- Operations discovery aliases include public `AMICOR Operations Agent`
+- Notification subject, guided-demo narration, owner-fact, and aria-label duplicate-brand cleanup
+
 ## Remaining blockers
 
 1. Trademark clearance confirmation before public production publish.
-2. Spot-check residual customer-facing “Nova” on third-party hosted surfaces not in this repo (Render service titles; Stripe Dashboard display names for already-created LIVE products — rename display only, keep price IDs).
-3. Pre-existing signup access datetime TypeError on `main` (separate fix; not part of display rebrand).
+2. Controlled LIVE Stripe product display rename (Dashboard or gated script) without changing price IDs — not auto-applied.
+3. Pre-existing signup access datetime TypeError on `main` (separate fix; not part of display rebrand; do not suppress tests).
 4. Creative Studio commercial production readiness remains the next priority after this rebrand (Issue #691 §7).
