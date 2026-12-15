@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 # Longest-first display phrase replacements (customer-facing only).
 REPLACEMENTS: list[tuple[str, str]] = [
-    ("Nova Anonymous Operations Agent", "AMICOR Operations Agent"),
+    ("Nova Anonymous Operations Agent", "AMICOR Anonymous Operations Agent"),
     ("Nova Operations Agent", "AMICOR Operations Agent"),
     ("Nova Creative Studio", "AMICOR Creative Studio"),
     ("Nova Growth Agent", "AMICOR Growth Agent"),

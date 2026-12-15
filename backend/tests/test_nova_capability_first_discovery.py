@@ -260,7 +260,13 @@ def test_targeted_queries_do_not_drift_across_families() -> None:
 
 
 def test_nova_anonymous_request_routes_to_client_acquisition_family() -> None:
-    assert resolve_requested_family("AMICOR Today, find a client for AMICOR Operations Agent") == "nova_anonymous_clients"
+    # Keep "Anonymous" / legacy "Nova Anonymous" cues so capability routing stays stable.
+    assert (
+        resolve_requested_family(
+            "AMICOR Today, find a client for AMICOR Anonymous Operations Agent"
+        )
+        == "nova_anonymous_clients"
+    )
     assert resolve_requested_family("find clients for Nova Anonymous") == "nova_anonymous_clients"
 
 
