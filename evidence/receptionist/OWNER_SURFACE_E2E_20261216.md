@@ -56,9 +56,10 @@ Deploy must set `NOVA_GA_EXPECTED_GIT_COMMIT` to the **full 40-char** tip SHA (e
 
 | Field | Value |
 |-------|-------|
-| Target tip | `a4242cefa3559927248a7b19dc4f0456d76db68d` |
+| Code tip (owner-auth fix + tests + evidence body) | `04d6271ab61ef4b802301b71c90acac283447c88` |
+| Branch HEAD at evidence close | see `git rev-parse origin/fix/receptionist-owner-surface-20261216` |
 | Branch | `fix/receptionist-owner-surface-20261216` |
-| `NOVA_GA_EXPECTED_GIT_COMMIT` | `a4242cefa3559927248a7b19dc4f0456d76db68d` |
+| Pin rule | Set `NOVA_GA_EXPECTED_GIT_COMMIT` to the **exact** 40-char SHA of the Manual Deploy commit (branch HEAD) |
 | Deployment ID | _(pending — RENDER_API_KEY not available to agent)_ |
 | Live verify | _(pending deploy)_ |
 
