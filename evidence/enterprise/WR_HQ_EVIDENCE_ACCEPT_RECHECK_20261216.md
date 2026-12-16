@@ -1,0 +1,42 @@
+# WR HQ evidence accept recheck — 2026-12-16 04:41 CST
+
+**Verdict: still waiting.** Zero distinct-period `WR_HQ_EVIDENCE_ACCEPTED` / HQ `accepted:true` records verified.
+
+## Premise (owner-confirmed; no redeploy)
+
+| Surface | Claimed live tip |
+|---------|------------------|
+| HQ `srv-dbuvlccipgvc73d316ug` | `1768057c` |
+| WR cron `crn-dca5uqek1f9s738t13p0` | `d237e156` |
+| Env | `NOVA_WORK_REVENUE_EVIDENCE_URL` configured |
+
+## Probes (this recheck)
+
+| Check | Result |
+|-------|--------|
+| HQ `/healthz` | 200 staging `synthetic_only=true` |
+| HQ `POST .../work-revenue-evidence` | **422** `query.request` required (expected healthy: **403** signature required) |
+| HQ `GET .../work-revenue-evidence` | 401 auth required (cannot list periods without owner session) |
+| HQ `POST .../unified-command` | 401 (route present; was 404 at prior acceptance) |
+| Growth ops echo | `ops_report_present=false` |
+| Enterprise production_owner | connected `AMICOR-DEFAULT` |
+| Render cron logs | **unavailable** (`RENDER_API_KEY` missing) |
+
+## Accept count
+
+| Metric | Value |
+|--------|-------|
+| Distinct periods with `WR_HQ_EVIDENCE_ACCEPTED` | **0 verified** |
+| Period strings observed | _(none)_ |
+
+## Holds
+
+- TRANSPORTATION **#705** remains **pending**
+- TRANSPORTATION **#706** remains **draft**
+- No HQ/WR redeploy performed; no spend; no credential rotation
+
+## Note on 422
+
+Live POST treats FastAPI `Request` as a missing query field (module uses `from __future__ import annotations` while importing `Request` inside `mount_work_revenue_evidence`). That prevents signature validation and likely blocks autonomous accepts until a non-redeploy-violating fix is approved and Manual Deployed.
+
+Artifact: `/opt/cursor/artifacts/WR_HQ_EVIDENCE_RECHECK/RECHECK_20261216T1041Z.json`

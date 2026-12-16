@@ -74,3 +74,8 @@
 
 - WR: previous tip `5618210b` / pre-#704 `b8806af2`
 - Staging overlay: pre-#13 `2401eb5`; Render rollback baseline noted in overlay `build.sh` (`a5090d16` / `dep-dc31sggn74is73e4bvi0`)
+
+
+## Recheck — 2026-12-16 04:41 CST (timer)
+
+Still **no** two distinct-period `WR_HQ_EVIDENCE_ACCEPTED` verified. HQ `POST .../work-revenue-evidence` now returns **422** (`query.request`) instead of 403; Render logs still unreadable without `RENDER_API_KEY`. #705 pending / #706 draft unchanged. Detail: `evidence/enterprise/WR_HQ_EVIDENCE_ACCEPT_RECHECK_20261216.md`.
