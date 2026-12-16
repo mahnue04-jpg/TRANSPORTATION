@@ -63,6 +63,21 @@ Deploy must set `NOVA_GA_EXPECTED_GIT_COMMIT` to the **full 40-char** tip SHA (e
 | Deployment ID | _(pending — RENDER_API_KEY not available to agent)_ |
 | Live verify | _(pending deploy)_ |
 
+## Live baseline (pre-deploy, America/Chicago)
+
+Service still on tip `9a4a41bff6aa` (owner UI/auth **not** present):
+
+| Path | HTTP |
+|------|-----:|
+| `/api/health/readiness` | 200 (`runtime=receptionist`, `voice_ready=true`) |
+| `/nova/growth` | 404 |
+| `/api/auth/login` | 404 |
+| `/api/auth/me` | 404 |
+| `/api/nova/growth-agent/receptionist/status` | 401 (protected API present) |
+
+PR: https://github.com/mahnue04-jpg/TRANSPORTATION/pull/711  
+Branch HEAD for Manual Deploy pin: `f2c011029613de018c90dfd29b5b698fb0b02cbc`
+
 ## Constraints honored
 
 - No new Render services / Postgres / spend
