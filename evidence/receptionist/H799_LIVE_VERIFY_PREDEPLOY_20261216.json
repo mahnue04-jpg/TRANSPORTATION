@@ -1,0 +1,62 @@
+{
+  "captured_at_chicago": "2026-12-16T02:46:35.762867-06:00",
+  "captured_at_utc": "2026-12-16T08:46:58.470403+00:00",
+  "base": "https://nova-receptionist-staging-h799.onrender.com",
+  "expect_commit": "28a54bafea83cf06f97eaf8f60d5fb395302a583",
+  "results": [
+    {
+      "name": "readiness",
+      "ok": false,
+      "http": 200,
+      "commit": "9a4a41bff6aa",
+      "body": {
+        "status": "ok",
+        "runtime": "receptionist",
+        "commit": "9a4a41bff6aa",
+        "voice_ready": true
+      }
+    },
+    {
+      "name": "owner_ui",
+      "ok": false,
+      "http": 404
+    },
+    {
+      "name": "login_route_present",
+      "ok": false,
+      "http": 404,
+      "snippet": "{\"detail\":\"Not Found\"}"
+    },
+    {
+      "name": "me_auth_required",
+      "ok": false,
+      "http": 404
+    },
+    {
+      "name": "register_restricted",
+      "ok": true,
+      "http": 404
+    },
+    {
+      "name": "protected_status",
+      "ok": true,
+      "http": 401,
+      "snippet": "{\"detail\":\"Authentication required\"}"
+    },
+    {
+      "name": "enterprise_owner",
+      "ok": true,
+      "http": 200,
+      "production_owner": {
+        "connected": true,
+        "matched_code": "AMICOR-DEFAULT",
+        "resolution_source": "health_isf_amicor_code",
+        "organization_id_present": true,
+        "creates_duplicate_org": false,
+        "synthetic_host_separated": null,
+        "policy": "S2S and Enterprise map to existing Health ISF AMICOR-DEFAULT / AMICOR-ISF; staging synthetic_only hosts stay separate from production customer records."
+      }
+    }
+  ],
+  "all_ok": false
+}
