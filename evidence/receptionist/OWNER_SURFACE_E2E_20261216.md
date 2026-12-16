@@ -56,9 +56,9 @@ Deploy must set `NOVA_GA_EXPECTED_GIT_COMMIT` to the **full 40-char** tip SHA (e
 
 | Field | Value |
 |-------|-------|
-| Target tip | _(filled after push)_ |
+| Target tip | `04d6271ab61ef4b802301b71c90acac283447c88` |
 | Branch | `fix/receptionist-owner-surface-20261216` |
-| `NOVA_GA_EXPECTED_GIT_COMMIT` | _(same tip)_ |
+| `NOVA_GA_EXPECTED_GIT_COMMIT` | `04d6271ab61ef4b802301b71c90acac283447c88` |
 | Deployment ID | _(filled after single Manual Deploy)_ |
 | Live verify | _(filled after deploy)_ |
 
