@@ -75,7 +75,12 @@ from app import voice as voice_module             # type: ignore
 from app import responses as responses_module     # type: ignore
 from app import validation as validation_module   # type: ignore
 from app import logging_utils                     # type: ignore
-from app.core.nova import router as nova_router, actions_router as nova_actions_router  # type: ignore
+# Import APIRouter objects from concrete modules — do not use
+# `from app.core.nova import router` (lazy package __getattr__). On Python 3.11
+# that form can bind the submodule module instead of the APIRouter attribute,
+# which breaks app.include_router (no _contains_router).
+from app.core.nova.router import router as nova_router  # type: ignore
+from app.core.nova.actions_router import router as nova_actions_router  # type: ignore
 from app.core.nova.freight.router import router as nova_freight_router  # type: ignore
 from app.core.nova.synapse.router import router as nova_synapse_router
 from app.core.nova.language.router import router as nova_language_router
