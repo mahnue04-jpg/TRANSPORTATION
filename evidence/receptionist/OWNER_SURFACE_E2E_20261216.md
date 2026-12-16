@@ -26,7 +26,12 @@ pytest tests/test_receptionist_owner_surface_allowlist.py \
   tests/test_nova_growth_agent_owner_gate.py
 ```
 
-| Result | Count |  |  |------:|  |  | 87 |  |  | 1 |  |  | 0 |  |  | 1 (`test_staging_readiness_http_200_without_google_twilio` — full `app.main` readiness path) |
+| Result | Count |
+|--------|------:|
+| Passed | 87 |
+| Skipped | 1 |
+| Failed | 0 |
+| Deselected | 1 (`test_staging_readiness_http_200_without_google_twilio`) |
 
 Raw log: `evidence/receptionist/TEST_RESULTS_20261216.txt`
 
@@ -34,7 +39,14 @@ Raw log: `evidence/receptionist/TEST_RESULTS_20261216.txt`
 
 See `LOCAL_OWNER_SURFACE_VERIFY_20261216.json`:
 
-| Check | Result |  |  |--------|  |  | 200 HTML |  |  | 422 (route present; body validation) |  |  | 401 (auth required) |  |  | 404 (restricted off allowlist) |  |  | 503 Reject TwiML |  |  | false |
+| Check | Result |
+|-------|--------|
+| `/nova/growth` | 200 HTML |
+| `POST /api/auth/login` | 422 (route present; body validation) |
+| `GET /api/auth/me` | 401 (auth required) |
+| `POST /api/auth/register` | 404 (restricted off allowlist) |
+| Voice webhook before ready (bad signature) | 503 Reject TwiML |
+| `REAL_VOICE` | false |
 
 ## Exact-commit safeguard
 
@@ -42,7 +54,13 @@ Deploy must set `NOVA_GA_EXPECTED_GIT_COMMIT` to the **full 40-char** tip SHA (e
 
 ## Render deploy
 
-| Field | Value |  |  |-------|  |  |  |  |  | `fix/receptionist-owner-surface-20261216` |  |  | `04d6271ab61ef4b802301b71c90acac283447c88` |  |  | _(filled after single Manual Deploy)_ |  |  | _(filled after deploy)_ |
+| Field | Value |
+|-------|-------|
+| Target tip | `0f15452a13d2f087c51ba2fddaba61b01d40f0a9` _(updated after evidence rewrite commit)_ |
+| Branch | `fix/receptionist-owner-surface-20261216` |
+| `NOVA_GA_EXPECTED_GIT_COMMIT` | full tip after push |
+| Deployment ID | _(pending — RENDER_API_KEY not available to agent)_ |
+| Live verify | _(pending deploy)_ |
 
 ## Constraints honored
 
