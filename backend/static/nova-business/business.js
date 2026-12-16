@@ -64,8 +64,8 @@
     $("login-form").classList.add("hidden");
     var ident = identity();
     $("session-meta").textContent = on
-      ? ((ident && (ident.name || ident.email)) || "Signed in") + " · Mrs. Nova Brain"
-      : "Sign in to use Nova Business.";
+      ? ((ident && (ident.name || ident.email)) || "Signed in") + " · AMICOR AI"
+      : "Sign in to use AMICOR Business.";
   }
   function renderDashboard(data) {
     var pipe = data.pipeline || {};
@@ -119,16 +119,16 @@
   async function refresh() {
     if (!token()) {
       setSignedIn(false);
-      $("brain-output").textContent = "Mrs. Nova Brain is ready when you are signed in.";
+      $("brain-output").textContent = "AMICOR AI is ready when you are signed in.";
       return;
     }
     setSignedIn(true);
     renderDashboard(await api("/api/nova/business/dashboard"));
-    $("brain-output").textContent = "Mrs. Nova Brain is connected to Nova Business OS. AI SUGGESTION is not an official ruling or ledger entry.";
+    $("brain-output").textContent = "AMICOR AI is connected to AMICOR Business OS. AI SUGGESTION is not an official ruling or ledger entry.";
   }
   async function runBrain(action) {
     if (!token()) {
-      showBanner("Sign in to ask Mrs. Nova Brain.");
+      showBanner("Sign in to ask AMICOR AI.");
       $("login-form").classList.remove("hidden");
       return;
     }
@@ -155,7 +155,7 @@
       $("brain-output").appendChild(link);
     });
     $("fact-label").textContent = result.fact_label || "AI SUGGESTION is not accounting or a filing.";
-    showBanner("Mrs. Nova Brain used existing Nova intelligence. Nothing was sent or booked.", true);
+    showBanner("AMICOR AI used existing Nova intelligence. Nothing was sent or booked.", true);
   }
 
   if (session() && session().restore) session().restore();
@@ -264,7 +264,7 @@
           customer_id: state.customerId
         })
       });
-      showBanner("Document link saved. Files stay in Nova Workspace.", true);
+      showBanner("Document link saved. Files stay in AMICOR Workspace.", true);
       await refresh();
     } catch (err) { showBanner(err.message); }
   });
@@ -313,7 +313,7 @@
           opportunity_id: state.opportunityId
         })
       });
-      showBanner("Draft saved in Nova Communications. Nothing was sent.", true);
+      showBanner("Draft saved in AMICOR Communications. Nothing was sent.", true);
       await refresh();
     } catch (err) { showBanner(err.message); }
   });
@@ -346,7 +346,7 @@
       });
     }
     await refresh();
-    showBanner("Signed in. Nova Business OS is available.", true);
+    showBanner("Signed in. AMICOR Business OS is available.", true);
   });
   $("sign-out").addEventListener("click", async function () {
     if (session() && session().logout) await session().logout();

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 for (const page of ['workspace', 'business']) {
-  test(page + ' displays discovery provenance and safe source links after Ask Nova', async () => {
+  test(page + ' displays discovery provenance and safe source links after Ask AMICOR AI', async () => {
     const source = fs.readFileSync(__dirname + '/../nova-' + page + '/' + page + '.js', 'utf8');
     const handler = source.slice(source.indexOf('  async function runBrain('), source.indexOf('\n  if (session()'));
     const elements = new Map();

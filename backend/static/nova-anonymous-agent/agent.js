@@ -13,7 +13,7 @@
     if(inside) inside.classList.toggle("hidden",!signedIn);
     if(signedIn){
       var name=document.getElementById("agent-account-name");
-      if(name) name.textContent="Signed in as "+(ident.name||ident.email||"AMICOR Nova customer");
+      if(name) name.textContent="Signed in as "+(ident.name||ident.email||"AMICOR AI customer");
     }
   }
   refreshAccountState();

@@ -1,9 +1,13 @@
 const PRODUCTS = new Set([
-  "Business Services", "Ask Nova", "Nova Operations Agent", "Nova Creative Studio",
-  "Nova Casting & Auditions", "Nova Snap", "Work & Revenue", "Nova Today",
+  "Business Services",
+  "Ask AMICOR AI", "AMICOR Operations Agent", "AMICOR Creative Studio",
+  "AMICOR Casting & Auditions", "AMICOR Snap", "Work & Revenue", "AMICOR Today",
   "AMICOR Health", "AMICOR Delivery",
   "Lifesaver AI Care Cloud", "Home Hub", "AMICOR Farm App", "Partnership", "Other",
-  "VoiceLedger Pro", "CFSS Budget Co-Pilot", "Nova Growth Agent",
+  "VoiceLedger Pro", "CFSS Budget Co-Pilot", "AMICOR Growth Agent",
+  // Legacy Nova inquiry strings (pre–2026-12-14).
+  "Ask Nova", "Nova Operations Agent", "Nova Creative Studio",
+  "Nova Casting & Auditions", "Nova Snap", "Nova Today", "Nova Growth Agent",
   "Autonomous Operations Agent", "AMICOR Nova Work & Revenue", "AMICOR Nova Today",
   "AMICOR Nova Create", "AMICOR Deliver",
 ]);

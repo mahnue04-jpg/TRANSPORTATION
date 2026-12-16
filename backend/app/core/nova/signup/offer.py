@@ -1,4 +1,4 @@
-"""Approved AMICOR Nova founding-customer offer. $29 is not part of this path."""
+"""Approved AMICOR AI founding-customer offer. $29 is not part of this path."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta
@@ -15,8 +15,8 @@ REJECTED_UNIT_AMOUNTS = (2900,)
 
 FOUNDING_PRICE_LOOKUP = "nova_saas_founding_monthly"
 STANDARD_PRICE_LOOKUP = "nova_saas_standard_monthly"
-FOUNDING_PRODUCT_NAME = "AMICOR Nova Founding Customer"
-STANDARD_PRODUCT_NAME = "AMICOR Nova"
+FOUNDING_PRODUCT_NAME = "AMICOR AI Founding Customer"
+STANDARD_PRODUCT_NAME = "AMICOR AI"
 PRODUCT_METADATA = {"nova_product": "nova_saas"}
 
 FOUNDING_COPY = (
@@ -38,7 +38,7 @@ def public_offer(*, occupied: int) -> dict[str, Any]:
     remaining = founding_remaining(occupied)
     available = remaining > 0
     return {
-        "product": "AMICOR Nova",
+        "product": "AMICOR AI",
         "intro_days": INTRO_DAYS,
         "founding_cap": FOUNDING_CAP,
         "founding_slots_remaining": remaining,

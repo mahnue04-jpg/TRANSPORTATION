@@ -64,8 +64,8 @@
     $("login-form").classList.add("hidden");
     var ident = identity();
     $("session-meta").textContent = on
-      ? ((ident && (ident.name || ident.email)) || "Signed in") + " · Mrs. Nova Brain"
-      : "Sign in to use Nova Communications.";
+      ? ((ident && (ident.name || ident.email)) || "Signed in") + " · AMICOR AI"
+      : "Sign in to use AMICOR Communications.";
   }
   function renderDashboard(data) {
     $("inbox-list").innerHTML = listHtml(data.inbox, "No messages yet.", function (row) {
@@ -104,16 +104,16 @@
   async function refresh() {
     if (!token()) {
       setSignedIn(false);
-      $("brain-output").textContent = "Mrs. Nova Brain is ready when you are signed in.";
+      $("brain-output").textContent = "AMICOR AI is ready when you are signed in.";
       return;
     }
     setSignedIn(true);
     renderDashboard(await api("/api/nova/communications/dashboard"));
-    $("brain-output").textContent = "Mrs. Nova Brain is connected to Nova Communications.";
+    $("brain-output").textContent = "AMICOR AI is connected to AMICOR Communications.";
   }
   async function runBrain(action, question) {
     if (!token()) {
-      showBanner("Sign in to ask Mrs. Nova Brain.");
+      showBanner("Sign in to ask AMICOR AI.");
       $("login-form").classList.remove("hidden");
       return;
     }
@@ -128,9 +128,9 @@
     });
     await refresh();
 
-    $("brain-output").textContent = (result.fact_label || "AI SUGGESTION") + "\n\n" + (result.answer || "No response from Mrs. Nova Brain.");
+    $("brain-output").textContent = (result.fact_label || "AI SUGGESTION") + "\n\n" + (result.answer || "No response from AMICOR AI.");
     if (result.draft) showBanner("Draft saved. Nothing was sent.", true);
-    else showBanner("Mrs. Nova Brain used existing Nova intelligence APIs.", true);
+    else showBanner("AMICOR AI used existing Nova intelligence APIs.", true);
   }
   function speakText(text) {
     if (window.AmiCorHumanVoice && window.AmiCorHumanVoice.createEngine) {
@@ -276,7 +276,7 @@
       });
     }
     await refresh();
-    showBanner("Signed in. Nova Communications is available.", true);
+    showBanner("Signed in. AMICOR Communications is available.", true);
   });
   $("sign-out").addEventListener("click", async function () {
     if (session() && session().logout) await session().logout();

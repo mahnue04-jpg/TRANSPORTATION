@@ -1,4 +1,4 @@
-"""Nova Core Phase 1: Nova Home shell. Does not unfreeze Freight, Delivery, or Health."""
+"""Nova Core Phase 1: AMICOR Home shell. Does not unfreeze Freight, Delivery, or Health."""
 from __future__ import annotations
 
 from datetime import date
@@ -58,8 +58,8 @@ def test_nova_home_route_loads(client: TestClient) -> None:
     for path in ("/nova", "/nova/", "/nova/home"):
         response = client.get(path)
         assert response.status_code == 200, path
-        assert "AMICOR NOVA" in response.text
-        assert "Mrs. Nova Brain" in response.text
+        assert "AMICOR AI" in response.text
+        assert "AMICOR AI" in response.text
         assert "Search the world, your work, or ask Nova." in response.text
         assert "Let's make today count." in response.text
         assert "ops-shell.js" not in response.text
@@ -75,7 +75,7 @@ def test_nova_home_signed_out_shows_create_account() -> None:
 def test_nova_home_signed_out_does_not_expose_protected_brain(client: TestClient) -> None:
     page = client.get("/nova")
     assert page.status_code == 200
-    assert "Sign in to ask Mrs. Nova Brain." in page.text
+    assert "Sign in to ask AMICOR AI." in page.text
     denied = client.post("/api/nova/ask", json={"question": "What should I do next?", "mode": "founder_advisor"})
     assert denied.status_code == 401
     status = client.get("/api/nova/status")
@@ -96,7 +96,7 @@ def test_nova_home_authenticated_mrs_nova_brain(client: TestClient) -> None:
     assert payload["answer"]
     assert "/api/nova/today/ask" in HOME_JS
     assert '"/api/nova/ask"' not in HOME_JS
-    assert "Mrs. Nova Brain" in HOME_HTML
+    assert "AMICOR AI" in HOME_HTML
     assert "Mr. Nova" not in HOME_HTML
     assert "second assistant" not in HOME_JS.lower()
 
@@ -115,7 +115,7 @@ def test_nova_home_destination_links() -> None:
         assert f'data-destination="{destination}"' not in HOME_HTML
     assert HOME_HTML.count('data-paid-nova="true"') >= 4
     assert 'data-destination="marketplace"' not in HOME_HTML
-    assert "Marketplace purchases are not included in an AMICOR Nova subscription." not in HOME_HTML
+    assert "Marketplace purchases are not included in an AMICOR AI subscription." not in HOME_HTML
     assert "/api/nova/signup/me/access" in HOME_JS
     assert "nova_saas_customer" in HOME_JS
     assert 'data-later="true"' not in HOME_HTML
@@ -172,7 +172,7 @@ def test_nova_home_today_count_auth_fallback_and_isolation(client: TestClient) -
 def test_nova_home_search_handoff(client: TestClient) -> None:
     assert "/api/search" in HOME_JS
     assert "tavily" not in HOME_JS.lower()
-    search = client.get("/api/search", params={"query": "AMICOR Nova", "max_results": 2})
+    search = client.get("/api/search", params={"query": "AMICOR AI", "max_results": 2})
     assert search.status_code == 200, search.text
     body = search.json()
     assert "status" in body
@@ -198,11 +198,11 @@ def test_nova_home_product_isolation(client: TestClient) -> None:
     after = _counts()
 
     assert home.status_code == 200
-    assert "AMICOR NOVA" in home.text
+    assert "AMICOR AI" in home.text
     assert "New Freight Request" not in home.text
     assert freight.status_code == 200
     assert "Freight / Logistics" in freight.text or "New Freight Request" in freight.text
-    assert "Mrs. Nova Brain" not in FREIGHT_HTML or "nova-home" not in FREIGHT_HTML
+    assert "AMICOR AI" not in FREIGHT_HTML or "nova-home" not in FREIGHT_HTML
     assert delivery.status_code == 200
     assert "AMICOR Delivery" in delivery.text
     assert "nova-home/home.js" not in delivery.text

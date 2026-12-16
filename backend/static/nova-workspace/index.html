@@ -4,7 +4,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1, viewport-fit=cover" name="viewport"/>
-<title>AMICOR Nova Workspace</title>
+<title>AMICOR AI Workspace</title>
 <link href="/static/branding/favicon.ico" rel="icon" sizes="any"/>
 <link href="/static/branding/brand.css" rel="stylesheet"/>
 <link href="/static/nova-workspace/workspace.css" rel="stylesheet"/>
@@ -14,12 +14,12 @@
 <div class="amicor-brand-lockup">
 <img alt="AMICOR" class="amicor-logo-full" src="/static/branding/amicor-logo-full.png"/>
 <div>
-<p class="brand-kicker">AMICOR NOVA</p>
-<h1 data-nova-i18n="Nova Workspace">Nova Workspace</h1>
+<p class="brand-kicker">AMICOR AI</p>
+<h1 data-nova-i18n="AMICOR Workspace">AMICOR Workspace</h1>
 </div>
 </div>
 <nav aria-label="Nova destinations" class="ws-nav" data-nova-label="Nova destinations">
-<a data-nova-i18n="Nova Home" href="/nova">Nova Home</a>
+<a data-nova-i18n="AMICOR Home" href="/nova">AMICOR Home</a>
 <a data-nova-i18n="Today" href="/nova/today">Today</a>
 <a aria-current="page" data-nova-i18n="Workspace" href="/nova/workspace">Workspace</a>
 <a data-nova-i18n="Synapse · Video meetings" href="/nova/synapse">Synapse · Video meetings</a>
@@ -42,24 +42,24 @@
 <p class="hint" data-nova-i18n="Change the Workspace interface and default answer language. Saved documents keep their original wording.">Change the Workspace interface and default answer language. Saved documents keep their original wording.</p>
 </section>
 <div class="banner hidden" id="banner"></div>
-<section aria-label="AMICOR Nova demo" class="brain-card" data-nova-label="AMICOR Nova demo"><h2 data-nova-i18n="AMICOR Nova master demo">AMICOR Nova master demo</h2><p class="hint" data-nova-i18n="Use the 60-second demo as the standard product overview for prospects, partners, applications, and outreach.">Use the 60-second demo as the standard product overview for prospects, partners, applications, and outreach.</p><div class="command-actions"><a class="button" data-nova-i18n="Watch 60-second demo" href="/nova/one-minute-demo">Watch 60-second demo</a></div></section>
-<section aria-label="Workspace search and Mrs. Nova Brain" class="command-card" data-nova-label="Workspace search and Mrs. Nova Brain" id="workspace-command">
+<section aria-label="AMICOR AI demo" class="brain-card" data-nova-label="AMICOR AI demo"><h2 data-nova-i18n="AMICOR AI master demo">AMICOR AI master demo</h2><p class="hint" data-nova-i18n="Use the 60-second demo as the standard product overview for prospects, partners, applications, and outreach.">Use the 60-second demo as the standard product overview for prospects, partners, applications, and outreach.</p><div class="command-actions"><a class="button" data-nova-i18n="Watch 60-second demo" href="/nova/one-minute-demo">Watch 60-second demo</a></div></section>
+<section aria-label="Workspace search and AMICOR AI" class="command-card" data-nova-label="Workspace search and AMICOR AI" id="workspace-command">
 <p id="selected-project" role="status"><span data-nova-i18n="All workspace projects · Select a project below to work on it.">All workspace projects · Select a project below to work on it.</span></p>
 <form id="workspace-search-form">
-<label class="sr-only" data-nova-i18n="Search Nova Workspace" for="workspace-search">Search Nova Workspace</label>
-<input data-nova-placeholder="Search projects, files, and prior Nova work" id="workspace-search" placeholder="Search projects, files, and prior Nova work" type="search"/>
+<label class="sr-only" data-nova-i18n="Search AMICOR Workspace" for="workspace-search">Search AMICOR Workspace</label>
+<input data-nova-placeholder="Search projects, files, and prior AMICOR AI work" id="workspace-search" placeholder="Search projects, files, and prior AMICOR AI work" type="search"/>
 <button data-nova-i18n="Search workspace" type="submit">Search workspace</button>
 </form>
 <form class="ask-row" id="ask-form">
-<label class="sr-only" data-nova-i18n="Ask Mrs. Nova Brain" for="ask-input">Ask Mrs. Nova Brain</label>
-<textarea data-nova-placeholder="Ask Mrs. Nova Brain about this workspace" id="ask-input" maxlength="4000" placeholder="Ask Mrs. Nova Brain about this workspace" rows="4"></textarea>
-<button data-nova-i18n="Ask Nova" type="submit">Ask Nova</button>
+<label class="sr-only" data-nova-i18n="Ask AMICOR AI" for="ask-input">Ask AMICOR AI</label>
+<textarea data-nova-placeholder="Ask AMICOR AI about this workspace" id="ask-input" maxlength="4000" placeholder="Ask AMICOR AI about this workspace" rows="4"></textarea>
+<button data-nova-i18n="Ask AMICOR AI" type="submit">Ask AMICOR AI</button>
 </form>
 <label data-nova-i18n="Answer and speech language" for="answer-language">Answer and speech language</label>
 <select id="answer-language"><option value="en">English</option><option value="so">Af-Soomaali</option><option value="ar">العربية</option><option value="fr">Français</option><option value="es">Español</option><option value="bilingual">English + Af-Soomaali</option></select>
-<p class="hint" id="language-help"><span data-nova-i18n="Type or record in your selected language. Ask Nova to translate pasted text. Somali speech is experimental; review its pronunciation and transcript.">Type or record in your selected language. Ask Nova to translate pasted text. Somali speech is experimental; review its pronunciation and transcript.</span></p>
+<p class="hint" id="language-help"><span data-nova-i18n="Type or record in your selected language. Ask AMICOR AI to translate pasted text. Somali speech is experimental; review its pronunciation and transcript.">Type or record in your selected language. Ask AMICOR AI to translate pasted text. Somali speech is experimental; review its pronunciation and transcript.</span></p>
 <div class="command-actions"><button class="secondary" id="record-somali" type="button"><span data-nova-i18n="Record speech">Record speech</span></button><button class="secondary" disabled="" id="finish-somali" type="button"><span data-nova-i18n="Finish and show text">Finish and show text</span></button></div>
-<p class="hint" id="recording-status" role="status"><span data-nova-i18n="Keep speaking through pauses. Press Finish when done, review the text, then press Ask Nova. Audio is processed by the speech service and is not saved in this Workspace.">Keep speaking through pauses. Press Finish when done, review the text, then press Ask Nova. Audio is processed by the speech service and is not saved in this Workspace.</span></p>
+<p class="hint" id="recording-status" role="status"><span data-nova-i18n="Keep speaking through pauses. Press Finish when done, review the text, then press Ask AMICOR AI. Audio is processed by the speech service and is not saved in this Workspace.">Keep speaking through pauses. Press Finish when done, review the text, then press Ask AMICOR AI. Audio is processed by the speech service and is not saved in this Workspace.</span></p>
 <div class="command-actions">
 <button class="secondary" data-brain="continue" data-nova-i18n="Continue work" type="button">Continue work</button>
 <button class="secondary" data-brain="summarize" data-nova-i18n="Summarize project" type="button">Summarize project</button>
@@ -68,7 +68,7 @@
 <button class="secondary" data-brain="explain_changed" data-nova-i18n="Explain what changed" type="button">Explain what changed</button>
 <button class="secondary" data-brain="next_action" data-nova-i18n="Suggest next action" type="button">Suggest next action</button>
 </div>
-<p class="hint" id="session-meta"><span data-nova-i18n="Sign in to use Nova Workspace.">Sign in to use Nova Workspace.</span></p>
+<p class="hint" id="session-meta"><span data-nova-i18n="Sign in to use AMICOR Workspace.">Sign in to use AMICOR Workspace.</span></p>
 <div class="command-actions">
 <button class="secondary" id="sign-in-toggle" type="button"><span data-nova-i18n="Sign in">Sign in</span></button>
 <button class="secondary hidden" id="sign-out" type="button"><span data-nova-i18n="Sign out">Sign out</span></button>
@@ -79,10 +79,10 @@
 <button data-nova-i18n="Sign in" type="submit">Sign in</button>
 </form>
 </section>
-<section aria-label="Mrs. Nova Brain" class="brain-card" data-nova-label="Mrs. Nova Brain">
-<h2>Mrs. Nova Brain</h2>
-<pre id="brain-output"><span data-nova-i18n="Mrs. Nova Brain is ready when you are signed in.">Mrs. Nova Brain is ready when you are signed in.</span></pre>
-<audio aria-label="Nova spoken answer" class="hidden" controls="" data-nova-label="Nova spoken answer" id="workspace-audio"></audio>
+<section aria-label="AMICOR AI" class="brain-card" data-nova-label="AMICOR AI">
+<h2>AMICOR AI</h2>
+<pre id="brain-output"><span data-nova-i18n="AMICOR AI is ready when you are signed in.">AMICOR AI is ready when you are signed in.</span></pre>
+<audio aria-label="AMICOR AI spoken answer" class="hidden" controls="" data-nova-label="AMICOR AI spoken answer" id="workspace-audio"></audio>
 <p class="hint" id="speech-status" role="status"><span data-nova-i18n="Voice is AI-generated. Press Read aloud to hear the answer.">Voice is AI-generated. Press Read aloud to hear the answer.</span></p>
 <p class="hint" id="trust-labels"><span data-nova-i18n="Trust labels: VERIFIED DATA · USER-SAVED INFORMATION · AI SUGGESTION">Trust labels: VERIFIED DATA · USER-SAVED INFORMATION · AI SUGGESTION</span></p>
 </section>
@@ -145,7 +145,7 @@
 </article>
 <article class="card">
 <h2 data-nova-i18n="Assistant history">Assistant history</h2>
-<p class="hint" data-nova-i18n="Saved Nova Workspace messages you can reopen.">Saved Nova Workspace messages you can reopen.</p>
+<p class="hint" data-nova-i18n="Saved AMICOR Workspace messages you can reopen.">Saved AMICOR Workspace messages you can reopen.</p>
 <div id="assistant-history"><span data-nova-i18n="No assistant history loaded.">No assistant history loaded.</span></div>
 </article>
 </section>

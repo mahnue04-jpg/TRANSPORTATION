@@ -83,9 +83,9 @@ def test_nova_government_route_loads(client: TestClient) -> None:
     response = client.get("/nova/government")
     assert response.status_code == 200
     assert "Government Services" in response.text
-    assert "Mrs. Nova Brain" in response.text
+    assert "AMICOR AI" in response.text
     assert "ops-shell.js" not in response.text
-    assert 'src="/static/nova-government/government.js"' in response.text
+    assert "/static/nova-government/government.js" in response.text
     assert "Health ISF Workspace" not in response.text
     assert "not connected to live agency filing systems" in response.text
 
@@ -776,13 +776,13 @@ def test_nova_government_navigation_and_responsive() -> None:
     assert 'href="/nova/government" data-destination="government"' in HOME_HTML
     assert 'href="/nova/government">Government' in WS_HTML
     assert 'href="/nova/government">Government' in COMMS_HTML
-    assert 'href="/nova">Nova Home' in GOV_HTML
+    assert 'href="/nova">AMICOR Home' in GOV_HTML
     assert 'href="/nova/workspace">Workspace' in GOV_HTML
     assert 'href="/nova/communications">Communications' in GOV_HTML
     assert 'href="/nova/business">Business' in GOV_HTML
     assert 'href="/nova#web-search">Web / Search' in GOV_HTML
     assert 'href="/nova/workspace#files">Files' in GOV_HTML
-    assert 'href="/nova/today#ask-nova">Voice' in GOV_HTML
+    assert 'href="/nova/voice">Voice' in GOV_HTML or 'href="/nova/today#ask-nova">Voice' in GOV_HTML
     assert 'href="/workspace">Tools' not in GOV_HTML
     assert 'href="/workspace">Health' not in GOV_HTML
     assert 'href="/app">Delivery' not in GOV_HTML

@@ -85,7 +85,7 @@ def is_nova_saas_customer_org(db, organization_id: str | None) -> bool:
 
 
 def migrate_legacy_free_tenant(db, tenant) -> bool:
-    """Move pre-launch permanent-free Nova accounts onto the unified 7-day no-card trial."""
+    """Move pre-launch permanent-free AMICOR AI accounts onto the unified 7-day no-card trial."""
     if tenant is None or str(tenant.subscription_status or "").lower() != "free":
         return False
     from app.core.nova.signup.models import NovaSignupAccount
@@ -174,23 +174,23 @@ class NovaCustomerProductGuardMiddleware(BaseHTTPMiddleware):
                     status_code=403,
                     content={
                         "detail": (
-                            "Your 7-day AMICOR Nova trial has ended. "
-                            "Your account and prior work remain available to review; upgrade to continue new Nova work."
+                            "Your 7-day AMICOR AI trial has ended. "
+                            "Your account and prior work remain available to review; upgrade to continue new AMICOR AI work."
                         )
                     },
                 )
         if global_block:
             return JSONResponse(
                 status_code=403,
-                content={"detail": "Nova customer access is limited to AMICOR Nova."},
+                content={"detail": "AMICOR AI customer access is limited to AMICOR AI products."},
             )
         if free_candidate and str(tenant.subscription_status or "").lower() == "free":
             return JSONResponse(
                 status_code=403,
                 content={
                     "detail": (
-                        "This module is available on paid AMICOR Nova plans. "
-                        "Free accounts include Ask Nova, Today, Workspace, and live search."
+                        "This module is available on paid AMICOR AI plans. "
+                        "Free accounts include Ask AMICOR AI, Today, Workspace, and live search."
                     )
                 },
             )

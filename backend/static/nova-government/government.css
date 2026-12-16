@@ -177,7 +177,7 @@ button {
 }
 
 
-/* Government command center: keep Search, Ask Nova, and quick tools visually separate. */
+/* Government command center: keep Search, Ask AMICOR AI, and quick tools visually separate. */
 .command-heading { margin: 18px 0 4px; font-size: 1.05rem; }
 .command-divider { border-top: 1px solid var(--nova-line); margin: 18px 0 4px; }
 .inline-results {

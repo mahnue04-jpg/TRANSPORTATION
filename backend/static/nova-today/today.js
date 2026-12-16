@@ -181,8 +181,8 @@
     $("login-form").classList.add("hidden");
     var ident = identity();
     $("session-meta").textContent = on
-      ? ((ident && (ident.name || ident.email)) || "Signed in") + " · Mrs. Nova Brain"
-      : "Sign in to use Nova Today.";
+      ? ((ident && (ident.name || ident.email)) || "Signed in") + " · AMICOR AI"
+      : "Sign in to use AMICOR Today.";
   }
   var selectedActionId = "";
   var selectedSourceRefId = "";
@@ -330,7 +330,7 @@
     var specs = [
       { key: "health", label: "AMICOR Health", metric: "Active rides", href: "/workspace", open: "Open Health" },
       { key: "delivery", label: "AMICOR Delivery", metric: "Open requests", href: "/app", open: "Open Delivery" },
-      { key: "freight", label: "AMICOR Nova Freight", metric: "Active shipments", href: "/nova/freight", open: "Open Freight" }
+      { key: "freight", label: "AMICOR AI Freight", metric: "Active shipments", href: "/nova/freight", open: "Open Freight" }
     ];
     var byKey = {};
     (cards || []).forEach(function (row) {
@@ -609,14 +609,14 @@
 
   async function refresh() {
     if (!token()) {
-      $("brain-output").textContent = "Mrs. Nova Brain is ready when you are signed in.";
+      $("brain-output").textContent = "AMICOR AI is ready when you are signed in.";
       setSignedIn(false);
       return;
     }
     var dash = await api("/api/nova/today/dashboard");
     setSignedIn(true);
     if ($("brain-output") && String($("brain-output").textContent || "").indexOf("when you are signed in") !== -1) {
-      $("brain-output").textContent = "Mrs. Nova Brain is ready. Ask a question below.";
+      $("brain-output").textContent = "AMICOR AI is ready. Ask a question below.";
     }
     await applyProductAccess();
     renderList("attention-box", dash.attention_now, "Nothing needs attention now. No real items were invented.");
@@ -696,7 +696,7 @@
   async function runBrain(event) {
     event.preventDefault();
     if (!token()) {
-      showBanner("Sign in to ask Mrs. Nova Brain.");
+      showBanner("Sign in to ask AMICOR AI.");
       $("login-form").classList.remove("hidden");
       return;
     }
@@ -713,13 +713,13 @@
         source_ref_id: selectedSourceRefId || null
       })
     });
-    var answer = result.answer || "No response from Mrs. Nova Brain.";
+    var answer = result.answer || "No response from AMICOR AI.";
     $("brain-output").textContent = (result.fact_label || "AI SUGGESTION") + "\n\n" + answer;
     renderBrainSources(result.sources || [], result.source_href || "");
     $("ask-input").value = "";
     $("ask-input").focus();
     speakNova(answer);
-    showBanner("Mrs. Nova Brain answered. Nothing was sent or filed.", true);
+    showBanner("AMICOR AI answered. Nothing was sent or filed.", true);
     await refresh();
   }
   async function decide(actionId, kind) {
@@ -821,7 +821,7 @@
       }
       return refresh();
     }).then(function () {
-      showBanner("Signed in. Mrs. Nova Brain is available.", true);
+      showBanner("Signed in. AMICOR AI is available.", true);
     }).catch(function (err) {
       showBanner(err.message || String(err));
     });

@@ -333,10 +333,10 @@ def test_generation_quality_amicor_tiktok_contract():
     """AMICOR example: natural copy, no topic paste, useful hashtags, brand casing."""
     from app.core.nova.creative_studio.generation import assemble_short_video, generate_content_pack
 
-    topic = "How AMICOR Nova helps small business owners save time and get work done with AI"
+    topic = "How AMICOR AI helps small business owners save time and get work done with AI"
     audience = "small business owners"
     tone = "professional and friendly"
-    cta = "Learn more about AMICOR Nova"
+    cta = "Learn more about AMICOR AI"
     pack = generate_content_pack(
         topic=topic,
         audience=audience,
@@ -422,14 +422,14 @@ def test_generation_quality_amicor_tiktok_contract():
 def test_linkedin_copy_is_more_professional_than_tiktok():
     from app.core.nova.creative_studio.generation import generate_content_pack
 
-    topic = "How AMICOR Nova helps small business owners save time and get work done with AI"
+    topic = "How AMICOR AI helps small business owners save time and get work done with AI"
     tiktok = generate_content_pack(
         topic=topic,
         audience="small business owners",
         objective="awareness",
         tone="professional and friendly",
         platform="TikTok",
-        cta="Learn more about AMICOR Nova",
+        cta="Learn more about AMICOR AI",
         duration_target=30,
     )
     linkedin = generate_content_pack(
@@ -438,7 +438,7 @@ def test_linkedin_copy_is_more_professional_than_tiktok():
         objective="awareness",
         tone="professional and friendly",
         platform="LinkedIn",
-        cta="Learn more about AMICOR Nova",
+        cta="Learn more about AMICOR AI",
         duration_target=30,
     )
     assert tiktok["hook"].startswith("What if")
@@ -504,8 +504,8 @@ def test_generate_actions_http_contracts(client: TestClient):
         headers=headers,
         json={
             "project_id": project_id,
-            "topic": "How AMICOR Nova helps small business owners save time and get work done with AI",
-            "cta": "Learn more about AMICOR Nova",
+            "topic": "How AMICOR AI helps small business owners save time and get work done with AI",
+            "cta": "Learn more about AMICOR AI",
             "style": "Modern, professional, energetic",
         },
     )
@@ -648,7 +648,7 @@ def test_db_project_brief_brand_asset_scene_job_persistence_and_restart():
             {
                 "business_name": "AMICOR",
                 "tagline": "Owner-controlled AI",
-                "preferred_cta": "Learn more about AMICOR Nova",
+                "preferred_cta": "Learn more about AMICOR AI",
                 "target_audience": "small business owners",
             },
         )
@@ -669,8 +669,8 @@ def test_db_project_brief_brand_asset_scene_job_persistence_and_restart():
             "owner-persist",
             {
                 "project_id": project_id,
-                "topic": "How AMICOR Nova helps small business owners save time and get work done with AI",
-                "cta": "Learn more about AMICOR Nova",
+                "topic": "How AMICOR AI helps small business owners save time and get work done with AI",
+                "cta": "Learn more about AMICOR AI",
                 "style": "Modern, professional, energetic",
             },
         )
@@ -803,13 +803,13 @@ def test_brand_safe_image_prompt_and_aspect_selector_static_contract() -> None:
     from app.core.nova.creative_studio.generation import generate_content_pack
 
     pack = generate_content_pack(
-        topic="AMICOR Nova helping small business owners organize work with AI",
+        topic="AMICOR AI helping small business owners organize work with AI",
         audience="small business owners",
         objective="awareness",
         tone="professional and modern",
         platform="Instagram",
-        cta="Learn more about AMICOR Nova",
-        brand_name="AMICOR Nova",
+        cta="Learn more about AMICOR AI",
+        brand_name="AMICOR AI",
     )
     prompt = pack["image_prompt"].lower()
     assert "do not include any brand name, company name, logo, wordmark" in prompt
@@ -833,16 +833,16 @@ def test_brand_safe_image_prompt_excludes_model_brand_text() -> None:
     from app.core.nova.creative_studio.generation import generate_content_pack
 
     pack = generate_content_pack(
-        topic="AMICOR Nova helping small business owners organize work with AI",
+        topic="AMICOR AI helping small business owners organize work with AI",
         audience="small business owners",
         objective="awareness",
         tone="professional and friendly",
         platform="Instagram",
-        cta="Learn more about AMICOR Nova",
-        brand_name="AMICOR Nova",
+        cta="Learn more about AMICOR AI",
+        brand_name="AMICOR AI",
     )
     prompt = pack["image_prompt"]
-    assert "brand 'AMICOR Nova'" not in prompt
+    assert "brand 'AMICOR AI'" not in prompt
     assert "specifically do not render the words AMICOR or Nova" in prompt
     assert "no text or objects" in prompt
 
@@ -915,7 +915,7 @@ def test_did_talking_presenter_provider_success(monkeypatch, tmp_path):
     monkeypatch.setattr(providers.time, "sleep", lambda *_: None)
     result = provider.generate(
         presenter_image_url="https://example.invalid/presenter.png",
-        script="AMICOR Nova helps with research & reports <for review>. AMICOR prepares drafts.",
+        script="AMICOR AI helps with research & reports <for review>. AMICOR prepares drafts.",
     )
     assert result["status"] == "GENERATED"
     assert result["asset_generated"] is True
@@ -928,7 +928,8 @@ def test_did_talking_presenter_provider_success(monkeypatch, tmp_path):
         "voice_config": {"rate": "0.92"},
     }
     assert post_payload["script"]["ssml"] is True
-    assert "AH-mih-kor Nova" in post_payload["script"]["input"]
+    assert 'alias="AH-mih-kor"' in post_payload["script"]["input"]
+    assert "AMICOR" in post_payload["script"]["input"]
     assert "AM ih core" not in post_payload["script"]["input"]
     from xml.etree import ElementTree
     markup = ElementTree.fromstring("<speak>" + post_payload["script"]["input"] + "</speak>")
@@ -1035,7 +1036,7 @@ def test_brand_defaults_and_production_presets_static_contract() -> None:
     assert '<option value="16:9">16:9 · YouTube / web / demo</option>' in html
     assert '<option value="coral" selected>Coral · clear female voice</option>' in html
     assert "Photorealistic full-body, head-to-toe view" in html
-    assert "Meet AMICOR Nova, your AI operations workspace" in html
+    assert "Meet AMICOR AI, your AI operations workspace" in html
     assert 'id="reset-project-media"' in html
     assert "Clear all generated media from this project" in html
     assert "assetTypeLabel" in js
@@ -1047,9 +1048,9 @@ def test_brand_defaults_and_production_presets_static_contract() -> None:
     assert 'value="social_square"' in html
     assert 'value="youtube_web"' in html
 
-    assert 'business_name: "AMICOR Nova"' in js
+    assert 'business_name: "AMICOR AI"' in js
     assert 'tagline: "AI help for everyday business operations"' in js
-    assert 'preferred_cta: "Visit getamicor.com to explore AMICOR Nova."' in js
+    assert 'preferred_cta: "Visit getamicor.com to explore AMICOR AI."' in js
     assert "applyAmicorBrandDefaults" in js
     assert "applyProductionPreset" in js
     assert 'imageAspect.value = "9:16"' in js
@@ -1065,14 +1066,14 @@ def test_export_includes_social_media_production_package() -> None:
     payload = {
         "project": {"title": "Promo", "platform": "YouTube", "status": "ACTIVE"},
         "brief": {"cta": "Start free today"},
-        "brand": {"business_name": "AMICOR Nova"},
+        "brand": {"business_name": "AMICOR AI"},
         "scenes": [],
         "assets": [
             {"id": "img1", "kind": "image", "title": "Artwork", "status": "GENERATED", "url": "/media/art.png", "metadata": {}},
             {"id": "aud1", "kind": "audio", "title": "Voice", "status": "GENERATED", "url": "/media/voice.mp3", "metadata": {}},
             {"id": "cap1", "kind": "caption", "title": "Caption", "status": "GENERATED", "content": "Save time. Stay in control.", "metadata": {}},
             {"id": "tag1", "kind": "hashtags", "title": "Tags", "status": "GENERATED", "content": "#AMICOR #AI", "metadata": {}},
-            {"id": "vid1", "kind": "video", "title": "Final AMICOR Nova promo", "status": "GENERATED", "url": "/media/final.mp4", "metadata": {
+            {"id": "vid1", "kind": "video", "title": "Final AMICOR AI promo", "status": "GENERATED", "url": "/media/final.mp4", "metadata": {
                 "final_promo": True,
                 "captions_burned_in": True,
                 "commercial_slideshow": False,
@@ -1356,7 +1357,7 @@ def test_body_presenter_reuses_generated_motion_before_lipsync(monkeypatch):
     result = studio_router.prepare_talking_presenter_preview(
         project["id"],
         studio_router.PresenterIn(
-            script="Welcome to AMICOR Nova.",
+            script="Welcome to AMICOR AI.",
             presenter_mode="full_body",
             motion_style="friendly_explainer",
             framing="full_frame",
@@ -1602,8 +1603,8 @@ def test_final_promo_reuses_publish_ready_presenter_without_encoder(monkeypatch,
         heading="Demo",
         description="Demo",
         visual_prompt="Demo scene",
-        voiceover_text="Welcome to AMICOR Nova.",
-        subtitle_text="Welcome to AMICOR Nova.",
+        voiceover_text="Welcome to AMICOR AI.",
+        subtitle_text="Welcome to AMICOR AI.",
         duration_seconds=5.0,
     ))
     media = tmp_path / "presenter.mp4"
@@ -1614,7 +1615,7 @@ def test_final_promo_reuses_publish_ready_presenter_without_encoder(monkeypatch,
         owner_id=owner,
         kind="presenter_video",
         title="Genova presenter",
-        content="Welcome to AMICOR Nova.",
+        content="Welcome to AMICOR AI.",
         status="GENERATED",
         url="/media/nova-creative/presenter.mp4",
         metadata={"publish_ready": True, "subtitle_url": "/media/nova-creative/presenter.srt"},
@@ -1659,8 +1660,8 @@ def test_final_promo_reuses_legacy_did_preview_without_encoder(monkeypatch, tmp_
         heading="Demo",
         description="Demo",
         visual_prompt="Demo scene",
-        voiceover_text="Welcome to AMICOR Nova.",
-        subtitle_text="Welcome to AMICOR Nova.",
+        voiceover_text="Welcome to AMICOR AI.",
+        subtitle_text="Welcome to AMICOR AI.",
         duration_seconds=5.0,
     ))
     media = tmp_path / "legacy-presenter.mp4"
@@ -1671,7 +1672,7 @@ def test_final_promo_reuses_legacy_did_preview_without_encoder(monkeypatch, tmp_
         owner_id=owner,
         kind="presenter_video",
         title="Talking presenter preview",
-        content="Welcome to AMICOR Nova.",
+        content="Welcome to AMICOR AI.",
         status="GENERATED",
         url="/media/nova-creative/legacy-presenter.mp4",
         metadata={
@@ -1757,8 +1758,8 @@ def test_thirty_second_demo_reuses_captioned_presenter_without_encoder(monkeypat
         heading="Demo",
         description="Demo",
         visual_prompt="Demo scene",
-        voiceover_text="Welcome to AMICOR Nova.",
-        subtitle_text="Welcome to AMICOR Nova.",
+        voiceover_text="Welcome to AMICOR AI.",
+        subtitle_text="Welcome to AMICOR AI.",
         duration_seconds=5.0,
     ))
     media = tmp_path / f"{mode}.mp4"
@@ -1769,7 +1770,7 @@ def test_thirty_second_demo_reuses_captioned_presenter_without_encoder(monkeypat
         owner_id=owner,
         kind="presenter_video",
         title="Genova presenter",
-        content="Welcome to AMICOR Nova.",
+        content="Welcome to AMICOR AI.",
         status="GENERATED",
         url=f"/media/nova-creative/{mode}.mp4",
         metadata={

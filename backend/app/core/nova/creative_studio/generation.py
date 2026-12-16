@@ -84,7 +84,7 @@ _SHORT_FORM = frozenset({"TikTok", "Instagram", "YouTube Shorts", "Facebook"})
 _PRO_FORM = frozenset({"LinkedIn", "YouTube"})
 
 _BRAND_TOKENS = (
-    ("amicor nova", "AMICOR Nova"),
+    ("amicor ai", "AMICOR AI"), ("amicor nova", "AMICOR AI"),
     ("amicor", "AMICOR"),
     ("nova", "Nova"),
 )
@@ -158,12 +158,12 @@ def _benefit_seed(topic: str) -> str:
 def _subject_brand(topic: str, brand_name: str) -> str:
     low = topic.lower()
     if "amicor nova" in low:
-        return "AMICOR Nova"
+        return "AMICOR AI"
     if "amicor" in low:
         return "AMICOR"
     if "nova" in low and brand_name:
         return _preserve_brands(brand_name)
-    return _preserve_brands(brand_name) or "AMICOR Nova"
+    return _preserve_brands(brand_name) or "AMICOR AI"
 
 
 def _is_short_form(platform: str) -> bool:
@@ -335,7 +335,7 @@ def generate_content_pack(
     objective = str(objective or "awareness").strip()
     tone = str(tone or "clear and professional").strip()
     platform = str(platform or "generic").strip()
-    cta = _preserve_brands(str(cta or "Learn more with AMICOR Nova.").strip())
+    cta = _preserve_brands(str(cta or "Learn more with AMICOR AI.").strip())
     duration = int(duration_target or 30)
     if duration not in DURATIONS:
         duration = 30
@@ -447,7 +447,7 @@ def assemble_short_video(
     cta_text = cta
     generic = re.sub(r"[.!?]+$", "", str(cta_text or "").strip().lower())
     if generic in {"", "learn more", "learn more about amicor nova", "start free today"}:
-        cta_text = "Visit getamicor.com to explore AMICOR Nova."
+        cta_text = "Visit getamicor.com to explore AMICOR AI."
     cta = _preserve_brands(cta_text)
 
     if duration == 15:

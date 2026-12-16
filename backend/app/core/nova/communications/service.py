@@ -1,4 +1,4 @@
-"""Nova Communications service. Wraps existing email/calendar tables. No Freight/Health writes."""
+"""AMICOR Communications service. Wraps existing email/calendar tables. No Freight/Health writes."""
 from __future__ import annotations
 
 import os
@@ -343,7 +343,7 @@ def _preferred_email_provider(db: Session, user: UserContext) -> str:
     if os.getenv("SMTP_HOST"):
         return "smtp"
     raise NovaCommunicationsError(
-        "No approved email provider is connected for this Nova account.",
+        "No approved email provider is connected for this AMICOR AI account.",
         status_code=409,
     )
 
@@ -500,7 +500,7 @@ def list_notifications(
                 notification_id=f"WS-{item.activity_id}",
                 kind="workspace_activity",
                 title=item.title,
-                detail="Nova Workspace activity. Open Workspace for details.",
+                detail="AMICOR Workspace activity. Open Workspace for details.",
                 link="/nova/workspace",
                 read=True,
                 created_at=item.created_at,
@@ -655,7 +655,7 @@ def ask_communications(
         notification_id=payload.notification_id,
     )
     prompts = {
-        "summarize_recent": "Summarize recent Nova Communications for the signed-in user.",
+        "summarize_recent": "Summarize recent AMICOR Communications for the signed-in user.",
         "needs_attention": "Identify messages or drafts that need attention.",
         "draft_reply": "Draft a professional reply. Do not send it.",
         "summarize_thread": "Summarize the focused email or message thread.",
@@ -664,10 +664,10 @@ def ask_communications(
         "follow_up": "Suggest follow-up actions from communications and calendar.",
         "locate_contact": payload.question or "Locate the requested person from communication history.",
         "explain_notification": "Explain the selected Nova notification without exposing secrets.",
-        "ask": payload.question or "Help with Nova Communications.",
+        "ask": payload.question or "Help with AMICOR Communications.",
     }
     question = (
-        "You are Mrs. Nova Brain. Separate VERIFIED DATA, USER-SAVED INFORMATION, and AI SUGGESTION. "
+        "You are AMICOR AI. Separate VERIFIED DATA, USER-SAVED INFORMATION, and AI SUGGESTION. "
         "Do not send email.\n\n"
         + f"{prompts[payload.action]}\n\n{context}\n\n{payload.question or ''}"
     ).strip()

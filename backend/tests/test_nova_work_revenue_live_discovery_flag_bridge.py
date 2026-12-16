@@ -154,7 +154,7 @@ def test_today_ui_separates_live_from_simulated_and_requires_auth_copy() -> None
     assert "live discovered" in lowered
     assert "simulated / test" in lowered
     assert "when you are signed in" in lowered
-    assert "mrs. nova brain is ready. ask a question below." in lowered
+    assert "amicor ai is ready. ask a question below." in lowered
     assert "submit application" not in TODAY_JS
 
 

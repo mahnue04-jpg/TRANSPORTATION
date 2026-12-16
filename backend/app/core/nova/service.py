@@ -182,7 +182,7 @@ class NovaCoreService:
                 )
             else:
                 prompt = (
-                    "Answer as Mrs. Nova Brain. The user's prompt is the primary intent.\n"
+                    "Answer as AMICOR AI. The user's prompt is the primary intent.\n"
                     "Any AMICOR or Today information in the message is supporting context only if relevant.\n"
                     "Never substitute internal operational information for requested live or external "
                     "information such as weather or news.\n"
@@ -221,7 +221,7 @@ class NovaCoreService:
                 "I will not substitute AMICOR operational data for it."
             )
         return (
-            "I do not currently have that live or external information in Nova Today. "
+            "I do not currently have that live or external information in AMICOR Today. "
             "I will not substitute AMICOR operational data for it."
         )
 

@@ -1,4 +1,4 @@
-"""Nova Government Services. Organization/research only. No agency filing or Health writes."""
+"""AMICOR Government Services. Organization/research only. No agency filing or Health writes."""
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
@@ -99,7 +99,7 @@ def _require_workspace_project(
     )
     query = _owner_filter(query, NovaWorkspaceProject, user)
     if query.first() is None:
-        raise NovaGovernmentError("Associated Nova Workspace project not found", status_code=404)
+        raise NovaGovernmentError("Associated AMICOR Workspace project not found", status_code=404)
 
 
 def _require_workspace_file(
@@ -117,7 +117,7 @@ def _require_workspace_file(
     )
     query = _owner_filter(query, NovaWorkspaceFile, user)
     if query.first() is None:
-        raise NovaGovernmentError("Associated Nova Workspace file not found", status_code=404)
+        raise NovaGovernmentError("Associated AMICOR Workspace file not found", status_code=404)
 
 
 def work_out(row: NovaGovernmentWorkItem) -> NovaGovWorkOut:
@@ -618,7 +618,7 @@ def link_deadline_to_calendar(
         db,
         NovaCommsEventCreate(
             title=f"Government deadline: {row.title}",
-            description=f"USER-SAVED INFORMATION from Nova Government item {row.item_id}. Not an official filing.",
+            description=f"USER-SAVED INFORMATION from AMICOR Government item {row.item_id}. Not an official filing.",
             start_time=start.isoformat(),
             end_time=(start + timedelta(hours=1)).isoformat(),
             location=row.source_reference,
@@ -928,7 +928,7 @@ def ask_government(
 ) -> NovaGovBrainOut:
     items = list_items(db, organization_id=organization_id, user=user)
 
-    # Ask Nova is conversational. Do not bury a simple personal/session question
+    # Ask AMICOR AI is conversational. Do not bury a simple personal/session question
     # inside government workflow boilerplate.
     raw_question = (payload.question or "").strip()
     lowered_question = raw_question.lower()
@@ -1227,12 +1227,12 @@ def ask_government(
         "prepare_questions": "Prepare questions for an agency as a draft, labeled AI SUGGESTION.",
         "prepare_email": "Prepare a professional government email draft. Do not send it.",
         "identify_deadlines": "Identify upcoming USER-SAVED deadlines and renewals.",
-        "summarize_open_work": "Summarize all open Nova Government work items as USER-SAVED INFORMATION.",
-        "search_prior_work": "Search prior saved Nova Government and Workspace notes for related work.",
+        "summarize_open_work": "Summarize all open AMICOR Government work items as USER-SAVED INFORMATION.",
+        "search_prior_work": "Search prior saved AMICOR Government and Workspace notes for related work.",
         "ask": payload.question or "Help organize this government work without filing anything.",
     }
     question = (
-        "You are Mrs. Nova Brain assisting with Nova Government organization only. "
+        "You are AMICOR AI assisting with AMICOR Government organization only. "
         "Never claim a filing was submitted. Never impersonate the user. "
         "Always separate VERIFIED DATA, USER-SAVED INFORMATION, and AI SUGGESTION. Government sources may be OFFICIAL SOURCE, CONFIRMED IN WRITING, or EXPIRED OR SUPERSEDED.\n\n"
         + prompts[payload.action]

@@ -34,7 +34,7 @@ _WALK_CHUNK_SECONDS = 4.0
 # Spoken form for TTS; captions keep the brand spelling AMICOR.
 AMICOR_SPOKEN = "AH-mih-kor"
 DEFAULT_SCRIPT = (
-    "Meet AMICOR Nova — your AI workspace for everyday business work."
+    "Meet AMICOR AI — your AI workspace for everyday business work."
 )
 DEFAULT_VOICE = "en-US-JennyNeural"
 TARGET_SECONDS = 5.5
@@ -797,7 +797,7 @@ def _draw_walking_frame(
     except Exception:
         title_font = ImageFont.load_default()
         small_font = ImageFont.load_default()
-    draw.text((24, 28), "AMICOR Nova", font=title_font, fill=(255, 255, 255))
+    draw.text((24, 28), "AMICOR AI", font=title_font, fill=(255, 255, 255))
     draw.text(
         (24, 62),
         "Genova presenter" if presenter_plate is not None else "Illustrated fallback",
@@ -1127,7 +1127,7 @@ _WALKING_DURATION_BANDS: dict[int, dict[str, Any]] = {
         "min_words": 18,
         "max_words": 32,
         "speech_rate": "+0%",
-        "pad": "Visit getamicor.com slash nova-today to explore AMICOR Nova today.",
+        "pad": "Visit getamicor.com slash nova-today to explore AMICOR AI today.",
     },
     30: {
         "min_seconds": 28.0,
@@ -1137,8 +1137,8 @@ _WALKING_DURATION_BANDS: dict[int, dict[str, Any]] = {
         "max_words": 70,
         "speech_rate": "-4%",
         "pad": (
-            "AMICOR Nova prepares research, follow-ups, and drafts you can review first. "
-            "Visit getamicor.com slash nova-today to explore AMICOR Nova today."
+            "AMICOR AI prepares research, follow-ups, and drafts you can review first. "
+            "Visit getamicor.com slash nova-today to explore AMICOR AI today."
         ),
     },
     60: {
@@ -1149,10 +1149,10 @@ _WALKING_DURATION_BANDS: dict[int, dict[str, Any]] = {
         "max_words": 140,
         "speech_rate": "-8%",
         "pad": (
-            "AMICOR Nova prepares research, follow-ups, and drafts you can review first. "
+            "AMICOR AI prepares research, follow-ups, and drafts you can review first. "
             "Keep owner approval in place before outreach or publishing. "
-            "Review every step with confidence while Genova presents AMICOR Nova clearly. "
-            "Visit getamicor.com slash nova-today to explore AMICOR Nova today."
+            "Review every step with confidence while Genova presents AMICOR AI clearly. "
+            "Visit getamicor.com slash nova-today to explore AMICOR AI today."
         ),
     },
 }

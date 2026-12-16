@@ -132,7 +132,7 @@ def build_creative_status_strip(*, media: dict[str, Any] | None = None) -> dict[
     media_status = media or media_storage_status()
     return {
         "product_id": "creative_studio",
-        "name": "AMICOR Nova Creative Studio",
+        "name": "AMICOR Creative Studio",
         "status": "prepare_only",
         "commercial_sale": "BLOCKED",
         "free_walking_assemble_seconds": [15, 30, 60],

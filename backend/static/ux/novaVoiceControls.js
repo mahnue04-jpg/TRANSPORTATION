@@ -183,7 +183,7 @@
         if (event.results[i].isFinal && event.results[i][0]) words.push(event.results[i][0].transcript);
       }
       if (words.length) input.value = (input.value ? input.value + " " : "") + words.join(" ");
-      setStatus(host, "Listening through pauses. Press Stop when done, review the text, then Ask Nova.");
+      setStatus(host, "Listening through pauses. Press Stop when done, review the text, then Ask AMICOR AI.");
     };
     recognition.onerror = function (event) {
       var code = event && event.error ? event.error : "unavailable";
@@ -201,7 +201,7 @@
         }, 250);
       } else {
         activeRecognition = null;
-        setStatus(host, "Review your words, then press Ask Nova.");
+        setStatus(host, "Review your words, then press Ask AMICOR AI.");
       }
     };
     try { recognition.start(); }

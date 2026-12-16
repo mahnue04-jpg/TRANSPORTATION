@@ -1,4 +1,4 @@
-"""Nova Business OS. Operations organization only. No ledger, payroll, or autonomous send."""
+"""AMICOR Business OS. Operations organization only. No ledger, payroll, or autonomous send."""
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
@@ -124,7 +124,7 @@ def _require_workspace(db: Session, workspace_id: str | None, organization_id: s
         .first()
     )
     if exists is None:
-        raise NovaBusinessError("Associated Nova Workspace project not found", status_code=404)
+        raise NovaBusinessError("Associated AMICOR Workspace project not found", status_code=404)
 
 
 def _require_file(db: Session, file_id: str | None, organization_id: str) -> None:
@@ -139,7 +139,7 @@ def _require_file(db: Session, file_id: str | None, organization_id: str) -> Non
         .first()
     )
     if exists is None:
-        raise NovaBusinessError("Associated Nova Workspace file not found", status_code=404)
+        raise NovaBusinessError("Associated AMICOR Workspace file not found", status_code=404)
 
 
 def _require_government(db: Session, item_id: str | None, organization_id: str, user: UserContext) -> None:
@@ -714,7 +714,7 @@ def create_meeting(db: Session, payload: NovaBizMeetingCreate, *, organization_i
         db,
         NovaCommsEventCreate(
             title=f"Business meeting: {payload.title.strip()}",
-            description="USER-SAVED INFORMATION from Nova Business. Health appointments were not changed.",
+            description="USER-SAVED INFORMATION from AMICOR Business. Health appointments were not changed.",
             start_time=start,
             end_time=end,
         ),
@@ -858,14 +858,14 @@ def dashboard(db: Session, *, organization_id: str, user: UserContext) -> NovaBi
 
 def refuse_ledger() -> None:
     raise NovaBusinessError(
-        "Nova Business OS does not create accounting ledgers, journal entries, payroll, or tax filings in this phase.",
+        "AMICOR Business OS does not create accounting ledgers, journal entries, payroll, or tax filings in this phase.",
         status_code=403,
     )
 
 
 def refuse_send() -> None:
     raise NovaBusinessError(
-        "Nova Business OS does not send external email autonomously. Save a draft in Communications instead.",
+        "AMICOR Business OS does not send external email autonomously. Save a draft in Communications instead.",
         status_code=403,
     )
 
@@ -898,7 +898,7 @@ def ask_business(db: Session, payload: NovaBizBrainRequest, *, organization_id: 
         context += f" Document {document.title} kind {document.kind} expires {document.expiration_date}."
     prompts = {
         "attention_today": "What needs attention today from USER-SAVED INFORMATION only, then add AI SUGGESTION next steps.",
-        "summarize_business": "Summarize this Nova Business OS snapshot. Label VERIFIED DATA vs USER-SAVED INFORMATION vs AI SUGGESTION.",
+        "summarize_business": "Summarize this AMICOR Business OS snapshot. Label VERIFIED DATA vs USER-SAVED INFORMATION vs AI SUGGESTION.",
         "overdue_followups": "List overdue or due-soon follow-ups from USER-SAVED INFORMATION.",
         "top_opportunities": "Rank top open opportunities using saved values. Forecasting is not booked revenue.",
         "summarize_customer": "Summarize this customer from USER-SAVED INFORMATION.",
@@ -915,7 +915,7 @@ def ask_business(db: Session, payload: NovaBizBrainRequest, *, organization_id: 
         "ask": payload.question or "Help organize this business work without accounting or sending email.",
     }
     question = (
-        "You are Mrs. Nova Brain assisting with Nova Business OS only. "
+        "You are AMICOR AI assisting with AMICOR Business OS only. "
         "Never book revenue, never send email, never file government forms, never create a ledger.\n\n"
         + prompts[payload.action]
         + "\n\n"

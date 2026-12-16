@@ -4,8 +4,9 @@
   var rows = [
     ["No projects in this signed-in account. Create a project below, or sign in to the account that owns your projects.","Akoonkan mashruuc kuma jiro. Hoos ka samee mashruuc, ama gal akoonka mashruucyada leh.","لا توجد مشاريع في هذا الحساب. أنشئ مشروعًا أدناه أو سجّل الدخول إلى الحساب الذي يملك مشاريعك.","Aucun projet dans ce compte. Créez un projet ci-dessous ou connectez-vous au compte propriétaire.","No hay proyectos en esta cuenta. Cree uno abajo o inicie sesión en la cuenta propietaria."],
     ['Screen language','Luqadda shaashadda','لغة الشاشة','Langue de l’écran','Idioma de pantalla'],
-    ['Nova Workspace','Goobta shaqada Nova','مساحة عمل Nova','Espace de travail Nova','Espacio de trabajo Nova'],
-    ['Nova Home','Bogga hore Nova','الرئيسية Nova','Accueil Nova','Inicio Nova'],
+    ['AMICOR AI','AMICOR AI','AMICOR AI','AMICOR AI','AMICOR AI'],
+    ['AMICOR Workspace','Goobta shaqada Nova','مساحة عمل Nova','Espace de travail Nova','Espacio de trabajo Nova'],
+    ['AMICOR Home','Bogga hore Nova','الرئيسية Nova','Accueil Nova','Inicio Nova'],
     ['Today','Maanta','اليوم','Aujourd’hui','Hoy'],
     ['Workspace','Goobta shaqada','مساحة العمل','Espace de travail','Espacio de trabajo'],
     ['Communications','Isgaarsiinta','الاتصالات','Communications','Comunicaciones'],
@@ -18,24 +19,24 @@
     ['Files','Faylasha','الملفات','Fichiers','Archivos'],
     ['Voice','Codka','الصوت','Voix','Voz'],
     ['Change the Workspace interface and default answer language. Saved documents keep their original wording.','Beddel luqadda goobta shaqada iyo jawaabta. Dukumentiyada kaydsan sidoodii ayay ahaanayaan.','غيّر لغة مساحة العمل ولغة الإجابة الافتراضية. تبقى المستندات المحفوظة بصيغتها الأصلية.','Changez la langue de l’interface et des réponses. Les documents enregistrés conservent leur texte original.','Cambie el idioma de la interfaz y las respuestas. Los documentos guardados conservan su texto original.'],
-    ['AMICOR Nova master demo','Bandhigga AMICOR Nova','عرض AMICOR Nova','Démonstration AMICOR Nova','Demostración AMICOR Nova'],
+    ['AMICOR AI master demo','Bandhigga AMICOR AI','عرض AMICOR AI','Démonstration AMICOR AI','Demostración AMICOR AI'],
     ['Use the 60-second demo as the standard product overview for prospects, partners, applications, and outreach.','Daawo bandhigga 60 ilbiriqsi si aad u barato badeecadda.','شاهد العرض لمدة 60 ثانية للتعرّف على المنتج.','Regardez la présentation de 60 secondes du produit.','Vea la presentación del producto de 60 segundos.'],
     ['Watch 60-second demo','Daawo bandhigga 60 ilbiriqsi','شاهد عرض 60 ثانية','Voir la démonstration de 60 secondes','Ver demostración de 60 segundos'],
     ['All workspace projects · Select a project below to work on it.','Mashruucyada oo dhan · Hoos ka dooro mashruuc.','جميع المشاريع · اختر مشروعًا أدناه للعمل عليه.','Tous les projets · Choisissez un projet ci-dessous.','Todos los proyectos · Seleccione un proyecto abajo.'],
     ['All workspace projects','Mashruucyada oo dhan','جميع المشاريع','Tous les projets','Todos los proyectos'],
     ['Selected project: {title}','Mashruuca la doortay: {title}','المشروع المحدد: {title}','Projet sélectionné : {title}','Proyecto seleccionado: {title}'],
-    ['Search Nova Workspace','Raadi goobta shaqada Nova','ابحث في مساحة عمل Nova','Rechercher dans Nova','Buscar en Nova'],
-    ['Search projects, files, and prior Nova work','Raadi mashruucyo, faylal iyo shaqadii hore','ابحث عن المشاريع والملفات والعمل السابق','Rechercher projets, fichiers et travaux précédents','Buscar proyectos, archivos y trabajo anterior'],
+    ['Search AMICOR Workspace','Raadi goobta shaqada Nova','ابحث في مساحة عمل Nova','Rechercher dans Nova','Buscar en Nova'],
+    ['Search projects, files, and prior AMICOR AI work','Raadi mashruucyo, faylal iyo shaqadii hore','ابحث عن المشاريع والملفات والعمل السابق','Rechercher projets, fichiers et travaux précédents','Buscar proyectos, archivos y trabajo anterior'],
     ['Search workspace','Raadi goobta shaqada','ابحث في مساحة العمل','Rechercher','Buscar'],
-    ['Ask Mrs. Nova Brain','Weydii Mrs. Nova Brain','اسأل Mrs. Nova Brain','Demander à Mrs. Nova Brain','Preguntar a Mrs. Nova Brain'],
-    ['Ask Mrs. Nova Brain about this workspace','Weydii Nova wax ku saabsan shaqadan','اسأل Nova عن مساحة العمل هذه','Interrogez Nova sur cet espace de travail','Pregunte a Nova sobre este espacio'],
-    ['Ask Nova to work on {title}','Weydii Nova inay ka shaqeyso {title}','اطلب من Nova العمل على {title}','Demandez à Nova de travailler sur {title}','Pida a Nova trabajar en {title}'],
-    ['Ask Nova','Weydii Nova','اسأل Nova','Demander à Nova','Preguntar a Nova'],
+    ['Ask AMICOR AI','Weydii AMICOR AI','اسأل AMICOR AI','Demander à AMICOR AI','Preguntar a AMICOR AI'],
+    ['Ask AMICOR AI about this workspace','Weydii Nova wax ku saabsan shaqadan','اسأل Nova عن مساحة العمل هذه','Interrogez Nova sur cet espace de travail','Pregunte a Nova sobre este espacio'],
+    ['Ask AMICOR AI to work on {title}','Weydii Nova inay ka shaqeyso {title}','اطلب من Nova العمل على {title}','Demandez à Nova de travailler sur {title}','Pida a Nova trabajar en {title}'],
+    ['Ask AMICOR AI','Weydii Nova','اسأل Nova','Demander à Nova','Preguntar a Nova'],
     ['Answer and speech language','Luqadda jawaabta iyo codka','لغة الإجابة والصوت','Langue des réponses et de la voix','Idioma de respuesta y voz'],
-    ['Type or record in your selected language. Ask Nova to translate pasted text. Somali speech is experimental; review its pronunciation and transcript.','Qor ama ku hadal luqadda aad dooratay. Weydii Nova inay turjunto qoraalka. Codka Soomaaliga waa tijaabo; hubi dhawaaqa iyo qoraalka.','اكتب أو سجّل باللغة المحددة. اطلب ترجمة النص. الصوت الصومالي تجريبي؛ راجع النطق والنص.','Écrivez ou enregistrez dans la langue choisie. Demandez une traduction. La voix somalie est expérimentale : vérifiez la prononciation et le texte.','Escriba o grabe en su idioma. Pida traducir texto. La voz somalí es experimental: revise la pronunciación y la transcripción.'],
+    ['Type or record in your selected language. Ask AMICOR AI to translate pasted text. Somali speech is experimental; review its pronunciation and transcript.','Qor ama ku hadal luqadda aad dooratay. Weydii Nova inay turjunto qoraalka. Codka Soomaaliga waa tijaabo; hubi dhawaaqa iyo qoraalka.','اكتب أو سجّل باللغة المحددة. اطلب ترجمة النص. الصوت الصومالي تجريبي؛ راجع النطق والنص.','Écrivez ou enregistrez dans la langue choisie. Demandez une traduction. La voix somalie est expérimentale : vérifiez la prononciation et le texte.','Escriba o grabe en su idioma. Pida traducir texto. La voz somalí es experimental: revise la pronunciación y la transcripción.'],
     ['Record speech','Duub codka','سجّل الكلام','Enregistrer la voix','Grabar voz'],
     ['Finish and show text','Dhamee oo muuji qoraalka','إنهاء وعرض النص','Terminer et afficher le texte','Terminar y mostrar texto'],
-    ['Keep speaking through pauses. Press Finish when done, review the text, then press Ask Nova. Audio is processed by the speech service and is not saved in this Workspace.','Sii hadal xitaa markaad hakato. Guji Dhamee markaad dhammayso, hubi qoraalka, dabadeed Weydii Nova. Codka halkan laguma kaydiyo.','تابع الحديث عبر فترات التوقف. اضغط إنهاء ثم راجع النص واضغط اسأل Nova. لا يُحفظ التسجيل هنا.','Continuez à parler malgré les pauses. Appuyez sur Terminer, relisez puis demandez à Nova. L’audio n’est pas enregistré ici.','Continúe hablando con pausas. Pulse Terminar, revise y pregunte a Nova. El audio no se guarda aquí.'],
+    ['Keep speaking through pauses. Press Finish when done, review the text, then press Ask AMICOR AI. Audio is processed by the speech service and is not saved in this Workspace.','Sii hadal xitaa markaad hakato. Guji Dhamee markaad dhammayso, hubi qoraalka, dabadeed Weydii Nova. Codka halkan laguma kaydiyo.','تابع الحديث عبر فترات التوقف. اضغط إنهاء ثم راجع النص واضغط اسأل Nova. لا يُحفظ التسجيل هنا.','Continuez à parler malgré les pauses. Appuyez sur Terminer, relisez puis demandez à Nova. L’audio n’est pas enregistré ici.','Continúe hablando con pausas. Pulse Terminar, revise y pregunte a Nova. El audio no se guarda aquí.'],
     ['Finish recording and review the transcript before asking Nova.','Dhamee duubista oo hubi qoraalka ka hor Weydii Nova.','أنهِ التسجيل وراجع النص قبل سؤال Nova.','Terminez l’enregistrement et relisez avant de demander à Nova.','Termine la grabación y revise antes de preguntar a Nova.'],
     ['Recording size limit reached. Your words were transcribed. ','Duubistu waxay gaartay xadka cabbirka. Hadalkaaga qoraal ayaa loo beddelay. ','وصل التسجيل إلى حد الحجم. تم تحويل كلامك إلى نص. ','Limite de taille atteinte. Vos paroles ont été transcrites. ','Se alcanzó el límite de tamaño. Se transcribieron sus palabras. '],
     ['Synapse · Video meetings','Synapse · Kulamada muuqaalka','Synapse · اجتماعات الفيديو','Synapse · Réunions vidéo','Synapse · Reuniones de vídeo'],
@@ -47,11 +48,11 @@
     ['Suggest next action','Soo jeedi tallaabada xigta','اقترح الخطوة التالية','Suggérer la prochaine étape','Sugerir próximo paso'],
     ['Sign in','Soo gal','تسجيل الدخول','Se connecter','Iniciar sesión'],
     ['Sign out','Ka bax','تسجيل الخروج','Se déconnecter','Cerrar sesión'],
-    ['Sign in to use Nova Workspace.','Soo gal si aad u isticmaasho Nova.','سجّل الدخول لاستخدام Nova.','Connectez-vous pour utiliser Nova.','Inicie sesión para usar Nova.'],
+    ['Sign in to use AMICOR Workspace.','Soo gal si aad u isticmaasho Nova.','سجّل الدخول لاستخدام Nova.','Connectez-vous pour utiliser Nova.','Inicie sesión para usar Nova.'],
     ['Email','Iimaylka','البريد الإلكتروني','E-mail','Correo electrónico'],
     ['Password','Furaha sirta','كلمة المرور','Mot de passe','Contraseña'],
-    ['Mrs. Nova Brain is ready when you are signed in.','Nova waa diyaar marka aad soo gasho.','Nova جاهزة بعد تسجيل الدخول.','Nova est prête après connexion.','Nova está lista al iniciar sesión.'],
-    ['Mrs. Nova Brain is connected to this Nova Workspace.','Nova waxay ku xiran tahay goobtan shaqada.','Nova متصلة بمساحة العمل هذه.','Nova est connectée à cet espace.','Nova está conectada a este espacio.'],
+    ['AMICOR AI is ready when you are signed in.','Nova waa diyaar marka aad soo gasho.','Nova جاهزة بعد تسجيل الدخول.','Nova est prête après connexion.','Nova está lista al iniciar sesión.'],
+    ['AMICOR AI is connected to this AMICOR Workspace.','Nova waxay ku xiran tahay goobtan shaqada.','Nova متصلة بمساحة العمل هذه.','Nova est connectée à cet espace.','Nova está conectada a este espacio.'],
     ['Voice is AI-generated. Press Read aloud to hear the answer.','Codka waxaa sameeya AI. Guji Kor u akhri si aad u maqasho jawaabta.','الصوت مولّد بالذكاء الاصطناعي. اضغط قراءة بصوت عالٍ لسماع الإجابة.','Voix générée par IA. Cliquez sur Lire à voix haute pour écouter.','Voz generada por IA. Pulse Leer en voz alta para escuchar.'],
     ['Trust labels: VERIFIED DATA · USER-SAVED INFORMATION · AI SUGGESTION','Calaamadaha: XOG LA XAQIIJIYAY · XOGTA ISTICMAALAHA · SOO JEEDINTA AI','التصنيفات: بيانات موثقة · معلومات محفوظة · اقتراح ذكاء اصطناعي','Libellés : DONNÉES VÉRIFIÉES · INFORMATIONS ENREGISTRÉES · SUGGESTION IA','Etiquetas: DATOS VERIFICADOS · INFORMACIÓN GUARDADA · SUGERENCIA IA'],
     ['Transfer a project','Koobi u wareeji mashruuc','نقل نسخة مشروع','Transférer un projet','Transferir proyecto'],
@@ -85,13 +86,13 @@
     ['Saved / recent searches','Raadinta kaydsan / dhowayd','عمليات البحث المحفوظة / الأخيرة','Recherches enregistrées / récentes','Búsquedas guardadas / recientes'],
     ['Search above to save a search here.','Kor ka raadi si aad halkan ugu kaydiso.','ابحث أعلاه لحفظ البحث هنا.','Recherchez ci-dessus pour enregistrer une recherche.','Busque arriba para guardar una búsqueda.'],
     ['Assistant history','Taariikhda kaaliyaha','سجل المساعد','Historique de l’assistant','Historial del asistente'],
-    ['Saved Nova Workspace messages you can reopen.','Farriimaha kaydsan ee aad dib u furi karto.','رسائل محفوظة يمكنك إعادة فتحها.','Messages enregistrés que vous pouvez rouvrir.','Mensajes guardados que puede volver a abrir.'],
+    ['Saved AMICOR Workspace messages you can reopen.','Farriimaha kaydsan ee aad dib u furi karto.','رسائل محفوظة يمكنك إعادة فتحها.','Messages enregistrés que vous pouvez rouvrir.','Mensajes guardados que puede volver a abrir.'],
     ['No assistant history loaded.','Taariikh wali lama soo gelin.','لم يُحمّل سجل المساعد.','Historique non chargé.','Historial sin cargar.'],
     ['Workspace search results','Natiijooyinka raadinta','نتائج البحث في مساحة العمل','Résultats de recherche','Resultados de búsqueda'],
     ['Enter a search above to find your saved projects, files, and conversations.','Kor ka raadi mashruucyada, faylasha iyo wada hadalka.','ابحث أعلاه للعثور على المشاريع والملفات والمحادثات.','Recherchez ci-dessus vos projets, fichiers et conversations.','Busque arriba proyectos, archivos y conversaciones.'],
     ['No active projects yet.','Weli mashruuc ma jiro.','لا توجد مشاريع نشطة.','Aucun projet actif.','No hay proyectos activos.'],
     ['No pending project copies for this account.','Nuqul sugaya akoonkan ma jiro.','لا توجد نسخ مشاريع معلّقة لهذا الحساب.','Aucune copie de projet en attente.','No hay copias pendientes para esta cuenta.'],
-    ['Ask Nova to start your saved Workspace history.','Weydii Nova si taariikhdu u kaydsanto.','اسأل Nova لبدء سجل مساحة العمل.','Interrogez Nova pour commencer votre historique.','Pregunte a Nova para iniciar el historial.'],
+    ['Ask AMICOR AI to start your saved Workspace history.','Weydii Nova si taariikhdu u kaydsanto.','اسأل Nova لبدء سجل مساحة العمل.','Interrogez Nova pour commencer votre historique.','Pregunte a Nova para iniciar el historial.'],
     ['No workspace matches.','Wax la mid ah lama helin.','لا توجد نتائج مطابقة.','Aucun résultat.','No hay coincidencias.'],
     ['Reopen conversation','Dib u fur wada hadalka','إعادة فتح المحادثة','Rouvrir la conversation','Reabrir conversación'],
     ['Accept and copy this project','Aqbal oo koobi mashruucan','قبول ونسخ المشروع','Accepter et copier ce projet','Aceptar y copiar proyecto'],
@@ -105,7 +106,7 @@
     ['Speech is unavailable. Your text remains available.','Codka lama heli karo. Qoraalku weli waa jiraa.','الصوت غير متاح. النص ما زال متاحًا.','Voix indisponible. Le texte reste accessible.','Voz no disponible. El texto sigue disponible.'],
     ['Recording. Press Finish when you are done.','Duubistu way socotaa. Guji Dhamee markaad dhammayso.','جارٍ التسجيل. اضغط إنهاء عند الانتهاء.','Enregistrement. Appuyez sur Terminer à la fin.','Grabando. Pulse Terminar al finalizar.'],
     ['Transcribing speech…','Codka ayaa qoraal loo rogayaa…','جارٍ تحويل الكلام إلى نص…','Transcription en cours…','Transcribiendo voz…'],
-    ['Transcript ready. Review or correct the words, then press Ask Nova.','Qoraalku waa diyaar. Hubi ama sax, kadib guji Weydii Nova.','النص جاهز. راجعه أو صححه ثم اضغط اسأل Nova.','Texte prêt. Relisez ou corrigez, puis envoyez à Nova.','Texto listo. Revise o corrija y pulse Preguntar a Nova.'],
+    ['Transcript ready. Review or correct the words, then press Ask AMICOR AI.','Qoraalku waa diyaar. Hubi ama sax, kadib guji Weydii Nova.','النص جاهز. راجعه أو صححه ثم اضغط اسأل Nova.','Texte prêt. Relisez ou corrigez, puis envoyez à Nova.','Texto listo. Revise o corrija y pulse Preguntar a Nova.'],
     ['Nova is working on your request…','Nova waxay ka shaqaynaysaa codsigaaga…','Nova تعمل على طلبك…','Nova traite votre demande…','Nova procesa su solicitud…'],
     ['Nova response is ready. Review the result below.','Jawaabtu waa diyaar. Hoos ka hubi.','الإجابة جاهزة. راجع النتيجة أدناه.','Réponse prête. Consultez le résultat ci-dessous.','Respuesta lista. Revise el resultado abajo.'],
     ['Select the project you want to copy first.','Marka hore dooro mashruuca aad koobiyeyso.','اختر المشروع المراد نسخه أولًا.','Choisissez d’abord le projet à copier.','Elija primero el proyecto para copiar.'],
@@ -256,7 +257,7 @@
     "Transferencia cancelada. El destinatario no puede aceptarla."
   ],
   [
-    "Accepted project copy. You can now work on it in Ask Nova.",
+    "Accepted project copy. You can now work on it in Ask AMICOR AI.",
     "Nuqulka waa la aqbalay. Waxaad kaga shaqayn kartaa Weydii Nova.",
     "تم قبول النسخة. يمكنك العمل عليها في اسأل Nova.",
     "Copie acceptée. Vous pouvez travailler avec Nova.",
@@ -270,14 +271,14 @@
     "Proyecto {id} creado."
   ],
   [
-    "Added {title} to Nova Workspace.",
+    "Added {title} to AMICOR Workspace.",
     "{title} ayaa lagu daray Nova.",
     "أُضيف {title} إلى Nova.",
     "{title} ajouté à Nova.",
     "{title} añadido a Nova."
   ],
   [
-    "Selected {title}. Enter your request in Ask Nova.",
+    "Selected {title}. Enter your request in Ask AMICOR AI.",
     "{title} ayaa la doortay. Ku qor codsiga Weydii Nova.",
     "تم تحديد {title}. أدخل طلبك في اسأل Nova.",
     "{title} sélectionné. Saisissez votre demande à Nova.",
@@ -326,7 +327,7 @@
     "Error en la solicitud."
   ],
   [
-    "Sign in to ask Mrs. Nova Brain.",
+    "Sign in to ask AMICOR AI.",
     "Soo gal si aad u weydiiso Nova.",
     "سجّل الدخول لسؤال Nova.",
     "Connectez-vous pour interroger Nova.",
@@ -347,7 +348,7 @@
     "Error al iniciar sesión"
   ],
   [
-    "Signed in. Nova Workspace is available.",
+    "Signed in. AMICOR Workspace is available.",
     "Waad soo gashay. Nova waa diyaar.",
     "تم تسجيل الدخول. Nova متاحة.",
     "Connexion réussie. Nova est disponible.",
@@ -361,7 +362,7 @@
     "Inicie sesión antes de grabar."
   ],
   [
-    "Recording is unavailable in this browser. Type your request in Ask Nova.",
+    "Recording is unavailable in this browser. Type your request in Ask AMICOR AI.",
     "Duubistu ma shaqayso. Ku qor codsiga Weydii Nova.",
     "التسجيل غير متاح في هذا المتصفح. اكتب الطلب.",
     "Enregistrement indisponible. Écrivez votre demande.",
@@ -375,7 +376,7 @@
     "Error al grabar. Escriba su solicitud."
   ],
   [
-    "Enter at least 2 characters to search Nova Workspace.",
+    "Enter at least 2 characters to search AMICOR Workspace.",
     "Qor ugu yaraan 2 xaraf si aad u raadiso.",
     "أدخل حرفين على الأقل للبحث.",
     "Saisissez au moins 2 caractères.",
@@ -396,7 +397,7 @@
     "Elija un archivo para subir."
   ],
   [
-    "No response from Mrs. Nova Brain.",
+    "No response from AMICOR AI.",
     "Nova ma jawaabin.",
     "لا توجد إجابة من Nova.",
     "Aucune réponse de Nova.",
@@ -417,7 +418,7 @@
     "No se extrajo texto legible."
   ],
   [
-    "Continue this Mrs. Nova Brain thread.",
+    "Continue this AMICOR AI thread.",
     "Sii wad wada hadalka Nova.",
     "تابع محادثة Nova.",
     "Continuez cette conversation avec Nova.",
@@ -459,14 +460,14 @@
     "Secciones Nova"
   ],
   [
-    "AMICOR Nova demo",
-    "Bandhigga AMICOR Nova",
-    "عرض AMICOR Nova",
-    "Démonstration AMICOR Nova",
-    "Demostración AMICOR Nova"
+    "AMICOR AI demo",
+    "Bandhigga AMICOR AI",
+    "عرض AMICOR AI",
+    "Démonstration AMICOR AI",
+    "Demostración AMICOR AI"
   ],
   [
-    "Workspace search and Mrs. Nova Brain",
+    "Workspace search and AMICOR AI",
     "Raadinta goobta shaqada iyo Nova",
     "البحث في مساحة العمل وNova",
     "Recherche et Nova",
@@ -487,7 +488,7 @@
     "Panel de trabajo"
   ],
   [
-    "Nova spoken answer",
+    "AMICOR AI spoken answer",
     "Jawaabta codka Nova",
     "إجابة Nova الصوتية",
     "Réponse vocale Nova",

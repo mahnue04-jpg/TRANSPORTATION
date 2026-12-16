@@ -1,0 +1,103 @@
+/home/ubuntu/.local/lib/python3.12/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+..FFFF......F.........                                                   [100%]
+=================================== FAILURES ===================================
+E   AssertionError: {"status":"error","message":"Internal server error","correlation_id":"82dc5f53-4fbc-4260-bb87-6295e21a5bf2"}
+    assert 500 == 200
+     +  where 500 = <Response [500 Internal Server Error]>.status_code
+------------------------------ Captured log call -------------------------------
+ERROR    amicor.middleware:logging_utils.py:76 Unhandled request exception | error=can't compare offset-naive and offset-aware datetimes event=http.request.exception latency_ms=5 method=GET path=/api/nova/signup/me/access request_id=82dc5f53-4fbc-4260-bb87-6295e21a5bf2
+ERROR    amicor.audit:logging_utils.py:76 REQUEST_COMPLETE | error=can't compare offset-naive and offset-aware datetimes event=REQUEST_COMPLETE latency_ms=5 method=GET request_id=82dc5f53-4fbc-4260-bb87-6295e21a5bf2 route=/api/nova/signup/me/access status=error
+ERROR    amicor.error_boundary:error_boundary.py:69 Unhandled exception intercepted by ErrorBoundaryMiddleware | correlation_id=82dc5f53-4fbc-4260-bb87-6295e21a5bf2 path=/api/nova/signup/me/access method=GET exc_type=TypeError
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_founding_customer_signup.py:183: AssertionError: {"status":"error","message":"Internal server error","correlation_id":"82dc5f53-4fbc-4260-bb87-6295e21a5bf2"}
+E   KeyError: 'tier'
+------------------------------ Captured log call -------------------------------
+ERROR    amicor.middleware:logging_utils.py:76 Unhandled request exception | error=can't compare offset-naive and offset-aware datetimes event=http.request.exception latency_ms=4 method=GET path=/api/nova/signup/me/access request_id=0592244f-024e-4acf-8e16-91ae31068e28
+ERROR    amicor.audit:logging_utils.py:76 REQUEST_COMPLETE | error=can't compare offset-naive and offset-aware datetimes event=REQUEST_COMPLETE latency_ms=4 method=GET request_id=0592244f-024e-4acf-8e16-91ae31068e28 route=/api/nova/signup/me/access status=error
+ERROR    amicor.error_boundary:error_boundary.py:69 Unhandled exception intercepted by ErrorBoundaryMiddleware | correlation_id=0592244f-024e-4acf-8e16-91ae31068e28 path=/api/nova/signup/me/access method=GET exc_type=TypeError
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_founding_customer_signup.py:213: KeyError: 'tier'
+E   AssertionError: assert 200 == 403
+     +  where 200 = <Response [200 OK]>.status_code
+     +    where <Response [200 OK]> = get('/nova/payments/readiness', headers={'Authorization': 'Bearer eyJhbGciOiAiSFMyNTYiLCAidHlwIjogIkpXVCJ9.eyJzdWIiOiAiOTg5NWI4NTEtMWRmMi00NmNiLTk5YTctMDExYWJ...mYTgzMTJmIiwgImF1dGhfdmVyc2lvbiI6IDAsICJleHAiOiAxNzk3MzAwNjYzLjkyMTE3MjR9.HUON25ccHiXF7as1M6ow2tySsLDlOmQFYMyMXH2VbOI'})
+     +      where get = <starlette.testclient.TestClient object at 0x7fe7649810d0>.get
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_founding_customer_signup.py:291: AssertionError: assert 200 == 403
+E   AssertionError: assert 200 == 403
+     +  where 200 = <Response [200 OK]>.status_code
+     +    where <Response [200 OK]> = get('/api/health-isf/rides', headers={'Authorization': 'Bearer eyJhbGciOiAiSFMyNTYiLCAidHlwIjogIkpXVCJ9.eyJzdWIiOiAiYzUwMGQ2ZTUtMmJiZi00MWI2LTg3NGEtYTE2NDF...1MDYzNTc2IiwgImF1dGhfdmVyc2lvbiI6IDAsICJleHAiOiAxNzk3MzAwNjY0Ljg3MTA5Mjh9.QzVJ2U3T5Q5OgxK3AyBFTTZpZst6g8z_-NjP3JrETL0'})
+     +      where get = <starlette.testclient.TestClient object at 0x7fe76430a630>.get
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_founding_customer_signup.py:343: AssertionError: assert 200 == 403
+E   AssertionError: /api/admin/dashboard 200 {"status":"ok","database":{"reachable":true},"platform":{"registered_users":17,"total_uploads":0},"providers":[],"observability":{"uptime_seconds":14,"started_at":"2026-12-15T01:10:55.875354+00:00","counters":{"http.requests.total":47,"http.requests.method.GET":17,"http.responses.status.200":42,"http.requests.method.POST":30,"http.requests.errors":5,"http.responses.status.401":1,"http.responses.status.403":1,"http.responses.status.503":1},"latencies":{"http.requests.latency_ms":{"count":47,"avg_ms":58.4,"p50_ms":25.0,"p95_ms":112.0,"p99_ms":1029.0,"max_ms":1029.0}},"recent_errors":[{"ts":"2026-12-15T01:11:02.022294+00:00","path":"/api/nova/signup/me/access","status_code":500,"message":"can't compare offset-naive and offset-aware datetimes"},{"ts":"2026-12-15T01:11:02.918139+00:00","path":"/api/nova/signup/me/access","status_code":500,"message":"can't compare offset-naive and offset-aware datetimes"},{"ts":"2026-12-15T01:11:05.936167+00:00","path":"/api/auth/login","status_code":401,"message":"request failed"},{"ts":"2026-12-15T01:11:08.967143+00:00","path":"/api/auth/register","status_code":403,"message":"request failed"},{"ts":"2026-12-15T01:11:09.751852+00:00","path":"/api/nova/signup","status_code":503,"message":"request failed"}]},"recent_provider_logs":[],"version":"2026.08.01-phase56a-fast-boot.1"}
+    assert 200 == 403
+     +  where 200 = <Response [200 OK]>.status_code
+/agent/repos/TRANSPORTATION/backend/tests/test_nova_founding_customer_signup.py:586: AssertionError: /api/admin/dashboard 200 {"status":"ok","database":{"reachable":true},"platform":{"registered_users":17,"total_uploads":0},"providers":[],"observability":{"uptime_seconds":14,"started_at":"2026-12-15T01:10:55.875354+00:00","counters":{"http.requests.total":47,"http.requests.method.GET":17,"http.responses.status.200":42,"http.requests.method.POST":30,"http.requests.errors":5,"http.responses.status.401":1,"http.responses.status.403":1,"http.responses.status.503":1},"latencies":{"http.requests.latency_ms":{"count":47,"avg_ms":58.4,"p50_ms":25.0,"p95_ms":112.0,"p99_ms":1029.0,"max_ms":1029.0}},"recent_errors":[{"ts":"2026-12-15T01:11:02.022294+00:00","path":"/api/nova/signup/me/access","status_code":500,"message":"can't compare offset-naive and offset-aware datetimes"},{"ts":"2026-12-15T01:11:02.918139+00:00","path":"/api/nova/signup/me/access","status_code":500,"message":"can't compare offset-naive and offset-aware datetimes"},{"ts":"2026-12-15T01:11:05.936167+00:00","path":"/api/auth/login","status_code":401,"message":"request failed"},{"ts":"2026-12-15T01:11:08.967143+00:00","path":"/api/auth/register","status_code":403,"message":"request failed"},{"ts":"2026-12-15T01:11:09.751852+00:00","path":"/api/nova/signup","status_code":503,"message":"request failed"}]},"recent_provider_logs":[],"version":"2026.08.01-phase56a-fast-boot.1"}
+=============================== warnings summary ===============================
+app/modules/health_isf/schemas.py:49
+  /agent/repos/TRANSPORTATION/backend/app/modules/health_isf/schemas.py:49: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class ProviderResponse(ProviderBase):
+
+app/modules/health_isf/schemas.py:104
+  /agent/repos/TRANSPORTATION/backend/app/modules/health_isf/schemas.py:104: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class DriverResponse(DriverBase):
+
+app/modules/health_isf/schemas.py:127
+  /agent/repos/TRANSPORTATION/backend/app/modules/health_isf/schemas.py:127: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class VehicleResponse(BaseModel):
+
+app/modules/health_isf/schemas.py:913
+  /agent/repos/TRANSPORTATION/backend/app/modules/health_isf/schemas.py:913: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class RideResponse(RideBase):
+
+app/modules/health_isf/schemas.py:1122
+  /agent/repos/TRANSPORTATION/backend/app/modules/health_isf/schemas.py:1122: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class RideHistoryEventResponse(BaseModel):
+
+app/modules/health_isf/schemas.py:1137
+  /agent/repos/TRANSPORTATION/backend/app/modules/health_isf/schemas.py:1137: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class TripResponse(BaseModel):
+
+app/modules/health_isf/schemas.py:1154
+  /agent/repos/TRANSPORTATION/backend/app/modules/health_isf/schemas.py:1154: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class PayoutResponse(BaseModel):
+
+app/modules/health_isf/schemas.py:1192
+  /agent/repos/TRANSPORTATION/backend/app/modules/health_isf/schemas.py:1192: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class DispatchLogResponse(BaseModel):
+
+app/modules/health_isf/schemas.py:1266
+  /agent/repos/TRANSPORTATION/backend/app/modules/health_isf/schemas.py:1266: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class DispatcherActivityResponse(BaseModel):
+
+../../../../home/ubuntu/.local/lib/python3.12/site-packages/pydantic/_internal/_generate_schema.py:340
+  /home/ubuntu/.local/lib/python3.12/site-packages/pydantic/_internal/_generate_schema.py:340: PydanticDeprecatedSince20: `json_encoders` is deprecated. See https://pydantic.dev/docs/validation/2.14/concepts/serialization/#custom-serializers for alternatives. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    warnings.warn(
+
+app/core/nova/action_models.py:48
+  /agent/repos/TRANSPORTATION/backend/app/core/nova/action_models.py:48: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class NovaAction(BaseModel):
+
+app/models.py:11
+  /agent/repos/TRANSPORTATION/backend/app/models.py:11: PydanticDeprecatedSince20: Using extra keyword arguments on `Field` is deprecated and will be removed. Use `json_schema_extra` instead. (Extra keys: 'strip_whitespace'). Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    user_id: str = Field( # type: ignore
+
+app/models.py:18
+  /agent/repos/TRANSPORTATION/backend/app/models.py:18: PydanticDeprecatedSince20: Using extra keyword arguments on `Field` is deprecated and will be removed. Use `json_schema_extra` instead. (Extra keys: 'strip_whitespace'). Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    message: str = Field( # type: ignore
+
+app/models.py:40
+  /agent/repos/TRANSPORTATION/backend/app/models.py:40: PydanticDeprecatedSince20: Using extra keyword arguments on `Field` is deprecated and will be removed. Use `json_schema_extra` instead. (Extra keys: 'strip_whitespace'). Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    user_id: str = Field( # type: ignore
+
+app/responses.py:20
+  /agent/repos/TRANSPORTATION/backend/app/responses.py:20: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class NormalizedResponse(BaseModel):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_nova_founding_customer_signup.py::test_free_signup_starts_shared_seven_day_no_card_trial
+FAILED tests/test_nova_founding_customer_signup.py::test_no_card_trial_expires_after_seven_days
+FAILED tests/test_nova_founding_customer_signup.py::test_free_to_paid_upgrade_preserves_same_account
+FAILED tests/test_nova_founding_customer_signup.py::test_signup_checkout_webhook_intro_and_tenant_isolation
+FAILED tests/test_nova_founding_customer_signup.py::test_nova_saas_admin_cannot_access_platform_admin_apis
+5 failed, 17 passed, 15 warnings in 18.73s

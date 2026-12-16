@@ -80,7 +80,7 @@ Business and Government reference Workspace/Communications/Government IDs. They 
 
 ## Mrs. Nova Brain architecture
 
-Display name is exactly **Mrs. Nova Brain**.
+Display name was historically **Mrs. Nova Brain**. Owner-authorized ecosystem rebrand (2026-12-14) sets the customer-facing assistant display name to **AMICOR AI**; API routes and Core freeze boundaries otherwise remain.
 
 One intelligence layer. Surfaces call existing Nova ask APIs:
 
