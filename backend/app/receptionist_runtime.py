@@ -161,7 +161,21 @@ def _mount_owner_surface() -> None:
     # Auth: password login + /me. Still requires SECRET_KEY/JWT_SECRET + DB users.
     from app.auth import router as auth_router
 
-    app.include_router(auth_router)
+    # Expose only the two auth operations used by the owner UI.
+    from fastapi import APIRouter
+    from fastapi.routing import APIRoute
+
+    allowed = {("/api/auth/login", "POST"), ("/api/auth/me", "GET")}
+    owner_auth = APIRouter()
+    for route in auth_router.routes:
+        if isinstance(route, APIRoute) and route.methods and all(
+            (route.path, method) in allowed for method in route.methods
+        ):
+            owner_auth.routes.append(route)
+    mounted = {(route.path, method) for route in owner_auth.routes for method in route.methods}
+    if mounted != allowed:
+        raise RuntimeError("Receptionist owner auth route allowlist mismatch")
+    app.include_router(owner_auth)
     if os.path.isdir(_STATIC_DIR):
         app.mount("/static", StaticFiles(directory=_STATIC_DIR), name="static")
 
