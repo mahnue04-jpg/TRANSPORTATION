@@ -111,3 +111,20 @@ Artifact: `/opt/cursor/artifacts/WR_HQ_EVIDENCE_RECHECK/RECHECK_20261216T1849Z.j
 | #705 / #706 | pending / draft |
 
 Artifact: `/opt/cursor/artifacts/WR_HQ_EVIDENCE_RECHECK/RECHECK_20261216T2052Z.json`
+
+## Recheck #7 — 2026-12-16 16:57 CST
+
+| Check | Result |
+|-------|--------|
+| Distinct-period accepts verified | **0** |
+| HQ `POST .../work-revenue-evidence` | **403** `Evidence signature required` (recovered from 422) |
+| HQ `POST` with bad sig | **403** `Evidence signature invalid` |
+| HQ `GET .../work-revenue-evidence` | 401 |
+| Growth ops echo | `ops_report_present=false` |
+| Enterprise production_owner | `AMICOR-DEFAULT` |
+| `RENDER_API_KEY` | missing |
+| #705 / #706 | pending / draft |
+
+Bridge signature validation is healthy again; autonomous accepts may proceed if WR cron is publishing. Accepts themselves remain **unverified** without cron logs or owner-authenticated GET.
+
+Artifact: `/opt/cursor/artifacts/WR_HQ_EVIDENCE_RECHECK/RECHECK_20261216T2255Z.json`
