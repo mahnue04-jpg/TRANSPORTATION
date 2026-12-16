@@ -69,3 +69,17 @@ Artifact: `/opt/cursor/artifacts/WR_HQ_EVIDENCE_RECHECK/RECHECK_20261216T1244Z.j
 | #705 / #706 | pending / draft |
 
 Artifact: `/opt/cursor/artifacts/WR_HQ_EVIDENCE_RECHECK/RECHECK_20261216T1444Z.json`
+
+## Recheck #4 — 2026-12-16 10:49 CST
+
+| Check | Result |
+|-------|--------|
+| Distinct-period accepts verified | **0** |
+| HQ `POST .../work-revenue-evidence` | still **422** |
+| HQ `GET .../work-revenue-evidence` | 401 |
+| Growth ops echo | `ops_report_present=false` |
+| Enterprise production_owner | `AMICOR-DEFAULT` |
+| `RENDER_API_KEY` | missing |
+| #705 / #706 | pending / draft |
+
+Artifact: `/opt/cursor/artifacts/WR_HQ_EVIDENCE_RECHECK/RECHECK_20261216T1647Z.json`
