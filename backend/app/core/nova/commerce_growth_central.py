@@ -3,6 +3,7 @@
 Caller must authenticate the owner and derive scope server-side before use.
 No HTTP route, credentials, cross-agent dispatch, or payment authentication.
 """
+import os
 from datetime import datetime, timezone
 
 def central_growth_summary(ledger, *, authorized_scope, now, limit=20):
@@ -62,4 +63,8 @@ def central_growth_summary(ledger, *, authorized_scope, now, limit=20):
         "external_actions_authorized": False,
         "owner_authentication_performed": False,
         "production_ready": False,
+        "enterprise_api_base_configured": bool((os.getenv("NOVA_ENTERPRISE_API_BASE") or "").strip()),
+        "enterprise_dashboard_connection": False,
+        "enterprise_dashboard_session_verified": False,
+        "central_intelligence_evidence_delivery": "ledger_summary_only",
     }

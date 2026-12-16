@@ -1311,6 +1311,10 @@ class SamGovLiveProvider:
                     raise SamGovUnavailable(
                         "provider unavailable: SAM.gov API key rejected or expired"
                     )
+                # Soft-fail empty discovery on not-found / rate-limit / upstream outage.
+                # Do not abort the multi-source tick; other providers continue.
+                if response.status_code in {404, 429} or response.status_code >= 500:
+                    return []
                 response.raise_for_status()
                 payload = response.json()
         except SamGovUnavailable:

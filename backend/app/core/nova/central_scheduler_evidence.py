@@ -5,6 +5,7 @@ Owner pause/resume stays separate from worker execution proof.
 """
 from __future__ import annotations
 
+import os
 from datetime import datetime, timezone
 
 
@@ -64,6 +65,8 @@ def build_scheduler_evidence(*, owner_control: dict, execution_rows=None):
             "status": "FAILED",
         })
 
+    enterprise_base = bool((os.getenv("NOVA_ENTERPRISE_API_BASE") or "").strip())
+    enterprise_token = bool((os.getenv("NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN") or "").strip())
     return {
         "schema_version": 1,
         "dispatch_authorized": False,
@@ -82,4 +85,11 @@ def build_scheduler_evidence(*, owner_control: dict, execution_rows=None):
         "execution_records_observed": len(rows),
         "worker_activity_verified": bool(rows),
         "owner_refresh_is_not_worker_heartbeat": True,
+        "enterprise_api_base_configured": enterprise_base,
+        "enterprise_dashboard_connection": False,
+        "enterprise_dashboard_session_verified": False,
+        "enterprise_service_token_configured": enterprise_token,
+        "work_revenue_scheduler_cron_id": os.getenv(
+            "NOVA_WORK_REVENUE_CRON_ID", "crn-dca5uqek1f9s738t13p0"
+        ),
     }

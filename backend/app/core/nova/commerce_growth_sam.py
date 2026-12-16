@@ -13,6 +13,7 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 def _request(params):
+    from urllib.error import HTTPError
     opener=build_opener(ProxyHandler({}),NoRedirect())
     req=Request(ENDPOINT+"?"+urlencode(params),headers={"Accept":"application/json","Accept-Encoding":"identity","User-Agent":"AMICOR-Nova/1.0"})
     try:
@@ -25,6 +26,11 @@ def _request(params):
             if len(raw)>MAX_BYTES:
                 raise ValueError("Response too large")
             return json.loads(raw)
+    except HTTPError as exc:
+        # Soft-degrade on not-found / rate-limit / upstream errors; never leak body.
+        if exc.code in {404, 429} or (isinstance(exc.code, int) and exc.code >= 500):
+            raise RuntimeError("SAM source degraded") from None
+        raise RuntimeError("SAM source unavailable") from None
     except Exception:
         # Never expose request URL, credential, response body or exception chain.
         raise RuntimeError("SAM source unavailable") from None
@@ -70,8 +76,20 @@ def discover_sam(*,now,api_key=None,enabled=False,fetcher=None,limit=25):
                 if item["identifier"] in notices:
                     continue
                 notices[item["identifier"]]=item
+    except RuntimeError as exc:
+        # Degraded = soft fail (404/429/5xx); Failed = hard unavailability.
+        status = "SOURCE_DEGRADED" if "degraded" in str(exc).lower() else "SOURCE_FAILED"
+        return {
+            "status": status,
+            "notices": [],
+            "qualified_count": 0,
+            "live_discovery_performed": False,
+            "submission_authorized": False,
+            "spending_authorized": False,
+        }
     except Exception:
-        return {"status":"SOURCE_FAILED","notices":[],"qualified_count":0,"live_discovery_performed":False}
+        return {"status":"SOURCE_FAILED","notices":[],"qualified_count":0,"live_discovery_performed":False,
+                "submission_authorized":False,"spending_authorized":False}
     return {"status":"OBSERVED","notices":list(notices.values()),"truncated":truncated,
             "qualified_count":0,"source_mode":"injected_fixture" if fetcher else "sam_public_api",
             "live_discovery_performed":fetcher is None,"submission_authorized":False,"spending_authorized":False}
