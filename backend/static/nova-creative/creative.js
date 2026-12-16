@@ -38,7 +38,7 @@
   }
 
   async function ensureSecondCommercialSelected() {
-    // Always refresh so we never trust a stale empty cache or a dead localStorage id.
+    // Explicit "Select Second Commercial" only — do not use this for Build/save.
     try {
       await refreshProjects();
     } catch (err) {
@@ -50,9 +50,27 @@
       try { await refreshAssets(); } catch (err2) { /* non-fatal */ }
       return match.id;
     }
+    return null;
+  }
+
+  async function ensureActiveCommercialProject() {
+    // Prefer the owner's currently selected project. Never silently switch to
+    // "Second Commercial" after they saved a presenter script elsewhere — that
+    // was shipping older Operations Agent storyboard narration (cjob_4df1f66ac9d7).
+    try {
+      await refreshProjects();
+    } catch (err) {
+      // Keep going with whatever cache we have; caller shows a clear banner.
+    }
     if (activeProjectId && projectRowsCache.some(function (row) { return row.id === activeProjectId; })) {
       updateActiveProjectLabel();
       return activeProjectId;
+    }
+    var match = findSecondCommercialProject(projectRowsCache);
+    if (match) {
+      setActiveProjectId(match.id);
+      try { await refreshAssets(); } catch (err2) { /* non-fatal */ }
+      return match.id;
     }
     var fallback = projectRowsCache.find(function (row) {
       return row.project_type === "promo_video" || Number(row.duration_target) === 30;
@@ -61,6 +79,26 @@
     setActiveProjectId(fallback.id);
     try { await refreshAssets(); } catch (err3) { /* non-fatal */ }
     return fallback.id;
+  }
+
+  async function syncPresenterScriptBeforeRender(projectId) {
+    // Persist the textarea script onto the SAME project about to render so TTS
+    // cannot fall back to an older storyboard on a different commercial.
+    var script = (($("presenter-script") && $("presenter-script").value) || "").trim();
+    if (!script || !projectId) return null;
+    return api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/presenter/script", {
+      method: "POST",
+      body: JSON.stringify({
+        script: script,
+        voice: ($("presenter-voice") && $("presenter-voice").value) || "shimmer",
+        captions: true,
+        presenter_style: "warm professional small-business presenter",
+        presenter_mode: ($("presenter-mode") && $("presenter-mode").value) || "full_body",
+        motion_style: ($("presenter-motion-style") && $("presenter-motion-style").value) || "calm_professional",
+        framing: ($("presenter-framing") && $("presenter-framing").value) || "full_frame",
+        output_preset: ($("presenter-output-preset") && $("presenter-output-preset").value) || "9:16"
+      })
+    });
   }
 
   function $(id) { return document.getElementById(id); }
@@ -952,6 +990,25 @@
       { label: "Presenter", ok: presenterReady, note: presenterState, action: "preview-talking-presenter", actionLabel: presenter ? "Regenerate presenter" : "Create presenter" },
       { label: "Presenter captions", ok: presenterCaptionsReady, note: presenterCaptionsReady ? (bodyCaptionedReady ? "Burned in" : "Not required yet") : "Finalize full-body captions", action: "finalize-presenter-captions", actionLabel: "Finalize presenter captions" },
       { label: "Final video", ok: commercialCandidate, note: !finalVideo || !finalVideo.url ? "Build the 30s presenter pipeline. The offline montage is preview only." : (offlinePreview ? "PREVIEW_ONLY title cards. Presenter NOT USED." : (finalIsSlideshow ? "Blocked: still slideshow" : (!finalIsMp4 ? "Need MP4 export" : (finalCaptionsOk ? "Motion MP4 ready for owner review" : "Need captions / subtitle track")))), action: (offlinePreview || !finalVideo || !finalVideo.url) ? "build-walking-commercial" : "build-final-promo", actionLabel: (offlinePreview || !finalVideo || !finalVideo.url) ? "Build 30s presenter" : "Build Final Promo" },
+      { label: "Narration script", ok: (function () {
+        var source = String(finalVideoMeta.script_source || "").toLowerCase();
+        var matches = finalVideoMeta.script_matches_selected !== false;
+        var complete = finalVideoMeta.speech_complete !== false && finalVideoMeta.script_trimmed !== true;
+        var quality = String(finalVideoMeta.quality_state || "").toUpperCase();
+        if (!finalVideo || !finalVideo.url) return false;
+        if (quality === "NEEDS_REPAIR" || quality === "PREVIEW_ONLY") return false;
+        if (source === "storyboard" && assets.some(function (a) { return a.kind === "presenter_script" && String(a.content || "").trim(); })) return false;
+        return matches && complete && (source === "presenter_script" || !assets.some(function (a) { return a.kind === "presenter_script" && String(a.content || "").trim(); }));
+      })(), note: (function () {
+        var source = String(finalVideoMeta.script_source || "unknown");
+        if (!finalVideo || !finalVideo.url) return "Build after saving the presenter script.";
+        if (finalVideoMeta.script_trimmed === true || finalVideoMeta.speech_complete === false) return "Narration was truncated — rebuild with the selected script.";
+        if (finalVideoMeta.script_matches_selected === false) return "Video narration does not match the selected presenter script.";
+        if (source === "storyboard" && assets.some(function (a) { return a.kind === "presenter_script" && String(a.content || "").trim(); })) {
+          return "Older storyboard narration is on file. Rebuild so the selected presenter script is used.";
+        }
+        return source === "presenter_script" ? "Using selected presenter script." : ("Narration source: " + source);
+      })(), action: "build-walking-commercial", actionLabel: "Rebuild 30s with selected script" },
       { label: "Commercial complete", ok: commerciallyComplete, note: commerciallyComplete ? "Real motion, lip-sync, clean narration, and provider clearance are on file." : "Held until real motion, lip-sync, clean narration, and provider/license clearance.", action: "build-walking-commercial", actionLabel: "Build 30s presenter" },
       { label: "Nova click destination", ok: clickReady, note: clickUrl ? (String(clickUrl) + (clickReady ? " verified" : " not yet verified")) : "Prepare the profile Website link. Captions are not clickable.", action: "prepare-nova-links", actionLabel: "Prepare Nova links" },
       { label: "Thumbnail / artwork", ok: !!(artwork && artwork.url), note: artwork && artwork.url ? "Ready" : "Generate image", action: "generate-image", actionLabel: "Generate image" },
@@ -1669,10 +1726,16 @@
   async function runWalkingRender(endpoint, button, startMessage, successMessage, body) {
     button.disabled = true;
     try {
-      // Never rely on a bare localStorage id — always resolve against the live project list.
-      var projectId = await ensureSecondCommercialSelected();
+      // Keep the owner's active project. Do not force Second Commercial.
+      var projectId = await ensureActiveCommercialProject();
       if (!projectId) {
-        showBanner("No Studio project found. Sign in, then click Select Second Commercial (or create a 30s project).", false);
+        showBanner("No Studio project found. Sign in, select a project, then Build — or click Select Second Commercial.", false);
+        return;
+      }
+      try {
+        await syncPresenterScriptBeforeRender(projectId);
+      } catch (syncErr) {
+        showBanner(syncErr.message || "Could not save the presenter script before render.", false);
         return;
       }
       showBanner(startMessage + " Active: " + projectId, true);
@@ -1827,9 +1890,9 @@
     acceptVoiceLicenseBtn.addEventListener("click", async function () {
       acceptVoiceLicenseBtn.disabled = true;
       try {
-        var projectId = await ensureSecondCommercialSelected();
+        var projectId = await ensureActiveCommercialProject();
         if (!projectId) {
-          showBanner("No Studio project found. Sign in, then click Select Second Commercial.", false);
+          showBanner("No Studio project found. Sign in, select a project, then accept the voice license.", false);
           return;
         }
         var body = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/voice-license", {
@@ -1918,9 +1981,9 @@
     startCheckoutBtn.addEventListener("click", async function () {
       startCheckoutBtn.disabled = true;
       try {
-        var projectId = await ensureSecondCommercialSelected();
+        var projectId = await ensureActiveCommercialProject();
         if (!projectId) {
-          showBanner("No Studio project found. Sign in, then click Select Second Commercial before checkout.", false);
+          showBanner("No Studio project found. Sign in, select a project, then start checkout.", false);
           return;
         }
         var started = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/checkout", {
@@ -2145,9 +2208,9 @@
       setSignedIn(true);
       await refreshProviders();
       await refreshProjects();
-      // Prefer the Second Commercial project so Build / Checkout never hit "select a project first".
+      // Keep the owner's active project; only fall back when none is selected.
       if (!activeProjectId || !projectRowsCache.some(function (row) { return row.id === activeProjectId; })) {
-        await ensureSecondCommercialSelected();
+        await ensureActiveCommercialProject();
       } else {
         updateActiveProjectLabel();
       }

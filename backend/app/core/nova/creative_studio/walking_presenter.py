@@ -424,6 +424,85 @@ def script_from_scenes(scenes: list[dict[str, Any]]) -> str:
     return " ".join(text.split())
 
 
+def choose_walking_commercial_script(
+    *,
+    script: str | None = None,
+    scenes: list[dict[str, Any]] | None = None,
+) -> tuple[str, str]:
+    """Prefer an explicit presenter script over storyboard voiceover concatenation.
+
+    Older storyboard scripts must never silently override a saved/selected presenter script.
+    Returns (normalized_script, source) where source is presenter_script | storyboard.
+    """
+    explicit = " ".join(str(script or "").split())
+    if explicit:
+        return explicit, "presenter_script"
+    return script_from_scenes(scenes or []), "storyboard"
+
+
+# Legacy storyboard / Operations Agent pitch markers. When an owner-selected
+# presenter script does not include these phrases, spoken audio must not either.
+LEGACY_STORYBOARD_MARKERS = (
+    "ai operations workspace",
+    "busywork piles up",
+    "steals focus from real work",
+    "autonomous operations agent",
+    "nova operations agent",
+)
+
+
+def normalize_script_for_compare(text: str | None) -> str:
+    """Normalize caption/spoken forms so AMICOR vs AH-mih-kor compare equal."""
+    import re
+
+    value = " ".join(str(text or "").split()).casefold()
+    value = re.sub(r"\bah-mih-kor\b", "amicor", value)
+    value = re.sub(r"[^\w\s]", " ", value)
+    return " ".join(value.split())
+
+
+def spoken_matches_selected_script(
+    spoken: str | None,
+    selected: str | None,
+    *,
+    allow_duration_pad: bool = True,
+) -> bool:
+    """True when TTS/spoken narration carries the owner-selected script wording.
+
+    Rejects legacy storyboard/Operations Agent markers that are absent from the
+    selected script, even if metadata claims presenter_script.
+    """
+    selected_n = normalize_script_for_compare(selected)
+    spoken_n = normalize_script_for_compare(spoken)
+    if not selected_n or not spoken_n:
+        return False
+    aligned = (
+        spoken_n == selected_n
+        or spoken_n.startswith(selected_n)
+        or selected_n in spoken_n
+        or (allow_duration_pad and selected_n.split()[:12] == spoken_n.split()[:12])
+    )
+    if not aligned:
+        return False
+    for marker in LEGACY_STORYBOARD_MARKERS:
+        if marker in spoken_n and marker not in selected_n:
+            return False
+    return True
+
+
+def reject_legacy_override(spoken: str | None, selected: str | None) -> str | None:
+    """Return an error code when spoken audio is a legacy storyboard override."""
+    if not selected:
+        return None
+    if spoken_matches_selected_script(spoken, selected):
+        return None
+    spoken_n = normalize_script_for_compare(spoken)
+    for marker in LEGACY_STORYBOARD_MARKERS:
+        if marker in spoken_n and marker not in normalize_script_for_compare(selected):
+            return "LEGACY_STORYBOARD_OVERRIDE"
+    return "NARRATION_MISMATCH"
+
+
 def _viseme_openness(token: str) -> float:
     """Map a spoken token to a rough mouth openness (0 closed → 1 open)."""
     raw = re_sub_punct(token).casefold()
@@ -851,8 +930,12 @@ def _render_walking_core(
     license_status: str | None = None,
     speech_rate: str = "+0%",
     presenter_image: Path | None = None,
+    preserve_full_script: bool = False,
+    script_source: str = "storyboard",
 ) -> dict[str, Any]:
-    script = " ".join(str(script or DEFAULT_SCRIPT).split())
+    original_script = " ".join(str(script or DEFAULT_SCRIPT).split())
+    script = original_script
+    script_was_trimmed = False
     if not script:
         raise WalkingPresenterError("SCRIPT_REQUIRED", "Walking presenter needs a short script.")
 
@@ -890,6 +973,16 @@ def _render_walking_core(
                 if attempt_dur <= speech_budget:
                     break
             # Last resort: trim words until speech fits the CTA window at the fastest rate.
+            # Selected/approved presenter scripts must not be silently truncated — fail instead.
+            if preserve_full_script and audio_duration > speech_budget:
+                raise WalkingPresenterError(
+                    "SCRIPT_TOO_LONG",
+                    (
+                        "Selected presenter script still exceeds the commercial speech window after "
+                        "rate adjustment. Shorten the approved script slightly, or choose a longer "
+                        "duration band. Narration was not truncated."
+                    ),
+                )
             min_trim_words = 24 if duration >= 20.0 else max(3, int(speech_budget))
             while audio_duration > speech_budget and len(working_script.split()) > min_trim_words:
                 words = working_script.split()
@@ -911,6 +1004,7 @@ def _render_walking_core(
                 wav_path = Path(attempt["wav_path"])
                 audio_duration = float(attempt["duration_seconds"] or 0.0)
             script = working_script
+            script_was_trimmed = script != original_script
             if license_status in {"GREEN", "AMBER", "RED"}:
                 narration = {**narration, "license_status": license_status}
                 if license_status == "GREEN":
@@ -1016,6 +1110,13 @@ def _render_walking_core(
         caption_cues=cues,
         raw_narration_seconds=raw_narration_seconds,
     )
+    # Selected/approved presenter scripts must never ship after silent word-trimming.
+    # Storyboard-only fits may still shorten for duration bands (legacy behavior).
+    presenter_trim_blocked = bool(script_was_trimmed and preserve_full_script)
+    if presenter_trim_blocked:
+        pipeline = {**pipeline, "speech_complete": False, "speech_truncated": True, "script_trimmed": True}
+    elif script_was_trimmed:
+        pipeline = {**pipeline, "script_trimmed": True}
     # Ship gate: incomplete speech, AMICOR phonetic miss, caption miss, or A/V skew >0.35s
     # cannot mark the walking commercial as validated-ready.
     pipeline_ok = bool(
@@ -1023,6 +1124,7 @@ def _render_walking_core(
         and pipeline.get("speech_complete")
         and pipeline.get("pronunciation_amicor_ok")
         and pipeline.get("captions_ok")
+        and not presenter_trim_blocked
     )
     if isinstance(validation, dict):
         validation = {
@@ -1068,6 +1170,10 @@ def _render_walking_core(
         "pipeline_ok": pipeline_ok,
         "visible_end_card": "getamicor.com/nova-today",
         "script": caption_script(script),
+        "selected_script": caption_script(original_script),
+        "script_source": script_source,
+        "script_trimmed": bool(script_was_trimmed),
+        "speech_complete": bool(pipeline.get("speech_complete")) and not presenter_trim_blocked,
         "mobile_download_ready": bool(validation.get("ok")),
         "blocker_for_true_talking_walk": (
             None
@@ -1169,11 +1275,13 @@ def render_walking_commercial(
     height: int = HEIGHT,
     license_status: str | None = None,
     presenter_image: Path | None = None,
+    preserve_full_script: bool | None = None,
 ) -> dict[str, Any]:
     """Free local H.264/AAC walking talking commercial for 15 / 30 / 60 seconds.
 
     Uses Genova plate (when available) + edge-tts + phoneme lip motion.
     Does not call fal/Kling/D-ID/OpenAI and does not purchase credits.
+    Explicit presenter scripts win over storyboard voiceover concatenation.
     """
     try:
         seconds = int(duration_seconds)
@@ -1183,7 +1291,8 @@ def render_walking_commercial(
     if band is None:
         raise WalkingPresenterError("DURATION_INVALID", "Duration must be 15, 30, or 60 seconds.")
 
-    text = script or (script_from_scenes(scenes or []))
+    text, script_source = choose_walking_commercial_script(script=script, scenes=scenes)
+    keep_full = bool(preserve_full_script) if preserve_full_script is not None else script_source == "presenter_script"
     words = text.split()
     if len(words) < int(band["min_words"]):
         text = f"{text} {band['pad']}".strip()
@@ -1192,7 +1301,8 @@ def render_walking_commercial(
         if seconds == 60 and len(words) < int(band["min_words"]):
             text = f"{text} {band['pad']}".strip()
             words = text.split()
-    if len(words) > int(band["max_words"]):
+    # Never hard-cut an explicitly selected presenter script to fit a word budget.
+    if script_source != "presenter_script" and len(words) > int(band["max_words"]):
         text = " ".join(words[: int(band["max_words"])])
 
     target = float(band["target_seconds"])
@@ -1217,10 +1327,13 @@ def render_walking_commercial(
         license_status=license_status,
         speech_rate=str(band["speech_rate"]),
         presenter_image=presenter_image,
+        preserve_full_script=keep_full,
+        script_source=script_source,
     )
     result["final_promo"] = True
     result["scope"] = f"{seconds}-second AMICOR Creative Studio commercial"
     result["duration_target"] = seconds
+    result["script_source"] = script_source
     return result
 
 

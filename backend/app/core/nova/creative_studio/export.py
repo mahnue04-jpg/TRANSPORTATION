@@ -27,6 +27,13 @@ def export_project_package(payload: dict[str, Any], *, fmt: str = "json") -> dic
     presenter_video = _latest_asset(assets, "presenter_video")
     image_asset = _latest_asset(assets, "image")
     audio_asset = _latest_asset(assets, "audio")
+    presenter_script_asset = _latest_asset(
+        assets,
+        "presenter_script",
+        predicate=lambda a: bool((a.get("metadata") or {}).get("selected_for_production") is True),
+    ) or _latest_asset(assets, "presenter_script")
+    selected_presenter_script = str((presenter_script_asset or {}).get("content") or "").strip()
+    package_script = selected_presenter_script or _first_content(assets, "script")
 
     presenter_meta = (presenter_video or {}).get("metadata") or {}
     presenter_is_publish_ready = presenter_publish_ready(presenter_meta)
@@ -76,7 +83,28 @@ def export_project_package(payload: dict[str, Any], *, fmt: str = "json") -> dic
                 and pipeline.get("captions_ok")
             )
         )
-    commercial_ready_candidate = bool(commercial_ready_candidate and pipeline_ok and duration_ok)
+    script_source = str(final_meta.get("script_source") or "").strip().lower()
+    narration_script = " ".join(
+        str(final_meta.get("script") or ((final_video or {}).get("content") or "")).split()
+    )
+    selected_norm = " ".join(selected_presenter_script.split())
+    if selected_norm:
+        script_aligned = bool(
+            final_meta.get("script_matches_selected") is True
+            or script_source == "presenter_script"
+            or (narration_script and narration_script == selected_norm)
+        )
+    else:
+        script_aligned = True
+    if final_meta.get("script_trimmed") is True or final_meta.get("speech_complete") is False:
+        script_aligned = False
+        pipeline_ok = False
+    quality_state = str(final_meta.get("quality_state") or "").strip().upper()
+    if quality_state in {"PREVIEW_ONLY", "NEEDS_REPAIR"}:
+        pipeline_ok = False
+    commercial_ready_candidate = bool(
+        commercial_ready_candidate and pipeline_ok and duration_ok and script_aligned
+    )
     # Publishing stays closed unless media, a verified Nova click-through, and a GREEN license all exist.
     # An offline montage is a review file, not that approval.
     production_ready = bool(
@@ -87,6 +115,8 @@ def export_project_package(payload: dict[str, Any], *, fmt: str = "json") -> dic
         and license_status == "GREEN"
         and audio_ok
         and pipeline_ok
+        and script_aligned
+        and quality_state not in {"PREVIEW_ONLY", "NEEDS_REPAIR"}
     )
     readiness = _montage_readiness(
         artifact_ok=bool(final_video_ready and not slideshow_blocked and str((final_video or {}).get("url") or "").lower().endswith(".mp4")),
@@ -100,6 +130,7 @@ def export_project_package(payload: dict[str, Any], *, fmt: str = "json") -> dic
         lip_sync_ok=lip_sync_ok,
         walking_commercial=walking_commercial,
         pipeline_ok=pipeline_ok,
+        script_aligned=script_aligned,
     )
 
     package = {
@@ -110,7 +141,9 @@ def export_project_package(payload: dict[str, Any], *, fmt: str = "json") -> dic
         "project": project,
         "brief": brief,
         "brand": brand,
-        "script": _first_content(assets, "script"),
+        "script": package_script,
+        "presenter_script": selected_presenter_script,
+        "script_source": script_source or ("presenter_script" if selected_presenter_script else "storyboard"),
         "captions": _first_content(assets, "caption"),
         "hashtags": _first_content(assets, "hashtags"),
         "storyboard": _first_content(assets, "storyboard"),
@@ -135,6 +168,7 @@ def export_project_package(payload: dict[str, Any], *, fmt: str = "json") -> dic
                 "Static still slideshows are never commercial-acceptance.",
                 "Prefer motion MP4 with English voice continuity, captions, and a verified getamicor.com/nova-today click-through.",
                 "TikTok and Instagram captions are not clickable. Use the profile Website field.",
+                "Walking commercials must narrate the selected presenter script, not an older storyboard override.",
             ],
             "commercial_ready_candidate": commercial_ready_candidate,
             "slideshow_blocked": slideshow_blocked,
@@ -142,6 +176,10 @@ def export_project_package(payload: dict[str, Any], *, fmt: str = "json") -> dic
             "click_through_verified": click_verified,
             "readiness": readiness,
             "offline_montage": offline_montage,
+            "script_source": script_source or ("presenter_script" if selected_presenter_script else "storyboard"),
+            "script_aligned": script_aligned,
+            "quality_state": quality_state or None,
+            "production_assets_ready": bool(final_meta.get("production_assets_ready") is True and production_ready),
         },
         "delivery_checklist": {
             "video_ready": final_video_ready,
@@ -152,6 +190,7 @@ def export_project_package(payload: dict[str, Any], *, fmt: str = "json") -> dic
             "voice_ready": bool(audio_asset and audio_asset.get("url")),
             "brand_present": bool(brand),
             "not_static_slideshow": not slideshow_blocked,
+            "presenter_script_aligned": script_aligned,
         },
         "metadata": {
             "asset_count": len(assets),
@@ -230,6 +269,7 @@ def _montage_readiness(
     lip_sync_ok: bool = False,
     walking_commercial: bool = False,
     pipeline_ok: bool = True,
+    script_aligned: bool = True,
 ) -> dict[str, str]:
     captions = "GREEN" if captions_burned else ("AMBER" if captions_ok else "RED")
     if offline_montage or not artifact_ok:
@@ -246,12 +286,22 @@ def _montage_readiness(
         "click_through": "GREEN" if click_verified else "AMBER",
         "lip_sync_presenter": lip,
         "av_pipeline": "GREEN" if pipeline_ok else "RED",
+        "narration_script": "GREEN" if script_aligned else "RED",
         "public_publish": "HOLD",
     }
-    scored = [checks[name] for name in ("artifact", "audio", "captions", "license", "click_through", "av_pipeline")]
+    scored = [
+        checks[name]
+        for name in ("artifact", "audio", "captions", "license", "click_through", "av_pipeline", "narration_script")
+    ]
     if all(item == "GREEN" for item in scored):
         checks["overall"] = "GREEN"
-    elif checks["artifact"] == "RED" or checks["audio"] == "RED" or checks["captions"] == "RED" or checks["av_pipeline"] == "RED":
+    elif (
+        checks["artifact"] == "RED"
+        or checks["audio"] == "RED"
+        or checks["captions"] == "RED"
+        or checks["av_pipeline"] == "RED"
+        or checks["narration_script"] == "RED"
+    ):
         checks["overall"] = "RED"
     else:
         checks["overall"] = "AMBER"
