@@ -95,9 +95,12 @@ def creative_guardrails() -> dict[str, bool | str | dict]:
         "TALKING_PRESENTER_PROVIDER_LIVE_ENABLED": talking_live,
         "PLANNING_MODE_AVAILABLE": True,
         "MODE": "PLANNING_SCRIPT_STORYBOARD",
-        # Issue #351 TEST feature surface — no live billing implied.
+        # Issue #351/#700 TEST surface — free assemble is preview-only, not genuine motion.
+        "DISPLAY_NAME": "AMICOR Creative Studio",
         "WALKING_COMMERCIAL_TEST_READY": True,
+        "GENUINE_MOTION_AVAILABLE_WITHOUT_SPEND": False,
         "FREE_WALKING_ASSEMBLE_SECONDS": [15, 30, 60],
+        "FREE_WALKING_ASSEMBLE_IS_PREVIEW_ONLY": True,
         "STUDIO_CHECKOUT_TEST_MODE": str(checkout.get("payment_mode") or "unconfigured"),
         "STUDIO_CHECKOUT_REAL_TEST_AVAILABLE": bool(checkout.get("real_test_checkout_available")),
         "STUDIO_CHECKOUT_SIMULATION_AVAILABLE": bool(checkout.get("local_test_simulation_available")),
@@ -108,13 +111,19 @@ def creative_guardrails() -> dict[str, bool | str | dict]:
         "STUDIO_WEBHOOK_CONFIGURED": bool(checkout.get("stripe_webhook_configured")),
         "STUDIO_DURABLE_ORDERS": True,
         "PAID_PROVIDER_LIVE_DEFAULT_OFF": True,
+        "CREATIVE_STUDIO_SALES_ENABLED": False,
         "MEDIA_STORAGE": media,
         # Explicit spend vs free capability labels for owner ops.
         "CAPABILITY_LABELS": {
             "local_walking_assemble_15_30_60": {
                 "functional_without_spend": True,
                 "spend_gated": False,
-                "note": "Free local Genova plate + edge-tts + phoneme overlay.",
+                "genuine_photoreal_motion": False,
+                "preview_only": True,
+                "note": (
+                    "Free local static Genova plate or illustrated stick-figure preview + "
+                    "edge-tts narration + captions. Not genuine walking or lip synthesis."
+                ),
             },
             "image_generate_edit_restore": {
                 "functional_without_spend": False,
@@ -126,18 +135,65 @@ def creative_guardrails() -> dict[str, bool | str | dict]:
                 ],
                 "note": "Routes exist; live OpenAI spend requires NOVA_CREATIVE_IMAGE_LIVE_ENABLED + budget confirm.",
             },
+            "image_to_video_text_to_video": {
+                "functional_without_spend": False,
+                "spend_gated": True,
+                "live_enabled": video_live,
+                "providers": ["runway", "fal_kling"],
+                "note": "Provider routes exist; live flags default OFF. Local Ken Burns fallback is not genuine motion.",
+            },
             "paid_photoreal_motion_kling_did": {
                 "functional_without_spend": False,
                 "spend_gated": True,
                 "live_enabled": video_live or talking_live,
                 "owner_approval_dependency": True,
-                "note": "Paid photoreal motion stays separately gated pending owner credit approval.",
+                "required_for_genuine_walking_acceptance": True,
+                "models": {
+                    "image_to_video": "fal-ai/kling-video/v3/pro/image-to-video",
+                    "lipsync": "fal-ai/kling-video/lipsync/audio-to-video",
+                },
+                "budget_env": "NOVA_CREATIVE_GENUINE_MOTION_BUDGET_USD",
+                "note": (
+                    "Paid photoreal motion (Kling v3 Pro via fal + lipsync) is the authorized path "
+                    "for genuine walking + lip re-synthesis. Requires live flags, an explicit dollar "
+                    "ceiling, and existing fal credits. Do not purchase or top up credits from this agent."
+                ),
             },
             "neural_voice_openai": {
                 "functional_without_spend": False,
                 "spend_gated": True,
                 "live_enabled": voice_live,
-                "note": "Walking commercial uses free edge-tts; OpenAI voice is spend-gated.",
+                "note": "Preview commercials use free edge-tts; OpenAI voice is spend-gated.",
+            },
+            "music_soundtrack_hiphop_sfx_mix": {
+                "functional_without_spend": False,
+                "spend_gated": False,
+                "implemented": False,
+                "status": "placeholder",
+                "note": (
+                    "Storyboard music_mood_note text only. No original music, hip-hop, "
+                    "instrumental, vocal, soundtrack, SFX, or mastering pipeline is implemented."
+                ),
+            },
+            "movie_production_engine": {
+                "functional_without_spend": True,
+                "spend_gated": False,
+                "implemented": "partial",
+                "supports": [
+                    "script",
+                    "storyboard",
+                    "scene_sequencing",
+                    "durable_project_storage",
+                    "ffmpeg_film_assembly",
+                    "mp4_export",
+                ],
+                "not_genuine_without_paid_motion": [
+                    "character_continuity_photoreal",
+                    "multi_character_photoreal",
+                    "dialogue_lip_sync",
+                    "cinematic_camera_ai",
+                ],
+                "note": "Planning + local assemble work; photoreal cinematic motion remains spend-gated.",
             },
         },
     }
