@@ -56,9 +56,9 @@ Deploy must set `NOVA_GA_EXPECTED_GIT_COMMIT` to the **full 40-char** tip SHA (e
 
 | Field | Value |
 |-------|-------|
-| Target tip | `0f15452a13d2f087c51ba2fddaba61b01d40f0a9` _(updated after evidence rewrite commit)_ |
+| Target tip | `a4242cefa3559927248a7b19dc4f0456d76db68d` |
 | Branch | `fix/receptionist-owner-surface-20261216` |
-| `NOVA_GA_EXPECTED_GIT_COMMIT` | 638e76d87c1693e220c40fae74e74b27428c062e |
+| `NOVA_GA_EXPECTED_GIT_COMMIT` | `a4242cefa3559927248a7b19dc4f0456d76db68d` |
 | Deployment ID | _(pending — RENDER_API_KEY not available to agent)_ |
 | Live verify | _(pending deploy)_ |
 
