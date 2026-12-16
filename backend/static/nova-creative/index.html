@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/static/nova-creative/creative.css" />
 </head>
 <body>
+  <a class="skip-link" href="#studio-main">Skip to Creative Studio content</a>
   <header class="studio-header">
     <div class="amicor-brand-lockup">
       <img class="amicor-logo-full" src="/static/branding/amicor-logo-full.png" alt="AMICOR" />
@@ -29,7 +30,7 @@
     </nav>
   </header>
 
-  <main class="studio-main">
+  <main id="studio-main" class="studio-main" tabindex="-1">
     <p class="disclaimer">Creative Studio supports planning, scripts, storyboards, owner-enabled image generation, provider-backed true text-to-video and voice generation, plus a separate local branded image-animation fallback. Cost-bearing media providers remain owner-gated. Generated AMICOR previews use the official brand mark instead of asking the image model to recreate it. External publishing, submission, and financial execution remain OFF.</p>
     <div id="staging-environment-warning" role="status" style="display:none; padding:16px; margin:12px 0; border:2px solid #976b14; border-radius:12px; background:#fff6db; color:#3f3215;">
       <strong>Creative Studio test environment</strong>
@@ -41,7 +42,7 @@
         document.getElementById("staging-environment-warning").style.display = "block";
       }
     </script>
-    <div id="banner" class="banner hidden"></div>
+    <div id="banner" class="banner hidden" role="status" aria-live="polite"></div>
 
     <section class="card" aria-label="Approved 60-second AMICOR Nova demo">
       <h2>Approved 60-second full-body AMICOR Nova demo</h2>

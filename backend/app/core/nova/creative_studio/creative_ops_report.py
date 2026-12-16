@@ -111,6 +111,19 @@ def get_creative_ops_report(organization_id: str | None = None) -> dict[str, Any
     return max(records.values(), key=lambda row: str(row.get("received_at") or ""))
 
 
+def clear_creative_ops_reports_for_tests() -> None:
+    """Test helper: wipe the configured Creative ops-report file."""
+    path = _persist_path()
+    lock_path = path.with_suffix(path.suffix + ".lock")
+    with _STORE_LOCK:
+        for candidate in (path, lock_path):
+            try:
+                if candidate.is_file():
+                    candidate.unlink()
+            except OSError:
+                pass
+
+
 def build_creative_status_strip(*, media: dict[str, Any] | None = None) -> dict[str, Any]:
     from app.core.nova.creative_studio.flags import creative_guardrails
     from app.core.nova.creative_studio.media_durability import media_storage_status

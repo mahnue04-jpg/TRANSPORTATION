@@ -367,6 +367,56 @@ def creative_guardrails_endpoint(
     return get_service(db).guardrails()
 
 
+@router.get("/ops-report")
+def creative_ops_report_endpoint(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    """Owner-gated Creative → Enterprise ops snapshot (disk-backed, no new infra)."""
+    _require_owner(user)
+    from app.core.nova.creative_studio.creative_ops_report import get_creative_ops_report
+
+    record = get_creative_ops_report(user.organization_id)
+    if not record:
+        return {
+            "ops_report_present": False,
+            "organization_id": user.organization_id,
+            "source": "nova_creative_studio",
+            "report": None,
+            "received_at": None,
+        }
+    return {
+        "ops_report_present": True,
+        "organization_id": record.get("organization_id") or user.organization_id,
+        "source": record.get("source") or "nova_creative_studio",
+        "received_at": record.get("received_at"),
+        "report": record.get("report") if isinstance(record.get("report"), dict) else {},
+    }
+
+
+@router.get("/enterprise-status")
+def creative_enterprise_status_endpoint(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    """Owner-gated status strip for Enterprise / Central Intelligence reporting."""
+    _require_owner(user)
+    from app.core.nova.creative_studio.creative_ops_report import (
+        build_creative_status_strip,
+        get_creative_ops_report,
+    )
+
+    strip = build_creative_status_strip()
+    ops = get_creative_ops_report(user.organization_id)
+    return {
+        **strip,
+        "ops_report_present": bool(ops and isinstance(ops.get("report"), dict)),
+        "ops_received_at": (ops or {}).get("received_at") if ops else None,
+        "organization_id": user.organization_id,
+        "enterprise_reporting": True,
+        "stripe_live_authorized": False,
+        "external_publishing_authorized": False,
+    }
+
+
 class BudgetConfirmIn(BaseModel):
     confirmed: bool = True
     acknowledged_estimate_usd: float | None = None
