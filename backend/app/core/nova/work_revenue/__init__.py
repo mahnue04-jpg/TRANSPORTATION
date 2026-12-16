@@ -1,4 +1,4 @@
-"""Nova Work & Revenue Engine package.
+"""AMICOR Work & Revenue Engine package.
 
 Keep router loading lazy so reusable utility modules (verified profile, materials,
 capability/application review helpers) can be imported independently without

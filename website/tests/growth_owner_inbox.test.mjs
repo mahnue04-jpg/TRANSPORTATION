@@ -66,9 +66,9 @@ test("signed owner JWT reads only consented Growth inquiries",async()=>{
     GROWTH_OWNER_EMAIL:"owner@example.org",
     AMICOR_LEADS:{
       list:async()=>{lists++;return {keys:[{name:"lead:2026-11-23T00:00:00Z:1"},{name:"lead:2026-11-23T00:00:00Z:2"},{name:"lead:2026-11-23T00:00:00Z:3"}],list_complete:true}},
-      get:async key=>key.endsWith(":1")?{name:"Approved",product:"Nova Growth Agent",consent:true,email:"growth@example.org"}:
-        key.endsWith(":2")?{name:"No consent",product:"Nova Growth Agent",consent:false}:
-        {name:"Another product",product:"Nova Operations Agent",consent:true}
+      get:async key=>key.endsWith(":1")?{name:"Approved",product:"AMICOR Growth Agent",consent:true,email:"growth@example.org"}:
+        key.endsWith(":2")?{name:"No consent",product:"AMICOR Growth Agent",consent:false}:
+        {name:"Another product",product:"AMICOR Operations Agent",consent:true}
     }
   };
   try{
@@ -78,7 +78,7 @@ test("signed owner JWT reads only consented Growth inquiries",async()=>{
     const result=await response.json();
     assert.equal(result.rows.length,1);
     assert.equal(result.rows[0].name,"Approved");
-    assert.equal(result.rows[0].product,"Nova Growth Agent");
+    assert.equal(result.rows[0].product,"AMICOR Growth Agent");
     assert.equal(result.complete,true);
 
     globalThis.fetch=async (_url,options)=>{

@@ -504,7 +504,7 @@
     );
     if ($("submitted-list")) $("submitted-list").innerHTML = listHtml(
       activeApplications.filter(function (row) { return row.manual_submission_recorded; }),
-      "No active manually submitted records. NOT SENT BY NOVA.",
+      "No active manually submitted records. NOT SENT BY AMICOR AI.",
       applicationItem
     );
     var visibleEngagements = (data.engagements || []).filter(function (row) {

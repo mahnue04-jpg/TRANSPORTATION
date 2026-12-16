@@ -28,7 +28,7 @@ VERIFIED_FACTS: dict[str, Any] = {
         },
     ],
     "products_in_repository": [
-        "AMICOR Nova",
+        "AMICOR AI",
         "AMICOR Health",
         "AMICOR Delivery",
         "AMICOR Freight",

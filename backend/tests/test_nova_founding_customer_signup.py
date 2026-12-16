@@ -1,6 +1,7 @@
-"""AMICOR Nova founding-customer signup path. Stripe TEST doubles only. No live charges."""
+"""AMICOR AI founding-customer signup path. Stripe TEST doubles only. No live charges."""
 from __future__ import annotations
 
+import re
 import secrets
 from datetime import timedelta
 from pathlib import Path
@@ -143,16 +144,17 @@ def test_public_signup_page_has_approved_offer_not_29() -> None:
     assert page.status_code == 200
     assert early.status_code == 200
     text = page.text
-    assert "AMICOR Nova" in text
+    assert "AMICOR AI" in text
     assert FOUNDING_COPY in text or "$59/month for the first 3 paid months" in text
-    assert "$29" not in text
+    # Reject standalone $29 pricing; allow legitimate $299 Operations package copy.
+    assert re.search(r"\$29(?!\d)", text) is None
     assert "$59/month for the first 3 paid months" in text
-    assert SIGNUP_PAGE.read_text(encoding="utf-8").count("$29") == 0
+    assert re.search(r"\$29(?!\d)", SIGNUP_PAGE.read_text(encoding="utf-8")) is None
     offer = client.get("/api/nova/signup/offer")
     assert offer.status_code == 200
     body = offer.json()
     assert body["copy"] == FOUNDING_COPY
-    assert "$29" not in str(body["copy"])
+    assert re.search(r"\$29(?!\d)", str(body["copy"])) is None
 
 
 def test_free_signup_starts_shared_seven_day_no_card_trial() -> None:
@@ -218,7 +220,7 @@ def test_no_card_trial_expires_after_seven_days(monkeypatch) -> None:
     assert asked.status_code == 403
     assert "trial has ended" in asked.text.lower()
 
-    # Expiry is enforced centrally for new Nova write actions, not only Ask Nova.
+    # Expiry is enforced centrally for new Nova write actions, not only Ask AMICOR.
     business_write = client.post(
         "/api/nova/business/customers",
         headers=headers,
@@ -330,7 +332,7 @@ def test_signup_checkout_webhook_intro_and_tenant_isolation() -> None:
         product_titles = [card.get("title") for card in dash.get("product_links") or []]
         assert "AMICOR Health" not in product_titles
         assert "AMICOR Delivery" not in product_titles
-        assert "AMICOR Nova Freight" not in product_titles
+        assert "AMICOR Freight" not in product_titles
 
         access = client.get("/api/nova/signup/me/access", headers=headers)
         assert access.status_code == 200
@@ -582,7 +584,7 @@ def test_nova_saas_admin_cannot_access_platform_admin_apis() -> None:
         for path in admin_paths:
             denied = client.get(path, headers=customer)
             assert denied.status_code == 403, f"{path} {denied.status_code} {denied.text}"
-            assert "Nova customer access is limited to AMICOR Nova." in denied.text
+            assert "Customer access is limited to AMICOR AI." in denied.text
             allowed = client.get(path, headers=admin)
             assert allowed.status_code == 200, f"{path} {allowed.status_code} {allowed.text}"
 

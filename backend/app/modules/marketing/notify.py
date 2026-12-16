@@ -26,7 +26,7 @@ def _safe_label(value: object, limit: int = 200) -> str:
 def build_lead_notification(lead: Any) -> tuple[str, str]:
     lead_type = _safe_label(getattr(lead, "lead_type", ""), 64)
     lead_labels = {
-        "anonymous_operations": "Nova Operations Agent",
+        "anonymous_operations": "AMICOR Operations Agent",
         "provider_interest": "Provider Interest",
         "driver_interest": "Driver Interest",
         "contact": "Contact",

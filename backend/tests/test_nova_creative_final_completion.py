@@ -67,7 +67,7 @@ def test_walking_duration_bands_reject_invalid():
     )
 
     with pytest.raises(WalkingPresenterError):
-        render_walking_commercial(output_mp4=Path("/tmp/x.mp4"), duration_seconds=45, script="Meet AMICOR Nova today.")
+        render_walking_commercial(output_mp4=Path("/tmp/x.mp4"), duration_seconds=45, script="Meet AMICOR AI today.")
 
 
 def test_export_recognizes_15_and_60_walking_modes():

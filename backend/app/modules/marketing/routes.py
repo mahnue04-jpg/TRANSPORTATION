@@ -249,7 +249,7 @@ def create_marketing_lead(
 def nova_agent_checkout_status():
     """Public non-secret launch status for the Operations Agent payment lane."""
     return {
-        "product": "Nova Anonymous Operations Agent",
+        "product": "AMICOR Operations Agent",
         "mode": agent_checkout_mode(),
         "plans": {
             key: {
@@ -408,7 +408,7 @@ def list_marketing_leads(
     _admin=Depends(_require_internal_marketing_admin),
     db: Session = Depends(get_db),
 ):
-    """Internal lead inbox. Never exposed to Nova SaaS customer tenants."""
+    """Internal lead inbox. Never exposed to AMICOR AI SaaS customer tenants."""
     ensure_marketing_schema()
     query = db.query(MarketingWebsiteLead)
     if lead_type:

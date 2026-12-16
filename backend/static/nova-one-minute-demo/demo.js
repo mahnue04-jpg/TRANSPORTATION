@@ -20,10 +20,10 @@
   var endCta = document.getElementById("demo-end-cta");
 
   var cues = [
-    { start: 0.00, end: 4.58, text: "Meet AMICOR Nova, your AI operations workspace built" },
+    { start: 0.00, end: 4.58, text: "Meet AMICOR AI, your AI operations workspace built" },
     { start: 4.58, end: 7.78, text: "to help small businesses move faster while staying" },
     { start: 7.78, end: 8.48, text: "in control." },
-    { start: 9.72, end: 13.34, text: "Nova Today brings priorities, approvals, and the AI" },
+    { start: 9.72, end: 13.34, text: "AMICOR Today brings priorities, approvals, and the AI" },
     { start: 13.34, end: 15.32, text: "assistant into one command center." },
     { start: 16.40, end: 19.32, text: "Workspace keeps ongoing work organized so you can" },
     { start: 19.32, end: 21.12, text: "continue where you left off." },
@@ -36,21 +36,21 @@
     { start: 40.58, end: 44.30, text: "follow-up, and financial visibility into the same ecosystem." },
     { start: 45.14, end: 49.24, text: "Creative Studio helps create scripts, images, voice, presenter" },
     { start: 49.24, end: 50.64, text: "media, and marketing assets." },
-    { start: 51.34, end: 54.30, text: "AMICOR Nova gives you practical AI help across" },
+    { start: 51.34, end: 54.30, text: "AMICOR AI gives you practical AI help across" },
     { start: 54.30, end: 56.92, text: "the workday, while you keep the final say." },
-    { start: 56.92, end: 59.58, text: "Start with AMICOR Nova today." }
+    { start: 56.92, end: 59.58, text: "Start with AMICOR AI today." }
   ];
 
   var scenes = [
-    { start: 0.00, route: "/nova", title: "Nova Home", label: "00:00–00:09" },
-    { start: 9.00, route: "/nova/today", title: "Nova Today", label: "00:09–00:16" },
-    { start: 16.00, route: "/nova/workspace", title: "Nova Workspace", label: "00:16–00:21" },
+    { start: 0.00, route: "/nova", title: "AMICOR Home", label: "00:00–00:09" },
+    { start: 9.00, route: "/nova/today", title: "AMICOR Today", label: "00:09–00:16" },
+    { start: 16.00, route: "/nova/workspace", title: "AMICOR Workspace", label: "00:16–00:21" },
     { start: 21.00, route: "/nova/anonymous-operations", title: "Operations Agent", label: "00:21–00:28" },
     { start: 28.00, route: "/nova/work", title: "Work & Revenue", label: "00:28–00:36" },
     { start: 36.00, route: "/nova/government", title: "Government · Business · Communications · Accounting", label: "00:36–00:45" },
     { start: 45.00, route: "/nova/creative", title: "Creative Studio", label: "00:45–00:51" },
-    { start: 51.00, route: "/nova", title: "AMICOR Nova Ecosystem", label: "00:51–00:57" },
-    { start: 57.00, route: "/nova", title: "Start with AMICOR Nova", label: "00:57–01:00" }
+    { start: 51.00, route: "/nova", title: "AMICOR AI Ecosystem", label: "00:51–00:57" },
+    { start: 57.00, route: "/nova", title: "Start with AMICOR AI", label: "00:57–01:00" }
   ];
 
   var activeScene = -1;
@@ -234,7 +234,7 @@
       restart();
       await new Promise(function (resolve) { setTimeout(resolve, 250); });
       recorder.start(1000);
-      if (recordStatus) recordStatus.textContent = "Recording the full 60-second AMICOR Nova demo...";
+      if (recordStatus) recordStatus.textContent = "Recording the full 60-second AMICOR AI demo...";
       var stopAfterDemo = function () {
         if (recorder && recorder.state !== "inactive") recorder.stop();
         if (displayStream) displayStream.getTracks().forEach(function (track) { track.stop(); });
@@ -250,8 +250,8 @@
 
   if (shareBtn) shareBtn.addEventListener("click", async function () {
     var payload = {
-      title: "AMICOR Nova — 60-Second Product Demo",
-      text: "See AMICOR Nova in 60 seconds: AI operations, Work & Revenue, Government, Creative Studio, and more.",
+      title: "AMICOR AI — 60-Second Product Demo",
+      text: "See AMICOR AI in 60 seconds: AI operations, Work & Revenue, Government, Creative Studio, and more.",
       url: canonicalDemoUrl()
     };
     if (navigator.share) {

@@ -500,7 +500,7 @@ def list_notifications(
                 notification_id=f"WS-{item.activity_id}",
                 kind="workspace_activity",
                 title=item.title,
-                detail="Nova Workspace activity. Open Workspace for details.",
+                detail="AMICOR Workspace activity. Open Workspace for details.",
                 link="/nova/workspace",
                 read=True,
                 created_at=item.created_at,
@@ -663,11 +663,11 @@ def ask_communications(
         "summarize_calendar": "Summarize today's and upcoming Nova calendar.",
         "follow_up": "Suggest follow-up actions from communications and calendar.",
         "locate_contact": payload.question or "Locate the requested person from communication history.",
-        "explain_notification": "Explain the selected Nova notification without exposing secrets.",
+        "explain_notification": "Explain the selected AMICOR AI notification without exposing secrets.",
         "ask": payload.question or "Help with Nova Communications.",
     }
     question = (
-        "You are Mrs. Nova Brain. Separate VERIFIED DATA, USER-SAVED INFORMATION, and AI SUGGESTION. "
+        "You are AMICOR AI. Separate VERIFIED DATA, USER-SAVED INFORMATION, and AI SUGGESTION. "
         "Do not send email.\n\n"
         + f"{prompts[payload.action]}\n\n{context}\n\n{payload.question or ''}"
     ).strip()

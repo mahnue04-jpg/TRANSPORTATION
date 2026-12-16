@@ -119,7 +119,7 @@ Routing is actually active only when **all** of these are true:
 - It does **not** send Early Access form leads by email. Form leads stay in Cloudflare KV.
 - It does **not** create a paid mailbox or a CRM.
 - It does **not** let the public site send mail by itself.
-- It does **not** change Health ISF, Stripe, Delivery, Driver 001, Lifesaver, or Nova.
+- It does **not** change Health ISF, Stripe, Delivery, Driver 001, Lifesaver, or AMICOR AI.
 
 ## Lead form vs mailbox
 

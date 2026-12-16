@@ -1,4 +1,4 @@
-"""Stripe Checkout for the public Nova Anonymous Operations Agent.
+"""Stripe Checkout for the public AMICOR Operations Agent.
 
 This module is isolated from Health, Freight, Delivery, and Nova SaaS subscription
 billing. Live mode remains fail-closed behind NOVA_STRIPE_LIVE_ENABLED.
@@ -216,7 +216,7 @@ def checkout_payload(*, lead_id: str, email: str, plan_key: str, customer_id: st
         "currency": "usd",
         "unit_amount": int(plan["amount_cents"]),
         "product_data": {
-            "name": f"AMICOR Nova — {plan['label']}",
+            "name": f"AMICOR AI — {plan['label']}",
             "metadata": {"nova_product": AGENT_PRODUCT, "nova_agent_plan": str(plan_key)},
         },
     }

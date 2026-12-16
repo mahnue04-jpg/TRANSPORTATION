@@ -104,7 +104,7 @@ def test_trends_page_layout_and_privacy() -> None:
     assert "sk_live" not in TREND_JS
     assert ".trend-chart" in TREND_CSS
     assert "@media (max-width: 720px)" in TREND_CSS
-    assert 'href="/nova">Nova Home</a>' in TREND_HTML
+    assert 'href="/nova">AMICOR Home</a>' in TREND_HTML
     assert 'href="/nova/today">Today</a>' in TREND_HTML
     assert 'href="/nova/accounting">Accounting</a>' in TREND_HTML
     assert 'href="/nova/accounting/aging">Aging</a>' in TREND_HTML

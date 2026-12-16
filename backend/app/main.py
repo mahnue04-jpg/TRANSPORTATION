@@ -321,9 +321,9 @@ async def lifespan(app: FastAPI):
         from app.db.session import engine as platform_engine
 
         ensure_nova_today_schema(platform_engine)
-        logger.info("Nova Today schema verified.")
+        logger.info("AMICOR Today schema verified.")
     except Exception as today_schema_exc:
-        logger.error("Nova Today schema initialization failed: %s", today_schema_exc)
+        logger.error("AMICOR Today schema initialization failed: %s", today_schema_exc)
 
     from app.deployment.release_version import resolve_app_version
 
@@ -2986,7 +2986,7 @@ try:
         name="nova-creative-media",
     )
 except OSError:
-    logger.warning("Nova Creative Studio media directory unavailable: %s", _nova_media_dir)
+    logger.warning("AMICOR Creative Studio media directory unavailable: %s", _nova_media_dir)
 
 
 @app.get("/favicon.ico", include_in_schema=False)
@@ -3345,9 +3345,9 @@ def marketing_services(request: Request) -> HTMLResponse:
 def marketing_business(request: Request) -> HTMLResponse:
     return _build_marketing_response(
         "business.html",
-        page_title="AMICOR Nova Business — Ask Nova & Operations Agent",
+        page_title="AMICOR Business — Ask AMICOR & Operations Agent",
         meta_description=(
-            "Start with Ask Nova for ongoing AI business assistance or hire the Nova Anonymous "
+            "Start with Ask AMICOR for ongoing AI business assistance or hire the Nova Anonymous "
             "Operations Agent for defined digital operations work."
         ),
         active="business",
@@ -3360,9 +3360,9 @@ def marketing_business(request: Request) -> HTMLResponse:
 def marketing_nova(request: Request) -> HTMLResponse:
     return _build_marketing_response(
         "nova.html",
-        page_title="AMICOR Nova — AI Business Operations",
+        page_title="AMICOR AI — AI Business Operations",
         meta_description=(
-            "Explore AMICOR Nova and the Nova Anonymous Operations Agent for supported "
+            "Explore AMICOR AI and the AMICOR Operations Agent for supported "
             "business research, administrative operations, documentation, workflows, and digital work."
         ),
         active="services",
@@ -4265,7 +4265,7 @@ def serve_nova_home() -> Response:
     page = os.path.join(_static_dir, "nova-home", "index.html")
     if os.path.isfile(page):
         return FileResponse(page, media_type="text/html")
-    return JSONResponse({"error": "Nova Home page not found"}, status_code=404)
+    return JSONResponse({"error": "AMICOR Home page not found"}, status_code=404)
 
 
 @app.get("/nova/workspace")
@@ -4273,7 +4273,7 @@ def serve_nova_workspace() -> Response:
     page = os.path.join(_static_dir, "nova-workspace", "index.html")
     if os.path.isfile(page):
         return FileResponse(page, media_type="text/html")
-    return JSONResponse({"error": "Nova Workspace page not found"}, status_code=404)
+    return JSONResponse({"error": "AMICOR Workspace page not found"}, status_code=404)
 
 
 @app.get("/nova/synapse")
@@ -4302,7 +4302,7 @@ def serve_nova_business() -> Response:
     page = os.path.join(_static_dir, "nova-business", "index.html")
     if os.path.isfile(page):
         return FileResponse(page, media_type="text/html")
-    return JSONResponse({"error": "Nova Business page not found"}, status_code=404)
+    return JSONResponse({"error": "AMICOR Business page not found"}, status_code=404)
 
 
 @app.get("/nova/work")
@@ -4321,12 +4321,12 @@ def serve_nova_creative() -> Response:
         response = FileResponse(page, media_type="text/html")
         response.headers["Cache-Control"] = "no-store"
         return response
-    return JSONResponse({"error": "Nova Creative Studio page not found"}, status_code=404)
+    return JSONResponse({"error": "AMICOR Creative Studio page not found"}, status_code=404)
 
 
 @app.get("/nova/master-demo")
 def serve_nova_master_demo() -> Response:
-    """Owner-review stage for the chaptered AMICOR Nova master demo."""
+    """Owner-review stage for the chaptered AMICOR AI master demo."""
     page = os.path.join(_static_dir, "nova-master-demo", "index.html")
     if os.path.isfile(page):
         response = FileResponse(page, media_type="text/html")
@@ -4337,7 +4337,7 @@ def serve_nova_master_demo() -> Response:
 
 @app.get("/nova/one-minute-demo")
 def serve_nova_one_minute_demo() -> Response:
-    """Serve the synchronized 60-second AMICOR Nova product demo."""
+    """Serve the synchronized 60-second AMICOR AI product demo."""
     page = os.path.join(_static_dir, "nova-one-minute-demo", "index.html")
     if os.path.isfile(page):
         response = FileResponse(page, media_type="text/html")
@@ -4365,7 +4365,7 @@ def serve_nova_today() -> Response:
     page = os.path.join(_static_dir, "nova-today", "index.html")
     if os.path.isfile(page):
         return FileResponse(page, media_type="text/html")
-    return JSONResponse({"error": "Nova Today page not found"}, status_code=404)
+    return JSONResponse({"error": "AMICOR Today page not found"}, status_code=404)
 
 
 @app.get("/nova/anonymous-agent")
@@ -4374,7 +4374,7 @@ def serve_nova_anonymous_agent() -> Response:
     page = os.path.join(_static_dir, "nova-anonymous-agent", "index.html")
     if os.path.isfile(page):
         return FileResponse(page, media_type="text/html")
-    return JSONResponse({"error": "Nova Anonymous Operations Agent page not found"}, status_code=404)
+    return JSONResponse({"error": "AMICOR Operations Agent page not found"}, status_code=404)
 
 
 @app.get("/nova/marketplace/admin")

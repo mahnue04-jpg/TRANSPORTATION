@@ -1,4 +1,4 @@
-"""Live opportunity risk/fit qualification for Nova Work & Revenue.
+"""Live opportunity risk/fit qualification for AMICOR Work & Revenue.
 
 Applied after Remotive (or other) discovery and before prepare-for-approval.
 Never submits applications, contacts employers, pays fees, or creates accounts.

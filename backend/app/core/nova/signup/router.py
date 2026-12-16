@@ -1,4 +1,4 @@
-"""Public AMICOR Nova founding-customer signup and dedicated SaaS webhook."""
+"""Public AMICOR AI founding-customer signup and dedicated SaaS webhook."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request

@@ -515,7 +515,7 @@ class RunwayVideoProvider:
                         output.write(chunk)
         except Exception as exc:
             target.unlink(missing_ok=True)
-            raise RuntimeError("Runway generated video but Nova could not save the MP4 asset.") from exc
+            raise RuntimeError("Runway generated video but AMICOR AI could not save the MP4 asset.") from exc
         return f"{public_prefix}/{filename}"
 
     def _prompt_image_value(self, value: str | None) -> str | None:
@@ -595,7 +595,7 @@ class RunwayVideoProvider:
             if not prompt_image:
                 return {
                     "status": ERROR,
-                    "message": "Nova could not load the generated source image for Runway motion generation.",
+                    "message": "AMICOR AI could not load the generated source image for Runway motion generation.",
                     "brief": brief,
                     "url": None,
                     "asset_generated": False,
@@ -967,7 +967,7 @@ class DidTalkingPresenterProvider:
                 raise RuntimeError("empty download")
         except Exception as exc:
             target.unlink(missing_ok=True)
-            raise RuntimeError("D-ID generated the presenter video but Nova could not save the MP4 asset.") from exc
+            raise RuntimeError("D-ID generated the presenter video but AMICOR AI could not save the MP4 asset.") from exc
         return f"{public_prefix}/{filename}"
 
     def generate(self, *, presenter_image_url: str, script: str, audio_url: str | None = None) -> dict[str, Any]:
@@ -986,7 +986,7 @@ class DidTalkingPresenterProvider:
         if not source_url:
             return {
                 "status": ERROR,
-                "message": "Nova could not provide D-ID with a public presenter image URL.",
+                "message": "AMICOR AI could not provide D-ID with a public presenter image URL.",
                 "url": None,
                 "asset_generated": False,
                 "provider": self.provider_id,
@@ -1016,8 +1016,14 @@ class DidTalkingPresenterProvider:
             # successive replacements nested <sub> tags and broke synthesis.
             spoken_script = escape_xml(spoken_script)
             spoken_script = re.sub(
-                r"\bAMICOR(?:\s+Nova)?\b",
-                lambda match: '<sub alias="AH-mih-kor' + (' Nova' if 'Nova' in match.group(0) else '') + '">' + match.group(0) + '</sub>',
+                r"\bAMICOR(?:\s+(?:Nova|AI))?\b",
+                lambda match: (
+                    '<sub alias="AH-mih-kor'
+                    + (" AI" if re.search(r"\bAI\b", match.group(0)) else (" Nova" if "Nova" in match.group(0) else ""))
+                    + '">'
+                    + match.group(0)
+                    + "</sub>"
+                ),
                 spoken_script,
             )
         provider_config: dict[str, Any] = {
@@ -1032,7 +1038,7 @@ class DidTalkingPresenterProvider:
         if audio_url:
             public_audio_url = self._public_source_url(audio_url)
             if not public_audio_url:
-                return {"status": ERROR, "message": "Nova could not provide a public narration audio URL.",
+                return {"status": ERROR, "message": "AMICOR AI could not provide a public narration audio URL.",
                         "url": None, "asset_generated": False, "provider": self.provider_id}
             did_script = {"type": "audio", "audio_url": public_audio_url}
         created = self._request_json(
