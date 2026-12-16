@@ -78,15 +78,16 @@ def main() -> int:
 
     print(f"service={args.service_id} branch={args.branch} commit={commit}")
 
+    if args.dry_run:
+        print("DRY-RUN would: PATCH branch; upsert NOVA_GA_EXPECTED_GIT_COMMIT; POST one deploy with commitId")
+        return 0
+
     # 1) Set branch (preserve other fields via PATCH)
     branch_body = {"branch": args.branch}
-    if args.dry_run:
-        print("DRY-RUN PATCH service branch", branch_body)
-    else:
-        code, payload = _req("PATCH", f"/services/{args.service_id}", token, branch_body)
-        print("PATCH branch", code, json.dumps(payload)[:400])
-        if code >= 300:
-            return 4
+    code, payload = _req("PATCH", f"/services/{args.service_id}", token, branch_body)
+    print("PATCH branch", code, json.dumps(payload)[:400])
+    if code >= 300:
+        return 4
 
     # 2) Upsert NOVA_GA_EXPECTED_GIT_COMMIT only
     env_path = f"/services/{args.service_id}/env-vars"
@@ -102,33 +103,26 @@ def main() -> int:
             found = row
             break
     env_body = {"value": commit}
-    if args.dry_run:
-        print("DRY-RUN upsert env", key, commit, "exists" if found else "create")
+    if found and found.get("id"):
+        code, payload = _req(
+            "PUT",
+            f"/services/{args.service_id}/env-vars/{found['id']}",
+            token,
+            env_body,
+        )
     else:
-        if found and found.get("id"):
-            code, payload = _req(
-                "PUT",
-                f"/services/{args.service_id}/env-vars/{found['id']}",
-                token,
-                env_body,
-            )
-        else:
-            code, payload = _req(
-                "POST",
-                f"/services/{args.service_id}/env-vars",
-                token,
-                {"key": key, "value": commit},
-            )
-        print("upsert env", code, json.dumps(payload)[:400])
-        if code >= 300:
-            return 6
+        code, payload = _req(
+            "POST",
+            f"/services/{args.service_id}/env-vars",
+            token,
+            {"key": key, "value": commit},
+        )
+    print("upsert env", code, json.dumps(payload)[:400])
+    if code >= 300:
+        return 6
 
-    # 3) Trigger exactly one deploy of clearCommit
-    deploy_body = {"clearCache": "do_not_clear"}
-    if args.dry_run:
-        print("DRY-RUN POST deploy", deploy_body)
-        return 0
-
+    # 3) Trigger exactly one deploy of the verified commit
+    deploy_body = {"clearCache": "do_not_clear", "commitId": commit}
     code, payload = _req(
         "POST",
         f"/services/{args.service_id}/deploys",

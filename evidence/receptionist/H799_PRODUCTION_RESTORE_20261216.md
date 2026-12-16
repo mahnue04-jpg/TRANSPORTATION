@@ -12,6 +12,9 @@
 
 Includes owner-auth allowlist mount fix, suite isolation, and Py3.11 `nova_router` import fix.
 
+
+**Deploy pin policy:** Manual Deploy / `NOVA_GA_EXPECTED_GIT_COMMIT` must use CI-green code tip `28a54bafea83cf06f97eaf8f60d5fb395302a583`. Later docs/script commits on the same branch are evidence-only and must not change the pin unless CI is re-verified on a new code tip.
+
 ## 2. Existing Render target (do not create new)
 
 | Field | Value |
