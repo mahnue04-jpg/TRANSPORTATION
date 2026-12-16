@@ -482,6 +482,28 @@ def service_auth_metadata(db: Session | None = None) -> dict[str, Any]:
     except Exception:
         pass
 
+    org_scope = resolve_service_org_diagnostics(db)
+    production_owner: dict[str, Any] = {"connected": False}
+    financial_intelligence: dict[str, Any] = {"fabricated": False}
+    try:
+        from app.core.nova.enterprise_financial_intelligence import (  # type: ignore
+            build_financial_intelligence_strip,
+            build_production_owner_integration,
+        )
+        from app.core.nova.growth_enterprise_ops_report import get_ops_report  # type: ignore
+
+        production_owner = build_production_owner_integration(org_scope=org_scope)
+        org_id = None
+        if isinstance(org_scope, dict) and org_scope.get("organization_id_present"):
+            # Prefer matched AMICOR tenant; get_ops_report tolerates None (latest).
+            org_id = None
+        financial_intelligence = build_financial_intelligence_strip(
+            organization_id=org_id,
+            growth_ops=get_ops_report(org_id),
+        )
+    except Exception:
+        pass
+
     return {
         "header": SERVICE_HEADER,
         "env": SERVICE_ENV_NAMES[0],
@@ -508,6 +530,8 @@ def service_auth_metadata(db: Session | None = None) -> dict[str, Any]:
             "followups_queued": ops_echo.get("followups_queued"),
             "deploy_sha_short": ops_echo.get("deploy_sha_short"),
         },
+        "production_owner": production_owner,
+        "financial_intelligence": financial_intelligence,
         "policy_notes": {
             "automatic_outreach": (
                 "Growth pilot keeps automatic_outreach_authorized=false by design; "
@@ -521,6 +545,10 @@ def service_auth_metadata(db: Session | None = None) -> dict[str, Any]:
                 "S2S maps to existing Health ISF tenant AMICOR-DEFAULT / AMICOR-ISF; "
                 "never creates a duplicate organization."
             ),
+            "financial_intelligence": (
+                "TEST and LIVE are separated; Enterprise never invents settled revenue "
+                "or mixes TEST Stripe into LIVE totals."
+            ),
         },
-        "org_scope": resolve_service_org_diagnostics(db),
+        "org_scope": org_scope,
     }

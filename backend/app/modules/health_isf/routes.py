@@ -2014,12 +2014,40 @@ def _build_enterprise_dashboard_payload(db: Session, organization_id: str) -> di
     except Exception:
         pass
 
+    financial_intelligence: dict[str, Any] = {
+        "fabricated": False,
+        "live_settled": {"available": False, "mode": "LIVE"},
+        "test": {"mode": "TEST", "status": "separated"},
+    }
+    production_owner: dict[str, Any] = {"connected": False}
+    try:
+        from app.core.nova.enterprise_financial_intelligence import (  # type: ignore
+            build_financial_intelligence_strip,
+            build_production_owner_integration,
+        )
+        from app.core.nova.growth_enterprise_ops_report import get_ops_report  # type: ignore
+        from app.core.nova.growth_enterprise_s2s import resolve_service_org_diagnostics  # type: ignore
+
+        ops_for_finance = get_ops_report(organization_id)
+        financial_intelligence = build_financial_intelligence_strip(
+            organization_id=organization_id,
+            growth_ops=ops_for_finance if isinstance(ops_for_finance, dict) else None,
+        )
+        production_owner = build_production_owner_integration(
+            org_scope=resolve_service_org_diagnostics(db),
+            synthetic_host=False,
+        )
+    except Exception:
+        pass
+
     return {
         "organization_id": organization_id,
         "generated_at": snapshot.get("generated_at") or now().isoformat(),
         "last_synced_at": now().isoformat(),
         "data_age_seconds": freshness_seconds,
         "stale": bool(freshness_seconds is not None and freshness_seconds > 90),
+        "production_owner": production_owner,
+        "financial_intelligence": financial_intelligence,
         "nova_growth": nova_growth_commercial,
         "nova_creative": nova_creative_strip,
         "dispatch_health": dispatch_health,
