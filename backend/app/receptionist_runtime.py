@@ -160,22 +160,39 @@ def _mount_owner_surface() -> None:
         return
     # Auth: password login + /me. Still requires SECRET_KEY/JWT_SECRET + DB users.
     from app.auth import router as auth_router
-
-    # Expose only the two auth operations used by the owner UI.
-    from fastapi import APIRouter
     from fastapi.routing import APIRoute
 
+    # Expose only the two auth operations used by the owner UI.
+    # Copy via app.add_api_route — appending onto a child APIRouter then
+    # include_router does not register paths under current FastAPI.
+    # Validate the allowlist before mutating app.routes so a mismatch leaves
+    # the app unmodified (owner UI stays unrestored).
     allowed = {("/api/auth/login", "POST"), ("/api/auth/me", "GET")}
-    owner_auth = APIRouter()
+    selected: list[APIRoute] = []
+    mounted: set[tuple[str, str]] = set()
     for route in auth_router.routes:
-        if isinstance(route, APIRoute) and route.methods and all(
-            (route.path, method) in allowed for method in route.methods
-        ):
-            owner_auth.routes.append(route)
-    mounted = {(route.path, method) for route in owner_auth.routes for method in route.methods}
+        if not isinstance(route, APIRoute) or not route.methods:
+            continue
+        methods = sorted(method for method in route.methods if method != "HEAD")
+        if not methods or not all((route.path, method) in allowed for method in methods):
+            continue
+        selected.append(route)
+        for method in methods:
+            mounted.add((route.path, method))
     if mounted != allowed:
         raise RuntimeError("Receptionist owner auth route allowlist mismatch")
-    app.include_router(owner_auth)
+    for route in selected:
+        methods = sorted(method for method in route.methods if method != "HEAD")
+        app.add_api_route(
+            route.path,
+            route.endpoint,
+            methods=methods,
+            name=f"receptionist_owner_{route.name}",
+            response_model=route.response_model,
+            status_code=route.status_code,
+            dependencies=list(route.dependencies) if route.dependencies else None,
+            response_class=route.response_class,
+        )
     if os.path.isdir(_STATIC_DIR):
         app.mount("/static", StaticFiles(directory=_STATIC_DIR), name="static")
 

@@ -94,7 +94,15 @@ def test_anonymous_receptionist_denied(client: TestClient) -> None:
 def test_receptionist_status_not_connected(client: TestClient) -> None:
     headers = _headers(client)
     auth = {k: v for k, v in headers.items() if not k.startswith("_")}
-    _activate_profile(client, headers)
+    org_id = _activate_profile(client, headers)
+    # Isolate from earlier calendar OAuth tests that leave revoked rows on the
+    # shared disposable DB for the seeded admin organization.
+    db = SessionLocal()
+    try:
+        db.query(GaCalendarConnection).filter(GaCalendarConnection.organization_id == org_id).delete()
+        db.commit()
+    finally:
+        db.close()
     res = client.get("/api/nova/growth-agent/receptionist/status", headers=auth)
     assert res.status_code == 200, res.text
     body = res.json()
