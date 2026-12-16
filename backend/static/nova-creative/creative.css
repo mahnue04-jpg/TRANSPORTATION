@@ -15,7 +15,26 @@ body {
     radial-gradient(circle at top left, rgba(15, 92, 76, 0.08), transparent 40%),
     linear-gradient(180deg, #efe8da, var(--bg));
 }
+.skip-link {
+  position: absolute;
+  left: 0.75rem;
+  top: 0.75rem;
+  z-index: 1000;
+  padding: 0.55rem 0.85rem;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+.skip-link:focus {
+  transform: translateY(0);
+  outline: 3px solid #f4d58d;
+  outline-offset: 2px;
+}
 .studio-header, .studio-main { max-width: 980px; margin: 0 auto; padding: 1rem 1.25rem; }
+.studio-main:focus { outline: none; }
+.studio-main:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 .studio-nav { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 0.75rem; }
 .studio-nav a { color: var(--accent); text-decoration: none; }
 .card {
