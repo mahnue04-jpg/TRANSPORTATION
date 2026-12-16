@@ -15,6 +15,20 @@ Includes owner-auth allowlist mount fix, suite isolation, and Py3.11 `nova_route
 
 **Deploy pin policy:** Manual Deploy / `NOVA_GA_EXPECTED_GIT_COMMIT` must use CI-green code tip `28a54bafea83cf06f97eaf8f60d5fb395302a583`. Later docs/script commits on the same branch are evidence-only and must not change the pin unless CI is re-verified on a new code tip.
 
+## CI refresh (2026-12-16 02:53 CST)
+
+| Ref | Result |
+|-----|--------|
+| Deploy pin `28a54bafea83cf06f97eaf8f60d5fb395302a583` | 23 checks: 20 success + 3 neutral; **0 failures** |
+| Branch tip `9a97af1f91d7c3ad1bd9c417c7d573f33a7135da` | 23 checks: 20 success + 3 neutral; **0 failures** (docs/scripts only) |
+| Ancestry | `28a54baf` ⊂ tip `9a97af1f` — **pin unchanged** |
+
+Snapshot: `evidence/receptionist/CI_STATUS_TIP_AND_PIN_20261216.json`
+
+Live re-probe (2026-12-16 02:53 CST): readiness 200 `commit=9a4a41bff6aa` `runtime=receptionist`; `/nova/growth` 404; `/api/auth/login` 404; `/api/auth/me` 404; status 401; Enterprise `AMICOR-DEFAULT` connected. Artifact: `/opt/cursor/artifacts/H799_PRODUCTION_RESTORE/LIVE_VERIFY_STILL_PREDEPLOY_20261216T085330Z.json`
+
+**Blocker unchanged:** `RENDER_API_KEY` missing — cannot PATCH/deploy `srv-dbtka2ei0phs73dk80dg`. #705 open/pending, #706 draft — untouched.
+
 ## 2. Existing Render target (do not create new)
 
 | Field | Value |
@@ -64,15 +78,16 @@ python backend/scripts/deploy_receptionist_h799_once.py \
 
 ## 5. Pre-deploy live baseline (still old tip)
 
-Observed before restore deploy:
+Re-probed 2026-12-16 02:53 CST (still waiting on Manual Deploy):
 
 | Path | Result |
 |------|--------|
-| `/api/health/readiness` | 200 `runtime=receptionist` or `receptionist-early`, tip `9a4a41bf…` when fully up |
+| `/api/health/readiness` | 200 `runtime=receptionist`, tip `9a4a41bff6aa` |
 | `/nova/growth` | 404 |
 | `/api/auth/login` | 404 |
 | `/api/auth/me` | 404 |
 | `/api/nova/growth-agent/receptionist/status` | 401 (API present, auth-gated) |
+| Enterprise auth-metadata | `production_owner.connected=true`, `AMICOR-DEFAULT` |
 
 ## 6. Post-deploy verify checklist
 
