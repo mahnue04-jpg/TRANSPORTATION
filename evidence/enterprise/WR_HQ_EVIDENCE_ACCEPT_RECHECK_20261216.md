@@ -1,6 +1,6 @@
 # WR HQ evidence accept recheck — 2026-12-16 04:41 CST
 
-**Verdict: still waiting.** Zero distinct-period `WR_HQ_EVIDENCE_ACCEPTED` / HQ `accepted:true` records verified.
+**Historical note:** Timers #1–#14 reported agent-observable zero accepts (no Render API key / GET 401). **Superseded 2026-12-17** by owner-correlated five accepts — see reconciliation section below and `WR_HQ_EVIDENCE_ACCEPT_RECONCILED_20261217.md`.
 
 ## Premise (owner-confirmed; no redeploy)
 
@@ -226,3 +226,19 @@ Artifact: `/opt/cursor/artifacts/WR_HQ_EVIDENCE_RECHECK/RECHECK_20261217T1110Z.j
 | #705 / #706 | pending / draft |
 
 Artifact: `/opt/cursor/artifacts/WR_HQ_EVIDENCE_RECHECK/RECHECK_20261217T1313Z.json`
+
+## Reconciliation — 2026-12-17 08:32 CST
+
+| Item | Result |
+|------|--------|
+| Distinct-period accepts (owner-correlated) | **5** (≥2 gate **MET**) |
+| Agent Render log reconfirm | unavailable (`RENDER_API_KEY` missing) |
+| 401 GET / 403 POST probes | auth gates only — not sender failure |
+| Durable authenticated GET readback | **not verified** (401 without owner session) |
+| Dashboard shell + evidence JS | present (HTTP 200) |
+| Sender dashboard flags | all `false` |
+| Production 24/7 | **not declared** |
+| #706 | draft |
+| 2h accept-wait timer | **stopped** (gate met) |
+
+Artifact: `/opt/cursor/artifacts/WR_HQ_EVIDENCE_RECHECK/OWNER_CORRELATED_ACCEPTS_RECONCILE_20261217.json`

@@ -1,6 +1,6 @@
 # AMICOR Enterprise reliability acceptance — 2026-12-15 (America/Chicago)
 
-**Verdict: NO-GO for 24/7 availability.** Code repairs are merged and CI-verified; Render Manual Deploy and commerce Postgres/flags remain owner blockers. This session did not observe consecutive `WR_HQ_EVIDENCE_ACCEPTED` after the new tips.
+**Verdict: NO-GO for 24/7 availability.** Two+ distinct-period `WR_HQ_EVIDENCE_ACCEPTED` events are now **owner-verified** (five matched sender/receiver pairs on 2026-12-17). Dashboard connection flags remain false; commerce/free-tier blockers remain. Do not declare production 24/7 or enable external submission.
 
 ## What was compared
 
@@ -26,7 +26,7 @@
 7. Commerce scheduler — root cause is stacked owner config/deploy, not a silent code poison: live HQ lacks SAM soft-fail tip; commerce Postgres/flags/cron not proven. Soft-fail code exists undeployed on enterprise-master.
 8. Regression tests — staging receiver **5 passed**; UID overlay validate **54 passed**; TRANSPORTATION #704 CI (staging-autopilot-dry-run, qualification-regression, backend-diagnostic, work-revenue-diagnostic) **SUCCESS**. Local bridge allowlist/timeout invariants asserted.
 9. Deploy through Render — **blocked**: no `RENDER_API_KEY` in this environment; both services use Manual Deploy (auto-deploy off). Merges completed; Manual Deploy still required.
-10. Consecutive autonomous HQ accepts — **not evidenced** this session after merged tips (cron not redeployed).
+10. Consecutive autonomous HQ accepts — **owner-verified 2026-12-17**: five matched `WR_HQ_EVIDENCE_ACCEPTED` / HTTP 200 POSTs on cron `crn-dca5uqek1f9s738t13p0` ↔ HQ `srv-dbuvlccipgvc73d316ug` (sender tip `d237e156`). See reconciliation section.
 
 ## Live probes (America/Chicago 2026-12-15 23:30:56 CST; UTC 2026-12-16T05:30:56Z)
 
@@ -47,7 +47,7 @@
 | Agent | Status |
 |---|---|
 | Growth → Enterprise S2S | Connected; ops report present; outreach not authorized |
-| Work & Revenue → HQ evidence | Receiver auth-gated live; publisher harden merged but **not Manual Deployed** on cron `crn-dca5uqek1f9s738t13p0` |
+| Work & Revenue → HQ evidence | Sender `d237e156` LIVE; five matched accepts owner-verified 2026-12-17; GET still owner-auth gated; dashboard flags false |
 | Operations | Health ISF live OK; no new fulfillment claims |
 | Creative Studio | Shell HTTP 200; no new Studio feature work this session |
 | VoiceLedger | Staging shell HTTP 200 |
@@ -66,7 +66,7 @@
    - WR cron `crn-dca5uqek1f9s738t13p0` → tip including `d237e156` / `8be83102`
    - HQ web `srv-dbuvlccipgvc73d316ug` → tip including `5f5d52d` / `de126c2`
 2. On WR cron set `NOVA_WORK_REVENUE_EVIDENCE_URL` or `NOVA_ENTERPRISE_API_BASE` (plus existing bridge flag + HMAC key). Without destination env, bridge fails closed.
-3. Prove **two** distinct-period `WR_HQ_EVIDENCE_ACCEPTED` (or HQ `accepted:true`) after deploy.
+3. Prove **two** distinct-period `WR_HQ_EVIDENCE_ACCEPTED` — **MET** (five owner-correlated events 2026-12-17). Remaining: authenticated dashboard visibility / connection flags.
 4. Commerce: Manual Deploy soft-fail package (`7320141b` / staging pin PR #2 is CONFLICTING), provision existing commerce Postgres + required flags, attach a real commerce cron (not the WR cron).
 5. Free-tier spin-down prevents true 24/7 without owner-approved paid always-on (spending restriction).
 
@@ -132,3 +132,17 @@ Still **no** two distinct-period `WR_HQ_EVIDENCE_ACCEPTED` verified. HQ `POST` r
 ## Recheck — 2026-12-17 07:15 CST (timer #14)
 
 Still **no** two distinct-period `WR_HQ_EVIDENCE_ACCEPTED` verified. HQ `POST` remains healthy **403**; GET 401; `RENDER_API_KEY` missing. #705 pending / #706 draft unchanged. Artifact: `/opt/cursor/artifacts/WR_HQ_EVIDENCE_RECHECK/RECHECK_20261217T1313Z.json`.
+
+
+## Reconciliation — 2026-12-17 08:32 CST (owner #705 comment)
+
+Owner-authorized integration investigation recorded **five** matching `WR_HQ_EVIDENCE_ACCEPTED` / HTTP 200 POST events (UTC): `06:02:40`, `08:02:28`, `10:02:00`, `12:02:50`, `14:02:28` between sender cron `crn-dca5uqek1f9s738t13p0` (`d237e156`) and HQ `srv-dbuvlccipgvc73d316ug`.
+
+**Recheck logic correction:** Prior agent timers reported “0 verified” because this environment lacks `RENDER_API_KEY` and unauthenticated GET returns 401. Those 401/403 probes are auth/signature gates — **not** proof of sender failure. Owner-correlated logs supersede the agent-only accept count for the two-period gate.
+
+**Still open (no 24/7 claim):**
+- Sender flags: `dashboard_connected_flag=false`, `enterprise_api_base_configured=false`, `live_dashboard_session_verified=false`
+- Authenticated owner dashboard readback of stored evidence: not verified in-agent (GET 401 without owner session; workspace shell + evidence JS are present)
+- SAM.gov HTTP 404 separate; #706 remains draft; no redeploy/spend/credential rotation
+
+Detail: `evidence/enterprise/WR_HQ_EVIDENCE_ACCEPT_RECONCILED_20261217.md`
