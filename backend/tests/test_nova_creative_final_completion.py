@@ -43,10 +43,26 @@ def test_creative_guardrails_capability_labels():
 
     g = creative_guardrails()
     assert g["FREE_WALKING_ASSEMBLE_SECONDS"] == [15, 30, 60]
+    assert g["FREE_WALKING_ASSEMBLE_IS_PREVIEW_ONLY"] is True
+    assert g["GENUINE_MOTION_AVAILABLE_WITHOUT_SPEND"] is False
+    assert g["CREATIVE_STUDIO_SALES_ENABLED"] is False
     labels = g["CAPABILITY_LABELS"]
     assert labels["local_walking_assemble_15_30_60"]["functional_without_spend"] is True
+    assert labels["local_walking_assemble_15_30_60"]["genuine_photoreal_motion"] is False
     assert labels["image_generate_edit_restore"]["spend_gated"] is True
     assert labels["paid_photoreal_motion_kling_did"]["owner_approval_dependency"] is True
+    assert labels["music_soundtrack_hiphop_sfx_mix"]["implemented"] is False
+
+
+def test_bhm_2027_template_is_internal_only():
+    from app.core.nova.creative_studio.bhm_2027 import black_history_month_project_template
+
+    template = black_history_month_project_template()
+    assert template["year"] == 2027
+    assert template["publish"] is False
+    assert template["owner_approval_required_before_publish"] is True
+    assert "01_script" in template["folder_structure"]
+    assert template["audio_plan"]["original_soundtrack"].startswith("NOT_IMPLEMENTED")
 
 
 def test_creative_studio_product_block_in_commercial_report():

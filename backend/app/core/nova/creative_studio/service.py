@@ -351,8 +351,53 @@ class CreativeStudioService(ShortDramaMixin):
                 "webhook_configured": bool(readiness.get("stripe_webhook_configured")),
                 "paid_providers_default_off": True,
                 "publish_default_off": True,
+                "sales_enabled": False,
                 "approved_60s_commercial_unchanged": True,
             },
+        }
+
+    def black_history_month_2027_template(self) -> dict[str, Any]:
+        from app.core.nova.creative_studio.bhm_2027 import black_history_month_project_template
+
+        return black_history_month_project_template()
+
+    def seed_black_history_month_2027(self, owner_id: str, project_id: str) -> dict[str, Any]:
+        """Attach BHM 2027 skeleton to an existing durable project without wiping records."""
+        from app.core.nova.creative_studio.bhm_2027 import seed_bhm_project_metadata
+
+        project = self._project_or_404(owner_id, project_id)
+        project.metadata = seed_bhm_project_metadata(project.metadata)
+        project.updated_at = _now()
+        self.store.save_project(project)
+        template = (project.metadata or {}).get("black_history_month_2027") or {}
+        asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="script",
+            title="BHM 2027 production skeleton (internal — do not publish)",
+            content=(
+                f"{template.get('working_title')}\n\n"
+                + "\n\n".join(
+                    f"{beat.get('heading')}: {beat.get('voiceover')}"
+                    for beat in (template.get("script_outline") or [])
+                )
+            ),
+            status="GENERATED",
+            metadata={
+                "program": "black_history_month_2027",
+                "publish": False,
+                "external_publishing": False,
+                "owner_approval_required_before_publish": True,
+                "folder_structure": template.get("folder_structure"),
+            },
+            url=None,
+        )
+        return {
+            "project": project.as_dict(),
+            "template": template,
+            "script_asset": asset.as_dict(),
+            "publish": False,
+            "external_publishing": False,
         }
 
     def _studio_db(self):
@@ -2466,6 +2511,150 @@ class CreativeStudioService(ShortDramaMixin):
             "brand_saved": bool(detail.get("brand")),
             "commercial_complete": False,
         }
+
+    def persist_click_destination(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        platform: str = "TikTok",
+        destinations: dict[str, Any] | None = None,
+        verify: bool = True,
+        organization_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Persist verified interactive commercial pack on project metadata."""
+        from app.core.nova.creative_studio.interactive_commercial import (
+            interactive_commercial_pack,
+            merge_destination_overrides,
+        )
+
+        project = self._project_or_404(owner_id, project_id)
+        metadata = dict(project.metadata or {})
+        prior = metadata.get("interactive_commercial") if isinstance(metadata.get("interactive_commercial"), dict) else {}
+        merged = merge_destination_overrides(prior, destinations)
+        pack = interactive_commercial_pack(platform, destinations=merged, verify=verify)
+        pack["destinations"] = {
+            overlay["intent"]: overlay["destination"] for overlay in pack.get("overlays") or []
+        }
+        metadata["interactive_commercial"] = pack
+        metadata["click_destination"] = {
+            "website_field_url": pack.get("website_field_url"),
+            "classification": pack.get("classification"),
+            "verified": pack.get("verified"),
+            "publish": False,
+            "burned_mp4_text_clickable": False,
+        }
+        project.metadata = metadata
+        self.store.save_project(project)
+        pack["project_id"] = project_id
+        pack["organization_id"] = organization_id
+        return pack
+
+    def interactive_player_config(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        asset_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Authenticated first-party player config with overlays (not public publish)."""
+        from app.core.nova.creative_studio.interactive_commercial import interactive_commercial_pack
+
+        project = self._project_or_404(owner_id, project_id)
+        assets = self.store.list_assets(project_id, owner_id)
+        videos = [
+            asset
+            for asset in assets
+            if asset.kind in {"video", "presenter_video"}
+            and str(asset.status or "").upper() == "GENERATED"
+            and (asset.url or asset.id)
+        ]
+        selected = None
+        if asset_id:
+            selected = next((asset for asset in videos if asset.id == asset_id), None)
+            if selected is None:
+                raise CreativeStudioError("ASSET_NOT_FOUND", "Video asset not found.", http_status=404)
+        elif videos:
+            # Newest GENERATED video for playback/CTA verification.
+            selected = videos[-1]
+        meta = dict(project.metadata or {})
+        pack = meta.get("interactive_commercial")
+        if not isinstance(pack, dict) or not pack.get("overlays"):
+            pack = interactive_commercial_pack(str(project.platform or "website"))
+        video_url = None
+        download_url = None
+        selected_id = None
+        if selected is not None:
+            selected_id = selected.id
+            download_url = f"/api/nova/creative/projects/{project_id}/assets/{selected.id}/file"
+            video_url = download_url
+        return {
+            "project_id": project_id,
+            "asset_id": selected_id,
+            "video_url": video_url,
+            "download_url": download_url,
+            "interactive_commercial": pack,
+            "overlays": pack.get("overlays") or [],
+            "qr": pack.get("qr"),
+            "burned_mp4_text_clickable": False,
+            "publish": False,
+            "external_publishing": False,
+        }
+
+    def record_project_conversion(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        cta_intent: str,
+        destination: str,
+        consent_granted: bool,
+        asset_id: str | None = None,
+        platform: str | None = None,
+        organization_id: str | None = None,
+        user_agent: str | None = None,
+    ) -> dict[str, Any]:
+        from app.core.nova.creative_studio.conversion_tracking import record_conversion_event
+        from app.core.nova.creative_studio.creative_ops_report import (
+            build_creative_status_strip,
+            store_creative_ops_report,
+        )
+
+        self._project_or_404(owner_id, project_id)
+        result = record_conversion_event(
+            organization_id=organization_id,
+            project_id=project_id,
+            asset_id=asset_id,
+            cta_intent=cta_intent,
+            destination=destination,
+            consent_granted=consent_granted,
+            platform=platform,
+            user_agent=user_agent,
+        )
+        if result.get("recorded"):
+            try:
+                store_creative_ops_report(
+                    organization_id,
+                    {
+                        **build_creative_status_strip(),
+                        "last_conversion": result.get("event"),
+                    },
+                )
+            except Exception:
+                pass
+        return result
+
+    def project_conversion_summary(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        organization_id: str | None = None,
+    ) -> dict[str, Any]:
+        from app.core.nova.creative_studio.conversion_tracking import conversion_summary
+
+        self._project_or_404(owner_id, project_id)
+        return conversion_summary(organization_id=organization_id, project_id=project_id)
 
     def _project_voice_license(self, owner_id: str, project_id: str) -> str | None:
         project = self._project_or_404(owner_id, project_id)
