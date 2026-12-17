@@ -146,3 +146,15 @@ def test_one_agent_interruption_does_not_disable_board():
     assert row["board_disabled"] is False
     assert row["soft_isolated"] is True
     assert row["agent_row_ok"] is True
+
+
+def test_upstream_provider_404_does_not_fail_sender():
+    from app.core.nova.v3.enterprise_probe_classify import UPSTREAM_PROVIDER_FAILURE
+
+    row = classify_hq_evidence_http(
+        method="GET",
+        status_code=404,
+        detail="sam.gov opportunities not found",
+    )
+    assert row["class"] == UPSTREAM_PROVIDER_FAILURE
+    assert row["treat_as_sender_failure"] is False

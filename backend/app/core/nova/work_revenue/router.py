@@ -175,12 +175,16 @@ def enterprise_agent_board(
     Soft-isolates missing agents. Never fabricates revenue or customer activity.
     Does not enable outreach, LIVE charges, or ChatGPT-dependent reporting.
     """
-    from app.core.nova.v3.enterprise_agent_board import build_enterprise_agent_board
+    from app.core.nova.v3.enterprise_agent_board import (
+        build_enterprise_agent_board,
+        refresh_prepare_only_agent_heartbeats,
+    )
     from app.core.nova.v3.hosted_cycle_evidence import build_enterprise_connection_status
 
     org_id = _resolve_org(user, organization_id)
     if not isinstance(org_id, str) or not org_id.strip() or org_id.lower() == "global":
         raise HTTPException(status_code=403, detail="Tenant-specific organization required")
+    refresh_prepare_only_agent_heartbeats(organization_id=org_id, db=None)
     try:
         wr_status = build_enterprise_connection_status(
             readback={"dashboard_connected": False},

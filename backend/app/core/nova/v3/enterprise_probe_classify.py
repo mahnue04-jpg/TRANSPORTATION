@@ -13,6 +13,7 @@ PROBE_SIGNATURE_GATE = "unauthorized_probe_signature_gate"
 PROBE_VALIDATION = "probe_validation_error"
 PROBE_TIMEOUT = "network_or_host_timeout"
 PROBE_HOST_INTERRUPTION = "temporary_hosting_interruption"
+UPSTREAM_PROVIDER_FAILURE = "upstream_discovery_provider_failure"
 SCHEDULED_ACCEPT = "scheduled_signed_accept"
 SCHEDULED_REJECT = "scheduled_signed_reject"
 SCHEDULED_DUPLICATE = "scheduled_signed_duplicate_accept"
@@ -114,6 +115,15 @@ def classify_hq_evidence_http(
         out["note"] = "Temporary hosting interruption — soft-fail this agent only."
         return out
 
+    if status_code == 404 and (
+        "sam.gov" in detail_l or "opportunity" in detail_l or "provider" in detail_l
+    ):
+        out["class"] = UPSTREAM_PROVIDER_FAILURE
+        out["treat_as_sender_failure"] = False
+        out["recoverable"] = True
+        out["note"] = "Upstream discovery provider failure — isolate; do not disable Enterprise board."
+        return out
+
     return out
 
 
@@ -130,6 +140,7 @@ def isolate_agent_board_row(
         PROBE_VALIDATION,
         PROBE_TIMEOUT,
         PROBE_HOST_INTERRUPTION,
+        UPSTREAM_PROVIDER_FAILURE,
         SCHEDULED_DUPLICATE,
         None,
     } and not treat_as_sender_failure

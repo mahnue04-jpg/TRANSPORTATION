@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -23,6 +23,8 @@ from app.core.nova.v3.enterprise_agent_report_contract import (
 from app.core.nova.v3.enterprise_probe_classify import isolate_agent_board_row
 
 _DEFAULT_ORG = "AMICOR-DEFAULT"
+# Heartbeats older than this are marked stale (owner UI must not look "live").
+_STALE_AFTER = timedelta(hours=6)
 
 
 def _utcnow() -> str:
@@ -88,6 +90,129 @@ def persist_agent_heartbeat(
     return agents[agent_id]
 
 
+def _parse_iso(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+def heartbeat_is_stale(received_at: str | None, *, now: datetime | None = None) -> bool:
+    stamp = _parse_iso(received_at)
+    if stamp is None:
+        return True
+    clock = now or datetime.now(timezone.utc)
+    return clock - stamp > _STALE_AFTER
+
+
+def refresh_prepare_only_agent_heartbeats(
+    *,
+    organization_id: str = _DEFAULT_ORG,
+    db: Any | None = None,
+) -> dict[str, Any]:
+    """Write honest prepare-only heartbeats for Ops / Receptionist / Communications.
+
+    Never invents customers, outreach, or revenue. Uses existing local modules when
+    importable; otherwise records an explicit reporting_gap heartbeat so the board
+    stays populated after process restart without ChatGPT.
+    """
+    org = str(organization_id or _DEFAULT_ORG).strip() or _DEFAULT_ORG
+    results: dict[str, Any] = {}
+
+    # Operations — surface presence only
+    ops_payload: dict[str, Any] = {
+        "schedule_status": "prepare_only_local_heartbeat",
+        "independent_push": False,
+        "prepare_only": True,
+        "module": "operations_orchestration_service",
+    }
+    try:
+        import app.core.nova.operations_orchestration_service as ops_mod  # noqa: F401
+
+        ops_payload["module_importable"] = True
+    except Exception:
+        ops_payload["module_importable"] = False
+        ops_payload["reporting_gap"] = True
+    results["operations"] = persist_agent_heartbeat(
+        "operations", organization_id=org, payload=ops_payload
+    )
+
+    # Receptionist — restore contract / pilot surface if present
+    recv_payload: dict[str, Any] = {
+        "schedule_status": "prepare_only_local_heartbeat",
+        "independent_push": False,
+        "prepare_only": True,
+    }
+    try:
+        import app.receptionist_restore_contract as recv_mod  # noqa: F401
+
+        recv_payload["module_importable"] = True
+        recv_payload["module"] = "receptionist_restore_contract"
+    except Exception:
+        try:
+            import app.core.nova.growth_agent  # noqa: F401
+
+            recv_payload["module_importable"] = True
+            recv_payload["module"] = "growth_agent"
+        except Exception:
+            recv_payload["module_importable"] = False
+            recv_payload["reporting_gap"] = True
+    results["receptionist"] = persist_agent_heartbeat(
+        "receptionist", organization_id=org, payload=recv_payload
+    )
+
+    # Communications — counts only, never message bodies
+    comms_payload: dict[str, Any] = {
+        "schedule_status": "prepare_only_local_heartbeat",
+        "independent_push": False,
+        "prepare_only": True,
+        "module": "communications",
+    }
+    if db is not None:
+        try:
+            from app.core.nova.communications import service as comms_service
+
+            # Prefer a lightweight dashboard snapshot when available.
+            dash = None
+            if hasattr(comms_service, "dashboard"):
+                try:
+                    dash = comms_service.dashboard(db, organization_id=org, user=None)
+                except Exception:
+                    dash = None
+            if isinstance(dash, dict):
+                for key in ("draft_count", "message_count", "event_count", "unread_count"):
+                    if key in dash and isinstance(dash[key], int):
+                        comms_payload[key] = dash[key]
+                comms_payload["counts_only"] = True
+            elif dash is not None and hasattr(dash, "model_dump"):
+                dumped = dash.model_dump()
+                for key in ("draft_count", "message_count", "event_count", "unread_count"):
+                    if key in dumped and isinstance(dumped[key], int):
+                        comms_payload[key] = dumped[key]
+                comms_payload["counts_only"] = True
+            else:
+                comms_payload["module_importable"] = True
+        except Exception:
+            comms_payload["reporting_gap"] = True
+    else:
+        try:
+            import app.core.nova.communications  # noqa: F401
+
+            comms_payload["module_importable"] = True
+        except Exception:
+            comms_payload["reporting_gap"] = True
+    results["communications"] = persist_agent_heartbeat(
+        "communications", organization_id=org, payload=comms_payload
+    )
+
+    return results
+
+
 def _unwired_prepare_only(
     agent_id: str,
     *,
@@ -132,16 +257,20 @@ def _row_from_disk_override(
     override: Mapping[str, Any],
 ) -> dict[str, Any]:
     payload = override.get("payload") if isinstance(override.get("payload"), dict) else {}
+    received_at = str(override.get("received_at") or "") or None
+    stale = heartbeat_is_stale(received_at)
+    state = "stale" if stale else "unverified"
     return build_agent_report(
         agent_id=agent_id,
         organization_id=str(override.get("organization_id") or organization_id),
         deployment_version=deployment_version
         or str(payload.get("deployment_version") or "unknown"),
-        last_successful_heartbeat=str(override.get("received_at") or "") or None,
-        last_successful_report=str(override.get("received_at") or "") or None,
+        last_successful_heartbeat=received_at,
+        last_successful_report=received_at,
         scheduled_execution={
             "status": str(payload.get("schedule_status") or "heartbeat_only"),
             "independent_push": bool(payload.get("independent_push")),
+            "stale": stale,
         },
         owner_restrictions={
             "no_live_charges": True,
@@ -155,9 +284,12 @@ def _row_from_disk_override(
             "live_dashboard_session_verified": False,
             "dashboard_connected_flag": False,
         },
-        connection_state="unverified",
+        connection_state=state,
         source=f"nova_{agent_id}_board_heartbeat",
-        extras={"heartbeat_payload_keys": sorted(str(k) for k in payload.keys())[:24]},
+        extras={
+            "heartbeat_payload_keys": sorted(str(k) for k in payload.keys())[:24],
+            "stale": stale,
+        },
     )
 
 

@@ -1900,7 +1900,7 @@ def _build_enterprise_dashboard_payload(db: Session, organization_id: str) -> di
     if parsed_last_event_at is not None:
         feed_freshness_seconds = max(0.0, (now() - parsed_last_event_at).total_seconds())
 
-    return {
+    payload = {
         "organization_id": organization_id,
         "generated_at": snapshot.get("generated_at") or now().isoformat(),
         "last_synced_at": now().isoformat(),
@@ -1978,6 +1978,53 @@ def _build_enterprise_dashboard_payload(db: Session, organization_id: str) -> di
         "timeline": snapshot.get("timeline", []),
         "resilience": resilience,
     }
+
+    # Unified Enterprise agent board (contract v1). Soft-fail only this panel —
+    # one reporter/provider gap must never blank the whole dashboard.
+    try:
+        from app.core.nova.v3.enterprise_agent_board import (
+            build_enterprise_agent_board,
+            refresh_prepare_only_agent_heartbeats,
+        )
+        from app.core.nova.v3.hosted_cycle_evidence import build_enterprise_connection_status
+
+        refresh_prepare_only_agent_heartbeats(organization_id=organization_id, db=db)
+        try:
+            wr_status = build_enterprise_connection_status(
+                readback={"dashboard_connected": False},
+                hq_signed_publish_ok=None,
+            )
+        except Exception:
+            wr_status = {}
+        payload["agent_board"] = build_enterprise_agent_board(
+            organization_id=organization_id,
+            work_revenue_flags={
+                "evidence_destination_resolved": bool(
+                    wr_status.get("evidence_destination_resolved")
+                ),
+                "hq_signed_publish_ok": wr_status.get("hq_signed_publish_ok"),
+                "live_dashboard_session_verified": bool(
+                    wr_status.get("live_dashboard_session_verified")
+                ),
+                "dashboard_connected_flag": bool(wr_status.get("dashboard_connected_flag")),
+            },
+            work_revenue_meta={
+                "deployed_git_commit": wr_status.get("deployed_git_commit"),
+                "cycle_status": "flags_only",
+            },
+        )
+        payload["enterprise_reporting_contract"] = "enterprise_agent_report_v1"
+    except Exception as exc:  # noqa: BLE001 — isolate agent board from dashboard
+        payload["agent_board"] = {
+            "board_ok": True,
+            "soft_isolated": True,
+            "error": "agent_board_unavailable",
+            "detail": str(exc)[:200],
+            "agents": [],
+        }
+
+    return payload
+
 
 router = APIRouter(
     prefix="/api/health-isf",
