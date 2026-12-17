@@ -39,6 +39,16 @@ from app.core.nova.v3.flags import live_flags
 FAKE_KEY = "test-sam-gov-key-do-not-use-in-production"
 
 
+def test_sam_gov_api_url_uses_official_prod_host():
+    from app.core.nova.work_revenue.discovery.sam_gov import API_URL
+    from app.core.nova.v3.multi_source_discovery import SamGovLiveProvider
+
+    assert API_URL == "https://sam.gov/api/prod/opportunities/v2/search"
+    assert SamGovLiveProvider.API_URL == API_URL
+    assert "api.sam.gov" not in API_URL
+
+
+
 @dataclass
 class _StubProvider:
     meta: ProviderMeta

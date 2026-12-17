@@ -13,6 +13,9 @@ import subprocess
 from datetime import datetime, timezone
 from typing import Any, Mapping
 
+from app.core.nova.v3.enterprise_probe_classify import summarize_connection_states
+from app.core.nova.v3.hq_evidence_bridge import resolve_evidence_url
+
 EVIDENCE_TYPE = "WR_HOSTED_ACCEPTANCE_EVIDENCE_V1"
 SECRET_PATTERNS = (
     re.compile(r"(?i)(api[_-]?key|token|password|secret|authorization)\s*[:=]\s*\S+"),
@@ -108,6 +111,52 @@ def _count_persistent(rows: list[dict[str, Any]] | None) -> dict[str, int]:
         "newly_created": created,
         "historical_requalified_or_reused": reused,
     }
+
+
+def build_enterprise_connection_status(
+    *,
+    readback: Mapping[str, Any] | None = None,
+    hq_signed_publish_ok: bool | None = None,
+) -> dict[str, Any]:
+    """Truthful Enterprise connection indicators (never force unverified true).
+
+    ``enterprise_api_base_configured`` historically meant only
+    ``NOVA_ENTERPRISE_API_BASE`` was set, which stayed false when the live cron
+    used ``NOVA_WORK_REVENUE_EVIDENCE_URL`` alone. It now reflects whether an
+    allowlisted evidence destination resolves (URL or base). Explicit env
+    presence is reported separately.
+
+    ``dashboard_connected_flag`` and ``live_dashboard_session_verified`` require
+    an authenticated owner dashboard session. The sender cron cannot prove that;
+    they stay false unless an explicit owner-attested readback sets them.
+    """
+    rb = dict(readback or {})
+    base_set = bool(str(os.environ.get("NOVA_ENTERPRISE_API_BASE") or "").strip())
+    url_set = bool(str(os.environ.get("NOVA_WORK_REVENUE_EVIDENCE_URL") or "").strip())
+    destination_resolved = bool(resolve_evidence_url())
+    # Owner-attested only — never infer from HMAC POST accepts alone.
+    session_verified = bool(rb.get("live_dashboard_session_verified"))
+    dashboard_connected = bool(rb.get("dashboard_connected")) and session_verified
+    status = {
+        "nova_enterprise_api_base_configured": base_set,
+        "nova_work_revenue_evidence_url_configured": url_set,
+        "evidence_destination_resolved": destination_resolved,
+        # Backward-compatible name: destination allowlisted via URL or base.
+        "enterprise_api_base_configured": destination_resolved,
+        "scheduler_job_persisted_for_dashboard": bool(rb.get("period_marker_count") == 1),
+        "live_dashboard_session_verified": session_verified,
+        "dashboard_connected_flag": dashboard_connected,
+        "hq_signed_publish_ok": hq_signed_publish_ok,
+        "connection_state": summarize_connection_states(
+            {
+                "evidence_destination_resolved": destination_resolved,
+                "hq_signed_publish_ok": hq_signed_publish_ok,
+                "live_dashboard_session_verified": session_verified,
+                "dashboard_connected_flag": dashboard_connected,
+            }
+        ),
+    }
+    return status
 
 
 def build_hosted_acceptance_evidence(
@@ -226,12 +275,10 @@ def build_hosted_acceptance_evidence(
             "duplicate_fingerprint_groups_in_db": rb.get("duplicate_fingerprint_groups"),
             "missing_fingerprints_in_db": rb.get("missing_fingerprints"),
         },
-        "enterprise_connection_status": {
-            "enterprise_api_base_configured": bool(str(os.environ.get("NOVA_ENTERPRISE_API_BASE") or "").strip()),
-            "scheduler_job_persisted_for_dashboard": bool(rb.get("period_marker_count") == 1),
-            "live_dashboard_session_verified": False,
-            "dashboard_connected_flag": bool(rb.get("dashboard_connected")),
-        },
+        "enterprise_connection_status": build_enterprise_connection_status(
+            readback=rb,
+            hq_signed_publish_ok=cycle.get("hq_signed_publish_ok"),
+        ),
         "external_submission": {
             "enabled": False,
             "env_nova_v3_external_submission_enabled": str(

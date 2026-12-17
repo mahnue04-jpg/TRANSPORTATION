@@ -911,7 +911,8 @@ class SamGovLiveProvider:
     returned to callers or persisted diagnostics.
     """
 
-    API_URL = "https://api.sam.gov/opportunities/v2/search"
+    # Official public Get Opportunities API (api.sam.gov host returns HTTP 404).
+    API_URL = "https://sam.gov/api/prod/opportunities/v2/search"
     PUBLIC_OPP_URL = "https://sam.gov/opp/{notice_id}/view"
 
     meta = ProviderMeta(
