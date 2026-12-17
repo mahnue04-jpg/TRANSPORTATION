@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
@@ -163,6 +163,72 @@ def operations_intake_readiness(
         return assess_operations_readiness(opportunity, linked)
     except service.NovaWorkError as exc:
         _raise(exc)
+
+
+@router.get("/enterprise/agent-board")
+def enterprise_agent_board(
+    organization_id: str | None = None,
+    user: UserContext = Depends(require_work_revenue_owner),
+):
+    """Owner-only unified Enterprise agent board (contract v1).
+
+    Soft-isolates missing agents. Never fabricates revenue or customer activity.
+    Does not enable outreach, LIVE charges, or ChatGPT-dependent reporting.
+    """
+    from app.core.nova.v3.enterprise_agent_board import build_enterprise_agent_board
+    from app.core.nova.v3.hosted_cycle_evidence import build_enterprise_connection_status
+
+    org_id = _resolve_org(user, organization_id)
+    if not isinstance(org_id, str) or not org_id.strip() or org_id.lower() == "global":
+        raise HTTPException(status_code=403, detail="Tenant-specific organization required")
+    try:
+        wr_status = build_enterprise_connection_status(
+            readback={"dashboard_connected": False},
+            hq_signed_publish_ok=None,
+        )
+    except Exception:
+        wr_status = {}
+    return build_enterprise_agent_board(
+        organization_id=org_id,
+        work_revenue_flags={
+            "evidence_destination_resolved": bool(
+                wr_status.get("evidence_destination_resolved")
+            ),
+            "hq_signed_publish_ok": wr_status.get("hq_signed_publish_ok"),
+            "live_dashboard_session_verified": bool(
+                wr_status.get("live_dashboard_session_verified")
+            ),
+            "dashboard_connected_flag": bool(wr_status.get("dashboard_connected_flag")),
+        },
+        work_revenue_meta={
+            "deployed_git_commit": wr_status.get("deployed_git_commit"),
+            "cycle_status": "flags_only",
+        },
+    )
+
+
+@router.post("/enterprise/agent-board/heartbeat/{agent_id}")
+def enterprise_agent_board_heartbeat(
+    agent_id: str,
+    payload: dict | None = Body(default=None),
+    user: UserContext = Depends(require_work_revenue_owner),
+):
+    """Owner-only durable heartbeat for an agent row (no fabricated activity)."""
+    from app.core.nova.v3.enterprise_agent_board import persist_agent_heartbeat
+    from app.core.nova.v3.enterprise_agent_report_contract import AGENT_IDS
+
+    org_id = _resolve_org(user, None)
+    if agent_id not in AGENT_IDS:
+        raise HTTPException(status_code=400, detail=f"unknown agent_id: {agent_id}")
+    try:
+        stored = persist_agent_heartbeat(
+            agent_id,
+            organization_id=org_id,
+            payload=payload if isinstance(payload, dict) else {},
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "agent_id": agent_id, "stored": stored}
 
 
 @router.get("/first-client/board")
