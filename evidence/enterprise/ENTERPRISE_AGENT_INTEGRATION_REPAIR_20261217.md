@@ -43,9 +43,16 @@ Branch: `cursor/enterprise-agent-integration-repair-b793` (from deployed WR tip 
 3. Authenticated owner GET of HQ evidence for dashboard visibility (session proof)
 4. SAM.gov: with existing `SAM_GOV_API_KEY`, confirm discovery no longer 404s on wrong host (no new paid API purchase)
 
+## Follow-on in this branch (contract consolidation)
+
+- `backend/app/core/nova/v3/enterprise_agent_report_contract.py` — shared `enterprise_agent_report_v1` shape, connection states, TEST/LIVE finance separation, legacy Growth/Creative normalize
+- `backend/tests/test_nova_enterprise_agent_report_contract.py`
+- Commerce #706 review: `evidence/enterprise/COMMERCE_706_TEST_LIVE_REVIEW_20261217.md`
+
 ## Still open (tracked separately)
 
-- Creative Studio #716 authenticated HTTP verification
-- Full agent matrix + unified reporting contract consolidation
-- Commerce #706 draft / TEST vs LIVE reporting
+- Creative Studio auth verify: PR #718 (completes #716 gap); live 401 + TestClient 200 done — owner merge/release
+- Full agent matrix adapters (Ops / Receptionist / Comms / Casting independent push) — audit in progress
+- Wire dashboard UIs to contract validators (read-only; no deploy in this package)
 - 24h sustained reliability window before 24/7 claim
+- Owner Manual Deploy of this tip for WR flag truthfulness in production cron lines

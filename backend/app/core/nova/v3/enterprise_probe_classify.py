@@ -11,9 +11,15 @@ from typing import Any, Mapping
 PROBE_AUTH_GATE = "unauthorized_probe_auth_gate"
 PROBE_SIGNATURE_GATE = "unauthorized_probe_signature_gate"
 PROBE_VALIDATION = "probe_validation_error"
+PROBE_TIMEOUT = "network_or_host_timeout"
+PROBE_HOST_INTERRUPTION = "temporary_hosting_interruption"
 SCHEDULED_ACCEPT = "scheduled_signed_accept"
 SCHEDULED_REJECT = "scheduled_signed_reject"
+SCHEDULED_DUPLICATE = "scheduled_signed_duplicate_accept"
 UNKNOWN = "unclassified"
+
+# Transient hosting / network codes that must not disable the whole dashboard.
+TRANSIENT_HOST_STATUS = frozenset({408, 429, 500, 502, 503, 504})
 
 
 def classify_hq_evidence_http(
@@ -82,13 +88,58 @@ def classify_hq_evidence_http(
         return out
 
     if method_u == "POST" and status_code == 200 and from_scheduled_sender:
+        if "duplicate" in detail_l:
+            out["class"] = SCHEDULED_DUPLICATE
+            out["treat_as_sender_failure"] = False
+            out["note"] = "Idempotent duplicate accept — not a failure."
+            return out
         out["class"] = SCHEDULED_ACCEPT
         out["treat_as_sender_failure"] = False
         if "accepted" in detail_l or detail is None:
-            out["note"] = "Scheduled signed accept (or duplicate accept)."
+            out["note"] = "Scheduled signed accept."
+        return out
+
+    if status_code == 0 or "timeout" in detail_l or "timed out" in detail_l:
+        out["class"] = PROBE_TIMEOUT
+        # Scheduled path may retry; do not mark permanent sender failure from one timeout.
+        out["treat_as_sender_failure"] = False
+        out["recoverable"] = True
+        out["note"] = "Network/host timeout — bounded retry; isolate from dashboard board."
+        return out
+
+    if status_code in TRANSIENT_HOST_STATUS:
+        out["class"] = PROBE_HOST_INTERRUPTION
+        out["treat_as_sender_failure"] = False
+        out["recoverable"] = True
+        out["note"] = "Temporary hosting interruption — soft-fail this agent only."
         return out
 
     return out
+
+
+def isolate_agent_board_row(
+    *,
+    agent_id: str,
+    http_class: str | None = None,
+    treat_as_sender_failure: bool = False,
+) -> dict[str, Any]:
+    """One unavailable agent must not disable the Enterprise Dashboard board."""
+    soft = http_class in {
+        PROBE_AUTH_GATE,
+        PROBE_SIGNATURE_GATE,
+        PROBE_VALIDATION,
+        PROBE_TIMEOUT,
+        PROBE_HOST_INTERRUPTION,
+        SCHEDULED_DUPLICATE,
+        None,
+    } and not treat_as_sender_failure
+    return {
+        "agent_id": agent_id,
+        "board_disabled": False,
+        "agent_row_ok": soft or not treat_as_sender_failure,
+        "soft_isolated": True,
+        "http_class": http_class,
+    }
 
 
 def summarize_connection_states(flags: Mapping[str, Any]) -> str:
