@@ -104,3 +104,7 @@ Still **no** two distinct-period `WR_HQ_EVIDENCE_ACCEPTED` verified. HQ `POST ..
 ## Recheck — 2026-12-16 16:57 CST (timer #7)
 
 Still **no** two distinct-period `WR_HQ_EVIDENCE_ACCEPTED` verified (Render logs unavailable; GET 401). **Material change:** HQ `POST .../work-revenue-evidence` now returns **403** `Evidence signature required` / invalid (was **422** on timers #1–#6) — bridge signature path healthy again. #705 pending / #706 draft unchanged. Artifact: `/opt/cursor/artifacts/WR_HQ_EVIDENCE_RECHECK/RECHECK_20261216T2255Z.json`.
+
+## Recheck — 2026-12-16 19:00 CST (timer #8)
+
+Still **no** two distinct-period `WR_HQ_EVIDENCE_ACCEPTED` verified. HQ `POST` remains healthy **403** signature required/invalid; GET 401; `RENDER_API_KEY` missing. #705 pending / #706 draft unchanged. Artifact: `/opt/cursor/artifacts/WR_HQ_EVIDENCE_RECHECK/RECHECK_20261217T0057Z.json`.
