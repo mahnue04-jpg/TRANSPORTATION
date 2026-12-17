@@ -80,3 +80,48 @@ Pre-existing main collection issue (out of scope): `test_nova_creative_studio_do
 | `CREATIVE_STUDIO_SALES_ENABLED` | false |
 | Cumulative genuine-motion budget | hard ceiling via `NOVA_CREATIVE_GENUINE_MOTION_BUDGET_USD` / spent ledger |
 | Auto top-up / token rotation | none |
+
+## Dec 16 owner integration verification (exact-head)
+
+**Directive:** coordinated integration/deploy only after verified regression; do not wholesale-merge restoration branch.
+
+### Divergence (confirmed)
+| Compare | Result |
+|---|---|
+| `main` `0a53dc42` vs #701 tip `09fefe96` | **124 ahead / 149 behind** |
+| `main` vs candidate `d6a9e4a9` (+ops-report test fix) | 1 commit ahead of main (main is ancestor) |
+
+### Historical media (zero provider calls)
+ffprobe + frame extract under `/opt/cursor/artifacts/owner-verify-2026-12-16/`:
+
+| File | Duration | Codecs | OK |
+|---|---:|---|---|
+| `amicor-5s-genuine-kling-walking.mp4` | 4.967s | h264+aac | yes |
+| `amicor-5s-genuine-kling-walking-mobile.mp4` | 4.967s | h264+aac | yes |
+| `amicor-30s-genuine-kling-commercial.mp4` | 29.823s | h264+aac | yes |
+| `amicor-30s-genuine-kling-commercial-mobile.mp4` | 29.833s | h264+aac | yes |
+
+Visual frame review (5s): standing → mid-stride walk → continued gait; stable office BG; consistent Genova navy/white identity; mouth open/speaking poses. 30s frames: full-body presenter, stable BG, speaking smile mid-timeline.
+
+### Exact-head local regressions (candidate)
+| Suite | Result |
+|---|---|
+| Tenant + Growth S2S + WR owner/completion/hardening + Enterprise financial + Creative ops/live-gaps | **80 passed, 1 skipped** |
+| Creative genuine/honesty/#351/offline/export/montage/presenter | **35 passed, 2 skipped** |
+| Auth + Stripe (local agent env) | 24 failed / 14 passed — **identical on untouched `main` baseline**; not candidate-induced. GitHub CI on #713 already green for WR/Render/Creative. |
+
+### Live Render rollback point (pre-deploy)
+- Host: `https://amicor-health-isf-py.onrender.com`
+- `deploy_commit`: `90c75a4251867cc9ca4dd61118e43c04782bd5ca`
+- `deploy_branch`: `fix/creative-studio-restore-page-20261031`
+- Agent **has no `RENDER_API_KEY`** — Manual Deploy is owner/operator action after merge.
+
+### Flags (unchanged)
+Paid generation OFF; sales OFF; no spend; no credential rotation.
+
+## Supersession note (2026-12-16 evening, America/Chicago)
+
+Genuine-motion production integration landed via **PR #714** merge `a4d0a4af` on `main` and is LIVE on canonical `https://amicor-health-isf.onrender.com` (`deploy_branch=main`). This branch now retains only the leftover **ops-report router test fix** (`creative_router.routes`) plus verification notes — not a second motion port.
+
+Historical 5s/30s MP4s remain on the original agent VM at `/opt/cursor/artifacts/amicor-*-genuine-kling-*.mp4` with ffprobe evidence in `owner-verify-2026-12-16/` (zero re-spend).
+

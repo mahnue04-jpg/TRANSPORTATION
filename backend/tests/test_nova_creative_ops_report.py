@@ -56,6 +56,6 @@ def test_build_creative_status_strip_is_prepare_only():
 def test_ops_report_endpoint_helpers_present_in_router():
     from app.core.nova.creative_studio import router as creative_router
 
-    paths = {getattr(route, "path", "") for route in creative_router.router.routes}
+    paths = {getattr(route, "path", "") for route in creative_router.routes}
     assert "/api/nova/creative/ops-report" in paths
     assert "/api/nova/creative/enterprise-status" in paths
