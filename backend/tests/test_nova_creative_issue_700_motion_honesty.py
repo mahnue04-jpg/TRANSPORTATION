@@ -1,0 +1,94 @@
+"""Issue #700: plate-walk illusion removed; metadata must not certify genuine motion."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+
+def test_static_plate_has_no_walk_offsets_or_mouth_overlay():
+    pytest.importorskip("PIL")
+    from PIL import Image, ImageChops
+
+    from app.core.nova.creative_studio.walking_presenter import _draw_walking_frame
+
+    width, height = 180, 320
+    plate = Image.new("RGB", (width, height), (40, 90, 140))
+    # Distinct face/mouth region so any ellipse overlay would change pixels.
+    for y in range(40, 70):
+        for x in range(70, 110):
+            plate.putpixel((x, y), (190, 140, 110))
+
+    frame_a = _draw_walking_frame(
+        width=width,
+        height=height,
+        t=0.0,
+        duration=5.0,
+        mouth=0.0,
+        caption_line="",
+        presenter_plate=plate,
+        mouth_y_ratio=0.15,
+    )
+    frame_b = _draw_walking_frame(
+        width=width,
+        height=height,
+        t=0.55,
+        duration=5.0,
+        mouth=1.0,
+        caption_line="",
+        presenter_plate=plate,
+        mouth_y_ratio=0.15,
+    )
+    # Crop away brand strip / progress bar / CTA chrome — compare plate body only.
+    body_a = frame_a.crop((0, 90, width, height - 40))
+    body_b = frame_b.crop((0, 90, width, height - 40))
+    diff = ImageChops.difference(body_a, body_b)
+    assert diff.getbbox() is None, "Photoreal plate frames must stay static (no walk/mouth illusion)"
+    assert frame_a.info.get("visual_mode") == "genova_photoreal_plate"
+    plate.close()
+    frame_a.close()
+    frame_b.close()
+    body_a.close()
+    body_b.close()
+
+
+def test_render_metadata_rejects_genuine_motion_claims(tmp_path, monkeypatch):
+    pytest.importorskip("edge_tts")
+    pytest.importorskip("PIL")
+
+    from app.core.nova.creative_studio.walking_presenter import render_walking_presenter
+
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    out = tmp_path / "preview.mp4"
+    rendered = render_walking_presenter(
+        output_mp4=out,
+        script="Meet AMICOR Nova for everyday business work.",
+        target_seconds=5.0,
+    )
+    assert out.is_file()
+    assert rendered["true_ai_motion_synthesis"] is False
+    assert rendered["full_body_walking"] is False
+    assert rendered["lip_sync"] is False
+    assert rendered["preview_only"] is True
+    assert rendered["acceptance_gate_genuine_walking"] == "FAIL"
+    assert rendered["motion_engine"] in {
+        "static_presenter_plate_preview",
+        "illustrated_stick_figure_preview",
+    }
+    assert "Kling" in (rendered.get("paid_motion_blocker") or "")
+    assert Path(rendered["subtitle_path"]).is_file()
+
+
+def test_guardrails_declare_preview_only_and_sales_blocked():
+    from app.core.nova.creative_studio.flags import creative_guardrails
+
+    g = creative_guardrails()
+    assert g["DISPLAY_NAME"] == "AMICOR Creative Studio"
+    assert g["GENUINE_MOTION_AVAILABLE_WITHOUT_SPEND"] is False
+    assert g["FREE_WALKING_ASSEMBLE_IS_PREVIEW_ONLY"] is True
+    assert g["CREATIVE_STUDIO_SALES_ENABLED"] is False
+    labels = g["CAPABILITY_LABELS"]
+    assert labels["local_walking_assemble_15_30_60"]["genuine_photoreal_motion"] is False
+    assert labels["music_soundtrack_hiphop_sfx_mix"]["implemented"] is False
+    assert labels["paid_photoreal_motion_kling_did"]["required_for_genuine_walking_acceptance"] is True

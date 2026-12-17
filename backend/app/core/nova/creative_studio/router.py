@@ -367,6 +367,16 @@ def creative_guardrails_endpoint(
     return get_service(db).guardrails()
 
 
+@router.get("/programs/black-history-month-2027")
+def black_history_month_2027_template(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Reusable BHM 2027 production skeleton. Does not publish."""
+    _require_owner(user)
+    return get_service(db).black_history_month_2027_template()
+
+
 @router.get("/ops-report")
 def creative_ops_report_endpoint(
     user: UserContext = Depends(get_current_user_context),
@@ -1729,6 +1739,231 @@ def accept_project_voice_license(
             accepted=payload.accepted,
             note=payload.note,
         )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+class ClickDestinationIn(BaseModel):
+    platform: str = Field(default="TikTok", max_length=40)
+    verify: bool = True
+    destinations: dict[str, str] | None = None
+    visit_website: str | None = Field(default=None, max_length=500)
+    learn_more: str | None = Field(default=None, max_length=500)
+    book_appointment: str | None = Field(default=None, max_length=500)
+    buy_now: str | None = Field(default=None, max_length=500)
+
+class ConversionEventIn(BaseModel):
+    cta_intent: str = Field(..., max_length=40)
+    destination: str = Field(..., max_length=500)
+    consent_granted: bool = False
+    asset_id: str | None = Field(default=None, max_length=80)
+    platform: str | None = Field(default=None, max_length=40)
+
+@router.post("/projects/{project_id}/click-destination")
+def persist_project_click_destination(
+    project_id: str,
+    payload: ClickDestinationIn | None = None,
+    platform: str = Query(default="TikTok"),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Persist verified interactive commercial destinations on the project."""
+    _require_owner(user)
+    body = payload or ClickDestinationIn()
+    destinations = dict(body.destinations or {})
+    for intent in ("visit_website", "learn_more", "book_appointment", "buy_now"):
+        value = getattr(body, intent, None)
+        if value:
+            destinations[intent] = value
+    try:
+        return get_service(db).persist_click_destination(
+            user.user_id,
+            project_id,
+            platform=body.platform or platform,
+            destinations=destinations or None,
+            verify=bool(body.verify),
+            organization_id=getattr(user, "organization_id", None),
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+@router.get("/projects/{project_id}/interactive-player")
+def interactive_player(
+    project_id: str,
+    asset_id: str | None = Query(default=None),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """First-party interactive player config with clickable overlays."""
+    _require_owner(user)
+    try:
+        return get_service(db).interactive_player_config(
+            user.user_id, project_id, asset_id=asset_id
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+@router.post("/projects/{project_id}/conversion-event")
+def conversion_event(
+    project_id: str,
+    payload: ConversionEventIn,
+    request: Request,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Consent-aware click/conversion tracking for Growth and Enterprise reporting."""
+    _require_owner(user)
+    try:
+        return get_service(db).record_project_conversion(
+            user.user_id,
+            project_id,
+            cta_intent=payload.cta_intent,
+            destination=payload.destination,
+            consent_granted=bool(payload.consent_granted),
+            asset_id=payload.asset_id,
+            platform=payload.platform,
+            organization_id=getattr(user, "organization_id", None),
+            user_agent=request.headers.get("user-agent"),
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+@router.get("/projects/{project_id}/conversion-summary")
+def conversion_summary_endpoint(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        return get_service(db).project_conversion_summary(
+            user.user_id,
+            project_id,
+            organization_id=getattr(user, "organization_id", None),
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+@router.get("/genuine-motion/status")
+def genuine_motion_status(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Readiness for Kling v3 genuine walking (no secrets, no spend)."""
+    _require_owner(user)
+    return get_service(db).genuine_motion_status()
+
+
+class GenuineMotionEstimateIn(BaseModel):
+    include_30s: bool = True
+
+
+@router.post("/projects/{project_id}/genuine-motion/estimate")
+def genuine_motion_estimate(
+    project_id: str,
+    payload: GenuineMotionEstimateIn | None = None,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Planning estimate for 5s proof (+ optional 30s). Never submits fal jobs."""
+    _require_owner(user)
+    body = payload or GenuineMotionEstimateIn()
+    try:
+        return get_service(db).genuine_motion_estimate(
+            user.user_id, project_id, include_30s=body.include_30s
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+class GenuineMotionProofIn(BaseModel):
+    budget_ceiling_usd: float | None = Field(default=None, ge=0.01, le=500.0)
+    script: str | None = Field(default=None, max_length=2000)
+    resume_i2v_task_id: str | None = Field(default=None, max_length=4000)
+    resume_lipsync_task_id: str | None = Field(default=None, max_length=4000)
+    dry_run: bool = False
+    allow_existing_credits: bool = False
+    poll_seconds: int = Field(default=300, ge=60, le=900)
+
+
+@router.post("/projects/{project_id}/assemble/genuine-walking-proof")
+def assemble_genuine_walking_proof(
+    project_id: str,
+    payload: GenuineMotionProofIn | None = None,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """5s genuine Kling walk+lipsync. Requires dollar ceiling. No credit purchase."""
+    _require_owner(user)
+    body = payload or GenuineMotionProofIn()
+    try:
+        return get_service(db).assemble_genuine_walking_proof(
+            user.user_id,
+            project_id,
+            budget_ceiling_usd=body.budget_ceiling_usd,
+            script=body.script,
+            resume_i2v_task_id=body.resume_i2v_task_id,
+            resume_lipsync_task_id=body.resume_lipsync_task_id,
+            dry_run=body.dry_run,
+            allow_existing_credits=body.allow_existing_credits,
+            poll_seconds=body.poll_seconds,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+class GenuineMotionCommercial30sIn(BaseModel):
+    budget_ceiling_usd: float | None = Field(default=None, ge=0.01, le=500.0)
+    script: str | None = Field(default=None, max_length=4000)
+    dry_run: bool = False
+    allow_existing_credits: bool = False
+    poll_seconds: int = Field(default=300, ge=60, le=900)
+    resume_segments: list[dict[str, Any]] | None = None
+
+
+@router.post("/projects/{project_id}/assemble/genuine-walking-commercial-30s")
+def assemble_genuine_walking_commercial_30s(
+    project_id: str,
+    payload: GenuineMotionCommercial30sIn | None = None,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """30s genuine Kling walk+lipsync commercial (6×5s). Dollar ceiling required. No credit purchase."""
+    _require_owner(user)
+    body = payload or GenuineMotionCommercial30sIn()
+    try:
+        return get_service(db).assemble_genuine_walking_commercial_30s(
+            user.user_id,
+            project_id,
+            budget_ceiling_usd=body.budget_ceiling_usd,
+            script=body.script,
+            dry_run=body.dry_run,
+            allow_existing_credits=body.allow_existing_credits,
+            poll_seconds=body.poll_seconds,
+            resume_segments=body.resume_segments,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/programs/black-history-month-2027")
+def seed_black_history_month_2027(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Attach BHM 2027 folder/script/storyboard skeleton to an existing durable project."""
+    _require_owner(user)
+    try:
+        return get_service(db).seed_black_history_month_2027(user.user_id, project_id)
     except CreativeStudioError as exc:
         _raise(exc)
         raise

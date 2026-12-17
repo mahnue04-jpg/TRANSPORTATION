@@ -2564,6 +2564,115 @@
     });
   });
 
+  function renderInteractivePack(pack) {
+    if (!pack) return;
+    var overlays = pack.overlays || ((pack.interactive_commercial || {}).overlays) || [];
+    var overlayRoot = $("interactive-overlays");
+    if (overlayRoot) {
+      overlayRoot.innerHTML = overlays.map(function (row) {
+        return "<button type=\"button\" class=\"cta-btn\" data-intent=\"" + escapeHtml(row.intent) +
+          "\" data-destination=\"" + escapeHtml(row.destination) + "\">" + escapeHtml(row.label) + "</button>";
+      }).join("");
+      overlayRoot.hidden = !overlays.length;
+      Array.prototype.forEach.call(overlayRoot.querySelectorAll(".cta-btn"), function (button) {
+        button.addEventListener("click", async function () {
+          var destination = button.getAttribute("data-destination") || "https://getamicor.com/";
+          var intent = button.getAttribute("data-intent") || "visit_website";
+          window.open(destination, "_blank", "noopener,noreferrer");
+          if (!activeProjectId) return;
+          var consent = $("conversion-consent");
+          try {
+            await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/conversion-event", {
+              method: "POST",
+              body: JSON.stringify({
+                cta_intent: intent,
+                destination: destination,
+                consent_granted: !!(consent && consent.checked),
+                platform: (($("project-platform") && $("project-platform").value) || "website")
+              })
+            });
+          } catch (_err) {
+            /* tracking is best-effort; CTA still opens */
+          }
+        });
+      });
+    }
+    var qr = pack.qr || ((pack.interactive_commercial || {}).qr);
+    var qrRoot = $("interactive-qr");
+    if (qrRoot && qr) {
+      qrRoot.innerHTML = "<p>Scannable destination: <code>" + escapeHtml(qr.destination || qr.qr_payload || "") +
+        "</code></p>" + (qr.qr_svg || "");
+    }
+    var captionRoot = $("social-caption-pack");
+    if (captionRoot) {
+      captionRoot.innerHTML = "<p><strong>Caption close:</strong> " + escapeHtml(String(pack.caption_close || "")) +
+        "</p><p><strong>Profile Website URL:</strong> <code>" + escapeHtml(String(pack.website_field_url || "")) +
+        "</code></p><p class=\"hint\">Captions are not clickable. Burned-in MP4 text is not clickable.</p>";
+    }
+  }
+
+  async function loadInteractivePlayer() {
+    if (!activeProjectId) {
+      showBanner("Select a project first.", false);
+      return;
+    }
+    var config = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/interactive-player");
+    renderOutput(config);
+    renderInteractivePack(config.interactive_commercial || config);
+    var video = $("interactive-video");
+    if (video && config.video_url) {
+      var authToken = typeof token === "function" ? token() : "";
+      // Authenticated file route: fetch blob for first-party playback.
+      var response = await fetch(config.video_url, {
+        headers: authToken ? { Authorization: "Bearer " + authToken } : {}
+      });
+      if (!response.ok) throw new Error("Could not load commercial video for interactive player.");
+      var blob = await response.blob();
+      if (video._objectUrl) URL.revokeObjectURL(video._objectUrl);
+      video._objectUrl = URL.createObjectURL(blob);
+      video.src = video._objectUrl;
+    }
+    showBanner("Interactive player loaded with clickable overlays. Burned-in MP4 text stays non-clickable.", true);
+  }
+
+  var loadPlayerButton = $("load-interactive-player");
+  if (loadPlayerButton) {
+    loadPlayerButton.addEventListener("click", async function () {
+      loadPlayerButton.disabled = true;
+      try {
+        await loadInteractivePlayer();
+      } catch (err) {
+        showBanner(err.message || "Interactive player failed.", false);
+      } finally {
+        loadPlayerButton.disabled = false;
+      }
+    });
+  }
+
+  var conversionSummaryButton = $("refresh-conversion-summary");
+  if (conversionSummaryButton) {
+    conversionSummaryButton.addEventListener("click", async function () {
+      if (!activeProjectId) {
+        showBanner("Select a project first.", false);
+        return;
+      }
+      conversionSummaryButton.disabled = true;
+      try {
+        var summary = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/conversion-summary");
+        var root = $("conversion-summary");
+        if (root) {
+          root.textContent = "Consent-aware clicks: " + (summary.total_clicks || 0) +
+            " · by intent " + JSON.stringify(summary.by_intent || {});
+        }
+        renderOutput(summary);
+      } catch (err) {
+        showBanner(err.message || "Could not load conversion summary.", false);
+      } finally {
+        conversionSummaryButton.disabled = false;
+      }
+    });
+  }
+
   boot();
 })();
 
