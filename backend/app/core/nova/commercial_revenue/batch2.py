@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core.nova.commercial_revenue.db_models import (
     NovaCommercialDelivery,
+    NovaCommercialExpense,
     NovaCommercialLifecycleTask,
     NovaCommercialPastPerformance,
 )
@@ -33,6 +34,7 @@ from app.core.nova.moneymaker.db_models import (
 )
 from app.core.nova.moneymaker.payments import (
     classify_payment_lane,
+    live_authorized,
     live_charges_enabled,
     payment_mode,
     stripe_signature_header,
@@ -40,7 +42,7 @@ from app.core.nova.moneymaker.payments import (
     webhook_secret,
 )
 from app.core.nova.moneymaker.reporting import store_ops_report
-from app.core.nova.moneymaker.service import classify_consent
+from app.core.nova.moneymaker.service import MoneyMakerError, MoneyMakerService, classify_consent
 from app.core.nova.moneymaker.schema_ensure import ensure_nova_moneymaker_schema
 
 LIFECYCLE_KINDS = ("retention", "referral", "revision", "renewal")
@@ -115,9 +117,31 @@ def payment_readiness() -> dict[str, Any]:
         "live_webhook_blocked_without_authorization": True,
         "duplicate_event_prevention": True,
         "refunds_idempotent": True,
+        "commercial_webhook_ingest_path": "/api/nova/commercial-revenue/webhooks/ingest",
         "ready_for_owner_test_webhook": secret_configured and mode in {"TEST", "SIMULATED", "LIVE_BLOCKED"},
         "blocker": None if secret_configured else "STRIPE_MONEYMAKER_WEBHOOK_SECRET is not configured",
     }
+
+
+def ingest_signed_webhook(db: Session, payload: bytes, signature: str) -> dict[str, Any]:
+    verified = verify_webhook_signature(payload, signature)
+    if not verified.get("ok"):
+        raise Batch2Error(
+            str(verified.get("error") or "invalid_signature"),
+            code=str(verified.get("error") or "invalid_signature"),
+            http_status=400,
+        )
+    event = verified["event"]
+    if bool(event.get("livemode")) and not live_authorized():
+        raise Batch2Error("LIVE Stripe webhooks stay blocked.", code="live_stripe_blocked", http_status=403)
+    try:
+        result = MoneyMakerService(db).process_webhook_event(event)
+    except MoneyMakerError as exc:
+        raise Batch2Error(str(exc), code=exc.code, http_status=exc.http_status) from exc
+    result["signature_verified"] = True
+    result["live_charge"] = False
+    result["webhook_secret_returned"] = False
+    return result
 
 
 def consent_gate(prospect: Any) -> dict[str, Any]:
@@ -610,24 +634,78 @@ def past_performance_vault(db: Session, organization_id: str) -> dict[str, Any]:
     }
 
 
+def record_expense(
+    db: Session,
+    organization_id: str,
+    *,
+    amount_cents: int,
+    category: str,
+    evidence_ref: str,
+    note: str = "",
+) -> dict[str, Any]:
+    ensure_nova_commercial_revenue_schema(db.get_bind())
+    amount = int(amount_cents)
+    evidence = str(evidence_ref or "").strip()
+    if amount <= 0:
+        raise Batch2Error("Expense amount must be a positive cent value.", code="expense_amount_invalid")
+    if len(evidence) < 4:
+        raise Batch2Error("An expense evidence reference is required.", code="evidence_required")
+    existing = (
+        db.query(NovaCommercialExpense)
+        .filter(
+            NovaCommercialExpense.organization_id == organization_id,
+            NovaCommercialExpense.evidence_ref == evidence,
+        )
+        .one_or_none()
+    )
+    if existing is not None:
+        payload = _expense_dict(existing)
+        payload["duplicate"] = True
+        return payload
+    row = NovaCommercialExpense(
+        id=_id("cexp"),
+        organization_id=organization_id,
+        amount_cents=amount,
+        category=str(category or "operations")[:80],
+        evidence_ref=evidence[:240],
+        note=str(note or "")[:500],
+        recorded_at=_now(),
+    )
+    db.add(row)
+    db.commit()
+    payload = _expense_dict(row)
+    payload["duplicate"] = False
+    return payload
+
+
 def financial_report(db: Session, organization_id: str) -> dict[str, Any]:
+    ensure_nova_commercial_revenue_schema(db.get_bind())
     lanes = revenue_lanes(db, organization_id)
     expenses_cents = 0
     expense_source = "no_verified_expense_records"
-    try:
-        from app.core.nova.work_revenue.models import NovaWorkOpportunity
+    recorded = (
+        db.query(NovaCommercialExpense)
+        .filter(NovaCommercialExpense.organization_id == organization_id)
+        .all()
+    )
+    if recorded:
+        expenses_cents = sum(int(row.amount_cents or 0) for row in recorded)
+        expense_source = "owner_recorded_commercial_expenses"
+    else:
+        try:
+            from app.core.nova.work_revenue.models import NovaWorkOpportunity
 
-        rows = (
-            db.query(NovaWorkOpportunity)
-            .filter(NovaWorkOpportunity.organization_id == organization_id)
-            .all()
-        )
-        recorded = [row for row in rows if row.expenses]
-        if recorded:
-            expenses_cents = sum(int(round(float(row.expenses or 0) * 100)) for row in recorded)
-            expense_source = "work_revenue_owner_recorded_expenses"
-    except Exception:
-        expenses_cents = 0
+            rows = (
+                db.query(NovaWorkOpportunity)
+                .filter(NovaWorkOpportunity.organization_id == organization_id)
+                .all()
+            )
+            work_recorded = [row for row in rows if row.expenses]
+            if work_recorded:
+                expenses_cents = sum(int(round(float(row.expenses or 0) * 100)) for row in work_recorded)
+                expense_source = "work_revenue_owner_recorded_expenses"
+        except Exception:
+            expenses_cents = 0
     actual = int(lanes.get("actual_revenue_cents") or 0)
     refunded = int(lanes.get("actual_refunded_cents") or 0)
     net = actual - refunded - expenses_cents
@@ -638,6 +716,7 @@ def financial_report(db: Session, organization_id: str) -> dict[str, Any]:
         "actual_refunded_cents": refunded,
         "expenses_cents": expenses_cents,
         "expense_source": expense_source,
+        "expense_count": len(recorded),
         "net_cents": net,
         "test_revenue_cents": lanes.get("test_revenue_cents", 0),
         "simulated_revenue_cents": lanes.get("simulated_revenue_cents", 0),
@@ -676,4 +755,16 @@ def _lifecycle_dict(row: NovaCommercialLifecycleTask, *, duplicate: bool) -> dic
         "note": row.note,
         "duplicate": duplicate,
         "automatic_outreach": False,
+    }
+
+
+def _expense_dict(row: NovaCommercialExpense) -> dict[str, Any]:
+    return {
+        "id": row.id,
+        "organization_id": row.organization_id,
+        "amount_cents": int(row.amount_cents or 0),
+        "category": row.category,
+        "evidence_ref": row.evidence_ref,
+        "note": row.note,
+        "recorded_at": row.recorded_at,
     }

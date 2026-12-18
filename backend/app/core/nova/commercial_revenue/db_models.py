@@ -265,6 +265,58 @@ class NovaCommercialDelivery(Base):
     updated_at: Mapped[str] = mapped_column(String(64), nullable=False)
 
 
+class NovaCommercialExpense(Base):
+    """Owner-recorded commercial expense. TEST and simulated amounts are not expenses."""
+
+    __tablename__ = "nova_commercial_expenses"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "evidence_ref", name="uq_commercial_expense_evidence"),
+        Index("ix_commercial_expense_org", "organization_id", "recorded_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True)
+    organization_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    amount_cents: Mapped[int] = mapped_column(Integer, nullable=False)
+    category: Mapped[str] = mapped_column(String(80), nullable=False, default="operations")
+    evidence_ref: Mapped[str] = mapped_column(String(240), nullable=False)
+    note: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    recorded_at: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class NovaCommercialOpsControl(Base):
+    """Durable commercial Batch 3 operations control. Outreach stays off."""
+
+    __tablename__ = "nova_commercial_ops_controls"
+    __table_args__ = (UniqueConstraint("organization_id", name="uq_commercial_ops_control_org"),)
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True)
+    organization_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    emergency_stop: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    heartbeat_at: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    updated_at: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class NovaCommercialOpsJob(Base):
+    """Idempotent commercial operations window with lease and recovery."""
+
+    __tablename__ = "nova_commercial_ops_jobs"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "window_key", name="uq_commercial_ops_window"),
+        Index("ix_commercial_ops_org_status", "organization_id", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True)
+    organization_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    window_key: Mapped[str] = mapped_column(String(80), nullable=False)
+    status: Mapped[str] = mapped_column(String(40), nullable=False, default="queued")
+    lease_owner: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    lease_expires_at: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    result_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    created_at: Mapped[str] = mapped_column(String(64), nullable=False)
+    updated_at: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
 class NovaCommercialLifecycleTask(Base):
     """Retention, referral, revision, or renewal owner task. Never sends outreach."""
 

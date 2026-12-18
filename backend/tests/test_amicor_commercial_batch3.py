@@ -1,0 +1,230 @@
+"""Commercial Batch 3 operations, webhook ingest, expenses, vault, and SSRF."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app.core.nova.commercial_revenue.batch2 import (
+    Batch2Error,
+    accept_delivery,
+    admit_past_performance,
+    financial_report,
+    fulfill_paid_order,
+    ingest_signed_webhook,
+    past_performance_vault,
+    record_expense,
+)
+from app.core.nova.commercial_revenue.deliverables import DeliverableError, _https_url, fetch_public_html
+from app.core.nova.commercial_revenue.ops import CommercialOpsError, run_ops_window, set_emergency_stop
+from app.core.nova.commercial_revenue.schema_ensure import ensure_nova_commercial_revenue_schema
+from app.core.nova.moneymaker.db_models import NovaMoneyMakerOrder, NovaMoneyMakerPayment, NovaMoneyMakerProspect
+from app.core.nova.moneymaker.payments import stripe_signature_header
+from app.core.nova.moneymaker.schema_ensure import ensure_nova_moneymaker_schema
+from app.db.session import Base
+
+INCOMPLETE_HTML = "<html><body><p>Hello</p><img src='logo.png'></body></html>"
+WEBSITE_OFFER = "proposed_website_assessment_29"
+
+
+@pytest.fixture()
+def db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("STRIPE_MONEYMAKER_WEBHOOK_SECRET", raising=False)
+    monkeypatch.delenv("STRIPE_WEBHOOK_SECRET", raising=False)
+    monkeypatch.delenv("STRIPE_SECRET_KEY", raising=False)
+    engine = create_engine(f"sqlite:///{tmp_path / 'batch3.db'}")
+    Base.metadata.create_all(bind=engine)
+    ensure_nova_moneymaker_schema(engine)
+    ensure_nova_commercial_revenue_schema(engine)
+    Session = sessionmaker(bind=engine)
+    session = Session()
+    try:
+        yield session
+    finally:
+        session.close()
+
+
+def _paid_order(db, order_id: str, *, payment_mode: str = "test", prospect_id: str = "prospect-1") -> None:
+    db.add(
+        NovaMoneyMakerOrder(
+            id=order_id,
+            organization_id="org-b3",
+            offer_id=WEBSITE_OFFER,
+            prospect_id=prospect_id,
+            status="paid",
+            payment_status="paid",
+            payment_mode=payment_mode,
+            amount_cents=2900,
+            currency="usd",
+            stripe_checkout_session_id=f"cs_{order_id}",
+            stripe_payment_intent_id=f"pi_{order_id}",
+            created_at="2026-12-18T00:00:00Z",
+            updated_at="2026-12-18T00:00:00Z",
+        )
+    )
+    db.add(
+        NovaMoneyMakerPayment(
+            id=f"pay_{order_id}",
+            organization_id="org-b3",
+            order_id=order_id,
+            status="verified",
+            amount_cents=2900,
+            currency="usd",
+            payment_mode=payment_mode,
+            stripe_checkout_session_id=f"cs_{order_id}",
+            stripe_payment_intent_id=f"pi_{order_id}",
+            refunded_cents=0,
+            verified_at="2026-12-18T00:00:00Z",
+            created_at="2026-12-18T00:00:00Z",
+        )
+    )
+    db.commit()
+
+
+def test_ssrf_rejects_private_loopback_and_non_https():
+    with pytest.raises(DeliverableError) as loopback:
+        _https_url("https://127.0.0.1/")
+    with pytest.raises(DeliverableError) as localhost:
+        _https_url("https://localhost/")
+    with pytest.raises(DeliverableError) as http_scheme:
+        fetch_public_html("http://example.com")
+    assert loopback.value.code == "url_forbidden"
+    assert localhost.value.code == "url_forbidden"
+    assert http_scheme.value.code == "url_required"
+
+
+def test_ssrf_redirect_handler_rejects_private_target():
+    from app.core.nova.commercial_revenue.deliverables import _SafeRedirectHandler
+
+    handler = _SafeRedirectHandler()
+    with pytest.raises(DeliverableError) as redirected:
+        handler.redirect_request(None, None, 302, "Found", {}, "https://127.0.0.1/secret")
+    assert redirected.value.code == "url_forbidden"
+
+
+def test_signed_webhook_ingest_duplicate_and_invalid_signature(db, monkeypatch: pytest.MonkeyPatch):
+    from app.core.nova.moneymaker.payments import reset_fake_client, set_stripe_client_override
+    from app.core.nova.moneymaker.service import MoneyMakerService
+
+    monkeypatch.setenv("STRIPE_MONEYMAKER_WEBHOOK_SECRET", "whsec_batch3_test_only")
+    fake = reset_fake_client()
+    set_stripe_client_override(fake)
+    try:
+        service = MoneyMakerService(db)
+        org = "org-b3"
+        service.discover(org)
+        prospect = service.qualify(org)["qualified"][0]
+        offer = service.prepare_offer(org, prospect["id"])
+        service.approve_offer(org, offer["id"])
+        service.record_inbound_authorization(org, prospect["id"], consent=True, customer_email=prospect["email"])
+        checkout = service.create_checkout(org, offer["id"])
+        session_id = checkout["stripe_checkout_session_id"]
+        fake.mark_paid(session_id)
+        event = {
+            "id": "evt_batch3_checkout_1",
+            "object": "event",
+            "type": "checkout.session.completed",
+            "livemode": False,
+            "data": {"object": {"id": session_id}},
+        }
+        payload = json.dumps(event, separators=(",", ":")).encode("utf-8")
+        header = stripe_signature_header(payload, "whsec_batch3_test_only")
+        processed = ingest_signed_webhook(db, payload, header)
+        replay = ingest_signed_webhook(db, payload, header)
+        with pytest.raises(Batch2Error) as bad:
+            ingest_signed_webhook(db, payload, "t=1,v1=deadbeef")
+        assert processed["duplicate"] is False
+        assert processed["signature_verified"] is True
+        assert replay["duplicate"] is True
+        assert bad.value.code == "invalid_signature"
+    finally:
+        set_stripe_client_override(None)
+
+
+def test_expense_reporting_and_actual_vault_admission(db):
+    db.add(
+        NovaMoneyMakerProspect(
+            id="prospect-actual",
+            organization_id="org-b3",
+            growth_prospect_id="growth-actual",
+            name="Northwind Buyer",
+            email="buyer@northwind.example",
+            company="Northwind Clinic",
+            locality="MN",
+            contact_role="purchasing",
+            public_source_url="https://example.com/northwind",
+            status="authorized",
+            qualification_json="{}",
+            customer_authorized=True,
+            consent_kind="genuine",
+            created_at="2026-12-18T00:00:00Z",
+            updated_at="2026-12-18T00:00:00Z",
+        )
+    )
+    db.commit()
+    _paid_order(db, "ord-actual", payment_mode="live", prospect_id="prospect-actual")
+    delivered = fulfill_paid_order(
+        db,
+        "org-b3",
+        "ord-actual",
+        offer_id=WEBSITE_OFFER,
+        inputs={"url": "https://example.com", "html": INCOMPLETE_HTML},
+    )
+    accept_delivery(db, "org-b3", "ord-actual", accepted=True, evidence_ref="accept-actual-1")
+    admitted = admit_past_performance(
+        db,
+        "org-b3",
+        "ord-actual",
+        customer_name="Northwind Clinic",
+        title="Website assessment",
+        evidence_ref="evidence-actual-99",
+        verified_by="owner@amicor.test",
+        owner_verified=True,
+    )
+    expense = record_expense(
+        db,
+        "org-b3",
+        amount_cents=500,
+        category="ops",
+        evidence_ref="receipt-b3-1",
+    )
+    duplicate = record_expense(
+        db,
+        "org-b3",
+        amount_cents=500,
+        category="ops",
+        evidence_ref="receipt-b3-1",
+    )
+    vault = past_performance_vault(db, "org-b3")
+    finance = financial_report(db, "org-b3")
+    assert delivered["genuine_customer_delivery"] is True
+    assert admitted["vault"] is True
+    assert vault["count"] == 1
+    assert expense["duplicate"] is False
+    assert duplicate["duplicate"] is True
+    assert finance["actual_revenue_cents"] == 2900
+    assert finance["expenses_cents"] == 500
+    assert finance["net_cents"] == 2400
+
+
+def test_ops_window_idempotency_recovery_and_emergency_stop(db):
+    _paid_order(db, "ord-ops")
+    first = run_ops_window(db, "org-b3", window_key="cow_test_1")
+    second = run_ops_window(db, "org-b3", window_key="cow_test_1")
+    failed = run_ops_window(db, "org-b3", window_key="cow_test_fail", fail_for_tests=True)
+    recovered = run_ops_window(db, "org-b3", window_key="cow_test_fail")
+    set_emergency_stop(db, "org-b3", stopped=True)
+    with pytest.raises(CommercialOpsError) as stopped:
+        run_ops_window(db, "org-b3", window_key="cow_test_stop")
+    assert first["status"] == "succeeded"
+    assert "ord-ops" in first["paid_verified_awaiting_inputs"]
+    assert first["automatic_outreach"] is False
+    assert second["duplicate"] is True
+    assert failed["recovered_pending"] is True
+    assert recovered["status"] == "succeeded"
+    assert recovered["attempts"] == 2
+    assert stopped.value.code == "emergency_stop"

@@ -525,6 +525,26 @@ def commercial_payment_reconciliation(
     return reconcile_payments(db, _org(user))
 
 
+class WebhookIngestIn(BaseModel):
+    payload: str = Field(min_length=2, max_length=20000)
+    signature: str = Field(min_length=8, max_length=500)
+
+
+@router.post("/webhooks/ingest")
+def commercial_webhook_ingest(
+    payload: WebhookIngestIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    from app.core.nova.commercial_revenue.batch2 import Batch2Error, ingest_signed_webhook
+
+    try:
+        return ingest_signed_webhook(db, payload.payload.encode("utf-8"), payload.signature)
+    except Batch2Error as exc:
+        raise HTTPException(status_code=exc.http_status, detail={"code": exc.code, "message": exc.message}) from exc
+
+
 class DeliveryIn(BaseModel):
     offer_id: str = Field(min_length=1, max_length=80)
     inputs: dict = Field(default_factory=dict)
@@ -604,6 +624,92 @@ def commercial_past_performance_vault(
     from app.core.nova.commercial_revenue.batch2 import past_performance_vault
 
     return past_performance_vault(db, _org(user))
+
+
+class VaultAdmitIn(BaseModel):
+    customer_name: str = Field(min_length=1, max_length=240)
+    title: str = Field(min_length=1, max_length=240)
+    evidence_ref: str = Field(min_length=8, max_length=500)
+    owner_verified: bool = False
+
+
+@router.post("/orders/{order_id}/vault")
+def commercial_admit_past_performance(
+    order_id: str,
+    payload: VaultAdmitIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    from app.core.nova.commercial_revenue.batch2 import Batch2Error, admit_past_performance
+
+    try:
+        return admit_past_performance(
+            db,
+            _org(user),
+            order_id,
+            customer_name=payload.customer_name,
+            title=payload.title,
+            evidence_ref=payload.evidence_ref,
+            verified_by=str(getattr(user, "email", "") or ""),
+            owner_verified=payload.owner_verified,
+        )
+    except Batch2Error as exc:
+        raise HTTPException(status_code=exc.http_status, detail={"code": exc.code, "message": exc.message}) from exc
+
+
+class ExpenseIn(BaseModel):
+    amount_cents: int = Field(gt=0)
+    category: str = Field(default="operations", max_length=80)
+    evidence_ref: str = Field(min_length=4, max_length=240)
+    note: str = Field(default="", max_length=500)
+
+
+@router.post("/expenses")
+def commercial_record_expense(
+    payload: ExpenseIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    from app.core.nova.commercial_revenue.batch2 import Batch2Error, record_expense
+
+    try:
+        return record_expense(
+            db,
+            _org(user),
+            amount_cents=payload.amount_cents,
+            category=payload.category,
+            evidence_ref=payload.evidence_ref,
+            note=payload.note,
+        )
+    except Batch2Error as exc:
+        raise HTTPException(status_code=exc.http_status, detail={"code": exc.code, "message": exc.message}) from exc
+
+
+@router.post("/ops/run")
+def commercial_ops_run(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    from app.core.nova.commercial_revenue.ops import CommercialOpsError, run_ops_window
+
+    try:
+        return run_ops_window(db, _org(user))
+    except CommercialOpsError as exc:
+        raise HTTPException(status_code=exc.http_status, detail={"code": exc.code, "message": exc.message}) from exc
+
+
+@router.post("/ops/emergency-stop")
+def commercial_ops_stop(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    from app.core.nova.commercial_revenue.ops import set_emergency_stop
+
+    return set_emergency_stop(db, _org(user), stopped=True)
 
 
 @router.get("/financial-report")

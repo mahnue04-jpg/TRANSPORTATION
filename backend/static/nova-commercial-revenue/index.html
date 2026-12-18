@@ -38,6 +38,7 @@
       <button id="reconcile">Payment reconciliation</button>
       <button id="vault">Past performance vault</button>
       <button id="finance">Financial report</button>
+      <button id="ops-run">Run commercial ops</button>
       <button id="convert">Run simulated conversion</button>
       <button id="pipeline">Sales pipeline</button>
       <button id="offers">Offers and checkout</button>
@@ -75,6 +76,7 @@
     document.getElementById("reconcile").onclick = () => call("/api/nova/commercial-revenue/payment-reconciliation");
     document.getElementById("vault").onclick = () => call("/api/nova/commercial-revenue/past-performance-vault");
     document.getElementById("finance").onclick = () => call("/api/nova/commercial-revenue/financial-report");
+    document.getElementById("ops-run").onclick = () => call("/api/nova/commercial-revenue/ops/run", { method: "POST", body: "{}" });
     document.getElementById("convert").onclick = () => call("/api/nova/commercial-revenue/conversions/simulated", { method: "POST", body: "{}" });
     document.getElementById("pipeline").onclick = () => call("/api/nova/commercial-revenue/pipeline");
     document.getElementById("offers").onclick = () => call("/api/nova/commercial-revenue/offers");

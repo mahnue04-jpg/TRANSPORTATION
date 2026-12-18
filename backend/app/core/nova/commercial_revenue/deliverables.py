@@ -11,8 +11,9 @@ import io
 import ipaddress
 import socket
 from typing import Any
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 MAX_HTML_BYTES = 200_000
 MAX_CSV_BYTES = 200_000
@@ -40,17 +41,39 @@ def _https_url(url: str) -> str:
         raise DeliverableError("The assessment URL could not be resolved.", code="url_unresolved") from exc
     for info in infos:
         address = ipaddress.ip_address(info[4][0])
-        if address.is_private or address.is_loopback or address.is_link_local or address.is_reserved:
+        if (
+            address.is_private
+            or address.is_loopback
+            or address.is_link_local
+            or address.is_reserved
+            or address.is_multicast
+            or address.is_unspecified
+        ):
             raise DeliverableError("Private network addresses cannot be assessed.", code="url_forbidden")
+        if address.version == 4 and address in ipaddress.ip_network("100.64.0.0/10"):
+            raise DeliverableError("Shared address space cannot be assessed.", code="url_forbidden")
     return cleaned
+
+
+class _SafeRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
+        _https_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def fetch_public_html(url: str) -> str:
     target = _https_url(url)
     request = Request(target, headers={"User-Agent": "AMICOR-Operations-Assessment/1.0"})
+    opener = build_opener(_SafeRedirectHandler)
     try:
-        with urlopen(request, timeout=FETCH_TIMEOUT_SECONDS) as response:  # noqa: S310
+        with opener.open(request, timeout=FETCH_TIMEOUT_SECONDS) as response:
+            final_url = str(response.geturl() or target)
+            _https_url(final_url)
             raw = response.read(MAX_HTML_BYTES + 1)
+    except DeliverableError:
+        raise
+    except (HTTPError, URLError, TimeoutError, ValueError) as exc:
+        raise DeliverableError("The public website could not be fetched.", code="fetch_failed") from exc
     except Exception as exc:
         raise DeliverableError("The public website could not be fetched.", code="fetch_failed") from exc
     if len(raw) > MAX_HTML_BYTES:
