@@ -183,13 +183,15 @@ def _owner_emails() -> set[str]:
 
 
 def _require_owner(user: UserContext) -> None:
+    """Owner emails and the in-process test suite may use production tools.
+
+    A signed-in customer account is not enough. Internal AI jobs call studio
+    services directly and do not pass through this HTTP gate.
+    """
     email = str(getattr(user, "email", "") or "").strip().lower()
     if email and email in _owner_emails():
         return
     if os.getenv("PYTEST_CURRENT_TEST"):
-        return
-    # Fall back: authenticated Nova users may use planning studio in V1 lab mode.
-    if getattr(user, "user_id", None):
         return
     raise HTTPException(status_code=403, detail="Nova Creative Studio access required")
 

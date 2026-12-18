@@ -5035,6 +5035,8 @@
       ].join('');
     }
     const connected = !!(creative && creative.connected);
+    const unavailable = !creative || String((creative && creative.status) || '') === 'unavailable' || !!(creative && creative.error);
+    const studioTone = connected && !unavailable ? 'ok' : 'warn';
     const mediaDurable = !!(creative && creative.media_durable);
     const opsLinked = !!(creative && (creative.operations_linked || creative.central_sync));
     const status = String((creative && (creative.status || creative.product_id)) || 'prepare_only');
@@ -5051,19 +5053,18 @@
       '<section class="enterprise-panel-block" id="nova-creative-enterprise-strip">',
       '<h4>Nova Creative Studio · Central sync</h4>',
       '<div class="enterprise-inline-grid">',
-      MetricCard('Studio link', connected ? 'connected' : 'offline', 'Enterprise nova_creative field from commercial products / disk ops', connected ? 'ok' : 'warn'),
-      MetricCard('Status', status, 'Prepare-only until owner publish approval', connected ? 'ok' : 'warn'),
+      MetricCard('Studio link', connected && !unavailable ? 'connected' : 'offline', 'Enterprise nova_creative field from commercial products / disk ops', studioTone),
+      MetricCard('Status', status, 'Prepare-only until owner publish approval', studioTone),
       MetricCard('Media disk', mediaDurable ? 'durable' : 'local/dev', 'Existing /data/onboarding_docs Render disk', mediaDurable ? 'ok' : 'warn'),
       MetricCard('Central ops', opsLinked ? 'synced' : 'pending', 'Creative ops snapshot for Central Intelligence', opsLinked ? 'ok' : 'warn'),
       MetricCard('Sale gate', sale, 'Commercial sale remains blocked without owner approval', sale === 'BLOCKED' ? 'ok' : 'warn'),
-      MetricCard('Paid motion', paidMotion === 'owner_approval_required' ? 'owner-gated' : paidMotion, 'Kling/D-ID photoreal motion stays an owner credit dependency', 'ok'),
+      MetricCard('Paid motion', paidMotion === 'owner_approval_required' ? 'owner-gated' : paidMotion, 'Kling/D-ID photoreal motion stays an owner credit dependency', paidMotion === 'owner_approval_required' ? 'ok' : 'warn'),
       MetricCard('Free assemble', freeAssemble + 's', 'Local Genova walking commercials without paid providers', 'ok'),
       MetricCard('Growth link', growthLinked ? 'bidirectional' : 'check', 'Growth Agent ops link must stay intact beside Creative', growthLinked ? 'ok' : 'warn'),
       '</div>',
       '<p class="health-summary">Ops received: ' + escapeHtml(String(received)) +
         '. Owner preview links are HMAC-expiring and never mark publish_ready. External publishing stays OFF.</p>',
-      '<p class="health-summary"><a href="/nova/creative" target="_blank" rel="noopener">Open Creative Studio</a>' +
-        ' · <a href="/api/nova/commercial-products" target="_blank" rel="noopener">Commercial products API</a></p>',
+      '<p class="health-summary"><a href="/nova/creative" target="_blank" rel="noopener">Open Creative Studio</a> for an authorized owner session.</p>',
       '</section>',
     ].join('');
   }
@@ -5224,7 +5225,9 @@
       (!enterpriseReady ? '<p class="health-summary">Enterprise dashboard adjunct metrics are unavailable for this refresh window. Core dispatch KPIs are rendered from the local operations snapshot only.</p>' : ''),
       '<p class="health-summary">' + escapeHtml(operationalSummary) + '</p>',
       '</section>',
-      renderNovaCreativeEnterpriseStrip(enterpriseReady ? enterprise : {}),
+      renderNovaCreativeEnterpriseStrip(
+        state.enterpriseDashboard && !state.hydration.enterpriseDashboardError ? enterprise : {}
+      ),
       '</div>',
       '<div class="health-flow-board">',
       sectionHtml,
