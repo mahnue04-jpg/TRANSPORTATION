@@ -11,10 +11,18 @@ from sqlalchemy.orm import Session
 
 from app.core.nova.software_factory.db_models import (
     NovaFactoryCheckpoint,
+    NovaFactoryControl,
     NovaFactoryMission,
     NovaFactoryOwnerDecision,
     NovaFactoryReview,
     NovaFactoryWorkOrder,
+)
+from app.core.nova.software_factory.executor import (
+    ROLE_IDENTITIES,
+    execute_builder_task,
+    execute_independent_review,
+    execute_testing,
+    route_authorized_execution,
 )
 from app.core.nova.software_factory.inventory import inventory_existing_systems, repo_root
 from app.core.nova.software_factory.schema_ensure import ensure_nova_software_factory_schema
@@ -22,6 +30,7 @@ from app.core.nova.software_factory.schema_ensure import ensure_nova_software_fa
 ROLES = ("chief_of_staff", "builder", "reviewer", "testing", "release")
 OWNER_ACTIONS = ("merge", "deploy", "spend", "live_charge", "credential_rotation", "outreach", "publish")
 SECRET_MARKERS = ("sk_live", "sk_test", "whsec_", "api_key=", "password=")
+LEASE_SECONDS = 120
 
 
 class FactoryError(Exception):
@@ -57,19 +66,60 @@ def load_registry() -> dict[str, Any]:
 def route_model(*, task_kind: str, requested_spend_cents: int = 0) -> dict[str, Any]:
     if int(requested_spend_cents or 0) > 0:
         raise FactoryError("Additional spend is not authorized.", code="spend_blocked", http_status=403)
-    capability = {
-        "inventory": "deterministic_local",
-        "review": "independent_rule_check",
-        "testing": "existing_pytest",
-        "release": "owner_hold",
-    }.get(task_kind, "deterministic_local")
+    try:
+        return route_authorized_execution(task_kind=task_kind, requested_spend_cents=requested_spend_cents)
+    except ValueError as exc:
+        raise FactoryError("Additional spend is not authorized.", code="spend_blocked", http_status=403) from exc
+
+
+def _control(db: Session, organization_id: str) -> NovaFactoryControl:
+    ensure_nova_software_factory_schema(db.get_bind())
+    row = (
+        db.query(NovaFactoryControl)
+        .filter(NovaFactoryControl.organization_id == organization_id)
+        .one_or_none()
+    )
+    now = _now()
+    if row is None:
+        row = NovaFactoryControl(
+            id=_id("fctl"),
+            organization_id=organization_id,
+            emergency_stop=False,
+            max_concurrent=4,
+            heartbeat_at=now,
+            updated_at=now,
+        )
+        db.add(row)
+        db.commit()
+    return row
+
+
+def record_heartbeat(db: Session, organization_id: str) -> dict[str, Any]:
+    row = _control(db, organization_id)
+    row.heartbeat_at = _now()
+    row.updated_at = row.heartbeat_at
+    db.commit()
     return {
-        "task_kind": task_kind,
-        "executor": capability,
-        "paid_model_call": False,
-        "additional_spend_cents": 0,
-        "included_usage_only": True,
+        "organization_id": organization_id,
+        "heartbeat_at": row.heartbeat_at,
+        "emergency_stop": bool(row.emergency_stop),
+        "max_concurrent": int(row.max_concurrent or 4),
     }
+
+
+def set_emergency_stop(db: Session, organization_id: str, *, stopped: bool) -> dict[str, Any]:
+    row = _control(db, organization_id)
+    row.emergency_stop = bool(stopped)
+    row.updated_at = _now()
+    db.commit()
+    return record_heartbeat(db, organization_id)
+
+
+def _lease_active(row: NovaFactoryWorkOrder) -> bool:
+    stamp = str(row.lease_expires_at or "")
+    if not stamp:
+        return False
+    return stamp > _now()
 
 
 def require_owner_decision(action: str) -> dict[str, Any]:
@@ -160,7 +210,8 @@ def create_work_order(
     return payload
 
 
-def _dependency_ready(db: Session, organization_id: str, depends_on: str) -> bool:
+def _dependency_ready(db: Session, organization_id: str, row: NovaFactoryWorkOrder) -> bool:
+    depends_on = str(row.depends_on or "")
     if not depends_on:
         return True
     parent = (
@@ -168,7 +219,11 @@ def _dependency_ready(db: Session, organization_id: str, depends_on: str) -> boo
         .filter(NovaFactoryWorkOrder.organization_id == organization_id, NovaFactoryWorkOrder.id == depends_on)
         .one_or_none()
     )
-    return parent is not None and parent.status == "completed"
+    if parent is None:
+        return False
+    if parent.mission_id != row.mission_id:
+        raise FactoryError("Cross-mission dependencies are refused.", code="cross_mission_dependency", http_status=409)
+    return parent.status == "completed"
 
 
 def checkpoint(db: Session, organization_id: str, work_order_id: str, *, label: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -200,23 +255,79 @@ def execute_work_order(db: Session, organization_id: str, work_order_id: str, *,
     )
     if row is None:
         raise FactoryError("Work order not found.", code="work_order_missing", http_status=404)
-    if row.status == "completed" and not recover:
+    control = _control(db, organization_id)
+    record_heartbeat(db, organization_id)
+    if control.emergency_stop:
+        raise FactoryError("Factory emergency stop is active.", code="emergency_stop", http_status=409)
+    if row.status in {"completed", "owner_hold"} and not recover:
         payload = _work_order_dict(row)
         payload["duplicate"] = True
         return payload
-    if not _dependency_ready(db, organization_id, row.depends_on):
+    if row.status == "running" and _lease_active(row) and row.claimed_by:
+        raise FactoryError("Work order is already claimed.", code="already_claimed", http_status=409)
+    if int(row.retry_count or 0) >= int(row.max_retries or 0) and row.status in {"failed", "recovery_required"} and recover:
+        raise FactoryError("Retry limit reached.", code="retry_exhausted", http_status=409)
+    if not _dependency_ready(db, organization_id, row):
+        row.retry_count = int(row.retry_count or 0) + 1
+        row.status = "recovery_required" if row.retry_count < int(row.max_retries or 0) else "failed"
+        row.updated_at = _now()
+        db.commit()
+        if row.status == "failed":
+            raise FactoryError("Retry limit reached.", code="retry_exhausted", http_status=409)
         raise FactoryError("Dependent work order is not complete.", code="dependency_blocked", http_status=409)
-    route_model(task_kind=row.role if row.role != "builder" else "inventory")
+    active = (
+        db.query(NovaFactoryWorkOrder)
+        .filter(
+            NovaFactoryWorkOrder.organization_id == organization_id,
+            NovaFactoryWorkOrder.status == "running",
+        )
+        .all()
+    )
+    live = [item for item in active if _lease_active(item) and item.id != row.id]
+    if len(live) >= int(control.max_concurrent or 4):
+        raise FactoryError("Factory resource limit reached.", code="resource_limit", http_status=409)
+    identity = ROLE_IDENTITIES.get(row.role, "factory-worker")
+    from datetime import timedelta
+
+    lease_until = (datetime.now(timezone.utc) + timedelta(seconds=LEASE_SECONDS)).isoformat()
+    claimed = (
+        db.query(NovaFactoryWorkOrder)
+        .filter(
+            NovaFactoryWorkOrder.id == row.id,
+            NovaFactoryWorkOrder.organization_id == organization_id,
+            NovaFactoryWorkOrder.status.in_(("queued", "recovery_required", "failed", "running", "completed", "owner_hold")),
+        )
+        .update(
+            {
+                "status": "running",
+                "claimed_by": identity,
+                "execution_identity": identity,
+                "lease_expires_at": lease_until,
+                "updated_at": _now(),
+            },
+            synchronize_session=False,
+        )
+    )
+    db.commit()
+    if not claimed:
+        raise FactoryError("Work order could not be claimed.", code="claim_failed", http_status=409)
+    db.refresh(row)
+    route_model(task_kind=row.role)
     try:
         result = _run_role(db, organization_id, row)
     except FactoryError:
         row.retry_count = int(row.retry_count or 0) + 1
-        row.status = "recovery_required" if row.retry_count <= row.max_retries else "failed"
+        row.status = "recovery_required" if row.retry_count < int(row.max_retries or 0) else "failed"
+        row.claimed_by = ""
+        row.lease_expires_at = ""
         row.updated_at = _now()
         db.commit()
         raise
     row.status = "completed" if result.get("completed") else "owner_hold"
     row.result_json = json.dumps(result)
+    row.claimed_by = ""
+    row.lease_expires_at = ""
+    row.execution_identity = identity
     row.updated_at = _now()
     db.commit()
     checkpoint(db, organization_id, row.id, label=row.role, payload=result)
@@ -227,8 +338,16 @@ def execute_work_order(db: Session, organization_id: str, work_order_id: str, *,
 
 def _run_role(db: Session, organization_id: str, row: NovaFactoryWorkOrder) -> dict[str, Any]:
     if row.role == "builder":
-        inventory = inventory_existing_systems()
-        return {"completed": True, "inventory": inventory, "deploy_performed": False}
+        artifact = execute_builder_task()
+        return {
+            "completed": True,
+            "inventory": artifact["inventory"],
+            "modules": artifact["modules"],
+            "code_change": artifact["code_change"],
+            "execution_identity": ROLE_IDENTITIES["builder"],
+            "deploy_performed": False,
+            "authorized_execution": route_authorized_execution(task_kind="builder"),
+        }
     if row.role == "reviewer":
         parent = (
             db.query(NovaFactoryWorkOrder)
@@ -238,8 +357,13 @@ def _run_role(db: Session, organization_id: str, row: NovaFactoryWorkOrder) -> d
         if parent.role == "reviewer":
             raise FactoryError("Reviewer cannot review its own role.", code="review_not_independent")
         parent_result = json.loads(parent.result_json or "{}")
-        findings = _secret_findings(parent_result)
-        passed = not findings and bool((parent_result.get("inventory") or {}).get("agents"))
+        review_result = execute_independent_review(
+            parent_result,
+            builder_identity=str(parent.execution_identity or ROLE_IDENTITIES["builder"]),
+            reviewer_identity=ROLE_IDENTITIES["reviewer"],
+        )
+        findings = list(review_result["findings"]) + _secret_findings(parent_result)
+        passed = not findings and bool(review_result["passed"])
         review = NovaFactoryReview(
             id=_id("frv"),
             organization_id=organization_id,
@@ -253,9 +377,16 @@ def _run_role(db: Session, organization_id: str, row: NovaFactoryWorkOrder) -> d
         db.commit()
         if not passed:
             raise FactoryError("Independent review failed.", code="review_failed")
-        return {"completed": True, "review_passed": True, "independent": True, "findings": findings}
+        return {
+            "completed": True,
+            "review_passed": True,
+            "independent": True,
+            "findings": findings,
+            "execution_identity": ROLE_IDENTITIES["reviewer"],
+            "code_changes_reviewed": review_result["code_changes_reviewed"],
+            "test_evidence": review_result["test_evidence"],
+        }
     if row.role == "testing":
-        inventory = inventory_existing_systems()
         builder = (
             db.query(NovaFactoryWorkOrder)
             .filter(
@@ -265,11 +396,16 @@ def _run_role(db: Session, organization_id: str, row: NovaFactoryWorkOrder) -> d
             )
             .one()
         )
-        builder_count = ((json.loads(builder.result_json or "{}").get("inventory") or {}).get("agent_present_count"))
-        passed = builder_count == inventory["agent_present_count"]
-        if not passed:
+        tested = execute_testing(json.loads(builder.result_json or "{}"))
+        if not tested["testing_passed"]:
             raise FactoryError("Testing inventory count changed.", code="testing_failed")
-        return {"completed": True, "testing_passed": True, "agent_present_count": inventory["agent_present_count"]}
+        return {
+            "completed": True,
+            "testing_passed": True,
+            "agent_present_count": tested["agent_present_count"],
+            "test_evidence": tested["test_evidence"],
+            "execution_identity": ROLE_IDENTITIES["testing"],
+        }
     if row.role == "release":
         decision = NovaFactoryOwnerDecision(
             id=_id("fod"),
@@ -300,7 +436,7 @@ def retry_work_order(db: Session, organization_id: str, work_order_id: str) -> d
     )
     if row is None:
         raise FactoryError("Work order not found.", code="work_order_missing", http_status=404)
-    if row.retry_count >= row.max_retries and row.status == "failed":
+    if int(row.retry_count or 0) >= int(row.max_retries or 0):
         raise FactoryError("Retry limit reached.", code="retry_exhausted", http_status=409)
     return execute_work_order(db, organization_id, work_order_id, recover=True)
 
@@ -399,5 +535,7 @@ def _work_order_dict(row: NovaFactoryWorkOrder) -> dict[str, Any]:
         "depends_on": row.depends_on,
         "status": row.status,
         "retry_count": int(row.retry_count or 0),
+        "execution_identity": str(getattr(row, "execution_identity", "") or ""),
+        "claimed_by": str(getattr(row, "claimed_by", "") or ""),
         "result": json.loads(row.result_json or "{}"),
     }

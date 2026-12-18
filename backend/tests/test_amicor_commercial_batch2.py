@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from types import SimpleNamespace
-
 from app.core.nova.commercial_revenue.batch2 import (
     Batch2Error,
     accept_delivery,
+    admit_past_performance,
     consent_gate,
     financial_report,
     fulfill_paid_order,
@@ -21,10 +22,17 @@ from app.core.nova.commercial_revenue.batch2 import (
     queue_lifecycle_task,
     reconcile_payments,
 )
+from app.core.nova.commercial_revenue.deliverables import (
+    build_spreadsheet_reconciliation,
+    build_website_assessment,
+)
 from app.core.nova.commercial_revenue.schema_ensure import ensure_nova_commercial_revenue_schema
-from app.core.nova.moneymaker.db_models import NovaMoneyMakerOrder
+from app.core.nova.moneymaker.db_models import NovaMoneyMakerOrder, NovaMoneyMakerPayment
 from app.core.nova.moneymaker.schema_ensure import ensure_nova_moneymaker_schema
 from app.db.session import Base
+
+INCOMPLETE_HTML = "<html><body><p>Hello</p><img src='logo.png'></body></html>"
+WEBSITE_OFFER = "proposed_website_assessment_29"
 
 
 @pytest.fixture()
@@ -44,23 +52,51 @@ def db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         session.close()
 
 
-def _paid_order(db, order_id: str = "ord-1") -> None:
+def _paid_order(
+    db,
+    order_id: str = "ord-1",
+    *,
+    offer_id: str = WEBSITE_OFFER,
+    organization_id: str = "org-b2",
+    payment_mode: str = "test",
+    amount_cents: int = 2900,
+    currency: str = "usd",
+    with_payment: bool = True,
+) -> None:
     db.add(
         NovaMoneyMakerOrder(
             id=order_id,
-            organization_id="org-b2",
-            offer_id="offer-1",
+            organization_id=organization_id,
+            offer_id=offer_id,
             prospect_id="prospect-1",
             status="paid",
             payment_status="paid",
-            payment_mode="test",
-            amount_cents=2900,
-            currency="usd",
+            payment_mode=payment_mode,
+            amount_cents=amount_cents,
+            currency=currency,
             stripe_checkout_session_id=f"cs_{order_id}",
+            stripe_payment_intent_id=f"pi_{order_id}",
             created_at="2026-12-18T00:00:00Z",
             updated_at="2026-12-18T00:00:00Z",
         )
     )
+    if with_payment:
+        db.add(
+            NovaMoneyMakerPayment(
+                id=f"pay_{order_id}",
+                organization_id=organization_id,
+                order_id=order_id,
+                status="verified",
+                amount_cents=amount_cents,
+                currency=currency,
+                payment_mode=payment_mode,
+                stripe_checkout_session_id=f"cs_{order_id}",
+                stripe_payment_intent_id=f"pi_{order_id}",
+                refunded_cents=0,
+                verified_at="2026-12-18T00:00:00Z",
+                created_at="2026-12-18T00:00:00Z",
+            )
+        )
     db.commit()
 
 
@@ -113,21 +149,23 @@ def test_signature_consent_and_refund_controls(db, monkeypatch: pytest.MonkeyPat
         service.complete_simulated_payment(org, checkout["id"])
         refund = service.refund_order(org, checkout["id"])
         refund_again = service.refund_order(org, checkout["id"])
+        recon = reconcile_payments(db, org)
         assert discovered["automatic_outreach"] is False
         assert refund["status"] == "refunded"
         assert refund_again["duplicate"] is True
+        assert recon["organization_scoped"] is True
         assert financial_report(db, org)["actual_revenue_cents"] == 0
         assert financial_report(db, org)["net_cents"] == 0
     finally:
         set_stripe_client_override(None)
 
 
-def test_unpaid_fulfillment_is_refused(db):
+def test_unpaid_and_missing_payment_are_refused(db):
     db.add(
         NovaMoneyMakerOrder(
             id="ord-unpaid",
             organization_id="org-b2",
-            offer_id="offer-1",
+            offer_id=WEBSITE_OFFER,
             prospect_id="prospect-1",
             status="checkout_open",
             payment_status="unpaid",
@@ -144,10 +182,85 @@ def test_unpaid_fulfillment_is_refused(db):
             db,
             "org-b2",
             "ord-unpaid",
-            offer_id="proposed_website_assessment_29",
-            inputs={"url": "https://example.com", "findings": ["Missing description"]},
+            offer_id=WEBSITE_OFFER,
+            inputs={"url": "https://example.com", "html": INCOMPLETE_HTML},
         )
     assert unpaid.value.code == "unpaid"
+    _paid_order(db, "ord-missing", with_payment=False)
+    with pytest.raises(Batch2Error) as missing:
+        fulfill_paid_order(
+            db,
+            "org-b2",
+            "ord-missing",
+            offer_id=WEBSITE_OFFER,
+            inputs={"url": "https://example.com", "html": INCOMPLETE_HTML},
+        )
+    assert missing.value.code == "payment_unverified"
+
+
+def test_offer_mismatch_refund_and_cross_org_isolation(db):
+    _paid_order(db)
+    with pytest.raises(Batch2Error) as mismatch:
+        fulfill_paid_order(
+            db,
+            "org-b2",
+            "ord-1",
+            offer_id="proposed_spreadsheet_services_49",
+            inputs={"rows": [{"id": "1"}]},
+        )
+    assert mismatch.value.code == "offer_mismatch"
+    with pytest.raises(Batch2Error) as isolated:
+        fulfill_paid_order(
+            db,
+            "org-other",
+            "ord-1",
+            offer_id=WEBSITE_OFFER,
+            inputs={"url": "https://example.com", "html": INCOMPLETE_HTML},
+        )
+    assert isolated.value.code == "order_not_found"
+    order = db.query(NovaMoneyMakerOrder).filter(NovaMoneyMakerOrder.id == "ord-1").one()
+    payment = db.query(NovaMoneyMakerPayment).filter(NovaMoneyMakerPayment.order_id == "ord-1").one()
+    order.payment_status = "refunded"
+    order.status = "refunded"
+    payment.status = "refunded"
+    db.commit()
+    with pytest.raises(Batch2Error) as refunded:
+        fulfill_paid_order(
+            db,
+            "org-b2",
+            "ord-1",
+            offer_id=WEBSITE_OFFER,
+            inputs={"url": "https://example.com", "html": INCOMPLETE_HTML},
+        )
+    assert refunded.value.code == "refunded"
+
+
+def test_findings_only_website_input_is_refused(db):
+    _paid_order(db)
+    with pytest.raises(Batch2Error) as refused:
+        fulfill_paid_order(
+            db,
+            "org-b2",
+            "ord-1",
+            offer_id=WEBSITE_OFFER,
+            inputs={"url": "https://example.com", "findings": ["Missing description"]},
+        )
+    assert refused.value.code == "html_required"
+
+
+def test_genuine_execution_and_substantive_validation():
+    website = build_website_assessment({"url": "https://example.com", "html": INCOMPLETE_HTML})
+    sheet = build_spreadsheet_reconciliation(
+        {
+            "key_field": "id",
+            "rows": [{"id": "a", "email": "one@example.com"}, {"id": "a", "email": ""}],
+            "duplicate_keys": ["caller-invented"],
+        }
+    )
+    assert website["execution"] == "website_inspection"
+    assert "Missing title element" in website["findings"]
+    assert sheet["duplicate_keys"] == ["a"]
+    assert "caller-invented" not in sheet["duplicate_keys"]
 
 
 def test_paid_operations_fulfillment_quality_acceptance_and_lifecycle(db):
@@ -156,44 +269,63 @@ def test_paid_operations_fulfillment_quality_acceptance_and_lifecycle(db):
         db,
         "org-b2",
         "ord-1",
-        offer_id="proposed_website_assessment_29",
-        inputs={"url": "https://example.com", "findings": ["Missing description"]},
+        offer_id=WEBSITE_OFFER,
+        inputs={"url": "https://example.com", "html": INCOMPLETE_HTML},
     )
     duplicate = fulfill_paid_order(
         db,
         "org-b2",
         "ord-1",
-        offer_id="proposed_website_assessment_29",
-        inputs={"url": "https://example.com", "findings": ["Missing description"]},
+        offer_id=WEBSITE_OFFER,
+        inputs={"url": "https://example.com", "html": INCOMPLETE_HTML},
     )
-    accepted = accept_delivery(db, "org-b2", "ord-1", accepted=True)
+    with pytest.raises(Batch2Error) as no_evidence:
+        accept_delivery(db, "org-b2", "ord-1", accepted=True)
+    accepted = accept_delivery(
+        db,
+        "org-b2",
+        "ord-1",
+        accepted=True,
+        evidence_ref="accept-evidence-1",
+    )
     retention = queue_lifecycle_task(db, "org-b2", "ord-1", kind="retention")
     replay = queue_lifecycle_task(db, "org-b2", "ord-1", kind="retention")
     assert delivered["assigned_agent"] == "operations"
     assert delivered["quality"]["passed"] is True
+    assert delivered["delivery_class"] == "generated_deliverable"
+    assert delivered["generated_deliverable"] is True
+    assert delivered["genuine_customer_delivery"] is False
     assert duplicate["duplicate"] is True
+    assert no_evidence.value.code == "acceptance_evidence_required"
     assert accepted["customer_accepted"] is True
     assert retention["sent"] is False
     assert replay["duplicate"] is True
-    spreadsheet = fulfill_paid_order(
+    recovered = fulfill_paid_order(
         db,
         "org-b2",
         "ord-1",
-        offer_id="proposed_spreadsheet_services_49",
-        inputs={"rows": [{"id": 1}], "duplicate_keys": [], "missing_values": ["email"]},
+        offer_id=WEBSITE_OFFER,
+        inputs={"url": "https://example.com", "html": INCOMPLETE_HTML + "<!-- recovered -->"},
         recover=True,
     )
-    assert spreadsheet["deliverable"]["kind"] == "spreadsheet_reconciliation"
-    assert spreadsheet["recovery_count"] >= 1
-    _paid_order(db, "ord-workflow")
+    assert recovered["recovery_count"] >= 1
+    _paid_order(db, "ord-sheet", offer_id="proposed_spreadsheet_services_49")
+    spreadsheet = fulfill_paid_order(
+        db,
+        "org-b2",
+        "ord-sheet",
+        offer_id="proposed_spreadsheet_services_49",
+        inputs={"key_field": "id", "rows": [{"id": "1", "email": "a@example.com"}, {"id": "1", "email": ""}]},
+    )
+    _paid_order(db, "ord-workflow", offer_id="proposed_workflow_assessment_99")
     workflow = fulfill_paid_order(
         db,
         "org-b2",
         "ord-workflow",
         offer_id="proposed_workflow_assessment_99",
-        inputs={"steps": ["intake", "review"], "gaps": ["no owner sign-off"]},
+        inputs={"steps": ["intake", "owner review", "customer acceptance"], "gaps": ["no owner sign-off"]},
     )
-    _paid_order(db, "ord-research")
+    _paid_order(db, "ord-research", offer_id="research")
     research = fulfill_paid_order(
         db,
         "org-b2",
@@ -201,6 +333,7 @@ def test_paid_operations_fulfillment_quality_acceptance_and_lifecycle(db):
         offer_id="research",
         inputs={"sources": ["https://www.irs.gov/"], "findings": ["Public filing rules only"]},
     )
+    assert spreadsheet["deliverable"]["duplicate_keys"] == ["1"]
     assert workflow["quality"]["passed"] is True
     assert research["deliverable"]["kind"] == "research"
     for kind in ("referral", "revision", "renewal"):
@@ -208,10 +341,65 @@ def test_paid_operations_fulfillment_quality_acceptance_and_lifecycle(db):
         assert queued["sent"] is False
 
 
-def test_vault_and_finance_exclude_simulated_revenue(db):
+def test_concurrent_fulfillment_is_idempotent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("STRIPE_SECRET_KEY", raising=False)
+    engine = create_engine(
+        f"sqlite:///{tmp_path / 'batch2_concurrent.db'}",
+        connect_args={"check_same_thread": False},
+    )
+    Base.metadata.create_all(bind=engine)
+    ensure_nova_moneymaker_schema(engine)
+    ensure_nova_commercial_revenue_schema(engine)
+    Session = sessionmaker(bind=engine)
+    setup = Session()
+    _paid_order(setup, "ord-concurrent")
+    setup.close()
+
+    def _run() -> dict:
+        session = Session()
+        try:
+            return fulfill_paid_order(
+                session,
+                "org-b2",
+                "ord-concurrent",
+                offer_id=WEBSITE_OFFER,
+                inputs={"url": "https://example.com", "html": INCOMPLETE_HTML},
+            )
+        finally:
+            session.close()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: _run(), range(2)))
+    delivered = [row for row in results if row.get("status") == "delivered"]
+    assert delivered
+    assert any(row.get("duplicate") for row in results) or len({row["id"] for row in delivered}) == 1
+
+
+def test_vault_rejects_generated_test_delivery(db):
+    _paid_order(db, "ord-vault")
+    fulfill_paid_order(
+        db,
+        "org-b2",
+        "ord-vault",
+        offer_id=WEBSITE_OFFER,
+        inputs={"url": "https://example.com", "html": INCOMPLETE_HTML},
+    )
+    accept_delivery(db, "org-b2", "ord-vault", accepted=True, evidence_ref="accept-evidence-vault")
+    with pytest.raises(Batch2Error) as rejected:
+        admit_past_performance(
+            db,
+            "org-b2",
+            "ord-vault",
+            customer_name="Northwind Clinic",
+            title="Website assessment",
+            evidence_ref="evidence-actual-1",
+            verified_by="owner@amicor.test",
+            owner_verified=True,
+        )
     vault = past_performance_vault(db, "org-b2")
     finance = financial_report(db, "org-b2")
     recon = reconcile_payments(db, "org-b2")
+    assert rejected.value.code in {"genuine_delivery_required", "non_actual_lane_rejected"}
     assert vault["count"] == 0
     assert vault["public_claims"] is False
     assert finance["actual_revenue_cents"] == 0
@@ -266,3 +454,4 @@ def test_http_batch2_owner_routes(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert finance.json()["net_cents"] == 0
     assert vault.json()["public_claims"] is False
     assert recon.json()["reconciled"] is True
+    assert recon.json()["organization_scoped"] is True

@@ -39,7 +39,22 @@ class NovaFactoryWorkOrder(Base):
     retry_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     max_retries: Mapped[int] = mapped_column(Integer, nullable=False, default=2)
     result_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    execution_identity: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    claimed_by: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    lease_expires_at: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     created_at: Mapped[str] = mapped_column(String(64), nullable=False)
+    updated_at: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class NovaFactoryControl(Base):
+    __tablename__ = "nova_factory_controls"
+    __table_args__ = (UniqueConstraint("organization_id", name="uq_factory_control_org"),)
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True)
+    organization_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    emergency_stop: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    max_concurrent: Mapped[int] = mapped_column(Integer, nullable=False, default=4)
+    heartbeat_at: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     updated_at: Mapped[str] = mapped_column(String(64), nullable=False)
 
 

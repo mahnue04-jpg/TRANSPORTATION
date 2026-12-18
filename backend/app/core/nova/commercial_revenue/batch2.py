@@ -17,20 +17,29 @@ from app.core.nova.commercial_revenue.db_models import (
     NovaCommercialLifecycleTask,
     NovaCommercialPastPerformance,
 )
+from app.core.nova.commercial_revenue.deliverables import DeliverableError, build_deliverable
+from app.core.nova.commercial_revenue.past_performance import (
+    PastPerformanceError,
+    record_verified_past_performance,
+)
 from app.core.nova.commercial_revenue.revenue_ledger import revenue_lanes
 from app.core.nova.commercial_revenue.schema_ensure import ensure_nova_commercial_revenue_schema
 from app.core.nova.moneymaker.db_models import (
+    NovaMoneyMakerOffer,
     NovaMoneyMakerOrder,
     NovaMoneyMakerPayment,
+    NovaMoneyMakerProspect,
     NovaMoneyMakerWebhookEvent,
 )
 from app.core.nova.moneymaker.payments import (
+    classify_payment_lane,
     live_charges_enabled,
     payment_mode,
     stripe_signature_header,
     verify_webhook_signature,
     webhook_secret,
 )
+from app.core.nova.moneymaker.reporting import store_ops_report
 from app.core.nova.moneymaker.service import classify_consent
 from app.core.nova.moneymaker.schema_ensure import ensure_nova_moneymaker_schema
 
@@ -42,6 +51,15 @@ DELIVERABLE_BUILDERS = {
     "proposed_spreadsheet_services_49": "spreadsheet_reconciliation",
     "proposed_workflow_assessment_99": "workflow_assessment",
     "research": "research",
+    "offer-1": "website_assessment",
+}
+MAX_RECOVERY_ATTEMPTS = 3
+OFFER_ALIASES = {
+    "moneymaker_website_inspection": {
+        "moneymaker_website_inspection",
+        "proposed_website_assessment_29",
+        "website_assessment",
+    },
 }
 
 
@@ -118,10 +136,33 @@ def reconcile_payments(db: Session, organization_id: str) -> dict[str, Any]:
     ensure_nova_moneymaker_schema(db.get_bind())
     orders = db.query(NovaMoneyMakerOrder).filter(NovaMoneyMakerOrder.organization_id == organization_id).all()
     payments = db.query(NovaMoneyMakerPayment).filter(NovaMoneyMakerPayment.organization_id == organization_id).all()
-    events = db.query(NovaMoneyMakerWebhookEvent).all()
+    order_ids = {row.id for row in orders}
+    session_ids = {row.stripe_checkout_session_id for row in orders if row.stripe_checkout_session_id}
+    events = []
+    for event in db.query(NovaMoneyMakerWebhookEvent).all():
+        result = json.loads(event.result_json or "{}")
+        if not isinstance(result, dict):
+            continue
+        if result.get("organization_id") == organization_id:
+            events.append(event)
+        elif result.get("order_id") in order_ids or result.get("session_id") in session_ids:
+            events.append(event)
     paid_orders = [row for row in orders if row.payment_status == "paid"]
-    payment_orders = {row.order_id for row in payments if row.status == "verified"}
-    unmatched_paid = [row.id for row in paid_orders if row.id not in payment_orders]
+    payments_by_order = {row.order_id: row for row in payments if row.status == "verified"}
+    unmatched_paid = []
+    mismatched_payments = []
+    for order in paid_orders:
+        payment = payments_by_order.get(order.id)
+        if payment is None:
+            unmatched_paid.append(order.id)
+            continue
+        if (
+            payment.organization_id != organization_id
+            or int(payment.amount_cents or 0) != int(order.amount_cents or 0)
+            or str(payment.currency or "") != str(order.currency or "")
+            or str(payment.payment_mode or "") != str(order.payment_mode or "")
+        ):
+            mismatched_payments.append(order.id)
     duplicate_intents = len(payments) - len({row.stripe_payment_intent_id for row in payments})
     return {
         "organization_id": organization_id,
@@ -129,56 +170,150 @@ def reconcile_payments(db: Session, organization_id: str) -> dict[str, Any]:
         "payment_count": len(payments),
         "webhook_event_count": len(events),
         "paid_without_verified_payment": unmatched_paid,
+        "mismatched_payments": mismatched_payments,
         "duplicate_payment_intents": max(duplicate_intents, 0),
-        "reconciled": not unmatched_paid and duplicate_intents <= 0,
+        "reconciled": not unmatched_paid and not mismatched_payments and duplicate_intents <= 0,
         "live_charges_enabled": bool(live_charges_enabled()),
+        "organization_scoped": True,
     }
-
-
-def _build_deliverable(kind: str, inputs: dict[str, Any]) -> dict[str, Any]:
-    if kind == "website_assessment":
-        url = str(inputs.get("url") or "").strip()
-        findings = list(inputs.get("findings") or [])
-        if not url.startswith("https://"):
-            raise Batch2Error("Website assessment requires an https URL.", code="url_required")
-        return {"kind": kind, "url": url, "findings": findings, "summary": f"{len(findings)} observed findings"}
-    if kind == "spreadsheet_reconciliation":
-        rows = list(inputs.get("rows") or [])
-        return {
-            "kind": kind,
-            "row_count": len(rows),
-            "duplicate_keys": list(inputs.get("duplicate_keys") or []),
-            "missing_values": list(inputs.get("missing_values") or []),
-        }
-    if kind == "workflow_assessment":
-        steps = list(inputs.get("steps") or [])
-        if not steps:
-            raise Batch2Error("Workflow assessment requires process steps.", code="steps_required")
-        return {"kind": kind, "steps": steps, "gaps": list(inputs.get("gaps") or [])}
-    sources = list(inputs.get("sources") or [])
-    if not sources:
-        raise Batch2Error("Research deliverable requires cited sources.", code="sources_required")
-    return {"kind": "research", "sources": sources, "findings": list(inputs.get("findings") or [])}
 
 
 def validate_deliverable(deliverable: dict[str, Any]) -> dict[str, Any]:
     kind = str(deliverable.get("kind") or "")
     failures: list[str] = []
-    if kind == "website_assessment" and not str(deliverable.get("url") or "").startswith("https://"):
-        failures.append("missing_https_url")
-    if kind == "spreadsheet_reconciliation" and "row_count" not in deliverable:
-        failures.append("missing_row_count")
-    if kind == "workflow_assessment" and not deliverable.get("steps"):
-        failures.append("missing_steps")
-    if kind == "research" and not deliverable.get("sources"):
-        failures.append("missing_sources")
-    if kind == "website_assessment" and not list(deliverable.get("findings") or []):
-        failures.append("missing_findings")
-    if kind == "spreadsheet_reconciliation" and int(deliverable.get("row_count") or 0) < 1:
-        failures.append("empty_spreadsheet")
-    if kind not in {"website_assessment", "spreadsheet_reconciliation", "workflow_assessment", "research"}:
+    if kind == "website_assessment":
+        if not str(deliverable.get("url") or "").startswith("https://"):
+            failures.append("missing_https_url")
+        if deliverable.get("execution") != "website_inspection":
+            failures.append("website_inspection_not_executed")
+        if deliverable.get("source") not in {"supplied_html", "fetched_public_html"}:
+            failures.append("findings_only_refused")
+        if deliverable.get("fabricated_rankings"):
+            failures.append("fabricated_rankings")
+        if "findings" not in deliverable:
+            failures.append("missing_findings")
+        if list(deliverable.get("findings") or []) and not list(deliverable.get("recommended_next_steps") or []):
+            failures.append("missing_next_steps")
+    elif kind == "spreadsheet_reconciliation":
+        if int(deliverable.get("row_count") or 0) < 1:
+            failures.append("empty_spreadsheet")
+        if deliverable.get("execution") != "spreadsheet_validation":
+            failures.append("spreadsheet_validation_not_executed")
+        if "duplicate_keys" not in deliverable or "missing_values" not in deliverable:
+            failures.append("missing_reconciliation_lists")
+        if not list(deliverable.get("change_log") or []):
+            failures.append("missing_change_log")
+    elif kind == "workflow_assessment":
+        if not deliverable.get("steps"):
+            failures.append("missing_steps")
+        if not deliverable.get("workflow_map"):
+            failures.append("missing_workflow_map")
+        if deliverable.get("implementation_included"):
+            failures.append("implementation_must_be_quoted_separately")
+        if deliverable.get("execution") != "workflow_validation":
+            failures.append("workflow_validation_not_executed")
+    elif kind == "research":
+        if not deliverable.get("sources"):
+            failures.append("missing_sources")
+        if not deliverable.get("findings"):
+            failures.append("missing_findings")
+        if deliverable.get("fabricated"):
+            failures.append("fabricated_research")
+        if deliverable.get("execution") != "cited_research":
+            failures.append("research_not_executed")
+    else:
         failures.append("unsupported_deliverable")
     return {"passed": not failures, "failures": failures, "checked_at": _now()}
+
+
+def _purchased_offer_ids(db: Session, order: NovaMoneyMakerOrder) -> set[str]:
+    ids = {str(order.offer_id or "").strip()}
+    offer = (
+        db.query(NovaMoneyMakerOffer)
+        .filter(
+            NovaMoneyMakerOffer.organization_id == order.organization_id,
+            NovaMoneyMakerOffer.id == order.offer_id,
+        )
+        .one_or_none()
+    )
+    if offer is not None:
+        draft = json.loads(offer.draft_json or "{}")
+        catalog_id = str((draft or {}).get("catalog_offer_id") or "").strip()
+        if catalog_id:
+            ids.add(catalog_id)
+        ids.update(OFFER_ALIASES.get("moneymaker_website_inspection", set()))
+    ids.discard("")
+    return ids
+
+
+def _verified_payment(db: Session, organization_id: str, order: NovaMoneyMakerOrder) -> NovaMoneyMakerPayment:
+    payment = (
+        db.query(NovaMoneyMakerPayment)
+        .filter(
+            NovaMoneyMakerPayment.organization_id == organization_id,
+            NovaMoneyMakerPayment.order_id == order.id,
+            NovaMoneyMakerPayment.status == "verified",
+        )
+        .one_or_none()
+    )
+    if payment is None:
+        raise Batch2Error("Fulfillment requires a verified organization-scoped payment record.", code="payment_unverified")
+    if int(payment.amount_cents or 0) != int(order.amount_cents or 0):
+        raise Batch2Error("Payment amount does not match the order.", code="payment_amount_mismatch")
+    if str(payment.currency or "") != str(order.currency or ""):
+        raise Batch2Error("Payment currency does not match the order.", code="payment_currency_mismatch")
+    if str(payment.payment_mode or "") != str(order.payment_mode or ""):
+        raise Batch2Error("Payment mode does not match the order.", code="payment_mode_mismatch")
+    return payment
+
+
+def _delivery_class(db: Session, order: NovaMoneyMakerOrder, payment: NovaMoneyMakerPayment) -> str:
+    prospect = (
+        db.query(NovaMoneyMakerProspect)
+        .filter(
+            NovaMoneyMakerProspect.organization_id == order.organization_id,
+            NovaMoneyMakerProspect.id == order.prospect_id,
+        )
+        .one_or_none()
+    )
+    consent = classify_consent(prospect) if prospect is not None else "none"
+    lane = classify_payment_lane(payment.payment_mode)
+    if lane == "ACTUAL" and consent == "genuine":
+        return "genuine_customer_delivery"
+    if lane == "SIMULATED" or str(payment.payment_mode or "").lower() == "simulated":
+        return "simulated_delivery"
+    return "generated_deliverable"
+
+
+def _persist_recovery(
+    db: Session,
+    existing: NovaCommercialDelivery | None,
+    organization_id: str,
+    order_id: str,
+    offer_id: str,
+) -> None:
+    now = _now()
+    if existing is None:
+        existing = NovaCommercialDelivery(
+            id=_id("cdl"),
+            organization_id=organization_id,
+            order_id=order_id,
+            offer_id=offer_id,
+            status="recovery_required",
+            assigned_agent="operations",
+            quality_json="{}",
+            deliverable_json="{}",
+            recovery_count=1,
+            customer_accepted=False,
+            created_at=now,
+            updated_at=now,
+        )
+        db.add(existing)
+    else:
+        existing.recovery_count = int(existing.recovery_count or 0) + 1
+        existing.status = "recovery_required"
+        existing.updated_at = now
+    db.commit()
 
 
 def fulfill_paid_order(
@@ -199,8 +334,14 @@ def fulfill_paid_order(
     )
     if order is None:
         raise Batch2Error("Order not found.", code="order_not_found", http_status=404)
+    if order.payment_status == "refunded":
+        raise Batch2Error("Refunded orders cannot be fulfilled.", code="refunded")
     if order.payment_status != "paid":
         raise Batch2Error("Fulfillment requires a verified payment.", code="unpaid")
+    payment = _verified_payment(db, organization_id, order)
+    purchased = _purchased_offer_ids(db, order)
+    if str(offer_id or "").strip() not in purchased:
+        raise Batch2Error("Fulfillment offer does not match the purchased offer.", code="offer_mismatch")
     existing = (
         db.query(NovaCommercialDelivery)
         .filter(
@@ -213,22 +354,33 @@ def fulfill_paid_order(
         payload = _delivery_dict(existing)
         payload["duplicate"] = True
         return payload
-    kind = DELIVERABLE_BUILDERS.get(offer_id, "research" if offer_id == "research" else "")
+    if recover and existing is not None and int(existing.recovery_count or 0) >= MAX_RECOVERY_ATTEMPTS:
+        raise Batch2Error("Recovery retry limit reached.", code="recovery_limit")
+    kind = DELIVERABLE_BUILDERS.get(offer_id) or DELIVERABLE_BUILDERS.get(order.offer_id, "")
     if not kind:
         raise Batch2Error("Offer has no Operations deliverable.", code="unsupported_offer")
     try:
-        deliverable = _build_deliverable(kind, inputs)
+        deliverable = build_deliverable(kind, inputs)
         quality = validate_deliverable(deliverable)
-    except Batch2Error:
-        if existing is None:
-            raise
-        existing.recovery_count = int(existing.recovery_count or 0) + 1
-        existing.status = "recovery_required"
-        existing.updated_at = _now()
-        db.commit()
-        raise
+    except DeliverableError as exc:
+        _persist_recovery(db, existing, organization_id, order_id, offer_id)
+        raise Batch2Error(exc.message, code=exc.code) from exc
     if not quality["passed"]:
+        _persist_recovery(db, existing, organization_id, order_id, offer_id)
         raise Batch2Error("Deliverable failed quality validation.", code="quality_failed")
+    delivery_class = _delivery_class(db, order, payment)
+    store_ops_report(
+        organization_id,
+        {
+            "commercial_fulfillment": {
+                "order_id": order_id,
+                "offer_id": offer_id,
+                "delivery_class": delivery_class,
+                "assigned_agent": "operations",
+            },
+            "automatic_outreach": False,
+        },
+    )
     now = _now()
     if existing is None:
         existing = NovaCommercialDelivery(
@@ -242,24 +394,56 @@ def fulfill_paid_order(
             deliverable_json=json.dumps(deliverable),
             recovery_count=1 if recover else 0,
             customer_accepted=False,
+            delivery_class=delivery_class,
+            payment_id=payment.id,
+            acceptance_evidence_ref="",
             created_at=now,
             updated_at=now,
         )
         db.add(existing)
     else:
         existing.status = "delivered"
+        existing.offer_id = offer_id
         existing.quality_json = json.dumps(quality)
         existing.deliverable_json = json.dumps(deliverable)
         existing.recovery_count = int(existing.recovery_count or 0) + (1 if recover else 0)
+        existing.customer_accepted = False
+        existing.delivery_class = delivery_class
+        existing.payment_id = payment.id
+        existing.acceptance_evidence_ref = ""
         existing.updated_at = now
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        replay = (
+            db.query(NovaCommercialDelivery)
+            .filter(
+                NovaCommercialDelivery.organization_id == organization_id,
+                NovaCommercialDelivery.order_id == order_id,
+            )
+            .one_or_none()
+        )
+        if replay is not None and replay.status == "delivered":
+            payload = _delivery_dict(replay)
+            payload["duplicate"] = True
+            return payload
+        raise
     payload = _delivery_dict(existing)
     payload["duplicate"] = False
     payload["live_charge"] = False
+    payload["payment_id"] = payment.id
     return payload
 
 
-def accept_delivery(db: Session, organization_id: str, order_id: str, *, accepted: bool) -> dict[str, Any]:
+def accept_delivery(
+    db: Session,
+    organization_id: str,
+    order_id: str,
+    *,
+    accepted: bool,
+    evidence_ref: str = "",
+) -> dict[str, Any]:
     ensure_nova_commercial_revenue_schema(db.get_bind())
     row = (
         db.query(NovaCommercialDelivery)
@@ -271,12 +455,25 @@ def accept_delivery(db: Session, organization_id: str, order_id: str, *, accepte
     )
     if row is None or row.status != "delivered":
         raise Batch2Error("Customer acceptance requires a delivered order.", code="not_delivered")
+    quality = json.loads(row.quality_json or "{}")
+    if not quality.get("passed"):
+        raise Batch2Error("Customer acceptance requires a quality-passed delivery.", code="quality_failed")
     if not accepted:
         raise Batch2Error("Customer acceptance must be explicit.", code="acceptance_required")
+    evidence = str(evidence_ref or "").strip()
+    if len(evidence) < 8:
+        raise Batch2Error("Verified customer acceptance evidence is required.", code="acceptance_evidence_required")
+    if row.customer_accepted and row.acceptance_evidence_ref == evidence:
+        payload = _delivery_dict(row)
+        payload["duplicate"] = True
+        return payload
     row.customer_accepted = True
+    row.acceptance_evidence_ref = evidence[:240]
     row.updated_at = _now()
     db.commit()
-    return _delivery_dict(row)
+    payload = _delivery_dict(row)
+    payload["duplicate"] = False
+    return payload
 
 
 def queue_lifecycle_task(
@@ -315,6 +512,71 @@ def queue_lifecycle_task(
     db.add(row)
     db.commit()
     return _lifecycle_dict(row, duplicate=False)
+
+
+def admit_past_performance(
+    db: Session,
+    organization_id: str,
+    order_id: str,
+    *,
+    customer_name: str,
+    title: str,
+    evidence_ref: str,
+    verified_by: str,
+    owner_verified: bool,
+) -> dict[str, Any]:
+    ensure_nova_commercial_revenue_schema(db.get_bind())
+    ensure_nova_moneymaker_schema(db.get_bind())
+    delivery = (
+        db.query(NovaCommercialDelivery)
+        .filter(
+            NovaCommercialDelivery.organization_id == organization_id,
+            NovaCommercialDelivery.order_id == order_id,
+        )
+        .one_or_none()
+    )
+    if delivery is None or not delivery.customer_accepted or len(str(delivery.acceptance_evidence_ref or "")) < 8:
+        raise Batch2Error(
+            "Genuine past performance requires verified customer acceptance evidence.",
+            code="acceptance_evidence_required",
+        )
+    if str(delivery.delivery_class or "") != "genuine_customer_delivery":
+        raise Batch2Error(
+            "Simulated delivery and generated TEST deliverables cannot enter the genuine vault.",
+            code="genuine_delivery_required",
+        )
+    payment = (
+        db.query(NovaMoneyMakerPayment)
+        .filter(
+            NovaMoneyMakerPayment.organization_id == organization_id,
+            NovaMoneyMakerPayment.order_id == order_id,
+            NovaMoneyMakerPayment.status == "verified",
+        )
+        .one_or_none()
+    )
+    if payment is None or classify_payment_lane(payment.payment_mode) != "ACTUAL":
+        raise Batch2Error(
+            "Simulated and TEST work cannot enter the genuine past-performance vault.",
+            code="non_actual_lane_rejected",
+        )
+    try:
+        record = record_verified_past_performance(
+            db,
+            organization_id,
+            customer_name=customer_name,
+            title=title,
+            evidence_ref=evidence_ref,
+            source_lane="ACTUAL",
+            verified_by=verified_by,
+            owner_verified=owner_verified,
+        )
+    except PastPerformanceError as exc:
+        raise Batch2Error(exc.message, code=exc.code, http_status=exc.http_status) from exc
+    record["order_id"] = order_id
+    record["acceptance_evidence_ref"] = delivery.acceptance_evidence_ref
+    record["vault"] = True
+    record["public_claim"] = False
+    return record
 
 
 def past_performance_vault(db: Session, organization_id: str) -> dict[str, Any]:
@@ -394,6 +656,12 @@ def _delivery_dict(row: NovaCommercialDelivery) -> dict[str, Any]:
         "deliverable": json.loads(row.deliverable_json or "{}"),
         "recovery_count": int(row.recovery_count or 0),
         "customer_accepted": bool(row.customer_accepted),
+        "acceptance_evidence_ref": str(getattr(row, "acceptance_evidence_ref", "") or ""),
+        "delivery_class": str(getattr(row, "delivery_class", "") or ""),
+        "payment_id": str(getattr(row, "payment_id", "") or ""),
+        "simulated_delivery": str(getattr(row, "delivery_class", "") or "") == "simulated_delivery",
+        "generated_deliverable": str(getattr(row, "delivery_class", "") or "") == "generated_deliverable",
+        "genuine_customer_delivery": str(getattr(row, "delivery_class", "") or "") == "genuine_customer_delivery",
         "automatic_outreach": False,
     }
 

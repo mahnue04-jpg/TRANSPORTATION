@@ -115,7 +115,9 @@ def calculation_architecture() -> dict[str, Any]:
         "llm_may_not_compute_tax": True,
         "inputs": ["synthetic_fixture_id", "filing_status", "income_lines", "adjustment_lines", "credit_lines"],
         "outputs": ["agi", "taxable_income", "tax", "payments", "refund_or_amount_owed"],
-        "rounding": "IRS whole-dollar rules applied after line calculation",
+        "rounding": "IRS whole-dollar half-up; tax table midpoint under $100,000",
+        "federal_standard_deduction_2026": {"single": 16100, "married_filing_jointly": 32200},
+        "unsupported_scenarios_blocked": True,
         "versioning": "Each rule pack is tax-year and jurisdiction specific",
         "audit": "Every line stores formula id, inputs, and result",
         "transmission": False,
@@ -152,25 +154,33 @@ def synthetic_fixtures() -> list[dict[str, Any]]:
 
 
 def calculate_synthetic(fixture_id: str) -> dict[str, Any]:
+    from app.core.nova.tax_ai.calculator import (
+        TaxCalculationError,
+        calculate_federal_synthetic,
+        calculate_minnesota_synthetic,
+    )
+
     fixture = next((row for row in synthetic_fixtures() if row["fixture_id"] == fixture_id), None)
     if fixture is None:
         raise ValueError("Unknown synthetic fixture")
-    wages = int(fixture["wages_cents"])
-    # Foundation illustration only. Not a filed return and not tax advice.
-    standard_deduction = 1500000 if fixture["filing_status"] == "single" else 3000000
-    taxable = max(wages - standard_deduction, 0)
-    tax = int(round(taxable * 0.12))
-    withholding = int(fixture["withholding_cents"])
+    try:
+        federal = calculate_federal_synthetic(fixture)
+        minnesota = calculate_minnesota_synthetic(fixture)
+    except TaxCalculationError as exc:
+        raise ValueError(exc.message) from exc
     return {
         "fixture_id": fixture_id,
-        "agi_cents": wages,
-        "taxable_income_cents": taxable,
-        "tax_cents": tax,
-        "payments_cents": withholding,
-        "refund_or_amount_owed_cents": withholding - tax,
-        "rule_pack": "synthetic-foundation-2026",
+        "agi_cents": int(fixture["wages_cents"]),
+        "taxable_income_cents": federal["taxable_income_dollars"] * 100,
+        "tax_cents": federal["tax_dollars"] * 100,
+        "payments_cents": int(fixture["withholding_cents"]),
+        "refund_or_amount_owed_cents": federal["refund_or_amount_owed_dollars"] * 100,
+        "federal": federal,
+        "minnesota": minnesota,
+        "rule_pack": "irs-rev-proc-2025-32-and-mn-2026",
         "transmitted": False,
         "tax_advice": False,
+        "illustrative_flat_rate": False,
     }
 
 

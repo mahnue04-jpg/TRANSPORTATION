@@ -1734,6 +1734,32 @@ def _moneymaker_enterprise_strip(organization_id: str, catalog: dict[str, Any] |
     return strip
 
 
+def _tax_ai_enterprise_strip() -> dict[str, Any]:
+    """Health ISF Enterprise panel for synthetic Tax AI. Never transmits returns."""
+    try:
+        from app.core.nova.tax_ai.foundation import foundation_report
+
+        report = foundation_report()
+        sample = report.get("sample_calculation") or {}
+        federal = sample.get("federal") or {}
+        return {
+            "connected": True,
+            "source": "nova.tax_ai",
+            "real_taxpayer_data": False,
+            "returns_transmitted": False,
+            "certified": False,
+            "sample_tax_dollars": federal.get("tax_dollars"),
+            "rule_pack": sample.get("rule_pack"),
+        }
+    except Exception:
+        return {
+            "connected": False,
+            "source": "unavailable",
+            "returns_transmitted": False,
+            "certified": False,
+        }
+
+
 def _software_factory_enterprise_strip(db: Session, organization_id: str) -> dict[str, Any]:
     """Health ISF Enterprise panel for Software Factory management. Never deploys."""
     strip: dict[str, Any] = {
@@ -2155,6 +2181,7 @@ def _build_enterprise_dashboard_payload(db: Session, organization_id: str) -> di
         "nova_moneymaker": _moneymaker_enterprise_strip(organization_id, catalog),
         "commercial_revenue": _commercial_revenue_enterprise_strip(db, organization_id),
         "software_factory": _software_factory_enterprise_strip(db, organization_id),
+        "tax_ai": _tax_ai_enterprise_strip(),
         "nova_operations": _operations_enterprise_strip(organization_id, catalog),
         "dispatch_health": dispatch_health,
         "active_rides": active_rides,

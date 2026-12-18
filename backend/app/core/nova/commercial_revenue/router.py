@@ -554,9 +554,14 @@ def commercial_deliver_order(
         raise HTTPException(status_code=exc.http_status, detail={"code": exc.code, "message": exc.message}) from exc
 
 
+class AcceptIn(BaseModel):
+    evidence_ref: str = Field(min_length=8, max_length=240)
+
+
 @router.post("/orders/{order_id}/accept")
 def commercial_accept_delivery(
     order_id: str,
+    payload: AcceptIn,
     user: UserContext = Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ):
@@ -564,7 +569,7 @@ def commercial_accept_delivery(
     from app.core.nova.commercial_revenue.batch2 import Batch2Error, accept_delivery
 
     try:
-        return accept_delivery(db, _org(user), order_id, accepted=True)
+        return accept_delivery(db, _org(user), order_id, accepted=True, evidence_ref=payload.evidence_ref)
     except Batch2Error as exc:
         raise HTTPException(status_code=exc.http_status, detail={"code": exc.code, "message": exc.message}) from exc
 

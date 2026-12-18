@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from app.auth import OPERATOR_ACCOUNT_GRANTS, UserContext, get_current_user_context
 from app.core.nova.router import require_nova_access
+from app.core.nova.tax_ai.calculator import minnesota_architecture
 from app.core.nova.tax_ai.foundation import calculate_synthetic, foundation_report
 
 router = APIRouter(
@@ -49,3 +50,20 @@ def tax_ai_synthetic(fixture_id: str, user: UserContext = Depends(get_current_us
         return calculate_synthetic(fixture_id)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail="Unknown synthetic fixture") from exc
+
+
+@router.get("/minnesota-architecture")
+def tax_ai_minnesota(user: UserContext = Depends(get_current_user_context)):
+    _require_owner(user)
+    payload = minnesota_architecture()
+    payload["transmission_enabled"] = False
+    return payload
+
+
+@router.post("/transmit")
+def tax_ai_refuse_transmission(user: UserContext = Depends(get_current_user_context)):
+    _require_owner(user)
+    raise HTTPException(
+        status_code=403,
+        detail={"transmission_enabled": False, "returns_transmitted": False, "reason": "foundation_blocks_transmission"},
+    )

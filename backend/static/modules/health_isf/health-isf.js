@@ -5143,6 +5143,31 @@
     ].join('');
   }
 
+  function renderTaxAiEnterpriseStrip(enterprise) {
+    const tax = enterprise && enterprise.tax_ai && typeof enterprise.tax_ai === "object"
+      ? enterprise.tax_ai
+      : null;
+    if (!tax) {
+      return [
+        '<section class="enterprise-panel-block" id="tax-ai-enterprise-strip">',
+        '<h4>AMICOR Tax AI · Enterprise reporting</h4>',
+        '<p class="health-summary">Tax AI status is not present on this enterprise snapshot yet.</p>',
+        '</section>',
+      ].join('');
+    }
+    return [
+      '<section class="enterprise-panel-block" id="tax-ai-enterprise-strip">',
+      '<h4>AMICOR Tax AI · Enterprise reporting</h4>',
+      '<div class="enterprise-inline-grid">',
+      MetricCard('Mode', 'synthetic only', 'No real taxpayer identifiers', 'ok'),
+      MetricCard('Transmission', tax.returns_transmitted ? 'on' : 'off', 'IRS and Minnesota filing stay blocked', 'ok'),
+      MetricCard('Certification', tax.certified ? 'claimed' : 'not certified', 'AMICOR is not an authorized e-file provider', 'ok'),
+      MetricCard('Sample tax', tax.sample_tax_dollars == null ? 'n/a' : ('$' + Number(tax.sample_tax_dollars).toFixed(2)), 'Verified 2026 synthetic federal computation', 'ok'),
+      '</div>',
+      '</section>',
+    ].join('');
+  }
+
   function renderCommercialRevenueEnterpriseStrip(enterprise) {
     const cr = enterprise && enterprise.commercial_revenue && typeof enterprise.commercial_revenue === "object"
       ? enterprise.commercial_revenue
@@ -5349,6 +5374,9 @@
         state.enterpriseDashboard && !state.hydration.enterpriseDashboardError ? enterprise : {}
       ),
       renderSoftwareFactoryEnterpriseStrip(
+        state.enterpriseDashboard && !state.hydration.enterpriseDashboardError ? enterprise : {}
+      ),
+      renderTaxAiEnterpriseStrip(
         state.enterpriseDashboard && !state.hydration.enterpriseDashboardError ? enterprise : {}
       ),
       '</div>',

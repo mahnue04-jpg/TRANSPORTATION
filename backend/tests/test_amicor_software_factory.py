@@ -17,6 +17,7 @@ from app.core.nova.software_factory.engine import (
     retry_work_order,
     route_model,
     run_internal_demo,
+    set_emergency_stop,
 )
 from app.core.nova.software_factory.inventory import inventory_existing_systems
 from app.core.nova.software_factory.schema_ensure import ensure_nova_software_factory_schema
@@ -58,6 +59,9 @@ def test_cost_and_owner_gates():
     routed = route_model(task_kind="inventory")
     assert routed["additional_spend_cents"] == 0
     assert routed["paid_model_call"] is False
+    assert routed["model_execution"] is True
+    assert routed["executor"] == "authorized_local_included"
+    assert routed["live_api_used"] is False
     with pytest.raises(FactoryError) as spend:
         route_model(task_kind="inventory", requested_spend_cents=1)
     assert spend.value.code == "spend_blocked"
@@ -102,15 +106,74 @@ def test_dependency_duplicate_review_and_recovery(db):
     assert blocked.value.code == "dependency_blocked"
     assert built["status"] == "completed"
     assert reviewed["result"]["independent"] is True
+    assert built["execution_identity"] == "factory-builder"
+    assert reviewed["execution_identity"] == "factory-reviewer"
+    assert built["execution_identity"] != reviewed["execution_identity"]
+    assert reviewed["result"]["code_changes_reviewed"]
+    assert reviewed["result"]["test_evidence"]
     assert again["duplicate"] is True
     assert recovered["status"] == "completed"
+
+
+def test_cross_mission_emergency_stop_and_retry_limit(db):
+    builder = create_work_order(
+        db,
+        "org-factory",
+        mission_id="factory-internal-inventory",
+        idempotency_key="builder-cross",
+        title="Inventory",
+        role="builder",
+    )
+    execute_work_order(db, "org-factory", builder["id"])
+    foreign = create_work_order(
+        db,
+        "org-factory",
+        mission_id="tax-ai-foundation",
+        idempotency_key="reviewer-cross",
+        title="Review",
+        role="reviewer",
+        depends_on=builder["id"],
+    )
+    with pytest.raises(FactoryError) as crossed:
+        execute_work_order(db, "org-factory", foreign["id"])
+    set_emergency_stop(db, "org-factory", stopped=True)
+    held = create_work_order(
+        db,
+        "org-factory",
+        mission_id="factory-internal-inventory",
+        idempotency_key="builder-stop",
+        title="Inventory",
+        role="builder",
+    )
+    with pytest.raises(FactoryError) as stopped:
+        execute_work_order(db, "org-factory", held["id"])
+    set_emergency_stop(db, "org-factory", stopped=False)
+    failing = create_work_order(
+        db,
+        "org-factory",
+        mission_id="factory-internal-inventory",
+        idempotency_key="reviewer-missing-parent",
+        title="Review",
+        role="reviewer",
+        depends_on="missing-parent",
+    )
+    for _ in range(3):
+        with pytest.raises(FactoryError):
+            execute_work_order(db, "org-factory", failing["id"], recover=True)
+    with pytest.raises(FactoryError) as exhausted:
+        retry_work_order(db, "org-factory", failing["id"])
+    assert crossed.value.code == "cross_mission_dependency"
+    assert stopped.value.code == "emergency_stop"
+    assert exhausted.value.code == "retry_exhausted"
 
 
 def test_internal_demo_holds_release(db):
     demo = run_internal_demo(db, "org-factory")
     assert demo["genuine_internal_task"] is True
     assert demo["builder"]["status"] == "completed"
+    assert demo["builder"]["result"]["code_change"]["syntax_valid"] is True
     assert demo["reviewer"]["result"]["review_passed"] is True
+    assert demo["reviewer"]["result"]["independent"] is True
     assert demo["testing"]["result"]["testing_passed"] is True
     assert demo["release"]["status"] == "owner_hold"
     assert demo["release"]["result"]["deploy_authorized"] is False

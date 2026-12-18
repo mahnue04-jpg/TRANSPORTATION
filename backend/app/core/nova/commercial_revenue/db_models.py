@@ -258,6 +258,9 @@ class NovaCommercialDelivery(Base):
     deliverable_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
     recovery_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     customer_accepted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    delivery_class: Mapped[str] = mapped_column(String(40), nullable=False, default="generated_deliverable")
+    payment_id: Mapped[str] = mapped_column(String(48), nullable=False, default="")
+    acceptance_evidence_ref: Mapped[str] = mapped_column(String(240), nullable=False, default="")
     created_at: Mapped[str] = mapped_column(String(64), nullable=False)
     updated_at: Mapped[str] = mapped_column(String(64), nullable=False)
 

@@ -13,9 +13,11 @@ from app.core.nova.software_factory.engine import (
     FactoryError,
     factory_status,
     load_registry,
+    record_heartbeat,
     require_owner_decision,
     route_model,
     run_internal_demo,
+    set_emergency_stop,
     sync_registry,
 )
 from app.core.nova.software_factory.inventory import inventory_existing_systems
@@ -126,3 +128,21 @@ def factory_enterprise_status(
 def factory_registry_file(user: UserContext = Depends(get_current_user_context)):
     _require_owner(user)
     return load_registry()
+
+
+@router.post("/heartbeat")
+def factory_heartbeat(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    return record_heartbeat(db, _org(user))
+
+
+@router.post("/emergency-stop")
+def factory_emergency_stop(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    return set_emergency_stop(db, _org(user), stopped=True)

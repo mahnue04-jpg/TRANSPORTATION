@@ -57,3 +57,15 @@ def ensure_nova_commercial_revenue_schema(engine: Engine | None = None) -> None:
                         "ADD COLUMN consent_kind VARCHAR(24) NOT NULL DEFAULT 'none'"
                     )
                 )
+    if "nova_commercial_deliveries" in names:
+        columns = {column["name"] for column in inspector.get_columns("nova_commercial_deliveries")}
+        alters = {
+            "delivery_class": "ALTER TABLE nova_commercial_deliveries ADD COLUMN delivery_class VARCHAR(40) NOT NULL DEFAULT 'generated_deliverable'",
+            "payment_id": "ALTER TABLE nova_commercial_deliveries ADD COLUMN payment_id VARCHAR(48) NOT NULL DEFAULT ''",
+            "acceptance_evidence_ref": "ALTER TABLE nova_commercial_deliveries ADD COLUMN acceptance_evidence_ref VARCHAR(240) NOT NULL DEFAULT ''",
+        }
+        missing_columns = [sql for name, sql in alters.items() if name not in columns]
+        if missing_columns:
+            with eng.begin() as connection:
+                for statement in missing_columns:
+                    connection.execute(text(statement))
