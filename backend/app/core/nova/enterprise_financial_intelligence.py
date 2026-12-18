@@ -15,6 +15,7 @@ def build_financial_intelligence_strip(
     *,
     organization_id: str | None,
     growth_ops: dict[str, Any] | None = None,
+    moneymaker_ops: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build an Enterprise-safe financial strip for one org.
 
@@ -70,12 +71,34 @@ def build_financial_intelligence_strip(
         "customer_charged_by_enterprise": False,
     }
 
+    mm_report: dict[str, Any] = {}
+    if isinstance(moneymaker_ops, dict):
+        inner_mm = (
+            moneymaker_ops.get("report")
+            if isinstance(moneymaker_ops.get("report"), dict)
+            else moneymaker_ops
+        )
+        if isinstance(inner_mm, dict):
+            mm_report = inner_mm
+    moneymaker_lane = {
+        "mode": "TEST_OR_SIMULATED",
+        "verified_test_revenue_cents": mm_report.get("verified_test_revenue_cents"),
+        "refunded_cents": mm_report.get("refunded_cents"),
+        "live_settled_revenue_cents": None,
+        "ops_report_present": bool(mm_report),
+        "note": (
+            "MoneyMaker TEST/simulated totals are isolated from LIVE settled revenue. "
+            "Unverified checkouts are excluded."
+        ),
+    }
+
     return {
         "product": "enterprise_financial_intelligence",
         "organization_id": organization_id,
         "fabricated": False,
         "test": test_lane,
         "live_settled": live_settled,
+        "moneymaker": moneymaker_lane,
         "operations": operations,
         "display_policy": {
             "show_unverified_totals": False,

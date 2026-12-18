@@ -5069,6 +5069,44 @@
     ].join('');
   }
 
+  function renderNovaMoneyMakerEnterpriseStrip(enterprise) {
+    const mm = enterprise && enterprise.nova_moneymaker && typeof enterprise.nova_moneymaker === "object"
+      ? enterprise.nova_moneymaker
+      : null;
+    if (!mm) {
+      return [
+        '<section class="enterprise-panel-block" id="nova-moneymaker-enterprise-strip">',
+        '<h4>AMICOR MoneyMaker AI · Enterprise reporting</h4>',
+        '<p class="health-summary">MoneyMaker status is not present on this enterprise snapshot yet.</p>',
+        '</section>',
+      ].join('');
+    }
+    const finance = enterprise && enterprise.financial_intelligence && enterprise.financial_intelligence.moneymaker
+      ? enterprise.financial_intelligence.moneymaker
+      : {};
+    const discovered = Number(mm.discovered_count || 0);
+    const qualified = Number(mm.qualified_count || 0);
+    const testCents = finance.verified_test_revenue_cents != null
+      ? finance.verified_test_revenue_cents
+      : mm.verified_test_revenue_cents;
+    return [
+      '<section class="enterprise-panel-block" id="nova-moneymaker-enterprise-strip">',
+      '<h4>AMICOR MoneyMaker AI · Enterprise reporting</h4>',
+      '<div class="enterprise-inline-grid">',
+      MetricCard('Link', mm.connected ? 'connected' : 'offline', 'Health ISF nova_moneymaker field', mm.connected ? 'ok' : 'warn'),
+      MetricCard('Discovered', formatNumber(discovered), 'Growth public-directory prospects stored for this org', 'ok'),
+      MetricCard('Qualified', formatNumber(qualified), 'MoneyMaker qualification using the tested pilot gates', 'ok'),
+      MetricCard('TEST revenue', testCents == null ? 'unverified' : ('$' + (Number(testCents) / 100).toFixed(2)), 'Verified simulated/TEST payments only; LIVE remains separate', 'ok'),
+      MetricCard('LIVE settled', 'unavailable', 'LIVE settled revenue is never invented', 'ok'),
+      MetricCard('Outreach', 'off', 'Automatic outreach stays refused', 'ok'),
+      MetricCard('Operations', enterprise && enterprise.nova_operations && enterprise.nova_operations.connected ? 'linked' : 'pending', 'Operations Agent reads the same MoneyMaker ops snapshot', 'ok'),
+      MetricCard('Bidirectional', mm.bidirectional ? 'yes' : 'pending', 'MoneyMaker publishes; Enterprise and Operations read back', mm.bidirectional ? 'ok' : 'warn'),
+      '</div>',
+      '<p class="health-summary"><a href="/nova/moneymaker" target="_blank" rel="noopener">Open MoneyMaker</a> for an authorized owner session.</p>',
+      '</section>',
+    ].join('');
+  }
+
   function renderDashboard() {
     const els = getEls();
     const d = state.dashboard;
@@ -5226,6 +5264,9 @@
       '<p class="health-summary">' + escapeHtml(operationalSummary) + '</p>',
       '</section>',
       renderNovaCreativeEnterpriseStrip(
+        state.enterpriseDashboard && !state.hydration.enterpriseDashboardError ? enterprise : {}
+      ),
+      renderNovaMoneyMakerEnterpriseStrip(
         state.enterpriseDashboard && !state.hydration.enterpriseDashboardError ? enterprise : {}
       ),
       '</div>',

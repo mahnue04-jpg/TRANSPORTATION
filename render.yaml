@@ -83,3 +83,15 @@ services:
         sync: false
       - key: SENTRY_DSN
         sync: false
+      - key: MONEYMAKER_WORKER_ENABLED
+        value: "false"
+      - key: MONEYMAKER_STRIPE_LIVE_AUTHORIZED
+        value: "false"
+      - key: MONEYMAKER_STRIPE_LIVE_CHARGES_ENABLED
+        value: "false"
+      - key: MONEYMAKER_STRIPE_TEST_API
+        value: "false"
+      - key: STRIPE_MONEYMAKER_WEBHOOK_SECRET
+        sync: false
+      - key: MONEYMAKER_CRON_SECRET
+        sync: false

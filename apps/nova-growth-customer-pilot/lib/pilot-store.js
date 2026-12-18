@@ -1060,6 +1060,23 @@ export async function probeEnterpriseReadback() {
       };
       result.product_count = result.nova_growth.product_count;
       result.sample_product_ids = result.nova_growth.sample_product_ids;
+      const novaMoneyMaker =
+        body && typeof body === "object" && body.nova_moneymaker && typeof body.nova_moneymaker === "object"
+          ? body.nova_moneymaker
+          : null;
+      result.nova_moneymaker = novaMoneyMaker
+        ? {
+            connected: Boolean(novaMoneyMaker.connected),
+            discovered_count: novaMoneyMaker.discovered_count ?? 0,
+            qualified_count: novaMoneyMaker.qualified_count ?? 0,
+            verified_test_revenue_cents: novaMoneyMaker.verified_test_revenue_cents ?? 0,
+            live_settled_revenue_cents: null,
+            automatic_outreach_authorized: false,
+            stripe_live_authorized: false,
+            operations_linked: Boolean(novaMoneyMaker.operations_linked),
+            fabricated: false,
+          }
+        : null;
       return result;
     } catch (err) {
       lastErr = err;

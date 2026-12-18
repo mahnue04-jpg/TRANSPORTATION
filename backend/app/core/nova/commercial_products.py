@@ -226,6 +226,8 @@ def commercial_products_report(
         "products": {
             "growth_agent": growth_block,
             "creative_studio": _creative_studio_product_block(organization_id),
+            "moneymaker": _moneymaker_product_block(organization_id),
+            "operations_agent": _operations_agent_product_block(organization_id),
             "voiceledger_pro": {
                 "source": "NOVA_NCI_REPORT_PATH (optional operator ingest)",
                 "events": vl_safe,
@@ -241,6 +243,54 @@ def commercial_products_report(
         ],
         "verified": True,
     }
+
+
+def _operations_agent_product_block(organization_id: str | None = None) -> dict[str, Any]:
+    """Operations Agent read-only view of MoneyMaker jobs. Does not alter Operations billing."""
+    try:
+        from app.core.nova.moneymaker.reporting import build_enterprise_strip
+
+        strip = build_enterprise_strip(organization_id)
+        return {
+            "source": "nova.operations_agent + moneymaker ops snapshot",
+            "product_id": "nova_operations_agent",
+            "moneymaker_linked": bool(strip.get("operations_linked") or strip.get("connected")),
+            "discovered_count": strip.get("discovered_count", 0),
+            "qualified_count": strip.get("qualified_count", 0),
+            "verified_test_revenue_cents": strip.get("verified_test_revenue_cents", 0),
+            "live_settled_revenue_cents": None,
+            "automatic_outreach_authorized": False,
+            "fabricated": False,
+            "bidirectional": bool(strip.get("bidirectional")),
+        }
+    except Exception as exc:
+        return {
+            "source": "nova.operations_agent",
+            "status": "unavailable",
+            "error": str(exc)[:200],
+            "fabricated": False,
+        }
+
+
+def _moneymaker_product_block(organization_id: str | None = None) -> dict[str, Any]:
+    """Central Intelligence / Enterprise strip for MoneyMaker (no new infra)."""
+    try:
+        from app.core.nova.moneymaker.reporting import build_enterprise_strip
+
+        strip = build_enterprise_strip(organization_id)
+        return {
+            **strip,
+            "billed": False,
+            "live_payments": False,
+        }
+    except Exception as exc:
+        return {
+            "source": "nova.moneymaker",
+            "status": "unavailable",
+            "error": str(exc)[:200],
+            "commercial_sale": "OWNER_GATED",
+            "fabricated": False,
+        }
 
 
 def _creative_studio_product_block(organization_id: str | None = None) -> dict[str, Any]:

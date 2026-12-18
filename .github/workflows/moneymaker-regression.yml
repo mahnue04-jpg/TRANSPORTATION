@@ -1,0 +1,41 @@
+name: MoneyMaker regression
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "moneymaker/**"
+      - "backend/app/core/nova/moneymaker/**"
+      - "backend/tests/test_amicor_moneymaker.py"
+      - "backend/app/core/nova/commercial_products.py"
+      - "backend/app/core/nova/enterprise_financial_intelligence.py"
+      - "render.yaml"
+      - ".github/workflows/moneymaker-regression.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  moneymaker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: backend/requirements.txt
+      - name: Install backend test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt pytest
+      - name: Run tested MoneyMaker pilot
+        run: python -m unittest moneymaker.test_pilot -v
+      - name: Run MoneyMaker commercial workflow tests
+        working-directory: backend
+        env:
+          DATABASE_URL: sqlite:///./test_moneymaker_ci.db
+          TESTING: "true"
+        run: pytest tests/test_amicor_moneymaker.py tests/test_enterprise_financial_intelligence.py tests/test_nova_growth_enterprise_s2s.py tests/test_nova_creative_final_completion.py -q
