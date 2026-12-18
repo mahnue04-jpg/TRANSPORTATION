@@ -373,6 +373,139 @@ def commercial_acquisition(
     return acquisition_snapshot(db, _org(user))
 
 
+@router.get("/service-catalog")
+def commercial_service_catalog_route(user: UserContext = Depends(get_current_user_context)):
+    _require_owner(user)
+    from app.core.nova.commercial_revenue.service_catalog import commercial_service_catalog
+
+    return commercial_service_catalog()
+
+
+@router.get("/indexing-readiness")
+def commercial_indexing_readiness(user: UserContext = Depends(get_current_user_context)):
+    _require_owner(user)
+    from app.core.nova.commercial_revenue.marketing import indexing_readiness
+
+    return indexing_readiness()
+
+
+@router.get("/visibility-drafts")
+def commercial_visibility_drafts(user: UserContext = Depends(get_current_user_context)):
+    _require_owner(user)
+    from app.core.nova.commercial_revenue.marketing import visibility_drafts
+
+    return visibility_drafts()
+
+
+class AttributionIn(BaseModel):
+    source: str = Field(default="", max_length=40)
+    medium: str = Field(default="", max_length=40)
+    campaign: str = Field(default="", max_length=80)
+    referral: str = Field(default="", max_length=80)
+    landing_path: str = Field(default="", max_length=240)
+    offer_id: str = Field(default="", max_length=80)
+    lead_recorded: bool = False
+
+
+@router.post("/attribution")
+def commercial_record_attribution(
+    payload: AttributionIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    from app.core.nova.commercial_revenue.marketing import record_attribution
+
+    return record_attribution(db, _org(user), **payload.model_dump())
+
+
+@router.get("/marketing-performance")
+def commercial_marketing_performance(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    from app.core.nova.commercial_revenue.marketing import marketing_performance
+
+    return marketing_performance(db, _org(user))
+
+
+@router.get("/pipeline/readiness")
+def commercial_pipeline_readiness(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    from app.core.nova.commercial_revenue.sales_ops import pipeline_readiness
+
+    return pipeline_readiness(db, _org(user))
+
+
+class ProposalIn(BaseModel):
+    deadline: str = Field(default="", max_length=64)
+    responsibilities: list[str] = Field(default_factory=list)
+
+
+@router.post("/pipeline/{opportunity_id}/proposal")
+def commercial_prepare_proposal(
+    opportunity_id: str,
+    payload: ProposalIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    from app.core.nova.commercial_revenue.pipeline import PipelineError
+    from app.core.nova.commercial_revenue.sales_ops import prepare_proposal
+
+    try:
+        return prepare_proposal(
+            db,
+            _org(user),
+            opportunity_id,
+            deadline=payload.deadline,
+            responsibilities=payload.responsibilities or None,
+        )
+    except PipelineError as exc:
+        raise HTTPException(status_code=exc.http_status, detail={"code": exc.code, "message": exc.message}) from exc
+
+
+class TeamingIn(BaseModel):
+    role: str = Field(min_length=3, max_length=24)
+    partner_name: str = Field(min_length=1, max_length=240)
+    title: str = Field(min_length=1, max_length=240)
+    source: str = Field(default="owner_supplied", max_length=80)
+    source_url: str = Field(default="", max_length=800)
+    deadline: str = Field(default="", max_length=64)
+    notes: str = Field(default="", max_length=500)
+
+
+@router.get("/teaming")
+def commercial_list_teaming(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    from app.core.nova.commercial_revenue.sales_ops import list_teaming
+
+    return list_teaming(db, _org(user))
+
+
+@router.post("/teaming")
+def commercial_record_teaming(
+    payload: TeamingIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    from app.core.nova.commercial_revenue.pipeline import PipelineError
+    from app.core.nova.commercial_revenue.sales_ops import record_teaming
+
+    try:
+        return record_teaming(db, _org(user), **payload.model_dump())
+    except PipelineError as exc:
+        raise HTTPException(status_code=exc.http_status, detail={"code": exc.code, "message": exc.message}) from exc
+
+
 @router.get("/enterprise-status")
 def commercial_enterprise_status(
     user: UserContext = Depends(get_current_user_context),

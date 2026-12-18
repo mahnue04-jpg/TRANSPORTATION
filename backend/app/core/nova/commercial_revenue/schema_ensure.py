@@ -6,14 +6,17 @@ from sqlalchemy import inspect, text
 from sqlalchemy.engine import Engine
 
 from app.core.nova.commercial_revenue.db_models import (
+    NovaCommercialAttribution,
     NovaCommercialConversionRun,
     NovaCommercialFollowUp,
     NovaCommercialFulfillment,
     NovaCommercialHandoff,
     NovaCommercialOpportunity,
     NovaCommercialPastPerformance,
+    NovaCommercialProposal,
     NovaCommercialQuote,
     NovaCommercialRevenueEntry,
+    NovaCommercialTeaming,
 )
 from app.db.session import Base, engine as default_engine
 
@@ -26,6 +29,9 @@ COMMERCIAL_REVENUE_TABLES = (
     NovaCommercialFollowUp.__table__,
     NovaCommercialQuote.__table__,
     NovaCommercialFulfillment.__table__,
+    NovaCommercialAttribution.__table__,
+    NovaCommercialProposal.__table__,
+    NovaCommercialTeaming.__table__,
 )
 
 

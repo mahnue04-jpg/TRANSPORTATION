@@ -27,6 +27,12 @@
       <button id="discovery">Opportunity discovery</button>
       <button id="intelligence">Commercial intelligence</button>
       <button id="acquisition">Customer acquisition</button>
+      <button id="catalog">Service catalog</button>
+      <button id="indexing">Indexing readiness</button>
+      <button id="marketing">Marketing performance</button>
+      <button id="visibility">Visibility drafts</button>
+      <button id="readiness">Pipeline readiness</button>
+      <button id="teaming">Teaming opportunities</button>
       <button id="performance">Past performance</button>
       <button id="convert">Run simulated conversion</button>
       <button id="pipeline">Sales pipeline</button>
@@ -54,6 +60,12 @@
     document.getElementById("discovery").onclick = () => call("/api/nova/commercial-revenue/discovery");
     document.getElementById("intelligence").onclick = () => call("/api/nova/commercial-revenue/intelligence");
     document.getElementById("acquisition").onclick = () => call("/api/nova/commercial-revenue/acquisition");
+    document.getElementById("catalog").onclick = () => call("/api/nova/commercial-revenue/service-catalog");
+    document.getElementById("indexing").onclick = () => call("/api/nova/commercial-revenue/indexing-readiness");
+    document.getElementById("marketing").onclick = () => call("/api/nova/commercial-revenue/marketing-performance");
+    document.getElementById("visibility").onclick = () => call("/api/nova/commercial-revenue/visibility-drafts");
+    document.getElementById("readiness").onclick = () => call("/api/nova/commercial-revenue/pipeline/readiness");
+    document.getElementById("teaming").onclick = () => call("/api/nova/commercial-revenue/teaming");
     document.getElementById("performance").onclick = () => call("/api/nova/commercial-revenue/past-performance");
     document.getElementById("convert").onclick = () => call("/api/nova/commercial-revenue/conversions/simulated", { method: "POST", body: "{}" });
     document.getElementById("pipeline").onclick = () => call("/api/nova/commercial-revenue/pipeline");
