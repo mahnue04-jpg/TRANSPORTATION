@@ -9,6 +9,7 @@ on:
       - "backend/tests/test_amicor_moneymaker.py"
       - "backend/app/core/nova/commercial_products.py"
       - "backend/app/core/nova/enterprise_financial_intelligence.py"
+      - "render.yaml"
       - ".github/workflows/moneymaker-regression.yml"
   workflow_dispatch:
 
