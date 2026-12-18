@@ -16,6 +16,7 @@ on:
       - "backend/static/nova-commercial-revenue/**"
       - "backend/static/nova-moneymaker/**"
       - "backend/static/nova-owner-session.js"
+      - "backend/static/ux/sessionManager.js"
       - "backend/tests/test_amicor_owner_session_release.py"
       - ".github/workflows/commercial-revenue-regression.yml"
   workflow_dispatch:
@@ -48,3 +49,4 @@ jobs:
         run: |
           node --check backend/static/modules/health_isf/health-isf.js
           node --check backend/static/nova-owner-session.js
+          node --check backend/static/ux/sessionManager.js

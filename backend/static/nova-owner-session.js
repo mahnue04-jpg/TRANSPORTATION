@@ -1,13 +1,15 @@
 "use strict";
 /**
- * Strict reader for the existing Workspace session.
+ * Owner-page gate for the existing Workspace session.
  *
- * amicor_session holds the session record: id, expiresAt, runtimeHost.
+ * Runtime-host checks, token refresh, and logout use AmiCorSession from
+ * /static/ux/sessionManager.js. This gate reads both storage records itself,
+ * because the session manager token fallback can accept an identity record
+ * alone as a session.
+ *
+ * amicor_session holds id, expiresAt, runtimeHost.
  * amicor_identity holds the hydrated identity, including accessToken.
- * An identity object alone is not authentication. A usable session needs
- * both records, an unexpired session, and a JWT access token whose exp
- * is still in the future. The backend remains the authority that verifies
- * the Bearer token, account, and owner role.
+ * An identity object alone is not authentication.
  */
 (function (global) {
   const SESSION_KEY = "amicor_session";
@@ -40,6 +42,20 @@
     }
   }
 
+  function workspaceSession() {
+    return global.AmiCorSession || null;
+  }
+
+  function runtimeAccepted(storage, session, identity) {
+    const manager = workspaceSession();
+    if (!manager || typeof manager.runtimeCompatible !== "function") {
+      return false;
+    }
+    if (session && !manager.runtimeCompatible(session, storage)) return false;
+    if (identity && !manager.runtimeCompatible(identity, storage)) return false;
+    return true;
+  }
+
   function readWorkspaceSession(storage, nowMs) {
     const now = Number(nowMs || Date.now());
     const session = parseJson(storage.getItem(SESSION_KEY));
@@ -57,6 +73,9 @@
     if (!identity) {
       return { authenticated: false, reason: "missing_identity", token: "" };
     }
+    if (!runtimeAccepted(storage, session, identity)) {
+      return { authenticated: false, reason: "runtime_mismatch", token: "" };
+    }
     const token = String(identity.accessToken || identity.access_token || "").trim();
     if (!token) {
       return { authenticated: false, reason: "identity_without_token", token: "" };
@@ -66,12 +85,14 @@
     if (!payload || !Number.isFinite(exp) || exp <= 0) {
       return { authenticated: false, reason: "token_not_jwt", token: "" };
     }
+    const refreshToken = String(identity.refreshToken || identity.refresh_token || "").trim();
     if (now >= exp * 1000) {
       return {
         authenticated: false,
         reason: "token_expired",
         token: "",
-        refreshToken: String(identity.refreshToken || identity.refresh_token || "").trim(),
+        refreshToken,
+        sessionId: session.id,
         sessionValid: true,
       };
     }
@@ -79,7 +100,8 @@
       authenticated: true,
       reason: "workspace_session",
       token,
-      refreshToken: String(identity.refreshToken || identity.refresh_token || "").trim(),
+      refreshToken,
+      sessionId: session.id,
       sessionValid: true,
     };
   }
@@ -88,56 +110,38 @@
     return global.localStorage;
   }
 
-  async function refreshExpiredAccessToken(storage, state) {
-    if (!state || state.reason !== "token_expired" || !state.sessionValid || !state.refreshToken) {
-      return "";
-    }
-    const response = await fetch("/api/auth/refresh", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refresh_token: state.refreshToken }),
-    });
-    if (!response.ok) return "";
-    const payload = await response.json();
-    const next = String(payload.access_token || "").trim();
-    if (!next || !decodeJwtPayload(next)) return "";
-    const identity = parseJson(storage.getItem(IDENTITY_KEY)) || {};
-    identity.accessToken = next;
-    identity.access_token = next;
-    if (payload.expires_in) {
-      identity.tokenExpiresAt = Date.now() + Number(payload.expires_in) * 1000;
-    }
-    storage.setItem(IDENTITY_KEY, JSON.stringify(identity));
-    const checked = readWorkspaceSession(storage, Date.now());
-    return checked.authenticated ? checked.token : "";
-  }
-
   async function accessToken() {
     const storage = browserStorage();
     const state = readWorkspaceSession(storage, Date.now());
     if (state.authenticated) return state.token;
-    if (state.reason === "token_expired") {
-      return refreshExpiredAccessToken(storage, state);
+    if (state.reason === "runtime_mismatch") {
+      const manager = workspaceSession();
+      if (manager && typeof manager.restore === "function") manager.restore();
+      return "";
     }
-    return "";
+    if (state.reason !== "token_expired" || !state.sessionValid || !state.refreshToken) {
+      return "";
+    }
+    const manager = workspaceSession();
+    if (!manager || typeof manager.refreshAccessToken !== "function") return "";
+    manager.restore();
+    const refreshed = await manager.refreshAccessToken(true);
+    if (!refreshed) return "";
+    const checked = readWorkspaceSession(storage, Date.now());
+    if (!checked.authenticated || checked.sessionId !== state.sessionId) return "";
+    return checked.token;
   }
 
   async function logout() {
     const storage = browserStorage();
-    const identity = parseJson(storage.getItem(IDENTITY_KEY)) || {};
-    const refresh = String(identity.refreshToken || identity.refresh_token || "").trim();
-    if (refresh) {
-      try {
-        await fetch("/api/auth/logout", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ refresh_token: refresh }),
-        });
-      } catch (_) {}
+    const manager = workspaceSession();
+    if (manager && typeof manager.logout === "function") {
+      await manager.logout();
+    } else {
+      storage.removeItem(SESSION_KEY);
+      storage.removeItem(IDENTITY_KEY);
+      storage.removeItem(RUNTIME_KEY);
     }
-    storage.removeItem(SESSION_KEY);
-    storage.removeItem(IDENTITY_KEY);
-    storage.removeItem(RUNTIME_KEY);
   }
 
   const api = {

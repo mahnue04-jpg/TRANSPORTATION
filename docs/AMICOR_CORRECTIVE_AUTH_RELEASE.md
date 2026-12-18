@@ -5,9 +5,13 @@ This release is prepared from canonical production commit `a27616fd693994a170551
 ## What this release changes
 
 - Commercial Revenue and MoneyMaker pages read the existing Workspace session.
+- Those pages load `/static/ux/sessionManager.js` and use its runtime-host check, refresh, and logout.
 - Authentication requires both `amicor_session` and `amicor_identity`.
 - An identity object alone is not treated as a session.
+- A stored `runtimeHost` on the session, identity, or runtime marker must match the current host.
 - Expired sessions, missing tokens, non-JWT tokens, and expired JWT access tokens are rejected by the page before a Bearer header is sent.
+- An expired access token is refreshed through the Workspace session manager. Concurrent refreshes share one request. A replacement `refresh_token` from the authentication API is stored.
+- Logout invalidates an in-flight refresh, so that refresh cannot write the session back.
 - MoneyMaker webhook verification reads only `STRIPE_MONEYMAKER_WEBHOOK_SECRET`.
 - The Connect secret `STRIPE_WEBHOOK_SECRET` cannot authenticate MoneyMaker webhook events.
 
@@ -49,6 +53,7 @@ Health ISF copies the Growth ops snapshot. It does not grant LIVE charges from t
 ## Rollback evidence
 
 - Canonical production baseline to restore: `a27616fd693994a170551c2ceda74f813202c142` on `amicor-health-isf`
+- Previous corrective commit, not deployed: `cc0364f0114c6c151bf21c35788e968dc87a631a`
 - Python origin must stay on `90c75a4251867cc9ca4dd61118e43c04782bd5ca`
 - Do not deploy `amicor-health-isf-py`
 - Older canonical checkpoint `ec23b5014fb3b55b0d2a11d67d2edb48d375f4ad` remains the previous production checkpoint, not the rollback target for this release
