@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AMICOR Commercial Revenue</title>
+  <link rel="stylesheet" href="/static/branding/brand.css" />
+  <style>
+    body { font-family: Georgia, serif; margin: 0; background: #f6f3ee; color: #1d1a16; }
+    main { max-width: 960px; margin: 0 auto; padding: 24px; }
+    h1 { margin-bottom: 8px; }
+    .note { background: #fff; border: 1px solid #d8cfc3; padding: 12px 16px; border-radius: 8px; }
+    button { margin: 6px 6px 6px 0; padding: 8px 12px; }
+    pre { background: #1d1a16; color: #f6f3ee; padding: 12px; overflow: auto; min-height: 180px; }
+  </style>
+</head>
+<body>
+  <main>
+    <p>AMICOR</p>
+    <h1>Commercial revenue</h1>
+    <p class="note">Owner workspace for the December 18 commercial-first directive. Private-sector paying customers rank first. Government procurement monitoring stays available and is not fetched from this page. Simulated and TEST amounts stay separate from actual revenue. Automatic outreach and LIVE charges stay off.</p>
+    <p>
+      <button id="status">Refresh status</button>
+      <button id="revenue">Revenue lanes</button>
+      <button id="government">Government monitoring</button>
+      <button id="performance">Past performance</button>
+      <button id="convert">Run simulated conversion</button>
+      <button id="report">Enterprise status</button>
+    </p>
+    <pre id="out">Sign in as an AMICOR owner, then refresh status.</pre>
+  </main>
+  <script>
+    const out = document.getElementById("out");
+    async function call(path, options) {
+      const token = localStorage.getItem("amicor_token") || localStorage.getItem("access_token") || "";
+      const headers = { "Content-Type": "application/json" };
+      if (token) headers.Authorization = "Bearer " + token;
+      const res = await fetch(path, Object.assign({ headers }, options || {}));
+      const text = await res.text();
+      out.textContent = res.status + "\n" + text;
+    }
+    document.getElementById("status").onclick = () => call("/api/nova/commercial-revenue/status");
+    document.getElementById("revenue").onclick = () => call("/api/nova/commercial-revenue/revenue");
+    document.getElementById("government").onclick = () => call("/api/nova/commercial-revenue/government-monitoring");
+    document.getElementById("performance").onclick = () => call("/api/nova/commercial-revenue/past-performance");
+    document.getElementById("convert").onclick = () => call("/api/nova/commercial-revenue/conversions/simulated", { method: "POST", body: "{}" });
+    document.getElementById("report").onclick = () => call("/api/nova/commercial-revenue/enterprise-status");
+  </script>
+</body>
+</html>

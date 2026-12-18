@@ -5107,6 +5107,39 @@
     ].join('');
   }
 
+  function renderCommercialRevenueEnterpriseStrip(enterprise) {
+    const cr = enterprise && enterprise.commercial_revenue && typeof enterprise.commercial_revenue === "object"
+      ? enterprise.commercial_revenue
+      : null;
+    if (!cr) {
+      return [
+        '<section class="enterprise-panel-block" id="commercial-revenue-enterprise-strip">',
+        '<h4>AMICOR commercial revenue · Enterprise reporting</h4>',
+        '<p class="health-summary">Commercial revenue status is not present on this enterprise snapshot yet.</p>',
+        '</section>',
+      ].join('');
+    }
+    const actual = Number(cr.actual_revenue_cents || 0);
+    const test = Number(cr.test_revenue_cents || 0);
+    const simulated = Number(cr.simulated_revenue_cents || 0);
+    return [
+      '<section class="enterprise-panel-block" id="commercial-revenue-enterprise-strip">',
+      '<h4>AMICOR commercial revenue · Enterprise reporting</h4>',
+      '<div class="enterprise-inline-grid">',
+      MetricCard('Priority', cr.commercial_first ? 'private sector' : 'review', 'Paying private customers rank ahead of government monitoring', cr.commercial_first ? 'ok' : 'warn'),
+      MetricCard('Private pipeline', formatNumber(cr.private_sector_count || 0), 'Existing Growth and MoneyMaker private-sector records', 'ok'),
+      MetricCard('Government monitor', cr.government_monitoring_preserved ? 'preserved' : 'check', 'SAM.gov and Minnesota OSP monitoring stays available; this strip does not fetch', cr.government_monitoring_preserved ? 'ok' : 'warn'),
+      MetricCard('Actual revenue', '$' + (actual / 100).toFixed(2), 'Verified LIVE settlements only; simulated and TEST stay separate', 'ok'),
+      MetricCard('TEST revenue', '$' + (test / 100).toFixed(2), 'Stripe TEST lane, excluded from actual revenue', 'ok'),
+      MetricCard('Simulated revenue', '$' + (simulated / 100).toFixed(2), 'Simulated lane, excluded from actual revenue', 'ok'),
+      MetricCard('Past performance', formatNumber(cr.verified_past_performance_count || 0), 'Owner-verified private-sector records only; public claims stay off', 'ok'),
+      MetricCard('Outreach', 'off', 'Automatic outreach stays refused', 'ok'),
+      '</div>',
+      '<p class="health-summary"><a href="/nova/commercial-revenue" target="_blank" rel="noopener">Open commercial revenue</a> for an authorized owner session.</p>',
+      '</section>',
+    ].join('');
+  }
+
   function renderDashboard() {
     const els = getEls();
     const d = state.dashboard;
@@ -5267,6 +5300,9 @@
         state.enterpriseDashboard && !state.hydration.enterpriseDashboardError ? enterprise : {}
       ),
       renderNovaMoneyMakerEnterpriseStrip(
+        state.enterpriseDashboard && !state.hydration.enterpriseDashboardError ? enterprise : {}
+      ),
+      renderCommercialRevenueEnterpriseStrip(
         state.enterpriseDashboard && !state.hydration.enterpriseDashboardError ? enterprise : {}
       ),
       '</div>',
