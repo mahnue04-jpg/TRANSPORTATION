@@ -74,6 +74,18 @@ def ensure_schedule(db: Session, organization_id: str, *, interval_seconds: int 
     return row
 
 
+def recover_all_stale_jobs(db: Session) -> int:
+    recovered = 0
+    org_ids = {
+        str(org_id)
+        for (org_id,) in db.query(NovaMoneyMakerJob.organization_id).distinct().all()
+        if org_id
+    }
+    for org_id in org_ids:
+        recovered += recover_stale_jobs(db, org_id)
+    return recovered
+
+
 def recover_stale_jobs(db: Session, organization_id: str) -> int:
     now = _now()
     recovered = 0
@@ -171,6 +183,9 @@ def run_window(
     try:
         if fail_for_tests:
             raise RuntimeError("forced_scheduler_failure")
+        from app.core.nova.moneymaker.reporting import _load as reload_ops_reports
+
+        reload_ops_reports()
         service = MoneyMakerService(db)
         discovered = service.discover(organization_id)
         qualified = service.qualify(organization_id)
@@ -185,6 +200,7 @@ def run_window(
             "automatic_outreach": False,
             "customer_charged_live": False,
             "enterprise_linked": bool(published.get("enterprise", {}).get("operations_linked")),
+            "bidirectional": bool(published.get("bidirectional")),
             "attempts": existing.attempts,
         }
         existing.status = "succeeded"

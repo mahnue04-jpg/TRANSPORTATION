@@ -21,7 +21,7 @@ from typing import Any, AsyncIterator, cast
 from urllib.parse import urlparse
 from zipfile import BadZipFile
 
-from fastapi import FastAPI, UploadFile, File, HTTPException, Depends, Request
+from fastapi import FastAPI, UploadFile, File, HTTPException, Depends, Request, Header
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse, Response
@@ -794,6 +794,48 @@ def enterprise_nova_growth_self_check(db: Session = Depends(get_db)):
         },
         "token_reentry_required": False,
     }
+
+
+@app.post("/api/enterprise/nova-moneymaker/report")
+async def enterprise_nova_moneymaker_report(request: Request, db: Session = Depends(get_db)):
+    """Accept MoneyMaker ops snapshots for Enterprise / Operations / Central readback."""
+    from app.core.nova.growth_enterprise_s2s import require_nova_growth_service_user
+    from app.core.nova.moneymaker.reporting import store_ops_report
+
+    user = require_nova_growth_service_user(request, db)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    record = store_ops_report(user.organization_id, body)
+    return {
+        "status": "accepted",
+        "organization_id": user.organization_id,
+        "received_at": record.get("received_at"),
+        "durable": bool(record.get("durable")),
+        "bidirectional": True,
+        "stripe_live_authorized": False,
+        "automatic_outreach_authorized": False,
+    }
+
+
+@app.get("/api/enterprise/nova-moneymaker/schedules/cron")
+@app.post("/api/enterprise/nova-moneymaker/schedules/cron")
+def enterprise_nova_moneymaker_unattended_cron(
+    db: Session = Depends(get_db),
+    x_moneymaker_cron_secret: str | None = Header(default=None),
+    x_cron_secret: str | None = Header(default=None),
+):
+    """Unattended MoneyMaker tick on the existing Health ISF Render web service."""
+    from app.core.nova.moneymaker.router import moneymaker_unattended_cron
+
+    return moneymaker_unattended_cron(
+        db=db,
+        x_moneymaker_cron_secret=x_moneymaker_cron_secret,
+        x_cron_secret=x_cron_secret,
+    )
 
 
 @app.get("/api/enterprise/nova-growth/schedules/cron")

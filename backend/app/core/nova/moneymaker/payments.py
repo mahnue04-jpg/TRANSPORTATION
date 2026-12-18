@@ -1,16 +1,17 @@
 """MoneyMaker payment verification on existing Stripe infrastructure.
 
 Simulated responses are the default until LIVE usage is authorized.
-LIVE keys fail closed. TEST and simulated activity never count as LIVE revenue.
+LIVE checkout charges stay disabled unless the owner separately enables them.
+TEST and simulated activity never count as LIVE revenue.
 """
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 import os
+import tempfile
 import uuid
+from pathlib import Path
 from typing import Any, Protocol
 
 from app.core.nova.payments.classify import classify_key_mode
@@ -18,6 +19,7 @@ from app.core.nova.payments.classify import classify_key_mode
 PRICE_CENTS = 2900
 CURRENCY = "usd"
 LIVE_FLAG = "MONEYMAKER_STRIPE_LIVE_AUTHORIZED"
+LIVE_CHARGES_FLAG = "MONEYMAKER_STRIPE_LIVE_CHARGES_ENABLED"
 TEST_API_FLAG = "MONEYMAKER_STRIPE_TEST_API"
 
 
@@ -56,6 +58,10 @@ def live_authorized() -> bool:
     return _truthy(LIVE_FLAG)
 
 
+def live_charges_enabled() -> bool:
+    return live_authorized() and _truthy(LIVE_CHARGES_FLAG)
+
+
 def payment_mode() -> str:
     key = classify_key_mode(stripe_secret_key())
     if key.mode == "LIVE":
@@ -65,12 +71,51 @@ def payment_mode() -> str:
     return "SIMULATED"
 
 
+def _sim_store_path() -> Path:
+    configured = str(os.getenv("NOVA_MONEYMAKER_SIM_STORE_PATH") or "").strip()
+    if configured:
+        return Path(configured)
+    if Path("/data/onboarding_docs").is_dir():
+        return Path("/data/onboarding_docs/nova_moneymaker_sim_sessions.json")
+    return Path(tempfile.gettempdir()) / "nova_moneymaker_sim_sessions.json"
+
+
 class FakeMoneyMakerStripeClient:
-    """In-process Stripe stand-in. Never contacts Stripe or charges a customer."""
+    """Durable simulated Stripe stand-in. Never contacts Stripe or charges a customer."""
 
     def __init__(self) -> None:
         self.sessions: dict[str, dict[str, Any]] = {}
         self.refunds: dict[str, dict[str, Any]] = {}
+        self._load()
+
+    def _load(self) -> None:
+        path = _sim_store_path()
+        try:
+            if not path.is_file():
+                return
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                sessions = data.get("sessions")
+                refunds = data.get("refunds")
+                if isinstance(sessions, dict):
+                    self.sessions = {str(k): v for k, v in sessions.items() if isinstance(v, dict)}
+                if isinstance(refunds, dict):
+                    self.refunds = {str(k): v for k, v in refunds.items() if isinstance(v, dict)}
+        except (OSError, json.JSONDecodeError, TypeError, ValueError):
+            return
+
+    def _save(self) -> None:
+        path = _sim_store_path()
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(path.suffix + ".tmp")
+            tmp.write_text(
+                json.dumps({"sessions": self.sessions, "refunds": self.refunds}, separators=(",", ":")),
+                encoding="utf-8",
+            )
+            tmp.replace(path)
+        except OSError:
+            return
 
     def create_checkout_session(self, *, payload: dict[str, Any]) -> dict[str, Any]:
         session_id = f"cs_test_mm_{uuid.uuid4().hex[:16]}"
@@ -91,21 +136,30 @@ class FakeMoneyMakerStripeClient:
             "livemode": False,
         }
         self.sessions[session_id] = session
+        self._save()
         return dict(session)
 
     def retrieve_checkout_session(self, session_id: str) -> dict[str, Any]:
         session = self.sessions.get(str(session_id))
         if not session:
+            self._load()
+            session = self.sessions.get(str(session_id))
+        if not session:
             raise KeyError(f"unknown checkout session: {session_id}")
         return dict(session)
 
     def mark_paid(self, session_id: str) -> dict[str, Any]:
+        if str(session_id) not in self.sessions:
+            self._load()
         session = self.sessions[str(session_id)]
         session["status"] = "complete"
         session["payment_status"] = "paid"
+        self._save()
         return dict(session)
 
     def refund_payment(self, payment_intent_id: str, *, amount_cents: int) -> dict[str, Any]:
+        if payment_intent_id not in self.refunds:
+            self._load()
         existing = self.refunds.get(payment_intent_id)
         if existing:
             return dict(existing)
@@ -118,7 +172,69 @@ class FakeMoneyMakerStripeClient:
             "livemode": False,
         }
         self.refunds[payment_intent_id] = refund
+        self._save()
         return dict(refund)
+
+
+class StripeApiMoneyMakerClient:
+    """Existing Stripe SDK adapter. LIVE creates stay blocked unless charges are enabled."""
+
+    def __init__(self, *, api_key: str, allow_create: bool, livemode: bool):
+        self.api_key = api_key
+        self.allow_create = allow_create
+        self.livemode = livemode
+
+    def _client(self) -> Any:
+        from stripe import StripeClient
+
+        return StripeClient(self.api_key)
+
+    def _as_dict(self, obj: Any) -> dict[str, Any]:
+        if isinstance(obj, dict):
+            return dict(obj)
+        to_dict = getattr(obj, "to_dict", None)
+        if callable(to_dict):
+            converted = to_dict()
+            return dict(converted) if isinstance(converted, dict) else {}
+        return {}
+
+    def create_checkout_session(self, *, payload: dict[str, Any]) -> dict[str, Any]:
+        if not self.allow_create:
+            raise RuntimeError("MoneyMaker Stripe checkout creation is disabled until owner charge authorization.")
+        metadata = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
+        created = self._client().v1.checkout.sessions.create(
+            params={
+                "mode": "payment",
+                "success_url": payload.get("success_url") or "https://amicor-health-isf-py.onrender.com/nova/moneymaker",
+                "cancel_url": payload.get("cancel_url") or "https://amicor-health-isf-py.onrender.com/nova/moneymaker",
+                "metadata": metadata,
+                "line_items": [
+                    {
+                        "quantity": 1,
+                        "price_data": {
+                            "currency": CURRENCY,
+                            "unit_amount": int(payload.get("amount_cents") or PRICE_CENTS),
+                            "product_data": {"name": "AMICOR MoneyMaker website inspection"},
+                        },
+                    }
+                ],
+            }
+        )
+        data = self._as_dict(created)
+        data.setdefault("livemode", self.livemode)
+        return data
+
+    def retrieve_checkout_session(self, session_id: str) -> dict[str, Any]:
+        retrieved = self._client().v1.checkout.sessions.retrieve(str(session_id))
+        return self._as_dict(retrieved)
+
+    def refund_payment(self, payment_intent_id: str, *, amount_cents: int) -> dict[str, Any]:
+        if self.livemode and not live_charges_enabled():
+            raise RuntimeError("MoneyMaker LIVE refunds stay disabled until owner charge authorization.")
+        created = self._client().v1.refunds.create(
+            params={"payment_intent": payment_intent_id, "amount": int(amount_cents)}
+        )
+        return self._as_dict(created)
 
 
 def set_stripe_client_override(client: MoneyMakerStripeClient | None) -> None:
@@ -137,18 +253,22 @@ def get_stripe_client() -> MoneyMakerStripeClient:
     if _CLIENT_OVERRIDE is not None:
         return _CLIENT_OVERRIDE
     mode = payment_mode()
+    key = stripe_secret_key()
     if mode == "LIVE_BLOCKED":
         raise RuntimeError("Live Stripe keys are blocked for MoneyMaker until owner authorization.")
     if mode == "LIVE":
-        raise RuntimeError("MoneyMaker LIVE Stripe execution is not enabled in this release.")
+        return StripeApiMoneyMakerClient(api_key=key, allow_create=live_charges_enabled(), livemode=True)
     if mode == "TEST":
-        raise RuntimeError(
-            "MoneyMaker TEST Stripe API calls stay simulated until MONEYMAKER_STRIPE_TEST_API "
-            "is used with an implemented TEST adapter. Default path is simulated."
-        )
+        return StripeApiMoneyMakerClient(api_key=key, allow_create=True, livemode=False)
     if _FAKE is None:
         _FAKE = FakeMoneyMakerStripeClient()
     return _FAKE
+
+
+def simulated_completion_allowed() -> bool:
+    if _CLIENT_OVERRIDE is not None:
+        return callable(getattr(_CLIENT_OVERRIDE, "mark_paid", None))
+    return payment_mode() == "SIMULATED"
 
 
 def verify_paid_session(session: dict[str, Any], *, order_id: str, amount_cents: int) -> dict[str, Any]:
@@ -167,14 +287,17 @@ def verify_paid_session(session: dict[str, Any], *, order_id: str, amount_cents:
         errors.append("order_mismatch")
     if bool(session.get("livemode")) and not live_authorized():
         errors.append("live_session_blocked")
-    intent = str(session.get("payment_intent") or "").strip()
-    if not intent:
+    intent = session.get("payment_intent")
+    if isinstance(intent, dict):
+        intent = intent.get("id")
+    intent_id = str(intent or "").strip()
+    if not intent_id:
         errors.append("missing_payment_intent")
     return {
         "verified": not errors,
         "errors": errors,
         "session_id": session.get("id"),
-        "payment_intent_id": intent or None,
+        "payment_intent_id": intent_id or None,
         "amount_cents": int(session.get("amount_total") or 0),
         "livemode": bool(session.get("livemode")),
         "payment_mode": "LIVE" if session.get("livemode") else payment_mode(),
@@ -188,14 +311,34 @@ def verify_webhook_signature(payload: bytes, signature: str) -> dict[str, Any]:
     provided = str(signature or "").strip()
     if not provided:
         return {"ok": False, "error": "missing_signature"}
-    digest = hmac.new(secret.encode("utf-8"), payload, hashlib.sha256).hexdigest()
-    # Accept Stripe-style header values that contain the hex digest, or a raw hex digest.
-    if hmac.compare_digest(digest, provided) or digest in provided:
+    try:
+        import stripe
+
+        event = stripe.Webhook.construct_event(payload, provided, secret)
+    except Exception:
+        return {"ok": False, "error": "invalid_signature"}
+    if isinstance(event, dict):
+        parsed = event
+    else:
+        converted = getattr(event, "to_dict", lambda: {})()
+        parsed = converted if isinstance(converted, dict) else {}
+    if not parsed:
         try:
-            event = json.loads(payload.decode("utf-8"))
+            parsed = json.loads(payload.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
             return {"ok": False, "error": "invalid_json"}
-        if not isinstance(event, dict):
-            return {"ok": False, "error": "invalid_event"}
-        return {"ok": True, "event": event}
-    return {"ok": False, "error": "invalid_signature"}
+    if not isinstance(parsed, dict):
+        return {"ok": False, "error": "invalid_event"}
+    return {"ok": True, "event": parsed}
+
+
+def stripe_signature_header(payload: bytes, secret: str, *, timestamp: int | None = None) -> str:
+    """Build a Stripe-compatible signature header for tests. Never logs the secret."""
+    import hashlib
+    import hmac
+    import time
+
+    ts = int(timestamp or time.time())
+    signed = f"{ts}.".encode("utf-8") + payload
+    digest = hmac.new(secret.encode("utf-8"), signed, hashlib.sha256).hexdigest()
+    return f"t={ts},v1={digest}"

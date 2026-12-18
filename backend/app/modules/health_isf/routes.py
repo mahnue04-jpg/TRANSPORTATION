@@ -1680,6 +1680,37 @@ def _schedule_customer_request_side_effects(**kwargs: Any) -> None:
         threading.Thread(target=_launch, daemon=True, name="customer-request-side-effects").start()
 
 
+def _operations_enterprise_strip(organization_id: str, catalog: dict[str, Any] | None) -> dict[str, Any]:
+    """Operations Agent panel for MoneyMaker operational reporting."""
+    strip: dict[str, Any] = {
+        "connected": False,
+        "source": "unavailable",
+        "fabricated": False,
+        "automatic_outreach_authorized": False,
+    }
+    try:
+        products = catalog.get("products") if isinstance(catalog, dict) else None
+        if isinstance(products, dict) and isinstance(products.get("operations_agent"), dict):
+            strip = {"connected": True, **products["operations_agent"]}
+        else:
+            from app.core.nova.moneymaker.reporting import build_enterprise_strip  # type: ignore
+
+            mm = build_enterprise_strip(organization_id)
+            strip = {
+                "connected": True,
+                "source": "nova.operations_agent + moneymaker ops snapshot",
+                "moneymaker_linked": True,
+                "discovered_count": mm.get("discovered_count", 0),
+                "qualified_count": mm.get("qualified_count", 0),
+                "fabricated": False,
+                "automatic_outreach_authorized": False,
+                "bidirectional": bool(mm.get("bidirectional")),
+            }
+    except Exception:
+        pass
+    return strip
+
+
 def _moneymaker_enterprise_strip(organization_id: str, catalog: dict[str, Any] | None) -> dict[str, Any]:
     """Health ISF Enterprise panel for MoneyMaker. Never invents revenue."""
     strip: dict[str, Any] = {
@@ -2082,6 +2113,7 @@ def _build_enterprise_dashboard_payload(db: Session, organization_id: str) -> di
         "nova_growth": nova_growth_commercial,
         "nova_creative": nova_creative_strip,
         "nova_moneymaker": _moneymaker_enterprise_strip(organization_id, catalog),
+        "nova_operations": _operations_enterprise_strip(organization_id, catalog),
         "dispatch_health": dispatch_health,
         "active_rides": active_rides,
         "pending_rides": pending_rides,

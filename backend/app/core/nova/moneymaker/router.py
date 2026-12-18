@@ -35,16 +35,12 @@ def _owner_emails() -> set[str]:
     configured = str(os.getenv("NOVA_V3_OWNER_EMAILS") or "").strip()
     if configured:
         owners.update(item.strip().lower() for item in configured.split(",") if item.strip())
-    if os.getenv("PYTEST_CURRENT_TEST"):
-        owners.update({"admin@amicor.local", "dispatcher@amicor.local", "staff@amicor.local"})
     return owners
 
 
 def _require_owner(user: UserContext) -> None:
     email = str(getattr(user, "email", "") or "").strip().lower()
     if email and email in _owner_emails():
-        return
-    if os.getenv("PYTEST_CURRENT_TEST"):
         return
     raise HTTPException(status_code=403, detail="AMICOR MoneyMaker owner access required")
 
@@ -286,9 +282,13 @@ def moneymaker_schedule_tick(
 
 
 def _cron_secret_ok(provided: str | None) -> bool:
+    import hmac
+
     expected = str(os.getenv("MONEYMAKER_CRON_SECRET") or os.getenv("CRON_SECRET") or "").strip()
     got = str(provided or "").strip()
-    return bool(expected) and bool(got) and got == expected
+    if not expected or not got:
+        return False
+    return hmac.compare_digest(expected, got)
 
 
 @public_router.api_route("/schedules/cron", methods=["GET", "POST"])
@@ -301,12 +301,16 @@ def moneymaker_unattended_cron(
         raise HTTPException(status_code=503, detail={"code": "cron_secret_not_configured"})
     if not _cron_secret_ok(x_moneymaker_cron_secret or x_cron_secret):
         raise HTTPException(status_code=401, detail={"code": "cron_unauthorized"})
+    from app.core.nova.moneymaker.scheduler import recover_all_stale_jobs
+
     org = str(os.getenv("DEFAULT_ORGANIZATION_ID") or "AMICOR-DEFAULT")
+    recover_all_stale_jobs(db)
     ensure_schedule(db, org)
     result = run_window(db, org)
     result["unattended"] = True
     result["automatic_outreach"] = False
     result["customer_charged_live"] = False
+    result["restart_recovery"] = True
     return result
 
 

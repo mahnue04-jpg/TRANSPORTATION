@@ -21,7 +21,9 @@ from app.core.nova.moneymaker.payments import (
     PRICE_CENTS,
     get_stripe_client,
     live_authorized,
+    live_charges_enabled,
     payment_mode,
+    simulated_completion_allowed,
     verify_paid_session,
 )
 from app.core.nova.moneymaker.qualification import inspect_supplied_html, qualify_prospect
@@ -280,7 +282,13 @@ class MoneyMakerService:
         return payload
 
     def complete_simulated_payment(self, organization_id: str, order_id: str) -> dict[str, Any]:
-        """Mark a simulated/TEST checkout paid. Never used for LIVE charges."""
+        """Mark a simulated checkout paid. Never used for LIVE charges."""
+        if not simulated_completion_allowed():
+            raise MoneyMakerError(
+                "Simulated payment completion is available only for the simulated Stripe client.",
+                code="simulated_completion_blocked",
+                http_status=403,
+            )
         order = self._order(organization_id, order_id)
         client = get_stripe_client()
         marker = getattr(client, "mark_paid", None)
@@ -394,6 +402,8 @@ class MoneyMakerService:
         if isinstance(existing, dict) and existing.get("delivered"):
             existing["duplicate"] = True
             return existing
+        if len(html or "") > 200_000:
+            raise MoneyMakerError("Supplied HTML exceeds the inspection size limit.", code="html_too_large")
         inspection = inspect_supplied_html(url, html)
         result = {
             "order_id": order.id,
@@ -402,6 +412,12 @@ class MoneyMakerService:
             "inspection": inspection,
             "live_charge": False,
             "automatic_outreach": False,
+            "retention": {
+                "status": "queued_for_owner_review",
+                "sent": False,
+                "automatic_outreach": False,
+                "reason": "post_fulfillment_retention_requires_owner_approval",
+            },
         }
         order.fulfillment_json = _dumps(result)
         order.status = "fulfilled"
@@ -426,8 +442,15 @@ class MoneyMakerService:
             obj = {}
         result: dict[str, Any] = {"handled": False, "event_type": event_type}
         if event_type in {"checkout.session.completed", "checkout.session.async_payment_succeeded"}:
-            org = str((obj.get("metadata") or {}).get("organization_id") or "")
-            result = self.verify_payment(org, str(obj.get("id") or ""))
+            session_id = str(obj.get("id") or "")
+            order = (
+                self.db.query(NovaMoneyMakerOrder)
+                .filter(NovaMoneyMakerOrder.stripe_checkout_session_id == session_id)
+                .one_or_none()
+            )
+            if order is None:
+                raise MoneyMakerError("Checkout session is not bound to a MoneyMaker order.", code="unknown_session", http_status=404)
+            result = self.verify_payment(order.organization_id, session_id)
             result["handled"] = True
         elif event_type == "charge.refunded":
             intent = str(obj.get("payment_intent") or "")
@@ -472,6 +495,7 @@ class MoneyMakerService:
             "live_available": False,
             "stripe_mode": payment_mode(),
             "stripe_live_authorized": live_authorized(),
+            "stripe_live_charges_enabled": live_charges_enabled(),
             "mix_test_into_live": False,
         }
 
@@ -496,10 +520,26 @@ class MoneyMakerService:
             "customer_charged_live": False,
             "fabricated": False,
             "growth_catalog_connected": True,
+            "operations_agent_linked": True,
+            "retention_queued": sum(
+                1
+                for order in self.db.query(NovaMoneyMakerOrder)
+                .filter(NovaMoneyMakerOrder.organization_id == organization_id)
+                .all()
+                if isinstance(_loads(order.fulfillment_json, None), dict)
+                and (_loads(order.fulfillment_json, {}) or {}).get("retention")
+            ),
         }
         stored = store_ops_report(organization_id, report)
         strip = build_enterprise_strip(organization_id)
-        return {"stored": stored, "enterprise": strip, "central": strip, "financial": finance}
+        return {
+            "stored": stored,
+            "enterprise": strip,
+            "central": strip,
+            "operations_agent": strip,
+            "financial": finance,
+            "bidirectional": True,
+        }
 
     def status(self, organization_id: str) -> dict[str, Any]:
         prospects = (

@@ -57,16 +57,40 @@ def _save() -> None:
 _load()
 
 
+def _sanitize(value: Any, *, depth: int = 0) -> Any:
+    if depth > 4:
+        return None
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    if isinstance(value, str):
+        return value[:4000]
+    if isinstance(value, list):
+        return [_sanitize(item, depth=depth + 1) for item in value[:40]]
+    if isinstance(value, dict):
+        out: dict[str, Any] = {}
+        for idx, (key, item) in enumerate(value.items()):
+            if idx >= 64:
+                break
+            safe_key = str(key)[:80]
+            lowered = safe_key.lower()
+            if any(token in lowered for token in ("token", "secret", "password", "authorization", "api_key")):
+                continue
+            out[safe_key] = _sanitize(item, depth=depth + 1)
+        return out
+    return str(value)[:4000]
+
+
 def store_ops_report(organization_id: str, report: dict[str, Any]) -> dict[str, Any]:
     org = str(organization_id or "").strip()
     if not org:
         raise ValueError("organization_id required")
+    cleaned = _sanitize(report if isinstance(report, dict) else {})
     record = {
         "organization_id": org,
         "received_at": _utcnow(),
         "source": "nova_moneymaker",
         "durable": True,
-        "report": dict(report or {}),
+        "report": cleaned if isinstance(cleaned, dict) else {},
     }
     with _LOCK:
         _REPORTS[org] = record
@@ -116,6 +140,8 @@ def build_enterprise_strip(organization_id: str | None = None) -> dict[str, Any]
         "operations_linked": bool(ops),
         "operations_received_at": (ops or {}).get("received_at"),
         "operations": report or None,
+        "bidirectional": bool(ops),
         "commercial_sale": "OWNER_GATED",
         "growth_catalog_connected": True,
+        "operations_agent_linked": True,
     }

@@ -108,6 +108,8 @@ def test_commercial_workflow_payment_fulfillment_refund_and_reporting(db):
         html='<html><head><title>Example</title></head><body><h1>Hello</h1></body></html>',
     )
     assert delivered["delivered"] is True
+    assert delivered["retention"]["status"] == "queued_for_owner_review"
+    assert delivered["retention"]["sent"] is False
     again = service.fulfill(
         org,
         checkout["id"],
@@ -213,6 +215,7 @@ def test_webhook_duplicate_event_and_live_block(db, monkeypatch: pytest.MonkeyPa
         "livemode": False,
         "metadata": {"order_id": checkout["id"], "organization_id": org},
     }
+    fake._save()
     from app.core.nova.moneymaker.db_models import NovaMoneyMakerOrder
 
     order = db.query(NovaMoneyMakerOrder).filter(NovaMoneyMakerOrder.id == checkout["id"]).one()
@@ -231,16 +234,18 @@ def test_webhook_duplicate_event_and_live_block(db, monkeypatch: pytest.MonkeyPa
     assert second["duplicate"] is True
 
     payload = json.dumps(event).encode("utf-8")
-    digest = hmac.new(b"whsec_mm_test", payload, hashlib.sha256).hexdigest()
-    from app.core.nova.moneymaker.payments import verify_webhook_signature
+    from app.core.nova.moneymaker.payments import stripe_signature_header, verify_webhook_signature
 
-    assert verify_webhook_signature(payload, digest)["ok"] is True
+    header = stripe_signature_header(payload, "whsec_mm_test")
+    assert verify_webhook_signature(payload, header)["ok"] is True
     assert verify_webhook_signature(payload, "bad")["ok"] is False
+    raw_digest = hmac.new(b"whsec_mm_test", payload, hashlib.sha256).hexdigest()
+    assert verify_webhook_signature(payload, raw_digest)["ok"] is False
 
 
 def test_http_owner_routes_and_outreach_refusal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("NOVA_MONEYMAKER_OPS_REPORT_PATH", str(tmp_path / "mm_ops_http.json"))
-    monkeypatch.setenv("PYTEST_CURRENT_TEST", "test_http_owner_routes_and_outreach_refusal")
+    monkeypatch.setenv("NOVA_V3_OWNER_EMAILS", "owner@amicor.test")
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'http.db'}")
     clear_ops_reports_for_tests()
     set_stripe_client_override(reset_fake_client())
@@ -291,6 +296,8 @@ def test_enterprise_and_central_reports_include_moneymaker(db):
     report = commercial_products_report(None, org, limit=10)
     assert "moneymaker" in report["products"]
     assert report["products"]["moneymaker"]["fabricated"] is False
+    assert report["products"]["operations_agent"]["fabricated"] is False
+    assert report["products"]["operations_agent"]["automatic_outreach_authorized"] is False
     strip = build_financial_intelligence_strip(
         organization_id=org,
         moneymaker_ops={"report": {"verified_test_revenue_cents": 0, "refunded_cents": 0}},
@@ -299,3 +306,41 @@ def test_enterprise_and_central_reports_include_moneymaker(db):
     assert strip["moneymaker"]["live_settled_revenue_cents"] is None
     assert strip["fabricated"] is False
     assert service.status(org)["automatic_outreach_authorized"] is False
+
+
+def test_simulated_sessions_survive_process_restart(db, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    store = tmp_path / "sim_sessions.json"
+    monkeypatch.setenv("NOVA_MONEYMAKER_SIM_STORE_PATH", str(store))
+    fake = reset_fake_client()
+    set_stripe_client_override(fake)
+    service = MoneyMakerService(db)
+    org = "org-mm-restart"
+    service.discover(org)
+    qualified = service.qualify(org)
+    prospect = qualified["qualified"][0]
+    offer = service.prepare_offer(org, prospect["id"])
+    service.approve_offer(org, offer["id"])
+    service.record_inbound_authorization(org, prospect["id"], consent=True, customer_email=prospect["email"])
+    checkout = service.create_checkout(org, offer["id"])
+    service.complete_simulated_payment(org, checkout["id"])
+    # Simulate process restart: drop in-memory client and reload from disk.
+    restarted = reset_fake_client()
+    set_stripe_client_override(restarted)
+    session = restarted.retrieve_checkout_session(checkout["stripe_checkout_session_id"])
+    assert session["payment_status"] == "paid"
+    duplicate = service.verify_payment(org, checkout["stripe_checkout_session_id"])
+    assert duplicate["duplicate"] is True
+
+
+def test_live_charges_stay_disabled_when_live_key_authorized(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_live_" + "y" * 16)
+    monkeypatch.setenv("MONEYMAKER_STRIPE_LIVE_AUTHORIZED", "true")
+    monkeypatch.delenv("MONEYMAKER_STRIPE_LIVE_CHARGES_ENABLED", raising=False)
+    set_stripe_client_override(None)
+    from app.core.nova.moneymaker.payments import get_stripe_client, live_charges_enabled
+
+    assert live_charges_enabled() is False
+    client = get_stripe_client()
+    with pytest.raises(RuntimeError, match="checkout creation is disabled"):
+        client.create_checkout_session(payload={"amount_cents": 2900, "metadata": {}})
+    set_stripe_client_override(reset_fake_client())

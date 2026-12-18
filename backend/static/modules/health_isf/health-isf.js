@@ -5099,6 +5099,8 @@
       MetricCard('TEST revenue', testCents == null ? 'unverified' : ('$' + (Number(testCents) / 100).toFixed(2)), 'Verified simulated/TEST payments only; LIVE remains separate', 'ok'),
       MetricCard('LIVE settled', 'unavailable', 'LIVE settled revenue is never invented', 'ok'),
       MetricCard('Outreach', 'off', 'Automatic outreach stays refused', 'ok'),
+      MetricCard('Operations', enterprise && enterprise.nova_operations && enterprise.nova_operations.connected ? 'linked' : 'pending', 'Operations Agent reads the same MoneyMaker ops snapshot', 'ok'),
+      MetricCard('Bidirectional', mm.bidirectional ? 'yes' : 'pending', 'MoneyMaker publishes; Enterprise and Operations read back', mm.bidirectional ? 'ok' : 'warn'),
       '</div>',
       '<p class="health-summary"><a href="/nova/moneymaker" target="_blank" rel="noopener">Open MoneyMaker</a> for an authorized owner session.</p>',
       '</section>',
