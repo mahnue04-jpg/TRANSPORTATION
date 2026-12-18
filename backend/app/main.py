@@ -101,6 +101,7 @@ from app.core.nova.moneymaker.router import public_router as nova_moneymaker_pub
 from app.core.nova.moneymaker.router import router as nova_moneymaker_router  # type: ignore
 from app.core.nova.moneymaker.router import webhook_router as nova_moneymaker_webhook_router  # type: ignore
 from app.core.nova.commercial_revenue.router import router as nova_commercial_revenue_router  # type: ignore
+from app.core.nova.tax_ai.router import router as nova_tax_ai_router  # type: ignore
 from app.core.nova.signup.isolation import NovaCustomerProductGuardMiddleware  # type: ignore
 from app.core.nova.command_center_router import router as command_center_router  # type: ignore
 from app.core.nova.operational_health_router import router as health_router  # type: ignore
@@ -511,6 +512,7 @@ app.include_router(nova_moneymaker_router)
 app.include_router(nova_moneymaker_webhook_router)
 app.include_router(nova_moneymaker_public_router)
 app.include_router(nova_commercial_revenue_router)
+app.include_router(nova_tax_ai_router)
 
 # ── Health ISF module router ───────────────────────────────────────────────────
 try:
