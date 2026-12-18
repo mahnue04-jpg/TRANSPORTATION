@@ -26,6 +26,7 @@ let _sessionId    = null;
 let _identity     = null;  // { userId, email, name, role, accessToken, refreshToken, tokenExpiresAt, createdAt }
 let _isValidated  = false;
 let _refreshPromise = null;
+let _sessionGeneration = 0;
 
 // ── Helpers ──────────────────────────────────────────────────────────────
 
@@ -76,26 +77,36 @@ function purgeStorageKeys() {
   } catch (_) {}
 }
 
-function isRuntimeCompatible(identity) {
+function isRuntimeCompatible(identity, storage) {
   const runtimeHost = currentRuntimeHost();
   if (!runtimeHost) return true;
+  const store = storage || (typeof localStorage !== "undefined" ? localStorage : null);
 
   try {
-    const markerRaw = localStorage.getItem(STORAGE_KEY_RUNTIME_MARKER);
+    const markerRaw = store ? store.getItem(STORAGE_KEY_RUNTIME_MARKER) : null;
     if (markerRaw) {
       const marker = JSON.parse(markerRaw);
-      const markerHost = String(marker && marker.runtimeHost ? marker.runtimeHost : "").toLowerCase();
+      const markerHost = normalizeRuntimeHost(marker && marker.runtimeHost ? marker.runtimeHost : "");
       if (markerHost && markerHost !== runtimeHost) {
         return false;
       }
     }
   } catch (_) {}
 
-  const identityHost = String(identity && identity.runtimeHost ? identity.runtimeHost : "").toLowerCase();
+  const identityHost = normalizeRuntimeHost(identity && identity.runtimeHost ? identity.runtimeHost : "");
   if (identityHost && identityHost !== runtimeHost) {
     return false;
   }
   return true;
+}
+
+function replacementRefreshToken(payload) {
+  if (!payload || typeof payload !== "object") return "";
+  return String(payload.refresh_token || payload.refreshToken || "").trim();
+}
+
+function sessionStillCurrent(generation, sessionId) {
+  return generation === _sessionGeneration && !!_sessionId && _sessionId === sessionId && !!_identity;
 }
 
 function normalizeRole(role) {
@@ -167,9 +178,13 @@ function loadFromStorage() {
         return null;
       }
       _sessionId = parsed.id;
-      _identity = ident ? hydrateIdentity(JSON.parse(ident)) : null;
-      if (_identity && !isRuntimeCompatible(_identity)) {
+      const rawIdentity = ident ? JSON.parse(ident) : null;
+      _identity = rawIdentity ? hydrateIdentity(rawIdentity) : null;
+      if (!isRuntimeCompatible(parsed) || (rawIdentity && !isRuntimeCompatible(rawIdentity)) || (_identity && !isRuntimeCompatible(_identity))) {
         purgeStorageKeys();
+        _sessionId = null;
+        _identity = null;
+        _isValidated = false;
         emitSessionEvent("amicor:session-invalid", {
           reason: "runtime_mismatch",
         });
@@ -280,8 +295,9 @@ const AmiCorSession = {
     if (accessToken) {
       _identity.accessToken = accessToken;
     }
-    if (payload.refresh_token) {
-      _identity.refreshToken = payload.refresh_token;
+    const replacement = replacementRefreshToken(payload);
+    if (replacement) {
+      _identity.refreshToken = replacement;
     }
     const role = payload.role || payload.session_role || null;
     if (role) {
@@ -421,6 +437,14 @@ const AmiCorSession = {
     return null;
   },
 
+  /**
+   * Workspace runtime-host check for a stored session or identity record.
+   * A missing host is accepted. A stored host must match the current host.
+   */
+  runtimeCompatible(record, storage) {
+    return isRuntimeCompatible(record, storage);
+  },
+
   getRefreshToken() {
     if (_identity && _identity.refreshToken) {
       return _identity.refreshToken;
@@ -452,10 +476,14 @@ const AmiCorSession = {
   },
 
   async _refreshAccessTokenInner(force) {
-    if (!_identity || !_identity.refreshToken) return false;
+    if (!_identity || !_identity.refreshToken || !_sessionId) return false;
     if (!force && _identity.tokenExpiresAt && Date.now() < (Number(_identity.tokenExpiresAt) - ACCESS_TOKEN_REFRESH_SKEW_MS)) {
       return true;
     }
+
+    const generation = _sessionGeneration;
+    const sessionId = _sessionId;
+    const refreshToken = _identity.refreshToken;
 
     try {
       const controller = new AbortController();
@@ -465,11 +493,14 @@ const AmiCorSession = {
         res = await fetch("/api/auth/refresh", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ refresh_token: _identity.refreshToken }),
+          body: JSON.stringify({ refresh_token: refreshToken }),
           signal: controller.signal,
         });
       } finally {
         clearTimeout(timeout);
+      }
+      if (!sessionStillCurrent(generation, sessionId)) {
+        return false;
       }
       if (!res.ok) {
         if (res.status === 429 || res.status >= 500) {
@@ -484,15 +515,22 @@ const AmiCorSession = {
         return false;
       }
       const payload = await res.json();
+      if (!sessionStillCurrent(generation, sessionId)) {
+        return false;
+      }
       _identity.accessToken = payload.access_token || null;
-      if (payload.refresh_token) {
-        _identity.refreshToken = payload.refresh_token;
+      const replacement = replacementRefreshToken(payload);
+      if (replacement) {
+        _identity.refreshToken = replacement;
       }
       if (payload.role) {
         _identity.role = normalizeRole(payload.role);
       }
       const expiresIn = Number(payload.expires_in || 3600);
       _identity.tokenExpiresAt = Date.now() + (expiresIn * 1000);
+      if (!sessionStillCurrent(generation, sessionId)) {
+        return false;
+      }
       saveToStorage();
       if (force) {
         emitSessionEvent("amicor:session-recovered", {
@@ -574,6 +612,9 @@ const AmiCorSession = {
   },
 
   async logout() {
+    if ((!_identity || !_sessionId) && typeof this.restore === "function") {
+      this.restore();
+    }
     const refresh = _identity ? _identity.refreshToken : null;
     try {
       if (refresh) {
@@ -591,6 +632,7 @@ const AmiCorSession = {
    * Clear session (logout).
    */
   clear(reason) {
+    _sessionGeneration += 1;
     _sessionId = null;
     _identity = null;
     _isValidated = false;
@@ -640,6 +682,9 @@ const AmiCorSession = {
 
 if (typeof window !== "undefined") {
   window.AmiCorSession = AmiCorSession;
+}
+if (typeof global !== "undefined") {
+  global.AmiCorSession = AmiCorSession;
 }
 if (typeof module !== "undefined" && module.exports) {
   module.exports = AmiCorSession;

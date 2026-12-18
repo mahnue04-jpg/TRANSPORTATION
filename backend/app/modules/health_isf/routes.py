@@ -2183,6 +2183,12 @@ def _build_enterprise_dashboard_payload(db: Session, organization_id: str) -> di
         "software_factory": _software_factory_enterprise_strip(db, organization_id),
         "tax_ai": _tax_ai_enterprise_strip(),
         "nova_operations": _operations_enterprise_strip(organization_id, catalog),
+        "enterprise_divisions": {
+            "revenue": ["commercial_revenue", "nova_moneymaker", "nova_growth"],
+            "enterprise_management": ["nova_operations", "dispatch_health", "workflow_health"],
+            "software_and_engineering": ["software_factory", "nova_creative"],
+            "financial_intelligence": ["financial_intelligence", "tax_ai"],
+        },
         "dispatch_health": dispatch_health,
         "active_rides": active_rides,
         "pending_rides": pending_rides,

@@ -5208,6 +5208,70 @@
     ].join('');
   }
 
+  function renderFinancialIntelligenceEnterpriseStrip(enterprise) {
+    const finance = enterprise && enterprise.financial_intelligence && typeof enterprise.financial_intelligence === "object"
+      ? enterprise.financial_intelligence
+      : null;
+    if (!finance) {
+      return [
+        '<section class="enterprise-panel-block" id="financial-intelligence-enterprise-strip">',
+        '<h4>Financial intelligence</h4>',
+        '<p class="health-summary">Financial intelligence is not present on this enterprise snapshot yet.</p>',
+        '</section>',
+      ].join('');
+    }
+    const live = finance.live_settled && typeof finance.live_settled === "object" ? finance.live_settled : {};
+    const moneymaker = finance.moneymaker && typeof finance.moneymaker === "object" ? finance.moneymaker : {};
+    return [
+      '<section class="enterprise-panel-block" id="financial-intelligence-enterprise-strip">',
+      '<h4>Financial intelligence</h4>',
+      '<div class="enterprise-inline-grid">',
+      MetricCard('LIVE settled', live.available ? 'verified historical' : 'unavailable', 'New LIVE charges stay unauthorized', 'ok'),
+      MetricCard('Actual', '$' + (Number(moneymaker.actual_revenue_cents || 0) / 100).toFixed(2), 'Verified settlements only', 'ok'),
+      MetricCard('TEST', moneymaker.verified_test_revenue_cents == null ? 'unverified' : ('$' + (Number(moneymaker.verified_test_revenue_cents) / 100).toFixed(2)), 'TEST lane stays separate from actual revenue', 'ok'),
+      MetricCard('Simulated', '$' + (Number(moneymaker.simulated_revenue_cents || 0) / 100).toFixed(2), 'Simulated lane stays separate', 'ok'),
+      '</div>',
+      '</section>',
+    ].join('');
+  }
+
+  function renderEnterpriseDivision(title, body) {
+    return [
+      '<section class="enterprise-division" data-enterprise-division="' + escapeHtml(title) + '">',
+      '<h3>' + escapeHtml(title) + '</h3>',
+      body,
+      '</section>',
+    ].join('');
+  }
+
+  function renderEnterpriseDivisions(enterprise) {
+    return [
+      renderEnterpriseDivision('Revenue', [
+        renderCommercialRevenueEnterpriseStrip(enterprise),
+        renderNovaMoneyMakerEnterpriseStrip(enterprise),
+      ].join('')),
+      renderEnterpriseDivision('Enterprise Management', [
+        '<section class="enterprise-panel-block" id="enterprise-management-strip">',
+        '<h4>Enterprise Management</h4>',
+        '<div class="enterprise-inline-grid">',
+        MetricCard('Dispatch', String(enterprise.dispatch_health || 'unavailable'), 'Current dispatch posture', 'ok'),
+        MetricCard('Workflow', String(enterprise.workflow_health || 'unavailable'), 'Operational process health', 'ok'),
+        MetricCard('Operations', enterprise.nova_operations && enterprise.nova_operations.connected ? 'linked' : 'pending', 'Operations snapshot for this organization', 'ok'),
+        MetricCard('Outreach', 'off', 'Automatic outreach stays refused', 'ok'),
+        '</div>',
+        '</section>',
+      ].join('')),
+      renderEnterpriseDivision('Software and Engineering', [
+        renderSoftwareFactoryEnterpriseStrip(enterprise),
+        renderNovaCreativeEnterpriseStrip(enterprise),
+      ].join('')),
+      renderEnterpriseDivision('Financial Intelligence', [
+        renderFinancialIntelligenceEnterpriseStrip(enterprise),
+        renderTaxAiEnterpriseStrip(enterprise),
+      ].join('')),
+    ].join('');
+  }
+
   function renderDashboard() {
     const els = getEls();
     const d = state.dashboard;
@@ -5364,19 +5428,7 @@
       (!enterpriseReady ? '<p class="health-summary">Enterprise dashboard adjunct metrics are unavailable for this refresh window. Core dispatch KPIs are rendered from the local operations snapshot only.</p>' : ''),
       '<p class="health-summary">' + escapeHtml(operationalSummary) + '</p>',
       '</section>',
-      renderNovaCreativeEnterpriseStrip(
-        state.enterpriseDashboard && !state.hydration.enterpriseDashboardError ? enterprise : {}
-      ),
-      renderNovaMoneyMakerEnterpriseStrip(
-        state.enterpriseDashboard && !state.hydration.enterpriseDashboardError ? enterprise : {}
-      ),
-      renderCommercialRevenueEnterpriseStrip(
-        state.enterpriseDashboard && !state.hydration.enterpriseDashboardError ? enterprise : {}
-      ),
-      renderSoftwareFactoryEnterpriseStrip(
-        state.enterpriseDashboard && !state.hydration.enterpriseDashboardError ? enterprise : {}
-      ),
-      renderTaxAiEnterpriseStrip(
+      renderEnterpriseDivisions(
         state.enterpriseDashboard && !state.hydration.enterpriseDashboardError ? enterprise : {}
       ),
       '</div>',
