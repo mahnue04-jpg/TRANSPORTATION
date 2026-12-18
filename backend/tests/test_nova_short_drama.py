@@ -158,8 +158,8 @@ def test_drama_controls_exist_in_page():
     from pathlib import Path
     import re
     root=Path(__file__).resolve().parents[1]/'static'/'nova-creative'
-    html=(root/'index.html').read_text()
-    script=(root/'creative.js').read_text()
+    html=(root/'index.html').read_text(encoding='utf-8')
+    script=(root/'creative.js').read_text(encoding='utf-8')
     ids=set(re.findall(r'id="([^"]+)"',html))
     used=set(re.findall(r'\$\("(drama-[^"]+)"\)',script))
     assert used - {'drama-name-', 'drama-description-', 'drama-voice-', 'drama-'} <= ids

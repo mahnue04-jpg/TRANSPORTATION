@@ -258,6 +258,42 @@ def _montage_readiness(
     return checks
 
 
+def commercial_complete_allowed(metadata: dict[str, Any] | None) -> bool:
+    """Commercial-complete requires certified motion, lip sync, and cleared narration.
+
+    Free illustrated previews and GPL narration stay blocked.
+    """
+    meta = metadata or {}
+    narration = meta.get("narration") if isinstance(meta.get("narration"), dict) else {}
+    license_name = str(narration.get("license") or "")
+    if "GPL" in license_name.upper():
+        return False
+    return (
+        meta.get("pipeline") == "presenter_30s"
+        and meta.get("presenter_used") is True
+        and meta.get("presenter") is True
+        and meta.get("lip_sync") is True
+        and meta.get("render_mode") == "local_walking_commercial_30s"
+        and str(meta.get("quality_state") or "") == "OWNER_REVIEW_READY"
+        and meta.get("visual_mode") == "provider_motion"
+        and meta.get("illustrated_fallback") is False
+        and meta.get("commercial_slideshow") is False
+        and meta.get("true_ai_motion_synthesis") is True
+        and str(meta.get("license_status") or "") == "GREEN"
+        and meta.get("provider_clearance") is True
+        and narration.get("engine") == "nova-neural"
+        and license_name == "commercial-cleared"
+    )
+
+
+def providers_cleared(statuses: list[dict[str, Any]] | None) -> bool:
+    """Paid providers are cleared only when every status is explicitly cleared."""
+    rows = list(statuses or [])
+    if not rows:
+        return False
+    return all(str(row.get("status") or "").lower() == "cleared" and row.get("configured") is True for row in rows)
+
+
 def presenter_publish_ready(metadata: dict[str, Any] | None) -> bool:
     """PREVIEW_ONLY and watermarked provider output are never publish-ready."""
     meta = metadata or {}

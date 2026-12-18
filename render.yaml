@@ -30,13 +30,13 @@ services:
       - key: JWT_SECRET
         sync: false
       - key: ALLOWED_ORIGINS
-        value: https://amicor-health-isf-py.onrender.com
+        value: https://amicor-health-isf.onrender.com
       - key: AMICOR_SEED_PASSWORD
         value: Amicor123!
       - key: AMICOR_DEPLOYMENT_SYNC_KEY
         value: Amicor123!
       - key: AMICOR_PUBLIC_URL
-        value: https://amicor-health-isf-py.onrender.com
+        value: https://amicor-health-isf.onrender.com
       - key: HEALTH_ISF_AUTO_DISPATCH_ENABLED
         value: "true"
       - key: PLATFORM_OPS_DOCUMENT_STORAGE
