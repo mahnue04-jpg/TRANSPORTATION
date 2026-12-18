@@ -454,3 +454,91 @@ def test_cross_host_plan_preserves_python_growth_origin():
     text = growth.read_text(encoding="utf-8")
     assert 'DEFAULT_ENTERPRISE_API_BASE = "https://amicor-health-isf-py.onrender.com"' in text
     assert "amicor-health-isf.onrender.com" not in text.split("DEFAULT_ENTERPRISE_API_BASE", 1)[1][:180]
+
+
+def test_simulated_clients_are_isolated_between_concurrent_requests(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    import threading
+
+    from app.core.nova.moneymaker.payments import get_stripe_client
+
+    monkeypatch.setenv("NOVA_MONEYMAKER_SIM_STORE_PATH", str(tmp_path / "concurrent_sim.json"))
+    set_stripe_client_override(None)
+    results: dict[str, str] = {}
+    errors: list[str] = []
+
+    def _run(label: str) -> None:
+        try:
+            client = reset_fake_client()
+            set_stripe_client_override(client)
+            session = get_stripe_client().create_checkout_session(
+                payload={"amount_cents": 2900, "metadata": {"request": label}}
+            )
+            results[label] = str(session["id"])
+            seen = get_stripe_client().retrieve_checkout_session(session["id"])
+            assert seen["metadata"]["request"] == label
+        except Exception as exc:  # pragma: no cover - surfaced by the assertion below
+            errors.append(f"{label}:{exc}")
+        finally:
+            set_stripe_client_override(None)
+
+    threads = [threading.Thread(target=_run, args=(label,)) for label in ("alpha", "beta")]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert errors == []
+    assert results["alpha"] != results["beta"]
+    assert get_stripe_client().__class__.__name__ == "FakeMoneyMakerStripeClient"
+
+
+def test_historical_live_revenue_remains_when_live_charging_disabled(db, monkeypatch: pytest.MonkeyPatch):
+    from app.core.nova.moneymaker.db_models import NovaMoneyMakerPayment
+
+    monkeypatch.delenv("MONEYMAKER_STRIPE_LIVE_CHARGES_ENABLED", raising=False)
+    org = "org-mm-historical-live"
+    db.add(
+        NovaMoneyMakerPayment(
+            id="mmpay_livehist01",
+            organization_id=org,
+            order_id="mmord_livehist01",
+            status="verified",
+            amount_cents=2900,
+            currency="usd",
+            payment_mode="live",
+            stripe_checkout_session_id="cs_live_hist",
+            stripe_payment_intent_id="pi_live_hist",
+            refund_id=None,
+            refunded_cents=0,
+            verified_at="2026-12-01T00:00:00+00:00",
+            created_at="2026-12-01T00:00:00+00:00",
+        )
+    )
+    db.commit()
+    finance = MoneyMakerService(db).financial_snapshot(org)
+    assert finance["actual_revenue_cents"] == 2900
+    assert finance["verified_test_revenue_cents"] == 0
+    assert finance["simulated_revenue_cents"] == 0
+    assert finance["stripe_live_charges_enabled"] is False
+
+
+def test_legacy_consent_cannot_authorize_live_checkout(db, monkeypatch: pytest.MonkeyPatch):
+    from app.core.nova.moneymaker.db_models import NovaMoneyMakerProspect
+
+    service = MoneyMakerService(db)
+    org = "org-mm-legacy"
+    service.discover(org)
+    prospect = service.qualify(org)["qualified"][0]
+    offer = service.prepare_offer(org, prospect["id"])
+    service.approve_offer(org, offer["id"])
+    row = db.query(NovaMoneyMakerProspect).filter(NovaMoneyMakerProspect.id == prospect["id"]).one()
+    row.customer_authorized = True
+    row.consent_kind = "none"
+    db.commit()
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_live_" + "z" * 16)
+    monkeypatch.setenv("MONEYMAKER_STRIPE_LIVE_AUTHORIZED", "true")
+    monkeypatch.delenv("MONEYMAKER_STRIPE_LIVE_CHARGES_ENABLED", raising=False)
+    set_stripe_client_override(None)
+    with pytest.raises(MoneyMakerError) as blocked:
+        service.create_checkout(org, offer["id"])
+    assert blocked.value.code == "legacy_consent_live_blocked"
+    set_stripe_client_override(reset_fake_client())

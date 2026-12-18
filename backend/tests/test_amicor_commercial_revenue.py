@@ -206,6 +206,33 @@ def test_simulated_identity_cannot_enter_past_performance(db):
     assert list_past_performance(db, org)["verified_count"] == 0
 
 
+def test_historical_actual_lane_survives_live_charge_disable(db, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("MONEYMAKER_STRIPE_LIVE_CHARGES_ENABLED", raising=False)
+    org = "org-commercial-historical-live"
+    db.add(
+        NovaMoneyMakerPayment(
+            id="mmpay_livehist02",
+            organization_id=org,
+            order_id="mmord_livehist02",
+            status="verified",
+            amount_cents=2900,
+            currency="usd",
+            payment_mode="live",
+            stripe_checkout_session_id="cs_live_hist_2",
+            stripe_payment_intent_id="pi_live_hist_2",
+            refund_id=None,
+            refunded_cents=0,
+            verified_at="2026-12-01T00:00:00+00:00",
+            created_at="2026-12-01T00:00:00+00:00",
+        )
+    )
+    db.commit()
+    lanes = revenue_lanes(db, org)
+    assert lanes["actual_revenue_cents"] == 2900
+    assert lanes["stripe_live_charges_enabled"] is False
+    assert lanes["lanes"]["ACTUAL"]["verified_cents"] == 2900
+
+
 def test_enterprise_strip_reports_separated_lanes(db):
     org = "org-commercial-ent"
     run_simulated_conversion(db, org)

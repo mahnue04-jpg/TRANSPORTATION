@@ -34,6 +34,24 @@ def _growth_present() -> bool:
     )
 
 
+def _growth_runtime_connected(organization_id: str) -> bool:
+    try:
+        from app.core.nova.growth_enterprise_ops_report import get_ops_report
+
+        return bool(get_ops_report(organization_id))
+    except Exception:
+        return False
+
+
+def _operations_runtime_connected(organization_id: str) -> bool:
+    try:
+        from app.core.nova.moneymaker.reporting import get_ops_report
+
+        return bool(get_ops_report(organization_id))
+    except Exception:
+        return False
+
+
 def agent_board(organization_id: str) -> dict[str, Any]:
     growth = _growth_present()
     work = _module_present("app.core.nova.work_revenue")
@@ -46,26 +64,31 @@ def agent_board(organization_id: str) -> dict[str, Any]:
     )
     communications = _module_present("app.core.nova.communications")
     casting = _module_present("app.core.nova.creative_studio.casting_flags")
+    growth_connected = growth and _growth_runtime_connected(organization_id)
+    operations_connected = operations and _operations_runtime_connected(organization_id)
     rows = [
         {
             "agent_id": "growth",
             "commercial_role": "discovery_and_customer_acquisition",
             "present": growth,
-            "connected": growth,
+            "connected": growth_connected,
+            "runtime_evidence": "growth_ops_report" if growth_connected else "absent",
             "automatic_outreach_authorized": False,
         },
         {
             "agent_id": "work_revenue",
             "commercial_role": "opportunity_discovery",
             "present": work,
-            "connected": work,
+            "connected": False,
+            "runtime_evidence": "module_present_only" if work else "absent",
             "automatic_outreach_authorized": False,
         },
         {
             "agent_id": "creative_studio",
             "commercial_role": "creative_offer_and_fulfillment",
             "present": creative,
-            "connected": creative,
+            "connected": False,
+            "runtime_evidence": "module_present_only" if creative else "absent",
             "customer_price_cents": 4900,
             "automatic_outreach_authorized": False,
         },
@@ -73,14 +96,16 @@ def agent_board(organization_id: str) -> dict[str, Any]:
             "agent_id": "operations",
             "commercial_role": "fulfillment",
             "present": operations,
-            "connected": operations,
+            "connected": operations_connected,
+            "runtime_evidence": "moneymaker_ops_report" if operations_connected else "absent",
             "automatic_outreach_authorized": False,
         },
         {
             "agent_id": "receptionist",
             "commercial_role": "inbound_buyer_follow_up",
             "present": receptionist,
-            "connected": receptionist,
+            "connected": False,
+            "runtime_evidence": "module_present_only" if receptionist else "absent",
             "automatic_outreach_authorized": False,
             "live_telephony": False,
             "coordination": (
@@ -93,7 +118,8 @@ def agent_board(organization_id: str) -> dict[str, Any]:
             "agent_id": "communications",
             "commercial_role": "owner_reviewed_messages",
             "present": communications,
-            "connected": communications,
+            "connected": False,
+            "runtime_evidence": "module_present_only" if communications else "absent",
             "frozen": True,
             "automatic_outreach_authorized": False,
         },
@@ -101,7 +127,8 @@ def agent_board(organization_id: str) -> dict[str, Any]:
             "agent_id": "casting",
             "commercial_role": "casting_intake_under_creative_studio",
             "present": casting,
-            "connected": casting,
+            "connected": False,
+            "runtime_evidence": "module_present_only" if casting else "absent",
             "nested_under": "creative_studio",
             "automatic_outreach_authorized": False,
         },

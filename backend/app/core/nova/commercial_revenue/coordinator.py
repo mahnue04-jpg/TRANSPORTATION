@@ -57,10 +57,18 @@ def _growth_link(organization_id: str) -> dict[str, Any]:
 
 
 def _operations_link(organization_id: str) -> dict[str, Any]:
+    connected = False
+    try:
+        from app.core.nova.moneymaker.reporting import get_ops_report
+
+        connected = bool(get_ops_report(organization_id))
+    except Exception:
+        connected = False
     return {
         "agent": "operations",
         "role": "fulfillment",
-        "connected": True,
+        "connected": connected,
+        "runtime_evidence": "moneymaker_ops_report" if connected else "absent",
         "organization_id_present": bool(organization_id),
         "automatic_outreach_authorized": False,
     }
@@ -182,14 +190,16 @@ def snapshot(db: Session, organization_id: str) -> dict[str, Any]:
             "moneymaker": {
                 "agent": "moneymaker",
                 "role": "qualification_proposal_checkout",
-                "connected": True,
+                "connected": _operations_link(organization_id)["connected"],
+                "runtime_evidence": _operations_link(organization_id)["runtime_evidence"],
                 "payment_mode": payment_mode(),
             },
             "operations": _operations_link(organization_id),
             "work_revenue": {
                 "agent": "work_revenue",
                 "role": "opportunity_discovery",
-                "connected": True,
+                "connected": False,
+                "runtime_evidence": "query_required",
             },
             "government_monitor": government_monitoring_status(),
             "seven_agent_board": agent_board(organization_id),

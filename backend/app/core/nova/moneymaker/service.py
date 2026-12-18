@@ -270,9 +270,10 @@ class MoneyMakerService:
             raise MoneyMakerError("Owner approval is required before checkout.", code="owner_approval_required")
         prospect = self._prospect(organization_id, offer.prospect_id)
         consent_kind = str(getattr(prospect, "consent_kind", "none") or "none")
-        genuine = bool(prospect.customer_authorized) and consent_kind in {"genuine", "none"}
+        genuine = bool(prospect.customer_authorized) and consent_kind == "genuine"
+        legacy = bool(prospect.customer_authorized) and consent_kind in {"none", ""}
         simulated = consent_kind == "simulated"
-        if not genuine and not simulated:
+        if not genuine and not simulated and not legacy:
             raise MoneyMakerError(
                 "Inbound customer authorization is required before checkout.",
                 code="customer_authorization_required",
@@ -281,6 +282,12 @@ class MoneyMakerService:
             raise MoneyMakerError(
                 "Simulated consent cannot open a LIVE checkout.",
                 code="simulated_consent_live_blocked",
+                http_status=403,
+            )
+        if legacy and payment_mode() == "LIVE":
+            raise MoneyMakerError(
+                "Legacy consent cannot authorize LIVE checkout.",
+                code="legacy_consent_live_blocked",
                 http_status=403,
             )
         existing = (
@@ -550,7 +557,7 @@ class MoneyMakerService:
         for payment in verified:
             lane = classify_payment_lane(payment.payment_mode)
             lanes[lane] = lanes.get(lane, 0) + int(payment.amount_cents or 0)
-        actual_cents = lanes["ACTUAL"] if live_charges_enabled() else 0
+        actual_cents = lanes["ACTUAL"]
         return {
             "fabricated": False,
             "actual_revenue_cents": actual_cents,
@@ -561,7 +568,8 @@ class MoneyMakerService:
             "verified_payment_count": len(verified),
             "refund_count": len(refunded),
             "live_settled_revenue_cents": actual_cents if actual_cents else None,
-            "live_available": bool(live_charges_enabled()),
+            "live_available": bool(actual_cents),
+            "live_charges_enabled": bool(live_charges_enabled()),
             "stripe_mode": payment_mode(),
             "stripe_live_authorized": live_authorized(),
             "stripe_live_charges_enabled": live_charges_enabled(),

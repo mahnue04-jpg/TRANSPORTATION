@@ -86,6 +86,31 @@ def test_seven_agent_board_reports_receptionist_honestly():
     assert communications["frozen"] is True
     casting = next(row for row in board["agents"] if row["agent_id"] == "casting")
     assert casting["nested_under"] == "creative_studio"
+    growth = next(row for row in board["agents"] if row["agent_id"] == "growth")
+    operations = next(row for row in board["agents"] if row["agent_id"] == "operations")
+    assert growth["connected"] is False
+    assert operations["connected"] is False
+    assert growth["runtime_evidence"] == "absent"
+    assert operations["runtime_evidence"] == "absent"
+
+
+def test_agent_connectivity_requires_runtime_ops_evidence():
+    from app.core.nova.growth_enterprise_ops_report import store_ops_report as store_growth_ops
+    from app.core.nova.moneymaker.reporting import store_ops_report as store_mm_ops
+
+    org = "org-runtime-agents"
+    store_growth_ops(org, {"status": "ok"})
+    store_mm_ops(org, {"status": "reporting"})
+    board = agent_board(org)
+    growth = next(row for row in board["agents"] if row["agent_id"] == "growth")
+    operations = next(row for row in board["agents"] if row["agent_id"] == "operations")
+    creative = next(row for row in board["agents"] if row["agent_id"] == "creative_studio")
+    assert growth["connected"] is True
+    assert growth["runtime_evidence"] == "growth_ops_report"
+    assert operations["connected"] is True
+    assert operations["runtime_evidence"] == "moneymaker_ops_report"
+    assert creative["present"] is True
+    assert creative["connected"] is False
 
 
 def test_duplicate_opportunity_is_not_created_twice(db):

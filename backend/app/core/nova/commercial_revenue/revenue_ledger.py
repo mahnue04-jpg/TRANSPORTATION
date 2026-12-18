@@ -39,9 +39,7 @@ def sync_moneymaker_payments(db: Session, organization_id: str) -> dict[str, Any
     written = 0
     for payment in payments:
         lane = classify_lane(payment.payment_mode)
-        if lane == "ACTUAL" and not live_charges_enabled():
-            lane = "BLOCKED_LIVE"
-        counts_actual = lane == "ACTUAL" and payment.status == "verified" and live_charges_enabled()
+        counts_actual = lane == "ACTUAL" and payment.status == "verified"
         amount = 0 if payment.status == "refunded" else int(payment.amount_cents or 0)
         existing = (
             db.query(NovaCommercialRevenueEntry)
@@ -94,7 +92,7 @@ def revenue_lanes(db: Session, organization_id: str) -> dict[str, Any]:
         if row.status == "verified":
             bucket["verified_cents"] += int(row.amount_cents or 0)
             bucket["count"] += 1
-    actual_cents = lanes["ACTUAL"]["verified_cents"] if live_charges_enabled() else 0
+    actual_cents = lanes["ACTUAL"]["verified_cents"]
     return {
         "fabricated": False,
         "mix_simulated_into_actual": False,
