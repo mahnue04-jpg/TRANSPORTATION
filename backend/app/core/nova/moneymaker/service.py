@@ -1,0 +1,624 @@
+"""MoneyMaker application service: discovery through reporting."""
+
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from app.core.nova.moneymaker.db_models import (
+    NovaMoneyMakerOffer,
+    NovaMoneyMakerOrder,
+    NovaMoneyMakerPayment,
+    NovaMoneyMakerProspect,
+    NovaMoneyMakerWebhookEvent,
+)
+from app.core.nova.moneymaker.discovery import discover_prospects
+from app.core.nova.moneymaker.payments import (
+    PRICE_CENTS,
+    get_stripe_client,
+    live_authorized,
+    payment_mode,
+    verify_paid_session,
+)
+from app.core.nova.moneymaker.qualification import inspect_supplied_html, qualify_prospect
+from app.core.nova.moneymaker.reporting import build_enterprise_strip, store_ops_report
+from app.core.nova.moneymaker.schema_ensure import ensure_nova_moneymaker_schema
+
+
+class MoneyMakerError(Exception):
+    def __init__(self, message: str, *, code: str = "moneymaker_error", http_status: int = 400):
+        super().__init__(message)
+        self.code = code
+        self.http_status = http_status
+        self.message = message
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _id(prefix: str) -> str:
+    return f"{prefix}_{uuid.uuid4().hex[:12]}"
+
+
+def _dumps(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=True, default=str)
+
+
+def _loads(raw: str | None, default: Any) -> Any:
+    if not raw:
+        return default
+    try:
+        return json.loads(raw)
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return default
+
+
+class MoneyMakerService:
+    def __init__(self, db: Session):
+        self.db = db
+        ensure_nova_moneymaker_schema(db.get_bind())
+
+    def discover(self, organization_id: str, *, locality: str | None = None) -> dict[str, Any]:
+        result = discover_prospects(locality=locality)
+        stored = []
+        now = _now()
+        for row in result["discovered"]:
+            existing = (
+                self.db.query(NovaMoneyMakerProspect)
+                .filter(
+                    NovaMoneyMakerProspect.organization_id == organization_id,
+                    NovaMoneyMakerProspect.growth_prospect_id == row["growth_prospect_id"],
+                )
+                .one_or_none()
+            )
+            if existing is None:
+                existing = NovaMoneyMakerProspect(
+                    id=_id("mmp"),
+                    organization_id=organization_id,
+                    growth_prospect_id=str(row["growth_prospect_id"]),
+                    name=str(row["name"]),
+                    email=str(row["email"]),
+                    company=str(row["company"]),
+                    locality=str(row.get("locality") or ""),
+                    contact_role=str(row.get("contact_role") or ""),
+                    public_source_url=str(row.get("public_source_url") or ""),
+                    status="discovered",
+                    qualification_json="{}",
+                    customer_authorized=False,
+                    created_at=now,
+                    updated_at=now,
+                )
+                self.db.add(existing)
+            stored.append(self._prospect_dict(existing))
+        self.db.commit()
+        result["stored"] = stored
+        result["stored_count"] = len(stored)
+        return result
+
+    def qualify(self, organization_id: str) -> dict[str, Any]:
+        rows = (
+            self.db.query(NovaMoneyMakerProspect)
+            .filter(NovaMoneyMakerProspect.organization_id == organization_id)
+            .all()
+        )
+        qualified = []
+        held = []
+        now = _now()
+        for row in rows:
+            prospect = self._prospect_dict(row)
+            decision = qualify_prospect(prospect, customer_authorized=bool(row.customer_authorized))
+            row.qualification_json = _dumps(decision)
+            row.status = "qualified" if decision["status"] != "hold" else "hold"
+            row.updated_at = now
+            (qualified if row.status == "qualified" else held).append({**prospect, "qualification": decision})
+        self.db.commit()
+        return {
+            "qualified": qualified,
+            "held": held,
+            "qualified_count": len(qualified),
+            "held_count": len(held),
+            "automatic_outreach": False,
+            "fabricated": False,
+        }
+
+    def prepare_offer(self, organization_id: str, prospect_id: str) -> dict[str, Any]:
+        prospect = self._prospect(organization_id, prospect_id)
+        decision = _loads(prospect.qualification_json, {})
+        if decision.get("status") == "hold" or prospect.status == "hold":
+            raise MoneyMakerError("Prospect is on hold and cannot receive an offer.", code="prospect_hold")
+        if prospect.status not in {"qualified", "offer_prepared", "authorized"}:
+            raise MoneyMakerError("Prospect must be qualified before an offer is prepared.", code="not_qualified")
+        existing = (
+            self.db.query(NovaMoneyMakerOffer)
+            .filter(
+                NovaMoneyMakerOffer.organization_id == organization_id,
+                NovaMoneyMakerOffer.prospect_id == prospect.id,
+                NovaMoneyMakerOffer.status.in_(("prepared", "approved")),
+            )
+            .one_or_none()
+        )
+        now = _now()
+        draft = {
+            "channel": "owner_review_only",
+            "automatic_send": False,
+            "subject": f"AMICOR MoneyMaker website inspection for {prospect.company}",
+            "body": (
+                "Prepared offer for owner review. No email, SMS, or call is sent automatically. "
+                f"Public source: {prospect.public_source_url}"
+            ),
+            "price_cents": PRICE_CENTS,
+            "growth_prospect_id": prospect.growth_prospect_id,
+        }
+        if existing is None:
+            existing = NovaMoneyMakerOffer(
+                id=_id("mmo"),
+                organization_id=organization_id,
+                prospect_id=prospect.id,
+                status="prepared",
+                price_cents=PRICE_CENTS,
+                draft_json=_dumps(draft),
+                owner_approved=False,
+                outreach_sent=False,
+                created_at=now,
+                updated_at=now,
+            )
+            self.db.add(existing)
+        prospect.status = "offer_prepared"
+        prospect.updated_at = now
+        self.db.commit()
+        return self._offer_dict(existing)
+
+    def approve_offer(self, organization_id: str, offer_id: str) -> dict[str, Any]:
+        offer = self._offer(organization_id, offer_id)
+        offer.owner_approved = True
+        offer.status = "approved"
+        offer.outreach_sent = False
+        offer.updated_at = _now()
+        self.db.commit()
+        payload = self._offer_dict(offer)
+        payload["automatic_outreach"] = False
+        payload["message"] = "Offer approved for inbound checkout. No outreach was sent."
+        return payload
+
+    def refuse_automatic_outreach(self) -> dict[str, Any]:
+        return {
+            "automatic_outreach_authorized": False,
+            "sent": False,
+            "reason": "unrestricted_automatic_outreach_stays_off",
+        }
+
+    def record_inbound_authorization(
+        self,
+        organization_id: str,
+        prospect_id: str,
+        *,
+        consent: bool,
+        customer_email: str,
+    ) -> dict[str, Any]:
+        if not consent:
+            raise MoneyMakerError("Inbound customer consent is required.", code="consent_required")
+        prospect = self._prospect(organization_id, prospect_id)
+        email = str(customer_email or "").strip().lower()
+        if email != str(prospect.email).strip().lower():
+            raise MoneyMakerError(
+                "Inbound authorization email must match the verified public-directory contact.",
+                code="email_mismatch",
+            )
+        prospect.customer_authorized = True
+        prospect.status = "authorized"
+        prospect.updated_at = _now()
+        decision = qualify_prospect(self._prospect_dict(prospect), customer_authorized=True)
+        prospect.qualification_json = _dumps(decision)
+        self.db.commit()
+        return {**self._prospect_dict(prospect), "qualification": decision}
+
+    def create_checkout(self, organization_id: str, offer_id: str) -> dict[str, Any]:
+        offer = self._offer(organization_id, offer_id)
+        if not offer.owner_approved:
+            raise MoneyMakerError("Owner approval is required before checkout.", code="owner_approval_required")
+        prospect = self._prospect(organization_id, offer.prospect_id)
+        if not prospect.customer_authorized:
+            raise MoneyMakerError(
+                "Inbound customer authorization is required before checkout.",
+                code="customer_authorization_required",
+            )
+        existing = (
+            self.db.query(NovaMoneyMakerOrder)
+            .filter(
+                NovaMoneyMakerOrder.organization_id == organization_id,
+                NovaMoneyMakerOrder.offer_id == offer.id,
+                NovaMoneyMakerOrder.payment_status.in_(("unpaid", "paid")),
+            )
+            .order_by(NovaMoneyMakerOrder.created_at.desc())
+            .first()
+        )
+        if existing and existing.payment_status == "paid":
+            return self._order_dict(existing)
+        if existing and existing.stripe_checkout_session_id and existing.payment_status == "unpaid":
+            return self._order_dict(existing)
+        client = get_stripe_client()
+        order_id = _id("mmord")
+        session = client.create_checkout_session(
+            payload={
+                "amount_cents": PRICE_CENTS,
+                "currency": "usd",
+                "metadata": {
+                    "order_id": order_id,
+                    "organization_id": organization_id,
+                    "product": "amicor_moneymaker",
+                },
+            }
+        )
+        now = _now()
+        order = NovaMoneyMakerOrder(
+            id=order_id,
+            organization_id=organization_id,
+            offer_id=offer.id,
+            prospect_id=prospect.id,
+            status="checkout_open",
+            payment_status="unpaid",
+            payment_mode=payment_mode().lower(),
+            amount_cents=PRICE_CENTS,
+            currency="usd",
+            stripe_checkout_session_id=str(session.get("id")),
+            stripe_payment_intent_id=str(session.get("payment_intent") or "") or None,
+            checkout_url=str(session.get("url") or "") or None,
+            fulfillment_json="null",
+            created_at=now,
+            updated_at=now,
+        )
+        self.db.add(order)
+        self.db.commit()
+        payload = self._order_dict(order)
+        payload["live_charge"] = False
+        payload["stripe_live_authorized"] = live_authorized()
+        return payload
+
+    def complete_simulated_payment(self, organization_id: str, order_id: str) -> dict[str, Any]:
+        """Mark a simulated/TEST checkout paid. Never used for LIVE charges."""
+        order = self._order(organization_id, order_id)
+        client = get_stripe_client()
+        marker = getattr(client, "mark_paid", None)
+        if not callable(marker):
+            raise MoneyMakerError("Simulated payment completion is unavailable for this client.", code="not_simulated")
+        marker(str(order.stripe_checkout_session_id))
+        return self.verify_payment(organization_id, str(order.stripe_checkout_session_id))
+
+    def verify_payment(self, organization_id: str, session_id: str) -> dict[str, Any]:
+        order = (
+            self.db.query(NovaMoneyMakerOrder)
+            .filter(
+                NovaMoneyMakerOrder.organization_id == organization_id,
+                NovaMoneyMakerOrder.stripe_checkout_session_id == session_id,
+            )
+            .one_or_none()
+        )
+        if order is None:
+            raise MoneyMakerError("Checkout session is not bound to this organization.", code="unknown_session", http_status=404)
+        existing = (
+            self.db.query(NovaMoneyMakerPayment)
+            .filter(NovaMoneyMakerPayment.stripe_checkout_session_id == session_id)
+            .one_or_none()
+        )
+        if existing is not None:
+            payload = self._payment_dict(existing)
+            payload["duplicate"] = True
+            payload["collected_revenue_cents"] = 0 if existing.status == "refunded" else existing.amount_cents
+            return payload
+        session = get_stripe_client().retrieve_checkout_session(session_id)
+        check = verify_paid_session(session, order_id=order.id, amount_cents=order.amount_cents)
+        if not check["verified"]:
+            raise MoneyMakerError(
+                "Payment verification failed: " + ",".join(check["errors"]),
+                code="payment_unverified",
+            )
+        intent = str(check["payment_intent_id"])
+        intent_hit = (
+            self.db.query(NovaMoneyMakerPayment)
+            .filter(NovaMoneyMakerPayment.stripe_payment_intent_id == intent)
+            .one_or_none()
+        )
+        if intent_hit is not None:
+            payload = self._payment_dict(intent_hit)
+            payload["duplicate"] = True
+            return payload
+        now = _now()
+        payment = NovaMoneyMakerPayment(
+            id=_id("mmpay"),
+            organization_id=organization_id,
+            order_id=order.id,
+            status="verified",
+            amount_cents=order.amount_cents,
+            currency=order.currency,
+            payment_mode=order.payment_mode,
+            stripe_checkout_session_id=session_id,
+            stripe_payment_intent_id=intent,
+            refund_id=None,
+            refunded_cents=0,
+            verified_at=now,
+            created_at=now,
+        )
+        order.payment_status = "paid"
+        order.status = "paid"
+        order.stripe_payment_intent_id = intent
+        order.updated_at = now
+        self.db.add(payment)
+        self.db.commit()
+        payload = self._payment_dict(payment)
+        payload["duplicate"] = False
+        payload["live_settled"] = False
+        return payload
+
+    def refund_order(self, organization_id: str, order_id: str) -> dict[str, Any]:
+        order = self._order(organization_id, order_id)
+        payment = (
+            self.db.query(NovaMoneyMakerPayment)
+            .filter(
+                NovaMoneyMakerPayment.organization_id == organization_id,
+                NovaMoneyMakerPayment.order_id == order.id,
+            )
+            .one_or_none()
+        )
+        if payment is None or order.payment_status not in {"paid", "refunded"}:
+            raise MoneyMakerError("Only a verified paid order can be refunded.", code="not_paid")
+        if payment.status == "refunded" and payment.refund_id:
+            payload = self._payment_dict(payment)
+            payload["duplicate"] = True
+            return payload
+        refund = get_stripe_client().refund_payment(
+            payment.stripe_payment_intent_id,
+            amount_cents=payment.amount_cents,
+        )
+        payment.status = "refunded"
+        payment.refund_id = str(refund.get("id"))
+        payment.refunded_cents = payment.amount_cents
+        order.payment_status = "refunded"
+        order.status = "refunded"
+        order.updated_at = _now()
+        self.db.commit()
+        payload = self._payment_dict(payment)
+        payload["duplicate"] = False
+        payload["live_settled"] = False
+        return payload
+
+    def fulfill(self, organization_id: str, order_id: str, *, url: str, html: str) -> dict[str, Any]:
+        order = self._order(organization_id, order_id)
+        if order.payment_status != "paid":
+            raise MoneyMakerError("Fulfillment requires a verified payment.", code="unpaid")
+        existing = _loads(order.fulfillment_json, None)
+        if isinstance(existing, dict) and existing.get("delivered"):
+            existing["duplicate"] = True
+            return existing
+        inspection = inspect_supplied_html(url, html)
+        result = {
+            "order_id": order.id,
+            "delivered": True,
+            "duplicate": False,
+            "inspection": inspection,
+            "live_charge": False,
+            "automatic_outreach": False,
+        }
+        order.fulfillment_json = _dumps(result)
+        order.status = "fulfilled"
+        order.updated_at = _now()
+        self.db.commit()
+        return result
+
+    def process_webhook_event(self, event: dict[str, Any]) -> dict[str, Any]:
+        event_id = str(event.get("id") or "").strip()
+        event_type = str(event.get("type") or "").strip()
+        if not event_id:
+            raise MoneyMakerError("Webhook event id required.", code="missing_event_id")
+        existing = (
+            self.db.query(NovaMoneyMakerWebhookEvent)
+            .filter(NovaMoneyMakerWebhookEvent.event_id == event_id)
+            .one_or_none()
+        )
+        if existing is not None:
+            return {"duplicate": True, "event_id": event_id, "result": _loads(existing.result_json, {})}
+        obj = ((event.get("data") or {}) if isinstance(event.get("data"), dict) else {}).get("object") or {}
+        if not isinstance(obj, dict):
+            obj = {}
+        result: dict[str, Any] = {"handled": False, "event_type": event_type}
+        if event_type in {"checkout.session.completed", "checkout.session.async_payment_succeeded"}:
+            org = str((obj.get("metadata") or {}).get("organization_id") or "")
+            result = self.verify_payment(org, str(obj.get("id") or ""))
+            result["handled"] = True
+        elif event_type == "charge.refunded":
+            intent = str(obj.get("payment_intent") or "")
+            payment = (
+                self.db.query(NovaMoneyMakerPayment)
+                .filter(NovaMoneyMakerPayment.stripe_payment_intent_id == intent)
+                .one_or_none()
+            )
+            if payment is None:
+                raise MoneyMakerError("Refund event does not match a verified payment.", code="refund_unmatched")
+            result = self.refund_order(payment.organization_id, payment.order_id)
+            result["handled"] = True
+        row = NovaMoneyMakerWebhookEvent(
+            id=_id("mmwh"),
+            event_id=event_id,
+            event_type=event_type or "unknown",
+            processed_at=_now(),
+            result_json=_dumps(result),
+        )
+        self.db.add(row)
+        self.db.commit()
+        result["duplicate"] = False
+        result["event_id"] = event_id
+        return result
+
+    def financial_snapshot(self, organization_id: str) -> dict[str, Any]:
+        payments = (
+            self.db.query(NovaMoneyMakerPayment)
+            .filter(NovaMoneyMakerPayment.organization_id == organization_id)
+            .all()
+        )
+        verified = [p for p in payments if p.status == "verified"]
+        refunded = [p for p in payments if p.status == "refunded"]
+        test_cents = sum(p.amount_cents for p in verified if p.payment_mode != "live")
+        return {
+            "fabricated": False,
+            "verified_test_revenue_cents": test_cents,
+            "refunded_cents": sum(p.refunded_cents for p in refunded),
+            "verified_payment_count": len(verified),
+            "refund_count": len(refunded),
+            "live_settled_revenue_cents": None,
+            "live_available": False,
+            "stripe_mode": payment_mode(),
+            "stripe_live_authorized": live_authorized(),
+            "mix_test_into_live": False,
+        }
+
+    def publish_enterprise_report(self, organization_id: str) -> dict[str, Any]:
+        prospects = (
+            self.db.query(NovaMoneyMakerProspect)
+            .filter(NovaMoneyMakerProspect.organization_id == organization_id)
+            .all()
+        )
+        finance = self.financial_snapshot(organization_id)
+        report = {
+            "product_id": "amicor_moneymaker",
+            "status": "reporting",
+            "discovered_count": len(prospects),
+            "qualified_count": sum(1 for p in prospects if p.status in {"qualified", "offer_prepared", "authorized"}),
+            "authorized_count": sum(1 for p in prospects if p.customer_authorized),
+            "verified_test_revenue_cents": finance["verified_test_revenue_cents"],
+            "refunded_cents": finance["refunded_cents"],
+            "live_settled_revenue_cents": None,
+            "stripe_live_authorized": False,
+            "automatic_outreach_authorized": False,
+            "customer_charged_live": False,
+            "fabricated": False,
+            "growth_catalog_connected": True,
+        }
+        stored = store_ops_report(organization_id, report)
+        strip = build_enterprise_strip(organization_id)
+        return {"stored": stored, "enterprise": strip, "central": strip, "financial": finance}
+
+    def status(self, organization_id: str) -> dict[str, Any]:
+        prospects = (
+            self.db.query(NovaMoneyMakerProspect)
+            .filter(NovaMoneyMakerProspect.organization_id == organization_id)
+            .count()
+        )
+        return {
+            "product": "AMICOR MoneyMaker AI",
+            "organization_id": organization_id,
+            "prospects": prospects,
+            "financial": self.financial_snapshot(organization_id),
+            "enterprise": build_enterprise_strip(organization_id),
+            "automatic_outreach_authorized": False,
+            "stripe_live_authorized": False,
+            "payment_mode": payment_mode(),
+        }
+
+    def _prospect(self, organization_id: str, prospect_id: str) -> NovaMoneyMakerProspect:
+        row = (
+            self.db.query(NovaMoneyMakerProspect)
+            .filter(
+                NovaMoneyMakerProspect.organization_id == organization_id,
+                NovaMoneyMakerProspect.id == prospect_id,
+            )
+            .one_or_none()
+        )
+        if row is None:
+            row = (
+                self.db.query(NovaMoneyMakerProspect)
+                .filter(
+                    NovaMoneyMakerProspect.organization_id == organization_id,
+                    NovaMoneyMakerProspect.growth_prospect_id == prospect_id,
+                )
+                .one_or_none()
+            )
+        if row is None:
+            raise MoneyMakerError("Prospect not found.", code="prospect_not_found", http_status=404)
+        return row
+
+    def _offer(self, organization_id: str, offer_id: str) -> NovaMoneyMakerOffer:
+        row = (
+            self.db.query(NovaMoneyMakerOffer)
+            .filter(
+                NovaMoneyMakerOffer.organization_id == organization_id,
+                NovaMoneyMakerOffer.id == offer_id,
+            )
+            .one_or_none()
+        )
+        if row is None:
+            raise MoneyMakerError("Offer not found.", code="offer_not_found", http_status=404)
+        return row
+
+    def _order(self, organization_id: str, order_id: str) -> NovaMoneyMakerOrder:
+        row = (
+            self.db.query(NovaMoneyMakerOrder)
+            .filter(
+                NovaMoneyMakerOrder.organization_id == organization_id,
+                NovaMoneyMakerOrder.id == order_id,
+            )
+            .one_or_none()
+        )
+        if row is None:
+            raise MoneyMakerError("Order not found.", code="order_not_found", http_status=404)
+        return row
+
+    def _prospect_dict(self, row: NovaMoneyMakerProspect) -> dict[str, Any]:
+        return {
+            "id": row.id,
+            "growth_prospect_id": row.growth_prospect_id,
+            "name": row.name,
+            "email": row.email,
+            "company": row.company,
+            "locality": row.locality,
+            "contact_role": row.contact_role,
+            "public_source_url": row.public_source_url,
+            "status": row.status,
+            "customer_authorized": bool(row.customer_authorized),
+            "purchasable": row.contact_role in {"purchasing", "procurement"},
+            "qualification": _loads(row.qualification_json, {}),
+        }
+
+    def _offer_dict(self, row: NovaMoneyMakerOffer) -> dict[str, Any]:
+        return {
+            "id": row.id,
+            "prospect_id": row.prospect_id,
+            "status": row.status,
+            "price_cents": row.price_cents,
+            "owner_approved": bool(row.owner_approved),
+            "outreach_sent": bool(row.outreach_sent),
+            "draft": _loads(row.draft_json, {}),
+            "automatic_outreach": False,
+        }
+
+    def _order_dict(self, row: NovaMoneyMakerOrder) -> dict[str, Any]:
+        return {
+            "id": row.id,
+            "offer_id": row.offer_id,
+            "prospect_id": row.prospect_id,
+            "status": row.status,
+            "payment_status": row.payment_status,
+            "payment_mode": row.payment_mode,
+            "amount_cents": row.amount_cents,
+            "stripe_checkout_session_id": row.stripe_checkout_session_id,
+            "checkout_url": row.checkout_url,
+            "fulfillment": _loads(row.fulfillment_json, None),
+        }
+
+    def _payment_dict(self, row: NovaMoneyMakerPayment) -> dict[str, Any]:
+        return {
+            "id": row.id,
+            "order_id": row.order_id,
+            "status": row.status,
+            "amount_cents": row.amount_cents,
+            "payment_mode": row.payment_mode,
+            "stripe_checkout_session_id": row.stripe_checkout_session_id,
+            "stripe_payment_intent_id": row.stripe_payment_intent_id,
+            "refund_id": row.refund_id,
+            "refunded_cents": row.refunded_cents,
+            "verified_at": row.verified_at,
+            "live_settled": False,
+        }

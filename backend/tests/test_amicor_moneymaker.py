@@ -1,0 +1,301 @@
+"""AMICOR MoneyMaker commercial workflow, payments, scheduler, and reporting."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app.core.nova.moneymaker.discovery import discover_prospects, load_growth_public_catalog
+from app.core.nova.moneymaker.payments import (
+    FakeMoneyMakerStripeClient,
+    reset_fake_client,
+    set_stripe_client_override,
+    verify_paid_session,
+)
+from app.core.nova.moneymaker.reporting import clear_ops_reports_for_tests
+from app.core.nova.moneymaker.scheduler import run_window
+from app.core.nova.moneymaker.schema_ensure import ensure_nova_moneymaker_schema
+from app.core.nova.moneymaker.service import MoneyMakerError, MoneyMakerService
+from app.db.session import Base
+
+
+@pytest.fixture()
+def db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("NOVA_MONEYMAKER_OPS_REPORT_PATH", str(tmp_path / "mm_ops.json"))
+    monkeypatch.setenv("TESTING", "true")
+    monkeypatch.delenv("STRIPE_SECRET_KEY", raising=False)
+    monkeypatch.delenv("MONEYMAKER_STRIPE_LIVE_AUTHORIZED", raising=False)
+    clear_ops_reports_for_tests()
+    fake = reset_fake_client()
+    set_stripe_client_override(fake)
+    engine = create_engine(f"sqlite:///{tmp_path / 'mm.db'}")
+    Base.metadata.create_all(bind=engine)
+    ensure_nova_moneymaker_schema(engine)
+    Session = sessionmaker(bind=engine)
+    session = Session()
+    try:
+        yield session
+    finally:
+        session.close()
+        set_stripe_client_override(None)
+        clear_ops_reports_for_tests()
+
+
+def test_growth_catalog_loads_permitted_purchasing_contacts():
+    catalog = load_growth_public_catalog()
+    purchasing = [row for row in catalog if row.get("contact_role") == "purchasing"]
+    media = [row for row in catalog if row.get("contact_role") == "media"]
+    assert len(purchasing) >= 7
+    assert len(media) >= 4
+    discovered = discover_prospects(locality="global")
+    assert discovered["discovered_count"] == len(purchasing)
+    assert discovered["automatic_outreach"] is False
+    assert discovered["fabricated"] is False
+    assert all(row["public_source_url"].startswith("https://") for row in discovered["discovered"])
+
+
+def test_media_and_placeholder_contacts_are_rejected():
+    discovered = discover_prospects()
+    reasons = {reason for row in discovered["rejected"] for reason in row["reject_reasons"]}
+    assert "media_contact_not_purchasing" in reasons
+
+
+def test_commercial_workflow_payment_fulfillment_refund_and_reporting(db):
+    service = MoneyMakerService(db)
+    org = "AMICOR-DEFAULT"
+    discovered = service.discover(org)
+    assert discovered["stored_count"] >= 7
+    qualified = service.qualify(org)
+    assert qualified["qualified_count"] >= 7
+    prospect = qualified["qualified"][0]
+    offer = service.prepare_offer(org, prospect["id"])
+    assert offer["outreach_sent"] is False
+    approved = service.approve_offer(org, offer["id"])
+    assert approved["owner_approved"] is True
+    authorized = service.record_inbound_authorization(
+        org,
+        prospect["id"],
+        consent=True,
+        customer_email=prospect["email"],
+    )
+    assert authorized["customer_authorized"] is True
+    checkout = service.create_checkout(org, offer["id"])
+    assert checkout["payment_status"] == "unpaid"
+    assert checkout["live_charge"] is False
+    unpaid = service.financial_snapshot(org)
+    assert unpaid["verified_test_revenue_cents"] == 0
+    paid = service.complete_simulated_payment(org, checkout["id"])
+    assert paid["status"] == "verified"
+    assert paid["duplicate"] is False
+    duplicate = service.verify_payment(org, checkout["stripe_checkout_session_id"])
+    assert duplicate["duplicate"] is True
+    finance = service.financial_snapshot(org)
+    assert finance["verified_test_revenue_cents"] == 2900
+    assert finance["live_settled_revenue_cents"] is None
+    delivered = service.fulfill(
+        org,
+        checkout["id"],
+        url="https://example.com/",
+        html='<html><head><title>Example</title></head><body><h1>Hello</h1></body></html>',
+    )
+    assert delivered["delivered"] is True
+    again = service.fulfill(
+        org,
+        checkout["id"],
+        url="https://example.com/",
+        html="<html></html>",
+    )
+    assert again["duplicate"] is True
+    published = service.publish_enterprise_report(org)
+    assert published["enterprise"]["operations_linked"] is True
+    assert published["financial"]["verified_test_revenue_cents"] == 2900
+    refund = service.refund_order(org, checkout["id"])
+    assert refund["status"] == "refunded"
+    refund_again = service.refund_order(org, checkout["id"])
+    assert refund_again["duplicate"] is True
+    after = service.financial_snapshot(org)
+    assert after["verified_test_revenue_cents"] == 0
+    assert after["refunded_cents"] == 2900
+
+
+def test_unverified_session_cannot_create_revenue(db):
+    service = MoneyMakerService(db)
+    org = "org-mm-unpaid"
+    discovered = service.discover(org)
+    qualified = service.qualify(org)
+    prospect = qualified["qualified"][0]
+    offer = service.prepare_offer(org, prospect["id"])
+    service.approve_offer(org, offer["id"])
+    service.record_inbound_authorization(org, prospect["id"], consent=True, customer_email=prospect["email"])
+    checkout = service.create_checkout(org, offer["id"])
+    with pytest.raises(MoneyMakerError):
+        service.verify_payment(org, checkout["stripe_checkout_session_id"])
+    assert service.financial_snapshot(org)["verified_test_revenue_cents"] == 0
+    assert discovered["fabricated"] is False
+
+
+def test_verify_paid_session_rejects_amount_mismatch():
+    check = verify_paid_session(
+        {
+            "id": "cs_test_x",
+            "status": "complete",
+            "payment_status": "paid",
+            "amount_total": 1,
+            "currency": "usd",
+            "payment_intent": "pi_test_x",
+            "metadata": {"order_id": "mmord_1"},
+            "livemode": False,
+        },
+        order_id="mmord_1",
+        amount_cents=2900,
+    )
+    assert check["verified"] is False
+    assert "amount_mismatch" in check["errors"]
+
+
+def test_live_key_is_blocked(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_live_" + "x" * 16)
+    monkeypatch.delenv("MONEYMAKER_STRIPE_LIVE_AUTHORIZED", raising=False)
+    set_stripe_client_override(None)
+    from app.core.nova.moneymaker.payments import get_stripe_client
+
+    with pytest.raises(RuntimeError, match="Live Stripe"):
+        get_stripe_client()
+    set_stripe_client_override(reset_fake_client())
+
+
+def test_scheduler_duplicate_and_recovery(db):
+    org = "org-mm-sched"
+    first = run_window(db, org, window_key="mmw_test_1")
+    assert first["status"] == "succeeded"
+    assert first["duplicate"] is False
+    second = run_window(db, org, window_key="mmw_test_1")
+    assert second["duplicate"] is True
+    failed = run_window(db, org, window_key="mmw_test_fail", fail_for_tests=True)
+    assert failed["status"] == "queued"
+    assert failed["recovered_pending"] is True
+    recovered = run_window(db, org, window_key="mmw_test_fail")
+    assert recovered["status"] == "succeeded"
+    assert recovered["attempts"] == 2
+
+
+def test_webhook_duplicate_event_and_live_block(db, monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_mm_test")
+    service = MoneyMakerService(db)
+    org = "org-mm-wh"
+    service.discover(org)
+    qualified = service.qualify(org)
+    prospect = qualified["qualified"][0]
+    offer = service.prepare_offer(org, prospect["id"])
+    service.approve_offer(org, offer["id"])
+    service.record_inbound_authorization(org, prospect["id"], consent=True, customer_email=prospect["email"])
+    checkout = service.create_checkout(org, offer["id"])
+    fake = reset_fake_client()
+    # Recreate session on the active fake client used by the service.
+    set_stripe_client_override(fake)
+    # Bind the already-created order session onto the new fake client.
+    fake.sessions[checkout["stripe_checkout_session_id"]] = {
+        "id": checkout["stripe_checkout_session_id"],
+        "status": "complete",
+        "payment_status": "paid",
+        "payment_intent": "pi_test_mm_webhook",
+        "amount_total": 2900,
+        "currency": "usd",
+        "livemode": False,
+        "metadata": {"order_id": checkout["id"], "organization_id": org},
+    }
+    from app.core.nova.moneymaker.db_models import NovaMoneyMakerOrder
+
+    order = db.query(NovaMoneyMakerOrder).filter(NovaMoneyMakerOrder.id == checkout["id"]).one()
+    order.stripe_payment_intent_id = "pi_test_mm_webhook"
+    db.commit()
+
+    event = {
+        "id": "evt_mm_1",
+        "type": "checkout.session.completed",
+        "livemode": False,
+        "data": {"object": fake.sessions[checkout["stripe_checkout_session_id"]]},
+    }
+    first = service.process_webhook_event(event)
+    assert first["duplicate"] is False
+    second = service.process_webhook_event(event)
+    assert second["duplicate"] is True
+
+    payload = json.dumps(event).encode("utf-8")
+    digest = hmac.new(b"whsec_mm_test", payload, hashlib.sha256).hexdigest()
+    from app.core.nova.moneymaker.payments import verify_webhook_signature
+
+    assert verify_webhook_signature(payload, digest)["ok"] is True
+    assert verify_webhook_signature(payload, "bad")["ok"] is False
+
+
+def test_http_owner_routes_and_outreach_refusal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("NOVA_MONEYMAKER_OPS_REPORT_PATH", str(tmp_path / "mm_ops_http.json"))
+    monkeypatch.setenv("PYTEST_CURRENT_TEST", "test_http_owner_routes_and_outreach_refusal")
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'http.db'}")
+    clear_ops_reports_for_tests()
+    set_stripe_client_override(reset_fake_client())
+
+    from app.auth import UserContext, get_current_user_context
+    from app.core.nova.moneymaker.router import public_router, router
+    from app.core.nova.router import require_nova_access
+    from app.db.session import get_db
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'http.db'}")
+    ensure_nova_moneymaker_schema(engine)
+    Session = sessionmaker(bind=engine)
+
+    def _db():
+        session = Session()
+        try:
+            yield session
+        finally:
+            session.close()
+
+    app = FastAPI()
+    app.include_router(router)
+    app.include_router(public_router)
+    app.dependency_overrides[require_nova_access] = lambda: None
+    app.dependency_overrides[get_current_user_context] = lambda: UserContext(
+        user_id="owner-1",
+        email="owner@amicor.test",
+        role="admin",
+        organization_id="org-mm-http",
+    )
+    app.dependency_overrides[get_db] = _db
+    client = TestClient(app)
+    status = client.get("/api/nova/moneymaker/status")
+    assert status.status_code == 200, status.text
+    refused = client.post("/api/nova/moneymaker/outreach/automatic")
+    assert refused.status_code == 403
+    cron = client.post("/api/nova/moneymaker/schedules/cron")
+    assert cron.status_code in {401, 503}
+
+
+def test_enterprise_and_central_reports_include_moneymaker(db):
+    from app.core.nova.commercial_products import commercial_products_report
+    from app.core.nova.enterprise_financial_intelligence import build_financial_intelligence_strip
+
+    service = MoneyMakerService(db)
+    org = "org-mm-ent"
+    run_window(db, org, window_key="mmw_ent")
+    report = commercial_products_report(None, org, limit=10)
+    assert "moneymaker" in report["products"]
+    assert report["products"]["moneymaker"]["fabricated"] is False
+    strip = build_financial_intelligence_strip(
+        organization_id=org,
+        moneymaker_ops={"report": {"verified_test_revenue_cents": 0, "refunded_cents": 0}},
+    )
+    assert strip["live_settled"]["available"] is False
+    assert strip["moneymaker"]["live_settled_revenue_cents"] is None
+    assert strip["fabricated"] is False
+    assert service.status(org)["automatic_outreach_authorized"] is False

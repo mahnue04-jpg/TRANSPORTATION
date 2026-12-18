@@ -1680,6 +1680,29 @@ def _schedule_customer_request_side_effects(**kwargs: Any) -> None:
         threading.Thread(target=_launch, daemon=True, name="customer-request-side-effects").start()
 
 
+def _moneymaker_enterprise_strip(organization_id: str, catalog: dict[str, Any] | None) -> dict[str, Any]:
+    """Health ISF Enterprise panel for MoneyMaker. Never invents revenue."""
+    strip: dict[str, Any] = {
+        "connected": False,
+        "source": "unavailable",
+        "fabricated": False,
+        "stripe_live_authorized": False,
+        "automatic_outreach_authorized": False,
+        "live_settled_revenue_cents": None,
+    }
+    try:
+        from app.core.nova.moneymaker.reporting import build_enterprise_strip  # type: ignore
+
+        strip = build_enterprise_strip(organization_id)
+        products = catalog.get("products") if isinstance(catalog, dict) else None
+        if isinstance(products, dict) and isinstance(products.get("moneymaker"), dict):
+            strip = {**strip, **{k: v for k, v in products["moneymaker"].items() if k not in {"operations"}}}
+            strip["central_sync"] = True
+    except Exception:
+        pass
+    return strip
+
+
 def _build_enterprise_dashboard_payload(db: Session, organization_id: str) -> dict[str, Any]:
     snapshot = AIDispatchOrchestrationService.build_operations_snapshot(
         db,
@@ -2029,9 +2052,17 @@ def _build_enterprise_dashboard_payload(db: Session, organization_id: str) -> di
         from app.core.nova.growth_enterprise_s2s import resolve_service_org_diagnostics  # type: ignore
 
         ops_for_finance = get_ops_report(organization_id)
+        moneymaker_ops = None
+        try:
+            from app.core.nova.moneymaker.reporting import get_ops_report as get_moneymaker_ops_report  # type: ignore
+
+            moneymaker_ops = get_moneymaker_ops_report(organization_id)
+        except Exception:
+            moneymaker_ops = None
         financial_intelligence = build_financial_intelligence_strip(
             organization_id=organization_id,
             growth_ops=ops_for_finance if isinstance(ops_for_finance, dict) else None,
+            moneymaker_ops=moneymaker_ops if isinstance(moneymaker_ops, dict) else None,
         )
         production_owner = build_production_owner_integration(
             org_scope=resolve_service_org_diagnostics(db),
@@ -2050,6 +2081,7 @@ def _build_enterprise_dashboard_payload(db: Session, organization_id: str) -> di
         "financial_intelligence": financial_intelligence,
         "nova_growth": nova_growth_commercial,
         "nova_creative": nova_creative_strip,
+        "nova_moneymaker": _moneymaker_enterprise_strip(organization_id, catalog),
         "dispatch_health": dispatch_health,
         "active_rides": active_rides,
         "pending_rides": pending_rides,

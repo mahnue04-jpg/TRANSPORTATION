@@ -226,6 +226,7 @@ def commercial_products_report(
         "products": {
             "growth_agent": growth_block,
             "creative_studio": _creative_studio_product_block(organization_id),
+            "moneymaker": _moneymaker_product_block(organization_id),
             "voiceledger_pro": {
                 "source": "NOVA_NCI_REPORT_PATH (optional operator ingest)",
                 "events": vl_safe,
@@ -241,6 +242,27 @@ def commercial_products_report(
         ],
         "verified": True,
     }
+
+
+def _moneymaker_product_block(organization_id: str | None = None) -> dict[str, Any]:
+    """Central Intelligence / Enterprise strip for MoneyMaker (no new infra)."""
+    try:
+        from app.core.nova.moneymaker.reporting import build_enterprise_strip
+
+        strip = build_enterprise_strip(organization_id)
+        return {
+            **strip,
+            "billed": False,
+            "live_payments": False,
+        }
+    except Exception as exc:
+        return {
+            "source": "nova.moneymaker",
+            "status": "unavailable",
+            "error": str(exc)[:200],
+            "commercial_sale": "OWNER_GATED",
+            "fabricated": False,
+        }
 
 
 def _creative_studio_product_block(organization_id: str | None = None) -> dict[str, Any]:

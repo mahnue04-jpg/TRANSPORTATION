@@ -981,6 +981,16 @@ export default function PilotPage() {
                   ? ` · dashboard_http ${dash.enterprise_readback.probe_status}`
                   : ""}
               </p>
+              <p className="hint" data-testid="enterprise-moneymaker-readback">
+                MoneyMaker{" "}
+                {dash.enterprise_readback?.nova_moneymaker?.connected
+                  ? "linked"
+                  : "not linked"}
+                {dash.enterprise_readback?.nova_moneymaker
+                  ? ` · discovered ${dash.enterprise_readback.nova_moneymaker.discovered_count ?? 0} · qualified ${dash.enterprise_readback.nova_moneymaker.qualified_count ?? 0} · TEST revenue cents ${dash.enterprise_readback.nova_moneymaker.verified_test_revenue_cents ?? 0}`
+                  : ""}
+                {" · LIVE settled unavailable · automatic outreach off"}
+              </p>
               <p className="hint" data-testid="enterprise-token-fingerprint">
                 S2S fingerprint provided{" "}
                 <code>
