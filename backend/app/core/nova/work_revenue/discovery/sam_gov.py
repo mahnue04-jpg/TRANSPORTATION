@@ -32,7 +32,8 @@ from app.core.nova.work_revenue.discovery.base import (
 )
 
 SOURCE_ID = "sam_gov"
-API_URL = "https://api.sam.gov/opportunities/v2/search"
+# Official public Get Opportunities API (api.sam.gov host returns HTTP 404).
+API_URL = "https://sam.gov/api/prod/opportunities/v2/search"
 PUBLIC_OPP_URL = "https://sam.gov/opp/{notice_id}/view"
 _ENV_KEY = "SAM_GOV_API_KEY"
 
@@ -332,6 +333,16 @@ class SamGovDiscoverySource:
                 SOURCE_RATE_LIMITED,
                 "SAM.gov rate limited the request.",
                 retryable=True,
+                duration_ms=int((time.monotonic() - started) * 1000),
+            )
+        if response.status_code == 404:
+            return result_status(
+                self.source_id,
+                SOURCE_UNAVAILABLE,
+                "SAM.gov endpoint not found (HTTP 404). Verify API_URL uses "
+                "https://sam.gov/api/prod/opportunities/v2/search — not api.sam.gov.",
+                error_detail=redact_secret(response.text[:300], key),
+                retryable=False,
                 duration_ms=int((time.monotonic() - started) * 1000),
             )
         if response.status_code >= 400:

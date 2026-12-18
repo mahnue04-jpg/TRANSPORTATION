@@ -97,6 +97,9 @@ def readback(engine, config, period):
             str(row["outcome"]): int(row["n"]) for row in qualification_rows
         },
         "historical_requalified_updated_count": int(requalified or 0),
+        # Owner-dashboard session is not proven by sender DB readback. Leave
+        # false unless an authenticated owner GET attestation is supplied later.
         "dashboard_connected": False,
+        "live_dashboard_session_verified": False,
         "external_submission_allowed": False,
     }

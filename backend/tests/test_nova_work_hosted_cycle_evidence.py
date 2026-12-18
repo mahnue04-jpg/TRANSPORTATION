@@ -22,6 +22,10 @@ def test_build_and_emit_includes_required_fields(monkeypatch):
     monkeypatch.setenv("RENDER_GIT_COMMIT", "deadbeefcafebabe")
     monkeypatch.setenv("NOVA_V3_EXTERNAL_SUBMISSION_ENABLED", "false")
     monkeypatch.delenv("NOVA_ENTERPRISE_API_BASE", raising=False)
+    monkeypatch.setenv(
+        "NOVA_WORK_REVENUE_EVIDENCE_URL",
+        "https://nova-central-intelligence-staging.onrender.com/api/nova/work/enterprise/work-revenue-evidence",
+    )
     evidence = build_hosted_acceptance_evidence(
         cycle_result={
             "status": "STAGING_CYCLE_COMPLETED",
@@ -68,6 +72,14 @@ def test_build_and_emit_includes_required_fields(monkeypatch):
     assert evidence["duplicate_prevention"]["in_cycle_duplicate_rejections"] == 1
     assert evidence["historical_opportunity_requalification"]["reused_or_requalified_count"] == 1
     assert evidence["external_submission"]["enabled"] is False
+    conn = evidence["enterprise_connection_status"]
+    assert conn["evidence_destination_resolved"] is True
+    assert conn["enterprise_api_base_configured"] is True  # destination resolved
+    assert conn["nova_enterprise_api_base_configured"] is False
+    assert conn["nova_work_revenue_evidence_url_configured"] is True
+    assert conn["live_dashboard_session_verified"] is False
+    assert conn["dashboard_connected_flag"] is False
+    assert conn["connection_state"] == "unverified"
     line = emit_hosted_acceptance_evidence(evidence)
     parsed = json.loads(line)
     assert parsed["evidence_type"] == EVIDENCE_TYPE
