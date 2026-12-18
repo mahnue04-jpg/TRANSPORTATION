@@ -18,8 +18,16 @@ def build_enterprise_strip(db: Session, organization_id: str) -> dict[str, Any]:
     board = ((data.get("agents") or {}).get("seven_agent_board") or {})
     sales = data.get("sales_pipeline") if isinstance(data.get("sales_pipeline"), dict) else {}
     checkout = data.get("checkout_readiness") if isinstance(data.get("checkout_readiness"), dict) else {}
+    from app.core.nova.commercial_revenue.batch2 import financial_report, payment_readiness
+
+    readiness = payment_readiness()
+    finance = financial_report(db, organization_id)
     return {
         "product_id": "amicor_commercial_revenue",
+        "payment_mode": readiness.get("payment_mode"),
+        "webhook_secret_configured": bool(readiness.get("webhook_secret_configured")),
+        "net_cents": finance.get("net_cents", 0),
+        "expenses_cents": finance.get("expenses_cents", 0),
         "connected": True,
         "source": "nova.commercial_revenue + existing Growth, MoneyMaker, Operations, Work & Revenue, Creative Studio",
         "commercial_first": bool(pipeline.get("commercial_first")),
