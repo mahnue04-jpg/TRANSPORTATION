@@ -318,6 +318,9 @@ class CreativeStudioService(ShortDramaMixin):
                 "asset_generated": True,
                 "provider": "nova_ffmpeg_fallback",
                 "generation_mode": "local_image_motion_fallback",
+                "generation_class": "assembled_ken_burns_from_still",
+                "true_ai_motion_synthesis": False,
+                "lip_sync": False,
                 "duration_seconds": duration,
                 "ratio": f"{width}:{height}",
             }

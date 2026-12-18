@@ -70,6 +70,11 @@ def test_render_metadata_rejects_genuine_motion_claims(tmp_path, monkeypatch):
     assert rendered["true_ai_motion_synthesis"] is False
     assert rendered["full_body_walking"] is False
     assert rendered["lip_sync"] is False
+    assert rendered["narration"]["lip_sync"] is False
+    assert rendered["narration"]["lip_sync_method"] == "none_preview_only"
+    assert rendered["speech_complete"] is bool(rendered["pipeline_verify"]["speech_complete"]) and not bool(
+        rendered["pipeline_verify"]["speech_truncated"]
+    )
     assert rendered["preview_only"] is True
     assert rendered["acceptance_gate_genuine_walking"] == "FAIL"
     assert rendered["motion_engine"] in {
@@ -78,6 +83,41 @@ def test_render_metadata_rejects_genuine_motion_claims(tmp_path, monkeypatch):
     }
     assert "Kling" in (rendered.get("paid_motion_blocker") or "")
     assert Path(rendered["subtitle_path"]).is_file()
+
+
+def test_validation_uses_bundled_ffmpeg_when_ffprobe_is_absent(tmp_path, monkeypatch):
+    import shutil
+    import subprocess
+
+    import imageio_ffmpeg
+
+    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    dest = tmp_path / "clip.mp4"
+    subprocess.run(
+        [
+            ffmpeg, "-y",
+            "-f", "lavfi", "-i", "color=c=black:s=160x160:r=12",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=24000",
+            "-t", "1.2", "-c:v", "libx264", "-c:a", "aac", str(dest),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    real_which = shutil.which
+
+    def which(name, *args, **kwargs):
+        if name == "ffprobe":
+            return None
+        return real_which(name, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "which", which)
+    from app.core.nova.creative_studio.walking_presenter import validate_presenter_mp4
+
+    result = validate_presenter_mp4(dest, min_seconds=1.0, max_seconds=2.0)
+    assert result["checks"]["video_h264"] is True
+    assert result["checks"]["audio_aac"] is True
+    assert result["checks"]["has_audio"] is True
+    assert result["duration_seconds"] >= 1.0
 
 
 def test_guardrails_declare_preview_only_and_sales_blocked():

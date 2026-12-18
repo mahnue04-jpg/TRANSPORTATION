@@ -14,6 +14,18 @@ _AMICOR_WORD = re.compile(r"\bAMICOR\b", re.IGNORECASE)
 _AMICOR_SPOKEN_RE = re.compile(re.escape(AMICOR_SPOKEN), re.IGNORECASE)
 
 
+def _ffmpeg_bin() -> str:
+    try:
+        import imageio_ffmpeg
+
+        exe = imageio_ffmpeg.get_ffmpeg_exe()
+        if exe:
+            return str(exe)
+    except Exception:
+        pass
+    return "ffmpeg"
+
+
 def _probe_seconds(path: Path | None) -> float:
     if path is None:
         return 0.0
@@ -46,7 +58,7 @@ def _probe_seconds(path: Path | None) -> float:
         pass
     try:
         run = subprocess.run(
-            ["ffmpeg", "-hide_banner", "-i", str(target)],
+            [_ffmpeg_bin(), "-hide_banner", "-i", str(target)],
             check=False,
             capture_output=True,
             text=True,

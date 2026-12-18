@@ -373,30 +373,66 @@ def _has_audio_stream(path: Path) -> bool:
 
 
 def _ffprobe_json(path: Path) -> dict[str, Any]:
+    """Read stream metadata. Use ffprobe when installed, otherwise bundled ffmpeg."""
+    import json
+    import re
+    import shutil
+
+    probe = shutil.which("ffprobe")
+    if probe:
+        try:
+            run = subprocess.run(
+                [
+                    probe,
+                    "-v",
+                    "quiet",
+                    "-print_format",
+                    "json",
+                    "-show_format",
+                    "-show_streams",
+                    str(path),
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            if run.returncode == 0:
+                return json.loads(run.stdout or "{}")
+        except (OSError, json.JSONDecodeError, subprocess.TimeoutExpired):
+            pass
     run = subprocess.run(
-        [
-            "ffprobe",
-            "-v",
-            "quiet",
-            "-print_format",
-            "json",
-            "-show_format",
-            "-show_streams",
-            str(path),
-        ],
+        [_ffmpeg(), "-hide_banner", "-i", str(path)],
         check=False,
         capture_output=True,
         text=True,
         timeout=30,
     )
-    if run.returncode != 0:
-        return {}
-    import json
-
-    try:
-        return json.loads(run.stdout or "{}")
-    except json.JSONDecodeError:
-        return {}
+    text = (run.stderr or "") + (run.stdout or "")
+    streams: list[dict[str, Any]] = []
+    video = re.search(
+        r"Stream #\d+:\d+(?:\[[^\]]*\])?(?:\([^)]*\))?: Video: (\w+).*?,\s*(\d+)x(\d+)",
+        text,
+    )
+    if video:
+        streams.append(
+            {
+                "codec_type": "video",
+                "codec_name": video.group(1),
+                "width": int(video.group(2)),
+                "height": int(video.group(3)),
+            }
+        )
+    audio = re.search(
+        r"Stream #\d+:\d+(?:\[[^\]]*\])?(?:\([^)]*\))?: Audio: (\w+)",
+        text,
+    )
+    if audio:
+        streams.append({"codec_type": "audio", "codec_name": audio.group(1)})
+    return {
+        "streams": streams,
+        "format": {"duration": str(probe_duration_seconds(path))},
+    }
 
 
 def validate_presenter_mp4(
@@ -664,7 +700,8 @@ def synthesize_female_narration(
             "until the owner approves the voice source for public ads."
         ),
         "natural_female_voice": True,
-        "lip_sync": True,
+        "lip_sync": False,
+        "lip_sync_method": "none_preview_only",
         "rate": rate,
     }
 
@@ -1132,7 +1169,7 @@ def _render_walking_core(
         "selected_script": caption_script(original_script),
         "script_source": script_source,
         "script_trimmed": bool(script_was_trimmed),
-        "speech_complete": True,
+        "speech_complete": bool(pipeline.get("speech_complete")) and not bool(pipeline.get("speech_truncated")),
         "mobile_download_ready": bool(validation.get("ok")),
         "acceptance_gate_genuine_walking": "FAIL",
         "blocker_for_true_talking_walk": (

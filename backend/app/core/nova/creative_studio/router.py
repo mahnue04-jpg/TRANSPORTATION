@@ -279,8 +279,29 @@ _drama_lock = threading.Lock()
 _drama_workers: set[str] = set()
 
 
+def _recover_drama_jobs(service, owner_id: str, project_id: str) -> None:
+    """Close interrupted drama workers. Do not start voices, motion, or paid providers."""
+    with _drama_lock:
+        for job in service.store.list_jobs(project_id, owner_id):
+            if job.kind not in {"voice", "short_video_assembly"} or job.status not in {"QUEUED", "RUNNING"}:
+                continue
+            if job.id in _drama_workers:
+                continue
+            service._finish_job(
+                job,
+                status="ERROR",
+                message=(
+                    "Drama worker was interrupted. Completed dialogue assets are kept. "
+                    "Retry does not purchase provider credits."
+                ),
+                asset_ids=list(job.result_asset_ids or []),
+            )
+
+
 def _run_drama_background(owner_id: str, project_id: str, job_id: str, action: str):
     db = SessionLocal()
+    service = None
+    job = None
     try:
         service = get_service(db)
         job = next(row for row in service.store.list_jobs(project_id, owner_id) if row.id == job_id)
@@ -289,8 +310,22 @@ def _run_drama_background(owner_id: str, project_id: str, job_id: str, action: s
             service.generate_drama_voices(owner_id, project_id, job=job)
         else:
             service.assemble_drama(owner_id, project_id, job=job)
-    except Exception:
+    except Exception as exc:
         logger.exception("Short drama worker failed: %s", job_id)
+        if service is not None and job is not None and str(getattr(job, "status", "")) in {"QUEUED", "RUNNING"}:
+            try:
+                db.rollback()
+            except Exception:
+                pass
+            service._finish_job(
+                job,
+                status="ERROR",
+                message=(
+                    f"Short drama {action} stopped: {type(exc).__name__}. "
+                    "Completed dialogue assets are kept. No provider credits were purchased."
+                ),
+                asset_ids=list(getattr(job, "result_asset_ids", None) or []),
+            )
     finally:
         db.close()
         with _drama_lock:
@@ -522,6 +557,7 @@ def get_project(
         service = get_service(db)
         service._project_or_404(user.user_id, project_id)
         _recover_scene_jobs(service, user.user_id, project_id, background_tasks)
+        _recover_drama_jobs(service, user.user_id, project_id)
         return service.get_project(user.user_id, project_id)
     except CreativeStudioError as exc:
         _raise(exc)

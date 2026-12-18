@@ -60,6 +60,18 @@ def test_distinct_voices_resume_and_failure(drama, monkeypatch, tmp_path):
     assert len([a for a in service.store.list_assets(pid,'owner') if a.kind=='audio']) == 6
 
 
+def test_interrupted_drama_job_closes_without_starting_work(drama):
+    service, pid = drama
+    job = service._start_job('owner', pid, 'voice')
+    service._finish_job(job, status='RUNNING', message='Worker disappeared.', asset_ids=[])
+    from app.core.nova.creative_studio.router import _recover_drama_jobs
+    _recover_drama_jobs(service, 'owner', pid)
+    recovered = service.store.list_jobs(pid, 'owner')[-1]
+    assert recovered.status == 'ERROR'
+    assert 'provider credits' in recovered.message
+    assert not any(a.kind == 'audio' and a.url for a in service.store.list_assets(pid, 'owner'))
+
+
 def test_missing_media_is_not_completed_video(drama):
     service, pid = drama
     with pytest.raises(CreativeStudioError): service.assemble_drama('owner', pid)
