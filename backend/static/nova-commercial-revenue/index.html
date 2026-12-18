@@ -34,6 +34,10 @@
       <button id="readiness">Pipeline readiness</button>
       <button id="teaming">Teaming opportunities</button>
       <button id="performance">Past performance</button>
+      <button id="pay-ready">Payment readiness</button>
+      <button id="reconcile">Payment reconciliation</button>
+      <button id="vault">Past performance vault</button>
+      <button id="finance">Financial report</button>
       <button id="convert">Run simulated conversion</button>
       <button id="pipeline">Sales pipeline</button>
       <button id="offers">Offers and checkout</button>
@@ -67,6 +71,10 @@
     document.getElementById("readiness").onclick = () => call("/api/nova/commercial-revenue/pipeline/readiness");
     document.getElementById("teaming").onclick = () => call("/api/nova/commercial-revenue/teaming");
     document.getElementById("performance").onclick = () => call("/api/nova/commercial-revenue/past-performance");
+    document.getElementById("pay-ready").onclick = () => call("/api/nova/commercial-revenue/payment-readiness");
+    document.getElementById("reconcile").onclick = () => call("/api/nova/commercial-revenue/payment-reconciliation");
+    document.getElementById("vault").onclick = () => call("/api/nova/commercial-revenue/past-performance-vault");
+    document.getElementById("finance").onclick = () => call("/api/nova/commercial-revenue/financial-report");
     document.getElementById("convert").onclick = () => call("/api/nova/commercial-revenue/conversions/simulated", { method: "POST", body: "{}" });
     document.getElementById("pipeline").onclick = () => call("/api/nova/commercial-revenue/pipeline");
     document.getElementById("offers").onclick = () => call("/api/nova/commercial-revenue/offers");

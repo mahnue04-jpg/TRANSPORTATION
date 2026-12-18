@@ -13,6 +13,8 @@ from app.core.nova.commercial_revenue.db_models import (
     NovaCommercialHandoff,
     NovaCommercialOpportunity,
     NovaCommercialPastPerformance,
+    NovaCommercialDelivery,
+    NovaCommercialLifecycleTask,
     NovaCommercialProposal,
     NovaCommercialQuote,
     NovaCommercialRevenueEntry,
@@ -32,6 +34,8 @@ COMMERCIAL_REVENUE_TABLES = (
     NovaCommercialAttribution.__table__,
     NovaCommercialProposal.__table__,
     NovaCommercialTeaming.__table__,
+    NovaCommercialDelivery.__table__,
+    NovaCommercialLifecycleTask.__table__,
 )
 
 

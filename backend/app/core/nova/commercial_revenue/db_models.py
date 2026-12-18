@@ -238,3 +238,48 @@ class NovaCommercialTeaming(Base):
     status: Mapped[str] = mapped_column(String(40), nullable=False, default="tracked")
     notes: Mapped[str] = mapped_column(String(500), nullable=False, default="")
     created_at: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class NovaCommercialDelivery(Base):
+    """Durable Operations fulfillment. Duplicate delivery is refused."""
+
+    __tablename__ = "nova_commercial_deliveries"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "order_id", name="uq_commercial_delivery_order"),
+    )
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True)
+    organization_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    order_id: Mapped[str] = mapped_column(String(48), nullable=False)
+    offer_id: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(40), nullable=False, default="assigned")
+    assigned_agent: Mapped[str] = mapped_column(String(40), nullable=False, default="operations")
+    quality_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    deliverable_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    recovery_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    customer_accepted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[str] = mapped_column(String(64), nullable=False)
+    updated_at: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class NovaCommercialLifecycleTask(Base):
+    """Retention, referral, revision, or renewal owner task. Never sends outreach."""
+
+    __tablename__ = "nova_commercial_lifecycle_tasks"
+    __table_args__ = (
+        UniqueConstraint(
+            "organization_id",
+            "order_id",
+            "kind",
+            name="uq_commercial_lifecycle_task",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True)
+    organization_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    order_id: Mapped[str] = mapped_column(String(48), nullable=False)
+    kind: Mapped[str] = mapped_column(String(24), nullable=False)
+    status: Mapped[str] = mapped_column(String(40), nullable=False, default="owner_review")
+    sent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    note: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    created_at: Mapped[str] = mapped_column(String(64), nullable=False)

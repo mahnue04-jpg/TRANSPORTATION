@@ -506,6 +506,112 @@ def commercial_record_teaming(
         raise HTTPException(status_code=exc.http_status, detail={"code": exc.code, "message": exc.message}) from exc
 
 
+@router.get("/payment-readiness")
+def commercial_payment_readiness(user: UserContext = Depends(get_current_user_context)):
+    _require_owner(user)
+    from app.core.nova.commercial_revenue.batch2 import payment_readiness
+
+    return payment_readiness()
+
+
+@router.get("/payment-reconciliation")
+def commercial_payment_reconciliation(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    from app.core.nova.commercial_revenue.batch2 import reconcile_payments
+
+    return reconcile_payments(db, _org(user))
+
+
+class DeliveryIn(BaseModel):
+    offer_id: str = Field(min_length=1, max_length=80)
+    inputs: dict = Field(default_factory=dict)
+    recover: bool = False
+
+
+@router.post("/orders/{order_id}/deliver")
+def commercial_deliver_order(
+    order_id: str,
+    payload: DeliveryIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    from app.core.nova.commercial_revenue.batch2 import Batch2Error, fulfill_paid_order
+
+    try:
+        return fulfill_paid_order(
+            db,
+            _org(user),
+            order_id,
+            offer_id=payload.offer_id,
+            inputs=payload.inputs,
+            recover=payload.recover,
+        )
+    except Batch2Error as exc:
+        raise HTTPException(status_code=exc.http_status, detail={"code": exc.code, "message": exc.message}) from exc
+
+
+@router.post("/orders/{order_id}/accept")
+def commercial_accept_delivery(
+    order_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    from app.core.nova.commercial_revenue.batch2 import Batch2Error, accept_delivery
+
+    try:
+        return accept_delivery(db, _org(user), order_id, accepted=True)
+    except Batch2Error as exc:
+        raise HTTPException(status_code=exc.http_status, detail={"code": exc.code, "message": exc.message}) from exc
+
+
+class LifecycleIn(BaseModel):
+    kind: str = Field(min_length=3, max_length=24)
+    note: str = Field(default="", max_length=500)
+
+
+@router.post("/orders/{order_id}/lifecycle")
+def commercial_lifecycle_task(
+    order_id: str,
+    payload: LifecycleIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    from app.core.nova.commercial_revenue.batch2 import Batch2Error, queue_lifecycle_task
+
+    try:
+        return queue_lifecycle_task(db, _org(user), order_id, kind=payload.kind, note=payload.note)
+    except Batch2Error as exc:
+        raise HTTPException(status_code=exc.http_status, detail={"code": exc.code, "message": exc.message}) from exc
+
+
+@router.get("/past-performance-vault")
+def commercial_past_performance_vault(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    from app.core.nova.commercial_revenue.batch2 import past_performance_vault
+
+    return past_performance_vault(db, _org(user))
+
+
+@router.get("/financial-report")
+def commercial_financial_report(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    from app.core.nova.commercial_revenue.batch2 import financial_report
+
+    return financial_report(db, _org(user))
+
+
 @router.get("/enterprise-status")
 def commercial_enterprise_status(
     user: UserContext = Depends(get_current_user_context),
