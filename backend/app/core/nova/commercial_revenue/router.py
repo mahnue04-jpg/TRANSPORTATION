@@ -312,6 +312,67 @@ def commercial_refuse_outreach(user: UserContext = Depends(get_current_user_cont
     )
 
 
+@router.get("/discovery")
+def commercial_discovery(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    from app.core.nova.commercial_revenue.market_discovery import discover_commercial_opportunities
+
+    return discover_commercial_opportunities(db=db, organization_id=_org(user))
+
+
+class DiscoveryEvaluateIn(BaseModel):
+    title: str = Field(min_length=1, max_length=240)
+    description: str = Field(default="", max_length=2000)
+    category: str = Field(default="", max_length=80)
+    source: str = Field(default="owner_supplied", max_length=80)
+    source_url: str = Field(default="", max_length=800)
+    availability: str = Field(default="unverified", max_length=80)
+    compensation_cents: int | None = None
+    eligibility: str = Field(default="", max_length=500)
+    deadline: str | None = None
+    deliverables: list[str] = Field(default_factory=list)
+    estimated_execution_cost_cents: int = 0
+    qualification_score: int = 0
+    deliverable: bool | None = None
+    market: str = Field(default="", max_length=80)
+
+
+@router.post("/discovery/evaluate")
+def commercial_discovery_evaluate(
+    payload: DiscoveryEvaluateIn,
+    user: UserContext = Depends(get_current_user_context),
+):
+    _require_owner(user)
+    from app.core.nova.commercial_revenue.market_discovery import evaluate_opportunity
+
+    return evaluate_opportunity(payload.model_dump())
+
+
+@router.get("/intelligence")
+def commercial_intelligence(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    from app.core.nova.commercial_revenue.intelligence import build_commercial_intelligence
+
+    return build_commercial_intelligence(db, _org(user))
+
+
+@router.get("/acquisition")
+def commercial_acquisition(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    from app.core.nova.commercial_revenue.acquisition import acquisition_snapshot
+
+    return acquisition_snapshot(db, _org(user))
+
+
 @router.get("/enterprise-status")
 def commercial_enterprise_status(
     user: UserContext = Depends(get_current_user_context),

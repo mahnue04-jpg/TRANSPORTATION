@@ -55,6 +55,30 @@ Simulated and TEST completions are not a paying customer.
 - Simulated commercial conversion uses an isolated simulated prospect and does not mark genuine customer fulfillment.
 - Refunds remove the settlement from actual revenue, keep the refunded amount, and a second refund returns the existing refund.
 
+## Commercial discovery, intelligence, and acquisition
+
+Added on this branch after `fcee8377`:
+
+- Owner-gated opportunity discovery across the existing offer catalog, stored Work & Revenue records, and Growth public-directory buyer leads.
+- Every accepted opportunity records source, availability, compensation when disclosed, eligibility, deadline, deliverables, estimated execution cost, and qualification score.
+- Application fees, fraud signals, unsupported mandatory qualifications, and work AMICOR cannot deliver are rejected.
+- Realistic first-customer offers rank ahead of large contracts with lower acceptance probability.
+- Commercial intelligence uses catalog prices, stored records, and verified revenue lanes. External competitor prices and market statistics are omitted unless later verified from a permitted public source.
+- Acquisition distinguishes prospective customers, consented contacts, active negotiations, and paying customers. Proposals are prepared for owner-reviewed delivery. Automatic outreach stays off.
+- MoneyMaker, commercial revenue, and Work & Revenue owner pages have accurate titles and descriptions.
+
+## Release and rollback
+
+PR #720 is not merged and not deployed. Canonical production remains `20e576375f038d03348e5e2952ccba527f4b8aa6` on `https://amicor-health-isf.onrender.com`. Growth and website origin remain `https://amicor-health-isf-py.onrender.com` at `90c75a4251867cc9ca4dd61118e43c04782bd5ca`.
+
+If a later authorized deploy of this branch fails acceptance:
+
+1. Keep Stripe LIVE flags and automatic outreach off.
+2. Roll canonical Render back to `20e576375f038d03348e5e2952ccba527f4b8aa6`, the current successful MoneyMaker production commit after PR #719.
+3. Do not deploy or rename `amicor-health-isf-py`.
+4. Do not rotate existing secrets.
+5. Previous pre-#719 checkpoint `ec23b5014fb3b55b0d2a11d67d2edb48d375f4ad` remains the earlier rollback record if production is later moved past the current MoneyMaker release.
+
 ## Release acceptance checklist
 
 Not accepted for production until Saye and Sherita record each item.
