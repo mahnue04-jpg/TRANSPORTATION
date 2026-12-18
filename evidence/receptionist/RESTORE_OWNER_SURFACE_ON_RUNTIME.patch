@@ -1,0 +1,87 @@
+From: AMICOR receptionist restore evidence
+Subject: Restore owner HTML + auth on slim receptionist runtime (h799)
+
+Apply on tip `9a4a41bff6aa` (branch `fix/rose-garden-controlled-voice-window`)
+before Manual Deploy to existing `nova-receptionist-staging-h799`.
+
+Does NOT enable REAL_VOICE, SMS, calendar writes, or new Render resources.
+Does NOT target Health ISF production.
+
+---
+ backend/app/receptionist_runtime.py | 55 +++++++++++++++++++++++++++++++++++++
+ 1 file changed, 55 insertions(+)
+
+diff --git a/backend/app/receptionist_runtime.py b/backend/app/receptionist_runtime.py
+index 9a4a41bf..RESTORE000 100644
+--- a/backend/app/receptionist_runtime.py
++++ b/backend/app/receptionist_runtime.py
+@@ -16,8 +16,10 @@ import threading
+ import time
+ from contextlib import asynccontextmanager
+ from urllib.parse import parse_qs
+ 
+ from fastapi import FastAPI, Request, WebSocket
+-from fastapi.responses import JSONResponse, PlainTextResponse
++from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
++from fastapi.staticfiles import StaticFiles
+ 
+ from app.receptionist_gate import set_voice_runtime_ready, voice_runtime_ready
+ from app.receptionist_signature import (
+@@ -132,6 +134,59 @@ async def lifespan(_app: FastAPI):
+ 
+ app = FastAPI(title="AMICOR Nova Receptionist", lifespan=lifespan)
+ 
+ 
++# ---------------------------------------------------------------------------
++# Owner surface restore (HTML + auth)
++#
++# The dedicated runtime intentionally avoids importing the full AMICOR platform
++# so the port can bind quickly. That also dropped:
++#   - /nova/growth owner UI
++#   - /static/* assets (including nova-growth + branding)
++#   - /api/auth/login and /api/auth/me required by growth.js
++#
++# Growth Agent voice/calendar APIs still require a Bearer token via
++# get_current_user_context. Without auth routes, the simulator/status APIs are
++# reachable only with a pre-minted JWT and the owner UI cannot sign in.
++#
++# Mount auth + static only. Keep REAL_VOICE hard-off. Do not open outbound
++# messaging or purchase infrastructure here.
++# ---------------------------------------------------------------------------
++_STATIC_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "static"))
++
++
++def _mount_owner_surface() -> None:
++    """Idempotent owner UI + auth mounts for existing paid staging."""
++    if getattr(app.state, "owner_surface_mounted", False):
++        return
++    # Auth: password login + /me. Still requires SECRET_KEY/JWT_SECRET + DB users.
++    from app.auth import router as auth_router
++
++    app.include_router(auth_router)
++    if os.path.isdir(_STATIC_DIR):
++        app.mount("/static", StaticFiles(directory=_STATIC_DIR), name="static")
++
++    @app.get("/nova/growth")
++    @app.get("/nova/growth-agent")
++    def serve_nova_growth_agent():
++        page = os.path.join(_STATIC_DIR, "nova-growth", "index.html")
++        if not os.path.isfile(page):
++            return JSONResponse({"detail": "Growth owner UI missing from image"}, status_code=404)
++        return FileResponse(page, media_type="text/html")
++
++    app.state.owner_surface_mounted = True
++    print("[receptionist-runtime] owner surface mounted (auth + /nova/growth + /static)", flush=True)
++
++
++try:
++    _mount_owner_surface()
++except Exception:
++    # Fail open for health/webhook boot; owner UI stays unrestored and probes will show blockers.
++    logger.exception("owner surface mount failed; voice fallback path unchanged")
++    print("[receptionist-runtime] owner surface mount failed", flush=True)
++
++
+ @app.get("/api/health/live")
+ @app.get("/api/health/readiness")
+ def health_live() -> JSONResponse:
