@@ -1,0 +1,69 @@
+{
+  "notice": "SYNTHETIC FIXTURES ONLY. These are not real people, SSNs, addresses, or tax returns.",
+  "tax_year": 2026,
+  "taxpayers": [
+    {
+      "taxpayer_id": "SYN-TAXPAYER-001",
+      "ssn": "000-00-0001",
+      "display_name": "Synthetic Taxpayer Alpha",
+      "address": "100 SYNTHETIC TEST WAY, EXAMPLE CITY, MN 00000",
+      "filing_status": "single",
+      "tax_year": 2026,
+      "form_id": "foundation_1040_single_standard_deduction",
+      "adjusted_gross_income_cents": 4000000,
+      "itemizing": false,
+      "age_65_or_older": false,
+      "blind": false,
+      "claimed_as_dependent": false,
+      "synthetic": true,
+      "real_person": false,
+      "expected": {
+        "standard_deduction_cents": 1610000,
+        "taxable_income_cents": 2390000,
+        "simplified_income_tax_cents": 262000
+      }
+    },
+    {
+      "taxpayer_id": "SYN-TAXPAYER-002",
+      "ssn": "000-00-0002",
+      "display_name": "Synthetic Taxpayer Bravo",
+      "address": "200 EXAMPLE FIXTURE ROAD, SYNTHETIC VILLAGE, MN 00000",
+      "filing_status": "single",
+      "tax_year": 2026,
+      "form_id": "foundation_1040_single_standard_deduction",
+      "adjusted_gross_income_cents": 1610000,
+      "itemizing": false,
+      "age_65_or_older": false,
+      "blind": false,
+      "claimed_as_dependent": false,
+      "synthetic": true,
+      "real_person": false,
+      "expected": {
+        "standard_deduction_cents": 1610000,
+        "taxable_income_cents": 0,
+        "simplified_income_tax_cents": 0
+      }
+    },
+    {
+      "taxpayer_id": "SYN-TAXPAYER-003",
+      "ssn": "000-00-0003",
+      "display_name": "Synthetic Taxpayer Charlie",
+      "address": "300 SYNTHETIC EXAMPLE LANE, SAMPLE TOWN, MN 00000",
+      "filing_status": "single",
+      "tax_year": 2026,
+      "form_id": "foundation_1040_single_standard_deduction",
+      "adjusted_gross_income_cents": 7000000,
+      "itemizing": false,
+      "age_65_or_older": false,
+      "blind": false,
+      "claimed_as_dependent": false,
+      "synthetic": true,
+      "real_person": false,
+      "expected": {
+        "standard_deduction_cents": 1610000,
+        "taxable_income_cents": 5390000,
+        "simplified_income_tax_cents": 657000
+      }
+    }
+  ]
+}

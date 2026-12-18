@@ -1,0 +1,25 @@
+{
+  "notice": "Versioned table snapshot for Tax AI foundation. Calculator loads the Python module; this file is the fixture-driven record.",
+  "tables": [
+    {
+      "tax_year": 2026,
+      "verified": true,
+      "verification_status": "verified_official_irs",
+      "filing_status": "single",
+      "standard_deduction_dollars": 16100,
+      "standard_deduction_cents": 1610000,
+      "sources": [
+        "https://www.irs.gov/pub/irs-drop/rp-25-32.pdf",
+        "https://www.irs.gov/irb/2025-45_IRB",
+        "https://www.irs.gov/newsroom/working-families-tax-cuts-individuals-and-workers"
+      ]
+    },
+    {
+      "tax_year": 2025,
+      "verified": false,
+      "verification_status": "unverified_table",
+      "blocker": "unverified_table",
+      "reason": "Foundation calculator does not implement 2025 tables."
+    }
+  ]
+}
