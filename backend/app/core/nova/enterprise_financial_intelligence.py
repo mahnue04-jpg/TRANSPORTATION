@@ -80,13 +80,32 @@ def build_financial_intelligence_strip(
         )
         if isinstance(inner_mm, dict):
             mm_report = inner_mm
+    historical_actual = mm_report.get("live_settled_revenue_cents")
+    if historical_actual is None:
+        historical_actual = mm_report.get("actual_revenue_cents")
+    try:
+        historical_actual_cents = int(historical_actual) if historical_actual is not None else 0
+    except (TypeError, ValueError):
+        historical_actual_cents = 0
+    if historical_actual_cents > 0:
+        live_settled = {
+            "available": True,
+            "mode": "LIVE",
+            "status": "historical_verified_settlement",
+            "settled_revenue_usd": historical_actual_cents / 100,
+            "new_live_charges_authorized": False,
+            "note": (
+                "Verified historical LIVE settlements stay visible when new LIVE charges "
+                "are not authorized. This strip does not create charges."
+            ),
+        }
     moneymaker_lane = {
         "mode": "SEPARATED",
         "actual_revenue_cents": mm_report.get("actual_revenue_cents", 0) or 0,
         "verified_test_revenue_cents": mm_report.get("verified_test_revenue_cents"),
         "simulated_revenue_cents": mm_report.get("simulated_revenue_cents", 0) or 0,
         "refunded_cents": mm_report.get("refunded_cents"),
-        "live_settled_revenue_cents": None,
+        "live_settled_revenue_cents": historical_actual_cents if historical_actual_cents > 0 else None,
         "ops_report_present": bool(mm_report),
         "mix_simulated_into_test": False,
         "mix_test_into_actual": False,

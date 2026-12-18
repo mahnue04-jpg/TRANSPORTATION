@@ -84,7 +84,8 @@ def _opportunity_dict(row: NovaCommercialOpportunity, *, duplicate: bool = False
         "need_summary": row.need_summary,
         "inbound_consent": bool(row.inbound_consent),
         "consent_kind": str(getattr(row, "consent_kind", "none") or "none"),
-        "genuine_customer_record": str(getattr(row, "consent_kind", "none") or "none") == "genuine",
+        "genuine_customer_record": bool(row.inbound_consent)
+        and str(getattr(row, "consent_kind", "none") or "none") == "genuine",
         "payment_lane": row.payment_lane or None,
         "amount_cents": int(row.amount_cents or 0),
         "duplicate": duplicate,

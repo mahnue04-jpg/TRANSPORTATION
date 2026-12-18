@@ -89,6 +89,8 @@ def test_simulated_conversion_does_not_create_actual_revenue_or_past_performance
     assert result["live_charge"] is False
     assert result["automatic_outreach"] is False
     assert result["fulfillment_delivered"] is True
+    assert result["genuine_customer_fulfillment"] is False
+    assert result["simulated_fulfillment"] is True
     assert result["past_performance_created"] is False
     assert result["actual_revenue_cents"] == 0
     assert result["simulated_revenue_cents"] == 2900
@@ -108,7 +110,10 @@ def test_simulated_conversion_does_not_create_actual_revenue_or_past_performance
     assert snap["agents"]["government_monitor"]["preserved"] is True
     assert snap["stripe_live_authorized"] is False
     ranked = pipeline_items(db, org)
-    assert ranked[0]["sector"] == "private_sector"
+    simulated = next(row for row in ranked if row["id"] == result["prospect_id"])
+    government = next(row for row in ranked if row["sector"] == "government")
+    assert simulated["priority_bucket"] == "simulated_or_test"
+    assert int(government["priority"]) < int(simulated["priority"])
     assert any(row["sector"] == "government" for row in ranked)
 
 

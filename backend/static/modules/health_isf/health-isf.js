@@ -5139,7 +5139,7 @@
       MetricCard('Sales opportunities', formatNumber(cr.sales_opportunity_count || 0), 'Deduplicated commercial pipeline records', 'ok'),
       MetricCard('Open follow-ups', formatNumber(cr.open_follow_ups || 0), 'Owner tasks only; automatic outreach stays off', 'ok'),
       MetricCard('Quotes', formatNumber(cr.quote_count || 0), 'Catalog quotations; LIVE charges stay off', 'ok'),
-      MetricCard('Seven agents', formatNumber(cr.seven_agent_present_count || 0) + ' present', cr.receptionist_runtime_present ? 'Receptionist runtime present' : 'Receptionist runtime absent; follow-up stays an owner task', cr.receptionist_runtime_present ? 'ok' : 'warn'),
+      MetricCard('Seven agents', formatNumber(cr.seven_agent_present_count || 0) + ' present', formatNumber(cr.seven_agent_connected_count || 0) + ' verified connected; presence is not connectivity', 'ok'),
       MetricCard('Government monitor', cr.government_monitoring_preserved ? 'preserved' : 'check', 'SAM.gov and Minnesota OSP monitoring stays available; this strip does not fetch', cr.government_monitoring_preserved ? 'ok' : 'warn'),
       MetricCard('Actual revenue', '$' + (actual / 100).toFixed(2), 'Verified LIVE settlements only; simulated and TEST stay separate', 'ok'),
       MetricCard('TEST revenue', '$' + (test / 100).toFixed(2), 'Stripe TEST lane, excluded from actual revenue', 'ok'),

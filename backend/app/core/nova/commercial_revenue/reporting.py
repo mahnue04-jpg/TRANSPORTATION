@@ -29,6 +29,7 @@ def build_enterprise_strip(db: Session, organization_id: str) -> dict[str, Any]:
         "quote_count": sales.get("quote_count", 0),
         "fulfillment_count": sales.get("fulfillment_count", 0),
         "seven_agent_present_count": board.get("present_count", 0),
+        "seven_agent_connected_count": board.get("connected_count", 0),
         "receptionist_runtime_present": bool(board.get("receptionist_runtime_present")),
         "creative_studio_coordinated": bool(board.get("creative_studio_coordinated")),
         "checkout_live_charges_placed": bool(checkout.get("live_charges_placed")),

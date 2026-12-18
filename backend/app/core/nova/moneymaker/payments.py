@@ -45,6 +45,7 @@ _CLIENT_OVERRIDE: ContextVar[MoneyMakerStripeClient | None] = ContextVar(
 )
 _FAKE: "FakeMoneyMakerStripeClient | None" = None
 _FAKE_LOCK = threading.Lock()
+_SIM_STORE_LOCK = threading.Lock()
 
 
 def _truthy(name: str) -> bool:
@@ -124,53 +125,55 @@ class FakeMoneyMakerStripeClient:
 
     def _load(self) -> None:
         path = _sim_store_path()
-        try:
-            if not path.is_file():
+        with _SIM_STORE_LOCK:
+            try:
+                if not path.is_file():
+                    return
+                data = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    sessions = data.get("sessions")
+                    refunds = data.get("refunds")
+                    if isinstance(sessions, dict):
+                        self.sessions = {str(k): v for k, v in sessions.items() if isinstance(v, dict)}
+                    if isinstance(refunds, dict):
+                        self.refunds = {str(k): v for k, v in refunds.items() if isinstance(v, dict)}
+            except (OSError, json.JSONDecodeError, TypeError, ValueError):
                 return
-            data = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                sessions = data.get("sessions")
-                refunds = data.get("refunds")
-                if isinstance(sessions, dict):
-                    self.sessions = {str(k): v for k, v in sessions.items() if isinstance(v, dict)}
-                if isinstance(refunds, dict):
-                    self.refunds = {str(k): v for k, v in refunds.items() if isinstance(v, dict)}
-        except (OSError, json.JSONDecodeError, TypeError, ValueError):
-            return
 
     def _save(self) -> None:
         path = _sim_store_path()
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            disk_sessions: dict[str, dict[str, Any]] = {}
-            disk_refunds: dict[str, dict[str, Any]] = {}
-            if path.is_file():
-                try:
-                    data = json.loads(path.read_text(encoding="utf-8"))
-                    if isinstance(data, dict):
-                        if isinstance(data.get("sessions"), dict):
-                            disk_sessions = {
-                                str(k): v for k, v in data["sessions"].items() if isinstance(v, dict)
-                            }
-                        if isinstance(data.get("refunds"), dict):
-                            disk_refunds = {
-                                str(k): v for k, v in data["refunds"].items() if isinstance(v, dict)
-                            }
-                except (OSError, json.JSONDecodeError, TypeError, ValueError):
-                    disk_sessions = {}
-                    disk_refunds = {}
-            disk_sessions.update(self.sessions)
-            disk_refunds.update(self.refunds)
-            self.sessions = disk_sessions
-            self.refunds = disk_refunds
-            tmp = path.with_suffix(path.suffix + ".tmp")
-            tmp.write_text(
-                json.dumps({"sessions": self.sessions, "refunds": self.refunds}, separators=(",", ":")),
-                encoding="utf-8",
-            )
-            tmp.replace(path)
-        except OSError:
-            return
+        with _SIM_STORE_LOCK:
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                disk_sessions: dict[str, dict[str, Any]] = {}
+                disk_refunds: dict[str, dict[str, Any]] = {}
+                if path.is_file():
+                    try:
+                        data = json.loads(path.read_text(encoding="utf-8"))
+                        if isinstance(data, dict):
+                            if isinstance(data.get("sessions"), dict):
+                                disk_sessions = {
+                                    str(k): v for k, v in data["sessions"].items() if isinstance(v, dict)
+                                }
+                            if isinstance(data.get("refunds"), dict):
+                                disk_refunds = {
+                                    str(k): v for k, v in data["refunds"].items() if isinstance(v, dict)
+                                }
+                    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+                        disk_sessions = {}
+                        disk_refunds = {}
+                disk_sessions.update(self.sessions)
+                disk_refunds.update(self.refunds)
+                self.sessions = disk_sessions
+                self.refunds = disk_refunds
+                tmp = path.with_suffix(path.suffix + ".tmp")
+                tmp.write_text(
+                    json.dumps({"sessions": self.sessions, "refunds": self.refunds}, separators=(",", ":")),
+                    encoding="utf-8",
+                )
+                tmp.replace(path)
+            except OSError:
+                return
 
     def create_checkout_session(self, *, payload: dict[str, Any]) -> dict[str, Any]:
         session_id = f"cs_test_mm_{uuid.uuid4().hex[:16]}"
@@ -310,7 +313,28 @@ def reset_fake_client() -> FakeMoneyMakerStripeClient:
     return FakeMoneyMakerStripeClient()
 
 
-def get_stripe_client() -> MoneyMakerStripeClient:
+def current_stripe_client_override() -> MoneyMakerStripeClient | None:
+    return _CLIENT_OVERRIDE.get()
+
+
+def request_stripe_client() -> MoneyMakerStripeClient | None:
+    """Return the client for one request or service call.
+
+    A context override wins. Simulated mode gets a fresh client so concurrent
+    requests do not share process override state. TEST and LIVE clients are
+    created only when a payment call needs them.
+    """
+    override = _CLIENT_OVERRIDE.get()
+    if override is not None:
+        return override
+    if payment_mode() == "SIMULATED":
+        return FakeMoneyMakerStripeClient()
+    return None
+
+
+def get_stripe_client(client: MoneyMakerStripeClient | None = None) -> MoneyMakerStripeClient:
+    if client is not None:
+        return client
     global _FAKE
     override = _CLIENT_OVERRIDE.get()
     if override is not None:
@@ -329,10 +353,10 @@ def get_stripe_client() -> MoneyMakerStripeClient:
         return _FAKE
 
 
-def simulated_completion_allowed() -> bool:
-    override = _CLIENT_OVERRIDE.get()
-    if override is not None:
-        return callable(getattr(override, "mark_paid", None))
+def simulated_completion_allowed(client: MoneyMakerStripeClient | None = None) -> bool:
+    active = client if client is not None else _CLIENT_OVERRIDE.get()
+    if active is not None:
+        return callable(getattr(active, "mark_paid", None))
     return payment_mode() == "SIMULATED"
 
 

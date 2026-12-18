@@ -19,9 +19,9 @@ from app.core.nova.commercial_revenue.policy import directive_policy, is_governm
 from app.core.nova.commercial_revenue.revenue_ledger import revenue_lanes
 from app.core.nova.commercial_revenue.schema_ensure import ensure_nova_commercial_revenue_schema
 from app.core.nova.moneymaker.db_models import NovaMoneyMakerOffer, NovaMoneyMakerOrder, NovaMoneyMakerProspect
-from app.core.nova.moneymaker.payments import payment_mode, reset_fake_client, set_stripe_client_override
+from app.core.nova.moneymaker.payments import payment_mode, reset_fake_client
 from app.core.nova.moneymaker.schema_ensure import ensure_nova_moneymaker_schema
-from app.core.nova.moneymaker.service import MoneyMakerError, MoneyMakerService
+from app.core.nova.moneymaker.service import MoneyMakerError, MoneyMakerService, classify_consent
 
 
 class CommercialRevenueError(Exception):
@@ -51,6 +51,7 @@ def _growth_link(organization_id: str) -> dict[str, Any]:
         "agent": "growth",
         "role": "customer_acquisition",
         "connected": bool(ops),
+        "connection_status": "verified" if ops else "unverified",
         "automatic_outreach_authorized": False,
         "enterprise_path": "/api/enterprise/dashboard",
     }
@@ -68,6 +69,7 @@ def _operations_link(organization_id: str) -> dict[str, Any]:
         "agent": "operations",
         "role": "fulfillment",
         "connected": connected,
+        "connection_status": "verified" if connected else "unverified",
         "runtime_evidence": "moneymaker_ops_report" if connected else "absent",
         "organization_id_present": bool(organization_id),
         "automatic_outreach_authorized": False,
@@ -148,7 +150,7 @@ def pipeline_items(db: Session, organization_id: str) -> list[dict[str, Any]]:
                 "source_product": "moneymaker",
                 "monitoring_only": False,
                 "revenue_lane": (order.payment_mode or "").upper() if order is not None else None,
-                "customer_authorized": bool(prospect.customer_authorized),
+                "customer_authorized": classify_consent(prospect) == "genuine",
             }
         )
     items.extend(_work_revenue_items(db, organization_id))
@@ -176,11 +178,15 @@ def snapshot(db: Session, organization_id: str) -> dict[str, Any]:
     performance = list_past_performance(db, organization_id)
     private_items = [row for row in ranked if row.get("sector") == "private_sector"]
     government_items = [row for row in ranked if row.get("sector") == "government"]
-    first_private = next((row for row in ranked if row.get("sector") == "private_sector"), None)
     first_government = next((row for row in ranked if row.get("sector") == "government"), None)
+    genuine_private = [
+        row
+        for row in ranked
+        if row.get("sector") == "private_sector" and row.get("priority_bucket") != "simulated_or_test"
+    ]
     commercial_ahead = True
-    if first_private and first_government:
-        commercial_ahead = int(first_private["priority"]) < int(first_government["priority"])
+    if genuine_private and first_government:
+        commercial_ahead = int(genuine_private[0]["priority"]) < int(first_government["priority"])
     return {
         "product": "amicor_commercial_revenue",
         "organization_id": organization_id,
@@ -191,6 +197,7 @@ def snapshot(db: Session, organization_id: str) -> dict[str, Any]:
                 "agent": "moneymaker",
                 "role": "qualification_proposal_checkout",
                 "connected": _operations_link(organization_id)["connected"],
+                "connection_status": _operations_link(organization_id)["connection_status"],
                 "runtime_evidence": _operations_link(organization_id)["runtime_evidence"],
                 "payment_mode": payment_mode(),
             },
@@ -199,6 +206,7 @@ def snapshot(db: Session, organization_id: str) -> dict[str, Any]:
                 "agent": "work_revenue",
                 "role": "opportunity_discovery",
                 "connected": False,
+                "connection_status": "unverified",
                 "runtime_evidence": "query_required",
             },
             "government_monitor": government_monitoring_status(),
@@ -235,15 +243,11 @@ def run_simulated_conversion(db: Session, organization_id: str) -> dict[str, Any
             code="live_mode_blocked",
             http_status=403,
         )
-    # Keep this conversion on the simulated client even if a TEST key is present.
-    set_stripe_client_override(reset_fake_client())
-    service = MoneyMakerService(db)
+    # Isolated simulated client and prospect for this conversion only.
+    simulated_client = reset_fake_client()
+    service = MoneyMakerService(db, stripe_client=simulated_client)
     try:
-        discovered = service.discover(organization_id, locality="global")
-        qualified = service.qualify(organization_id)
-        if not qualified.get("qualified"):
-            raise CommercialRevenueError("No qualified private-sector prospect is available.", code="no_qualified_prospect")
-        prospect = qualified["qualified"][0]
+        prospect = service.ensure_simulated_prospect(organization_id)
         offer = service.prepare_offer(organization_id, prospect["id"])
         service.approve_offer(organization_id, offer["id"])
         service.record_simulated_authorization(
@@ -265,8 +269,6 @@ def run_simulated_conversion(db: Session, organization_id: str) -> dict[str, Any
         published = service.publish_enterprise_report(organization_id)
     except MoneyMakerError as exc:
         raise CommercialRevenueError(exc.message, code=exc.code, http_status=exc.http_status) from exc
-    finally:
-        set_stripe_client_override(None)
 
     lanes = revenue_lanes(db, organization_id)
     performance = list_past_performance(db, organization_id)
@@ -275,13 +277,15 @@ def run_simulated_conversion(db: Session, organization_id: str) -> dict[str, Any
         "simulated": True,
         "live_charge": False,
         "automatic_outreach": False,
-        "discovered_count": discovered.get("discovered_count", 0),
         "prospect_id": prospect["id"],
         "offer_id": offer["id"],
         "order_id": checkout["id"],
         "payment_status": paid.get("status"),
         "payment_lane": recorded_lane,
         "fulfillment_delivered": bool(fulfilled.get("delivered")),
+        "genuine_customer_fulfillment": bool(fulfilled.get("genuine_customer_fulfillment")),
+        "simulated_fulfillment": bool(fulfilled.get("simulated_fulfillment")),
+        "discovered_count": 0,
         "enterprise_published": bool(published.get("bidirectional")),
         "actual_revenue_cents": lanes["actual_revenue_cents"],
         "simulated_revenue_cents": lanes["simulated_revenue_cents"],

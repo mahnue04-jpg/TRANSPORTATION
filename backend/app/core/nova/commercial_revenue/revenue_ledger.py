@@ -13,10 +13,9 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.core.nova.commercial_revenue.db_models import NovaCommercialRevenueEntry
-from app.core.nova.commercial_revenue.policy import classify_lane
 from app.core.nova.commercial_revenue.schema_ensure import ensure_nova_commercial_revenue_schema
 from app.core.nova.moneymaker.db_models import NovaMoneyMakerPayment
-from app.core.nova.moneymaker.payments import live_charges_enabled
+from app.core.nova.moneymaker.payments import classify_payment_lane, live_charges_enabled
 from app.core.nova.moneymaker.schema_ensure import ensure_nova_moneymaker_schema
 
 
@@ -38,7 +37,7 @@ def sync_moneymaker_payments(db: Session, organization_id: str) -> dict[str, Any
     )
     written = 0
     for payment in payments:
-        lane = classify_lane(payment.payment_mode)
+        lane = classify_payment_lane(payment.payment_mode)
         counts_actual = lane == "ACTUAL" and payment.status == "verified"
         amount = 0 if payment.status == "refunded" else int(payment.amount_cents or 0)
         existing = (
@@ -98,7 +97,16 @@ def revenue_lanes(db: Session, organization_id: str) -> dict[str, Any]:
         "mix_simulated_into_actual": False,
         "mix_test_into_actual": False,
         "actual_revenue_cents": actual_cents,
-        "actual_available": bool(live_charges_enabled()),
+        "actual_available": actual_cents > 0,
+        "new_live_charges_authorized": bool(live_charges_enabled()),
+        "refunded_count": sum(1 for row in rows if row.status == "refunded"),
+        "actual_refunded_cents": sum(
+            int(payment.refunded_cents or 0)
+            for payment in db.query(NovaMoneyMakerPayment)
+            .filter(NovaMoneyMakerPayment.organization_id == organization_id)
+            .all()
+            if payment.status == "refunded" and classify_payment_lane(payment.payment_mode) == "ACTUAL"
+        ),
         "test_revenue_cents": lanes["TEST"]["verified_cents"],
         "simulated_revenue_cents": lanes["SIMULATED"]["verified_cents"],
         "blocked_live_cents": lanes["BLOCKED_LIVE"]["verified_cents"],

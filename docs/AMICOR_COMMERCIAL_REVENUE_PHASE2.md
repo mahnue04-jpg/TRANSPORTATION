@@ -46,6 +46,30 @@ Saye and Sherita must independently review this branch and record approval for e
 
 Simulated and TEST completions are not a paying customer.
 
+## Independent review corrections
+
+- Simulated Stripe clients are bound to a service instance or request context. Concurrent conversions do not share a process-wide override. MoneyMaker HTTP requests create their own simulated client.
+- Verified historical LIVE settlements stay in the ACTUAL lane when new LIVE charges are not authorized. Charge permission is reported separately. The Enterprise financial strip reports a historical settlement only from a verified MoneyMaker ops total and still does not authorize new charges.
+- LIVE checkout requires consent kind `genuine`. Legacy authorized rows with consent kind `none` are `legacy_unverified` and are not treated as genuine.
+- Agent `connected` is true only with runtime evidence for that organization. Without that evidence the status is `unverified` or `unknown`.
+- Simulated commercial conversion uses an isolated simulated prospect and does not mark genuine customer fulfillment.
+- Refunds remove the settlement from actual revenue, keep the refunded amount, and a second refund returns the existing refund.
+
+## Release acceptance checklist
+
+Not accepted for production until Saye and Sherita record each item.
+
+1. Review commit evidence on PR #720.
+2. Confirm commercial, MoneyMaker, Growth S2S, and financial-intelligence regressions.
+3. Confirm frozen Nova Core, Delivery, and Freight paths are unchanged.
+4. Confirm both production origins: MoneyMaker `https://amicor-health-isf.onrender.com`, Growth `https://amicor-health-isf-py.onrender.com`.
+5. Confirm LIVE charge flags remain off.
+6. Confirm automatic outreach remains off.
+7. Separate approval for merge.
+8. Separate approval for production deploy.
+9. Separate approval before any first LIVE charge.
+10. Separate approval before any outbound buyer contact.
+
 ## Production blocker corrections
 
 - MoneyMaker checkout success and cancellation URLs use `https://amicor-health-isf.onrender.com/nova/moneymaker`.
