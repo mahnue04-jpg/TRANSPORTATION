@@ -279,6 +279,24 @@ _drama_lock = threading.Lock()
 _drama_workers: set[str] = set()
 
 
+def _recover_walking_preview_jobs(service, owner_id: str, project_id: str) -> None:
+    """Close interrupted free preview encodes. Do not start a new render or a paid provider."""
+    for job in service.store.list_jobs(project_id, owner_id):
+        if not str(job.kind or "").startswith("walking_commercial_"):
+            continue
+        if job.status not in {"QUEUED", "RUNNING"}:
+            continue
+        service._finish_job(
+            job,
+            status="ERROR",
+            message=(
+                "Walking preview worker was interrupted. Completed media files are kept. "
+                "Retry does not purchase provider credits."
+            ),
+            asset_ids=list(job.result_asset_ids or []),
+        )
+
+
 def _recover_drama_jobs(service, owner_id: str, project_id: str) -> None:
     """Close interrupted drama workers. Do not start voices, motion, or paid providers."""
     with _drama_lock:
@@ -558,6 +576,7 @@ def get_project(
         service._project_or_404(user.user_id, project_id)
         _recover_scene_jobs(service, user.user_id, project_id, background_tasks)
         _recover_drama_jobs(service, user.user_id, project_id)
+        _recover_walking_preview_jobs(service, user.user_id, project_id)
         return service.get_project(user.user_id, project_id)
     except CreativeStudioError as exc:
         _raise(exc)
