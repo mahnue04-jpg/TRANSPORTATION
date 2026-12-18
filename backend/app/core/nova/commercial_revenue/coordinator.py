@@ -9,9 +9,12 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from app.core.nova.commercial_revenue.agents import agent_board
+from app.core.nova.commercial_revenue.catalog import checkout_readiness, customer_offers
 from app.core.nova.commercial_revenue.db_models import NovaCommercialConversionRun
 from app.core.nova.commercial_revenue.government_monitor import government_monitoring_status
 from app.core.nova.commercial_revenue.past_performance import list_past_performance
+from app.core.nova.commercial_revenue.pipeline import list_pipeline
 from app.core.nova.commercial_revenue.policy import directive_policy, is_government_source, rank_pipeline
 from app.core.nova.commercial_revenue.revenue_ledger import revenue_lanes
 from app.core.nova.commercial_revenue.schema_ensure import ensure_nova_commercial_revenue_schema
@@ -189,6 +192,7 @@ def snapshot(db: Session, organization_id: str) -> dict[str, Any]:
                 "connected": True,
             },
             "government_monitor": government_monitoring_status(),
+            "seven_agent_board": agent_board(organization_id),
         },
         "pipeline": {
             "ranked": ranked[:40],
@@ -196,6 +200,9 @@ def snapshot(db: Session, organization_id: str) -> dict[str, Any]:
             "government_monitoring_count": len(government_items),
             "commercial_first": commercial_ahead or not government_items,
         },
+        "sales_pipeline": list_pipeline(db, organization_id),
+        "customer_offers": customer_offers(),
+        "checkout_readiness": checkout_readiness(),
         "revenue": lanes,
         "past_performance": {
             "verified_count": performance["verified_count"],
