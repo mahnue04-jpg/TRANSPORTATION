@@ -19,9 +19,11 @@ from app.core.nova.moneymaker.db_models import (
 from app.core.nova.moneymaker.discovery import discover_prospects
 from app.core.nova.moneymaker.payments import (
     PRICE_CENTS,
+    classify_payment_lane,
     get_stripe_client,
     live_authorized,
     live_charges_enabled,
+    moneymaker_checkout_urls,
     payment_mode,
     simulated_completion_allowed,
     verify_paid_session,
@@ -37,6 +39,20 @@ class MoneyMakerError(Exception):
         self.code = code
         self.http_status = http_status
         self.message = message
+
+
+def classify_consent(prospect: NovaMoneyMakerProspect) -> str:
+    """Classify stored consent. Legacy authorized rows are never treated as genuine."""
+    kind = str(getattr(prospect, "consent_kind", "none") or "none").strip().lower() or "none"
+    if kind == "genuine" and bool(prospect.customer_authorized):
+        return "genuine"
+    if kind == "simulated":
+        return "simulated"
+    if bool(prospect.customer_authorized) and kind in {"none", "legacy", "legacy_unverified"}:
+        return "legacy_unverified"
+    if kind == "genuine":
+        return "legacy_unverified"
+    return "none"
 
 
 def _now() -> str:
@@ -61,9 +77,13 @@ def _loads(raw: str | None, default: Any) -> Any:
 
 
 class MoneyMakerService:
-    def __init__(self, db: Session):
+    def __init__(self, db: Session, *, stripe_client: Any | None = None):
         self.db = db
+        self._stripe_client = stripe_client
         ensure_nova_moneymaker_schema(db.get_bind())
+
+    def _client(self) -> Any:
+        return get_stripe_client(self._stripe_client)
 
     def discover(self, organization_id: str, *, locality: str | None = None) -> dict[str, Any]:
         result = discover_prospects(locality=locality)
@@ -92,6 +112,7 @@ class MoneyMakerService:
                     status="discovered",
                     qualification_json="{}",
                     customer_authorized=False,
+                    consent_kind="none",
                     created_at=now,
                     updated_at=now,
                 )
@@ -113,7 +134,10 @@ class MoneyMakerService:
         now = _now()
         for row in rows:
             prospect = self._prospect_dict(row)
-            decision = qualify_prospect(prospect, customer_authorized=bool(row.customer_authorized))
+            decision = qualify_prospect(
+                prospect,
+                customer_authorized=bool(prospect.get("customer_authorized")),
+            )
             row.qualification_json = _dumps(decision)
             row.status = "qualified" if decision["status"] != "hold" else "hold"
             row.updated_at = now
@@ -127,6 +151,59 @@ class MoneyMakerService:
             "automatic_outreach": False,
             "fabricated": False,
         }
+
+    def ensure_simulated_prospect(self, organization_id: str) -> dict[str, Any]:
+        """Create or reuse an isolated simulated prospect. Never selects a genuine buyer."""
+        marker = f"simulated-commercial-{organization_id}"
+        existing = (
+            self.db.query(NovaMoneyMakerProspect)
+            .filter(
+                NovaMoneyMakerProspect.organization_id == organization_id,
+                NovaMoneyMakerProspect.growth_prospect_id == marker,
+            )
+            .one_or_none()
+        )
+        now = _now()
+        if existing is None:
+            existing = NovaMoneyMakerProspect(
+                id=_id("mmp"),
+                organization_id=organization_id,
+                growth_prospect_id=marker,
+                name="Simulated Commercial Buyer",
+                email="simulated-commercial@amicor.invalid",
+                company="Simulated Commercial Co",
+                locality="simulated",
+                contact_role="purchasing",
+                public_source_url="https://example.com/simulated-commercial",
+                status="discovered",
+                qualification_json="{}",
+                customer_authorized=False,
+                consent_kind="none",
+                created_at=now,
+                updated_at=now,
+            )
+            self.db.add(existing)
+            self.db.commit()
+        if classify_consent(existing) == "genuine":
+            raise MoneyMakerError(
+                "Simulated conversion cannot reuse a genuine customer record.",
+                code="genuine_prospect_protected",
+                http_status=409,
+            )
+        prospect = self._prospect_dict(existing)
+        prospect["purchasable"] = True
+        decision = qualify_prospect(prospect, customer_authorized=False)
+        existing.qualification_json = _dumps(decision)
+        existing.status = "qualified" if decision.get("status") != "hold" else "hold"
+        existing.customer_authorized = False
+        existing.updated_at = now
+        self.db.commit()
+        if existing.status == "hold":
+            raise MoneyMakerError("Simulated prospect did not qualify.", code="simulated_prospect_hold")
+        payload = self._prospect_dict(existing)
+        payload["simulated_identity"] = True
+        payload["genuine_customer_record"] = False
+        return payload
 
     def prepare_offer(self, organization_id: str, prospect_id: str) -> dict[str, Any]:
         prospect = self._prospect(organization_id, prospect_id)
@@ -192,6 +269,7 @@ class MoneyMakerService:
             "automatic_outreach_authorized": False,
             "sent": False,
             "reason": "unrestricted_automatic_outreach_stays_off",
+            "simulated_identities_excluded": True,
         }
 
     def record_inbound_authorization(
@@ -212,19 +290,79 @@ class MoneyMakerService:
                 code="email_mismatch",
             )
         prospect.customer_authorized = True
+        prospect.consent_kind = "genuine"
         prospect.status = "authorized"
         prospect.updated_at = _now()
         decision = qualify_prospect(self._prospect_dict(prospect), customer_authorized=True)
         prospect.qualification_json = _dumps(decision)
         self.db.commit()
-        return {**self._prospect_dict(prospect), "qualification": decision}
+        payload = {**self._prospect_dict(prospect), "qualification": decision}
+        payload["genuine_customer_record"] = True
+        payload["simulated_consent"] = False
+        return payload
+
+    def record_simulated_authorization(
+        self,
+        organization_id: str,
+        prospect_id: str,
+        *,
+        customer_email: str,
+    ) -> dict[str, Any]:
+        """Record simulated checkout consent without creating a genuine customer record."""
+        prospect = self._prospect(organization_id, prospect_id)
+        email = str(customer_email or "").strip().lower()
+        if email != str(prospect.email).strip().lower():
+            raise MoneyMakerError(
+                "Simulated authorization email must match the stored prospect contact.",
+                code="email_mismatch",
+            )
+        if str(prospect.consent_kind or "none") == "genuine" or prospect.customer_authorized:
+            raise MoneyMakerError(
+                "Simulated consent cannot overwrite a genuine customer authorization.",
+                code="genuine_consent_preserved",
+                http_status=409,
+            )
+        prospect.customer_authorized = False
+        prospect.consent_kind = "simulated"
+        prospect.status = "simulated_authorized"
+        prospect.updated_at = _now()
+        decision = qualify_prospect(self._prospect_dict(prospect), customer_authorized=False)
+        prospect.qualification_json = _dumps(decision)
+        self.db.commit()
+        payload = {**self._prospect_dict(prospect), "qualification": decision}
+        payload["genuine_customer_record"] = False
+        payload["simulated_consent"] = True
+        payload["outreach_eligible"] = False
+        return payload
 
     def create_checkout(self, organization_id: str, offer_id: str) -> dict[str, Any]:
         offer = self._offer(organization_id, offer_id)
         if not offer.owner_approved:
             raise MoneyMakerError("Owner approval is required before checkout.", code="owner_approval_required")
         prospect = self._prospect(organization_id, offer.prospect_id)
-        if not prospect.customer_authorized:
+        consent_kind = classify_consent(prospect)
+        genuine = consent_kind == "genuine"
+        legacy = consent_kind == "legacy_unverified"
+        simulated = consent_kind == "simulated"
+        if payment_mode() == "LIVE" and not genuine:
+            if legacy:
+                raise MoneyMakerError(
+                    "Legacy consent cannot authorize LIVE checkout.",
+                    code="legacy_consent_live_blocked",
+                    http_status=403,
+                )
+            if simulated:
+                raise MoneyMakerError(
+                    "Simulated consent cannot open a LIVE checkout.",
+                    code="simulated_consent_live_blocked",
+                    http_status=403,
+                )
+            raise MoneyMakerError(
+                "LIVE checkout requires explicit verified genuine customer consent.",
+                code="genuine_consent_required",
+                http_status=403,
+            )
+        if not genuine and not simulated and not legacy:
             raise MoneyMakerError(
                 "Inbound customer authorization is required before checkout.",
                 code="customer_authorization_required",
@@ -243,16 +381,20 @@ class MoneyMakerService:
             return self._order_dict(existing)
         if existing and existing.stripe_checkout_session_id and existing.payment_status == "unpaid":
             return self._order_dict(existing)
-        client = get_stripe_client()
+        client = self._client()
         order_id = _id("mmord")
+        urls = moneymaker_checkout_urls()
         session = client.create_checkout_session(
             payload={
                 "amount_cents": PRICE_CENTS,
                 "currency": "usd",
+                "success_url": urls["success_url"],
+                "cancel_url": urls["cancel_url"],
                 "metadata": {
                     "order_id": order_id,
                     "organization_id": organization_id,
                     "product": "amicor_moneymaker",
+                    "consent_kind": consent_kind,
                 },
             }
         )
@@ -279,18 +421,23 @@ class MoneyMakerService:
         payload = self._order_dict(order)
         payload["live_charge"] = False
         payload["stripe_live_authorized"] = live_authorized()
+        payload["success_url"] = str(session.get("success_url") or urls["success_url"])
+        payload["cancel_url"] = str(session.get("cancel_url") or urls["cancel_url"])
+        payload["consent_kind"] = consent_kind
+        payload["genuine_customer_record"] = genuine
+        payload["legacy_consent"] = legacy
         return payload
 
     def complete_simulated_payment(self, organization_id: str, order_id: str) -> dict[str, Any]:
         """Mark a simulated checkout paid. Never used for LIVE charges."""
-        if not simulated_completion_allowed():
+        client = self._client()
+        if not simulated_completion_allowed(client):
             raise MoneyMakerError(
                 "Simulated payment completion is available only for the simulated Stripe client.",
                 code="simulated_completion_blocked",
                 http_status=403,
             )
         order = self._order(organization_id, order_id)
-        client = get_stripe_client()
         marker = getattr(client, "mark_paid", None)
         if not callable(marker):
             raise MoneyMakerError("Simulated payment completion is unavailable for this client.", code="not_simulated")
@@ -318,7 +465,7 @@ class MoneyMakerService:
             payload["duplicate"] = True
             payload["collected_revenue_cents"] = 0 if existing.status == "refunded" else existing.amount_cents
             return payload
-        session = get_stripe_client().retrieve_checkout_session(session_id)
+        session = self._client().retrieve_checkout_session(session_id)
         check = verify_paid_session(session, order_id=order.id, amount_cents=order.amount_cents)
         if not check["verified"]:
             raise MoneyMakerError(
@@ -378,7 +525,7 @@ class MoneyMakerService:
             payload = self._payment_dict(payment)
             payload["duplicate"] = True
             return payload
-        refund = get_stripe_client().refund_payment(
+        refund = self._client().refund_payment(
             payment.stripe_payment_intent_id,
             amount_cents=payment.amount_cents,
         )
@@ -405,6 +552,12 @@ class MoneyMakerService:
         if len(html or "") > 200_000:
             raise MoneyMakerError("Supplied HTML exceeds the inspection size limit.", code="html_too_large")
         inspection = inspect_supplied_html(url, html)
+        prospect = self._prospect(organization_id, order.prospect_id)
+        consent_kind = classify_consent(prospect)
+        genuine_fulfillment = consent_kind == "genuine" and str(order.payment_mode or "").lower() in {
+            "live",
+            "live_settled",
+        }
         result = {
             "order_id": order.id,
             "delivered": True,
@@ -412,6 +565,9 @@ class MoneyMakerService:
             "inspection": inspection,
             "live_charge": False,
             "automatic_outreach": False,
+            "consent_kind": consent_kind,
+            "genuine_customer_fulfillment": genuine_fulfillment,
+            "simulated_fulfillment": not genuine_fulfillment,
             "retention": {
                 "status": "queued_for_owner_review",
                 "sent": False,
@@ -484,19 +640,37 @@ class MoneyMakerService:
         )
         verified = [p for p in payments if p.status == "verified"]
         refunded = [p for p in payments if p.status == "refunded"]
-        test_cents = sum(p.amount_cents for p in verified if p.payment_mode != "live")
+        lanes = {"ACTUAL": 0, "TEST": 0, "SIMULATED": 0, "BLOCKED_LIVE": 0}
+        for payment in verified:
+            lane = classify_payment_lane(payment.payment_mode)
+            lanes[lane] = lanes.get(lane, 0) + int(payment.amount_cents or 0)
+        actual_cents = lanes["ACTUAL"]
+        refunded_actual = sum(
+            int(p.refunded_cents or 0)
+            for p in refunded
+            if classify_payment_lane(p.payment_mode) == "ACTUAL"
+        )
         return {
             "fabricated": False,
-            "verified_test_revenue_cents": test_cents,
+            "actual_revenue_cents": actual_cents,
+            "actual_refunded_cents": refunded_actual,
+            "verified_test_revenue_cents": lanes["TEST"],
+            "simulated_revenue_cents": lanes["SIMULATED"],
+            "blocked_live_cents": lanes["BLOCKED_LIVE"],
             "refunded_cents": sum(p.refunded_cents for p in refunded),
             "verified_payment_count": len(verified),
             "refund_count": len(refunded),
-            "live_settled_revenue_cents": None,
-            "live_available": False,
+            "live_settled_revenue_cents": actual_cents if actual_cents else None,
+            "live_available": bool(live_charges_enabled()),
+            "new_live_charges_authorized": bool(live_charges_enabled()),
+            "live_charges_enabled": bool(live_charges_enabled()),
             "stripe_mode": payment_mode(),
             "stripe_live_authorized": live_authorized(),
             "stripe_live_charges_enabled": live_charges_enabled(),
             "mix_test_into_live": False,
+            "mix_simulated_into_test": False,
+            "mix_simulated_into_actual": False,
+            "mix_test_into_actual": False,
         }
 
     def publish_enterprise_report(self, organization_id: str) -> dict[str, Any]:
@@ -511,10 +685,21 @@ class MoneyMakerService:
             "status": "reporting",
             "discovered_count": len(prospects),
             "qualified_count": sum(1 for p in prospects if p.status in {"qualified", "offer_prepared", "authorized"}),
-            "authorized_count": sum(1 for p in prospects if p.customer_authorized),
+            "authorized_count": sum(
+                1
+                for p in prospects
+                if p.customer_authorized and str(getattr(p, "consent_kind", "none") or "none") == "genuine"
+            ),
+            "simulated_consent_count": sum(
+                1 for p in prospects if str(getattr(p, "consent_kind", "none") or "none") == "simulated"
+            ),
+            "actual_revenue_cents": finance["actual_revenue_cents"],
             "verified_test_revenue_cents": finance["verified_test_revenue_cents"],
+            "simulated_revenue_cents": finance["simulated_revenue_cents"],
             "refunded_cents": finance["refunded_cents"],
-            "live_settled_revenue_cents": None,
+            "live_settled_revenue_cents": finance["live_settled_revenue_cents"],
+            "mix_simulated_into_test": False,
+            "mix_test_into_actual": False,
             "stripe_live_authorized": False,
             "automatic_outreach_authorized": False,
             "customer_charged_live": False,
@@ -617,7 +802,12 @@ class MoneyMakerService:
             "contact_role": row.contact_role,
             "public_source_url": row.public_source_url,
             "status": row.status,
-            "customer_authorized": bool(row.customer_authorized),
+            "customer_authorized": classify_consent(row) == "genuine",
+            "consent_kind": classify_consent(row),
+            "genuine_customer_record": classify_consent(row) == "genuine",
+            "legacy_consent": classify_consent(row) == "legacy_unverified",
+            "simulated_consent": classify_consent(row) == "simulated",
+            "outreach_eligible": False,
             "purchasable": row.contact_role in {"purchasing", "procurement"},
             "qualification": _loads(row.qualification_json, {}),
         }

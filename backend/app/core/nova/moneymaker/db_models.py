@@ -31,6 +31,7 @@ class NovaMoneyMakerProspect(Base):
     status: Mapped[str] = mapped_column(String(40), nullable=False, default="discovered")
     qualification_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
     customer_authorized: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    consent_kind: Mapped[str] = mapped_column(String(24), nullable=False, default="none")
     created_at: Mapped[str] = mapped_column(String(64), nullable=False)
     updated_at: Mapped[str] = mapped_column(String(64), nullable=False)
 

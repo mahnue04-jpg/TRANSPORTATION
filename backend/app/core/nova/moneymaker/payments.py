@@ -10,7 +10,9 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import threading
 import uuid
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -21,6 +23,9 @@ CURRENCY = "usd"
 LIVE_FLAG = "MONEYMAKER_STRIPE_LIVE_AUTHORIZED"
 LIVE_CHARGES_FLAG = "MONEYMAKER_STRIPE_LIVE_CHARGES_ENABLED"
 TEST_API_FLAG = "MONEYMAKER_STRIPE_TEST_API"
+CANONICAL_PRODUCTION_ORIGIN = "https://amicor-health-isf.onrender.com"
+CANONICAL_MONEYMAKER_PATH = "/nova/moneymaker"
+GROWTH_PYTHON_ORIGIN = "https://amicor-health-isf-py.onrender.com"
 
 
 class MoneyMakerStripeClient(Protocol):
@@ -34,8 +39,13 @@ class MoneyMakerStripeClient(Protocol):
         ...
 
 
-_CLIENT_OVERRIDE: MoneyMakerStripeClient | None = None
+_CLIENT_OVERRIDE: ContextVar[MoneyMakerStripeClient | None] = ContextVar(
+    "moneymaker_stripe_client_override",
+    default=None,
+)
 _FAKE: "FakeMoneyMakerStripeClient | None" = None
+_FAKE_LOCK = threading.Lock()
+_SIM_STORE_LOCK = threading.Lock()
 
 
 def _truthy(name: str) -> bool:
@@ -62,6 +72,30 @@ def live_charges_enabled() -> bool:
     return live_authorized() and _truthy(LIVE_CHARGES_FLAG)
 
 
+def classify_payment_lane(payment_mode_value: str | None) -> str:
+    """Map a stored payment mode onto ACTUAL, TEST, SIMULATED, or BLOCKED_LIVE."""
+    mode = str(payment_mode_value or "").strip().upper()
+    if mode in {"LIVE", "LIVE_SETTLED"}:
+        # Historical verified LIVE settlements stay ACTUAL even if new LIVE
+        # charges are currently disabled.
+        return "ACTUAL"
+    if mode == "TEST":
+        return "TEST"
+    if mode == "LIVE_BLOCKED":
+        return "BLOCKED_LIVE"
+    return "SIMULATED"
+
+
+def moneymaker_checkout_urls() -> dict[str, str]:
+    """Return checkout return URLs on the verified canonical Health ISF origin."""
+    page = f"{CANONICAL_PRODUCTION_ORIGIN}{CANONICAL_MONEYMAKER_PATH}"
+    return {
+        "origin": CANONICAL_PRODUCTION_ORIGIN,
+        "success_url": page,
+        "cancel_url": page,
+    }
+
+
 def payment_mode() -> str:
     key = classify_key_mode(stripe_secret_key())
     if key.mode == "LIVE":
@@ -86,42 +120,67 @@ class FakeMoneyMakerStripeClient:
     def __init__(self) -> None:
         self.sessions: dict[str, dict[str, Any]] = {}
         self.refunds: dict[str, dict[str, Any]] = {}
+        self._lock = threading.Lock()
         self._load()
 
     def _load(self) -> None:
         path = _sim_store_path()
-        try:
-            if not path.is_file():
+        with _SIM_STORE_LOCK:
+            try:
+                if not path.is_file():
+                    return
+                data = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    sessions = data.get("sessions")
+                    refunds = data.get("refunds")
+                    if isinstance(sessions, dict):
+                        self.sessions = {str(k): v for k, v in sessions.items() if isinstance(v, dict)}
+                    if isinstance(refunds, dict):
+                        self.refunds = {str(k): v for k, v in refunds.items() if isinstance(v, dict)}
+            except (OSError, json.JSONDecodeError, TypeError, ValueError):
                 return
-            data = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                sessions = data.get("sessions")
-                refunds = data.get("refunds")
-                if isinstance(sessions, dict):
-                    self.sessions = {str(k): v for k, v in sessions.items() if isinstance(v, dict)}
-                if isinstance(refunds, dict):
-                    self.refunds = {str(k): v for k, v in refunds.items() if isinstance(v, dict)}
-        except (OSError, json.JSONDecodeError, TypeError, ValueError):
-            return
 
     def _save(self) -> None:
         path = _sim_store_path()
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_suffix(path.suffix + ".tmp")
-            tmp.write_text(
-                json.dumps({"sessions": self.sessions, "refunds": self.refunds}, separators=(",", ":")),
-                encoding="utf-8",
-            )
-            tmp.replace(path)
-        except OSError:
-            return
+        with _SIM_STORE_LOCK:
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                disk_sessions: dict[str, dict[str, Any]] = {}
+                disk_refunds: dict[str, dict[str, Any]] = {}
+                if path.is_file():
+                    try:
+                        data = json.loads(path.read_text(encoding="utf-8"))
+                        if isinstance(data, dict):
+                            if isinstance(data.get("sessions"), dict):
+                                disk_sessions = {
+                                    str(k): v for k, v in data["sessions"].items() if isinstance(v, dict)
+                                }
+                            if isinstance(data.get("refunds"), dict):
+                                disk_refunds = {
+                                    str(k): v for k, v in data["refunds"].items() if isinstance(v, dict)
+                                }
+                    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+                        disk_sessions = {}
+                        disk_refunds = {}
+                disk_sessions.update(self.sessions)
+                disk_refunds.update(self.refunds)
+                self.sessions = disk_sessions
+                self.refunds = disk_refunds
+                tmp = path.with_suffix(path.suffix + ".tmp")
+                tmp.write_text(
+                    json.dumps({"sessions": self.sessions, "refunds": self.refunds}, separators=(",", ":")),
+                    encoding="utf-8",
+                )
+                tmp.replace(path)
+            except OSError:
+                return
 
     def create_checkout_session(self, *, payload: dict[str, Any]) -> dict[str, Any]:
         session_id = f"cs_test_mm_{uuid.uuid4().hex[:16]}"
         intent = f"pi_test_mm_{uuid.uuid4().hex[:16]}"
         metadata = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
         amount = int(payload.get("amount_cents") or PRICE_CENTS)
+        urls = moneymaker_checkout_urls()
         session = {
             "id": session_id,
             "object": "checkout.session",
@@ -130,50 +189,57 @@ class FakeMoneyMakerStripeClient:
             "payment_status": "unpaid",
             "payment_intent": intent,
             "url": f"https://checkout.stripe.test/c/pay/{session_id}",
+            "success_url": str(payload.get("success_url") or urls["success_url"]),
+            "cancel_url": str(payload.get("cancel_url") or urls["cancel_url"]),
             "metadata": dict(metadata),
             "amount_total": amount,
             "currency": CURRENCY,
             "livemode": False,
         }
-        self.sessions[session_id] = session
-        self._save()
+        with self._lock:
+            self._load()
+            self.sessions[session_id] = session
+            self._save()
         return dict(session)
 
     def retrieve_checkout_session(self, session_id: str) -> dict[str, Any]:
-        session = self.sessions.get(str(session_id))
-        if not session:
-            self._load()
+        with self._lock:
             session = self.sessions.get(str(session_id))
-        if not session:
-            raise KeyError(f"unknown checkout session: {session_id}")
-        return dict(session)
+            if not session:
+                self._load()
+                session = self.sessions.get(str(session_id))
+            if not session:
+                raise KeyError(f"unknown checkout session: {session_id}")
+            return dict(session)
 
     def mark_paid(self, session_id: str) -> dict[str, Any]:
-        if str(session_id) not in self.sessions:
-            self._load()
-        session = self.sessions[str(session_id)]
-        session["status"] = "complete"
-        session["payment_status"] = "paid"
-        self._save()
-        return dict(session)
+        with self._lock:
+            if str(session_id) not in self.sessions:
+                self._load()
+            session = self.sessions[str(session_id)]
+            session["status"] = "complete"
+            session["payment_status"] = "paid"
+            self._save()
+            return dict(session)
 
     def refund_payment(self, payment_intent_id: str, *, amount_cents: int) -> dict[str, Any]:
-        if payment_intent_id not in self.refunds:
-            self._load()
-        existing = self.refunds.get(payment_intent_id)
-        if existing:
-            return dict(existing)
-        refund = {
-            "id": f"re_test_mm_{uuid.uuid4().hex[:16]}",
-            "object": "refund",
-            "payment_intent": payment_intent_id,
-            "amount": int(amount_cents),
-            "status": "succeeded",
-            "livemode": False,
-        }
-        self.refunds[payment_intent_id] = refund
-        self._save()
-        return dict(refund)
+        with self._lock:
+            if payment_intent_id not in self.refunds:
+                self._load()
+            existing = self.refunds.get(payment_intent_id)
+            if existing:
+                return dict(existing)
+            refund = {
+                "id": f"re_test_mm_{uuid.uuid4().hex[:16]}",
+                "object": "refund",
+                "payment_intent": payment_intent_id,
+                "amount": int(amount_cents),
+                "status": "succeeded",
+                "livemode": False,
+            }
+            self.refunds[payment_intent_id] = refund
+            self._save()
+            return dict(refund)
 
 
 class StripeApiMoneyMakerClient:
@@ -202,11 +268,12 @@ class StripeApiMoneyMakerClient:
         if not self.allow_create:
             raise RuntimeError("MoneyMaker Stripe checkout creation is disabled until owner charge authorization.")
         metadata = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
+        urls = moneymaker_checkout_urls()
         created = self._client().v1.checkout.sessions.create(
             params={
                 "mode": "payment",
-                "success_url": payload.get("success_url") or "https://amicor-health-isf-py.onrender.com/nova/moneymaker",
-                "cancel_url": payload.get("cancel_url") or "https://amicor-health-isf-py.onrender.com/nova/moneymaker",
+                "success_url": payload.get("success_url") or urls["success_url"],
+                "cancel_url": payload.get("cancel_url") or urls["cancel_url"],
                 "metadata": metadata,
                 "line_items": [
                     {
@@ -238,20 +305,40 @@ class StripeApiMoneyMakerClient:
 
 
 def set_stripe_client_override(client: MoneyMakerStripeClient | None) -> None:
-    global _CLIENT_OVERRIDE
-    _CLIENT_OVERRIDE = client
+    _CLIENT_OVERRIDE.set(client)
 
 
 def reset_fake_client() -> FakeMoneyMakerStripeClient:
-    global _FAKE
-    _FAKE = FakeMoneyMakerStripeClient()
-    return _FAKE
+    """Create a request-local simulated client. Does not replace another request's client."""
+    return FakeMoneyMakerStripeClient()
 
 
-def get_stripe_client() -> MoneyMakerStripeClient:
+def current_stripe_client_override() -> MoneyMakerStripeClient | None:
+    return _CLIENT_OVERRIDE.get()
+
+
+def request_stripe_client() -> MoneyMakerStripeClient | None:
+    """Return the client for one request or service call.
+
+    A context override wins. Simulated mode gets a fresh client so concurrent
+    requests do not share process override state. TEST and LIVE clients are
+    created only when a payment call needs them.
+    """
+    override = _CLIENT_OVERRIDE.get()
+    if override is not None:
+        return override
+    if payment_mode() == "SIMULATED":
+        return FakeMoneyMakerStripeClient()
+    return None
+
+
+def get_stripe_client(client: MoneyMakerStripeClient | None = None) -> MoneyMakerStripeClient:
+    if client is not None:
+        return client
     global _FAKE
-    if _CLIENT_OVERRIDE is not None:
-        return _CLIENT_OVERRIDE
+    override = _CLIENT_OVERRIDE.get()
+    if override is not None:
+        return override
     mode = payment_mode()
     key = stripe_secret_key()
     if mode == "LIVE_BLOCKED":
@@ -260,14 +347,16 @@ def get_stripe_client() -> MoneyMakerStripeClient:
         return StripeApiMoneyMakerClient(api_key=key, allow_create=live_charges_enabled(), livemode=True)
     if mode == "TEST":
         return StripeApiMoneyMakerClient(api_key=key, allow_create=True, livemode=False)
-    if _FAKE is None:
-        _FAKE = FakeMoneyMakerStripeClient()
-    return _FAKE
+    with _FAKE_LOCK:
+        if _FAKE is None:
+            _FAKE = FakeMoneyMakerStripeClient()
+        return _FAKE
 
 
-def simulated_completion_allowed() -> bool:
-    if _CLIENT_OVERRIDE is not None:
-        return callable(getattr(_CLIENT_OVERRIDE, "mark_paid", None))
+def simulated_completion_allowed(client: MoneyMakerStripeClient | None = None) -> bool:
+    active = client if client is not None else _CLIENT_OVERRIDE.get()
+    if active is not None:
+        return callable(getattr(active, "mark_paid", None))
     return payment_mode() == "SIMULATED"
 
 

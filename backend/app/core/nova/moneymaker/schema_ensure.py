@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import inspect
+from sqlalchemy import inspect, text
 from sqlalchemy.engine import Engine
 
 from app.core.nova.moneymaker.db_models import (
@@ -35,3 +35,12 @@ def ensure_nova_moneymaker_schema(engine: Engine | None = None) -> None:
     missing = [table.name for table in MONEYMAKER_TABLES if table.name not in names]
     if missing:
         raise RuntimeError(f"MoneyMaker schema ensure failed; missing tables: {missing}")
+    columns = {column["name"] for column in inspector.get_columns("nova_moneymaker_prospects")}
+    if "consent_kind" not in columns:
+        with eng.begin() as connection:
+            connection.execute(
+                text(
+                    "ALTER TABLE nova_moneymaker_prospects "
+                    "ADD COLUMN consent_kind VARCHAR(24) NOT NULL DEFAULT 'none'"
+                )
+            )

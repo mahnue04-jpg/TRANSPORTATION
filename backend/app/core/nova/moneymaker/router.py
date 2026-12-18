@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.auth import OPERATOR_ACCOUNT_GRANTS, UserContext, get_current_user_context
-from app.core.nova.moneymaker.payments import verify_webhook_signature
+from app.core.nova.moneymaker.payments import request_stripe_client, verify_webhook_signature
 from app.core.nova.moneymaker.reporting import build_enterprise_strip
 from app.core.nova.moneymaker.scheduler import ensure_schedule, run_window, start_worker_if_enabled
 from app.core.nova.moneymaker.service import MoneyMakerError, MoneyMakerService
@@ -53,6 +53,11 @@ def _raise(exc: MoneyMakerError) -> None:
     raise HTTPException(status_code=exc.http_status, detail={"code": exc.code, "message": exc.message})
 
 
+def _service(db: Session) -> MoneyMakerService:
+    """One Stripe client per request. Concurrent requests do not share an override."""
+    return MoneyMakerService(db, stripe_client=request_stripe_client())
+
+
 class DiscoverIn(BaseModel):
     locality: str | None = None
 
@@ -92,7 +97,7 @@ def moneymaker_status(
 ):
     _require_owner(user)
     start_worker_if_enabled(_org(user))
-    return MoneyMakerService(db).status(_org(user))
+    return _service(db).status(_org(user))
 
 
 @router.post("/discover")
@@ -102,7 +107,7 @@ def moneymaker_discover(
     db: Session = Depends(get_db),
 ):
     _require_owner(user)
-    return MoneyMakerService(db).discover(_org(user), locality=payload.locality)
+    return _service(db).discover(_org(user), locality=payload.locality)
 
 
 @router.post("/qualify")
@@ -111,7 +116,7 @@ def moneymaker_qualify(
     db: Session = Depends(get_db),
 ):
     _require_owner(user)
-    return MoneyMakerService(db).qualify(_org(user))
+    return _service(db).qualify(_org(user))
 
 
 @router.post("/offers/prepare")
@@ -122,7 +127,7 @@ def moneymaker_prepare_offer(
 ):
     _require_owner(user)
     try:
-        return MoneyMakerService(db).prepare_offer(_org(user), payload.prospect_id)
+        return _service(db).prepare_offer(_org(user), payload.prospect_id)
     except MoneyMakerError as exc:
         _raise(exc)
 
@@ -135,7 +140,7 @@ def moneymaker_approve_offer(
 ):
     _require_owner(user)
     try:
-        return MoneyMakerService(db).approve_offer(_org(user), offer_id)
+        return _service(db).approve_offer(_org(user), offer_id)
     except MoneyMakerError as exc:
         _raise(exc)
 
@@ -161,7 +166,7 @@ def moneymaker_inbound_authorize(
 ):
     _require_owner(user)
     try:
-        return MoneyMakerService(db).record_inbound_authorization(
+        return _service(db).record_inbound_authorization(
             _org(user),
             payload.prospect_id,
             consent=payload.consent,
@@ -179,7 +184,7 @@ def moneymaker_checkout(
 ):
     _require_owner(user)
     try:
-        return MoneyMakerService(db).create_checkout(_org(user), payload.offer_id)
+        return _service(db).create_checkout(_org(user), payload.offer_id)
     except MoneyMakerError as exc:
         _raise(exc)
     except RuntimeError as exc:
@@ -194,7 +199,7 @@ def moneymaker_complete_simulated(
 ):
     _require_owner(user)
     try:
-        service = MoneyMakerService(db)
+        service = _service(db)
         order = service._order(_org(user), payload.session_id) if payload.session_id.startswith("mmord_") else None
         if order is None:
             # session_id field reused: accept order id or checkout session id
@@ -223,7 +228,7 @@ def moneymaker_verify_payment(
 ):
     _require_owner(user)
     try:
-        return MoneyMakerService(db).verify_payment(_org(user), payload.session_id)
+        return _service(db).verify_payment(_org(user), payload.session_id)
     except MoneyMakerError as exc:
         _raise(exc)
 
@@ -236,7 +241,7 @@ def moneymaker_refund(
 ):
     _require_owner(user)
     try:
-        return MoneyMakerService(db).refund_order(_org(user), order_id)
+        return _service(db).refund_order(_org(user), order_id)
     except MoneyMakerError as exc:
         _raise(exc)
 
@@ -250,7 +255,7 @@ def moneymaker_fulfill(
 ):
     _require_owner(user)
     try:
-        return MoneyMakerService(db).fulfill(_org(user), order_id, url=payload.url, html=payload.html)
+        return _service(db).fulfill(_org(user), order_id, url=payload.url, html=payload.html)
     except MoneyMakerError as exc:
         _raise(exc)
 
@@ -261,7 +266,7 @@ def moneymaker_enterprise_status(
     db: Session = Depends(get_db),
 ):
     _require_owner(user)
-    MoneyMakerService(db).publish_enterprise_report(_org(user))
+    _service(db).publish_enterprise_report(_org(user))
     return build_enterprise_strip(_org(user))
 
 
@@ -330,7 +335,7 @@ async def moneymaker_webhook(request: Request, db: Session = Depends(get_db)):
     }:
         raise HTTPException(status_code=403, detail={"code": "live_stripe_blocked"})
     try:
-        return MoneyMakerService(db).process_webhook_event(event)
+        return _service(db).process_webhook_event(event)
     except MoneyMakerError as exc:
         _raise(exc)
 

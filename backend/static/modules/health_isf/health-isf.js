@@ -5089,6 +5089,12 @@
     const testCents = finance.verified_test_revenue_cents != null
       ? finance.verified_test_revenue_cents
       : mm.verified_test_revenue_cents;
+    const simulatedCents = finance.simulated_revenue_cents != null
+      ? finance.simulated_revenue_cents
+      : mm.simulated_revenue_cents;
+    const actualCents = finance.actual_revenue_cents != null
+      ? finance.actual_revenue_cents
+      : mm.actual_revenue_cents;
     return [
       '<section class="enterprise-panel-block" id="nova-moneymaker-enterprise-strip">',
       '<h4>AMICOR MoneyMaker AI · Enterprise reporting</h4>',
@@ -5096,13 +5102,52 @@
       MetricCard('Link', mm.connected ? 'connected' : 'offline', 'Health ISF nova_moneymaker field', mm.connected ? 'ok' : 'warn'),
       MetricCard('Discovered', formatNumber(discovered), 'Growth public-directory prospects stored for this org', 'ok'),
       MetricCard('Qualified', formatNumber(qualified), 'MoneyMaker qualification using the tested pilot gates', 'ok'),
-      MetricCard('TEST revenue', testCents == null ? 'unverified' : ('$' + (Number(testCents) / 100).toFixed(2)), 'Verified simulated/TEST payments only; LIVE remains separate', 'ok'),
+      MetricCard('Actual revenue', '$' + (Number(actualCents || 0) / 100).toFixed(2), 'Verified LIVE settlements only', 'ok'),
+      MetricCard('TEST revenue', testCents == null ? 'unverified' : ('$' + (Number(testCents) / 100).toFixed(2)), 'Stripe TEST lane only; simulated stays separate', 'ok'),
+      MetricCard('Simulated revenue', '$' + (Number(simulatedCents || 0) / 100).toFixed(2), 'Simulated lane, excluded from TEST and actual revenue', 'ok'),
       MetricCard('LIVE settled', 'unavailable', 'LIVE settled revenue is never invented', 'ok'),
       MetricCard('Outreach', 'off', 'Automatic outreach stays refused', 'ok'),
       MetricCard('Operations', enterprise && enterprise.nova_operations && enterprise.nova_operations.connected ? 'linked' : 'pending', 'Operations Agent reads the same MoneyMaker ops snapshot', 'ok'),
       MetricCard('Bidirectional', mm.bidirectional ? 'yes' : 'pending', 'MoneyMaker publishes; Enterprise and Operations read back', mm.bidirectional ? 'ok' : 'warn'),
       '</div>',
       '<p class="health-summary"><a href="/nova/moneymaker" target="_blank" rel="noopener">Open MoneyMaker</a> for an authorized owner session.</p>',
+      '</section>',
+    ].join('');
+  }
+
+  function renderCommercialRevenueEnterpriseStrip(enterprise) {
+    const cr = enterprise && enterprise.commercial_revenue && typeof enterprise.commercial_revenue === "object"
+      ? enterprise.commercial_revenue
+      : null;
+    if (!cr) {
+      return [
+        '<section class="enterprise-panel-block" id="commercial-revenue-enterprise-strip">',
+        '<h4>AMICOR commercial revenue · Enterprise reporting</h4>',
+        '<p class="health-summary">Commercial revenue status is not present on this enterprise snapshot yet.</p>',
+        '</section>',
+      ].join('');
+    }
+    const actual = Number(cr.actual_revenue_cents || 0);
+    const test = Number(cr.test_revenue_cents || 0);
+    const simulated = Number(cr.simulated_revenue_cents || 0);
+    return [
+      '<section class="enterprise-panel-block" id="commercial-revenue-enterprise-strip">',
+      '<h4>AMICOR commercial revenue · Enterprise reporting</h4>',
+      '<div class="enterprise-inline-grid">',
+      MetricCard('Priority', cr.commercial_first ? 'private sector' : 'review', 'Paying private customers rank ahead of government monitoring', cr.commercial_first ? 'ok' : 'warn'),
+      MetricCard('Private pipeline', formatNumber(cr.private_sector_count || 0), 'Existing Growth and MoneyMaker private-sector records', 'ok'),
+      MetricCard('Sales opportunities', formatNumber(cr.sales_opportunity_count || 0), 'Deduplicated commercial pipeline records', 'ok'),
+      MetricCard('Open follow-ups', formatNumber(cr.open_follow_ups || 0), 'Owner tasks only; automatic outreach stays off', 'ok'),
+      MetricCard('Quotes', formatNumber(cr.quote_count || 0), 'Catalog quotations; LIVE charges stay off', 'ok'),
+      MetricCard('Seven agents', formatNumber(cr.seven_agent_present_count || 0) + ' present', formatNumber(cr.seven_agent_connected_count || 0) + ' verified connected; presence is not connectivity', 'ok'),
+      MetricCard('Government monitor', cr.government_monitoring_preserved ? 'preserved' : 'check', 'SAM.gov and Minnesota OSP monitoring stays available; this strip does not fetch', cr.government_monitoring_preserved ? 'ok' : 'warn'),
+      MetricCard('Actual revenue', '$' + (actual / 100).toFixed(2), 'Verified LIVE settlements only; simulated and TEST stay separate', 'ok'),
+      MetricCard('TEST revenue', '$' + (test / 100).toFixed(2), 'Stripe TEST lane, excluded from actual revenue', 'ok'),
+      MetricCard('Simulated revenue', '$' + (simulated / 100).toFixed(2), 'Simulated lane, excluded from actual revenue', 'ok'),
+      MetricCard('Past performance', formatNumber(cr.verified_past_performance_count || 0), 'Owner-verified private-sector records only; public claims stay off', 'ok'),
+      MetricCard('Outreach', 'off', 'Automatic outreach stays refused', 'ok'),
+      '</div>',
+      '<p class="health-summary"><a href="/nova/commercial-revenue" target="_blank" rel="noopener">Open commercial revenue</a> for an authorized owner session.</p>',
       '</section>',
     ].join('');
   }
@@ -5267,6 +5312,9 @@
         state.enterpriseDashboard && !state.hydration.enterpriseDashboardError ? enterprise : {}
       ),
       renderNovaMoneyMakerEnterpriseStrip(
+        state.enterpriseDashboard && !state.hydration.enterpriseDashboardError ? enterprise : {}
+      ),
+      renderCommercialRevenueEnterpriseStrip(
         state.enterpriseDashboard && !state.hydration.enterpriseDashboardError ? enterprise : {}
       ),
       '</div>',

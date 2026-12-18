@@ -228,6 +228,7 @@ def commercial_products_report(
             "creative_studio": _creative_studio_product_block(organization_id),
             "moneymaker": _moneymaker_product_block(organization_id),
             "operations_agent": _operations_agent_product_block(organization_id),
+            "commercial_revenue": _commercial_revenue_product_block(db, organization_id),
             "voiceledger_pro": {
                 "source": "NOVA_NCI_REPORT_PATH (optional operator ingest)",
                 "events": vl_safe,
@@ -245,6 +246,31 @@ def commercial_products_report(
     }
 
 
+def _commercial_revenue_product_block(db: Session | None, organization_id: str) -> dict[str, Any]:
+    """Central Intelligence view of commercial-first coordination. Never invents revenue."""
+    if db is None:
+        return {
+            "source": "nova.commercial_revenue",
+            "connected": False,
+            "fabricated": False,
+            "stripe_live_authorized": False,
+            "automatic_outreach_authorized": False,
+        }
+    try:
+        from app.core.nova.commercial_revenue.reporting import build_enterprise_strip
+
+        strip = build_enterprise_strip(db, organization_id)
+        return {"source": "nova.commercial_revenue", **strip}
+    except Exception:
+        return {
+            "source": "nova.commercial_revenue",
+            "connected": False,
+            "fabricated": False,
+            "stripe_live_authorized": False,
+            "automatic_outreach_authorized": False,
+        }
+
+
 def _operations_agent_product_block(organization_id: str | None = None) -> dict[str, Any]:
     """Operations Agent read-only view of MoneyMaker jobs. Does not alter Operations billing."""
     try:
@@ -257,7 +283,9 @@ def _operations_agent_product_block(organization_id: str | None = None) -> dict[
             "moneymaker_linked": bool(strip.get("operations_linked") or strip.get("connected")),
             "discovered_count": strip.get("discovered_count", 0),
             "qualified_count": strip.get("qualified_count", 0),
+            "actual_revenue_cents": strip.get("actual_revenue_cents", 0),
             "verified_test_revenue_cents": strip.get("verified_test_revenue_cents", 0),
+            "simulated_revenue_cents": strip.get("simulated_revenue_cents", 0),
             "live_settled_revenue_cents": None,
             "automatic_outreach_authorized": False,
             "fabricated": False,

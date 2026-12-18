@@ -1734,6 +1734,28 @@ def _moneymaker_enterprise_strip(organization_id: str, catalog: dict[str, Any] |
     return strip
 
 
+def _commercial_revenue_enterprise_strip(db: Session, organization_id: str) -> dict[str, Any]:
+    """Health ISF Enterprise panel for commercial-first coordination. Never invents revenue."""
+    strip: dict[str, Any] = {
+        "connected": False,
+        "source": "unavailable",
+        "fabricated": False,
+        "stripe_live_authorized": False,
+        "automatic_outreach_authorized": False,
+        "actual_revenue_cents": 0,
+        "test_revenue_cents": 0,
+        "simulated_revenue_cents": 0,
+        "public_past_performance_claimed": False,
+    }
+    try:
+        from app.core.nova.commercial_revenue.reporting import build_enterprise_strip  # type: ignore
+
+        strip = build_enterprise_strip(db, organization_id)
+    except Exception:
+        pass
+    return strip
+
+
 def _build_enterprise_dashboard_payload(db: Session, organization_id: str) -> dict[str, Any]:
     snapshot = AIDispatchOrchestrationService.build_operations_snapshot(
         db,
@@ -2113,6 +2135,7 @@ def _build_enterprise_dashboard_payload(db: Session, organization_id: str) -> di
         "nova_growth": nova_growth_commercial,
         "nova_creative": nova_creative_strip,
         "nova_moneymaker": _moneymaker_enterprise_strip(organization_id, catalog),
+        "commercial_revenue": _commercial_revenue_enterprise_strip(db, organization_id),
         "nova_operations": _operations_enterprise_strip(organization_id, catalog),
         "dispatch_health": dispatch_health,
         "active_rides": active_rides,
