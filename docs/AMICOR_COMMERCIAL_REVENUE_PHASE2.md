@@ -95,6 +95,18 @@ Not accepted for production until Saye and Sherita record each item.
 9. Separate approval before any first LIVE charge.
 10. Separate approval before any outbound buyer contact.
 
+## Batch 2 completion on this branch
+
+Verified Batch 1 remains at `495236848d64a679eba6bf3fc66224b2d1a209eb`. Later Batch 2 work stays on this same pull request and does not rewrite that commit.
+
+- Signed MoneyMaker webhooks can be ingested for TEST/SIMULATED events. Invalid signatures are rejected. Duplicate event ids return the original result. LIVE webhooks stay blocked without owner authorization.
+- Consent remains classified as genuine, simulated, legacy_unverified, or none. Simulated consent cannot authorize LIVE checkout.
+- Paid fulfillment requires a verified payment record. Operations writes a durable ops snapshot and a delivery row. Website assessment inspects supplied or fetched public HTML. Spreadsheet reconciliation computes duplicates and missing values. Workflow assessment maps steps and gaps. Research requires https sources and refuses unverified market statistics.
+- Quality validation must pass before delivery. Failed execution is stored as `recovery_required` and can be retried up to three times.
+- Customer acceptance is explicit. Retention, referral, and renewal queue only after acceptance. Revision can queue after delivery. Nothing is sent.
+- The past-performance vault admits only owner-verified ACTUAL settlements after customer acceptance. TEST and simulated work are refused.
+- Owners can record expenses with evidence references. Net equals actual revenue minus actual refunds minus recorded expenses. TEST and simulated amounts stay out of net.
+
 ## Production blocker corrections
 
 - MoneyMaker checkout success and cancellation URLs use `https://amicor-health-isf.onrender.com/nova/moneymaker`.

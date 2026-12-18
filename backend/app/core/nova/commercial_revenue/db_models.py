@@ -262,6 +262,24 @@ class NovaCommercialDelivery(Base):
     updated_at: Mapped[str] = mapped_column(String(64), nullable=False)
 
 
+class NovaCommercialExpense(Base):
+    """Owner-recorded commercial expense. TEST and simulated amounts are not expenses."""
+
+    __tablename__ = "nova_commercial_expenses"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "evidence_ref", name="uq_commercial_expense_evidence"),
+        Index("ix_commercial_expense_org", "organization_id", "recorded_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True)
+    organization_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    amount_cents: Mapped[int] = mapped_column(Integer, nullable=False)
+    category: Mapped[str] = mapped_column(String(80), nullable=False, default="operations")
+    evidence_ref: Mapped[str] = mapped_column(String(240), nullable=False)
+    note: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    recorded_at: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
 class NovaCommercialLifecycleTask(Base):
     """Retention, referral, revision, or renewal owner task. Never sends outreach."""
 
