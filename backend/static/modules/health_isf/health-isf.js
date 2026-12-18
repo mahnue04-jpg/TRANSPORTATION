@@ -5115,6 +5115,34 @@
     ].join('');
   }
 
+  function renderSoftwareFactoryEnterpriseStrip(enterprise) {
+    const factory = enterprise && enterprise.software_factory && typeof enterprise.software_factory === "object"
+      ? enterprise.software_factory
+      : null;
+    if (!factory) {
+      return [
+        '<section class="enterprise-panel-block" id="software-factory-enterprise-strip">',
+        '<h4>AMICOR Software Factory · Enterprise reporting</h4>',
+        '<p class="health-summary">Software Factory status is not present on this enterprise snapshot yet.</p>',
+        '</section>',
+      ].join('');
+    }
+    return [
+      '<section class="enterprise-panel-block" id="software-factory-enterprise-strip">',
+      '<h4>AMICOR Software Factory · Enterprise reporting</h4>',
+      '<div class="enterprise-inline-grid">',
+      MetricCard('Work orders', formatNumber(factory.work_order_count || 0), 'Durable factory assignments', 'ok'),
+      MetricCard('Completed', formatNumber(factory.completed_count || 0), 'Builder, review, and testing gates that finished', 'ok'),
+      MetricCard('Owner holds', formatNumber(factory.owner_hold_count || 0), 'Release stops until Saye and Sherita decide', factory.owner_hold_count ? 'warn' : 'ok'),
+      MetricCard('Agents present', formatNumber(factory.agent_present_count || 0), 'Inventory of existing agent modules', 'ok'),
+      MetricCard('Spend', '$0.00', 'Additional spend stays unauthorized', 'ok'),
+      MetricCard('Deploy', 'held', 'Merge and deploy stay unauthorized', 'ok'),
+      '</div>',
+      '<p class="health-summary"><a href="/nova/software-factory" target="_blank" rel="noopener">Open Software Factory</a> for an authorized owner session.</p>',
+      '</section>',
+    ].join('');
+  }
+
   function renderCommercialRevenueEnterpriseStrip(enterprise) {
     const cr = enterprise && enterprise.commercial_revenue && typeof enterprise.commercial_revenue === "object"
       ? enterprise.commercial_revenue
@@ -5318,6 +5346,9 @@
         state.enterpriseDashboard && !state.hydration.enterpriseDashboardError ? enterprise : {}
       ),
       renderCommercialRevenueEnterpriseStrip(
+        state.enterpriseDashboard && !state.hydration.enterpriseDashboardError ? enterprise : {}
+      ),
+      renderSoftwareFactoryEnterpriseStrip(
         state.enterpriseDashboard && !state.hydration.enterpriseDashboardError ? enterprise : {}
       ),
       '</div>',
