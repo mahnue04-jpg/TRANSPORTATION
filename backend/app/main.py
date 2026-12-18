@@ -75,7 +75,12 @@ from app import voice as voice_module             # type: ignore
 from app import responses as responses_module     # type: ignore
 from app import validation as validation_module   # type: ignore
 from app import logging_utils                     # type: ignore
-from app.core.nova import router as nova_router, actions_router as nova_actions_router  # type: ignore
+# Import APIRouter objects from concrete modules — do not use
+# `from app.core.nova import router` (lazy package __getattr__). On Python 3.11
+# that form can bind the submodule module instead of the APIRouter attribute,
+# which breaks app.include_router (no _contains_router).
+from app.core.nova.router import router as nova_router  # type: ignore
+from app.core.nova.actions_router import router as nova_actions_router  # type: ignore
 from app.core.nova.freight.router import router as nova_freight_router  # type: ignore
 from app.core.nova.synapse.router import router as nova_synapse_router
 from app.core.nova.language.router import router as nova_language_router
@@ -97,6 +102,8 @@ from app.core.nova.marketplace.router import router as nova_marketplace_router  
 from app.core.nova.creative_studio.router import router as nova_creative_router  # type: ignore
 from app.core.nova.creative_studio.router import webhook_router as nova_creative_webhook_router  # type: ignore
 from app.core.nova.creative_studio.casting_router_draft import router as nova_casting_router  # type: ignore
+from app.core.nova.growth_agent.router import router as nova_growth_agent_router  # type: ignore
+from app.core.nova.growth_agent.receptionist_router import router as nova_growth_receptionist_router  # type: ignore
 from app.core.nova.signup.isolation import NovaCustomerProductGuardMiddleware  # type: ignore
 from app.core.nova.command_center_router import router as command_center_router  # type: ignore
 from app.core.nova.operational_health_router import router as health_router  # type: ignore
@@ -376,7 +383,57 @@ async def lifespan(app: FastAPI):
     deferred_startup_status()["scheduled"] = True
     deferred_task = asyncio.create_task(_deferred_startup_runner())
 
+    # Optional Nova Growth Agent mock delivery worker / retention scheduler (default-off).
+    try:
+        from app.core.nova.growth_agent.flags import (
+            background_worker_enabled,
+            retention_schedule_enabled,
+        )
+        from app.core.nova.growth_agent.retention_schedule import (
+            start_runtime_scheduler,
+            stop_runtime_scheduler,
+        )
+        from app.core.nova.growth_agent.worker import start_runtime_worker, stop_runtime_worker
+        from app.db.session import SessionLocal
+
+        if background_worker_enabled():
+            start_runtime_worker(SessionLocal, poll_seconds=2.0)
+            logger.info("Nova Growth Agent mock delivery worker scheduled (live sends remain off).")
+        if retention_schedule_enabled():
+            start_runtime_scheduler(SessionLocal, poll_seconds=30.0)
+            logger.info(
+                "Nova Growth Agent retention scheduler started "
+                "(dry-run unless RETENTION_DELETE_ENABLED)."
+            )
+    except Exception as ga_worker_exc:
+        logger.error("Nova Growth Agent background start skipped: %s", ga_worker_exc)
+
+    try:
+        from app.core.nova.growth_agent.voice.live_controls import reconcile_staging_called_mapping
+        from app.db.session import SessionLocal as _GaSession
+
+        _ga_db = _GaSession()
+        try:
+            reconcile_staging_called_mapping(_ga_db)
+            _ga_db.commit()
+        except Exception:
+            _ga_db.rollback()
+            logger.error("Rose Garden caller reconcile skipped; live voice stays fail-closed.")
+        finally:
+            _ga_db.close()
+    except Exception:
+        logger.error("Rose Garden caller reconcile skipped; live voice stays fail-closed.")
+
     yield  # ── APPLICATION RUNNING ──────────────────────────────────────────
+
+    try:
+        from app.core.nova.growth_agent.retention_schedule import stop_runtime_scheduler
+        from app.core.nova.growth_agent.worker import stop_runtime_worker
+
+        stop_runtime_scheduler(timeout=5.0)
+        stop_runtime_worker(timeout=5.0)
+    except Exception as ga_worker_stop_exc:
+        logger.error("Nova Growth Agent background shutdown error: %s", ga_worker_stop_exc)
 
     deferred_task.cancel()
     try:
@@ -503,6 +560,8 @@ app.include_router(nova_marketplace_router)
 app.include_router(nova_creative_router)
 app.include_router(nova_creative_webhook_router)
 app.include_router(nova_casting_router)
+app.include_router(nova_growth_agent_router)
+app.include_router(nova_growth_receptionist_router)
 
 # ── Health ISF module router ───────────────────────────────────────────────────
 try:
@@ -890,14 +949,40 @@ def enterprise_nova_growth_unattended_cron(db: Session = Depends(get_db)):
 def health_readiness():
     """
     Readiness probe with structured environment and config checks.
-    Returns 200 only when overall_status is ready (production env + config + DB).
-    Returns 503 with blocked_reasons when deployment blockers are present.
+
+    Production: HTTP 200 only when overall_status is ``ready`` (full promotion gate).
+    Staging/test: HTTP 200 when infrastructure traffic gates pass (required auth
+    secrets + reachable non-SQLite database). Missing optional Google/Twilio
+    configuration is reported in the payload and must not fail the probe.
+    Production-promotion blockers remain visible under ``blocked_reasons``.
     """
     from app.deployment.readiness import DeploymentReadinessChecker
     from fastapi.responses import JSONResponse
 
     report = DeploymentReadinessChecker.build_readiness_report()
-    status_code = 200 if report["overall_status"] == "ready" else 503
+    runtime_env = (
+        str(os.environ.get("AMICOR_ENVIRONMENT") or os.environ.get("APP_ENV") or "")
+        .strip()
+        .lower()
+    )
+    config = report.get("config_checks") or {}
+    env = report.get("environment") or {}
+    database = report.get("database") or {}
+    traffic_ok = bool(env.get("required_present")) and bool(database.get("connected"))
+    production_db = config.get("production_database") or {}
+    if production_db:
+        traffic_ok = traffic_ok and bool(production_db.get("passed"))
+
+    report["traffic_ready"] = traffic_ok
+    report["production_promotion_ready"] = report.get("overall_status") == "ready"
+    report["optional_integrations_do_not_block_traffic"] = True
+
+    if runtime_env in {"staging", "test"}:
+        report["http_probe"] = "staging_traffic"
+        status_code = 200 if traffic_ok else 503
+    else:
+        report["http_probe"] = "production_promotion"
+        status_code = 200 if report.get("overall_status") == "ready" else 503
     return JSONResponse(content=report, status_code=status_code)
 
 
@@ -4352,6 +4437,16 @@ def serve_nova_v3_lab() -> Response:
     if os.path.isfile(page):
         return FileResponse(page, media_type="text/html")
     return JSONResponse({"error": "Nova V3 lab page not found"}, status_code=404)
+
+
+@app.get("/nova/growth")
+@app.get("/nova/growth-agent")
+def serve_nova_growth_agent() -> Response:
+    """Owner dashboard for Nova AI Business Growth Agent (default-off APIs)."""
+    page = os.path.join(_static_dir, "nova-growth", "index.html")
+    if os.path.isfile(page):
+        return FileResponse(page, media_type="text/html")
+    return JSONResponse({"error": "Nova Growth Agent page not found"}, status_code=404)
 
 
 @app.get("/nova/voice")

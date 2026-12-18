@@ -1,29 +1,13 @@
-"""Mr. Nova intelligence core for additive operational orchestration."""
+"""Mr. Nova intelligence core for additive operational orchestration.
 
-# PHASE 7A & 6F routers
-from app.core.nova.router import router
-from app.core.nova.actions_router import router as actions_router
-from app.core.nova.command_center_router import router as command_center_router
+Package attributes load on first use. Importing a Nova submodule, including
+the staging receptionist, does not import the rest of the platform.
+"""
 
-# PHASE 7B router
-from app.core.nova.operational_health_router import router as health_router
+from __future__ import annotations
 
-# PHASE 7A & 6F systems
-from app.core.nova.operational_dashboard import operational_dashboard
-from app.core.nova.execution_command import execution_command_manager
-from app.core.nova.operational_timeline import operational_timeline
-from app.core.nova.health_monitoring import health_monitor
-from app.core.nova.event_priority import event_priority_engine
-from app.core.nova.operational_metrics import operational_metrics
-
-# PHASE 7B systems
-from app.core.nova.health_check_engine import health_check_engine
-from app.core.nova.memory_intelligence import memory_intelligence_fabric
-from app.core.nova.runtime_recovery_engine import runtime_recovery_engine
-from app.core.nova.operational_insights import operational_insights_engine
-from app.core.nova.command_center_hydration import command_center_hydration
-from app.core.nova.stress_test_validator import stress_test_validator
-from app.core.nova.executive_intelligence import founder_intelligence_mode
+import importlib
+from typing import Any
 
 __all__ = [
     "router",
@@ -44,3 +28,37 @@ __all__ = [
     "stress_test_validator",
     "founder_intelligence_mode",
 ]
+
+_EXPORTS = {
+    "router": ("app.core.nova.router", "router"),
+    "actions_router": ("app.core.nova.actions_router", "router"),
+    "command_center_router": ("app.core.nova.command_center_router", "router"),
+    "health_router": ("app.core.nova.operational_health_router", "router"),
+    "operational_dashboard": ("app.core.nova.operational_dashboard", "operational_dashboard"),
+    "execution_command_manager": ("app.core.nova.execution_command", "execution_command_manager"),
+    "operational_timeline": ("app.core.nova.operational_timeline", "operational_timeline"),
+    "health_monitor": ("app.core.nova.health_monitoring", "health_monitor"),
+    "event_priority_engine": ("app.core.nova.event_priority", "event_priority_engine"),
+    "operational_metrics": ("app.core.nova.operational_metrics", "operational_metrics"),
+    "health_check_engine": ("app.core.nova.health_check_engine", "health_check_engine"),
+    "memory_intelligence_fabric": ("app.core.nova.memory_intelligence", "memory_intelligence_fabric"),
+    "runtime_recovery_engine": ("app.core.nova.runtime_recovery_engine", "runtime_recovery_engine"),
+    "operational_insights_engine": ("app.core.nova.operational_insights", "operational_insights_engine"),
+    "command_center_hydration": ("app.core.nova.command_center_hydration", "command_center_hydration"),
+    "stress_test_validator": ("app.core.nova.stress_test_validator", "stress_test_validator"),
+    "founder_intelligence_mode": ("app.core.nova.executive_intelligence", "founder_intelligence_mode"),
+}
+
+
+def __getattr__(name: str) -> Any:
+    target = _EXPORTS.get(name)
+    if target is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    module_name, attribute = target
+    value = getattr(importlib.import_module(module_name), attribute)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(_EXPORTS))

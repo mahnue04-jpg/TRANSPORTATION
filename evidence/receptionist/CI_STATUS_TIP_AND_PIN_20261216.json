@@ -1,0 +1,260 @@
+{
+  "captured_at_chicago": "2026-12-16T02:53:48.046128-06:00",
+  "captured_at_utc": "2026-12-16T08:53:48.046143+00:00",
+  "branch": "fix/receptionist-owner-surface-20261216",
+  "deploy_pin_commit": "28a54bafea83cf06f97eaf8f60d5fb395302a583",
+  "branch_tip_commit": "9a97af1f91d7c3ad1bd9c417c7d573f33a7135da",
+  "ancestry": "28a54baf is ancestor of tip 9a97af1f (docs/scripts only after pin)",
+  "checks": {
+    "tip_9a97af1f": {
+      "total_count": 23,
+      "success": 20,
+      "neutral": 3,
+      "failure": 0,
+      "pending": 0,
+      "other": 0,
+      "names": [
+        {
+          "name": "work-and-revenue",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "country-eligibility",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "qualification",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "growth-agent-postgres-dispos",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "growth-agent-ui",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "growth-agent-tests",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Cloudflare Pages",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Cursor Bugbot",
+          "status": "completed",
+          "conclusion": "neutral"
+        },
+        {
+          "name": "Redirect rules - grand-beignet-6447ea",
+          "status": "completed",
+          "conclusion": "neutral"
+        },
+        {
+          "name": "Header rules - grand-beignet-6447ea",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "synthetic-booking-contact",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "calendar-contract",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "ui-checks",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "qualification-regression",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "synthetic-contact",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Pages changed - grand-beignet-6447ea",
+          "status": "completed",
+          "conclusion": "neutral"
+        },
+        {
+          "name": "diagnostic-unit-tests",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "preview-regressions",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "build",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "backend-diagnostic",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "fail-closed-staging-tests",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "no-network-startup-tests",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "casting-db-integration",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    "pin_28a54baf": {
+      "total_count": 23,
+      "success": 20,
+      "neutral": 3,
+      "failure": 0,
+      "pending": 0,
+      "other": 0,
+      "names": [
+        {
+          "name": "Cloudflare Pages",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Cursor Bugbot",
+          "status": "completed",
+          "conclusion": "neutral"
+        },
+        {
+          "name": "Redirect rules - grand-beignet-6447ea",
+          "status": "completed",
+          "conclusion": "neutral"
+        },
+        {
+          "name": "calendar-contract",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "growth-agent-postgres-dispos",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "growth-agent-tests",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "fail-closed-staging-tests",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "qualification-regression",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "growth-agent-ui",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "country-eligibility",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "ui-checks",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Header rules - grand-beignet-6447ea",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "qualification",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "synthetic-booking-contact",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "casting-db-integration",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "no-network-startup-tests",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "work-and-revenue",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "backend-diagnostic",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "build",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "preview-regressions",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "synthetic-contact",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "diagnostic-unit-tests",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Pages changed - grand-beignet-6447ea",
+          "status": "completed",
+          "conclusion": "neutral"
+        }
+      ]
+    }
+  }
+}

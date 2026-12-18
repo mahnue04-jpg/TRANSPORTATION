@@ -1,0 +1,32 @@
+[receptionist-runtime] owner surface mounted (auth + /nova/growth + /static)
+{
+  "owner_ui": {
+    "status": 200,
+    "content_type": "text/html; charset=utf-8",
+    "has_html": true
+  },
+  "auth": {
+    "login": 422,
+    "me": 401,
+    "register_restricted": 404
+  },
+  "protected_status": {
+    "status": 404,
+    "body": "{\"detail\":\"Not Found\"}"
+  },
+  "voice_fallback": {
+    "status": 503,
+    "body_prefix": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Reject/></Response>",
+    "runtime_ready": false
+  },
+  "readiness": {
+    "status": "ok",
+    "runtime": "receptionist",
+    "commit": "",
+    "voice_ready": false
+  },
+  "flags": {
+    "REAL_VOICE": false,
+    "REAL_SMS": null
+  }
+}
