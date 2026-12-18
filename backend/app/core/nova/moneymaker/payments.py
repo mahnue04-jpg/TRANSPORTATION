@@ -21,6 +21,9 @@ CURRENCY = "usd"
 LIVE_FLAG = "MONEYMAKER_STRIPE_LIVE_AUTHORIZED"
 LIVE_CHARGES_FLAG = "MONEYMAKER_STRIPE_LIVE_CHARGES_ENABLED"
 TEST_API_FLAG = "MONEYMAKER_STRIPE_TEST_API"
+CANONICAL_PRODUCTION_ORIGIN = "https://amicor-health-isf.onrender.com"
+CANONICAL_MONEYMAKER_PATH = "/nova/moneymaker"
+GROWTH_PYTHON_ORIGIN = "https://amicor-health-isf-py.onrender.com"
 
 
 class MoneyMakerStripeClient(Protocol):
@@ -60,6 +63,28 @@ def live_authorized() -> bool:
 
 def live_charges_enabled() -> bool:
     return live_authorized() and _truthy(LIVE_CHARGES_FLAG)
+
+
+def classify_payment_lane(payment_mode_value: str | None) -> str:
+    """Map a stored payment mode onto ACTUAL, TEST, SIMULATED, or BLOCKED_LIVE."""
+    mode = str(payment_mode_value or "").strip().upper()
+    if mode in {"LIVE", "LIVE_SETTLED"}:
+        return "ACTUAL" if live_charges_enabled() else "BLOCKED_LIVE"
+    if mode == "TEST":
+        return "TEST"
+    if mode == "LIVE_BLOCKED":
+        return "BLOCKED_LIVE"
+    return "SIMULATED"
+
+
+def moneymaker_checkout_urls() -> dict[str, str]:
+    """Return checkout return URLs on the verified canonical Health ISF origin."""
+    page = f"{CANONICAL_PRODUCTION_ORIGIN}{CANONICAL_MONEYMAKER_PATH}"
+    return {
+        "origin": CANONICAL_PRODUCTION_ORIGIN,
+        "success_url": page,
+        "cancel_url": page,
+    }
 
 
 def payment_mode() -> str:
@@ -122,6 +147,7 @@ class FakeMoneyMakerStripeClient:
         intent = f"pi_test_mm_{uuid.uuid4().hex[:16]}"
         metadata = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
         amount = int(payload.get("amount_cents") or PRICE_CENTS)
+        urls = moneymaker_checkout_urls()
         session = {
             "id": session_id,
             "object": "checkout.session",
@@ -130,6 +156,8 @@ class FakeMoneyMakerStripeClient:
             "payment_status": "unpaid",
             "payment_intent": intent,
             "url": f"https://checkout.stripe.test/c/pay/{session_id}",
+            "success_url": str(payload.get("success_url") or urls["success_url"]),
+            "cancel_url": str(payload.get("cancel_url") or urls["cancel_url"]),
             "metadata": dict(metadata),
             "amount_total": amount,
             "currency": CURRENCY,
@@ -202,11 +230,12 @@ class StripeApiMoneyMakerClient:
         if not self.allow_create:
             raise RuntimeError("MoneyMaker Stripe checkout creation is disabled until owner charge authorization.")
         metadata = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
+        urls = moneymaker_checkout_urls()
         created = self._client().v1.checkout.sessions.create(
             params={
                 "mode": "payment",
-                "success_url": payload.get("success_url") or "https://amicor-health-isf-py.onrender.com/nova/moneymaker",
-                "cancel_url": payload.get("cancel_url") or "https://amicor-health-isf-py.onrender.com/nova/moneymaker",
+                "success_url": payload.get("success_url") or urls["success_url"],
+                "cancel_url": payload.get("cancel_url") or urls["cancel_url"],
                 "metadata": metadata,
                 "line_items": [
                     {

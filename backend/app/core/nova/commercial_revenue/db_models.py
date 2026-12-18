@@ -91,6 +91,7 @@ class NovaCommercialOpportunity(Base):
     source_agent: Mapped[str] = mapped_column(String(40), nullable=False, default="growth")
     need_summary: Mapped[str] = mapped_column(String(500), nullable=False, default="")
     inbound_consent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    consent_kind: Mapped[str] = mapped_column(String(24), nullable=False, default="none")
     payment_lane: Mapped[str] = mapped_column(String(24), nullable=False, default="")
     amount_cents: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[str] = mapped_column(String(64), nullable=False)

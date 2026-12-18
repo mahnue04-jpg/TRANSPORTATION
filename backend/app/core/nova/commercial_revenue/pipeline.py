@@ -83,6 +83,8 @@ def _opportunity_dict(row: NovaCommercialOpportunity, *, duplicate: bool = False
         "source_agent": row.source_agent,
         "need_summary": row.need_summary,
         "inbound_consent": bool(row.inbound_consent),
+        "consent_kind": str(getattr(row, "consent_kind", "none") or "none"),
+        "genuine_customer_record": str(getattr(row, "consent_kind", "none") or "none") == "genuine",
         "payment_lane": row.payment_lane or None,
         "amount_cents": int(row.amount_cents or 0),
         "duplicate": duplicate,
@@ -414,6 +416,7 @@ def advance_opportunity(
     opportunity_id: str,
     *,
     inbound_consent: bool = False,
+    consent_kind: str = "genuine",
     payment_lane: str = "SIMULATED",
     owner_verified_reference: bool = False,
 ) -> dict[str, Any]:
@@ -439,7 +442,11 @@ def advance_opportunity(
                 "Customer acceptance requires recorded inbound consent.",
                 code="inbound_consent_required",
             )
+        kind = str(consent_kind or "genuine").strip().lower()
+        if kind not in {"genuine", "simulated"}:
+            raise PipelineError("Consent kind must be genuine or simulated.", code="consent_kind_rejected")
         opportunity.inbound_consent = True
+        opportunity.consent_kind = kind
         follow_up = schedule_follow_up(
             db,
             organization_id,
@@ -608,6 +615,7 @@ def run_simulated_pipeline(db: Session, organization_id: str) -> dict[str, Any]:
                 organization_id,
                 opportunity_id,
                 inbound_consent=True,
+                consent_kind="simulated",
                 payment_lane="SIMULATED",
             )
         )

@@ -93,6 +93,11 @@ def test_simulated_conversion_does_not_create_actual_revenue_or_past_performance
     assert result["actual_revenue_cents"] == 0
     assert result["simulated_revenue_cents"] == 2900
     assert result["test_revenue_cents"] == 0
+    from app.core.nova.moneymaker.db_models import NovaMoneyMakerProspect
+
+    prospect = db.query(NovaMoneyMakerProspect).filter(NovaMoneyMakerProspect.id == result["prospect_id"]).one()
+    assert prospect.consent_kind == "simulated"
+    assert prospect.customer_authorized is False
     lanes = revenue_lanes(db, org)
     assert lanes["actual_revenue_cents"] == 0
     assert lanes["simulated_revenue_cents"] == 2900
@@ -176,6 +181,29 @@ def test_past_performance_requires_verified_actual_private_sector_evidence(db):
     assert listed["verified_count"] == 1
     assert listed["public_past_performance_claimed"] is False
     assert list_past_performance(db, "other-org")["verified_count"] == 0
+
+
+def test_simulated_identity_cannot_enter_past_performance(db):
+    from app.core.nova.commercial_revenue.coordinator import run_simulated_conversion
+
+    org = "org-commercial-sim-identity"
+    result = run_simulated_conversion(db, org)
+    from app.core.nova.moneymaker.db_models import NovaMoneyMakerProspect
+
+    prospect = db.query(NovaMoneyMakerProspect).filter(NovaMoneyMakerProspect.id == result["prospect_id"]).one()
+    with pytest.raises(PastPerformanceError) as blocked:
+        record_verified_past_performance(
+            db,
+            org,
+            customer_name=prospect.company,
+            title="Simulated inspection",
+            evidence_ref="evidence/commercial/simulated-consent-001",
+            source_lane="ACTUAL",
+            verified_by="owner@amicor.test",
+            owner_verified=True,
+        )
+    assert blocked.value.code == "simulated_identity_rejected"
+    assert list_past_performance(db, org)["verified_count"] == 0
 
 
 def test_enterprise_strip_reports_separated_lanes(db):

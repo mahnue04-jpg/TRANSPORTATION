@@ -93,14 +93,19 @@ def test_commercial_workflow_payment_fulfillment_refund_and_reporting(db):
     assert checkout["live_charge"] is False
     unpaid = service.financial_snapshot(org)
     assert unpaid["verified_test_revenue_cents"] == 0
+    assert unpaid["simulated_revenue_cents"] == 0
+    assert unpaid["actual_revenue_cents"] == 0
     paid = service.complete_simulated_payment(org, checkout["id"])
     assert paid["status"] == "verified"
     assert paid["duplicate"] is False
     duplicate = service.verify_payment(org, checkout["stripe_checkout_session_id"])
     assert duplicate["duplicate"] is True
     finance = service.financial_snapshot(org)
-    assert finance["verified_test_revenue_cents"] == 2900
+    assert finance["verified_test_revenue_cents"] == 0
+    assert finance["simulated_revenue_cents"] == 2900
+    assert finance["actual_revenue_cents"] == 0
     assert finance["live_settled_revenue_cents"] is None
+    assert finance["mix_simulated_into_test"] is False
     delivered = service.fulfill(
         org,
         checkout["id"],
@@ -119,13 +124,18 @@ def test_commercial_workflow_payment_fulfillment_refund_and_reporting(db):
     assert again["duplicate"] is True
     published = service.publish_enterprise_report(org)
     assert published["enterprise"]["operations_linked"] is True
-    assert published["financial"]["verified_test_revenue_cents"] == 2900
+    assert published["financial"]["verified_test_revenue_cents"] == 0
+    assert published["financial"]["simulated_revenue_cents"] == 2900
+    assert published["enterprise"]["simulated_revenue_cents"] == 2900
+    assert published["enterprise"]["verified_test_revenue_cents"] == 0
     refund = service.refund_order(org, checkout["id"])
     assert refund["status"] == "refunded"
     refund_again = service.refund_order(org, checkout["id"])
     assert refund_again["duplicate"] is True
     after = service.financial_snapshot(org)
     assert after["verified_test_revenue_cents"] == 0
+    assert after["simulated_revenue_cents"] == 0
+    assert after["actual_revenue_cents"] == 0
     assert after["refunded_cents"] == 2900
 
 
@@ -344,3 +354,103 @@ def test_live_charges_stay_disabled_when_live_key_authorized(monkeypatch: pytest
     with pytest.raises(RuntimeError, match="checkout creation is disabled"):
         client.create_checkout_session(payload={"amount_cents": 2900, "metadata": {}})
     set_stripe_client_override(reset_fake_client())
+
+
+def test_checkout_urls_use_canonical_production_origin(db):
+    from app.core.nova.moneymaker.payments import (
+        CANONICAL_PRODUCTION_ORIGIN,
+        get_stripe_client,
+        moneymaker_checkout_urls,
+    )
+
+    urls = moneymaker_checkout_urls()
+    assert urls["origin"] == CANONICAL_PRODUCTION_ORIGIN
+    assert urls["success_url"] == "https://amicor-health-isf.onrender.com/nova/moneymaker"
+    assert urls["cancel_url"] == "https://amicor-health-isf.onrender.com/nova/moneymaker"
+    assert "amicor-health-isf-py.onrender.com" not in urls["success_url"]
+    assert "amicor-health-isf-py.onrender.com" not in urls["cancel_url"]
+
+    service = MoneyMakerService(db)
+    org = "org-mm-urls"
+    service.discover(org)
+    prospect = service.qualify(org)["qualified"][0]
+    offer = service.prepare_offer(org, prospect["id"])
+    service.approve_offer(org, offer["id"])
+    service.record_inbound_authorization(org, prospect["id"], consent=True, customer_email=prospect["email"])
+    checkout = service.create_checkout(org, offer["id"])
+    assert checkout["success_url"] == urls["success_url"]
+    assert checkout["cancel_url"] == urls["cancel_url"]
+    session = get_stripe_client().retrieve_checkout_session(checkout["stripe_checkout_session_id"])
+    assert session["success_url"] == urls["success_url"]
+    assert session["cancel_url"] == urls["cancel_url"]
+
+
+def test_test_lane_stays_separate_from_simulated(db):
+    from app.core.nova.moneymaker.db_models import NovaMoneyMakerPayment
+
+    org = "org-mm-test-lane"
+    db.add(
+        NovaMoneyMakerPayment(
+            id="mmpay_testonly01",
+            organization_id=org,
+            order_id="mmord_testonly01",
+            status="verified",
+            amount_cents=2900,
+            currency="usd",
+            payment_mode="test",
+            stripe_checkout_session_id="cs_test_lane_only",
+            stripe_payment_intent_id="pi_test_lane_only",
+            refund_id=None,
+            refunded_cents=0,
+            verified_at="2026-12-18T00:00:00+00:00",
+            created_at="2026-12-18T00:00:00+00:00",
+        )
+    )
+    db.commit()
+    finance = MoneyMakerService(db).financial_snapshot(org)
+    assert finance["verified_test_revenue_cents"] == 2900
+    assert finance["simulated_revenue_cents"] == 0
+    assert finance["actual_revenue_cents"] == 0
+    assert finance["mix_simulated_into_test"] is False
+
+
+def test_simulated_consent_is_not_a_genuine_customer_record(db):
+    service = MoneyMakerService(db)
+    org = "org-mm-sim-consent"
+    service.discover(org)
+    prospect = service.qualify(org)["qualified"][0]
+    offer = service.prepare_offer(org, prospect["id"])
+    service.approve_offer(org, offer["id"])
+    simulated = service.record_simulated_authorization(
+        org,
+        prospect["id"],
+        customer_email=prospect["email"],
+    )
+    assert simulated["simulated_consent"] is True
+    assert simulated["customer_authorized"] is False
+    assert simulated["genuine_customer_record"] is False
+    assert simulated["outreach_eligible"] is False
+    checkout = service.create_checkout(org, offer["id"])
+    assert checkout["consent_kind"] == "simulated"
+    assert checkout["genuine_customer_record"] is False
+    refused = service.refuse_automatic_outreach()
+    assert refused["sent"] is False
+    assert refused["simulated_identities_excluded"] is True
+
+
+def test_cross_host_plan_preserves_python_growth_origin():
+    from pathlib import Path
+
+    from app.core.nova.moneymaker.cross_host import cross_host_status
+
+    status = cross_host_status()
+    assert status["moneymaker_origin"] == "https://amicor-health-isf.onrender.com"
+    assert status["growth_enterprise_origin"] == "https://amicor-health-isf-py.onrender.com"
+    assert status["website_origin"] == "https://amicor-health-isf-py.onrender.com"
+    assert status["growth_redirected"] is False
+    assert status["python_origin_preserved"] is True
+    assert status["token_rotation_required"] is False
+    growth = Path(__file__).resolve().parents[2] / "apps/nova-growth-customer-pilot/lib/pilot-store.js"
+    text = growth.read_text(encoding="utf-8")
+    assert 'DEFAULT_ENTERPRISE_API_BASE = "https://amicor-health-isf-py.onrender.com"' in text
+    assert "amicor-health-isf.onrender.com" not in text.split("DEFAULT_ENTERPRISE_API_BASE", 1)[1][:180]

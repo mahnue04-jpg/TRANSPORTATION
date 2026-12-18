@@ -81,13 +81,18 @@ def build_financial_intelligence_strip(
         if isinstance(inner_mm, dict):
             mm_report = inner_mm
     moneymaker_lane = {
-        "mode": "TEST_OR_SIMULATED",
+        "mode": "SEPARATED",
+        "actual_revenue_cents": mm_report.get("actual_revenue_cents", 0) or 0,
         "verified_test_revenue_cents": mm_report.get("verified_test_revenue_cents"),
+        "simulated_revenue_cents": mm_report.get("simulated_revenue_cents", 0) or 0,
         "refunded_cents": mm_report.get("refunded_cents"),
         "live_settled_revenue_cents": None,
         "ops_report_present": bool(mm_report),
+        "mix_simulated_into_test": False,
+        "mix_test_into_actual": False,
+        "mix_simulated_into_actual": False,
         "note": (
-            "MoneyMaker TEST/simulated totals are isolated from LIVE settled revenue. "
+            "MoneyMaker ACTUAL, TEST, and SIMULATED totals stay in separate lanes. "
             "Unverified checkouts are excluded."
         ),
     }
@@ -103,6 +108,8 @@ def build_financial_intelligence_strip(
         "display_policy": {
             "show_unverified_totals": False,
             "mix_test_into_live": False,
+            "mix_simulated_into_test": False,
+            "mix_test_into_actual": False,
             "enterprise_may_create_charges": False,
         },
     }

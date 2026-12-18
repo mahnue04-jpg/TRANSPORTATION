@@ -5089,6 +5089,12 @@
     const testCents = finance.verified_test_revenue_cents != null
       ? finance.verified_test_revenue_cents
       : mm.verified_test_revenue_cents;
+    const simulatedCents = finance.simulated_revenue_cents != null
+      ? finance.simulated_revenue_cents
+      : mm.simulated_revenue_cents;
+    const actualCents = finance.actual_revenue_cents != null
+      ? finance.actual_revenue_cents
+      : mm.actual_revenue_cents;
     return [
       '<section class="enterprise-panel-block" id="nova-moneymaker-enterprise-strip">',
       '<h4>AMICOR MoneyMaker AI · Enterprise reporting</h4>',
@@ -5096,7 +5102,9 @@
       MetricCard('Link', mm.connected ? 'connected' : 'offline', 'Health ISF nova_moneymaker field', mm.connected ? 'ok' : 'warn'),
       MetricCard('Discovered', formatNumber(discovered), 'Growth public-directory prospects stored for this org', 'ok'),
       MetricCard('Qualified', formatNumber(qualified), 'MoneyMaker qualification using the tested pilot gates', 'ok'),
-      MetricCard('TEST revenue', testCents == null ? 'unverified' : ('$' + (Number(testCents) / 100).toFixed(2)), 'Verified simulated/TEST payments only; LIVE remains separate', 'ok'),
+      MetricCard('Actual revenue', '$' + (Number(actualCents || 0) / 100).toFixed(2), 'Verified LIVE settlements only', 'ok'),
+      MetricCard('TEST revenue', testCents == null ? 'unverified' : ('$' + (Number(testCents) / 100).toFixed(2)), 'Stripe TEST lane only; simulated stays separate', 'ok'),
+      MetricCard('Simulated revenue', '$' + (Number(simulatedCents || 0) / 100).toFixed(2), 'Simulated lane, excluded from TEST and actual revenue', 'ok'),
       MetricCard('LIVE settled', 'unavailable', 'LIVE settled revenue is never invented', 'ok'),
       MetricCard('Outreach', 'off', 'Automatic outreach stays refused', 'ok'),
       MetricCard('Operations', enterprise && enterprise.nova_operations && enterprise.nova_operations.connected ? 'linked' : 'pending', 'Operations Agent reads the same MoneyMaker ops snapshot', 'ok'),

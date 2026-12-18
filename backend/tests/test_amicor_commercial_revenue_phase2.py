@@ -129,6 +129,8 @@ def test_simulated_pipeline_reaches_fulfillment_and_blocks_reference(db):
     assert listed["fulfillment_count"] == 1
     assert listed["open_follow_ups"] == 1
     assert listed["opportunities"][0]["amount_cents"] == 2900
+    assert listed["opportunities"][0]["consent_kind"] == "simulated"
+    assert listed["opportunities"][0]["genuine_customer_record"] is False
     replay = run_simulated_pipeline(db, org)
     assert replay["duplicate_replay"] is True
     assert replay["opportunity_id"] == result["opportunity_id"]

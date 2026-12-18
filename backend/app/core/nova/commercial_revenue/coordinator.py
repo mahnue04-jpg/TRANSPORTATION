@@ -236,10 +236,9 @@ def run_simulated_conversion(db: Session, organization_id: str) -> dict[str, Any
         prospect = qualified["qualified"][0]
         offer = service.prepare_offer(organization_id, prospect["id"])
         service.approve_offer(organization_id, offer["id"])
-        service.record_inbound_authorization(
+        service.record_simulated_authorization(
             organization_id,
             prospect["id"],
-            consent=True,
             customer_email=str(prospect["email"]),
         )
         checkout = service.create_checkout(organization_id, offer["id"])

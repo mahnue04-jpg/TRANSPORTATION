@@ -83,6 +83,60 @@ def record_verified_past_performance(
             "Simulated and TEST work cannot be recorded as verified commercial past performance.",
             code="non_actual_lane_rejected",
         )
+    lowered_name = name.lower()
+    lowered_evidence = evidence.lower()
+    if "simulated-consent" in lowered_evidence or lowered_name.startswith("simulated "):
+        raise PastPerformanceError(
+            "Simulated identities cannot enter commercial past-performance records.",
+            code="simulated_identity_rejected",
+        )
+    try:
+        from app.core.nova.moneymaker.db_models import NovaMoneyMakerProspect
+
+        simulated = (
+            db.query(NovaMoneyMakerProspect)
+            .filter(
+                NovaMoneyMakerProspect.organization_id == organization_id,
+                NovaMoneyMakerProspect.consent_kind == "simulated",
+            )
+            .all()
+        )
+        simulated_names = {
+            str(row.company or "").strip().lower()
+            for row in simulated
+        } | {
+            str(row.name or "").strip().lower()
+            for row in simulated
+        }
+        try:
+            from app.core.nova.commercial_revenue.db_models import NovaCommercialOpportunity
+
+            simulated_ops = (
+                db.query(NovaCommercialOpportunity)
+                .filter(
+                    NovaCommercialOpportunity.organization_id == organization_id,
+                    NovaCommercialOpportunity.consent_kind == "simulated",
+                )
+                .all()
+            )
+            simulated_names |= {
+                str(row.company_name or "").strip().lower()
+                for row in simulated_ops
+            } | {
+                str(row.buyer_name or "").strip().lower()
+                for row in simulated_ops
+            }
+        except Exception:
+            pass
+        if lowered_name in simulated_names:
+            raise PastPerformanceError(
+                "Simulated identities cannot enter commercial past-performance records.",
+                code="simulated_identity_rejected",
+            )
+    except PastPerformanceError:
+        raise
+    except Exception:
+        pass
     now = _now()
     record = NovaCommercialPastPerformance(
         id=_id(),

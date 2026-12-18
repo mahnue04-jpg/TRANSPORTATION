@@ -45,3 +45,11 @@ Saye and Sherita must independently review this branch and record approval for e
 5. Record the settlement in the actual revenue lane and, after delivery, an owner-verified past-performance record.
 
 Simulated and TEST completions are not a paying customer.
+
+## Production blocker corrections
+
+- MoneyMaker checkout success and cancellation URLs use `https://amicor-health-isf.onrender.com/nova/moneymaker`.
+- ACTUAL, TEST, and SIMULATED revenue stay in separate lanes.
+- Simulated consent does not create a genuine customer record and cannot enter outreach or past performance.
+- Growth and website enterprise probes stay on `https://amicor-health-isf-py.onrender.com`.
+- Previous canonical rollback checkpoint: `ec23b5014fb3b55b0d2a11d67d2edb48d375f4ad`.
