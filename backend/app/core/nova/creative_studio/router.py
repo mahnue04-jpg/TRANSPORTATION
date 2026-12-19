@@ -12,7 +12,7 @@ from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.auth import OPERATOR_ACCOUNT_GRANTS, UserContext, get_current_user_context
@@ -489,10 +489,23 @@ def creative_enterprise_status_endpoint(
 
 
 class SoundtrackMixIn(BaseModel):
-    narration_wav: str = Field(min_length=1, max_length=500)
-    bed_wav: str | None = Field(default=None, max_length=500)
+    narration_asset_id: str = Field(min_length=1, max_length=80)
+    bed_asset_id: str | None = Field(default=None, max_length=80)
     bed_source: str = Field(default="synthetic_test", max_length=40)
-    bed_seconds: float | None = None
+    bed_seconds: float | str | None = None
+
+    @field_validator("bed_seconds", mode="before")
+    @classmethod
+    def _finite_bed_seconds(cls, value):
+        if value is None or value == "":
+            return None
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return "invalid"
+        if number != number or number in {float("inf"), float("-inf")}:
+            return "nonfinite"
+        return number
 
 
 @router.post("/projects/{project_id}/soundtrack/mix")
@@ -504,31 +517,26 @@ def mix_project_soundtrack(
 ) -> dict[str, Any]:
     """Owner-gated offline soundtrack mix. No paid provider calls."""
     _require_owner(user)
-    from app.core.nova.creative_studio.providers import _creative_media_root_and_prefix
-    from app.core.nova.creative_studio.soundtrack import SoundtrackError, mix_narration_with_ducked_bed
-
-    get_service(db)._project_or_404(user.user_id, project_id)
-    root, prefix = _creative_media_root_and_prefix()
-    root.mkdir(parents=True, exist_ok=True)
-    output = root / f"nova-soundtrack-{project_id[-8:]}.wav"
+    if body.bed_seconds in {"invalid", "nonfinite"}:
+        raise HTTPException(status_code=422, detail="Soundtrack bed duration must be a finite number.")
     try:
-        mixed = mix_narration_with_ducked_bed(
-            narration_wav=Path(body.narration_wav),
-            output_wav=output,
-            bed_wav=Path(body.bed_wav) if body.bed_wav else None,
+        return get_service(db).mix_project_soundtrack(
+            user.user_id,
+            project_id,
+            narration_asset_id=body.narration_asset_id,
+            bed_asset_id=body.bed_asset_id,
             bed_source=body.bed_source,
-            bed_seconds=body.bed_seconds,
+            bed_seconds=body.bed_seconds if isinstance(body.bed_seconds, float) else None,
         )
-    except SoundtrackError as exc:
-        raise HTTPException(status_code=422, detail=exc.message) from exc
-    return {**mixed, "url": f"{prefix}/{output.name}", "project_id": project_id}
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
 
 
 class ExportValidateIn(BaseModel):
-    mp4_path: str = Field(min_length=1, max_length=500)
+    video_asset_id: str = Field(min_length=1, max_length=80)
     duration_seconds: int
-    caption_path: str | None = Field(default=None, max_length=500)
-    metadata: dict[str, Any] | None = None
+    caption_asset_id: str | None = Field(default=None, max_length=80)
 
 
 @router.post("/projects/{project_id}/export/validate")
@@ -540,19 +548,17 @@ def validate_project_export(
 ) -> dict[str, Any]:
     """Owner-gated 15/30/60 export validation. Does not publish."""
     _require_owner(user)
-    from app.core.nova.creative_studio.export_validation import validate_duration_export
-
-    get_service(db)._project_or_404(user.user_id, project_id)
     try:
-        result = validate_duration_export(
-            body.mp4_path,
+        return get_service(db).validate_project_export(
+            user.user_id,
+            project_id,
+            video_asset_id=body.video_asset_id,
             duration_seconds=body.duration_seconds,
-            caption_path=body.caption_path,
-            metadata=body.metadata,
+            caption_asset_id=body.caption_asset_id,
         )
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return {**result, "project_id": project_id, "publish_ready": False}
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
 
 
 class BudgetConfirmIn(BaseModel):

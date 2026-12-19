@@ -3988,6 +3988,164 @@ class CreativeStudioService(ShortDramaMixin):
             "external_publishing": False,
         }
 
+    def _owned_contained_media(
+        self,
+        owner_id: str,
+        project_id: str,
+        asset_id: str,
+        *,
+        expect_suffixes: set[str],
+        max_bytes: int,
+    ) -> tuple[Any, Path]:
+        """Resolve a project-owned asset inside the creative media root.
+
+        Rejects missing files, traversal, symlink escapes, and oversized media.
+        """
+        from app.core.nova.creative_studio.providers import (
+            _creative_media_root_and_prefix,
+            _resolve_creative_media_url,
+        )
+
+        self._project_or_404(owner_id, project_id)
+        asset = next((row for row in self.store.list_assets(project_id, owner_id) if row.id == asset_id), None)
+        if asset is None:
+            raise CreativeStudioError("NOT_FOUND", "Asset not found", http_status=404)
+        raw_url = str(asset.url or "")
+        if ".." in raw_url or (
+            raw_url.startswith("/")
+            and "/media/" not in raw_url
+            and "/static/generated/" not in raw_url
+        ):
+            raise CreativeStudioError("MEDIA_PATH_REJECTED", "Asset media path is not a contained studio file.", http_status=422)
+        resolved_url = _resolve_creative_media_url(asset.url)
+        if resolved_url is None:
+            raise CreativeStudioError("MEDIA_UNAVAILABLE", "This asset has no contained media file.", http_status=404)
+        media_root, _prefix = _creative_media_root_and_prefix()
+        cursor = resolved_url
+        while cursor != media_root and cursor != cursor.parent:
+            if cursor.is_symlink():
+                raise CreativeStudioError("MEDIA_PATH_REJECTED", "Symlinked studio media is not accepted.", http_status=422)
+            cursor = cursor.parent
+        try:
+            resolved = resolved_url.resolve(strict=True)
+            root = media_root.resolve()
+        except OSError as exc:
+            raise CreativeStudioError("MEDIA_UNAVAILABLE", "This asset has no contained media file.", http_status=404) from exc
+        if root not in resolved.parents and resolved != root:
+            raise CreativeStudioError("MEDIA_PATH_REJECTED", "Asset media path is outside the studio store.", http_status=422)
+        if not resolved.is_file() or resolved.suffix.lower() not in expect_suffixes:
+            raise CreativeStudioError("MEDIA_UNAVAILABLE", "This asset is not the required contained media type.", http_status=422)
+        if resolved.stat().st_size > max_bytes:
+            raise CreativeStudioError("MEDIA_TOO_LARGE", "Asset exceeds the offline media size limit.", http_status=422)
+        return asset, resolved
+
+    def mix_project_soundtrack(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        narration_asset_id: str,
+        bed_asset_id: str | None = None,
+        bed_source: str = "synthetic_test",
+        bed_seconds: float | None = None,
+    ) -> dict[str, Any]:
+        from app.core.nova.creative_studio.models import new_id
+        from app.core.nova.creative_studio.providers import _creative_media_root_and_prefix
+        from app.core.nova.creative_studio.soundtrack import (
+            MAX_AUDIO_BYTES,
+            SoundtrackError,
+            mix_narration_with_ducked_bed,
+        )
+
+        _narration_asset, narration = self._owned_contained_media(
+            owner_id,
+            project_id,
+            narration_asset_id,
+            expect_suffixes={".wav", ".mp3", ".m4a"},
+            max_bytes=MAX_AUDIO_BYTES,
+        )
+        bed_path = None
+        if bed_asset_id:
+            _bed_asset, bed_path = self._owned_contained_media(
+                owner_id,
+                project_id,
+                bed_asset_id,
+                expect_suffixes={".wav", ".mp3", ".m4a"},
+                max_bytes=MAX_AUDIO_BYTES,
+            )
+        root, prefix = _creative_media_root_and_prefix()
+        root.mkdir(parents=True, exist_ok=True)
+        token = new_id("mix").split("_", 1)[-1]
+        output = root / f"nova-soundtrack-{project_id[-8:]}-{token}.wav"
+        try:
+            mixed = mix_narration_with_ducked_bed(
+                narration_wav=narration,
+                output_wav=output,
+                bed_wav=bed_path,
+                bed_source=bed_source,
+                bed_seconds=bed_seconds,
+            )
+        except SoundtrackError as exc:
+            raise CreativeStudioError(exc.code, exc.message, http_status=422) from exc
+        mixed.pop("output_wav", None)
+        return {
+            **mixed,
+            "url": f"{prefix}/{output.name}",
+            "project_id": project_id,
+            "narration_asset_id": narration_asset_id,
+            "bed_asset_id": bed_asset_id,
+        }
+
+    def validate_project_export(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        video_asset_id: str,
+        duration_seconds: int,
+        caption_asset_id: str | None = None,
+    ) -> dict[str, Any]:
+        from app.core.nova.creative_studio.export_validation import MAX_VIDEO_BYTES, validate_duration_export
+
+        asset, video = self._owned_contained_media(
+            owner_id,
+            project_id,
+            video_asset_id,
+            expect_suffixes={".mp4"},
+            max_bytes=MAX_VIDEO_BYTES,
+        )
+        caption_path = None
+        if caption_asset_id:
+            _caption_asset, caption_path = self._owned_contained_media(
+                owner_id,
+                project_id,
+                caption_asset_id,
+                expect_suffixes={".srt", ".vtt", ".txt"},
+                max_bytes=1_000_000,
+            )
+        else:
+            sibling = video.with_suffix(".srt")
+            if sibling.is_file() and not sibling.is_symlink():
+                caption_path = sibling
+        persisted = dict(asset.metadata or {})
+        try:
+            result = validate_duration_export(
+                video,
+                duration_seconds=duration_seconds,
+                caption_path=caption_path,
+                metadata=persisted,
+            )
+        except ValueError as exc:
+            raise CreativeStudioError("EXPORT_REJECTED", str(exc), http_status=422) from exc
+        result.pop("probe", None)
+        return {
+            **result,
+            "project_id": project_id,
+            "video_asset_id": video_asset_id,
+            "publish_ready": False,
+            "commercial_approval": False,
+        }
+
     def complete_studio_test_checkout(self, owner_id: str, project_id: str, order_id: str) -> dict[str, Any]:
         from app.core.nova.creative_studio.studio_checkout import complete_test_checkout
 

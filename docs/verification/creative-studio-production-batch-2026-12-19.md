@@ -15,6 +15,12 @@
 
 Original music, hip-hop, vocals, and mastering remain unimplemented.
 
+## Containment repair
+
+Soundtrack mix and export validation now accept project-owned asset IDs only. Paths are contained, symlinks and traversal are rejected, mix outputs are unique per request, and responses do not disclose server filesystem paths. Non-finite or oversized bed durations fail before synthetic audio is written. Export certification uses persisted asset metadata and the existing `genuine_motion_certified` gate. Technical validation is separate from commercial approval.
+
+HTTP coverage: `tests/test_nova_creative_media_containment_http.py`.
+
 ## Constraints
 
 No paid generation, credit purchase, credential rotation, merge, production deploy, LIVE payments, or customer publish.

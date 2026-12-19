@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import Any
 
 ALLOWED_BED_SOURCES = {"synthetic_test", "user_supplied", "licensed"}
+MAX_BED_SECONDS = 60.0
+MAX_AUDIO_BYTES = 12 * 1024 * 1024
 
 
 class SoundtrackError(RuntimeError):
@@ -83,9 +85,20 @@ def mix_narration_with_ducked_bed(
             "BED_SOURCE_NOT_ALLOWED",
             "Soundtrack beds must be synthetic_test, user_supplied, or licensed.",
         )
+    if bed_seconds is not None:
+        try:
+            seconds_value = float(bed_seconds)
+        except (TypeError, ValueError) as exc:
+            raise SoundtrackError("BED_DURATION_INVALID", "Soundtrack bed duration must be a finite number.") from exc
+        if seconds_value != seconds_value or seconds_value in {float("inf"), float("-inf")}:
+            raise SoundtrackError("BED_DURATION_INVALID", "Soundtrack bed duration must be a finite number.")
+        if seconds_value <= 0 or seconds_value > MAX_BED_SECONDS:
+            raise SoundtrackError("BED_DURATION_INVALID", "Soundtrack bed duration must be between 0 and 60 seconds.")
     narration = Path(narration_wav)
     if not narration.is_file():
         raise SoundtrackError("NARRATION_REQUIRED", "Narration WAV is required for soundtrack mix.")
+    if narration.stat().st_size > MAX_AUDIO_BYTES:
+        raise SoundtrackError("AUDIO_TOO_LARGE", "Narration exceeds the offline soundtrack size limit.")
 
     work_bed = Path(bed_wav) if bed_wav else None
     generated_bed = False
@@ -93,9 +106,13 @@ def mix_narration_with_ducked_bed(
         if source != "synthetic_test":
             raise SoundtrackError("BED_REQUIRED", "User-supplied or licensed beds must provide an existing audio file.")
         seconds = float(bed_seconds or 5.0)
+        if seconds != seconds or seconds <= 0 or seconds > MAX_BED_SECONDS:
+            raise SoundtrackError("BED_DURATION_INVALID", "Soundtrack bed duration must be a finite value up to 60 seconds.")
         work_bed = output_wav.with_name(output_wav.stem + "-synthetic-bed.wav")
         write_synthetic_tone_wav(work_bed, seconds=seconds, frequency=196.0, amplitude=0.22)
         generated_bed = True
+    elif work_bed.stat().st_size > MAX_AUDIO_BYTES:
+        raise SoundtrackError("AUDIO_TOO_LARGE", "Soundtrack bed exceeds the offline soundtrack size limit.")
 
     output_wav.parent.mkdir(parents=True, exist_ok=True)
     import subprocess
@@ -145,8 +162,10 @@ def mix_narration_with_ducked_bed(
         "narration_priority": ducked,
         "paid_provider_charges": False,
         "original_music_generated": False,
+        "output_name": output_wav.name,
         "hiphop_or_vocal_production": False,
         "mastering": False,
         "preview_only": True,
         "genuine_motion_certified": False,
+        "commercial_approval": False,
     }

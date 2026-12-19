@@ -49,7 +49,22 @@ def test_soundtrack_mix_ducks_synthetic_bed_without_paid_providers(tmp_path):
     assert mixed["paid_provider_charges"] is False
     assert mixed["original_music_generated"] is False
     assert mixed["ducking_applied"] is True
+    assert mixed["commercial_approval"] is False
     assert Path(mixed["output_wav"]).is_file()
+    with pytest.raises(SoundtrackError):
+        mix_narration_with_ducked_bed(
+            narration_wav=narration,
+            output_wav=tmp_path / "nan.wav",
+            bed_source="synthetic_test",
+            bed_seconds=float("nan"),
+        )
+    with pytest.raises(SoundtrackError):
+        mix_narration_with_ducked_bed(
+            narration_wav=narration,
+            output_wav=tmp_path / "inf.wav",
+            bed_source="synthetic_test",
+            bed_seconds=float("inf"),
+        )
     with pytest.raises(SoundtrackError):
         mix_narration_with_ducked_bed(
             narration_wav=narration,
@@ -115,7 +130,19 @@ def test_duration_export_validation_requires_playable_captioned_audio(band, tmp_
     assert result["captions_present"] is True
     assert result["still_preview"] is True
     assert result["genuine_motion"] is False
+    assert result["technical_validation"] is True
+    assert result["commercial_approval"] is False
     assert genuine_motion_certified(rendered) is False
+    forged = dict(rendered)
+    forged.update({"true_ai_motion_synthesis": True, "preview_only": False, "lip_sync": True})
+    certified_preview = validate_duration_export(
+        output,
+        duration_seconds=band,
+        caption_path=output.with_suffix(".srt"),
+        metadata=forged,
+    )
+    assert certified_preview["commercial_approval"] is False
+    assert certified_preview["genuine_motion_certified"] is False
 
 
 def test_enterprise_cost_report_is_tenant_scoped_and_sandbox_only(tmp_path, monkeypatch):
