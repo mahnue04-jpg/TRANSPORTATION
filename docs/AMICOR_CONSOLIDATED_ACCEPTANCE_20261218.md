@@ -1,153 +1,249 @@
-# AMICOR consolidated release acceptance — 18 December 2026
+# AMICOR final independent acceptance — 19 December 2026
 
-Prepared for Saye and Sherita. This is a development-branch acceptance record. It is not production authorization, merge authorization, webhook-binding authorization, or LIVE-charge authorization.
+Prepared for Saye and Sherita. This record covers pull request `#724` on `integration/amicor-consolidated-acceptance-20261218`. It is not merge authorization, deploy authorization, webhook-binding authorization, token-binding authorization, LIVE-charge authorization, outreach authorization, or tax-transmission authorization.
+
+The code review below is of verified head `a00ada797ea4f8d761b5602eaa29101c6100b7f3`. A later documentation commit on the same branch records this review. That documentation commit does not change product code. Owners who accept these records must name the head they approve.
 
 ## Decision
 
-The integration branch is reviewable. It is not ready for merge, deploy, webhook binding, LIVE charges, outreach, or tax transmission.
+The consolidated branch is reviewable. It is not ready for merge, deploy, webhook binding, Growth token binding, LIVE charges, outreach, or tax transmission.
 
-AMICOR's first legitimate customer revenue remains blocked. There is no verified actual settlement. Actual revenue is 0. The production MoneyMaker webhook is unbound. Stripe LIVE stays off. The published Growth pilot still shows an inaccurate LIVE checkout footer. This branch is not on either production origin.
+AMICOR's first legitimate customer revenue remains blocked. There is no verified actual settlement. Canonical production reports MoneyMaker actual revenue of 0 cents. TEST and simulated payments are not legitimate customer revenue. The production MoneyMaker webhook returns `webhook_not_configured`. MoneyMaker LIVE flags in `render.yaml` remain false. Authenticated production owner views were not completed.
 
-## Branch and checkpoints
+## Branch and production checkpoints
 
 - Integration branch: `integration/amicor-consolidated-acceptance-20261218`
-- Pull request: `#724`, open, mergeable, not merged
-- Reviewed starting head: `06398d03399be6530924cb5234edefff5d44b42c`
-- Acceptance corrections commit: `8289f3d9efbcd4cac813888e63ae74149de4da89`
+- Pull request: `#724`, open, mergeable, mergeable state `clean`, not merged
+- Reviewed code head: `a00ada797ea4f8d761b5602eaa29101c6100b7f3`
 - Base on `main`: `a27616fd693994a170551c2ceda74f813202c142`
-- Canonical production origin: `https://amicor-health-isf.onrender.com` at `a27616fd693994a170551c2ceda74f813202c142` on `main`
+- Commits ahead of `main`: 13
+- Files changed versus `main`: 77
+- GitHub reports the branch is not rebaseable. A later authorized merge should use a merge commit unless the owners choose another method that GitHub accepts at that time.
+- Canonical production: `https://amicor-health-isf.onrender.com` at `a27616fd693994a170551c2ceda74f813202c142` on `main`
 - Growth Python origin: `https://amicor-health-isf-py.onrender.com` at `90c75a4251867cc9ca4dd61118e43c04782bd5ca` on `fix/creative-studio-restore-page-20261031`
 - Published Growth pilot: `https://nova-growth-pilot.apps.grok.bot/`
-- Rollback if this branch is later deployed without authorization: restore the last owner-verified production commit, currently `a27616fd693994a170551c2ceda74f813202c142` unless production has moved
+- Current canonical rollback target, unless production moves: `a27616fd693994a170551c2ceda74f813202c142`
 
-## Independent review of PRs #721, #722, and #723
+Frozen Delivery, Nova Core, Nova Freight, and Receptionist path names are absent from the branch diff versus `main`. The Health ISF route change on this branch adds Enterprise dashboard fields. MoneyMaker, Commercial Revenue, Software Factory, and Tax AI routers are each mounted once.
 
-Checked against the remote integration branch at `06398d03399be6530924cb5234edefff5d44b42c`, then against the acceptance corrections on this branch.
+## Independent test verification
 
-| Source | Head | Ancestor of this branch | Files present | Router mounted once |
-| --- | --- | --- | --- | --- |
-| PR #721 commercial discovery, Batch 1, Batch 2 | `deaec916578d4c5b5827c4f6f2d18337641c3e25` | No. Later review corrections changed Batch 2, models, deliverables, router, schema, dashboard script, commercial page, MoneyMaker page, Batch 2 tests, workflow, and Phase 2 notes. | All 31 files present | `nova_commercial_revenue_router` |
-| PR #722 Software Factory | `ea65a0f30641b3f761443bbca4724d27220facd9` | Yes | All 17 files present. Later review corrections changed factory engine, models, router, schema, tests, `main.py`, enterprise routes, and dashboard script. | `nova_software_factory_router` |
-| PR #723 Tax AI foundation | `11d8b5a30a5ebe19b40ed1495baeb40b681282b2` | Yes | All 6 files present. Later review corrections changed the foundation, router, `main.py`, and foundation tests. | `nova_tax_ai_router` |
+The reported 187 passing tests were rerun on `a00ada797ea4f8d761b5602eaa29101c6100b7f3`.
 
-No second copy of the MoneyMaker, commercial, factory, or Tax AI routers is mounted. Frozen Delivery, Nova Core, Nova Freight, and Receptionist paths were not modified on this branch relative to `main`.
-
-## Corrections completed in this acceptance pass
-
-- The Software Factory owner page now reads the Workspace session through `/static/ux/sessionManager.js` and `/static/nova-owner-session.js`. It no longer reads `amicor_token` or `access_token`. An identity record alone is not a session.
-- The local Growth pilot footer no longer claims that $49 / $99 pricing is authorized for LIVE checkout while `stripe_live_authorized` is false. The corrected footer says the offers stay in TEST checkout and Stripe LIVE stays off until owner authorization.
-- Branch website catalog, Growth, launch-status, products, and store copy no longer claim live Stripe checkout. Checkout stays in the signed-in Growth workspace. Stripe LIVE stays off until owner authorization. The $49 and $99 offers are unchanged.
-- The published Growth pilot was not redeployed. Its live footer still says commercial $49 / $99 pricing is authorized for LIVE checkout when safeguards pass, while the same page shows TEST mode and Stripe LIVE off.
-
-## Regression results on the corrected branch
-
-These results are from the working tree that contains the session, footer, and website corrections.
-
-- Consolidated pytest suite covering commercial revenue, Phases 1 and 2, review corrections, mission, Batch 1, Batch 2, Batch 3, MoneyMaker, owner session, consolidated acceptance, enterprise financial intelligence, Growth S2S, Software Factory, Tax AI, and Creative Studio internal production: 108 passed.
-- MoneyMaker pilot unittest: 5 passed.
-- Growth pilot local suite: 74 passed.
+- Consolidated pytest suite: 108 passed. The suite is the commercial, MoneyMaker, owner-session, consolidated-acceptance, enterprise financial-intelligence, Growth S2S, Software Factory, Tax AI, and Creative Studio internal-production files named in the prior acceptance record. The same commercial, factory, and Tax AI files without the Creative Studio internal-production test collect 107 tests.
+- MoneyMaker pilot unittest, run from the repository root: 5 passed.
+- Growth pilot `npm test`: 74 passed, 0 failed.
 - `node --check` passed for `health-isf.js`, `nova-owner-session.js`, and `sessionManager.js`.
 
-## Authenticated Enterprise dashboards
+108 + 5 + 74 = 187.
 
-Local Health ISF, signed in as the existing local admin:
+GitHub checks on `a00ada797ea4f8d761b5602eaa29101c6100b7f3` completed with no failed check. Combined commit status was success. Successful checks: Cloudflare Pages, software-factory, work-and-revenue, qualification, casting-db-integration, build, country-eligibility, moneymaker, package, preview-regressions, tax-ai-foundation, commercial-revenue, qualification-regression, backend-diagnostic, and Header rules. Neutral checks: Cursor Bugbot, Redirect rules, and Pages changed. The Bugbot check summary says the Bugbot run failed to run. The pull-request comment says Bugbot hit a usage limit. That neutral result is not a completed Bugbot review.
 
-- Unauthenticated `/api/enterprise/dashboard` returned 401.
-- Signed-in admin dashboard returned 200 with `revenue`, `enterprise_management`, `software_and_engineering`, and `financial_intelligence`.
-- The browser showed those four headings on desktop and mobile.
-- Connected strips included Commercial Revenue, MoneyMaker, Software Factory, Tax AI, Growth, and Operations.
-- Financial Intelligence showed LIVE settled unavailable, actual $0.00, and Tax AI transmission off.
-- Dispatcher dashboard returned 200. Dispatcher commercial owner status returned 403.
-- Rider dashboard returned 403.
+GitHub job logs confirm these subsets, which overlap and are not a second copy of the 187:
 
-Local Growth pilot:
+- commercial-revenue: 97 passed
+- moneymaker: MoneyMaker unittest 5 passed, plus 49 pytest passed
+- software-factory: 6 passed
+- tax-ai-foundation: 4 passed
 
-- The page rendered Revenue, Enterprise Management, Software and Engineering, and Financial Intelligence.
-- `stripe_live_authorized` was false. The status line showed Stripe LIVE off.
-- Central readback showed `preflight 200` and `dashboard_http 401`.
-- The owner action remained the missing `NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN`.
+The pull-request description still reports an older local result of 115 passed and 4 baseline failures. That description does not match the rerun above.
 
-Production:
+## Production access
 
-- Canonical enterprise dashboard returned 401 without a session.
-- Published Growth `/api/dashboard` returned 401 without identity.
-- Authenticated production views of either dashboard were not completed. No owner session was available, and no password was reset.
+No production owner session was present in the available browser profiles. The only host cookie found was a local `127.0.0.1` admin session. Process environment did not contain a Growth service token, a MoneyMaker webhook secret, or an owner access token.
 
-## MoneyMaker session, webhook, reconciliation, and fulfillment
+One login was attempted on canonical production with the existing controlled admin account already configured for this service. The response was 401, invalid email or password. No password was reset, and no other account was tried. MoneyMaker, Commercial Revenue, Software Factory, and Tax AI owner routes also require an email already present on the operator grant list or in `NOVA_V3_OWNER_EMAILS`. The controlled admin account is not that owner grant.
 
-- MoneyMaker, Commercial Revenue, Software Factory, and Tax AI owner routes returned 401 without a session.
-- An opaque identity-only token returned 401 on MoneyMaker status.
-- Signed-in MoneyMaker, Commercial Revenue, and Software Factory pages returned HTTP 200 on Refresh status.
-- Local MoneyMaker webhook with only `STRIPE_WEBHOOK_SECRET` returned `webhook_not_configured`.
-- Local MoneyMaker webhook with both secrets rejected a Connect-secret signature as `invalid_signature`.
-- A dedicated-secret signature reached session lookup and returned `unknown_session` for an unbound test session.
-- Production `POST /api/nova/moneymaker/webhook` returned `webhook_not_configured`.
-- Payment mode stayed `SIMULATED`. `stripe_live_authorized` stayed false. LIVE charges stayed disabled.
-- Unpaid order `mmord_f87c0f0a2e62` was refused by MoneyMaker fulfill and commercial deliver with `unpaid`.
-- Payment reconciliation stayed true with 1 order, 0 payments, and LIVE charges off.
-- Automatic outreach on MoneyMaker and Commercial Revenue returned 403 and sent nothing.
+Unauthenticated canonical results at this review:
+
+- `/api/enterprise/dashboard`: 401
+- `/api/nova/moneymaker/status`: 401
+- `/api/nova/commercial-revenue/status`: 401
+- `/api/nova/commercial-revenue/payment-readiness`: 404, because this branch is not deployed
+- `/api/nova/software-factory/status`: 404
+- `/api/nova/tax-ai/status`: 404
+- `POST /api/nova/moneymaker/webhook`: `webhook_not_configured`
+- `/nova/moneymaker` and `/nova/commercial-revenue`: HTTP 200, still using the legacy `amicor_token` reader
+- `/nova/software-factory` and `/nova/tax-ai`: HTTP 200 workspace shell, without the branch owner pages
+
+Published Growth `/api/version` and `/api/dashboard` returned 401 without identity. Authenticated production Enterprise and Growth owner views remain unverified.
+
+Service-to-service access on the Python origin was verified without exposing a token. `GET /api/enterprise/nova-growth/self-check` returned 200, `ok: true`, organization resolved to `AMICOR-DEFAULT`, and `nova_growth_connected: true`. Canonical auth metadata reports the Growth service token is not configured.
 
 ## Growth LIVE status
 
-The inaccurate indicator was the Growth footer. While the badge said TEST mode and the status line said Stripe LIVE off, the published footer said commercial $49 / $99 pricing is authorized for LIVE checkout when safeguards pass.
+These observations disagree. None of them is a verified LIVE settlement.
 
-On this branch, that footer now follows `stripe_live_authorized`. Local verification showed:
+- Published page badge: `Supervised customer pilot · TEST mode · no live charges`
+- Published page text: Stripe LIVE stays gated until authorization
+- Published footer: `Commercial $49 / $99 pricing is authorized for LIVE checkout when safeguards pass.`
+- Published server-rendered status line: `Stripe LIVE off`
+- Python-origin auth metadata top level: `stripe_live_authorized` false
+- Python-origin ops echo received `2026-12-19T00:15:50.675457+00:00`: `stripe_live_authorized` true, automatic outreach false, deploy sha `b78a49cff5ed`, genuine prospects 8, follow-ups queued 8, autonomous runs 200
+- Python-origin self-check copies that echo into `nova_growth.stripe_live_authorized: true`
+- Local Growth on the same deploy sha reports `stripe_live_authorized` false and could not post an ops report because the local service token is missing
 
-- Badge: Supervised customer pilot · TEST mode · no live charges
-- Footer: Commercial $49 / $99 offers stay in TEST checkout. Stripe LIVE stays off until owner authorization.
-- Status: Stripe LIVE off
+Health ISF policy says Growth Stripe LIVE is gated by the Growth app secret and that Enterprise only echoes the ops snapshot. The echo is therefore a report from a token-holding Growth process. The published pilot is the remaining known Growth runtime that can reach the Python origin. The signed-in published dashboard was not opened, so the current published `stripe_live_authorized` value was not read directly.
 
-The published pilot still shows the old footer. Correcting the live page requires a separately authorized Growth deploy. This review did not deploy.
+The branch footer follows `stripe_live_authorized`. The published pilot was not redeployed.
 
-## Integration across MoneyMaker, Commercial Revenue, Software Factory, Chief of Staff, Tax AI, and Enterprise
+Canonical financial intelligence reports LIVE settled revenue unavailable, MoneyMaker actual revenue 0 cents, and no Growth ops report. `https://getamicor.com/` returned 403 from this environment.
 
-- Signed-in owner APIs for commercial status, payment readiness, reconciliation, financial report, MoneyMaker status, factory status, and Tax AI foundation returned 200.
-- Enterprise payload included commercial revenue, MoneyMaker, Growth, Operations, Software Factory, Tax AI, and financial intelligence.
-- Factory status showed 4 work orders, 3 completed, 1 owner hold, deploy unauthorized, and additional spend 0.
-- A fresh local factory demo completed builder `factory-builder`, reviewer `factory-reviewer`, testing `factory-tester`, and held release as `factory-release`.
-- A `chief_of_staff` work order executed as `factory-chief-of-staff` and completed.
-- Tax AI synthetic calculations returned 286300 cents and 620300 cents. Transmission stayed false. Transmit returned 403 `foundation_blocks_transmission`.
-- Growth readback still cannot load the central enterprise dashboard until the service token is bound.
+## Merge procedure
 
-## Production at this review
+Do not merge until Saye and Sherita each record approval of the exact head.
 
-- Canonical `/api/health/live` reported deploy commit `a27616fd693994a170551c2ceda74f813202c142` on branch `main`.
-- `GET /api/nova/commercial-revenue/status` and `GET /api/nova/moneymaker/status` returned 401.
-- `GET /api/nova/software-factory/status` and `GET /api/nova/tax-ai/status` returned 404 because this branch is not deployed.
-- `POST /api/nova/moneymaker/webhook` returned `webhook_not_configured`.
-- Growth origin `/api/health/live` reported deploy commit `90c75a4251867cc9ca4dd61118e43c04782bd5ca`.
-- `https://getamicor.com/` returned 403 from this environment.
+1. Confirm `#724` is still open and the head is the commit both owners approved.
+2. Confirm `main` is still `a27616fd693994a170551c2ceda74f813202c142`, or stop and re-review if `main` has moved.
+3. Confirm required checks on the approved head are complete and that no check has failed.
+4. Merge with a merge commit. Do not squash or rebase unless both owners separately approve that method. GitHub currently reports this branch is not rebaseable.
+5. Record the resulting `main` commit.
+6. Do not deploy in the same approval as the merge.
 
-## TEST webhook configuration
+## Deployment procedure
 
-Do not rotate secrets. Bind existing names only. This binding was not performed in this review.
+Do not deploy until both owners separately approve one production deploy of the merged commit.
 
-1. In Stripe TEST mode, create a webhook endpoint for `https://amicor-health-isf.onrender.com/api/nova/moneymaker/webhook`.
-2. Subscribe to `checkout.session.completed`, `checkout.session.async_payment_succeeded`, and `charge.refunded`.
-3. Store the signing secret only in the existing `STRIPE_MONEYMAKER_WEBHOOK_SECRET` binding. Do not use `STRIPE_WEBHOOK_SECRET` for MoneyMaker.
-4. Keep `MONEYMAKER_STRIPE_LIVE_AUTHORIZED` and `MONEYMAKER_STRIPE_LIVE_CHARGES_ENABLED` off.
-5. TEST API use also requires the existing TEST secret key binding and `MONEYMAKER_STRIPE_TEST_API`.
-6. Owner readiness: `GET /api/nova/commercial-revenue/payment-readiness`. The secret value is never returned.
+1. Deploy only the existing Render service `amicor-health-isf`. Root directory `backend`. Health check `/api/health/readiness`.
+2. Do not deploy, rename, or restart `amicor-health-isf-py`.
+3. Do not deploy the published Growth pilot in this step.
+4. Leave `MONEYMAKER_STRIPE_LIVE_AUTHORIZED`, `MONEYMAKER_STRIPE_LIVE_CHARGES_ENABLED`, and `MONEYMAKER_STRIPE_TEST_API` false.
+5. Do not bind or rotate secrets during the deploy.
+6. Wait until `/api/health/live` reports the merged commit and `/api/health/readiness` reports ready.
+7. If the health check fails, start the rollback procedure. Do not retry by changing secrets or LIVE flags.
 
-## Release sequence if later authorized
+## Rollback procedure
 
-1. Saye and Sherita independently review this integration branch.
-2. Separate merge approval into `main`.
-3. Separate production deploy approval to the existing `amicor-health-isf` service.
-4. Confirm LIVE flags remain off after deploy.
-5. Bind the TEST webhook secret without rotation.
-6. Separate approval before a Growth pilot deploy, LIVE charge, outreach, publishing, or tax transmission.
+1. Keep LIVE flags, automatic outreach, and tax transmission off.
+2. Roll only `amicor-health-isf` back to the last owner-verified canonical commit. At this review that commit is `a27616fd693994a170551c2ceda74f813202c142`, unless production has since moved under a separate authorization.
+3. Do not roll back, deploy, or rename `amicor-health-isf-py`.
+4. Do not rotate secrets.
+5. Confirm `/api/health/live` again reports the rollback commit.
+6. Confirm unauthenticated enterprise, MoneyMaker, and commercial status routes still require authentication, and that the MoneyMaker webhook state matches the pre-deploy state.
+
+## Post-deployment verification
+
+Run these only after an authorized deploy. Stop and roll back if a required check fails.
+
+1. `/api/health/live` reports the approved merged commit on `main`.
+2. `/api/health/readiness` reports ready.
+3. Python origin `/api/health/live` still reports `90c75a4251867cc9ca4dd61118e43c04782bd5ca`.
+4. Unauthenticated `/api/enterprise/dashboard`, MoneyMaker status, and commercial status return 401.
+5. Signed-in owner pages for MoneyMaker, Commercial Revenue, and Software Factory read the Workspace session and do not read `amicor_token`.
+6. An identity record alone still returns 401.
+7. Signed-in owner APIs for commercial status, payment readiness, reconciliation, MoneyMaker status, factory status, and Tax AI foundation return 200.
+8. Payment readiness reports the secret value is not returned. LIVE charges remain false.
+9. `POST /api/nova/moneymaker/webhook` still returns `webhook_not_configured` until a separate webhook-binding approval is executed.
+10. Tax AI transmit remains refused.
+11. Canonical auth metadata still reports Growth LIVE grants false and automatic outreach false.
+12. No TEST or simulated payment is recorded as actual revenue.
+
+## Growth service-token binding procedure
+
+Do not rotate the existing token. Do not paste the token into chat, tickets, or this repository. Compare only length and the non-reversible fingerprint.
+
+Current observed state:
+
+- Python origin `https://amicor-health-isf-py.onrender.com`: configured, length 64, fingerprint `2a35e0522b99`, normalize status ok. Self-check succeeded.
+- Canonical origin `https://amicor-health-isf.onrender.com`: not configured, length 0, fingerprint empty.
+- Growth default enterprise base: `NOVA_ENTERPRISE_API_BASE`, otherwise the Python origin.
+- Header: `X-Amicor-Nova-Growth-Service-Token`
+- Growth secret names: `NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN`, then `NOVA_ENTERPRISE_SERVICE_TOKEN`
+- Published Growth already posts an ops report to the Python origin. Local Growth is missing the pilot token.
+
+Binding steps, only after separate owner approval:
+
+1. Decide which Enterprise origin Growth should call. The current Growth default is the Python origin, which already has the token configured. Binding the canonical origin does not change Growth readback unless `NOVA_ENTERPRISE_API_BASE` is also pointed at the canonical origin.
+2. If the Python origin remains the Growth target, leave the existing Render value on `amicor-health-isf-py` unchanged. Confirm metadata still shows length 64 and fingerprint `2a35e0522b99`.
+3. On the Growth process that is missing the token, bind the existing value to `NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN`. Do not create a new token.
+4. If the owners instead require Growth to call the canonical origin, bind that same existing value to the canonical service secret name, then set the Growth base to the canonical origin. Do not leave Growth pointed at one origin while the token is bound only on the other.
+5. Restart only the process whose secret binding changed.
+6. Confirm the target origin metadata fingerprint matches `2a35e0522b99` and length 64. If the fingerprint differs, stop. Do not rotate either side.
+7. Confirm Growth readback shows the fingerprint match and a dashboard HTTP 200. Confirm the token value is absent from the response.
+8. Confirm Enterprise still reports that it does not grant Stripe LIVE or automatic outreach.
+
+## MoneyMaker TEST webhook and settlement procedure
+
+Do not bind the webhook until both owners separately approve TEST webhook configuration. Do not use a LIVE Stripe endpoint for this procedure.
+
+Current production result: `POST /api/nova/moneymaker/webhook` returns `webhook_not_configured`. MoneyMaker verifies only `STRIPE_MONEYMAKER_WEBHOOK_SECRET`. `STRIPE_WEBHOOK_SECRET` is the Connect secret and must not authenticate MoneyMaker events.
+
+Configuration steps, only after separate approval:
+
+1. In Stripe TEST mode, create one webhook endpoint for `https://amicor-health-isf.onrender.com/api/nova/moneymaker/webhook`.
+2. Subscribe only to `checkout.session.completed`, `checkout.session.async_payment_succeeded`, and `charge.refunded`.
+3. Store the signing secret only in the existing `STRIPE_MONEYMAKER_WEBHOOK_SECRET` binding. Do not copy it into `STRIPE_WEBHOOK_SECRET`. Do not rotate either secret.
+4. Keep `MONEYMAKER_STRIPE_LIVE_AUTHORIZED` and `MONEYMAKER_STRIPE_LIVE_CHARGES_ENABLED` false.
+5. TEST API checkout also requires the existing TEST secret key and `MONEYMAKER_STRIPE_TEST_API`. Leave that flag false until the owners separately approve TEST API use. While it is false, payment mode stays `SIMULATED` unless a LIVE key is present.
+6. Signed-in owner readiness is `GET /api/nova/commercial-revenue/payment-readiness`. That route exists on this branch and returns 404 on current production. The response must not contain the secret.
+7. Send one Stripe TEST event. A valid dedicated-secret signature must be accepted. A Connect-secret signature must be rejected as `invalid_signature`. An unsigned or empty-secret request must fail.
+8. A TEST `checkout.session.completed` event may settle only a bound MoneyMaker order. An unbound session returns `unknown_session`. A repeated event id returns the stored duplicate result.
+9. Confirm the settled TEST payment is recorded in the TEST lane. Confirm ACTUAL revenue is unchanged. Confirm `livemode` true is refused while `MONEYMAKER_STRIPE_LIVE_AUTHORIZED` is false.
+10. Confirm fulfillment still refuses an unpaid order.
+11. A TEST settlement is not legitimate customer revenue.
+
+## Shortest verified commercial path
+
+The shortest existing customer offer is the published Growth website audit at $49, offer `growth_website_audit_49`. That offer is already on the published Growth pilot, and the pilot already reports to the Python origin. The $99 monthly marketing offer is on the same pilot and is a subscription, so it is not the first one-time settlement.
+
+The MoneyMaker $29 website inspection is on canonical production, but settlement verification is blocked while the dedicated webhook is unbound and `MONEYMAKER_STRIPE_TEST_API` is false. Commercial Revenue catalog pages from this branch are not on production.
+
+The Growth path still cannot produce legitimate revenue today:
+
+1. The published footer still claims LIVE checkout authorization.
+2. The ops echo and the public TEST wording disagree, and the signed-in published LIVE flag was not read.
+3. Automatic outreach is off. A customer conversation requires a separate owner-approved contact. This review did not contact anyone.
+4. LIVE checkout requires separate owner authorization and genuine customer consent.
+5. A TEST or simulated checkout does not count.
+6. Revenue is recorded only after a verified actual settlement in the ACTUAL lane.
+
+No first customer revenue was created in this review.
+
+## Joint acceptance checklist
+
+Saye and Sherita each complete this checklist independently. A checked item is an observation, not an authorization.
+
+- [ ] Reviewed code head `a00ada797ea4f8d761b5602eaa29101c6100b7f3` and any later documentation commit named in the approval.
+- [ ] Confirmed `#724` is open, unmerged, and based on `main` at `a27616fd693994a170551c2ceda74f813202c142`.
+- [ ] Confirmed the independent rerun: 108 pytest, 5 MoneyMaker unittest, 74 Growth, total 187.
+- [ ] Confirmed GitHub checks on the reviewed head completed with no failed check, and noted that Bugbot did not complete.
+- [ ] Confirmed canonical production remains `a27616fd693994a170551c2ceda74f813202c142` and the Python origin remains `90c75a4251867cc9ca4dd61118e43c04782bd5ca`.
+- [ ] Signed in with an existing owner account and viewed the canonical Enterprise dashboard. This review could not complete that step.
+- [ ] Signed in to the published Growth pilot and recorded the dashboard `stripe_live_authorized` value. This review could not complete that step.
+- [ ] Confirmed the published Growth footer wording against the signed-in LIVE flag.
+- [ ] Confirmed MoneyMaker production webhook remains `webhook_not_configured` until a separate binding approval.
+- [ ] Confirmed canonical Growth token metadata remains unconfigured, and Python-origin fingerprint remains `2a35e0522b99` with length 64, unless a later approved binding changes that.
+- [ ] Confirmed actual revenue remains 0 and that no TEST payment is described as customer revenue.
+- [ ] Recorded separate decisions, each yes or no: merge, canonical deploy, Growth pilot deploy, Growth token binding, MoneyMaker TEST webhook binding, TEST API enablement, LIVE charges, customer outreach, and tax transmission.
+
+## Owner approvals required
+
+None of these approvals is granted by this document. Each one needs a separate recorded approval from both Saye and Sherita.
+
+1. Acceptance of the reviewed code head, and of any later documentation commit if that commit is included.
+2. Merge of the approved head into `main`.
+3. One production deploy of the merged commit to `amicor-health-isf`.
+4. Rollback, if that deploy fails post-deployment verification.
+5. Growth pilot deploy, if the owners want the corrected footer published.
+6. Growth service-token binding, using the existing token only.
+7. MoneyMaker TEST webhook binding, using the existing secret name only.
+8. `MONEYMAKER_STRIPE_TEST_API` enablement, if TEST Stripe checkout is required.
+9. Any LIVE flag and any first LIVE customer charge.
+10. Any customer outreach.
+11. Any tax transmission.
+12. Any credential rotation or password reset, which this review does not request.
 
 ## Gates that remain closed
 
-- Merge to main
+- Merge to `main`
 - Production deploy
 - Growth pilot deploy
+- Growth service-token binding
+- MoneyMaker TEST webhook binding
 - Stripe LIVE charges
-- MoneyMaker webhook binding
 - Automatic outreach
-- Credential rotation
-- Real taxpayer collection or return transmission
+- Credential rotation and password reset
+- Tax transmission
 - Additional spending
 
-Product-by-product status is in `docs/AMICOR_ENGINEERING_PRODUCT_REGISTRY_20261218.md`.
+Product status is reconciled in `docs/AMICOR_ENGINEERING_PRODUCT_REGISTRY_20261218.md`.

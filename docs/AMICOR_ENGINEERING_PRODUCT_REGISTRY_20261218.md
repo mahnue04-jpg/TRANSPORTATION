@@ -1,79 +1,87 @@
-# AMICOR engineering product registry — 18 December 2026
+# AMICOR engineering product registry — 19 December 2026
 
-Prepared for Saye and Sherita. This registry records observed status only. It does not assign completion percentages.
+Prepared for Saye and Sherita. This registry reconciles the 18 December acceptance record with the independent review of `#724` at `a00ada797ea4f8d761b5602eaa29101c6100b7f3`. It records observed status only. It does not assign completion percentages.
 
-Status labels used here: `completed`, `deployed`, `tested`, `blocked`, `pending`.
+Status labels: `completed`, `deployed`, `tested`, `blocked`, `pending`.
 
 - `deployed` means the product is on a currently running production origin.
-- `tested` means this acceptance pass ran local checks or genuine execution for that product.
-- `completed` means the requested development slice for this review is finished on the integration branch and is not a production claim.
-- `blocked` means an owner decision or external authorization is required before the next step.
-- `pending` means this review did not finish the product's remaining work, or did not re-verify it.
+- `tested` means this review ran checks or genuine execution for that product.
+- `completed` means the requested development slice is finished on the integration branch and is not a production claim.
+- `blocked` means an owner decision or missing authorization stops the next step.
+- `pending` means the remaining work was not finished or not re-verified.
 
-Production origins checked in this review:
+When a product is both deployed and tested, the table uses `deployed` and the evidence says what was tested. A branch correction that is not on production is not described as deployed.
+
+## Checkpoints
 
 - Canonical Health ISF: `https://amicor-health-isf.onrender.com` at `a27616fd693994a170551c2ceda74f813202c142` on `main`
 - Growth Python origin: `https://amicor-health-isf-py.onrender.com` at `90c75a4251867cc9ca4dd61118e43c04782bd5ca` on `fix/creative-studio-restore-page-20261031`
 - Published Growth pilot: `https://nova-growth-pilot.apps.grok.bot/`
-- Integration branch `integration/amicor-consolidated-acceptance-20261218` is not deployed
-- Reviewed starting head: `06398d03399be6530924cb5234edefff5d44b42c`
-- Acceptance corrections commit: `8289f3d9efbcd4cac813888e63ae74149de4da89`
-- Pull request `#724` remained open, mergeable, and unmerged
+- Reviewed code head: `a00ada797ea4f8d761b5602eaa29101c6100b7f3`
+- Pull request `#724`: open, mergeable, clean, not merged
+- Independent rerun on that head: 108 pytest passed, 5 MoneyMaker unittest passed, 74 Growth tests passed
 
 ## Review products
 
 | Product | Status | Evidence from this review |
 | --- | --- | --- |
-| Commercial Revenue | tested | All 31 PR #721 files are present. The PR #721 head is not an ancestor because later corrections changed Batch 2 payment, fulfillment, router, schema, dashboard, and owner-page files. The signed-in owner page returned HTTP 200. Payment mode stayed `SIMULATED`. Unpaid delivery was refused. Actual, TEST, and simulated revenue stayed 0. Automatic outreach was refused. Not deployed. |
-| MoneyMaker | tested | Owner page uses the Workspace session. Identity alone returned 401. Dedicated webhook isolation passed locally. Unpaid order `mmord_f87c0f0a2e62` was refused for fulfillment. Reconciliation stayed true with 1 order and 0 payments. Production webhook still returns `webhook_not_configured`. LIVE charges stay blocked. |
-| Software Factory | tested | PR #722 head is an ancestor. All 17 files are present. The owner page now uses the Workspace session and returned HTTP 200 when signed in. Internal demo completed builder, independent review, and testing, then held release. Deploy stayed unauthorized. Additional spend stayed 0. Not deployed. |
-| Chief of Staff | tested | A `chief_of_staff` work order executed as `factory-chief-of-staff` and completed. `run_internal_demo` coordinated the genuine inventory mission and held release. Merge and deploy stayed unauthorized. |
-| Tax AI | tested | Synthetic fixtures only. `SYN-TAXPAYER-001` federal tax 286300 cents. `SYN-TAXPAYER-002` federal tax 620300 cents. Transmission stayed off. `POST /api/nova/tax-ai/transmit` returned 403. Real taxpayer collection and filing remain blocked. |
-| Health ISF Enterprise Dashboard | tested | Signed-in local admin loaded `/api/enterprise/dashboard` with Revenue, Enterprise Management, Software and Engineering, and Financial Intelligence. Commercial Revenue, MoneyMaker, Software Factory, Tax AI, Growth, and Operations strips were connected. LIVE settled stayed unavailable. Actual revenue stayed $0.00. Dispatcher could read the dashboard. Rider received 403. Production dashboard stayed 401 without a session. Production remains on `a27616fd`. |
-| Growth pilot Enterprise readback | tested | Local Growth pilot rendered the four divisions. The footer now stays in TEST checkout while `stripe_live_authorized` is false. Central readback stayed `dashboard_http 401` because `NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN` is missing. The published pilot still shows the old footer that says $49 / $99 pricing is authorized for LIVE checkout. Production Growth dashboard API returned 401 without identity. Authenticated production Growth access was not completed because no existing owner session was available and credentials were not reset. |
-| AMICOR Health | deployed | Canonical production origin remained on `a27616fd693994a170551c2ceda74f813202c142`. This review did not redeploy or retest the Health trip workflow. |
-| AMICOR Delivery | deployed | Frozen Delivery paths were not modified on this branch. Production origin commit was unchanged. This review did not retest Delivery operations. |
-| Nova Core V1 | deployed | Frozen Nova Core paths were not modified on this branch. Production origin commit was unchanged. This review did not retest Nova Core surfaces. |
-| Nova Freight V1 | deployed | Frozen Freight paths were not modified on this branch. Production origin commit was unchanged. This review did not retest Freight. |
-| Nova Growth Agent | deployed | Published pilot remains the existing Growth workspace. Python Growth origin remained on `90c75a4251867cc9ca4dd61118e43c04782bd5ca`. Branch Growth footer and website wording corrections are not deployed. |
-| Work & Revenue | pending | Present on the production service from the existing commit. This review did not retest Work & Revenue. |
-| Nova Operations Agent | pending | Present in the commercial catalog and factory inventory. This review did not retest Operations checkout or fulfillment beyond MoneyMaker reuse. |
-| Nova Creative Studio | pending | Factory inventory still lists Creative Studio. The signed-in Health dashboard showed the Creative Studio strip as connected and prepare-only. This review did not retest Creative Studio media tools. Python origin restoration branch was left unchanged. |
-| Nova Casting & Auditions | pending | Public catalog status remains sandbox preview. This review did not retest Casting. |
-| Ask Nova | pending | Public catalog requires account access. This review did not retest Ask Nova. |
-| Nova Snap | pending | Public catalog says calling is not live. This review did not retest Snap. |
-| Nova Today | pending | Public catalog lists early access. This review did not retest Nova Today. |
-| VoiceLedger Pro | pending | Tax AI inventory confirmed the product page, local ledger notes, and no e-file capability. Hosted preview was not retested in this review. Live sales stay disabled. |
-| CFSS Budget Co-Pilot | pending | Public catalog says fictional-data preview and independent program review pending. This review did not retest it. |
-| Receptionist | pending | Receptionist restoration stays a separate workstream and was not changed. |
-| Communications | pending | Existing Communications surfaces were not modified or retested in this review. |
-| Payments Connect | blocked | Connect webhook secret remains `STRIPE_WEBHOOK_SECRET`. LIVE charges stay unauthorized. No credential rotation was performed. |
-| Lifesaver AI Care Cloud | pending | Public catalog lists in development. This review did not start or retest it. |
-| Home Hub | pending | Public catalog lists future hardware, not for sale. No hardware validation was performed. |
-| AMICOR Farm App | pending | Public catalog lists a concept. This review did not start it. |
-| AMICOR corporate website | deployed | Public site remains the existing information site. `https://getamicor.com/` returned 403 from this environment, so live public copy was not re-read. Branch marketing pages now say Stripe LIVE stays off until owner authorization. That copy is not a production publish authorization. |
+| Commercial Revenue | tested | Present on the integration branch. Routers are mounted once. Production `/api/nova/commercial-revenue/status` returns 401. Production payment-readiness returns 404 because this branch is not deployed. The production commercial page still uses the legacy token reader. Not deployed. |
+| MoneyMaker | deployed | Production MoneyMaker status returns 401 without a session. The production page still uses the legacy token reader. The branch page uses the Workspace session. Production webhook returns `webhook_not_configured`. Canonical financial intelligence reports actual revenue 0 cents. LIVE charges stay off. Branch webhook isolation was covered by the rerun suite. |
+| Software Factory | tested | Branch owner page uses the Workspace session. Production factory status returns 404. Not deployed. |
+| Chief of Staff | tested | Covered by the Software Factory tests on this branch. Merge and deploy stay unauthorized. Not a separate production service. |
+| Tax AI | tested | Branch foundation tests passed, 4 of 4 in the GitHub Tax AI job. Production Tax AI status returns 404. Transmission stays blocked. Not deployed. |
+| Health ISF Enterprise Dashboard | deployed | Canonical production remains on `a27616fd`. Unauthenticated dashboard returns 401. Authenticated production dashboard access was not completed. The existing controlled admin login was rejected, and no owner session was available. Branch dashboard changes are tested and not deployed. |
+| Growth pilot Enterprise readback | blocked | Python-origin service token is configured, length 64, fingerprint `2a35e0522b99`. Python-origin self-check returned 200 and reported Growth connected. Canonical token is not configured. Published Growth dashboard returns 401 without identity. The ops echo reports `stripe_live_authorized` true, while the public page shows TEST mode and Stripe LIVE off, and the public footer still claims LIVE checkout authorization. Signed-in published Growth access was not completed. |
+| AMICOR Health | deployed | Canonical origin commit unchanged. Trip workflow was not retested. |
+| AMICOR Delivery | deployed | Frozen Delivery paths were not modified. Operations were not retested. |
+| Nova Core V1 | deployed | Frozen Nova Core paths were not modified. Surfaces were not retested. |
+| Nova Freight V1 | deployed | Frozen Freight paths were not modified. Freight was not retested. |
+| Nova Growth Agent | deployed | Published pilot remains the existing Growth workspace. Python origin commit unchanged. Branch footer correction is not deployed. LIVE status is unresolved, as recorded under Growth readback. |
+| Work & Revenue | pending | Not retested in this review. |
+| Nova Operations Agent | pending | Not retested beyond the existing MoneyMaker fulfillment path in the branch suite. |
+| Nova Creative Studio | pending | The Creative Studio internal-production test passed as part of the 108. Hosted Creative Studio tools were not retested. Python origin restoration branch was left unchanged. |
+| Nova Casting & Auditions | pending | Not retested. |
+| Ask Nova | pending | Not retested. |
+| Nova Snap | pending | Not retested. |
+| Nova Today | pending | Not retested. |
+| VoiceLedger Pro | pending | Not retested. Live sales stay disabled. |
+| CFSS Budget Co-Pilot | pending | Not retested. |
+| Receptionist | pending | Restoration stays a separate workstream and was not changed. |
+| Communications | pending | Not modified or retested. |
+| Payments Connect | blocked | Connect webhook secret remains `STRIPE_WEBHOOK_SECRET`. MoneyMaker must not use that secret. LIVE charges stay unauthorized. No credential rotation was performed. |
+| Lifesaver AI Care Cloud | pending | Not started or retested. |
+| Home Hub | pending | No hardware validation was performed. |
+| AMICOR Farm App | pending | Not started. |
+| AMICOR corporate website | deployed | `https://getamicor.com/` returned 403 from this environment, so live public copy was not re-read. Branch marketing copy is not a production publish. |
+
+## Status changes from the 18 December registry
+
+- MoneyMaker moves from `tested` to `deployed`, because the production MoneyMaker service is running. Branch session corrections remain undeployed.
+- Health ISF Enterprise Dashboard moves from `tested` to `deployed`, because production is serving the current `main` dashboard. Authenticated production viewing remains unverified.
+- Growth pilot Enterprise readback moves from `tested` to `blocked`, because the published LIVE indicators disagree and signed-in production Growth access was not completed. Python-origin service authentication itself succeeded.
+- Commercial Revenue, Software Factory, Chief of Staff, and Tax AI remain `tested` and undeployed.
+- Products previously marked `pending` or `deployed` without a retest keep those labels.
+- Payments Connect remains `blocked`.
 
 ## Remaining blockers
 
-- PR #724 is not merged.
-- The integration branch is not deployed.
-- Production MoneyMaker webhook remains unbound and returns `webhook_not_configured`.
-- Stripe LIVE charges remain unauthorized. No verified actual settlement exists. Actual revenue is 0.
-- Published Growth pilot still claims $49 / $99 LIVE checkout authorization while also showing TEST mode and Stripe LIVE off.
-- Local Growth-to-Enterprise readback cannot authenticate because the enterprise service token is unbound.
-- Authenticated production Enterprise dashboard and authenticated production Growth dashboard were not viewed. No credentials were created or reset.
-- Automatic outreach, tax transmission, merge, deploy, webhook binding, and LIVE activation remain closed.
+- `#724` is not merged. The reviewed code head is not on either production origin.
+- Authenticated production Enterprise and Growth owner views were not completed. The available controlled admin login was rejected. No password was reset.
+- Published Growth LIVE wording, the public TEST badge, and the Python-origin ops echo do not agree.
+- Canonical Growth service token is not configured. The Python origin token is configured. Growth defaults to the Python origin.
+- Production MoneyMaker webhook remains unbound.
+- `MONEYMAKER_STRIPE_TEST_API` remains false in `render.yaml`, so production payment mode stays simulated unless a LIVE key is present and separately authorized.
+- No verified actual settlement exists. Actual revenue is 0.
+- Bugbot did not complete on the reviewed head.
+- The pull-request description still cites an older test result.
+- Merge, deploy, webhook binding, token binding, LIVE charges, outreach, and tax transmission remain closed.
 
 ## Owner actions
 
-1. Saye and Sherita independently review this integration branch and the acceptance report.
-2. Separate approval is required before merge into `main`.
-3. Separate approval is required before any production deploy of the canonical Health ISF service.
-4. Separate approval is required before a Growth pilot deploy that would publish the corrected footer.
-5. Bind the existing TEST MoneyMaker webhook secret name without rotating credentials.
-6. Bind the existing Growth enterprise service token if authenticated Growth-to-Enterprise readback is required.
-7. Keep LIVE charge flags, automatic outreach, and tax transmission off until separately authorized.
-8. Do not claim a paying customer until a verified actual settlement exists.
+1. Saye and Sherita independently review the code head and this registry.
+2. Each owner signs in with an existing owner account and records the production dashboard and published Growth LIVE flag.
+3. Separate approval is required before merge, canonical deploy, Growth pilot deploy, token binding, TEST webhook binding, TEST API enablement, LIVE charges, outreach, or tax transmission.
+4. Do not claim a paying customer until a verified actual settlement exists.
 
 ## Gates
 
