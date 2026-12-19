@@ -262,6 +262,26 @@ class BriefIn(BaseModel):
 class AspectIn(BaseModel):
     aspect_ratio: str = "1:1"
     prompt: str | None = None
+    visual_style: str | None = Field(default=None, max_length=40)
+    character_name: str | None = Field(default=None, max_length=40)
+    character_description: str | None = Field(default=None, max_length=600)
+    character_voice: str | None = Field(default=None, max_length=30)
+
+
+class CharacterReferenceIn(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    description: str = Field(min_length=1, max_length=600)
+    voice: str = Field(default="", max_length=30)
+    visual_style: str = Field(default="photorealistic", max_length=40)
+
+
+class VisualProductionIn(BaseModel):
+    visual_style: str = Field(default="photorealistic", max_length=40)
+    character_name: str = Field(min_length=1, max_length=40)
+    character_description: str = Field(min_length=1, max_length=600)
+    character_voice: str = Field(default="", max_length=30)
+    duration_seconds: int = 15
+    assemble_preview: bool = True
 
 
 class DramaCharacterIn(BaseModel):
@@ -459,9 +479,68 @@ def creative_ops_report_endpoint(
     }
 
 
+@router.get("/visual-production/status")
+def visual_production_status_endpoint(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Inventory existing adapters and blockers. Does not start paid generation."""
+    _require_owner(user)
+    return get_service(db).visual_production_status()
+
+
+@router.post("/projects/{project_id}/character-reference")
+def save_character_reference_endpoint(
+    project_id: str,
+    payload: CharacterReferenceIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        return get_service(db).save_character_reference(
+            user.user_id,
+            project_id,
+            name=payload.name,
+            description=payload.description,
+            voice=payload.voice,
+            visual_style=payload.visual_style,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/visual-production")
+def run_visual_production_endpoint(
+    project_id: str,
+    payload: VisualProductionIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Unified planning + preview workflow. Paid stills and motion stay blocked."""
+    _require_owner(user)
+    try:
+        return get_service(db).run_visual_production(
+            user.user_id,
+            project_id,
+            visual_style=payload.visual_style,
+            character_name=payload.character_name,
+            character_description=payload.character_description,
+            character_voice=payload.character_voice,
+            duration_seconds=payload.duration_seconds,
+            assemble_preview=payload.assemble_preview,
+            organization_id=user.organization_id,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
 @router.get("/enterprise-status")
 def creative_enterprise_status_endpoint(
     user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Owner-gated status strip for Enterprise / Central Intelligence reporting."""
     _require_owner(user)
@@ -483,6 +562,7 @@ def creative_enterprise_status_endpoint(
         "tenant_scoped": True,
         "sandbox": True,
         "production_cost_report": cost,
+        "visual_production": get_service(db).visual_production_status(),
         "stripe_live_authorized": False,
         "external_publishing_authorized": False,
     }
@@ -819,7 +899,23 @@ def generate_image_prompt(
     _require_owner(user)
     aspect = (payload.aspect_ratio if payload else "1:1")
     try:
-        return get_service(db).generate_image_prompt(user.user_id, project_id, aspect_ratio=aspect)
+        character = None
+        if payload and payload.character_name and payload.character_description:
+            character = get_service(db).save_character_reference(
+                user.user_id,
+                project_id,
+                name=payload.character_name,
+                description=payload.character_description,
+                voice=payload.character_voice or "",
+                visual_style=payload.visual_style or "photorealistic",
+            )["character"]
+        return get_service(db).generate_image_prompt(
+            user.user_id,
+            project_id,
+            aspect_ratio=aspect,
+            visual_style=(payload.visual_style if payload else None),
+            character=character,
+        )
     except CreativeStudioError as exc:
         _raise(exc)
         raise
@@ -836,11 +932,23 @@ def generate_image(
     try:
         service = get_service(db)
         service.require_budget_confirmation_for_paid(user.user_id, project_id)
+        character = None
+        if payload and payload.character_name and payload.character_description:
+            character = service.save_character_reference(
+                user.user_id,
+                project_id,
+                name=payload.character_name,
+                description=payload.character_description,
+                voice=payload.character_voice or "",
+                visual_style=payload.visual_style or "photorealistic",
+            )["character"]
         return service.request_image_generation(
             user.user_id,
             project_id,
             aspect_ratio=(payload.aspect_ratio if payload else "1:1"),
             prompt=(payload.prompt if payload else None),
+            visual_style=(payload.visual_style if payload else None),
+            character=character,
         )
     except CreativeStudioError as exc:
         _raise(exc)

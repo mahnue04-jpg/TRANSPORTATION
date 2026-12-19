@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import hashlib
+import json
 from pathlib import Path
 import tempfile
 import time
@@ -979,7 +980,14 @@ class CreativeStudioService(ShortDramaMixin):
         self._finish_job(job, status="GENERATED", message="Captions and hashtags generated.", asset_ids=[a.id for a in assets])
         return {"job": job.as_dict(), "pack": pack, "assets": [a.as_dict() for a in assets]}
 
-    def generate_storyboard(self, owner_id: str, project_id: str) -> dict[str, Any]:
+    def generate_storyboard(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        visual_style: str | None = None,
+        character: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         project = self._project_or_404(owner_id, project_id)
         if project.project_type == "short_drama":
             raise CreativeStudioError("USE_DRAMA_PLANNER", "Use the Short drama cast and dialogue planner for this project.", http_status=422)
@@ -1018,6 +1026,22 @@ class CreativeStudioService(ShortDramaMixin):
                 music_mood_note=raw.get("music_mood_note") or "",
             )
             saved_scenes.append(self.store.save_scene(scene))
+        if visual_style or character:
+            from app.core.nova.creative_studio.visual_production import lock_storyboard_scenes, normalize_visual_style
+
+            try:
+                locked_style = normalize_visual_style(
+                    visual_style or (brief.style if brief and brief.style else "photorealistic")
+                )
+            except ValueError:
+                locked_style = "photorealistic"
+            lock_storyboard_scenes(
+                saved_scenes,
+                visual_style=locked_style,
+                character=character,
+            )
+            for scene in saved_scenes:
+                self.store.save_scene(scene)
         storyboard_text = "\n\n".join(
             f"{s.index}. {s.heading} ({s.duration_seconds}s)\n{s.description}\nVisual: {s.visual_prompt}"
             for s in saved_scenes
@@ -1053,12 +1077,26 @@ class CreativeStudioService(ShortDramaMixin):
             "assets": [asset.as_dict(), script_asset.as_dict()],
         }
 
-    def generate_image_prompt(self, owner_id: str, project_id: str, *, aspect_ratio: str = "1:1") -> dict[str, Any]:
+    def generate_image_prompt(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        aspect_ratio: str = "1:1",
+        visual_style: str | None = None,
+        character: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        from app.core.nova.creative_studio.visual_production import apply_style_and_identity, normalize_visual_style
+
         project = self._project_or_404(owner_id, project_id)
         if aspect_ratio not in IMAGE_ASPECTS:
             raise CreativeStudioError("INVALID_INPUT", f"aspect_ratio must be one of {IMAGE_ASPECTS}")
         brief = self._brief_for(owner_id, project)
         brand = self._brand_for(owner_id, project)
+        try:
+            style = normalize_visual_style(visual_style or (brief.style if brief and brief.style else "photorealistic"))
+        except ValueError:
+            style = "photorealistic"
         job = self._start_job(owner_id, project_id, "image_prompt")
         pack = generate_content_pack(
             topic=(brief.topic if brief else project.title),
@@ -1069,32 +1107,67 @@ class CreativeStudioService(ShortDramaMixin):
             cta=(brief.cta if brief and brief.cta else "Learn more."),
             brand_name=brand.business_name if brand else "AMICOR",
         )
-        prompt = f"{pack['image_prompt']} Aspect ratio {aspect_ratio}."
+        prompt = apply_style_and_identity(
+            f"{pack['image_prompt']} Aspect ratio {aspect_ratio}.",
+            visual_style=style,
+            character=character,
+        )
         asset = self._save_text_asset(
             owner_id=owner_id,
             project_id=project_id,
             kind="image_prompt",
-            title=f"Image prompt ({aspect_ratio})",
+            title=f"Image prompt ({aspect_ratio}, {style})",
             content=prompt,
             status="GENERATED",
-            metadata={"aspect_ratio": aspect_ratio, "media_generated": False},
+            metadata={
+                "aspect_ratio": aspect_ratio,
+                "visual_style": style,
+                "identity_key": (character or {}).get("identity_key"),
+                "media_generated": False,
+                "genuine_generation": False,
+            },
             url=None,
         )
         self._finish_job(job, status="GENERATED", message="Image prompt generated. No image file produced.", asset_ids=[asset.id])
         return {"job": job.as_dict(), "asset": asset.as_dict(), "aspect_ratio": aspect_ratio, "url": None}
 
     @serialized_media
-    def request_image_generation(self, owner_id: str, project_id: str, *, aspect_ratio: str = "1:1", prompt: str | None = None) -> dict[str, Any]:
+    def request_image_generation(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        aspect_ratio: str = "1:1",
+        prompt: str | None = None,
+        visual_style: str | None = None,
+        character: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        from app.core.nova.creative_studio.visual_production import apply_style_and_identity, normalize_visual_style
+
         project = self._project_or_404(owner_id, project_id)
         if aspect_ratio not in IMAGE_ASPECTS:
             raise CreativeStudioError("INVALID_INPUT", f"aspect_ratio must be one of {IMAGE_ASPECTS}")
+        try:
+            style = normalize_visual_style(visual_style) if visual_style else None
+        except ValueError as exc:
+            raise CreativeStudioError("INVALID_INPUT", str(exc), http_status=422) from exc
         job = self._start_job(owner_id, project_id, "image")
         if not prompt:
-            generated = self.generate_image_prompt(owner_id, project_id, aspect_ratio=aspect_ratio)
+            generated = self.generate_image_prompt(
+                owner_id,
+                project_id,
+                aspect_ratio=aspect_ratio,
+                visual_style=style,
+                character=character,
+            )
             prompt = generated["asset"]["content"]
+        elif style:
+            prompt = apply_style_and_identity(prompt, visual_style=style, character=character)
+        # Provider generate() fails closed when credentials or live flags are OFF.
         result = image_provider().generate(prompt=prompt, aspect_ratio=aspect_ratio)
         status = result.get("status") or CONFIG_REQUIRED
         generated_url = str(result.get("url") or "").strip() or None if result.get("asset_generated") else None
+        genuine = bool(result.get("asset_generated")) and bool(generated_url)
         asset = self._save_text_asset(
             owner_id=owner_id,
             project_id=project_id,
@@ -1102,7 +1175,14 @@ class CreativeStudioService(ShortDramaMixin):
             title="Image generation result",
             content=prompt or "",
             status="PROVIDER_CONFIG_REQUIRED" if status == CONFIG_REQUIRED else status,
-            metadata={"provider_result": {k: v for k, v in result.items() if k != "url"}, "aspect_ratio": aspect_ratio},
+            metadata={
+                "provider_result": {k: v for k, v in result.items() if k != "url"},
+                "aspect_ratio": aspect_ratio,
+                "visual_style": style,
+                "identity_key": (character or {}).get("identity_key"),
+                "genuine_generation": genuine,
+                "preview_only": not genuine,
+            },
             url=generated_url,
         )
         self._finish_job(
@@ -1112,7 +1192,14 @@ class CreativeStudioService(ShortDramaMixin):
             asset_ids=[asset.id],
             provider=image_provider().provider_id,
         )
-        return {"job": job.as_dict(), "asset": asset.as_dict(), "provider": result, "url": generated_url}
+        return {
+            "job": job.as_dict(),
+            "asset": asset.as_dict(),
+            "provider": result,
+            "url": generated_url,
+            "genuine_generation": genuine,
+            "preview_only": not genuine,
+        }
 
     @serialized_media
     def request_image_edit(
@@ -1156,9 +1243,13 @@ class CreativeStudioService(ShortDramaMixin):
                 "Edit/restore requires a Studio-hosted image file. Remote provider URLs are not editable here; regenerate or download into Studio media first.",
                 http_status=422,
             )
-        path = _resolve_creative_media_url(source.url)
-        if path is None or not path.is_file():
-            raise CreativeStudioError("MEDIA_UNAVAILABLE", "Source image file is unavailable", http_status=404)
+        _source_asset, path = self._owned_contained_media(
+            owner_id,
+            project_id,
+            source_asset_id,
+            expect_suffixes={".png", ".jpg", ".jpeg", ".webp"},
+            max_bytes=20 * 1024 * 1024,
+        )
         job = self._start_job(owner_id, project_id, "image")
         provider = image_provider()
         edit_fn = getattr(provider, "edit", None)
@@ -4088,9 +4179,28 @@ class CreativeStudioService(ShortDramaMixin):
         except SoundtrackError as exc:
             raise CreativeStudioError(exc.code, exc.message, http_status=422) from exc
         mixed.pop("output_wav", None)
+        mixed_asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="audio",
+            title="Soundtrack mix",
+            content="Offline narration mix with ducked bed. Not original music. Not commercial approval.",
+            status="GENERATED",
+            metadata={
+                "preview_only": True,
+                "genuine_motion_certified": False,
+                "commercial_approval": False,
+                "narration_asset_id": narration_asset_id,
+                "bed_asset_id": bed_asset_id,
+                "paid_provider_charges": False,
+            },
+            url=f"{prefix}/{output.name}",
+        )
         return {
             **mixed,
             "url": f"{prefix}/{output.name}",
+            "asset_id": mixed_asset.id,
+            "download_url": f"/api/nova/creative/projects/{project_id}/assets/{mixed_asset.id}/file",
             "project_id": project_id,
             "narration_asset_id": narration_asset_id,
             "bed_asset_id": bed_asset_id,
@@ -4357,19 +4467,31 @@ class CreativeStudioService(ShortDramaMixin):
         job = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
         if job is None:
             raise CreativeStudioError("NOT_FOUND", "Job not found", http_status=404)
-        lip_sync = None
-        paid = None
-        if job.provider == "nova_offline_montage":
+        lip_sync = False
+        paid = False
+        assets = {row.id: row for row in self.store.list_assets(project_id, owner_id)}
+        for asset_id in job.result_asset_ids or []:
+            asset = assets.get(asset_id)
+            meta = dict((asset.metadata if asset is not None else None) or {})
+            from app.core.nova.creative_studio.export import genuine_motion_certified
+
+            if genuine_motion_certified(meta) and meta.get("lip_sync") is True:
+                lip_sync = True
+        if job.provider in {
+            "nova_offline_montage",
+            "nova_walking_presenter",
+            "nova_walking_commercial",
+            "nova_ffmpeg_fallback",
+        }:
             lip_sync = False
-            paid = False
-        elif job.provider in {"nova_walking_presenter", "nova_walking_commercial"}:
-            lip_sync = True
             paid = False
         return {
             "job": job.as_dict(),
             "ready": job.status in {"GENERATED", "ERROR"},
             "lip_sync": lip_sync,
             "paid_provider_charges": paid,
+            "preview_only": not lip_sync,
+            "genuine_motion_certified": bool(lip_sync),
         }
 
     def open_asset_file(
@@ -4409,8 +4531,16 @@ class CreativeStudioService(ShortDramaMixin):
             if path is None or not path.is_file():
                 raise CreativeStudioError("MEDIA_UNAVAILABLE", "This asset has no downloadable file.", http_status=404)
         root, _prefix = _creative_media_root_and_prefix()
-        resolved = path.resolve()
-        root_resolved = root.resolve()
+        cursor = path
+        while cursor != root and cursor != cursor.parent:
+            if cursor.is_symlink():
+                raise CreativeStudioError("MEDIA_PATH_REJECTED", "Symlinked studio media is not accepted.", http_status=422)
+            cursor = cursor.parent
+        try:
+            resolved = path.resolve(strict=True)
+            root_resolved = root.resolve()
+        except OSError as exc:
+            raise CreativeStudioError("MEDIA_UNAVAILABLE", "This asset has no downloadable file.", http_status=404) from exc
         if resolved != root_resolved and root_resolved not in resolved.parents:
             raise CreativeStudioError("MEDIA_UNAVAILABLE", "Asset file is outside the studio media directory.", http_status=404)
         media_types = {
@@ -4426,6 +4556,245 @@ class CreativeStudioService(ShortDramaMixin):
         media_type = media_types.get(resolved.suffix.lower(), "application/octet-stream")
         filename = _download_filename(asset.title, resolved.suffix.lower(), captions=is_captions)
         return resolved, media_type, filename
+
+    def visual_production_status(self) -> dict[str, Any]:
+        from app.core.nova.creative_studio.visual_production import (
+            acceptance_commands,
+            generation_blockers,
+            visual_provider_inventory,
+        )
+
+        inventory = visual_provider_inventory()
+        return {
+            "product_id": "creative_studio",
+            "sandbox": True,
+            "preview_only_default": True,
+            "inventory": inventory,
+            "blockers": generation_blockers(inventory=inventory),
+            "acceptance_commands": acceptance_commands(),
+            "genuine_stills_available_without_spend": False,
+            "genuine_motion_available_without_spend": False,
+            "purchases_credits": False,
+            "publish_ready": False,
+        }
+
+    def save_character_reference(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        name: str,
+        description: str,
+        voice: str = "",
+        visual_style: str = "photorealistic",
+    ) -> dict[str, Any]:
+        from app.core.nova.creative_studio.visual_production import character_reference
+
+        self._project_or_404(owner_id, project_id)
+        try:
+            reference = character_reference(
+                name=name,
+                description=description,
+                voice=voice,
+                visual_style=visual_style,
+            )
+        except ValueError as exc:
+            raise CreativeStudioError("INVALID_INPUT", str(exc), http_status=422) from exc
+        asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="character_reference",
+            title=f"Character reference · {reference['name']}",
+            content=json.dumps(reference, sort_keys=True),
+            status="GENERATED",
+            metadata=reference,
+            url=None,
+        )
+        return {"asset": asset.as_dict(), "character": reference, "preview_only": True}
+
+    def run_visual_production(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        visual_style: str = "photorealistic",
+        character_name: str,
+        character_description: str,
+        character_voice: str = "",
+        duration_seconds: int = 15,
+        assemble_preview: bool = True,
+        organization_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Unified customer workflow. Paid stills/motion stay blocked without owner spend."""
+        from app.core.nova.creative_studio.flags import image_provider_live_enabled, video_provider_live_enabled
+        from app.core.nova.creative_studio.visual_production import (
+            acceptance_commands,
+            generation_blockers,
+            normalize_visual_style,
+            visual_provider_inventory,
+        )
+
+        project = self._project_or_404(owner_id, project_id)
+        try:
+            style = normalize_visual_style(visual_style)
+            seconds = int(duration_seconds)
+        except (TypeError, ValueError) as exc:
+            raise CreativeStudioError("INVALID_INPUT", str(exc), http_status=422) from exc
+        if seconds not in {15, 30, 60}:
+            raise CreativeStudioError("DURATION_INVALID", "Duration must be 15, 30, or 60.", http_status=422)
+
+        inventory = visual_provider_inventory()
+        blockers = generation_blockers(inventory=inventory)
+        saved = self.save_character_reference(
+            owner_id,
+            project_id,
+            name=character_name,
+            description=character_description,
+            voice=character_voice,
+            visual_style=style,
+        )
+        character = saved["character"]
+        steps: dict[str, Any] = {
+            "character_reference": saved,
+        }
+
+        if project.project_type == "short_drama":
+            steps["storyboard"] = {
+                "status": "USE_DRAMA_PLANNER",
+                "message": "Two-character projects use the Short drama planner. Photoreal dual animation remains preview-only.",
+                "preview_only": True,
+            }
+        else:
+            steps["script"] = self.generate_script(owner_id, project_id)
+            steps["caption"] = self.generate_caption(owner_id, project_id)
+            steps["storyboard"] = self.generate_storyboard(
+                owner_id,
+                project_id,
+                visual_style=style,
+                character=character,
+            )
+            steps["image_prompt"] = self.generate_image_prompt(
+                owner_id,
+                project_id,
+                aspect_ratio="9:16",
+                visual_style=style,
+                character=character,
+            )
+
+        try:
+            if image_provider_live_enabled():
+                self.require_budget_confirmation_for_paid(owner_id, project_id)
+            image_result = self.request_image_generation(
+                owner_id,
+                project_id,
+                aspect_ratio="9:16",
+                visual_style=style,
+                character=character,
+            )
+        except CreativeStudioError as exc:
+            image_result = {
+                "asset_generated": False,
+                "genuine_generation": False,
+                "status": exc.code,
+                "message": exc.message,
+            }
+        steps["image"] = image_result
+        steps["motion"] = {
+            "attempted": False,
+            "genuine_motion_certified": False,
+            "preview_only": True,
+            "status": "BLOCKED",
+            "message": (
+                "Image-to-video and two-character animation were not invoked. "
+                "Genuine motion requires owner-authorized live flags, a dollar ceiling, and verified credits."
+            ),
+            "live_enabled": video_provider_live_enabled(),
+        }
+
+        preview = None
+        soundtrack = None
+        export_check = None
+        if assemble_preview and project.project_type != "short_drama":
+            preview = self.render_walking_commercial(
+                owner_id,
+                project_id,
+                duration_seconds=seconds,
+                organization_id=organization_id,
+            )
+            steps["preview_assemble"] = {
+                "asset_id": (preview.get("asset") or {}).get("id"),
+                "preview_only": True,
+                "genuine_motion_certified": False,
+                "lip_sync": False,
+                "download_url": preview.get("download_url"),
+            }
+            narration = next(
+                (
+                    row
+                    for row in self.store.list_assets(project_id, owner_id)
+                    if row.kind == "audio" and row.url
+                ),
+                None,
+            )
+            if narration is not None:
+                soundtrack = self.mix_project_soundtrack(
+                    owner_id,
+                    project_id,
+                    narration_asset_id=narration.id,
+                    bed_source="synthetic_test",
+                    bed_seconds=float(min(seconds, 15)),
+                )
+                steps["soundtrack"] = {
+                    "asset_id": soundtrack.get("asset_id"),
+                    "download_url": soundtrack.get("download_url"),
+                    "preview_only": True,
+                    "commercial_approval": False,
+                }
+            video_asset = preview.get("asset") or {}
+            if video_asset.get("id"):
+                export_check = self.validate_project_export(
+                    owner_id,
+                    project_id,
+                    video_asset_id=video_asset["id"],
+                    duration_seconds=seconds,
+                )
+                steps["export_validation"] = export_check
+
+        delivery = None
+        if preview and (preview.get("asset") or {}).get("id"):
+            asset_id = preview["asset"]["id"]
+            delivery = {
+                "asset_id": asset_id,
+                "download_url": f"/api/nova/creative/projects/{project_id}/assets/{asset_id}/file",
+                "captions_download_url": f"/api/nova/creative/projects/{project_id}/assets/{asset_id}/file?part=captions",
+                "authenticated": True,
+                "publish_ready": False,
+            }
+
+        return {
+            "project_id": project_id,
+            "visual_style": style,
+            "character": character,
+            "duration_seconds": seconds,
+            "steps": steps,
+            "blockers": blockers,
+            "inventory": {
+                "openai_key_present": inventory.get("openai_key_present"),
+                "fal_key_present": inventory.get("fal_key_present"),
+                "image_live_enabled": (inventory.get("image") or {}).get("live_enabled"),
+                "video_live_enabled": (inventory.get("video") or {}).get("live_enabled"),
+            },
+            "delivery": delivery,
+            "acceptance_commands": acceptance_commands(project_id=project_id),
+            "preview_only": True,
+            "still_preview": True,
+            "genuine_generation": False,
+            "genuine_motion_certified": False,
+            "commercial_approval": False,
+            "publish_ready": False,
+            "paid_provider_charges": False,
+            "purchases_credits": False,
+        }
 
     def export_project(self, owner_id: str, project_id: str, *, fmt: str = "json") -> dict[str, Any]:
         detail = self.get_project(owner_id, project_id)

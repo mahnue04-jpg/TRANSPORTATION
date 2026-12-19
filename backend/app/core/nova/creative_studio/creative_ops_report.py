@@ -203,5 +203,7 @@ def build_creative_production_cost_report(
         "stripe_live_authorized": False,
         "external_publishing_authorized": False,
         "still_preview_is_not_genuine_motion": True,
+        "visual_styles": ["photorealistic", "cartoon"],
+        "unified_visual_production": True,
         "cost_source": "existing_sandbox_preflight_and_genuine_motion_planning_rates",
     }

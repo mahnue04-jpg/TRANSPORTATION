@@ -129,11 +129,13 @@ def creative_guardrails() -> dict[str, bool | str | dict]:
                 "functional_without_spend": False,
                 "spend_gated": True,
                 "live_enabled": image_live,
+                "styles": ["photorealistic", "cartoon"],
                 "routes": [
                     "/generate/image",
                     "/generate/image-edit?mode=edit|restore|enhance|...",
+                    "/visual-production",
                 ],
-                "note": "Routes exist; live OpenAI spend requires NOVA_CREATIVE_IMAGE_LIVE_ENABLED + budget confirm.",
+                "note": "Photorealistic and cartoon prompts are supported. Live OpenAI spend requires NOVA_CREATIVE_IMAGE_LIVE_ENABLED + budget confirm. Illustrated previews are not genuine generation.",
             },
             "image_to_video_text_to_video": {
                 "functional_without_spend": False,

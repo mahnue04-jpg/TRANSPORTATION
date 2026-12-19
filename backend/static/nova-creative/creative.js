@@ -2527,6 +2527,12 @@
         requestBody = { aspect_ratio: $("image-aspect").value || "9:16" };
         var customImagePrompt = $("custom-image-prompt");
         if (customImagePrompt && customImagePrompt.value.trim()) requestBody.prompt = customImagePrompt.value.trim();
+        if ($("visual-style")) requestBody.visual_style = $("visual-style").value || "photorealistic";
+        if ($("visual-character-name") && $("visual-character-description")) {
+          requestBody.character_name = $("visual-character-name").value.trim();
+          requestBody.character_description = $("visual-character-description").value.trim();
+          requestBody.character_voice = ($("visual-character-voice") && $("visual-character-voice").value.trim()) || "";
+        }
       } else if (action === "video") path += "generate/video";
       else if (action === "voice") path += "generate/voice";
       else if (action === "export") {
@@ -2672,6 +2678,67 @@
         showBanner(err.message || "Could not load conversion summary.", false);
       } finally {
         conversionSummaryButton.disabled = false;
+      }
+    });
+  }
+
+  var visualRunButton = $("run-visual-production");
+  if (visualRunButton) {
+    visualRunButton.addEventListener("click", async function () {
+      if (!activeProjectId) {
+        showBanner("Create or select a project first.", false);
+        return;
+      }
+      visualRunButton.disabled = true;
+      var statusNode = $("visual-production-status");
+      if (statusNode) statusNode.textContent = "Running unified visual workflow. Paid stills and genuine motion stay blocked.";
+      try {
+        var body = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/visual-production", {
+          method: "POST",
+          body: JSON.stringify({
+            visual_style: ($("visual-style") && $("visual-style").value) || "photorealistic",
+            character_name: ($("visual-character-name") && $("visual-character-name").value.trim()) || "Genova",
+            character_description: ($("visual-character-description") && $("visual-character-description").value.trim()) || "Adult professional presenter",
+            character_voice: ($("visual-character-voice") && $("visual-character-voice").value.trim()) || "coral",
+            duration_seconds: Number(($("visual-duration") && $("visual-duration").value) || 15),
+            assemble_preview: true
+          })
+        });
+        renderOutput(body);
+        if (statusNode) {
+          statusNode.textContent = body.preview_only
+            ? "Workflow finished as preview-only. Genuine stills and motion were not certified."
+            : "Workflow finished.";
+        }
+        showBanner("Unified visual workflow finished. Preview files are not genuine generation.", true);
+      } catch (err) {
+        if (statusNode) statusNode.textContent = err.message || "Unified visual workflow failed.";
+        showBanner(err.message || "Unified visual workflow failed.", false);
+      } finally {
+        visualRunButton.disabled = false;
+      }
+    });
+  }
+
+  var visualStatusButton = $("load-visual-status");
+  if (visualStatusButton) {
+    visualStatusButton.addEventListener("click", async function () {
+      visualStatusButton.disabled = true;
+      try {
+        var status = await api("/api/nova/creative/visual-production/status");
+        var enterprise = await api("/api/nova/creative/enterprise-status");
+        renderOutput({ visual_production: status, enterprise_status: enterprise });
+        var enterpriseNode = $("enterprise-sandbox-status");
+        if (enterpriseNode) {
+          enterpriseNode.textContent = "Enterprise sandbox · tenant " + (enterprise.organization_id || "unknown") +
+            " · genuine motion without spend: " + String(!!enterprise.genuine_motion_available_without_spend) +
+            " · still preview is not genuine motion.";
+        }
+        showBanner("Sandbox visual and Enterprise status loaded. No paid generation ran.", true);
+      } catch (err) {
+        showBanner(err.message || "Could not load visual production status.", false);
+      } finally {
+        visualStatusButton.disabled = false;
       }
     });
   }
