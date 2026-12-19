@@ -76,6 +76,16 @@ def run_deferred_platform_startup(*, runtime_environment: str) -> None:
             logger.error("Deferred customer payment schema ensure failed: %s", pay_exc)
 
         try:
+            from app.core.nova.execution_queue.schema_ensure import ensure_execution_queue_schema
+            from app.core.nova.execution_queue.scheduler import start_worker_if_enabled
+
+            ensure_execution_queue_schema()
+            started = start_worker_if_enabled()
+            logger.info("Independent execution queue schema verified; worker_started=%s", started)
+        except Exception as exec_exc:
+            logger.error("Independent execution queue initialization failed: %s", exec_exc)
+
+        try:
             from app.modules.health_isf.realtime import initialize_realtime  # type: ignore
 
             initialize_realtime()

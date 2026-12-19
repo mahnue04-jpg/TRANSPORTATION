@@ -1,0 +1,44 @@
+name: Independent execution regression
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "backend/app/core/nova/execution_queue/**"
+      - "backend/tests/test_independent_execution_queue.py"
+      - "backend/app/modules/health_isf/routes.py"
+      - "backend/static/modules/health_isf/health-isf.js"
+      - "backend/app/main.py"
+      - "backend/migrations/versions/20261219_independent_execution_queue.py"
+      - "render.yaml"
+      - ".github/workflows/independent-execution-regression.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  independent-execution:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: backend/requirements.txt
+      - name: Install backend test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt pytest
+      - name: Run independent execution queue tests
+        working-directory: backend
+        env:
+          DATABASE_URL: sqlite:///./test_independent_execution_ci.db
+          TESTING: "true"
+          SECRET_KEY: ci-only-placeholder
+          JWT_SECRET: ci-only-placeholder
+        run: |
+          pytest tests/test_independent_execution_queue.py -q
+          node --check static/modules/health_isf/health-isf.js

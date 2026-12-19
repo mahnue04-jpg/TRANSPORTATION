@@ -1734,6 +1734,25 @@ def _moneymaker_enterprise_strip(organization_id: str, catalog: dict[str, Any] |
     return strip
 
 
+def _independent_execution_enterprise_strip(db: Session, organization_id: str) -> dict[str, Any]:
+    """Owner dashboard strip for the durable independent execution queue."""
+    strip: dict[str, Any] = {
+        "connected": False,
+        "source": "unavailable",
+        "fabricated_revenue": False,
+        "stripe_live_authorized": False,
+        "automatic_outreach": False,
+        "chatgpt_schedules_preserved": True,
+    }
+    try:
+        from app.core.nova.execution_queue.dashboard import build_dashboard_snapshot  # type: ignore
+
+        strip = build_dashboard_snapshot(db, organization_id)
+    except Exception:
+        pass
+    return strip
+
+
 def _commercial_revenue_enterprise_strip(db: Session, organization_id: str) -> dict[str, Any]:
     """Health ISF Enterprise panel for commercial-first coordination. Never invents revenue."""
     strip: dict[str, Any] = {
@@ -2136,6 +2155,7 @@ def _build_enterprise_dashboard_payload(db: Session, organization_id: str) -> di
         "nova_creative": nova_creative_strip,
         "nova_moneymaker": _moneymaker_enterprise_strip(organization_id, catalog),
         "commercial_revenue": _commercial_revenue_enterprise_strip(db, organization_id),
+        "independent_execution": _independent_execution_enterprise_strip(db, organization_id),
         "nova_operations": _operations_enterprise_strip(organization_id, catalog),
         "dispatch_health": dispatch_health,
         "active_rides": active_rides,

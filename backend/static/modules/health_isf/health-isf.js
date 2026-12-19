@@ -5152,6 +5152,43 @@
     ].join('');
   }
 
+  function renderIndependentExecutionEnterpriseStrip(enterprise) {
+    const qx = enterprise && enterprise.independent_execution && typeof enterprise.independent_execution === "object"
+      ? enterprise.independent_execution
+      : null;
+    if (!qx) {
+      return [
+        '<section class="enterprise-panel-block" id="independent-execution-enterprise-strip">',
+        '<h4>Independent execution · task queue</h4>',
+        '<p class="health-summary">Independent execution status is not present on this enterprise snapshot yet.</p>',
+        '</section>',
+      ].join('');
+    }
+    const counts = qx.task_counts && typeof qx.task_counts === "object" ? qx.task_counts : {};
+    const heartbeat = qx.heartbeat && typeof qx.heartbeat === "object" ? qx.heartbeat : {};
+    const revenue = qx.verified_revenue && typeof qx.verified_revenue === "object" ? qx.verified_revenue : {};
+    const missed = Array.isArray(qx.missed_work) ? qx.missed_work.length : 0;
+    const failures = Array.isArray(qx.failures) ? qx.failures.length : Number(counts.failed || 0);
+    const actual = Number(revenue.verified_actual_revenue_cents || 0);
+    return [
+      '<section class="enterprise-panel-block" id="independent-execution-enterprise-strip">',
+      '<h4>Independent execution · task queue</h4>',
+      '<div class="enterprise-inline-grid">',
+      MetricCard('Queue', qx.connected ? 'connected' : 'offline', 'Persisted amicor_exec_tasks for this organization', qx.connected ? 'ok' : 'warn'),
+      MetricCard('Open tasks', formatNumber(counts.open || 0), 'Queued, retrying, or leased work', Number(counts.open || 0) ? 'warn' : 'ok'),
+      MetricCard('Failures', formatNumber(failures), 'Failed or dead-letter tasks from persisted history', failures ? 'warn' : 'ok'),
+      MetricCard('Missed work', formatNumber(missed), 'Recovered two-hour UTC slots still open', missed ? 'warn' : 'ok'),
+      MetricCard('Next run', String(qx.next_run_at || 'pending'), 'Next two-hour UTC slot', 'ok'),
+      MetricCard('Heartbeat', String(heartbeat.status || 'missing'), 'Worker heartbeat; owner refresh is not a heartbeat', heartbeat.stale ? 'warn' : 'ok'),
+      MetricCard('Kill switch', qx.kill_switch ? 'on' : 'off', 'Stops new leases; existing ChatGPT schedules stay in place', qx.kill_switch ? 'warn' : 'ok'),
+      MetricCard('Worker', qx.worker_enabled ? 'enabled' : 'off', 'Default off until independent acceptance', qx.worker_enabled ? 'warn' : 'ok'),
+      MetricCard('Verified revenue', '$' + (actual / 100).toFixed(2), 'Owner-verified actual settlements only; never invented', 'ok'),
+      '</div>',
+      '<p class="health-summary">MoneyMaker, Work &amp; Revenue, Growth, Operations, and Creative Studio run through verified adapters. External submission, outreach, and LIVE charges stay off.</p>',
+      '</section>',
+    ].join('');
+  }
+
   function renderDashboard() {
     const els = getEls();
     const d = state.dashboard;
@@ -5315,6 +5352,9 @@
         state.enterpriseDashboard && !state.hydration.enterpriseDashboardError ? enterprise : {}
       ),
       renderCommercialRevenueEnterpriseStrip(
+        state.enterpriseDashboard && !state.hydration.enterpriseDashboardError ? enterprise : {}
+      ),
+      renderIndependentExecutionEnterpriseStrip(
         state.enterpriseDashboard && !state.hydration.enterpriseDashboardError ? enterprise : {}
       ),
       '</div>',
