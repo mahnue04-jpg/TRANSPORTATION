@@ -56,13 +56,35 @@ DELIVERABLE_BUILDERS = {
     "offer-1": "website_assessment",
 }
 MAX_RECOVERY_ATTEMPTS = 3
-OFFER_ALIASES = {
-    "moneymaker_website_inspection": {
-        "moneymaker_website_inspection",
-        "proposed_website_assessment_29",
-        "website_assessment",
-    },
+# Aliases are valid only for the service that was actually purchased.
+# A MoneyMaker offer id is accepted only after the stored offer resolves to one service.
+SERVICE_KIND = {
+    "website": "website_assessment",
+    "spreadsheet": "spreadsheet_reconciliation",
+    "workflow": "workflow_assessment",
+    "research": "research",
 }
+OFFER_SERVICE = {
+    "website_assessment": "website",
+    "proposed_website_assessment_29": "website",
+    "moneymaker_website_inspection": "website",
+    "offer-1": "website",
+    "proposed_spreadsheet_services_49": "spreadsheet",
+    "proposed_workflow_assessment_99": "workflow",
+    "research": "research",
+}
+SERVICE_ALIASES = {
+    "website": {
+        "website_assessment",
+        "proposed_website_assessment_29",
+        "moneymaker_website_inspection",
+        "offer-1",
+    },
+    "spreadsheet": {"proposed_spreadsheet_services_49"},
+    "workflow": {"proposed_workflow_assessment_99"},
+    "research": {"research"},
+}
+DRAFT_OFFER_KEYS = ("catalog_offer_id", "service_offer_id", "purchased_offer_id", "service")
 
 
 class Batch2Error(Exception):
@@ -250,24 +272,80 @@ def validate_deliverable(deliverable: dict[str, Any]) -> dict[str, Any]:
     return {"passed": not failures, "failures": failures, "checked_at": _now()}
 
 
-def _purchased_offer_ids(db: Session, order: NovaMoneyMakerOrder) -> set[str]:
-    ids = {str(order.offer_id or "").strip()}
-    offer = (
+def _offer_record(db: Session, order: NovaMoneyMakerOrder) -> NovaMoneyMakerOffer | None:
+    offer_id = str(order.offer_id or "").strip()
+    if not offer_id:
+        return None
+    return (
         db.query(NovaMoneyMakerOffer)
         .filter(
             NovaMoneyMakerOffer.organization_id == order.organization_id,
-            NovaMoneyMakerOffer.id == order.offer_id,
+            NovaMoneyMakerOffer.id == offer_id,
         )
         .one_or_none()
     )
-    if offer is not None:
+
+
+def _draft_payload(offer: NovaMoneyMakerOffer) -> dict[str, Any]:
+    try:
         draft = json.loads(offer.draft_json or "{}")
-        catalog_id = str((draft or {}).get("catalog_offer_id") or "").strip()
-        if catalog_id:
-            ids.add(catalog_id)
-        ids.update(OFFER_ALIASES.get("moneymaker_website_inspection", set()))
-    ids.discard("")
-    return ids
+    except json.JSONDecodeError as exc:
+        raise Batch2Error("Purchased offer mapping is unknown.", code="offer_unmapped") from exc
+    if not isinstance(draft, dict):
+        raise Batch2Error("Purchased offer mapping is unknown.", code="offer_unmapped")
+    return draft
+
+
+def _legacy_moneymaker_website_offer(offer: NovaMoneyMakerOffer, draft: dict[str, Any]) -> bool:
+    """Older MoneyMaker drafts name the website inspection in the stored subject."""
+    subject = str(draft.get("subject") or "").strip().lower()
+    price = int(draft.get("price_cents") or offer.price_cents or 0)
+    return "website inspection" in subject and price == int(offer.price_cents or 0) and price > 0
+
+
+def resolve_purchased_offer(db: Session, order: NovaMoneyMakerOrder) -> dict[str, Any]:
+    """Resolve the purchased service from the order and its stored offer record."""
+    order_offer_id = str(order.offer_id or "").strip()
+    if not order_offer_id:
+        raise Batch2Error("Purchased offer mapping is unknown.", code="offer_unmapped")
+    offer = _offer_record(db, order)
+    candidates: set[str] = set()
+    if order_offer_id in OFFER_SERVICE:
+        candidates.add(order_offer_id)
+    if offer is None:
+        if order_offer_id not in OFFER_SERVICE:
+            raise Batch2Error("Purchased offer mapping is unknown.", code="offer_unmapped")
+    else:
+        if int(offer.price_cents or 0) != int(order.amount_cents or 0):
+            raise Batch2Error("Purchased offer amount does not match the order.", code="offer_amount_mismatch")
+        draft = _draft_payload(offer)
+        for key in DRAFT_OFFER_KEYS:
+            raw = str(draft.get(key) or "").strip()
+            if not raw or raw == order_offer_id:
+                continue
+            if raw not in OFFER_SERVICE:
+                raise Batch2Error("Purchased offer mapping is unknown.", code="offer_unmapped")
+            candidates.add(raw)
+        if not candidates and _legacy_moneymaker_website_offer(offer, draft):
+            candidates.add("moneymaker_website_inspection")
+        if not candidates:
+            raise Batch2Error("Purchased offer mapping is unknown.", code="offer_unmapped")
+    services = {OFFER_SERVICE[item] for item in candidates}
+    if len(services) != 1:
+        raise Batch2Error("Purchased offer mapping is ambiguous.", code="offer_ambiguous")
+    service = next(iter(services))
+    allowed = set(SERVICE_ALIASES[service])
+    allowed.add(order_offer_id)
+    return {
+        "service": service,
+        "kind": SERVICE_KIND[service],
+        "purchased_offer_id": order_offer_id,
+        "allowed_offer_ids": allowed,
+    }
+
+
+def _purchased_offer_ids(db: Session, order: NovaMoneyMakerOrder) -> set[str]:
+    return set(resolve_purchased_offer(db, order)["allowed_offer_ids"])
 
 
 def _verified_payment(db: Session, organization_id: str, order: NovaMoneyMakerOrder) -> NovaMoneyMakerPayment:
@@ -363,8 +441,12 @@ def fulfill_paid_order(
     if order.payment_status != "paid":
         raise Batch2Error("Fulfillment requires a verified payment.", code="unpaid")
     payment = _verified_payment(db, organization_id, order)
-    purchased = _purchased_offer_ids(db, order)
-    if str(offer_id or "").strip() not in purchased:
+    resolved = resolve_purchased_offer(db, order)
+    requested = str(offer_id or "").strip()
+    if requested not in resolved["allowed_offer_ids"]:
+        raise Batch2Error("Fulfillment offer does not match the purchased offer.", code="offer_mismatch")
+    requested_service = OFFER_SERVICE.get(requested)
+    if requested_service is not None and requested_service != resolved["service"]:
         raise Batch2Error("Fulfillment offer does not match the purchased offer.", code="offer_mismatch")
     existing = (
         db.query(NovaCommercialDelivery)
@@ -380,7 +462,7 @@ def fulfill_paid_order(
         return payload
     if recover and existing is not None and int(existing.recovery_count or 0) >= MAX_RECOVERY_ATTEMPTS:
         raise Batch2Error("Recovery retry limit reached.", code="recovery_limit")
-    kind = DELIVERABLE_BUILDERS.get(offer_id) or DELIVERABLE_BUILDERS.get(order.offer_id, "")
+    kind = str(resolved["kind"] or "")
     if not kind:
         raise Batch2Error("Offer has no Operations deliverable.", code="unsupported_offer")
     try:

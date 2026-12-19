@@ -6,9 +6,23 @@ The code review below is of verified head `a00ada797ea4f8d761b5602eaa29101c6100b
 
 ## Decision
 
-The consolidated branch is reviewable. It is not ready for merge, deploy, webhook binding, Growth token binding, LIVE charges, outreach, or tax transmission.
+Purchased-offer matching is corrected after the `a00ada79` review. Merge, deploy, webhook binding, Growth token binding, LIVE charges, outreach, and tax transmission stay closed until Saye and Sherita approve the corrected commit.
 
 AMICOR's first legitimate customer revenue remains blocked. There is no verified actual settlement. Canonical production reports MoneyMaker actual revenue of 0 cents. TEST and simulated payments are not legitimate customer revenue. The production MoneyMaker webhook returns `webhook_not_configured`. MoneyMaker LIVE flags in `render.yaml` remain false. Authenticated production owner views were not completed.
+
+## Purchased-offer correction
+
+The earlier review of `a00ada797ea4f8d761b5602eaa29101c6100b7f3` found that any stored MoneyMaker offer row received the website-assessment aliases, and that a real `mmo_` offer id could not fulfill its own deliverable.
+
+Fulfillment now resolves the purchased service from the order and the stored offer record. The broad website alias fallback is removed. A valid `mmo_` id fulfills its own purchased deliverable. Website, spreadsheet, workflow, and research aliases are accepted only for that same service. Cross-service requests return `offer_mismatch`. Unknown mappings return `offer_unmapped`. Conflicting mappings return `offer_ambiguous`. Rejected attempts create no delivery record and do not change actual revenue or net.
+
+Local signed-in check: MoneyMaker offer `mmo_c7fa3a6d0dab` delivered `website_assessment` as `simulated_delivery`. A spreadsheet request against that order returned `offer_mismatch`. Simulated revenue was 2900 cents. Actual revenue stayed 0. Net stayed 0.
+
+Regression after this correction: 136 passed across offer matching, commercial revenue, MoneyMaker, owner session, consolidated acceptance, Software Factory, Tax AI, enterprise financial intelligence, Growth S2S, and Health ISF enterprise security. Baseline failures remain separate: dispatcher ride assignment, Nova Core `/api/nova/ask`, and workspace Health navigation. The seeded admin `/me` check passed in the isolated run.
+
+Receptionist remains absent on this branch and on `main`. The existing restore work is on `origin/cursor/receptionist-restore-b793` and was not merged. Production `/nova/receptionist` serves the Health workspace shell. Staging host `nova-receptionist-staging-h799` reported `receptionist-early` with `voice_ready` false. The seven-agent board still reports receptionist absent and connected count 0.
+
+The branch Growth footer still keeps $49 / $99 offers in TEST checkout while Stripe LIVE is unauthorized. That disclosure stays required for any later authorized Growth release. The published pilot was not redeployed.
 
 ## Branch and production checkpoints
 
@@ -179,7 +193,7 @@ Configuration steps, only after separate approval:
 7. Send one Stripe TEST event. A valid dedicated-secret signature must be accepted. A Connect-secret signature must be rejected as `invalid_signature`. An unsigned or empty-secret request must fail.
 8. A TEST `checkout.session.completed` event may settle only a bound MoneyMaker order. An unbound session returns `unknown_session`. A repeated event id returns the stored duplicate result.
 9. Confirm the settled TEST payment is recorded in the TEST lane. Confirm ACTUAL revenue is unchanged. Confirm `livemode` true is refused while `MONEYMAKER_STRIPE_LIVE_AUTHORIZED` is false.
-10. Confirm fulfillment still refuses an unpaid order.
+10. Confirm fulfillment still refuses an unpaid order, a refunded order, and an offer that does not match the purchased service. A valid `mmo_` offer id must fulfill its own purchased deliverable.
 11. A TEST settlement is not legitimate customer revenue.
 
 ## Shortest verified commercial path

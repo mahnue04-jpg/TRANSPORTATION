@@ -232,6 +232,8 @@ class MoneyMakerService:
             ),
             "price_cents": PRICE_CENTS,
             "growth_prospect_id": prospect.growth_prospect_id,
+            "catalog_offer_id": "moneymaker_website_inspection",
+            "service": "website_assessment",
         }
         if existing is None:
             existing = NovaMoneyMakerOffer(

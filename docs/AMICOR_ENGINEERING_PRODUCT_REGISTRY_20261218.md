@@ -25,7 +25,7 @@ When a product is both deployed and tested, the table uses `deployed` and the ev
 
 | Product | Status | Evidence from this review |
 | --- | --- | --- |
-| Commercial Revenue | tested | Present on the integration branch. Routers are mounted once. Production `/api/nova/commercial-revenue/status` returns 401. Production payment-readiness returns 404 because this branch is not deployed. The production commercial page still uses the legacy token reader. Not deployed. |
+| Commercial Revenue | tested | Purchased-offer matching now resolves the stored offer record. A valid `mmo_` offer id fulfilled its own website assessment, and a spreadsheet request against that purchase was rejected. Production `/api/nova/commercial-revenue/status` returns 401. Not deployed. |
 | MoneyMaker | deployed | Production MoneyMaker status returns 401 without a session. The production page still uses the legacy token reader. The branch page uses the Workspace session. Production webhook returns `webhook_not_configured`. Canonical financial intelligence reports actual revenue 0 cents. LIVE charges stay off. Branch webhook isolation was covered by the rerun suite. |
 | Software Factory | tested | Branch owner page uses the Workspace session. Production factory status returns 404. Not deployed. |
 | Chief of Staff | tested | Covered by the Software Factory tests on this branch. Merge and deploy stay unauthorized. Not a separate production service. |
@@ -46,7 +46,7 @@ When a product is both deployed and tested, the table uses `deployed` and the ev
 | Nova Today | pending | Not retested. |
 | VoiceLedger Pro | pending | Not retested. Live sales stay disabled. |
 | CFSS Budget Co-Pilot | pending | Not retested. |
-| Receptionist | pending | Restoration stays a separate workstream and was not changed. |
+| Receptionist | blocked | This branch has no receptionist module. Production `/nova/receptionist` serves the Health workspace shell. Staging host `nova-receptionist-staging-h799` reported `receptionist-early` with `voice_ready` false. The restore branch was not merged. Live voice stayed off. |
 | Communications | pending | Not modified or retested. |
 | Payments Connect | blocked | Connect webhook secret remains `STRIPE_WEBHOOK_SECRET`. MoneyMaker must not use that secret. LIVE charges stay unauthorized. No credential rotation was performed. |
 | Lifesaver AI Care Cloud | pending | Not started or retested. |
@@ -69,7 +69,9 @@ When a product is both deployed and tested, the table uses `deployed` and the ev
 - Authenticated production Enterprise and Growth owner views were not completed. The available controlled admin login was rejected. No password was reset.
 - Published Growth LIVE wording, the public TEST badge, and the Python-origin ops echo do not agree.
 - Canonical Growth service token is not configured. The Python origin token is configured. Growth defaults to the Python origin.
-- Production MoneyMaker webhook remains unbound.
+- Purchased-offer matching is corrected on the branch and still needs owner review of the corrected commit.
+- Receptionist is absent from this branch and from Health ISF production. The existing staging runtime is not a verified connected agent.
+- Production MoneyMaker webhook remains unbound. Current Stripe TEST inventory has no endpoint for `/api/nova/moneymaker/webhook`.
 - `MONEYMAKER_STRIPE_TEST_API` remains false in `render.yaml`, so production payment mode stays simulated unless a LIVE key is present and separately authorized.
 - No verified actual settlement exists. Actual revenue is 0.
 - Bugbot did not complete on the reviewed head.
