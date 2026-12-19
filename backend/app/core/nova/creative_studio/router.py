@@ -7,11 +7,12 @@ import logging
 import threading
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.auth import OPERATOR_ACCOUNT_GRANTS, UserContext, get_current_user_context
@@ -261,6 +262,26 @@ class BriefIn(BaseModel):
 class AspectIn(BaseModel):
     aspect_ratio: str = "1:1"
     prompt: str | None = None
+    visual_style: str | None = Field(default=None, max_length=40)
+    character_name: str | None = Field(default=None, max_length=40)
+    character_description: str | None = Field(default=None, max_length=600)
+    character_voice: str | None = Field(default=None, max_length=30)
+
+
+class CharacterReferenceIn(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    description: str = Field(min_length=1, max_length=600)
+    voice: str = Field(default="", max_length=30)
+    visual_style: str = Field(default="photorealistic", max_length=40)
+
+
+class VisualProductionIn(BaseModel):
+    visual_style: str = Field(default="photorealistic", max_length=40)
+    character_name: str = Field(min_length=1, max_length=40)
+    character_description: str = Field(min_length=1, max_length=600)
+    character_voice: str = Field(default="", max_length=30)
+    duration_seconds: int = 15
+    assemble_preview: bool = True
 
 
 class DramaCharacterIn(BaseModel):
@@ -458,28 +479,177 @@ def creative_ops_report_endpoint(
     }
 
 
+@router.get("/provider-acceptance")
+def provider_acceptance_endpoint(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    """Read-only provider acceptance inventory and dry-run sequence. No generation."""
+    _require_owner(user)
+    from app.core.nova.creative_studio.provider_acceptance import provider_acceptance_report
+
+    return provider_acceptance_report(probe_live=True)
+
+
+@router.get("/visual-production/status")
+def visual_production_status_endpoint(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Inventory existing adapters and blockers. Does not start paid generation."""
+    _require_owner(user)
+    return get_service(db).visual_production_status()
+
+
+@router.post("/projects/{project_id}/character-reference")
+def save_character_reference_endpoint(
+    project_id: str,
+    payload: CharacterReferenceIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        return get_service(db).save_character_reference(
+            user.user_id,
+            project_id,
+            name=payload.name,
+            description=payload.description,
+            voice=payload.voice,
+            visual_style=payload.visual_style,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/visual-production")
+def run_visual_production_endpoint(
+    project_id: str,
+    payload: VisualProductionIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Unified planning + preview workflow. Paid stills and motion stay blocked."""
+    _require_owner(user)
+    try:
+        return get_service(db).run_visual_production(
+            user.user_id,
+            project_id,
+            visual_style=payload.visual_style,
+            character_name=payload.character_name,
+            character_description=payload.character_description,
+            character_voice=payload.character_voice,
+            duration_seconds=payload.duration_seconds,
+            assemble_preview=payload.assemble_preview,
+            organization_id=user.organization_id,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
 @router.get("/enterprise-status")
 def creative_enterprise_status_endpoint(
     user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Owner-gated status strip for Enterprise / Central Intelligence reporting."""
     _require_owner(user)
     from app.core.nova.creative_studio.creative_ops_report import (
+        build_creative_production_cost_report,
         build_creative_status_strip,
         get_creative_ops_report,
     )
 
     strip = build_creative_status_strip()
     ops = get_creative_ops_report(user.organization_id)
+    cost = build_creative_production_cost_report(user.organization_id)
     return {
         **strip,
         "ops_report_present": bool(ops and isinstance(ops.get("report"), dict)),
         "ops_received_at": (ops or {}).get("received_at") if ops else None,
         "organization_id": user.organization_id,
         "enterprise_reporting": True,
+        "tenant_scoped": True,
+        "sandbox": True,
+        "production_cost_report": cost,
+        "visual_production": get_service(db).visual_production_status(),
         "stripe_live_authorized": False,
         "external_publishing_authorized": False,
     }
+
+
+class SoundtrackMixIn(BaseModel):
+    narration_asset_id: str = Field(min_length=1, max_length=80)
+    bed_asset_id: str | None = Field(default=None, max_length=80)
+    bed_source: str = Field(default="synthetic_test", max_length=40)
+    bed_seconds: float | str | None = None
+
+    @field_validator("bed_seconds", mode="before")
+    @classmethod
+    def _finite_bed_seconds(cls, value):
+        if value is None or value == "":
+            return None
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return "invalid"
+        if number != number or number in {float("inf"), float("-inf")}:
+            return "nonfinite"
+        return number
+
+
+@router.post("/projects/{project_id}/soundtrack/mix")
+def mix_project_soundtrack(
+    project_id: str,
+    body: SoundtrackMixIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Owner-gated offline soundtrack mix. No paid provider calls."""
+    _require_owner(user)
+    if body.bed_seconds in {"invalid", "nonfinite"}:
+        raise HTTPException(status_code=422, detail="Soundtrack bed duration must be a finite number.")
+    try:
+        return get_service(db).mix_project_soundtrack(
+            user.user_id,
+            project_id,
+            narration_asset_id=body.narration_asset_id,
+            bed_asset_id=body.bed_asset_id,
+            bed_source=body.bed_source,
+            bed_seconds=body.bed_seconds if isinstance(body.bed_seconds, float) else None,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+class ExportValidateIn(BaseModel):
+    video_asset_id: str = Field(min_length=1, max_length=80)
+    duration_seconds: int
+    caption_asset_id: str | None = Field(default=None, max_length=80)
+
+
+@router.post("/projects/{project_id}/export/validate")
+def validate_project_export(
+    project_id: str,
+    body: ExportValidateIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Owner-gated 15/30/60 export validation. Does not publish."""
+    _require_owner(user)
+    try:
+        return get_service(db).validate_project_export(
+            user.user_id,
+            project_id,
+            video_asset_id=body.video_asset_id,
+            duration_seconds=body.duration_seconds,
+            caption_asset_id=body.caption_asset_id,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
 
 
 class BudgetConfirmIn(BaseModel):
@@ -740,7 +910,23 @@ def generate_image_prompt(
     _require_owner(user)
     aspect = (payload.aspect_ratio if payload else "1:1")
     try:
-        return get_service(db).generate_image_prompt(user.user_id, project_id, aspect_ratio=aspect)
+        character = None
+        if payload and payload.character_name and payload.character_description:
+            character = get_service(db).save_character_reference(
+                user.user_id,
+                project_id,
+                name=payload.character_name,
+                description=payload.character_description,
+                voice=payload.character_voice or "",
+                visual_style=payload.visual_style or "photorealistic",
+            )["character"]
+        return get_service(db).generate_image_prompt(
+            user.user_id,
+            project_id,
+            aspect_ratio=aspect,
+            visual_style=(payload.visual_style if payload else None),
+            character=character,
+        )
     except CreativeStudioError as exc:
         _raise(exc)
         raise
@@ -757,11 +943,23 @@ def generate_image(
     try:
         service = get_service(db)
         service.require_budget_confirmation_for_paid(user.user_id, project_id)
+        character = None
+        if payload and payload.character_name and payload.character_description:
+            character = service.save_character_reference(
+                user.user_id,
+                project_id,
+                name=payload.character_name,
+                description=payload.character_description,
+                voice=payload.character_voice or "",
+                visual_style=payload.visual_style or "photorealistic",
+            )["character"]
         return service.request_image_generation(
             user.user_id,
             project_id,
             aspect_ratio=(payload.aspect_ratio if payload else "1:1"),
             prompt=(payload.prompt if payload else None),
+            visual_style=(payload.visual_style if payload else None),
+            character=character,
         )
     except CreativeStudioError as exc:
         _raise(exc)
