@@ -67,7 +67,7 @@ When a product is both deployed and tested, the table uses `deployed` and the ev
 
 - `#724` is not merged. The reviewed code head is not on either production origin.
 - Authenticated production Enterprise and Growth owner views were not completed. The available controlled admin login was rejected. No password was reset.
-- Published Growth LIVE wording, the public TEST badge, and the Python-origin ops echo do not agree.
+- Published Growth LIVE wording, the unloaded public status line, and the Python-origin ops echo do not agree. The ops echo is the hosted Growth report of `NOVA_GROWTH_STRIPE_LIVE_AUTHORIZED`.
 - Canonical Growth service token is not configured. The Python origin token is configured. Growth defaults to the Python origin.
 - Purchased-offer matching is corrected on the branch and still needs owner review of the corrected commit.
 - Receptionist is absent from this branch and from Health ISF production. The existing staging runtime is not a verified connected agent.
@@ -75,8 +75,18 @@ When a product is both deployed and tested, the table uses `deployed` and the ev
 - `MONEYMAKER_STRIPE_TEST_API` remains false in `render.yaml`, so production payment mode stays simulated unless a LIVE key is present and separately authorized.
 - No verified actual settlement exists. Actual revenue is 0.
 - Bugbot did not complete on the reviewed head.
-- The pull-request description still cites an older test result.
+- The pull-request description is updated in this pass to the verified 187 result and the later offer-matching correction. GitHub job counts stay separate from 187.
+- Published Growth ops echo still reports `stripe_live_authorized` true. The authoritative source is the hosted Growth value of `NOVA_GROWTH_STRIPE_LIVE_AUTHORIZED`. The public page does not prove that flag is false.
+- Stripe TEST inventory has a Growth webhook and no MoneyMaker webhook.
+- Canonical Growth connectivity is not configured. Current verified Growth connectivity is the Python origin.
 - Merge, deploy, webhook binding, token binding, LIVE charges, outreach, and tax transmission remain closed.
+
+## Blocker resolution evidence
+
+- Documentation commit `6ddfe86a` and later head `18a812c1` both completed GitHub checks with no failed check. `#724` was mergeable and clean at `18a812c1`.
+- Offer-matching tests added after `a00ada79`: 20 passed locally. Commercial-revenue CI on `18a812c1`: 117 passed. These counts are not added to the earlier 187.
+- Read-only seed status: 10 of 10 seed accounts present, admin active, runtime seed password set and not the weak default. Owner dashboard sign-in remains unverified.
+- $49 offer `growth_website_audit_49` is prepared as the first commercial offering. Payments and customer contact were not started.
 
 ## Owner actions
 
