@@ -100,10 +100,72 @@ def test_ssrf_rejects_private_loopback_and_non_https():
 def test_ssrf_redirect_handler_rejects_private_target():
     from app.core.nova.commercial_revenue.deliverables import _SafeRedirectHandler
 
-    handler = _SafeRedirectHandler()
+    handler = _SafeRedirectHandler({})
     with pytest.raises(DeliverableError) as redirected:
         handler.redirect_request(None, None, 302, "Found", {}, "https://127.0.0.1/secret")
     assert redirected.value.code == "url_forbidden"
+
+
+def test_ssrf_rejects_private_dns_and_mapped_addresses(monkeypatch: pytest.MonkeyPatch):
+    import socket
+
+    def private_dns(host, port, type=0):  # noqa: A002
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.1.2.3", port))]
+
+    def mapped_dns(host, port, type=0):  # noqa: A002
+        return [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("::ffff:127.0.0.1", port, 0, 0))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", private_dns)
+    with pytest.raises(DeliverableError) as private:
+        fetch_public_html("https://public-looking.example/")
+    monkeypatch.setattr(socket, "getaddrinfo", mapped_dns)
+    with pytest.raises(DeliverableError) as mapped:
+        fetch_public_html("https://mapped.example/")
+    assert private.value.code == "url_forbidden"
+    assert mapped.value.code == "url_forbidden"
+
+
+def test_fetch_pins_validated_address_when_dns_changes(monkeypatch: pytest.MonkeyPatch):
+    import socket
+
+    lookups = {"count": 0}
+    connected: list[tuple[str, int]] = []
+
+    def changing_dns(host, port, type=0):  # noqa: A002
+        lookups["count"] += 1
+        address = "8.8.8.8" if lookups["count"] == 1 else "127.0.0.1"
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, port))]
+
+    def capture_connection(target, timeout=None, source_address=None):  # noqa: ANN001
+        connected.append((target[0], target[1]))
+        raise OSError("stop after pinned connect")
+
+    monkeypatch.setattr(socket, "getaddrinfo", changing_dns)
+    monkeypatch.setattr(socket, "create_connection", capture_connection)
+    with pytest.raises(DeliverableError) as failed:
+        fetch_public_html("https://rebind.example/path")
+    assert failed.value.code == "fetch_failed"
+    assert connected == [("8.8.8.8", 443)]
+    assert lookups["count"] == 1
+
+
+def test_redirect_rejects_http_and_private_hostname(monkeypatch: pytest.MonkeyPatch):
+    import socket
+
+    from app.core.nova.commercial_revenue.deliverables import _SafeRedirectHandler
+
+    def mixed_dns(host, port, type=0):  # noqa: A002
+        address = "192.168.10.4" if host == "internal.example" else "8.8.8.8"
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, port))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", mixed_dns)
+    handler = _SafeRedirectHandler({})
+    with pytest.raises(DeliverableError) as insecure:
+        handler.redirect_request(None, None, 302, "Found", {}, "http://example.com/next")
+    with pytest.raises(DeliverableError) as private_host:
+        handler.redirect_request(None, None, 302, "Found", {}, "https://internal.example/secret")
+    assert insecure.value.code == "url_required"
+    assert private_host.value.code == "url_forbidden"
 
 
 def test_signed_webhook_ingest_duplicate_and_invalid_signature(db, monkeypatch: pytest.MonkeyPatch):

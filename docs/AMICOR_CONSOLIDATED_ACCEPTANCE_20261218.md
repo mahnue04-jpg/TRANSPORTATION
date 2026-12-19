@@ -424,3 +424,17 @@ Read-only production checks after this verification:
 - Published Growth `/api/dashboard` and `/api/version` still returned 401 without identity. The published page still shows TEST wording, an unloaded `Stripe LIVE off` status line, and the hardcoded sentence that commercial $49 / $99 pricing is authorized for LIVE checkout when safeguards pass.
 
 This later documentation commit records the completed checks. Owners naming an approved head should use the commit they review after this record.
+
+## Public fetch security gate
+
+Starting head: `199da2027e570c444eb3fc8368ec852e14d566b5`.
+
+`fetch_public_html` previously resolved a hostname, then opened the URL with a second DNS lookup. A hostname that first resolved to a public address could later resolve to a private address before the connection. Redirects rechecked the hostname, but the redirected connection also resolved DNS again.
+
+The fetcher now resolves once, rejects any non-public address, and connects only to those validated addresses. TLS still verifies the original hostname. Each redirect is resolved and pinned the same way. The connected peer must be one of the pinned public addresses. Remote fetching stays enabled because this pinned connection path is in place.
+
+Regression coverage rejects private DNS answers, IPv4-mapped loopback, HTTP redirects, and redirects to a hostname that resolves privately. A DNS change after validation still connects to the originally validated public address.
+
+This environment resolves public hostnames to `198.18.0.0/15`, which is not a public address, so a live public fetch was refused here. That refusal is the expected gate, not a successful page fetch.
+
+`render.yaml` was not changed. Canonical Render automatic deployment configuration is unchanged. Production remains `a27616fd693994a170551c2ceda74f813202c142`. Existing Growth publish notes say the live Growth pilot updates from `main` when Auto-Publish is on. Merging this branch into `main` may publish Growth. That remains a separate owner decision. This pass did not merge or deploy.

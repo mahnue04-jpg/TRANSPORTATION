@@ -7,13 +7,15 @@ Caller-supplied findings alone are not treated as completed work.
 from __future__ import annotations
 
 import csv
+import http.client
 import io
 import ipaddress
 import socket
+import ssl
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
 MAX_HTML_BYTES = 200_000
 MAX_CSV_BYTES = 200_000
@@ -27,52 +29,147 @@ class DeliverableError(Exception):
         self.code = code
 
 
-def _https_url(url: str) -> str:
+def _normalized_address(raw: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
+    address = ipaddress.ip_address(raw)
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        return address.ipv4_mapped
+    return address
+
+
+def _reject_non_public(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> None:
+    if (
+        not address.is_global
+        or address.is_private
+        or address.is_loopback
+        or address.is_link_local
+        or address.is_reserved
+        or address.is_multicast
+        or address.is_unspecified
+    ):
+        raise DeliverableError("Private network addresses cannot be assessed.", code="url_forbidden")
+    if address.version == 4 and address in ipaddress.ip_network("100.64.0.0/10"):
+        raise DeliverableError("Shared address space cannot be assessed.", code="url_forbidden")
+
+
+def _validated_endpoint(url: str) -> tuple[str, str, int, tuple[str, ...]]:
+    """Resolve once and keep only public addresses for the later pinned connection."""
     cleaned = str(url or "").strip()
     parsed = urlsplit(cleaned)
     if parsed.scheme != "https" or not parsed.hostname:
         raise DeliverableError("A public https URL is required.", code="url_required")
+    if parsed.username or parsed.password:
+        raise DeliverableError("Assessment URLs cannot include credentials.", code="url_forbidden")
     host = parsed.hostname.lower()
     if host in {"localhost", "127.0.0.1", "::1"} or host.endswith(".local"):
         raise DeliverableError("Local addresses cannot be assessed.", code="url_forbidden")
+    port = parsed.port or 443
     try:
-        infos = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except socket.gaierror as exc:
         raise DeliverableError("The assessment URL could not be resolved.", code="url_unresolved") from exc
+    addresses: list[str] = []
     for info in infos:
-        address = ipaddress.ip_address(info[4][0])
-        if (
-            address.is_private
-            or address.is_loopback
-            or address.is_link_local
-            or address.is_reserved
-            or address.is_multicast
-            or address.is_unspecified
-        ):
-            raise DeliverableError("Private network addresses cannot be assessed.", code="url_forbidden")
-        if address.version == 4 and address in ipaddress.ip_network("100.64.0.0/10"):
-            raise DeliverableError("Shared address space cannot be assessed.", code="url_forbidden")
+        address = _normalized_address(info[4][0])
+        _reject_non_public(address)
+        rendered = str(address)
+        if rendered not in addresses:
+            addresses.append(rendered)
+    if not addresses:
+        raise DeliverableError("The assessment URL could not be resolved.", code="url_unresolved")
+    return cleaned, host, port, tuple(addresses)
+
+
+def _https_url(url: str) -> str:
+    cleaned, _host, _port, _addresses = _validated_endpoint(url)
     return cleaned
 
 
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """Connect to a previously validated address. Do not resolve the hostname again."""
+
+    def __init__(self, host: str, pinned_addresses: tuple[str, ...], **kwargs: Any):
+        super().__init__(host, context=ssl.create_default_context(), **kwargs)
+        self._pinned_addresses = pinned_addresses
+        self.pinned_peer = ""
+
+    def connect(self) -> None:
+        last_error: OSError | None = None
+        for address in self._pinned_addresses:
+            try:
+                raw = socket.create_connection((address, self.port), self.timeout)
+            except OSError as exc:
+                last_error = exc
+                continue
+            peer = _normalized_address(raw.getpeername()[0])
+            _reject_non_public(peer)
+            if str(peer) not in self._pinned_addresses:
+                raw.close()
+                raise DeliverableError("Private network addresses cannot be assessed.", code="url_forbidden")
+            self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
+            self.pinned_peer = str(peer)
+            return
+        raise last_error or OSError("No validated public address accepted the connection.")
+
+
+class _PinnedHTTPSHandler(HTTPSHandler):
+    def __init__(self, pins: dict[tuple[str, int], tuple[str, ...]]):
+        super().__init__(context=ssl.create_default_context())
+        self._pins = pins
+        self.last_peer = ""
+
+    def https_open(self, req):  # noqa: ANN001
+        return self.do_open(self._connection, req)
+
+    def _connection(self, host: str, **kwargs: Any) -> _PinnedHTTPSConnection:
+        hostname = host.rsplit(":", 1)[0].strip("[]").lower()
+        port = 443
+        if ":" in host and not host.startswith("["):
+            port = int(host.rsplit(":", 1)[1])
+        pinned = self._pins.get((hostname, port))
+        if not pinned:
+            raise DeliverableError("The assessment URL could not be resolved.", code="url_unresolved")
+        connection = _PinnedHTTPSConnection(hostname, pinned, port=port, timeout=kwargs.get("timeout"))
+        self.last_peer = connection.pinned_peer
+        original_connect = connection.connect
+
+        def _connect_and_record() -> None:
+            original_connect()
+            self.last_peer = connection.pinned_peer
+
+        connection.connect = _connect_and_record  # type: ignore[method-assign]
+        return connection
+
+
 class _SafeRedirectHandler(HTTPRedirectHandler):
+    def __init__(self, pins: dict[tuple[str, int], tuple[str, ...]]):
+        self._pins = pins
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
-        _https_url(newurl)
+        _cleaned, host, port, addresses = _validated_endpoint(newurl)
+        self._pins[(host, port)] = addresses
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def fetch_public_html(url: str) -> str:
-    target = _https_url(url)
+    target, host, port, addresses = _validated_endpoint(url)
+    pins = {(host, port): addresses}
+    handler = _PinnedHTTPSHandler(pins)
     request = Request(target, headers={"User-Agent": "AMICOR-Operations-Assessment/1.0"})
-    opener = build_opener(_SafeRedirectHandler)
+    opener = build_opener(_SafeRedirectHandler(pins), handler)
     try:
         with opener.open(request, timeout=FETCH_TIMEOUT_SECONDS) as response:
             final_url = str(response.geturl() or target)
-            _https_url(final_url)
+            _cleaned, final_host, final_port, final_addresses = _validated_endpoint(final_url)
             raw = response.read(MAX_HTML_BYTES + 1)
+            peer = handler.last_peer
+            if not peer or peer not in final_addresses:
+                raise DeliverableError("Private network addresses cannot be assessed.", code="url_forbidden")
+            _reject_non_public(_normalized_address(peer))
+            if (final_host, final_port) not in pins:
+                raise DeliverableError("The assessment URL could not be resolved.", code="url_unresolved")
     except DeliverableError:
         raise
-    except (HTTPError, URLError, TimeoutError, ValueError) as exc:
+    except (HTTPError, URLError, TimeoutError, ValueError, OSError) as exc:
         raise DeliverableError("The public website could not be fetched.", code="fetch_failed") from exc
     except Exception as exc:
         raise DeliverableError("The public website could not be fetched.", code="fetch_failed") from exc
