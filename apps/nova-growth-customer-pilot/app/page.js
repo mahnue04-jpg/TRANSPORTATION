@@ -1063,9 +1063,10 @@ export default function PilotPage() {
       <footer>
         <p>AMICOR HEALTH ISF LLC · Supervised Growth pilot · durable server storage</p>
         <p className="hint">
-          Commercial $49 / $99 pricing is authorized for LIVE checkout when safeguards pass.
-          No phone/outreach spend. Uncontrolled automatic outreach stays off. VoiceLedger
-          production is untouched.
+          {dash?.stripe_live_authorized
+            ? "Commercial $49 / $99 pricing is authorized for LIVE checkout. No phone/outreach spend."
+            : "Commercial $49 / $99 offers stay in TEST checkout. Stripe LIVE stays off until owner authorization. No phone/outreach spend."}{" "}
+          Uncontrolled automatic outreach stays off. VoiceLedger production is untouched.
         </p>
         <p className="hint" data-testid="deploy-sha">
           Deploy {dash?.deploy_sha_short || "…"} · storage {dash?.storage || "…"} ·{" "}

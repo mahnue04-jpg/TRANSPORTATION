@@ -23,6 +23,7 @@ SESSION_JS = STATIC / "nova-owner-session.js"
 SESSION_MANAGER_JS = STATIC / "ux" / "sessionManager.js"
 COMMERCIAL_PAGE = STATIC / "nova-commercial-revenue" / "index.html"
 MONEYMAKER_PAGE = STATIC / "nova-moneymaker" / "index.html"
+FACTORY_PAGE = STATIC / "nova-software-factory" / "index.html"
 
 
 def _jwt(exp: int) -> str:
@@ -46,7 +47,7 @@ def test_owner_pages_use_workspace_session_reader() -> None:
     assert ".getAccessToken" not in helper
     assert "runtimeCompatible" in manager
     assert "_sessionGeneration" in manager
-    for page in (COMMERCIAL_PAGE, MONEYMAKER_PAGE):
+    for page in (COMMERCIAL_PAGE, MONEYMAKER_PAGE, FACTORY_PAGE):
         html = page.read_text(encoding="utf-8")
         assert "/static/ux/sessionManager.js" in html
         assert "/static/nova-owner-session.js" in html

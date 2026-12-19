@@ -10,8 +10,13 @@
     body { font-family: Georgia, serif; margin: 0; background: #f6f3ee; color: #1d1a16; }
     main { max-width: 960px; margin: 0 auto; padding: 24px; }
     .note { background: #fff; border: 1px solid #d8cfc3; padding: 12px 16px; border-radius: 8px; }
-    button { margin: 6px 6px 6px 0; padding: 8px 12px; }
-    pre { background: #1d1a16; color: #f6f3ee; padding: 12px; overflow: auto; min-height: 180px; }
+    button, .signin { margin: 6px 6px 6px 0; padding: 8px 12px; }
+    .session { margin: 12px 0; }
+    pre { background: #1d1a16; color: #f6f3ee; padding: 12px; overflow: auto; min-height: 180px; white-space: pre-wrap; }
+    @media (max-width: 640px) {
+      main { padding: 16px; }
+      button, .signin { display: inline-block; }
+    }
   </style>
 </head>
 <body>
@@ -19,6 +24,11 @@
     <p>AMICOR</p>
     <h1>Software Factory</h1>
     <p class="note">Owner workspace for the master mission registry, durable work orders, independent review, and owner decisions. Additional spend, merge, deploy, LIVE charges, and outreach stay off.</p>
+    <p class="session">
+      <a class="signin" href="/workspace">Sign in through Workspace</a>
+      <button id="signout" type="button">Sign out</button>
+    </p>
+    <p id="session-state">Checking the Workspace session.</p>
     <p>
       <button id="status">Refresh status</button>
       <button id="registry">Mission registry</button>
@@ -30,16 +40,31 @@
     </p>
     <pre id="out">Sign in as an AMICOR owner, then refresh status.</pre>
   </main>
+  <script src="/static/ux/sessionManager.js"></script>
+  <script src="/static/nova-owner-session.js"></script>
   <script>
     const out = document.getElementById("out");
+    const sessionState = document.getElementById("session-state");
+    async function refreshSessionState() {
+      const token = await window.AmiCorOwnerSession.accessToken();
+      sessionState.textContent = token
+        ? "Workspace session is present. Owner role is checked by the server."
+        : "Sign in through Workspace. An identity record alone is not a session.";
+    }
     async function call(path, options) {
-      const token = localStorage.getItem("amicor_token") || localStorage.getItem("access_token") || "";
+      const token = await window.AmiCorOwnerSession.accessToken();
       const headers = { "Content-Type": "application/json" };
       if (token) headers.Authorization = "Bearer " + token;
       const res = await fetch(path, Object.assign({ headers }, options || {}));
       const text = await res.text();
       out.textContent = res.status + "\n" + text;
+      await refreshSessionState();
     }
+    document.getElementById("signout").onclick = async () => {
+      await window.AmiCorOwnerSession.logout();
+      out.textContent = "Signed out. Sign in through Workspace, then refresh status.";
+      await refreshSessionState();
+    };
     document.getElementById("status").onclick = () => call("/api/nova/software-factory/status");
     document.getElementById("registry").onclick = () => call("/api/nova/software-factory/registry");
     document.getElementById("inventory").onclick = () => call("/api/nova/software-factory/inventory");
@@ -47,6 +72,7 @@
     document.getElementById("cost").onclick = () => call("/api/nova/software-factory/cost-route");
     document.getElementById("demo").onclick = () => call("/api/nova/software-factory/demo/internal-inventory", { method: "POST", body: "{}" });
     document.getElementById("enterprise").onclick = () => call("/api/nova/software-factory/enterprise-status");
+    refreshSessionState();
   </script>
 </body>
 </html>

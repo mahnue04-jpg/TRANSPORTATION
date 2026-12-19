@@ -56,3 +56,9 @@ def test_both_enterprise_dashboards_use_four_divisions() -> None:
         assert "amicor_token" not in page
         assert "AmiCorOwnerSession.accessToken" in page
         assert "/workspace" in page
+    factory = (ROOT / "static" / "nova-software-factory" / "index.html").read_text(encoding="utf-8")
+    assert "amicor_token" not in factory
+    assert "AmiCorOwnerSession.accessToken" in factory
+    assert "pricing is authorized for LIVE checkout when safeguards pass" not in growth
+    assert "Stripe LIVE stays off until owner authorization" in growth
+    assert "dash?.stripe_live_authorized" in growth
