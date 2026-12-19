@@ -81,7 +81,7 @@ class FalFluxSchnellImageProvider:
             True,
         )
 
-    def generate(self, *, prompt: str, aspect_ratio: str = "9:16") -> dict[str, Any]:
+    def generate(self, *, prompt: str, aspect_ratio: str = "9:16", seed: int | None = None) -> dict[str, Any]:
         st = self.status()
         if st.status != AVAILABLE:
             return {
@@ -122,6 +122,7 @@ class FalFluxSchnellImageProvider:
                     "num_inference_steps": 4,
                     "enable_safety_checker": True,
                     "output_format": "png",
+                    **({"seed": int(seed)} if seed is not None else {}),
                 },
             )
             result = self._await_result(submitted)
