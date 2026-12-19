@@ -2,7 +2,7 @@
 
 Produces a real H.264/AAC MP4 with:
 - a stable Genova still plate (no whole-image walk translation or edge stretch), or
-  an explicitly labeled illustrated stick-figure preview when no plate exists
+    an explicitly labeled illustrated still preview when no plate exists
 - natural female narration when a free neural TTS endpoint is reachable
 - word-aligned burned-in captions with canonical AMICOR spelling in captions
 
@@ -475,7 +475,7 @@ def script_from_scenes(scenes: list[dict[str, Any]]) -> str:
     ]
     text = " ".join(parts)
     if not text:
-        raise WalkingPresenterError("STORYBOARD_REQUIRED", "Generate the storyboard before the 30s walking commercial.")
+        raise WalkingPresenterError("STORYBOARD_REQUIRED", "Generate the storyboard before the 30s presenter preview.")
     return " ".join(text.split())
 
 
@@ -787,17 +787,15 @@ def _draw_walking_frame(
     """Compose one preview frame.
 
     Photoreal Genova plates stay fully static: no whole-image walk illusion, no
-    edge stretch, and no artificial mouth overlays. Illustrated fallback keeps a
-    stick-figure walk that is labeled as non-photoreal preview only.
+    edge stretch, and no artificial mouth overlays. Illustrated fallback is also
+    a still figure: no fake walk cycle, bob, or lateral drift.
     """
     from PIL import Image, ImageDraw, ImageFont
 
-    # Illustrated walk cycle only (never applied to photoreal plates).
-    phase = (t / 0.55) * math.pi * 2
-    stride = math.sin(phase)
-    bob = abs(math.sin(phase)) * 10
+    # Still illustrated pose only. Artificial walking is not used as a motion stand-in.
     _ = mouth  # reserved: genuine facial/lip synthesis requires paid providers
     _ = mouth_y_ratio
+    _ = t
 
     if presenter_plate is not None:
         # Static photoreal plate preview — identity paste only (Issue #700).
@@ -821,8 +819,8 @@ def _draw_walking_frame(
         draw.ellipse((width * 0.15, height * 0.08, width * 0.95, height * 0.42), fill=(28, 62, 92))
         draw.rectangle((0, int(height * 0.78), width, height), fill=(22, 40, 58))
 
-        cx = int(width * 0.48 + math.sin(t * 0.7) * 18)
-        base_y = int(height * 0.72 - bob)
+        cx = int(width * 0.48)
+        base_y = int(height * 0.72)
         skin = (198, 142, 104)
         hair = (28, 18, 14)
         blazer = (28, 78, 132)
@@ -831,10 +829,10 @@ def _draw_walking_frame(
         shirt = (236, 242, 248)
 
         hip = (cx, base_y - 210)
-        left_knee = (cx - 18 + int(42 * stride), base_y - 110)
-        right_knee = (cx + 18 - int(42 * stride), base_y - 110)
-        left_foot = (left_knee[0] - 8 + int(28 * stride), base_y - 8)
-        right_foot = (right_knee[0] + 8 - int(28 * stride), base_y - 8)
+        left_knee = (cx - 18, base_y - 110)
+        right_knee = (cx + 18, base_y - 110)
+        left_foot = (left_knee[0] - 8, base_y - 8)
+        right_foot = (right_knee[0] + 8, base_y - 8)
         draw.line([hip, left_knee, left_foot], fill=pants, width=18)
         draw.line([hip, right_knee, right_foot], fill=pants, width=18)
         draw.ellipse((left_foot[0] - 16, left_foot[1] - 8, left_foot[0] + 22, left_foot[1] + 10), fill=shoes)
@@ -842,11 +840,10 @@ def _draw_walking_frame(
         draw.rounded_rectangle((cx - 48, base_y - 360, cx + 48, base_y - 210), radius=28, fill=blazer)
         draw.rectangle((cx - 18, base_y - 340, cx + 18, base_y - 250), fill=shirt)
         shoulder = (cx, base_y - 340)
-        left_hand = (cx - 70 - int(20 * stride), base_y - 250 + int(18 * math.cos(phase)))
-        gesture = 0.35 + 0.25 * math.sin(t * 2.2)
-        right_hand = (cx + 55 + int(70 * gesture), base_y - 300 - int(40 * gesture))
+        left_hand = (cx - 70, base_y - 250)
+        right_hand = (cx + 70, base_y - 250)
         draw.line([shoulder, left_hand], fill=blazer, width=14)
-        draw.line([shoulder, (cx + 40, base_y - 300), right_hand], fill=blazer, width=14)
+        draw.line([shoulder, right_hand], fill=blazer, width=14)
         draw.ellipse((left_hand[0] - 12, left_hand[1] - 12, left_hand[0] + 12, left_hand[1] + 12), fill=skin)
         draw.ellipse((right_hand[0] - 12, right_hand[1] - 12, right_hand[0] + 12, right_hand[1] + 12), fill=skin)
         head_c = (cx, base_y - 410)
@@ -860,7 +857,7 @@ def _draw_walking_frame(
             fill=(120, 48, 58),
         )
         visual_mode = "illustrated_fallback"
-        preview_label = "ILLUSTRATED PREVIEW — not photoreal motion"
+        preview_label = "ILLUSTRATED STILL PREVIEW — not walking or lip sync"
 
     # Brand strip + honest capability label
     font_path = Path(__file__).parent / "fonts" / "DejaVuSans.ttf"
@@ -1143,7 +1140,9 @@ def _render_walking_core(
         "body_lipsync": False,
         "presenter": True,
         "presenter_mode": "full_body_still" if plate_preview else "illustrated_full_body",
-        "motion_style": "static_still_with_narration" if plate_preview else "illustrated_walk_preview",
+        "motion_style": "static_still_with_narration" if plate_preview else "illustrated_still_preview",
+        "background_stable": True,
+        "artificial_walk_removed": True,
         "full_body_walking": False,
         "genuine_motion_certified": False,
         "preview_only": True,
@@ -1156,6 +1155,7 @@ def _render_walking_core(
         "motion_engine": motion_engine,
         "paid_provider_charges": False,
         "commercial_slideshow": False,
+        "genuine_motion_certified": False,
         "publish_ready": False,
         "owner_review_required": True,
         "license_status": narration["license_status"],
@@ -1192,7 +1192,7 @@ def render_walking_presenter(
     license_status: str | None = None,
     presenter_image: Path | None = None,
 ) -> dict[str, Any]:
-    """Render the Issue #351 five-second walking presenter milestone."""
+    """Render the Issue #351 five-second static/illustrated presenter preview."""
     render_width, render_height, render_fps = _memory_profile(
         width=width,
         height=height,
@@ -1268,9 +1268,10 @@ def render_walking_commercial(
     presenter_image: Path | None = None,
     preserve_full_script: bool | None = None,
 ) -> dict[str, Any]:
-    """Free local H.264/AAC walking talking commercial for 15 / 30 / 60 seconds.
+    """Free local H.264/AAC presenter preview for 15 / 30 / 60 seconds.
 
-    Uses Genova plate (when available) + edge-tts + phoneme lip motion.
+    Uses a stable Genova plate (when available) or an illustrated still, plus
+    edge-tts narration and captions. Does not synthesize walking or lip motion.
     Does not call fal/Kling/D-ID/OpenAI and does not purchase credits.
     Explicit presenter scripts win over storyboard voiceover concatenation.
     """
@@ -1339,7 +1340,7 @@ def render_walking_commercial_30s(
     license_status: str | None = None,
     presenter_image: Path | None = None,
 ) -> dict[str, Any]:
-    """Back-compat wrapper for the 30s free walking commercial."""
+    """Back-compat wrapper for the 30s free presenter preview."""
     return render_walking_commercial(
         output_mp4=output_mp4,
         duration_seconds=30,

@@ -134,6 +134,8 @@ def test_ui_exposes_walking_presenter_and_checkout_controls():
     assert "/assemble/walking-presenter-proof" in JS
     # UI uses the duration-aware assemble path (15/30/60); legacy *-30s route remains on the API.
     assert "/assemble/walking-commercial" in JS
+    assert "walking talking commercial" not in JS
+    assert "not walking or lip sync" in JS
     assert "/voice-license" in JS
     assert "/complete-test" in JS
     assert "/api/nova/creative/pricing" in JS

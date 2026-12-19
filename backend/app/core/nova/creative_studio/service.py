@@ -274,16 +274,13 @@ class CreativeStudioService(ShortDramaMixin):
             output_dir.mkdir(parents=True, exist_ok=True)
             output_path = output_dir / f"nova-local-motion-{new_id('scene').split('_', 1)[-1]}.mp4"
 
-            # Use a conservative Ken Burns style zoom that is broadly supported
-            # by bundled FFmpeg builds on Render.
+            # Hold the still in place. Zoom/pan fallbacks shake the background and
+            # must not be labeled as genuine motion.
             frames = duration * 25
             filter_expr = (
                 f"scale={width}:{height}:force_original_aspect_ratio=increase,"
                 f"crop={width}:{height},"
-                f"zoompan=z='1+0.04*on/{max(frames - 1, 1)}':"
-                f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
-                f"d={frames}:s={width}x{height}:fps=25,"
-                "format=yuv420p"
+                "fps=25,format=yuv420p"
             )
             cmd = [
                 ffmpeg, "-y", "-threads", "1", "-filter_threads", "1",
@@ -313,14 +310,20 @@ class CreativeStudioService(ShortDramaMixin):
 
             return {
                 "status": "GENERATED",
-                "message": "Runway credits were unavailable, so Nova created this scene with the local motion fallback.",
+                "message": (
+                    "Paid video credits were unavailable, so Nova created a static still-hold "
+                    "preview. This is not genuine walking, lip sync, or AI motion."
+                ),
                 "url": public_prefix + "/" + output_path.name,
                 "asset_generated": True,
                 "provider": "nova_ffmpeg_fallback",
                 "generation_mode": "local_image_motion_fallback",
-                "generation_class": "assembled_ken_burns_from_still",
+                "generation_class": "static_still_hold_preview",
                 "true_ai_motion_synthesis": False,
                 "lip_sync": False,
+                "preview_only": True,
+                "background_stable": True,
+                "full_body_walking": False,
                 "duration_seconds": duration,
                 "ratio": f"{width}:{height}",
             }
@@ -1507,6 +1510,12 @@ class CreativeStudioService(ShortDramaMixin):
                 "provider_result": {k: v for k, v in result.items() if k != "url"},
                 "scene_index": scene_index,
                 "generation_mode": "local_image_motion_fallback",
+                "generation_class": "static_still_hold_preview",
+                "true_ai_motion_synthesis": False,
+                "lip_sync": False,
+                "preview_only": True,
+                "background_stable": True,
+                "full_body_walking": False,
                 "commercial_slideshow": False,
             }
             asset = self._save_text_asset(
@@ -2093,7 +2102,11 @@ class CreativeStudioService(ShortDramaMixin):
                     "subtitle_url": subtitle_url,
                     "cta_fade": "getamicor.com",
                     "commercial_slideshow": False,
-                    "commercial_ready_candidate": True,
+                    "commercial_ready_candidate": False,
+                    "preview_only": True,
+                    "true_ai_motion_synthesis": False,
+                    "genuine_motion_certified": False,
+                    "lip_sync": False,
                     "publish_ready": False,
                     "owner_review_required": True,
                 },
@@ -2112,8 +2125,8 @@ class CreativeStudioService(ShortDramaMixin):
             )
             return {"job": job.as_dict(), "asset": asset.as_dict(), "url": public_url}
 
-        # Issue #344: never accept six static stills as the commercial deliverable.
-        # Convert each storyboard image into local Ken Burns motion, then assemble.
+        # Convert each storyboard image into a stable still-hold MP4, then assemble.
+        # This path is preview-only and is not genuine walking or lip sync.
         motion_paths: list[Path] = []
         output_dir_tmp, public_prefix_tmp = _creative_media_root_and_prefix()
         output_dir_tmp.mkdir(parents=True, exist_ok=True)
@@ -2197,7 +2210,7 @@ class CreativeStudioService(ShortDramaMixin):
             project_id=project_id,
             kind="video",
             title="Final AMICOR Nova promo",
-            content="Final promo rendered from local scene motion with Nova voice narration, captions, and getamicor.com CTA fade.",
+            content="Final promo rendered from local still-hold previews with Nova voice narration, captions, and getamicor.com CTA fade. Not genuine motion.",
             status="GENERATED",
             metadata={
                 "final_promo": True,
@@ -2209,17 +2222,23 @@ class CreativeStudioService(ShortDramaMixin):
                 "subtitle_url": polished.get("subtitle_url"),
                 "cta_fade": "getamicor.com",
                 "commercial_slideshow": False,
-                "commercial_ready_candidate": True,
+                "commercial_ready_candidate": False,
                 "publish_ready": False,
                 "owner_review_required": True,
                 "generation_mode": "local_image_motion_fallback",
+                "generation_class": "static_still_hold_preview",
+                "true_ai_motion_synthesis": False,
+                "lip_sync": False,
+                "preview_only": True,
+                "background_stable": True,
+                "full_body_walking": False,
             },
             url=public_url,
         )
         self._finish_job(
             job,
             status="GENERATED",
-            message="Final AMICOR Nova promo rendered from local motion clips (not a still slideshow).",
+            message="Final AMICOR Nova promo rendered from local still-hold previews. Not genuine motion or lip sync.",
             asset_ids=[asset.id],
             provider="nova_ffmpeg_local_motion",
         )

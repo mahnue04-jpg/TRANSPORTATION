@@ -140,7 +140,7 @@ def creative_guardrails() -> dict[str, bool | str | dict]:
                 "spend_gated": True,
                 "live_enabled": video_live,
                 "providers": ["runway", "fal_kling"],
-                "note": "Provider routes exist; live flags default OFF. Local Ken Burns fallback is not genuine motion.",
+                "note": "Provider routes exist; live flags default OFF. Local still-hold fallback is not genuine motion.",
             },
             "paid_photoreal_motion_kling_did": {
                 "functional_without_spend": False,
