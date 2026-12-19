@@ -368,7 +368,7 @@ Before any first legitimate $49 settlement, Saye and Sherita still need to confi
 
 Saye and Sherita each record the same observations. A signature on an observation is not an approval to merge, deploy, bind, charge, contact a customer, or transmit tax.
 
-- [ ] Current review head named in the approval, including `18a812c1` and any later documentation commit.
+- [ ] Current review head named in the approval, including documentation head `199da202` and any later documentation commit.
 - [ ] `#724` open, unmerged, mergeable, clean, base `a27616fd`.
 - [ ] Checks on the approved head completed with no failed check. Bugbot did not complete.
 - [ ] 187 remains the `a00ada79` result: 108 pytest, 5 MoneyMaker unittest, 74 Growth. Later CI counts are not added to 187.
@@ -400,3 +400,27 @@ Do not start the next step until both owners approve that step.
 10. Record revenue only after a verified actual settlement.
 
 Outreach, tax transmission, credential changes, and additional spending stay closed.
+
+## Check verification — 19 December 2026, after documentation head `199da202`
+
+This addendum records completed GitHub checks. It does not change product code. The 187-test suite was not rerun.
+
+Named documentation commit `6ddfe86a5468e47549ef7aad62895fab75b5c036` was reconfirmed. All 18 check runs completed. 15 concluded success and 3 concluded neutral. No check failed. Combined status was success. Cursor Bugbot was neutral and reported that the run failed because a usage limit was reached.
+
+Current documentation head `199da2027e570c444eb3fc8368ec852e14d566b5` completed the same way. All 18 check runs completed. 15 concluded success and 3 concluded neutral. No check failed. Combined status was success. The successful jobs include `backend-diagnostic`, `commercial-revenue`, `moneymaker`, `software-factory`, `tax-ai-foundation`, and `work-and-revenue`. Cursor Bugbot was neutral and reported that the run failed because a usage limit was reached. There are no pull-request reviews.
+
+Pull request `#724` remained open and unmerged. After those checks finished, GitHub reported mergeable true, mergeable state `clean`, not rebaseable, and base `a27616fd693994a170551c2ceda74f813202c142`. The pull-request description already reports the verified 187 result as 108 pytest, 5 MoneyMaker unittest, and 74 Growth tests. It does not add overlapping CI counts to 187.
+
+GitHub commercial-revenue on `199da202` reported 117 passed. GitHub MoneyMaker on the same head reported 5 unittest passed and 49 pytest passed. Those job counts overlap earlier suites and are not added to 187.
+
+Read-only production checks after this verification:
+
+- Canonical production remained `a27616fd693994a170551c2ceda74f813202c142` on `main`.
+- The Python origin remained `90c75a4251867cc9ca4dd61118e43c04782bd5ca`.
+- Production MoneyMaker webhook still returned `webhook_not_configured`.
+- Seed status remained 10 of 10 present, admin active, runtime seed password set and not the weak default. Unauthenticated `/api/auth/me` remained 401. No login was retried.
+- Canonical Growth token remained unconfigured. Canonical actual revenue remained 0 cents.
+- Python-origin Growth token remained configured, length 64, fingerprint `2a35e0522b99`. The ops echo refreshed to `2026-12-19T00:45:49.224984+00:00` and still reported `stripe_live_authorized` true, automatic outreach false, and deploy sha `b78a49cff5ed`.
+- Published Growth `/api/dashboard` and `/api/version` still returned 401 without identity. The published page still shows TEST wording, an unloaded `Stripe LIVE off` status line, and the hardcoded sentence that commercial $49 / $99 pricing is authorized for LIVE checkout when safeguards pass.
+
+This later documentation commit records the completed checks. Owners naming an approved head should use the commit they review after this record.

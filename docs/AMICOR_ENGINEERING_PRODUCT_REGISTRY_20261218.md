@@ -18,6 +18,8 @@ When a product is both deployed and tested, the table uses `deployed` and the ev
 - Growth Python origin: `https://amicor-health-isf-py.onrender.com` at `90c75a4251867cc9ca4dd61118e43c04782bd5ca` on `fix/creative-studio-restore-page-20261031`
 - Published Growth pilot: `https://nova-growth-pilot.apps.grok.bot/`
 - Reviewed code head: `a00ada797ea4f8d761b5602eaa29101c6100b7f3`
+- Later purchased-offer correction: `e70b6e6a02defb4ba698ac8c7df3c03315fe2f1c`
+- Documentation head whose checks were verified before this registry update: `199da2027e570c444eb3fc8368ec852e14d566b5`
 - Pull request `#724`: open, mergeable, clean, not merged
 - Independent rerun on that head: 108 pytest passed, 5 MoneyMaker unittest passed, 74 Growth tests passed
 
@@ -83,8 +85,10 @@ When a product is both deployed and tested, the table uses `deployed` and the ev
 
 ## Blocker resolution evidence
 
-- Documentation commit `6ddfe86a` and later head `18a812c1` both completed GitHub checks with no failed check. `#724` was mergeable and clean at `18a812c1`.
-- Offer-matching tests added after `a00ada79`: 20 passed locally. Commercial-revenue CI on `18a812c1`: 117 passed. These counts are not added to the earlier 187.
+- Documentation commit `6ddfe86a` was reconfirmed: 18 check runs completed, none failed, combined status success. Bugbot did not complete.
+- Documentation head `199da202` completed the same 18 checks with no failed check. `#724` was then open, mergeable, and clean. Base remained `a27616fd`.
+- Offer-matching tests added after `a00ada79`: 20 passed locally. Commercial-revenue CI on `199da202`: 117 passed. MoneyMaker CI on that head: 5 unittest passed and 49 pytest passed. These counts are not added to the earlier 187.
+- Python-origin ops echo refreshed to `2026-12-19T00:45:49.224984+00:00` and still reported `stripe_live_authorized` true. Canonical production and the Python origin commits were unchanged.
 - Read-only seed status: 10 of 10 seed accounts present, admin active, runtime seed password set and not the weak default. Owner dashboard sign-in remains unverified.
 - $49 offer `growth_website_audit_49` is prepared as the first commercial offering. Payments and customer contact were not started.
 
