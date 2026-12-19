@@ -168,13 +168,13 @@ def visual_provider_inventory() -> dict[str, Any]:
             "free_route": False,
         },
         "fal_flux_catalog": {
-            "model": "fal-ai/flux/dev",
-            "adapter_wired": False,
+            "model": "fal-ai/flux/schnell",
+            "adapter_wired": True,
             "listed_publicly": True,
-            "planning_usd_per_megapixel": 0.025,
+            "planning_usd_per_megapixel": 0.003,
             "billable": True,
             "free_route": False,
-            "note": "Public fal catalog lists FLUX.1 [dev]. Studio does not currently call this model.",
+            "note": "FLUX Schnell is wired for acceptance stills only and stays OFF until prepaid balance is verified.",
         },
         "video": {
             "adapter": "fal_kling_v3",

@@ -490,6 +490,24 @@ def provider_acceptance_endpoint(
     return provider_acceptance_report(probe_live=True)
 
 
+@router.post("/projects/{project_id}/provider-acceptance/stills")
+def provider_acceptance_stills_endpoint(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Attempt acceptance stills only after verified prepaid balance. 403 means STOP."""
+    _require_owner(user)
+    try:
+        get_service(db)._project_or_404(user.user_id, project_id)
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+    from app.core.nova.creative_studio.provider_acceptance import execute_still_acceptance
+
+    return execute_still_acceptance(owner_id=user.user_id, project_id=project_id)
+
+
 @router.get("/visual-production/status")
 def visual_production_status_endpoint(
     user: UserContext = Depends(get_current_user_context),
