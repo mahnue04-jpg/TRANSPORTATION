@@ -129,11 +129,13 @@ def creative_guardrails() -> dict[str, bool | str | dict]:
                 "functional_without_spend": False,
                 "spend_gated": True,
                 "live_enabled": image_live,
+                "styles": ["photorealistic", "cartoon"],
                 "routes": [
                     "/generate/image",
                     "/generate/image-edit?mode=edit|restore|enhance|...",
+                    "/visual-production",
                 ],
-                "note": "Routes exist; live OpenAI spend requires NOVA_CREATIVE_IMAGE_LIVE_ENABLED + budget confirm.",
+                "note": "Photorealistic and cartoon prompts are supported. Live OpenAI spend requires NOVA_CREATIVE_IMAGE_LIVE_ENABLED + budget confirm. Illustrated previews are not genuine generation.",
             },
             "image_to_video_text_to_video": {
                 "functional_without_spend": False,
@@ -171,9 +173,16 @@ def creative_guardrails() -> dict[str, bool | str | dict]:
                 "implemented": False,
                 "status": "placeholder",
                 "note": (
-                    "Storyboard music_mood_note text only. No original music, hip-hop, "
-                    "instrumental, vocal, soundtrack, SFX, or mastering pipeline is implemented."
+                    "Original music, hip-hop, instrumental, vocal, SFX, and mastering remain unimplemented. "
+                    "Offline soundtrack mix with narration ducking is available for synthetic, user-supplied, or licensed beds."
                 ),
+            },
+            "soundtrack_mix_ducking": {
+                "functional_without_spend": True,
+                "spend_gated": False,
+                "implemented": True,
+                "preview_only": True,
+                "note": "Mixes narration over a ducked bed. Does not generate original music or certify genuine motion.",
             },
             "movie_production_engine": {
                 "functional_without_spend": True,

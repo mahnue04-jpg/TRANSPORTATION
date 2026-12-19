@@ -153,6 +153,37 @@
       <p class="hint">Image generate / edit / restore routes exist. Live OpenAI spend stays OFF until <code>NOVA_CREATIVE_IMAGE_LIVE_ENABLED</code> + owner budget confirm. Free walking assemble does not use paid image/video providers.</p>
     </section>
 
+    <section class="card" aria-label="Unified visual production">
+      <h2>Unified visual production</h2>
+      <p class="hint">One workflow for photorealistic or cartoon planning, character identity, storyboard scenes, narration, captions, soundtrack mix, 15/30/60 preview export, and authenticated download. Paid original stills and genuine image-to-video stay blocked until owner spend authorization. Preview files are not genuine generation.</p>
+      <form id="visual-production-form" class="grid">
+        <label>Visual style
+          <select id="visual-style">
+            <option value="photorealistic" selected>Photorealistic</option>
+            <option value="cartoon">Cartoon</option>
+          </select>
+        </label>
+        <label>Duration
+          <select id="visual-duration">
+            <option value="15" selected>15</option>
+            <option value="30">30</option>
+            <option value="60">60</option>
+          </select>
+        </label>
+        <label>Character name<input id="visual-character-name" maxlength="40" value="Genova" /></label>
+        <label>Character voice<input id="visual-character-voice" maxlength="30" value="coral" /></label>
+        <label class="wide">Character appearance
+          <textarea id="visual-character-description" rows="3" maxlength="600">Adult professional presenter, late twenties, warm confident expression, contemporary business outfit, consistent face and wardrobe.</textarea>
+        </label>
+        <div class="actions wide wrap">
+          <button type="button" id="run-visual-production">Run unified workflow</button>
+          <button type="button" id="load-visual-status" class="secondary">Load sandbox visual status</button>
+        </div>
+        <p id="visual-production-status" class="hint wide" role="status" aria-live="polite"></p>
+      </form>
+      <div id="enterprise-sandbox-status" class="hint">Enterprise sandbox status loads after sign-in.</div>
+    </section>
+
     <section class="card" aria-label="Studio jobs and Central sync">
       <h2>Studio jobs · Central sync</h2>
       <p class="hint">Prepare-only Growth / Central Intelligence assignment import. Does not start paid jobs or authorize LIVE Stripe / outreach.</p>
@@ -389,7 +420,7 @@
 
   <script src="/static/ux/sessionManager.js"></script>
   <script src="/static/nova-creative/auth-session-guard.js"></script>
-  <script src="/static/nova-creative/creative.js?v=studio-final-completion-20261214"></script>
+  <script src="/static/nova-creative/creative.js?v=studio-visual-production-20261219"></script>
 </body>
 </html>
 
