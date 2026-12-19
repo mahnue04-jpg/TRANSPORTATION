@@ -160,6 +160,13 @@ def test_export_caption_copy_alone_is_not_commercial_ready():
     payload["assets"][3]["metadata"]["audio_present"] = True
     payload["assets"][3]["metadata"]["duration_seconds"] = 30
     payload["assets"][3]["metadata"]["license_status"] = "GREEN"
+    legacy = export_project_package(payload, fmt="json")["package"]["social_media_package"]
+    assert legacy["production_ready"] is False
+    assert legacy["commercial_ready_candidate"] is False
+    payload["assets"][3]["metadata"]["true_ai_motion_synthesis"] = True
+    payload["assets"][3]["metadata"]["preview_only"] = False
+    payload["assets"][3]["metadata"]["lip_sync"] = True
+    payload["assets"][3]["metadata"]["render_mode"] = "fal_kling_v3_pro_i2v_plus_lipsync_30s"
     payload["assets"][3]["metadata"]["click_destination"] = {
         "website_field_url": "https://getamicor.com/nova-today/?utm_source=tiktok&utm_medium=profile_website&utm_campaign=nova_30s_commercial",
         "http_status": 200,
