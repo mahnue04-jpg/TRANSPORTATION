@@ -17,6 +17,7 @@ Production origins checked in this review:
 - Published Growth pilot: `https://nova-growth-pilot.apps.grok.bot/`
 - Integration branch `integration/amicor-consolidated-acceptance-20261218` is not deployed
 - Reviewed starting head: `06398d03399be6530924cb5234edefff5d44b42c`
+- Acceptance corrections commit: `8289f3d9efbcd4cac813888e63ae74149de4da89`
 - Pull request `#724` remained open, mergeable, and unmerged
 
 ## Review products

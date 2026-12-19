@@ -13,6 +13,7 @@ AMICOR's first legitimate customer revenue remains blocked. There is no verified
 - Integration branch: `integration/amicor-consolidated-acceptance-20261218`
 - Pull request: `#724`, open, mergeable, not merged
 - Reviewed starting head: `06398d03399be6530924cb5234edefff5d44b42c`
+- Acceptance corrections commit: `8289f3d9efbcd4cac813888e63ae74149de4da89`
 - Base on `main`: `a27616fd693994a170551c2ceda74f813202c142`
 - Canonical production origin: `https://amicor-health-isf.onrender.com` at `a27616fd693994a170551c2ceda74f813202c142` on `main`
 - Growth Python origin: `https://amicor-health-isf-py.onrender.com` at `90c75a4251867cc9ca4dd61118e43c04782bd5ca` on `fix/creative-studio-restore-page-20261031`
