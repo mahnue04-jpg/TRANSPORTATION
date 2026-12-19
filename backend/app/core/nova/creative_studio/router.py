@@ -7,6 +7,7 @@ import logging
 import threading
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
@@ -465,21 +466,93 @@ def creative_enterprise_status_endpoint(
     """Owner-gated status strip for Enterprise / Central Intelligence reporting."""
     _require_owner(user)
     from app.core.nova.creative_studio.creative_ops_report import (
+        build_creative_production_cost_report,
         build_creative_status_strip,
         get_creative_ops_report,
     )
 
     strip = build_creative_status_strip()
     ops = get_creative_ops_report(user.organization_id)
+    cost = build_creative_production_cost_report(user.organization_id)
     return {
         **strip,
         "ops_report_present": bool(ops and isinstance(ops.get("report"), dict)),
         "ops_received_at": (ops or {}).get("received_at") if ops else None,
         "organization_id": user.organization_id,
         "enterprise_reporting": True,
+        "tenant_scoped": True,
+        "sandbox": True,
+        "production_cost_report": cost,
         "stripe_live_authorized": False,
         "external_publishing_authorized": False,
     }
+
+
+class SoundtrackMixIn(BaseModel):
+    narration_wav: str = Field(min_length=1, max_length=500)
+    bed_wav: str | None = Field(default=None, max_length=500)
+    bed_source: str = Field(default="synthetic_test", max_length=40)
+    bed_seconds: float | None = None
+
+
+@router.post("/projects/{project_id}/soundtrack/mix")
+def mix_project_soundtrack(
+    project_id: str,
+    body: SoundtrackMixIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Owner-gated offline soundtrack mix. No paid provider calls."""
+    _require_owner(user)
+    from app.core.nova.creative_studio.providers import _creative_media_root_and_prefix
+    from app.core.nova.creative_studio.soundtrack import SoundtrackError, mix_narration_with_ducked_bed
+
+    get_service(db)._project_or_404(user.user_id, project_id)
+    root, prefix = _creative_media_root_and_prefix()
+    root.mkdir(parents=True, exist_ok=True)
+    output = root / f"nova-soundtrack-{project_id[-8:]}.wav"
+    try:
+        mixed = mix_narration_with_ducked_bed(
+            narration_wav=Path(body.narration_wav),
+            output_wav=output,
+            bed_wav=Path(body.bed_wav) if body.bed_wav else None,
+            bed_source=body.bed_source,
+            bed_seconds=body.bed_seconds,
+        )
+    except SoundtrackError as exc:
+        raise HTTPException(status_code=422, detail=exc.message) from exc
+    return {**mixed, "url": f"{prefix}/{output.name}", "project_id": project_id}
+
+
+class ExportValidateIn(BaseModel):
+    mp4_path: str = Field(min_length=1, max_length=500)
+    duration_seconds: int
+    caption_path: str | None = Field(default=None, max_length=500)
+    metadata: dict[str, Any] | None = None
+
+
+@router.post("/projects/{project_id}/export/validate")
+def validate_project_export(
+    project_id: str,
+    body: ExportValidateIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Owner-gated 15/30/60 export validation. Does not publish."""
+    _require_owner(user)
+    from app.core.nova.creative_studio.export_validation import validate_duration_export
+
+    get_service(db)._project_or_404(user.user_id, project_id)
+    try:
+        result = validate_duration_export(
+            body.mp4_path,
+            duration_seconds=body.duration_seconds,
+            caption_path=body.caption_path,
+            metadata=body.metadata,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {**result, "project_id": project_id, "publish_ready": False}
 
 
 class BudgetConfirmIn(BaseModel):

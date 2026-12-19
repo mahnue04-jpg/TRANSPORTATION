@@ -30,6 +30,53 @@ def fail(code, message):
     raise CreativeStudioError(code, message, http_status=422)
 
 
+def character_identity_key(character: dict) -> str:
+    payload = {
+        'name': str(character.get('name') or '').strip(),
+        'description': str(character.get('description') or '').strip(),
+        'voice': str(character.get('voice') or '').strip(),
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def drama_identity_continuity(plan: dict, timeline: list[dict] | None = None) -> dict:
+    """Record stable two-character identity keys and reject speaker/voice drift."""
+    characters = []
+    by_name = {}
+    for row in plan.get('characters') or []:
+        identity = {
+            'name': row.get('name'),
+            'voice': row.get('voice'),
+            'description': row.get('description'),
+            'identity_key': character_identity_key(row),
+        }
+        characters.append(identity)
+        by_name[str(row.get('name') or '')] = identity
+    issues = []
+    annotated = []
+    for index, row in enumerate(timeline or [], 1):
+        speaker = str(row.get('speaker') or '')
+        identity = by_name.get(speaker)
+        item = dict(row)
+        if identity is None:
+            issues.append(f'unknown speaker on timeline row {index}')
+        else:
+            item['voice'] = row.get('voice') or identity['voice']
+            item['identity_key'] = identity['identity_key']
+            if item['voice'] != identity['voice']:
+                issues.append(f'voice drift for {speaker} on timeline row {index}')
+        annotated.append(item)
+    return {
+        'characters': characters,
+        'timeline': annotated,
+        'identity_continuity_ok': not issues and len(characters) == 2,
+        'identity_issues': issues,
+        'lip_sync_verified': False,
+        'preview_only': True,
+        'genuine_motion_certified': False,
+    }
+
+
 def parse_plan(payload):
     setting = str(payload.get('setting') or '').strip()
     characters = payload.get('characters') or []
@@ -241,7 +288,7 @@ class ShortDramaMixin:
                         '-filter_complex', f'[0:v]scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,fps=25,tpad=stop_mode=clone:stop_duration=60[v];[v][2:v]overlay=0:H-h-65,format=yuv420p[out];[1:a]apad=pad_dur=0.25[a]',
                         '-map', '[out]', '-map', '[a]', '-t', f'{duration:.3f}', '-c:v', 'libx264', '-threads', '1', '-preset', 'ultrafast', '-tune', 'zerolatency',
                         '-crf', '23', '-c:a', 'aac', '-b:a', '128k', str(segment)], phase=f'video segment {index}')
-                    timeline.append({'speaker': line['speaker'], 'text': line['text'], 'start': offset, 'end': offset + duration})
+                    timeline.append({'speaker': line['speaker'], 'voice': line['voice'], 'text': line['text'], 'start': offset, 'end': offset + duration})
                     captions.append(f'{index}\n{srt_time(offset)} --> {srt_time(offset + duration)}\n{caption}\n')
                     offset += duration
                 manifest = tmp / 'segments.txt'
@@ -251,10 +298,14 @@ class ShortDramaMixin:
                 raise RuntimeError('Final drama video is empty.')
             subtitle = root / (stem + '.srt')
             subtitle.write_text('\n'.join(captions), encoding='utf-8')
+            continuity = drama_identity_continuity(plan, timeline)
             asset = self._save_text_asset(owner_id=owner_id, project_id=project_id, kind='video',
                 title='Nova Studio short drama — dialogue motion preview', content=plan['dialogue'], url=f'{prefix}/{output.name}',
-                metadata={'short_drama': True, 'drama_revision': plan['revision'], 'timeline': timeline, 'duration_seconds': offset,
+                metadata={'short_drama': True, 'drama_revision': plan['revision'], 'timeline': continuity['timeline'], 'duration_seconds': offset,
+                    'characters': continuity['characters'], 'identity_continuity_ok': continuity['identity_continuity_ok'],
+                    'identity_issues': continuity['identity_issues'],
                     'captions_burned_in': True, 'lip_sync_verified': False, 'publish_ready': False, 'quality_state': 'PREVIEW_ONLY',
+                    'preview_only': True, 'true_ai_motion_synthesis': False, 'genuine_motion_certified': False,
                     'subtitle_url': f'{prefix}/{subtitle.name}'})
             self._save_text_asset(owner_id=owner_id, project_id=project_id, kind='subtitle', title='Short drama captions (SRT)',
                 content='\n'.join(captions), url=f'{prefix}/{subtitle.name}')
