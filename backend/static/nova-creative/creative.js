@@ -951,7 +951,7 @@
     var checks = [
       { label: "Presenter", ok: presenterReady, note: presenterState, action: "preview-talking-presenter", actionLabel: presenter ? "Regenerate presenter" : "Create presenter" },
       { label: "Presenter captions", ok: presenterCaptionsReady, note: presenterCaptionsReady ? (bodyCaptionedReady ? "Burned in" : "Not required yet") : "Finalize full-body captions", action: "finalize-presenter-captions", actionLabel: "Finalize presenter captions" },
-      { label: "Final video", ok: commercialCandidate, note: !finalVideo || !finalVideo.url ? "Build the 30s presenter pipeline. The offline montage is preview only." : (offlinePreview ? "PREVIEW_ONLY title cards. Presenter NOT USED." : (finalIsSlideshow ? "Blocked: still slideshow" : (!finalIsMp4 ? "Need MP4 export" : (finalCaptionsOk ? "Motion MP4 ready for owner review" : "Need captions / subtitle track")))), action: (offlinePreview || !finalVideo || !finalVideo.url) ? "build-walking-commercial" : "build-final-promo", actionLabel: (offlinePreview || !finalVideo || !finalVideo.url) ? "Build 30s presenter" : "Build Final Promo" },
+      { label: "Final video", ok: commercialCandidate, note: !finalVideo || !finalVideo.url ? "Build the 30s presenter preview. The offline montage is preview only." : (offlinePreview ? "PREVIEW_ONLY title cards. Presenter NOT USED." : (finalIsSlideshow ? "Blocked: still slideshow" : (!finalIsMp4 ? "Need MP4 export" : (finalCaptionsOk ? ((finalVideoMeta.true_ai_motion_synthesis === true || finalVideoMeta.real_motion === true) ? "Genuine motion MP4 ready for owner review" : "Preview MP4 ready for owner review. Not genuine walking or lip sync.") : "Need captions / subtitle track")))), action: (offlinePreview || !finalVideo || !finalVideo.url) ? "build-walking-commercial" : "build-final-promo", actionLabel: (offlinePreview || !finalVideo || !finalVideo.url) ? "Build 30s presenter preview" : "Build Final Promo" },
       { label: "Commercial complete", ok: commerciallyComplete, note: commerciallyComplete ? "Real motion, lip-sync, clean narration, and provider clearance are on file." : "Held until real motion, lip-sync, clean narration, and provider/license clearance.", action: "build-walking-commercial", actionLabel: "Build 30s presenter" },
       { label: "Nova click destination", ok: clickReady, note: clickUrl ? (String(clickUrl) + (clickReady ? " verified" : " not yet verified")) : "Prepare the profile Website link. Captions are not clickable.", action: "prepare-nova-links", actionLabel: "Prepare Nova links" },
       { label: "Thumbnail / artwork", ok: !!(artwork && artwork.url), note: artwork && artwork.url ? "Ready" : "Generate image", action: "generate-image", actionLabel: "Generate image" },
@@ -1160,6 +1160,7 @@
       return "Headshot presenter";
     }
     if (row.kind === "video" && meta.render_mode === "offline_montage_not_lipsync") return "Offline montage, not lip sync";
+    if (row.kind === "video" && meta.preview_only === true && meta.lip_sync !== true) return "Preview video, not lip sync";
     if (row.kind === "video" && meta.final_promo) return "Final demo video";
     if (row.kind === "video") return "Scene video";
     if (row.kind === "audio") return "Voice audio";
@@ -1706,7 +1707,7 @@
         showBanner(
           complete
             ? successMessage
-            : (successMessage + " Commercial complete stays off until real motion, lip-sync, clean narration, and provider/license clearance."),
+            : (successMessage + " Commercial complete stays off until genuine motion, verified lip sync, clean narration, and provider/license clearance."),
           true
         );
       }
@@ -1723,8 +1724,8 @@
       runWalkingRender(
         "/assemble/walking-presenter-proof",
         walkingPresenterButton,
-        "Rendering the 5–6s walking presenter proof. No paid provider is charged.",
-        "Walking presenter proof ready. Download the MP4 from assets."
+        "Rendering the 5–6s static/illustrated preview. No paid provider is charged. This is not walking or lip sync.",
+        "5s presenter preview ready. Download the MP4 from assets. Preview only — not genuine walking or lip sync."
       );
     });
   }
@@ -1735,8 +1736,8 @@
       return runWalkingRender(
         "/assemble/walking-commercial",
         walkingCommercialButton,
-        "Rendering the 30s walking talking commercial. No paid provider is charged.",
-        "30s presenter pipeline is ready for owner review and download. This is separate from the title-card montage.",
+        "Rendering the 30s presenter preview. No paid provider is charged. This is not walking or lip sync.",
+        "30s presenter preview is ready for owner review and download. Preview only — not genuine walking or lip sync.",
         { duration_seconds: 30 }
       );
     });
@@ -1747,8 +1748,8 @@
       return runWalkingRender(
         "/assemble/walking-commercial",
         walkingCommercial15,
-        "Rendering the 15s walking talking commercial. No paid provider is charged.",
-        "15s presenter pipeline is ready for owner review.",
+        "Rendering the 15s presenter preview. No paid provider is charged. This is not walking or lip sync.",
+        "15s presenter preview is ready for owner review. Preview only — not genuine walking or lip sync.",
         { duration_seconds: 15 }
       );
     });
@@ -1759,8 +1760,8 @@
       return runWalkingRender(
         "/assemble/walking-commercial",
         walkingCommercial60,
-        "Rendering the 60s walking talking commercial. No paid provider is charged.",
-        "60s presenter pipeline is ready for owner review.",
+        "Rendering the 60s presenter preview. No paid provider is charged. This is not walking or lip sync.",
+        "60s presenter preview is ready for owner review. Preview only — not genuine walking or lip sync.",
         { duration_seconds: 60 }
       );
     });
