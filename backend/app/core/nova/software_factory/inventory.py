@@ -14,7 +14,11 @@ AGENT_MODULES = {
     "work_revenue": ("app.core.nova.work_revenue",),
     "creative_studio": ("app.core.nova.creative_studio",),
     "operations": ("app.core.nova.operations_orchestration_service", "app.core.nova.moneymaker.reporting"),
-    "receptionist": ("app.receptionist_restore_contract", "app.core.nova.receptionist"),
+    "receptionist": (
+        "app.core.nova.growth_agent",
+        "app.receptionist_restore_contract",
+        "app.core.nova.receptionist",
+    ),
     "communications": ("app.core.nova.communications",),
     "casting": ("app.core.nova.creative_studio.casting_flags",),
 }

@@ -1549,7 +1549,13 @@ def _ensure_health_isf_schema_impl() -> None:
     """Internal schema upgrade implementation."""
     from app.db.session import engine
 
-    Base.metadata.create_all(bind=engine)
+    # Growth Agent tables stay on their own Alembic revisions. A generic
+    # create_all here would otherwise create them as soon as the recovered
+    # receptionist models are imported.
+    health_tables = [
+        table for table in Base.metadata.sorted_tables if not str(table.name).startswith("nova_ga_")
+    ]
+    Base.metadata.create_all(bind=engine, tables=health_tables)
 
     with engine.begin() as conn:
         inspector = inspect(conn)

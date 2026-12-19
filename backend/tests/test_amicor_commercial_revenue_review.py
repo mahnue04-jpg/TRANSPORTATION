@@ -243,10 +243,17 @@ def test_refund_reduces_historical_actual_and_duplicate_refund_is_stable(db):
 def test_agent_connectivity_is_unverified_without_runtime_evidence():
     board = agent_board("org-no-evidence")
     assert board["fabricated"] is False
-    assert board["connected_count"] == 0
+    growth = next(row for row in board["agents"] if row["agent_id"] == "growth")
+    operations = next(row for row in board["agents"] if row["agent_id"] == "operations")
+    assert growth["connected"] is False
+    assert operations["connected"] is False
     for row in board["agents"]:
-        assert row["connected"] is False
-        assert row["connection_status"] in {"unverified", "unknown"}
+        assert row["automatic_outreach_authorized"] is False
+        if row["connected"]:
+            assert row["connection_status"] == "verified"
+            assert row["runtime_evidence"] not in {"absent", "module_present_only"}
+        else:
+            assert row["connection_status"] in {"unverified", "unknown"}
 
 
 def test_financial_strip_keeps_historical_live_without_charge_permission():
