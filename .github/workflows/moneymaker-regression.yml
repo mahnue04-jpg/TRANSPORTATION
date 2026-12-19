@@ -7,6 +7,11 @@ on:
       - "moneymaker/**"
       - "backend/app/core/nova/moneymaker/**"
       - "backend/tests/test_amicor_moneymaker.py"
+      - "backend/tests/test_amicor_owner_session_release.py"
+      - "backend/tests/test_amicor_consolidated_acceptance.py"
+      - "backend/static/nova-moneymaker/**"
+      - "backend/static/nova-owner-session.js"
+      - "backend/static/ux/sessionManager.js"
       - "backend/app/core/nova/commercial_products.py"
       - "backend/app/core/nova/enterprise_financial_intelligence.py"
       - "render.yaml"
@@ -38,4 +43,4 @@ jobs:
         env:
           DATABASE_URL: sqlite:///./test_moneymaker_ci.db
           TESTING: "true"
-        run: pytest tests/test_amicor_moneymaker.py tests/test_enterprise_financial_intelligence.py tests/test_nova_growth_enterprise_s2s.py tests/test_nova_creative_final_completion.py -q
+        run: pytest tests/test_amicor_moneymaker.py tests/test_amicor_owner_session_release.py tests/test_amicor_consolidated_acceptance.py tests/test_enterprise_financial_intelligence.py tests/test_nova_growth_enterprise_s2s.py tests/test_nova_creative_final_completion.py -q

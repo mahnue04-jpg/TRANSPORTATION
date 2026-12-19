@@ -201,7 +201,8 @@ def test_scheduler_duplicate_and_recovery(db):
 
 
 def test_webhook_duplicate_event_and_live_block(db, monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
-    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_mm_test")
+    monkeypatch.delenv("STRIPE_WEBHOOK_SECRET", raising=False)
+    monkeypatch.setenv("STRIPE_MONEYMAKER_WEBHOOK_SECRET", "whsec_mm_test")
     service = MoneyMakerService(db)
     org = "org-mm-wh"
     service.discover(org)
