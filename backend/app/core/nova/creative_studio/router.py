@@ -479,6 +479,17 @@ def creative_ops_report_endpoint(
     }
 
 
+@router.get("/provider-acceptance")
+def provider_acceptance_endpoint(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    """Read-only provider acceptance inventory and dry-run sequence. No generation."""
+    _require_owner(user)
+    from app.core.nova.creative_studio.provider_acceptance import provider_acceptance_report
+
+    return provider_acceptance_report(probe_live=True)
+
+
 @router.get("/visual-production/status")
 def visual_production_status_endpoint(
     user: UserContext = Depends(get_current_user_context),
