@@ -101,6 +101,8 @@ from app.core.nova.moneymaker.router import public_router as nova_moneymaker_pub
 from app.core.nova.moneymaker.router import router as nova_moneymaker_router  # type: ignore
 from app.core.nova.moneymaker.router import webhook_router as nova_moneymaker_webhook_router  # type: ignore
 from app.core.nova.commercial_revenue.router import router as nova_commercial_revenue_router  # type: ignore
+from app.core.nova.execution_queue.router import cron_router as nova_execution_queue_cron_router  # type: ignore
+from app.core.nova.execution_queue.router import router as nova_execution_queue_router  # type: ignore
 from app.core.nova.signup.isolation import NovaCustomerProductGuardMiddleware  # type: ignore
 from app.core.nova.command_center_router import router as command_center_router  # type: ignore
 from app.core.nova.operational_health_router import router as health_router  # type: ignore
@@ -511,6 +513,8 @@ app.include_router(nova_moneymaker_router)
 app.include_router(nova_moneymaker_webhook_router)
 app.include_router(nova_moneymaker_public_router)
 app.include_router(nova_commercial_revenue_router)
+app.include_router(nova_execution_queue_router)
+app.include_router(nova_execution_queue_cron_router)
 
 # ── Health ISF module router ───────────────────────────────────────────────────
 try:
@@ -837,6 +841,29 @@ def enterprise_nova_moneymaker_unattended_cron(
         db=db,
         x_moneymaker_cron_secret=x_moneymaker_cron_secret,
         x_cron_secret=x_cron_secret,
+    )
+
+
+@app.get("/api/enterprise/independent-execution/tick")
+@app.post("/api/enterprise/independent-execution/tick")
+def enterprise_independent_execution_tick(
+    db: Session = Depends(get_db),
+    x_cron_secret: str | None = Header(default=None),
+    x_moneymaker_cron_secret: str | None = Header(default=None),
+    x_execution_cron_secret: str | None = Header(default=None),
+):
+    """Unattended independent-execution tick on the existing Health ISF service.
+
+    Reuses existing cron secrets. Does not provision a new Render cron, enable
+    LIVE charges, send outreach, or replace ChatGPT fallback schedules.
+    """
+    from app.core.nova.execution_queue.router import execution_queue_cron
+
+    return execution_queue_cron(
+        db=db,
+        x_cron_secret=x_cron_secret,
+        x_moneymaker_cron_secret=x_moneymaker_cron_secret,
+        x_execution_cron_secret=x_execution_cron_secret,
     )
 
 
