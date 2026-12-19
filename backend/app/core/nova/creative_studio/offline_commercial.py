@@ -305,6 +305,7 @@ def render_offline_montage(
         "commercial_complete": False,
         "paid_provider_charges": False,
         "commercial_slideshow": False,
+        "genuine_motion_certified": False,
         "publish_ready": False,
         "owner_review_required": True,
         "license_status": narration["license_status"],

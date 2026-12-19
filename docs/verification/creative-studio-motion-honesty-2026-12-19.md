@@ -50,6 +50,20 @@ Background corner pixels between sampled frames: max delta 0.
 - Creative Studio honesty / genuine-motion / 351 / final completion / internal / offline / export / 344 / studio / AV sync / Kling provider: **131 passed, 1 skipped**
 - Persistence, download, Growth S2S, Enterprise financial, Stripe TEST verify, subscriptions, ops report: **128 passed, 1 skipped**
 
+## Fail-closed commercial gates (review follow-up)
+
+`commercial_slideshow=False` is no longer treated as motion proof. Export, commercial-complete, publication, and paid-order fulfillment now require `genuine_motion_certified()`:
+
+- `true_ai_motion_synthesis=True`
+- `preview_only` is not True
+- static/legacy walking render modes rejected
+- conflicting `preview_only=True` + genuine flags rejected
+- legacy assets missing genuine flags fail closed
+
+Behavioral coverage: `tests/test_nova_creative_fail_closed_commercial_gates.py`.
+
+Genuine Kling metadata with explicit certification still opens `commercial_ready_candidate` / `production_ready` when the other export gates pass. Publish remains owner-held.
+
 ## Remaining blockers
 
 1. Genuine 5s then 30s Kling motion requires owner-authorized live flags, an explicit dollar ceiling, and remaining fal credits. Not authorized here.

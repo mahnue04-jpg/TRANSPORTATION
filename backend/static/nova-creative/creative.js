@@ -134,8 +134,10 @@
     if (meta.presenter_used !== true || meta.presenter === false) return false;
     if (meta.lip_sync !== true) return false;
     if (meta.illustrated_fallback === true || meta.commercial_slideshow === true) return false;
+    if (meta.preview_only === true) return false;
     if (meta.render_mode === "offline_montage_not_lipsync") return false;
-    if (meta.true_ai_motion_synthesis !== true && meta.real_motion !== true) return false;
+    if (meta.true_ai_motion_synthesis !== true) return false;
+    if (meta.real_motion === false) return false;
     if (String(meta.visual_mode || "") === "illustrated_fallback" || String(meta.visual_mode || "") === "title_cards") return false;
     var narration = meta.narration || {};
     var engine = String(narration.engine || meta.narration_engine || "").toLowerCase();

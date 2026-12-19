@@ -1155,6 +1155,7 @@ def _render_walking_core(
         "motion_engine": motion_engine,
         "paid_provider_charges": False,
         "commercial_slideshow": False,
+        "genuine_motion_certified": False,
         "publish_ready": False,
         "owner_review_required": True,
         "license_status": narration["license_status"],
