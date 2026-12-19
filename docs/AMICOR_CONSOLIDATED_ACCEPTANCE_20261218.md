@@ -12,7 +12,7 @@ AMICOR's first legitimate customer revenue remains blocked. There is no verified
 
 ## Purchased-offer correction
 
-The earlier review of `a00ada797ea4f8d761b5602eaa29101c6100b7f3` found that any stored MoneyMaker offer row received the website-assessment aliases, and that a real `mmo_` offer id could not fulfill its own deliverable.
+Correction commit: `e70b6e6a02defb4ba698ac8c7df3c03315fe2f1c`. The earlier review of `a00ada797ea4f8d761b5602eaa29101c6100b7f3` found that any stored MoneyMaker offer row received the website-assessment aliases, and that a real `mmo_` offer id could not fulfill its own deliverable.
 
 Fulfillment now resolves the purchased service from the order and the stored offer record. The broad website alias fallback is removed. A valid `mmo_` id fulfills its own purchased deliverable. Website, spreadsheet, workflow, and research aliases are accepted only for that same service. Cross-service requests return `offer_mismatch`. Unknown mappings return `offer_unmapped`. Conflicting mappings return `offer_ambiguous`. Rejected attempts create no delivery record and do not change actual revenue or net.
 
@@ -217,7 +217,7 @@ No first customer revenue was created in this review.
 
 Saye and Sherita each complete this checklist independently. A checked item is an observation, not an authorization.
 
-- [ ] Reviewed code head `a00ada797ea4f8d761b5602eaa29101c6100b7f3` and any later documentation commit named in the approval.
+- [ ] Reviewed the purchased-offer correction commit and any later documentation commit named in the approval. The prior reviewed code head was `a00ada797ea4f8d761b5602eaa29101c6100b7f3`.
 - [ ] Confirmed `#724` is open, unmerged, and based on `main` at `a27616fd693994a170551c2ceda74f813202c142`.
 - [ ] Confirmed the independent rerun: 108 pytest, 5 MoneyMaker unittest, 74 Growth, total 187.
 - [ ] Confirmed GitHub checks on the reviewed head completed with no failed check, and noted that Bugbot did not complete.
