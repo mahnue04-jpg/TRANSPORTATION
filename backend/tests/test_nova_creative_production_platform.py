@@ -339,7 +339,8 @@ def test_enterprise_snapshot_is_tenant_scoped_and_keeps_sales_off():
     assert titles == {"A"}
     assert snapshot["actual_revenue_usd"] == 0.0
     assert snapshot["pricing"]["sales_enabled"] is False
-    assert snapshot["revenue_pathway"]["requested_first_customer_price_usd"] == 29.0
+    assert snapshot["revenue_pathway"]["moneymaker_introductory_price_usd"] == 29.0
+    assert snapshot["revenue_pathway"]["studio_checkout_price_usd"] == 49.0
     assert snapshot["revenue_pathway"]["price_change_authorized"] is False
     backup = backup_workspace()
     assert "backup" not in backup

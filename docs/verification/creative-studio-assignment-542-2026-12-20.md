@@ -16,7 +16,8 @@ Remaining review notes:
 - The preserved 15-second commercial still needs owner visual approval.
 - Lip synchronization was reviewed from sampled frames only. Phoneme alignment was not machine-verified.
 - Hand shape on the 7-second frame needs owner review.
-- The sidecar caption file contains a blank final cue. The burned-in end frame shows `getamicor.com`.
+- The sidecar caption file blank final cue was corrected to `getamicor.com`. The commercial MP4 checksum was not changed.
+- A local mouth-motion versus audio-energy proxy did not verify lip synchronization. Correlation was 0.154. Phoneme tools are not installed.
 
 ## Commercial validation
 
@@ -48,8 +49,8 @@ Isolated Creative Studio workspace backup and restore succeeded for a local proj
 
 ## Revenue pathway
 
-- Requested first-customer planning price: `$29`
-- Current Creative Studio checkout price remains `$49`
+- MoneyMaker introductory website inspection remains `$29`
+- Creative Studio commercial production remains `$49`
 - Price change is not authorized
 - Sales remain disabled
 - Actual verified revenue remains `$0`

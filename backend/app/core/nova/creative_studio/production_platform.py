@@ -276,7 +276,7 @@ def revenue_pathway_status() -> dict[str, Any]:
     """Prepare the first-customer path without enabling sales or LIVE payments."""
     stripe = stripe_test_presence()
     return {
-        "requested_first_customer_price_usd": 29.0,
+        "moneymaker_introductory_price_usd": 29.0,
         "studio_checkout_price_usd": 49.0,
         "price_change_authorized": False,
         "sales_enabled": False,
@@ -1517,7 +1517,7 @@ def enterprise_production_snapshot(owner_id: str | None = None) -> dict[str, Any
         "customer_delivery": "owner_preview_and_authenticated_download",
         "pricing": {
             "customer_price_usd": 49.0,
-            "requested_first_customer_price_usd": 29.0,
+            "moneymaker_introductory_price_usd": 29.0,
             "price_change_authorized": False,
             "sales_enabled": False,
         },
