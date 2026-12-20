@@ -3000,8 +3000,7 @@
         if (division === "drama" && script.indexOf(":") !== -1) payload.dialogue = script;
         var defaultCommercialScript = script.trim() === "Welcome to AMICOR. Business work stays clear.";
         if (division === "commercial") {
-          var commercialLines = script.split(/\n+/).map(function (line) { return line.trim(); }).filter(Boolean);
-          if (!defaultCommercialScript && commercialLines.length >= 2) payload.scenes = commercialLines;
+          if (!defaultCommercialScript && scenes.length >= 2) payload.scenes = scenes;
         } else if (scenes.length >= 2) {
           payload.scenes = scenes;
         }

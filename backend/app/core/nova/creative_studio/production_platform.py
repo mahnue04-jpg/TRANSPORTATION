@@ -8,6 +8,7 @@ separately authorized. Spoken text-to-speech is not singing.
 
 from __future__ import annotations
 
+import contextvars
 import hashlib
 import json
 import os
@@ -124,14 +125,31 @@ def _load_locked() -> None:
     _LOADED = True
 
 
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
 def _interrupt_stale_jobs_locked() -> None:
-    """A process restart cannot keep an in-memory worker alive."""
+    """Interrupt a running job only when its worker process is gone."""
     changed = False
     for job in _JOBS.values():
-        if job.get("status") == "running":
-            job["status"] = "interrupted"
-            job["interrupt_note"] = "The process restarted before this job finished."
-            changed = True
+        if job.get("status") != "running":
+            continue
+        try:
+            worker_pid = int(job.get("worker_pid") or 0)
+        except (TypeError, ValueError):
+            worker_pid = 0
+        if _pid_alive(worker_pid):
+            continue
+        job["status"] = "interrupted"
+        job["interrupt_note"] = "The worker process ended before this job finished."
+        changed = True
     for key, value in list(_IDEMPOTENCY.items()):
         if value == "pending":
             match = next(
@@ -344,10 +362,25 @@ def production_cost_estimates() -> dict[str, Any]:
     }
 
 
+_RENDER_DIR: contextvars.ContextVar[Path | None] = contextvars.ContextVar("creative_render_dir", default=None)
+
+
 def _project_dir(project_id: str) -> Path:
-    path = platform_root() / "projects" / project_id
+    staged = _RENDER_DIR.get()
+    path = staged if staged is not None else platform_root() / "projects" / project_id
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def _commit_staged_project(project_id: str, staged: Path) -> None:
+    dest = platform_root() / "projects" / project_id
+    dest.mkdir(parents=True, exist_ok=True)
+    if not staged.is_dir():
+        return
+    for item in staged.iterdir():
+        if item.is_file():
+            shutil.copy2(item, dest / item.name)
+    shutil.rmtree(staged, ignore_errors=True)
 
 
 def _sha256(path: Path) -> str:
@@ -1302,10 +1335,14 @@ def _commercial_beats(duration_seconds: int, body: dict[str, Any]) -> list[str]:
         lines = [str(item).strip() for item in supplied if str(item).strip()]
     else:
         lines = [line.strip() for line in str(supplied).splitlines() if line.strip()]
-    default_bits = [part.strip() for part in _DEFAULT_COMMERCIAL_SCRIPT.replace("?", ".").split(".") if part.strip()]
+    default_bits = [part.strip() for part in _DEFAULT_COMMERCIAL_SCRIPT.split(". ") ]
+    default_bits = [part if part.endswith(".") else part + "." for part in default_bits if part]
     script = str(body.get("script") or "").strip()
-    if lines == default_bits or (script == _DEFAULT_COMMERCIAL_SCRIPT and len(lines) <= 2):
+    normalized = [line.rstrip(".") + "." for line in lines]
+    if normalized == default_bits or (not lines and script == _DEFAULT_COMMERCIAL_SCRIPT):
         lines = []
+    elif len(lines) < 2 and script and script != _DEFAULT_COMMERCIAL_SCRIPT:
+        lines = [part.strip() + "." for part in script.replace("?", ".").replace("!", ".").split(".") if part.strip()]
     if len(lines) >= 2:
         if not any("getamicor.com" in line.lower() for line in lines):
             lines.append("Visit getamicor.com.")
@@ -1343,7 +1380,16 @@ def _produce_commercial(project: dict[str, Any], body: dict[str, Any]) -> dict[s
     preview_path = _project_dir(project["id"]) / "commercial-preview.mp4"
     held = _hold_media_duration(preview_path, preview_path.with_name("commercial-preview-held.mp4"), float(duration))
     held.replace(preview_path)
-    preview["preview_asset"] = _register_asset(project, kind="video", path=preview_path, label="commercial-preview")
+    preview_asset = preview.get("preview_asset") if isinstance(preview.get("preview_asset"), dict) else None
+    if preview_asset is not None:
+        preview_asset["sha256"] = _sha256(preview_path)
+        preview_asset["bytes"] = preview_path.stat().st_size
+        for row in project.get("assets") or []:
+            if row.get("id") == preview_asset.get("id"):
+                row["sha256"] = preview_asset["sha256"]
+                row["bytes"] = preview_asset["bytes"]
+    else:
+        preview["preview_asset"] = _register_asset(project, kind="video", path=preview_path, label="commercial-preview")
     try:
         preserved_checksum = _sha256(fifteen_second_review_file())
     except (FileNotFoundError, ValueError):
@@ -1508,6 +1554,7 @@ def submit_workspace_job(
                 "division": project["division"],
                 "kind": job_kind,
                 "status": "running",
+                "worker_pid": os.getpid(),
                 "idempotency_key": idempotency_key,
                 "payload": body,
                 "duplicate": False,
@@ -1534,20 +1581,51 @@ def submit_workspace_job(
             if live_job.get("status") == "cancelled":
                 raise ValueError("This production request was cancelled.")
             working = json.loads(json.dumps(_PROJECTS[project_id]))
+            start_asset_ids = {str(row.get("id")) for row in working.get("assets") or []}
+            start_script = working.get("script")
+            start_storyboard = json.loads(json.dumps(working.get("storyboard") or []))
+            start_characters = json.loads(json.dumps(working.get("characters") or []))
         if job_kind == "produce":
-            result = produce_division_work(working, working["division"], body)
+            staged = platform_root() / "staging" / job_id
+            source = platform_root() / "projects" / project_id
+            if source.is_dir():
+                staged.mkdir(parents=True, exist_ok=True)
+                for item in source.iterdir():
+                    if item.is_file():
+                        shutil.copy2(item, staged / item.name)
+            token = _RENDER_DIR.set(staged)
+            try:
+                result = produce_division_work(working, working["division"], body)
+            except Exception:
+                shutil.rmtree(staged, ignore_errors=True)
+                raise
+            finally:
+                _RENDER_DIR.reset(token)
             with _LOCK:
                 _load_locked()
                 job = _JOBS.get(job_id)
                 if job is None:
+                    shutil.rmtree(staged, ignore_errors=True)
                     raise ValueError("This production request is no longer available.")
                 if job.get("status") == "cancelled":
+                    shutil.rmtree(staged, ignore_errors=True)
                     project_snapshot = json.loads(json.dumps(_PROJECTS.get(project_id) or working))
                 else:
-                    working["status"] = "produced_offline"
-                    working["updated_at"] = _now()
-                    _PROJECTS[project_id] = working
-                    project_snapshot = json.loads(json.dumps(working))
+                    _commit_staged_project(project_id, staged)
+                    live = _PROJECTS[project_id]
+                    if working.get("script") != start_script:
+                        live["script"] = working.get("script")
+                    if working.get("storyboard") != start_storyboard:
+                        live["storyboard"] = working.get("storyboard")
+                    if working.get("characters") != start_characters:
+                        live["characters"] = working.get("characters")
+                    live_ids = {str(row.get("id")) for row in live.get("assets") or []}
+                    for asset in working.get("assets") or []:
+                        if str(asset.get("id")) not in start_asset_ids and str(asset.get("id")) not in live_ids:
+                            live.setdefault("assets", []).append(asset)
+                    live["status"] = "produced_offline"
+                    live["updated_at"] = _now()
+                    project_snapshot = json.loads(json.dumps(live))
                     _persist_locked()
         else:
             result = plan_division_work(project["division"], body)
@@ -1656,7 +1734,7 @@ def resume_workspace_job(owner_id: str, job_id: str) -> dict[str, Any]:
         project_id,
         kind=kind,
         payload=payload,
-        idempotency_key=f"{idempotency_key}-resume",
+        idempotency_key=f"resume-{job_id}-{uuid.uuid4().hex[:8]}",
         spend_ceiling_usd=0.0,
     )
     resumed["resumed"] = True

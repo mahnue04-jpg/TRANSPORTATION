@@ -372,6 +372,17 @@ def test_default_commercial_script_keeps_duration_beats():
     )
     assert len(beats) == 6
     assert beats[-1] == "Visit getamicor.com."
+    custom = _commercial_beats(
+        15,
+        {
+            "script": "Welcome to AMICOR. Business work stays clear.",
+            "scenes": ["A custom opening.", "A custom close."],
+        },
+    )
+    assert custom[0] == "A custom opening."
+    spoken = _commercial_beats(30, {"script": "Owners review drafts. Follow-ups stay private."})
+    assert spoken[0] == "Owners review drafts."
+    assert spoken[1] == "Follow-ups stay private."
 
 
 def test_editing_rejects_video_outside_the_project():
@@ -413,6 +424,7 @@ def test_interrupted_job_can_be_listed_and_resumed():
     )
     with _LOCK:
         _JOBS[job["id"]]["status"] = "running"
+        _JOBS[job["id"]]["worker_pid"] = 99999999
         _persist_locked()
     forget_production_platform_memory()
     listed = list_workspace_jobs("owner-a")
@@ -420,6 +432,16 @@ def test_interrupted_job_can_be_listed_and_resumed():
     resumed = resume_workspace_job("owner-a", job["id"])
     assert resumed["resumed"] is True
     assert resumed["status"] == "completed"
+    assert resumed["id"] != job["id"]
+    other = submit_workspace_job(
+        "owner-a",
+        project["id"],
+        kind="plan",
+        payload={"script": "Second plan."},
+        idempotency_key=f"{job['idempotency_key']}-resume",
+    )
+    again = resume_workspace_job("owner-a", job["id"])
+    assert again["id"] != other["id"]
 
 
 def test_commercial_durations_stay_preview_only_and_preserve_fifteen_second_file():
