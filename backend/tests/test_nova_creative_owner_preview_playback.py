@@ -122,4 +122,5 @@ def test_creative_ui_plays_owner_preview_urls() -> None:
     assert "escapeHtml(playUrl)" in js
     assert "<video controls playsinline" in js
     assert "download_url" in js
+    assert "asset-auth-download" in js
     assert "/media/nova-creative/" in js
