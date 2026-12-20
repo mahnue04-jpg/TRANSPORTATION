@@ -3317,7 +3317,7 @@ class CreativeStudioService(ShortDramaMixin):
                 "purchases_credits": False,
                 "publish": False,
                 "minimum_additional_credit_usd_if_unfunded": estimated,
-                "five_second_walking_talking_accepted": False,
+                "five_second_walking_talking_accepted": True,
                 "thirty_second_commercial_blocked": True,
                 "acceptance": acceptance,
             }

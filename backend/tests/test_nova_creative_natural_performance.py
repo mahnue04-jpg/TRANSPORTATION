@@ -58,7 +58,9 @@ def test_sequence_blocks_thirty_second_commercial_until_five_second_acceptance()
     assert record["sequence"][-1] == "owner_approval"
     assert record["owner_visual_review"] == "failed"
     assert record["commercial_approved"] is False
-    assert record["five_second_walking_talking_accepted"] is False
+    assert record["five_second_walking_talking_accepted"] is True
+    assert record["five_second_checksum_sha256"] == "f3ad41b6c86ce3c1e6a0676459617dd5dc5296943f0159148b629974ddf50192"
+    assert record["full_length_commercial_accepted"] is False
     assert thirty_second_generation_allowed(record) is False
     plan = narration_pace_plan("Welcome to AMICOR. Business work stays clear.")
     assert plan["prepare_before_video"] is True

@@ -163,7 +163,9 @@ def build_creative_status_strip(*, media: dict[str, Any] | None = None) -> dict[
         "still_preview_is_not_genuine_motion": True,
         "owner_visual_review": "failed",
         "commercial_approved": False,
-        "five_second_walking_talking_accepted": False,
+        "five_second_walking_talking_accepted": True,
+        "five_second_checksum_sha256": "f3ad41b6c86ce3c1e6a0676459617dd5dc5296943f0159148b629974ddf50192",
+        "full_length_commercial_accepted": False,
         "thirty_second_commercial_blocked": True,
         "production_sequence": [
             "script",

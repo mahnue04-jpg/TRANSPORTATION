@@ -481,20 +481,36 @@ def prepare_five_second_acceptance(
     }
 
 
+APPROVED_FIVE_SECOND_CHECKSUM = "f3ad41b6c86ce3c1e6a0676459617dd5dc5296943f0159148b629974ddf50192"
+APPROVED_FIVE_SECOND_NARRATION_SHA256 = "8922a38c940180d748df60fd50cb72f823476ee90a37f5a89d44cd0f42c5b816"
+FIVE_SECOND_OBSERVED_COST_USD = 0.63
+FIVE_SECOND_REPORTED_BALANCE_USD = 2.4763684
+
+
 def current_acceptance_record() -> dict[str, Any]:
     rejected = rejected_commercial_status()
     return {
         "product_id": "creative_studio",
         "sequence": list(PRODUCTION_SEQUENCE),
-        "current_stage": "narration",
+        "current_stage": "five_second_accepted",
         "previous_commercial_checksum": REJECTED_COMMERCIAL_CHECKSUM,
         "owner_visual_review": "failed",
         "commercial_approved": False,
         "publish_ready": False,
-        "five_second_walking_talking_accepted": False,
+        "five_second_walking_talking_accepted": True,
+        "five_second_owner_visual_review": "approved",
+        "five_second_checksum_sha256": APPROVED_FIVE_SECOND_CHECKSUM,
+        "five_second_narration_sha256": APPROVED_FIVE_SECOND_NARRATION_SHA256,
+        "five_second_observed_cost_usd": FIVE_SECOND_OBSERVED_COST_USD,
+        "five_second_reported_balance_usd": FIVE_SECOND_REPORTED_BALANCE_USD,
+        "full_length_commercial_accepted": False,
         "thirty_second_commercial_blocked": True,
-        "thirty_second_block_reason": "A successful five-second walking-and-talking acceptance test is required first.",
-        "full_body_reference_ready": False,
+        "thirty_second_block_reason": (
+            "The five-second walking-and-talking test is accepted. "
+            "A full-length commercial still needs separate generation authorization and owner visual approval."
+        ),
+        "full_body_reference_ready": True,
+        "full_body_reference_sha256": "02913dd3dddf06650d57d00bf664928a8a7bdf2ca77f3c3b645a78687bd428a2",
         "full_body_reference_prompt": FULL_BODY_REFERENCE_PROMPT,
         "presenter_identity": PRESENTER_IDENTITY,
         "storyboard": list(WALKING_STORYBOARD),
@@ -511,13 +527,85 @@ def current_acceptance_record() -> dict[str, Any]:
         },
         "paid_generation": False,
         "live_payments": False,
+        "offline_release_preparation": offline_release_preparation(),
+    }
+
+
+def offline_release_preparation() -> dict[str, Any]:
+    """Offline commercial-release preparation. Does not generate paid media or approve a full-length commercial."""
+    from app.core.nova.creative_studio.commercial_rights import commercial_release_cost_quote
+    from app.core.nova.creative_studio.local_voice import dialogue_voice_pair, voice_catalog
+    from app.core.nova.creative_studio.studio_checkout import checkout_readiness
+
+    quote = commercial_release_cost_quote()
+    stripe = checkout_readiness()
+    voices = voice_catalog()
+    dialogue = dialogue_turn_plan({
+        "characters": [
+            {"name": "Presenter", "voice": "en_US-ljspeech-medium", "identity_key": "approved-female-presenter"},
+            {"name": "Colleague", "voice": "en_US-norman-medium", "identity_key": "local-male-colleague"},
+        ],
+        "timeline": [
+            {"speaker": "Presenter", "start": 0.0, "end": 2.4, "text": "Welcome to AMICOR."},
+            {"speaker": "Colleague", "start": 2.6, "end": 5.0, "text": "The draft is ready for review."},
+        ],
+    })
+    return {
+        "durations_seconds": [15, 30, 60],
+        "preview_only": True,
+        "paid_generation": False,
+        "full_length_commercial_accepted": False,
+        "storyboard": list(WALKING_STORYBOARD),
+        "identity": PRESENTER_IDENTITY,
+        "local_voice": {
+            "engine": voices.get("engine"),
+            "engine_license": voices.get("engine_license"),
+            "paid_api": False,
+            "voices_ready": all(row.get("ready") for row in voices.get("voices") or []),
+        },
+        "dialogue": {
+            "voices": dialogue_voice_pair(),
+            "plan": dialogue,
+            "audible_dialogue_ready": False,
+        },
+        "captions_keep_amicor": True,
+        "pronunciation": {"caption": "AMICOR", "spoken": "Ah-mih-kor", "approved": "AH-mih-kor"},
+        "soundtrack": {
+            "source": "synthetic_test",
+            "rights": "RED",
+            "commercial_bed_cleared": False,
+        },
+        "stripe": {
+            "payment_mode": stripe.get("payment_mode"),
+            "real_test_checkout_available": stripe.get("real_test_checkout_available"),
+            "local_test_simulation_available": stripe.get("local_test_simulation_available"),
+            "live_checkout_available": stripe.get("live_checkout_available"),
+            "distinction": (
+                "actual_stripe_test"
+                if stripe.get("real_test_checkout_available")
+                else "local_simulation_only"
+            ),
+        },
+        "customer_price_usd": quote["customer_price_usd"],
+        "estimated_internal_cost_usd": quote["estimated_total_usd"],
+        "sales_enabled": False,
+        "release_blockers": [
+            "The rejected 30-second master is not approved.",
+            "The five-second test is not full-length commercial acceptance.",
+            "Genuine full-length walking motion is not generated in this offline pass.",
+            "The soundtrack bed is a synthetic test tone, not a cleared commercial track.",
+            "Stripe TEST keys are absent here, so checkout verification is local simulation only.",
+            "Customer sale, publication, merge, and deployment stay blocked.",
+        ],
     }
 
 
 def thirty_second_generation_allowed(record: dict[str, Any] | None = None) -> bool:
+    """Five-second acceptance does not authorize a full-length commercial."""
     status = record or current_acceptance_record()
     return (
         status.get("five_second_walking_talking_accepted") is True
+        and status.get("full_length_commercial_authorized") is True
         and status.get("owner_visual_review") == "approved"
         and status.get("commercial_approved") is not True
     )

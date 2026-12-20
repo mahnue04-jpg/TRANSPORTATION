@@ -117,7 +117,7 @@ def commercial_release_cost_quote() -> dict[str, Any]:
         "lipsync_unit": "usd_per_input_video_second",
         "lipsync_rate_usd": 0.014,
         "narration_usd": narration,
-        "narration_rights": "uncleared_edge_tts",
+        "narration_rights": "local_piper_public_domain",
         "soundtrack_usd": soundtrack,
         "soundtrack_rights": "unverified",
         "processing_usd": processing,

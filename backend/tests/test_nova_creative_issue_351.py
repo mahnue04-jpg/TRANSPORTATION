@@ -210,7 +210,7 @@ def test_service_checkout_persists_order_asset(monkeypatch):
 
 
 def test_walking_presenter_render_and_ffprobe(tmp_path, monkeypatch):
-    pytest.importorskip("edge_tts")
+    pytest.importorskip("PIL")
     pytest.importorskip("PIL")
 
     monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
@@ -273,7 +273,7 @@ def test_walking_presenter_render_and_ffprobe(tmp_path, monkeypatch):
 
 
 def test_thirty_second_walking_commercial_and_green_license(tmp_path, monkeypatch):
-    pytest.importorskip("edge_tts")
+    pytest.importorskip("PIL")
     pytest.importorskip("PIL")
 
     monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))

@@ -11,7 +11,7 @@ AMICOR_SPOKEN = "AH-mih-kor"
 _SYNC_TOLERANCE_SECONDS = 0.35
 _SENTENCE_END = re.compile(r"[.!?]\s*$")
 _AMICOR_WORD = re.compile(r"\bAMICOR\b", re.IGNORECASE)
-_AMICOR_SPOKEN_RE = re.compile(re.escape(AMICOR_SPOKEN), re.IGNORECASE)
+_AMICOR_SPOKEN_RE = re.compile(r"Ah-mih-kor|AH-mih-kor", re.IGNORECASE)
 
 
 def _ffmpeg_bin() -> str:

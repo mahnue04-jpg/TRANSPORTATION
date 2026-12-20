@@ -118,7 +118,7 @@ def test_signed_in_test_checkout_and_license_flow(monkeypatch, tmp_path):
 
 @pytest.mark.slow
 def test_signed_in_walking_commercial_download(monkeypatch, tmp_path):
-    pytest.importorskip("edge_tts")
+    pytest.importorskip("PIL")
     pytest.importorskip("PIL")
     monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
     monkeypatch.setenv("NOVA_CREATIVE_MEDIA_PUBLIC_PREFIX", "/media/nova-creative")

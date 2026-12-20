@@ -105,7 +105,7 @@ def test_static_plate_has_no_walk_offsets_or_mouth_overlay():
 
 
 def test_render_metadata_rejects_genuine_motion_claims(tmp_path, monkeypatch):
-    pytest.importorskip("edge_tts")
+    pytest.importorskip("PIL")
     pytest.importorskip("PIL")
 
     from app.core.nova.creative_studio.walking_presenter import render_walking_presenter

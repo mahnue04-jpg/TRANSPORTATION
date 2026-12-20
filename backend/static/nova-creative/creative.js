@@ -2925,7 +2925,9 @@
         var node = $("natural-performance-status");
         if (node) {
           var quote = status.five_second_quote || {};
-          node.textContent = "Commercial remains rejected. Five-second walking-and-talking test accepted: no. Quoted test cost: $" +
+          var accepted = status.five_second_walking_talking_accepted === true ? "yes" : "no";
+          node.textContent = "Commercial remains rejected. Five-second walking-and-talking test accepted: " + accepted +
+            ". Full-length commercial accepted: no. Quoted test cost: $" +
             String(quote.total_usd || "unavailable") + ". Confirmed balance: $" + String(quote.balance_usd || "unverified") + ".";
         }
         renderOutput(status);
