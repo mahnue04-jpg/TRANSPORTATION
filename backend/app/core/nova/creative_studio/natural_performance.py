@@ -68,6 +68,17 @@ CHEST_UP_REFERENCE_SHA256 = {
     "6e3df8034c834b25ea8e3a4b6823360c176cbaad12afe46dbecb6ee30d3d8876",
     "4cc5e7e4f862ddad9c805ab359519f257c5671c206d24d6936526f06a9e4e6bb",
 }
+REJECTED_CROPPED_REFERENCE_SHA256 = "7cd20436ec76572f5c6b2fe8266cf89dc31557fd9095d30dca95920c79f93bd8"
+APPROVED_PRESENTER_REFERENCE_SHA256 = "6e3df8034c834b25ea8e3a4b6823360c176cbaad12afe46dbecb6ee30d3d8876"
+FULL_BODY_EDIT_MODEL = "blackforestlabs/flux-3/klein/edit-image"
+FULL_BODY_EDIT_PROMPT = (
+    "Edit the first image. Keep the same woman and the same identity: same face, "
+    "complexion, short black hair, small gold earring, navy tailored jacket, white shirt, "
+    "and natural adult proportions. Extend the portrait into a vertical 9:16 full-body "
+    "view from head to toe. Show both shoes and enough floor around her for a natural walk. "
+    "Keep the bright modern office. Do not crop the legs or feet. Do not change her face, "
+    "hair, clothing, or body proportions. No text, no logo."
+)
 
 PRESENTER_IDENTITY = {
     "name": "approved female presenter",
@@ -329,11 +340,68 @@ def narration_source_confirmed(metadata: dict[str, Any] | None) -> dict[str, Any
     }
 
 
+def verify_full_body_identity_reference(metadata: dict[str, Any] | None) -> dict[str, Any]:
+    """Motion stays blocked until a head-to-toe reference of the approved presenter is verified."""
+    meta = metadata or {}
+    checksum = str(meta.get("checksum_sha256") or "").strip()
+    blockers = []
+    if checksum in CHEST_UP_REFERENCE_SHA256:
+        blockers.append("The approved still is chest-up and cannot be used for walking.")
+    if checksum == REJECTED_CROPPED_REFERENCE_SHA256:
+        blockers.append("The cropped FLUX Schnell reference is rejected.")
+    if str(meta.get("source_reference_sha256") or "") != APPROVED_PRESENTER_REFERENCE_SHA256:
+        blockers.append("The corrected reference must be edited from the original approved presenter still.")
+    if str(meta.get("model") or "") != FULL_BODY_EDIT_MODEL:
+        blockers.append("The corrected reference must come from the reference-conditioned FLUX Klein edit model.")
+    for key, message in {
+        "feet_visible": "Both shoes must be visible.",
+        "full_body_visible": "The presenter must be visible from head to toe.",
+        "walking_space": "The frame must leave room for a natural walk.",
+        "identity_matches_approved_presenter": "Face, complexion, hairstyle, navy attire, and proportions must match the approved presenter.",
+        "owner_visual_review_approved": "Owner visual approval of the corrected reference is required before motion.",
+    }.items():
+        if meta.get(key) is not True:
+            blockers.append(message)
+    return {
+        "verified": not blockers,
+        "blockers": blockers,
+        "checksum_sha256": checksum or None,
+        "motion_allowed": not blockers,
+    }
+
+
+def prepare_full_body_reference_edit(*, owner_approval: bool = False) -> dict[str, Any]:
+    """Prepare one Klein edit from the approved presenter. Does not submit generation."""
+    from app.core.nova.creative_studio.character_correction import quote_correction_usd
+
+    quote = quote_correction_usd(width=576, height=1024)
+    return {
+        "model": FULL_BODY_EDIT_MODEL,
+        "conditioning": "reference_image",
+        "source_reference": "photoreal_still_1",
+        "source_reference_sha256": APPROVED_PRESENTER_REFERENCE_SHA256,
+        "prompt": FULL_BODY_EDIT_PROMPT,
+        "image_size": "portrait_16_9",
+        "width": 576,
+        "height": 1024,
+        "quoted_usd": quote,
+        "price_unit": "megapixels",
+        "execute": False,
+        "generation_invoked": False,
+        "owner_approval_required": True,
+        "owner_approval_received": owner_approval is True,
+        "blocked_until": "separate_owner_approval_for_corrected_reference",
+        "rejected_method": "text_only_flux_schnell",
+        "rejected_reference_sha256": REJECTED_CROPPED_REFERENCE_SHA256,
+    }
+
+
 def five_second_billable_gate(
     *,
     narration_metadata: dict[str, Any] | None,
     owner_spending_authorized: bool,
     voice_sample_approved: bool = False,
+    full_body_reference: dict[str, Any] | None = None,
     quote: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Block every billable five-second request until narration, quote, and owner authorization are confirmed."""
@@ -355,6 +423,9 @@ def five_second_billable_gate(
         blockers.append("Quoted acceptance cost exceeds the confirmed prepaid balance.")
     if voice_sample_approved is not True:
         blockers.append("Owner approval of the narration sample is required before any billable request.")
+    reference = verify_full_body_identity_reference(full_body_reference)
+    if not reference["verified"]:
+        blockers.extend(reference["blockers"])
     if owner_spending_authorized is not True:
         blockers.append("Separate owner spending authorization is required before any billable request.")
     return {
@@ -364,6 +435,7 @@ def five_second_billable_gate(
         "quote": checked_quote,
         "owner_spending_authorized": owner_spending_authorized is True,
         "voice_sample_approved": voice_sample_approved is True,
+        "full_body_reference": reference,
         "maximum_usd": MAX_FIVE_SECOND_ACCEPTANCE_USD,
         "generation_invoked": False,
         "actual_expenditure_usd": 0.0,
@@ -375,6 +447,7 @@ def prepare_five_second_acceptance(
     narration_metadata: dict[str, Any] | None = None,
     owner_spending_authorized: bool = False,
     voice_sample_approved: bool = False,
+    full_body_reference: dict[str, Any] | None = None,
     probe: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Prepare the five-second walking-and-talking package. Never submits generation."""
@@ -383,6 +456,7 @@ def prepare_five_second_acceptance(
         narration_metadata=narration_metadata,
         owner_spending_authorized=owner_spending_authorized,
         voice_sample_approved=voice_sample_approved,
+        full_body_reference=full_body_reference,
         quote=quote,
     )
     pace = narration_pace_plan(FIVE_SECOND_SCRIPT)
@@ -394,6 +468,7 @@ def prepare_five_second_acceptance(
         "motion_prompt": FIVE_SECOND_MOTION_PROMPT,
         "presenter_identity": PRESENTER_IDENTITY,
         "rejected_chest_up_reference": True,
+        "corrected_reference_plan": prepare_full_body_reference_edit(),
         "thirty_second_commercial": False,
         "lip_sync_requires_prepared_narration": True,
         "gate": gate,

@@ -108,7 +108,24 @@ def test_five_second_acceptance_stays_blocked_without_narration_and_owner_spend_
         voice_sample_approved=True,
         quote=package["gate"]["quote"],
     )
-    assert approved["allowed"] is True
+    assert approved["allowed"] is False
+    verified = five_second_billable_gate(
+        narration_metadata=cleared,
+        owner_spending_authorized=True,
+        voice_sample_approved=True,
+        full_body_reference={
+            "checksum_sha256": "corrected-reference",
+            "source_reference_sha256": "6e3df8034c834b25ea8e3a4b6823360c176cbaad12afe46dbecb6ee30d3d8876",
+            "model": "blackforestlabs/flux-3/klein/edit-image",
+            "feet_visible": True,
+            "full_body_visible": True,
+            "walking_space": True,
+            "identity_matches_approved_presenter": True,
+            "owner_visual_review_approved": True,
+        },
+        quote=package["gate"]["quote"],
+    )
+    assert verified["allowed"] is True
     assert authorized["generation_invoked"] is False
 
 
