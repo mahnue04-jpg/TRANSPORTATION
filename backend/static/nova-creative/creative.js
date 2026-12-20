@@ -90,6 +90,18 @@
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
   }
+  function privateMediaPath(url) {
+    var value = String(url || "");
+    return value.indexOf("/media/nova-creative/") === 0
+      || value.indexOf("/static/generated/") === 0
+      || value.indexOf("/assets/generated/") === 0;
+  }
+  function mediaPlaybackUrl(row) {
+    if (row && row.playback_url) return String(row.playback_url);
+    var url = String((row && row.url) || "");
+    if (!url || privateMediaPath(url)) return "";
+    return url;
+  }
   function loadImage(src) {
     return new Promise(function (resolve, reject) {
       var img = new Image();
@@ -415,12 +427,12 @@
 
     var assets = detail.assets || [];
     var clips = assets.filter(function (row) {
-      return row.kind === "video" && row.url && String(row.status || "").toUpperCase() === "GENERATED";
+      return row.kind === "video" && mediaPlaybackUrl(row) && String(row.status || "").toUpperCase() === "GENERATED";
     }).sort(function (a, b) {
       return sceneIndexFromAsset(a) - sceneIndexFromAsset(b);
     });
     var artwork = assets.filter(function (row) {
-      return row.kind === "image" && row.url && String(row.status || "").toUpperCase() === "GENERATED";
+      return row.kind === "image" && mediaPlaybackUrl(row) && String(row.status || "").toUpperCase() === "GENERATED";
     });
 
     if (!clips.length && !artwork.length) {
@@ -428,12 +440,12 @@
     }
 
     var audioAssets = assets.filter(function (row) {
-      return row.kind === "audio" && row.url && String(row.status || "").toUpperCase() === "GENERATED";
+      return row.kind === "audio" && mediaPlaybackUrl(row) && String(row.status || "").toUpperCase() === "GENERATED";
     });
     var voiceAsset = audioAssets.length ? audioAssets[audioAssets.length - 1] : null;
 
-    var firstVideo = clips.length ? await loadVideo(clips[0].url) : null;
-    var firstImage = !clips.length ? await loadImage(artwork[0].url) : null;
+    var firstVideo = clips.length ? await loadVideo(mediaPlaybackUrl(clips[0])) : null;
+    var firstImage = !clips.length ? await loadImage(mediaPlaybackUrl(artwork[0])) : null;
     var logo = await loadImage("/static/branding/amicor-logo-full.png");
     var canvas = document.createElement("canvas");
     canvas.width = firstVideo ? (firstVideo.videoWidth || 1280) : (firstImage.naturalWidth || firstImage.width || 1280);
@@ -448,7 +460,7 @@
     var outputTracks = canvasStream.getVideoTracks().slice();
 
     if (voiceAsset) {
-      audioElement = await loadAudio(voiceAsset.url);
+      audioElement = await loadAudio(mediaPlaybackUrl(voiceAsset));
       var AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (AudioCtx) {
         audioContext = new AudioCtx();
@@ -503,7 +515,7 @@
     }
 
     async function playClip(row, existingVideo) {
-      var video = existingVideo || await loadVideo(row.url);
+      var video = existingVideo || await loadVideo(mediaPlaybackUrl(row));
       video.currentTime = 0;
       video.muted = true;
       await video.play();
@@ -521,7 +533,7 @@
     }
 
     async function playArtwork(row, existingImage, durationMs) {
-      var image = existingImage || await loadImage(row.url);
+      var image = existingImage || await loadImage(mediaPlaybackUrl(row));
       var started = performance.now();
       await new Promise(function (resolve) {
         function draw(now) {
@@ -1225,16 +1237,17 @@
     $("asset-list").innerHTML = (detail.assets || []).map(function (row) {
       var media = "";
       var mediaAvailable = row.media_available !== false;
-      if (row.kind === "image" && row.url && mediaAvailable) {
+      var playUrl = mediaPlaybackUrl(row);
+      if (row.kind === "image" && playUrl && mediaAvailable) {
         var isAmicor = String(row.content || "").toUpperCase().indexOf("AMICOR") >= 0;
-        media = "<figure class=\"generated-media\"><img src=\"" + escapeHtml(row.url) + "\" alt=\"" +
+        media = "<figure class=\"generated-media\"><img src=\"" + escapeHtml(playUrl) + "\" alt=\"" +
           escapeHtml(row.title || "Nova generated image") + "\" loading=\"lazy\" />" +
           (isAmicor ? "<img class=\"official-brand-overlay\" src=\"/static/branding/amicor-logo-full.png\" alt=\"AMICOR official logo\" />" : "") +
           "</figure>" +
           (isAmicor ? "<button type=\"button\" class=\"secondary branded-download\" data-image-url=\"" +
-            escapeHtml(row.url) + "\" data-file-stem=\"" + escapeHtml((row.title || "amicor-nova").replace(/[^A-Za-z0-9_-]+/g, "-")) +
+            escapeHtml(playUrl) + "\" data-file-stem=\"" + escapeHtml((row.title || "amicor-nova").replace(/[^A-Za-z0-9_-]+/g, "-")) +
             "\">Download branded PNG</button> <button type=\"button\" class=\"secondary promo-video\" data-image-url=\"" +
-            escapeHtml(row.url) + "\" data-file-stem=\"" + escapeHtml((row.title || "amicor-nova").replace(/[^A-Za-z0-9_-]+/g, "-")) +
+            escapeHtml(playUrl) + "\" data-file-stem=\"" + escapeHtml((row.title || "amicor-nova").replace(/[^A-Za-z0-9_-]+/g, "-")) +
             "\">Create 8s branded video</button>" : "") +
           (row.id && mediaAvailable && String(row.url || "").indexOf("/api/") !== 0 && String(row.url || "").indexOf("http") !== 0
             ? " <button type=\"button\" class=\"secondary image-restore\" data-asset-id=\"" +
@@ -1244,7 +1257,7 @@
             escapeHtml(row.id) + "\">Remove background</button> <button type=\"button\" class=\"secondary image-bg-replace\" data-asset-id=\"" +
             escapeHtml(row.id) + "\">Replace background</button> <button type=\"button\" class=\"secondary image-object-correct\" data-asset-id=\"" +
             escapeHtml(row.id) + "\">Correct object</button>" : "");
-      } else if ((row.kind === "video" || row.kind === "presenter_video") && row.url && mediaAvailable) {
+      } else if ((row.kind === "video" || row.kind === "presenter_video") && playUrl && mediaAvailable) {
         var isPresenterVideo = row.kind === "presenter_video";
         var isBodyMotion = isPresenterVideo && row.metadata &&
           (row.metadata.presenter_mode === "half_body" || row.metadata.presenter_mode === "full_body");
@@ -1263,8 +1276,12 @@
         var downloadControl = filePath
           ? ("<button type=\"button\" class=\"secondary asset-auth-download\" data-download-url=\"" +
             escapeHtml(filePath) + "\" data-download-name=\"" + fallbackVideoName + "\">" + videoLabel + "</button>")
-          : (String(row.url).indexOf("/api/") === 0 ? "" : ("<a class=\"button secondary\" href=\"" +
-            escapeHtml(row.url) + "\" download>" + videoLabel + "</a>"));
+          : (String(playUrl).indexOf("/api/") === 0 ? "" : ("<a class=\"button secondary\" href=\"" +
+            escapeHtml(playUrl) + "\" download>" + videoLabel + "</a>"));
+        if (row.download_url) {
+          downloadControl += " <a class=\"button secondary\" href=\"" + escapeHtml(row.download_url) +
+            "\" download=\"" + escapeHtml(fallbackVideoName) + "\">Download preview file</a>";
+        }
         var presenterCaptionText = isPresenterVideo && !(row.metadata && row.metadata.captions_burned_in) ? String(row.content || "").trim() : "";
         var subtitleUrl = row.metadata && row.metadata.subtitle_url ? String(row.metadata.subtitle_url) : "";
         var subtitleTrack = subtitleUrl && String(subtitleUrl).indexOf("/api/") !== 0
@@ -1282,22 +1299,22 @@
           licenseNote = "<p class=\"hint\">PREVIEW_ONLY. Presenter NOT USED. Lip-sync presenter: no. Commercial-use clearance: " +
             escapeHtml(license) + ". " + escapeHtml(String(clearance)) + "</p>";
         }
-        media = "<figure class=\"generated-media" + (isPresenterVideo ? " presenter-media" : "") + "\"><video controls playsinline preload=\"metadata\" src=\"" +
-          escapeHtml(row.url) + "\"" +
+        media = "<figure class=\"generated-media" + (isPresenterVideo ? " presenter-media" : "") + "\"><video controls playsinline webkit-playsinline preload=\"metadata\" src=\"" +
+          escapeHtml(playUrl) + "\"" +
           (isPresenterVideo ? " class=\"presenter-caption-video\" data-caption-text=\"" + escapeHtml(presenterCaptionText) + "\"" : "") +
           ">" + subtitleTrack + "</video>" +
           (isPresenterVideo ? "<div class=\"presenter-live-caption\" aria-live=\"polite\"></div>" : "") +
           "</figure>" + licenseNote + downloadControl + captionControl;
-      } else if (row.kind === "audio" && row.url && mediaAvailable) {
+      } else if (row.kind === "audio" && playUrl && mediaAvailable) {
         var audioPath = row.id
           ? ("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/assets/" + encodeURIComponent(row.id) + "/file")
           : "";
         var audioControl = audioPath
           ? ("<button type=\"button\" class=\"secondary asset-auth-download\" data-download-url=\"" +
             escapeHtml(audioPath) + "\" data-download-name=\"nova-voice.wav\">Download voice</button>")
-          : ("<a class=\"button secondary\" href=\"" + escapeHtml(row.url) + "\" download>Download voice</a>");
+          : ("<a class=\"button secondary\" href=\"" + escapeHtml(playUrl) + "\" download>Download voice</a>");
         media = "<div class=\"generated-media\"><audio controls preload=\"metadata\" src=\"" +
-          escapeHtml(row.url) + "\"></audio></div>" + audioControl;
+          escapeHtml(playUrl) + "\"></audio></div>" + audioControl;
       }
       return "<div class=\"item\"><strong>" + escapeHtml(row.title) + "</strong>" +
         "<span class=\"badge\">" + escapeHtml(row.status) + "</span>" +

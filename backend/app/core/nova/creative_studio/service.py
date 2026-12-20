@@ -528,7 +528,7 @@ class CreativeStudioService(ShortDramaMixin):
 
         def asset_payload(asset: CreativeAsset) -> dict[str, Any]:
             payload = asset.as_dict()
-            if asset.url and asset.kind in {"image", "video", "audio"}:
+            if asset.url and asset.kind in {"image", "video", "audio", "presenter_video"}:
                 local_path = _resolve_creative_media_url(asset.url)
                 if local_path is not None:
                     payload["media_available"] = local_path.is_file()
@@ -536,6 +536,15 @@ class CreativeStudioService(ShortDramaMixin):
                     payload["media_available"] = str(asset.url).startswith(("http://", "https://"))
             else:
                 payload["media_available"] = None
+            if payload.get("media_available") and asset.kind in {"image", "video", "audio", "presenter_video"}:
+                try:
+                    preview = self.create_owner_preview_link(owner_id, project_id, asset.id)
+                except CreativeStudioError:
+                    preview = None
+                if preview and preview.get("preview_path"):
+                    payload["playback_url"] = preview["preview_path"]
+                    payload["download_url"] = preview["preview_path"] + "?download=1"
+                    payload["playback_expires_at"] = preview.get("expires_at")
             return payload
 
         return {

@@ -108,9 +108,13 @@ async def studio_stripe_webhook(
     return {"ok": True, **result}
 
 
-@webhook_router.get("/owner-preview/{token}")
-def serve_owner_preview(token: str, db: Session = Depends(get_db)) -> FileResponse:
-    """Read-only secure preview via HMAC token. Not a publish action."""
+@webhook_router.api_route("/owner-preview/{token}", methods=["GET", "HEAD"])
+def serve_owner_preview(token: str, request: Request, db: Session = Depends(get_db)) -> FileResponse:
+    """Read-only secure preview via HMAC token. Not a publish action.
+
+    Safari and iPhone playback need an inline video response with byte ranges.
+    `?download=1` returns the same authorized file as an attachment.
+    """
     from app.core.nova.creative_studio.owner_preview import verify_owner_preview_token
 
     try:
@@ -127,10 +131,23 @@ def serve_owner_preview(token: str, db: Session = Depends(get_db)) -> FileRespon
         )
     except CreativeStudioError as exc:
         raise HTTPException(status_code=exc.http_status or 404, detail=exc.message) from exc
-    response = FileResponse(path, media_type=media_type, filename=filename)
+    download = str(request.query_params.get("download") or "").strip() == "1"
+    suffix = Path(str(path)).suffix.lower()
+    if suffix == ".mp4":
+        media_type = "video/mp4"
+    response = FileResponse(
+        path,
+        media_type=media_type or "application/octet-stream",
+        filename=filename if download else None,
+        content_disposition_type="attachment" if download else "inline",
+    )
+    if not download:
+        response.headers["Content-Disposition"] = "inline"
     response.headers["Cache-Control"] = "private, no-store"
+    response.headers["Accept-Ranges"] = "bytes"
     response.headers["X-Amicor-Preview"] = "owner-only"
     response.headers["X-Amicor-Publish-Ready"] = "false"
+    response.headers["X-Content-Type-Options"] = "nosniff"
     return response
 
 _final_promo_lock = threading.Lock()

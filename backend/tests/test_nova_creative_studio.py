@@ -793,7 +793,8 @@ def test_image_generation_saves_provider_url_and_ui_renders_media(monkeypatch):
 
     js = (ROOT / "static" / "nova-creative" / "creative.js").read_text(encoding="utf-8")
     css = (ROOT / "static" / "nova-creative" / "creative.css").read_text(encoding="utf-8")
-    assert 'row.kind === "image" && row.url' in js
+    assert 'row.kind === "image" && playUrl' in js
+    assert "mediaPlaybackUrl(row)" in js
     assert "generated-media" in js
     assert "Generating image..." in js
     assert ".generated-media img" in css
