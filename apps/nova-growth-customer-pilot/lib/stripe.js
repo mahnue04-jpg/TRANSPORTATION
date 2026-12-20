@@ -49,6 +49,11 @@ export function liveBillingAuthorized() {
   return envFlag("NOVA_GROWTH_STRIPE_LIVE_AUTHORIZED");
 }
 
+/** Payment execution stays off until a separate owner authorization. */
+export function paymentExecutionAuthorized() {
+  return envFlag("NOVA_GROWTH_PAYMENT_EXECUTION_AUTHORIZED");
+}
+
 export function stripeSecretKey() {
   return (process.env.STRIPE_SECRET_KEY || process.env.NOVA_GROWTH_STRIPE_SECRET_KEY || "").trim();
 }

@@ -12,6 +12,7 @@ import {
   createTestCheckoutSession,
   isKnownOffer,
   liveBillingAuthorized,
+  paymentExecutionAuthorized,
   OFFER_PRICES,
 } from "./stripe.js";
 
@@ -105,17 +106,38 @@ export function enrollmentAuthorizedForNewTenant(identity) {
 export async function ensureAccount(identity) {
   const ownerSub = identity.sub;
   const existing = await sql(`select * from pilot_accounts where owner_sub = $1`, [ownerSub]);
-  if (existing[0]) return existing[0];
+  if (existing[0]) {
+    const email = String(identity?.email || "")
+      .trim()
+      .toLowerCase();
+    if (email && !existing[0].owner_email) {
+      await sql(`update pilot_accounts set owner_email=$2 where owner_sub=$1`, [ownerSub, email]).catch(
+        () => undefined,
+      );
+    }
+    return existing[0];
+  }
   if (!enrollmentAuthorizedForNewTenant(identity)) {
     throw exposeError("enrollment_not_authorized", 403);
   }
   const org = orgIdFor(ownerSub);
+  const email = String(identity?.email || "")
+    .trim()
+    .toLowerCase();
   const rows = await sql(
-    `insert into pilot_accounts (owner_sub, org_id, business_name)
-     values ($1,$2,$3)
+    `insert into pilot_accounts (owner_sub, org_id, business_name, owner_email)
+     values ($1,$2,$3,$4)
      on conflict (owner_sub) do update set business_name = excluded.business_name
      returning *`,
-    [ownerSub, org, "Supervised Growth Pilot"],
+    [ownerSub, org, "Supervised Growth Pilot", email || null],
+  ).catch(async () =>
+    sql(
+      `insert into pilot_accounts (owner_sub, org_id, business_name)
+       values ($1,$2,$3)
+       on conflict (owner_sub) do update set business_name = excluded.business_name
+       returning *`,
+      [ownerSub, org, "Supervised Growth Pilot"],
+    ),
   );
   for (const kind of ["prospecting", "reply"]) {
     await sql(
@@ -291,6 +313,7 @@ export async function dashboard(identity) {
     automatic_outreach_authorized: false,
     stripe_live_authorized: liveBillingAuthorized(),
     billing_authorized: liveBillingAuthorized(),
+    payment_execution_authorized: paymentExecutionAuthorized(),
     customer_contact_authorized: outreachDeliveryAuthorized() && !killSwitchEngaged(),
   };
 }
@@ -2520,6 +2543,9 @@ export async function storeAcceptance(identity, { offerId, evidenceKey, scorecar
 }
 
 export async function createCheckout(identity, { offerId, successUrl, cancelUrl, livemode = false }) {
+  if (!paymentExecutionAuthorized()) {
+    throw exposeError("payment_execution_disabled", 403);
+  }
   const account = await requireLiveAccount(identity);
   if (!isKnownOffer(offerId)) throw exposeError("Unknown offer", 400);
   await assertUnderLimit(account.org_id, "pilot_checkouts", LIMITS.checkouts);

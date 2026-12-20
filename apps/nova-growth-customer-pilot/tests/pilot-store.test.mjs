@@ -253,6 +253,8 @@ test("autonomous due tick runs without browser identity and queues only", async 
 
 test("TEST checkout for $49 and $99 stays simulation without sk_test", async () => {
   const prev = process.env.STRIPE_SECRET_KEY;
+  const prevExec = process.env.NOVA_GROWTH_PAYMENT_EXECUTION_AUTHORIZED;
+  process.env.NOVA_GROWTH_PAYMENT_EXECUTION_AUTHORIZED = "true";
   delete process.env.STRIPE_SECRET_KEY;
   delete process.env.NOVA_GROWTH_STRIPE_SECRET_KEY;
   try {
@@ -273,6 +275,8 @@ test("TEST checkout for $49 and $99 stays simulation without sk_test", async () 
   } finally {
     if (prev !== undefined) process.env.STRIPE_SECRET_KEY = prev;
     else delete process.env.STRIPE_SECRET_KEY;
+    if (prevExec !== undefined) process.env.NOVA_GROWTH_PAYMENT_EXECUTION_AUTHORIZED = prevExec;
+    else delete process.env.NOVA_GROWTH_PAYMENT_EXECUTION_AUTHORIZED;
   }
 });
 
