@@ -87,16 +87,45 @@ async function hashToken(token) {
   return crypto.createHmac("sha256", pepper).update(String(token), "utf8").digest("hex");
 }
 
-function rateLimitLogin(key) {
+async function rateLimitLogin(key) {
+  const bucket = crypto.createHash("sha256").update(String(key || "anon"), "utf8").digest("hex");
   const now = Date.now();
+  try {
+    const windowSeconds = Math.floor(LOGIN_WINDOW_MS / 1000);
+    const rows = await sql(
+      `insert into pilot_owner_login_attempts (bucket, attempt_count, window_started_at)
+       values ($1, 1, now())
+       on conflict (bucket) do update set
+         attempt_count = case
+           when pilot_owner_login_attempts.window_started_at < now() - ($2 || ' seconds')::interval
+           then 1
+           else pilot_owner_login_attempts.attempt_count + 1
+         end,
+         window_started_at = case
+           when pilot_owner_login_attempts.window_started_at < now() - ($2 || ' seconds')::interval
+           then now()
+           else pilot_owner_login_attempts.window_started_at
+         end
+       returning attempt_count`,
+      [bucket, String(windowSeconds)],
+    );
+    if (Number(rows[0]?.attempt_count || 0) > LOGIN_MAX_ATTEMPTS) {
+      throw exposeError("owner_login_rate_limited", 429);
+    }
+    return;
+  } catch (error) {
+    if (error?.expose) throw error;
+    // Existing durable store unavailable: keep the in-process limiter and
+    // do not treat that fallback as multi-instance protection.
+  }
   const map = attempts();
-  const row = map.get(key) || { count: 0, start: now };
+  const row = map.get(bucket) || { count: 0, start: now };
   if (now - row.start > LOGIN_WINDOW_MS) {
     row.count = 0;
     row.start = now;
   }
   row.count += 1;
-  map.set(key, row);
+  map.set(bucket, row);
   if (row.count > LOGIN_MAX_ATTEMPTS) {
     throw exposeError("owner_login_rate_limited", 429);
   }
@@ -155,21 +184,7 @@ export async function resolveOwnerAccount({ email, userId }) {
   const byIsf = await sql(`select * from pilot_accounts where owner_sub=$1`, [isfSub]);
   if (byIsf[0]) return byIsf[0];
 
-  const ranked = await sql(
-    `select a.*,
-            (select count(*)::int from pilot_leads l where l.org_id=a.org_id) as lead_count
-     from pilot_accounts a
-     where a.killed=false
-     order by lead_count desc, a.created_at asc
-     limit 1`,
-  );
-  if (ranked[0]) {
-    await sql(`update pilot_accounts set owner_email=$2 where owner_sub=$1`, [
-      ranked[0].owner_sub,
-      normalized,
-    ]).catch(() => undefined);
-    return { ...ranked[0], owner_email: normalized };
-  }
+  // Fail closed. Never infer a tenant from lead count, age, or "only account".
   return null;
 }
 
@@ -215,7 +230,7 @@ export async function destroyOwnerSession(request) {
 }
 
 export async function loginOwner({ email, password, clientKey = "anon", fetchImpl = fetch } = {}) {
-  rateLimitLogin(String(clientKey || "anon").slice(0, 120));
+  await rateLimitLogin(String(clientKey || "anon").slice(0, 120));
   if (!emailOnOwnerAllowlist(email)) {
     throw exposeError("owner_email_not_allowlisted", 403);
   }
@@ -223,19 +238,9 @@ export async function loginOwner({ email, password, clientKey = "anon", fetchImp
   if (!emailOnOwnerAllowlist(verified.email)) {
     throw exposeError("owner_email_not_allowlisted", 403);
   }
-  let account = await resolveOwnerAccount({ email: verified.email, userId: verified.user_id });
+  const account = await resolveOwnerAccount({ email: verified.email, userId: verified.user_id });
   if (!account) {
-    const { ensureAccount } = await import("./pilot-store.js");
-    account = await ensureAccount({
-      kind: "person",
-      sub: `isf:${verified.user_id}`,
-      email: verified.email,
-      verified: true,
-    });
-    await sql(`update pilot_accounts set owner_email=$2 where owner_sub=$1`, [
-      account.owner_sub,
-      verified.email,
-    ]).catch(() => undefined);
+    throw exposeError("owner_tenant_mapping_required", 403);
   }
   const session = await createOwnerSession({ ownerSub: account.owner_sub, email: verified.email });
   return {

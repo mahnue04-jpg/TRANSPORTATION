@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { sql } from "../lib/db.js";
-import { dashboard, discoverLead } from "../lib/pilot-store.js";
+import { dashboard, discoverLead, ensureAccount } from "../lib/pilot-store.js";
 import { POST as loginPost } from "../app/api/owner/login/route.js";
 import { POST as logoutPost } from "../app/api/owner/logout/route.js";
 import {
@@ -85,6 +85,12 @@ test("Health ISF owner login creates a session without Cursor identity", async (
   const prevAllow = process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST;
   process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = "owner@amicor.example";
   try {
+    await ensureAccount({
+      kind: "person",
+      sub: `mapped_${Date.now()}`,
+      email: "owner@amicor.example",
+      verified: true,
+    });
     const result = await loginOwner({
       email: "owner@amicor.example",
       password: "existing-password",
@@ -126,6 +132,12 @@ test("owner session cookie is HttpOnly and SameSite, logout and expiry revoke it
   const email = `cookie_${stamp}@amicor.example`;
   process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = email;
   try {
+    await ensureAccount({
+      kind: "person",
+      sub: `cookie_owner_${stamp}`,
+      email,
+      verified: true,
+    });
     const result = await loginOwner({
       email,
       password: "existing-password",
@@ -239,6 +251,97 @@ test("owner login rate limit and CSRF reject unsafe browser posts", async () => 
     if (prevAllow !== undefined) process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = prevAllow;
     else delete process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST;
   }
+});
+
+test("owner login fails closed when tenant mapping is missing or ambiguous", async () => {
+  const prevAllow = process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST;
+  delete process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST;
+  const stamp = Date.now();
+  const first = identity(`ambig_a_${stamp}`, `ambig_a_${stamp}@example.invalid`);
+  const second = identity(`ambig_b_${stamp}`, `ambig_b_${stamp}@example.invalid`);
+  const unmappedEmail = `unmapped_${stamp}@amicor.example`;
+  try {
+    await discoverLead(first, {
+      name: "First Tenant",
+      email: `first_${stamp}@bizco.org`,
+      company: "First Co",
+      consent: true,
+      source: "cloudflare_amicor_leads",
+      isSynthetic: false,
+    });
+    await discoverLead(second, {
+      name: "Second Tenant",
+      email: `second_${stamp}@bizco.org`,
+      company: "Second Co",
+      consent: true,
+      source: "cloudflare_amicor_leads",
+      isSynthetic: false,
+    });
+    await sql(`update pilot_accounts set owner_email=null where owner_sub in ($1,$2)`, [
+      first.sub,
+      second.sub,
+    ]);
+    process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = unmappedEmail;
+    const unresolved = await resolveOwnerAccount({
+      email: unmappedEmail,
+      userId: `isf-unmapped-${stamp}`,
+    });
+    assert.equal(unresolved, null);
+    await assert.rejects(
+      () =>
+        loginOwner({
+          email: unmappedEmail,
+          password: "existing-password",
+          clientKey: `ambig-${stamp}`,
+          fetchImpl: async () => ({
+            ok: true,
+            status: 200,
+            json: async () => ({
+              email: unmappedEmail,
+              user_id: `isf-unmapped-${stamp}`,
+              organization_id: "amicor",
+            }),
+          }),
+        }),
+      /owner_tenant_mapping_required/,
+    );
+    const firstDash = await dashboard(first);
+    const secondDash = await dashboard(second);
+    assert.equal(firstDash.metrics.genuine_leads, 1);
+    assert.equal(secondDash.metrics.genuine_leads, 1);
+    assert.notEqual(firstDash.organization_id, secondDash.organization_id);
+  } finally {
+    if (prevAllow !== undefined) process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = prevAllow;
+    else delete process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST;
+  }
+});
+
+test("owner login rate limit is stored durably for multi-instance use", async () => {
+  const key = `durable-rate-${Date.now()}`;
+  for (let i = 0; i < 8; i += 1) {
+    await assert.rejects(
+      () =>
+        loginOwner({
+          email: "nobody@example.invalid",
+          password: "wrong",
+          clientKey: key,
+          fetchImpl: async () => ({ ok: false, status: 401, json: async () => ({}) }),
+        }),
+      /owner_email_not_allowlisted|invalid_owner_credentials/,
+    );
+  }
+  await assert.rejects(
+    () =>
+      loginOwner({
+        email: "nobody@example.invalid",
+        password: "wrong",
+        clientKey: key,
+        fetchImpl: async () => ({ ok: false, status: 401, json: async () => ({}) }),
+      }),
+    /owner_login_rate_limited/,
+  );
+  const rows = await sql(`select count(*)::int as n from pilot_owner_login_attempts`);
+  assert.ok(rows[0].n >= 1);
 });
 
 test("payment execution stays disabled by default", async () => {
