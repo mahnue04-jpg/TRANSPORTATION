@@ -184,6 +184,45 @@
       <div id="enterprise-sandbox-status" class="hint">Enterprise sandbox status loads after sign-in.</div>
     </section>
 
+    <section class="card" aria-label="Shared production platform">
+      <h2>Shared production platform</h2>
+      <p class="hint">Commercial, drama, cartoon, kids movie, movie, music, music video, soundtrack, voice, and editing share one internal workspace. Paid generation, genuine singing, public sale, and LIVE payments stay off. Spoken text-to-speech is not singing.</p>
+      <button type="button" id="load-production-platform" class="secondary">Load production platform status</button>
+      <div id="production-platform-status" class="hint">Sign in to load the shared production platform.</div>
+      <form id="production-platform-form" class="grid">
+        <label>Division
+          <select id="platform-division">
+            <option value="commercial">Commercial</option>
+            <option value="drama">Drama</option>
+            <option value="cartoon">Cartoon</option>
+            <option value="kids_movie">Kids movie</option>
+            <option value="movie">Movie</option>
+            <option value="music">Music</option>
+            <option value="music_video">Music video</option>
+            <option value="soundtrack">Soundtrack</option>
+            <option value="voice" selected>Voice</option>
+            <option value="editing">Editing</option>
+          </select>
+        </label>
+        <label>Format
+          <select id="platform-format">
+            <option value="9:16">Vertical 9:16</option>
+            <option value="16:9">Landscape 16:9</option>
+            <option value="1:1">Square 1:1</option>
+          </select>
+        </label>
+        <label class="wide">Project title<input id="platform-title" maxlength="120" value="Internal AMICOR workspace" /></label>
+        <label class="wide">Script or story
+          <textarea id="platform-script" rows="3" maxlength="1200">Welcome to AMICOR. Business work stays clear.</textarea>
+        </label>
+        <label class="wide platform-check"><input id="platform-parental-review" type="checkbox" /> Parental review completed for kids movie work</label>
+        <div class="actions wide wrap">
+          <button type="submit" id="run-production-platform">Create project and run offline production</button>
+        </div>
+        <p id="production-platform-result" class="hint wide" role="status" aria-live="polite"></p>
+      </form>
+    </section>
+
     <section class="card" aria-label="Natural human performance">
       <h2>Natural human performance</h2>
       <p class="hint">Sequence: script, narration, character reference, storyboard, motion, lip synchronization, audio mixing, captions, quality verification, owner approval. A five-second walking-and-talking test must pass before any 30-second commercial. Paid generation stays off.</p>

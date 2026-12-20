@@ -616,9 +616,138 @@ def creative_enterprise_status_endpoint(
         "production_cost_report": cost,
         "visual_production": get_service(db).visual_production_status(),
         "natural_performance_acceptance": _natural_performance_record(),
+        "production_platform": _production_platform_snapshot(),
         "stripe_live_authorized": False,
         "external_publishing_authorized": False,
     }
+
+
+def _production_platform_snapshot() -> dict[str, Any]:
+    from app.core.nova.creative_studio.production_platform import enterprise_production_snapshot
+
+    return enterprise_production_snapshot()
+
+
+@router.get("/production-platform/status")
+def production_platform_status_endpoint(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.production_platform import production_platform_status
+
+    return production_platform_status()
+
+
+class WorkspaceProjectIn(BaseModel):
+    division: str = Field(min_length=1, max_length=40)
+    title: str = Field(default="", max_length=120)
+    output_format: str = Field(default="9:16", pattern="^(9:16|16:9|1:1)$")
+
+
+class WorkspaceJobIn(BaseModel):
+    kind: str = Field(default="plan", max_length=40)
+    idempotency_key: str = Field(min_length=1, max_length=80)
+    payload: dict[str, Any] = Field(default_factory=dict)
+    spend_ceiling_usd: float = 0.0
+
+
+def _workspace_owner(user: UserContext) -> str:
+    return f"{user.organization_id}:{user.user_id}"
+
+
+@router.get("/production-platform/projects")
+def list_production_projects(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.production_platform import list_workspace_projects
+
+    return {"projects": list_workspace_projects(_workspace_owner(user)), "tenant_scoped": True}
+
+
+@router.post("/production-platform/projects")
+def create_production_project(
+    payload: WorkspaceProjectIn,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.production_platform import create_workspace_project
+
+    try:
+        return create_workspace_project(
+            _workspace_owner(user),
+            division=payload.division,
+            title=payload.title,
+            output_format=payload.output_format,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/production-platform/projects/{project_id}")
+def get_production_project(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.production_platform import get_workspace_project
+
+    try:
+        return get_workspace_project(_workspace_owner(user), project_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Project not found.") from exc
+
+
+@router.post("/production-platform/projects/{project_id}/jobs")
+def submit_production_job(
+    project_id: str,
+    payload: WorkspaceJobIn,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.production_platform import submit_workspace_job
+
+    try:
+        return submit_workspace_job(
+            _workspace_owner(user),
+            project_id,
+            kind=payload.kind,
+            payload=payload.payload,
+            idempotency_key=payload.idempotency_key,
+            spend_ceiling_usd=payload.spend_ceiling_usd,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Project not found.") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/production-platform/jobs/{job_id}/cancel")
+def cancel_production_job(
+    job_id: str,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.production_platform import cancel_workspace_job
+
+    try:
+        return cancel_workspace_job(_workspace_owner(user), job_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Job not found.") from exc
+
+
+@router.post("/production-platform/jobs/{job_id}/recover")
+def recover_production_job(
+    job_id: str,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.production_platform import recover_workspace_job
+
+    try:
+        return recover_workspace_job(_workspace_owner(user), job_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Job not found.") from exc
 
 
 class SoundtrackMixIn(BaseModel):

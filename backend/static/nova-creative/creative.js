@@ -2939,6 +2939,84 @@
     });
   }
 
+  var loadPlatformButton = $("load-production-platform");
+  if (loadPlatformButton) {
+    loadPlatformButton.addEventListener("click", async function () {
+      loadPlatformButton.disabled = true;
+      try {
+        var status = await api("/api/nova/creative/production-platform/status");
+        var node = $("production-platform-status");
+        if (node) {
+          var names = (status.divisions || []).map(function (row) {
+            return row.name + " (" + row.status + ")";
+          }).join("; ");
+          node.textContent = "Internal workspace only. Public sales: no. Actual revenue: $0. " + names;
+        }
+        renderOutput(status);
+      } catch (err) {
+        showBanner(err.message || "Could not load the production platform.", false);
+      } finally {
+        loadPlatformButton.disabled = false;
+      }
+    });
+  }
+
+  var platformForm = $("production-platform-form");
+  if (platformForm) {
+    platformForm.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      var runButton = $("run-production-platform");
+      var resultNode = $("production-platform-result");
+      if (runButton) runButton.disabled = true;
+      try {
+        var division = ($("platform-division") && $("platform-division").value) || "voice";
+        var project = await api("/api/nova/creative/production-platform/projects", {
+          method: "POST",
+          body: JSON.stringify({
+            division: division,
+            title: ($("platform-title") && $("platform-title").value) || division,
+            output_format: ($("platform-format") && $("platform-format").value) || "9:16"
+          })
+        });
+        var script = ($("platform-script") && $("platform-script").value) || "";
+        var scenes = script.split(/\n+/).map(function (line) { return line.trim(); }).filter(Boolean);
+        if (scenes.length < 2) {
+          scenes = script.split(/(?<=[.!?])\s+/).map(function (line) { return line.trim(); }).filter(Boolean);
+        }
+        var payload = {
+          script: script,
+          story: script,
+          lyrics: script,
+          parental_review: Boolean($("platform-parental-review") && $("platform-parental-review").checked),
+          collects_child_data: false,
+          age_band: "6-8"
+        };
+        if (division === "drama" && script.indexOf(":") !== -1) payload.dialogue = script;
+        if (scenes.length >= 2) payload.scenes = scenes;
+        var job = await api("/api/nova/creative/production-platform/projects/" + project.id + "/jobs", {
+          method: "POST",
+          body: JSON.stringify({
+            kind: "produce",
+            idempotency_key: "ui-" + project.id,
+            payload: payload,
+            spend_ceiling_usd: 0
+          })
+        });
+        if (resultNode) {
+          resultNode.textContent = "Offline " + division + " job " + job.status +
+            ". Paid generation: no. Singing generated: " +
+            String((job.result && job.result.singing_generated) || false) + ".";
+        }
+        renderOutput(job);
+      } catch (err) {
+        if (resultNode) resultNode.textContent = err.message || "Offline production did not complete.";
+        showBanner(err.message || "Offline production did not complete.", false);
+      } finally {
+        if (runButton) runButton.disabled = false;
+      }
+    });
+  }
+
   boot();
 })();
 
