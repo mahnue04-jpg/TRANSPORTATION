@@ -12,7 +12,7 @@ import wave
 from pathlib import Path
 from typing import Any
 
-ALLOWED_BED_SOURCES = {"synthetic_test", "user_supplied", "licensed"}
+ALLOWED_BED_SOURCES = {"synthetic_test", "user_supplied", "licensed", "amicor_original"}
 MAX_BED_SECONDS = 60.0
 MAX_AUDIO_BYTES = 12 * 1024 * 1024
 
@@ -168,4 +168,7 @@ def mix_narration_with_ducked_bed(
         "preview_only": True,
         "genuine_motion_certified": False,
         "commercial_approval": False,
+        "soundtrack_source": source,
+        "soundtrack_rights": "GREEN" if source in {"amicor_original", "licensed"} else "RED",
+        "publication_blocked": source not in {"amicor_original", "licensed"},
     }

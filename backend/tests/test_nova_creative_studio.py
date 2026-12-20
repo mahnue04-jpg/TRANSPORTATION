@@ -1083,6 +1083,10 @@ def test_export_includes_social_media_production_package() -> None:
                 "audio_present": True,
                 "duration_seconds": 30,
                 "license_status": "GREEN",
+                "narration": {"engine": "nova-neural", "license": "commercial-cleared"},
+                "soundtrack_source": "amicor_original",
+                "soundtrack_provenance": "amicor-original-instrumental",
+                "soundtrack_commercial_use": True,
                 "click_destination": {
                     "website_field_url": "https://getamicor.com/nova-today/?utm_source=youtube&utm_medium=profile_website&utm_campaign=nova_30s_commercial",
                     "http_status": 200,

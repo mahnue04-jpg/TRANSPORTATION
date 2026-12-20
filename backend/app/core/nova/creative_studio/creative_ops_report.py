@@ -174,6 +174,7 @@ def build_creative_production_cost_report(
     duration_target: int = 30,
 ) -> dict[str, Any]:
     """Tenant-scoped sandbox production status and planning-only cost report."""
+    from app.core.nova.creative_studio.commercial_rights import commercial_release_cost_quote
     from app.core.nova.creative_studio.genuine_motion import estimate_genuine_commercial_usd, genuine_motion_readiness
     from app.core.nova.creative_studio.preflight import quote_project_render
 
@@ -206,4 +207,8 @@ def build_creative_production_cost_report(
         "visual_styles": ["photorealistic", "cartoon"],
         "unified_visual_production": True,
         "cost_source": "existing_sandbox_preflight_and_genuine_motion_planning_rates",
+        "commercial_release_cost": commercial_release_cost_quote(),
+        "revenue_classification": "synthetic_test_not_actual_revenue",
+        "actual_revenue_usd": 0.0,
+        "licensing_gate": "customer_delivery_blocked_until_narration_and_soundtrack_rights_are_verified",
     }

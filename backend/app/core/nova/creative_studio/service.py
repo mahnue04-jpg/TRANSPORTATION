@@ -2793,9 +2793,10 @@ class CreativeStudioService(ShortDramaMixin):
             "accepted_at": _now() if accepted else None,
             "engine": "edge-tts",
             "statement": (
-                "Owner accepts the free Microsoft Edge neural TTS voice used by AMICOR Studio "
-                "for this project's commercial narration. No paid provider credits were purchased."
+                "Owner acknowledgement of the edge-tts preview voice. This does not grant "
+                "commercial redistribution rights for Microsoft Edge Read Aloud or edge-tts."
             ),
+            "commercial_redistribution": False,
         }
         project.metadata = meta
         project.updated_at = _now()

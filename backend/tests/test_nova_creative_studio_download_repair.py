@@ -80,6 +80,9 @@ def _complete_metadata() -> dict:
         "license_status": "GREEN",
         "provider_clearance": True,
         "narration": {"engine": "nova-neural", "license": "commercial-cleared"},
+        "soundtrack_source": "amicor_original",
+        "soundtrack_provenance": "amicor-original-instrumental",
+        "soundtrack_commercial_use": True,
     }
 
 

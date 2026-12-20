@@ -39,5 +39,6 @@ Current production read on 2026-12-19:
 - edge-tts narration has no explicit commercial redistribution license.
 - The soundtrack bed is a local synthetic test tone, not a cleared commercial music track.
 - Stripe TEST keys are absent in this environment, so purchase verification is limited to the local TEST simulation.
-- Local `/static/generated/nova-creative/` served the commercial MP4 without authentication. Customer delivery must use the signed-in asset route or an owner-preview token.
+- Generated media now lives under the private media root. Public `/static/generated/`, `/assets/generated/`, and `/media/nova-creative/` requests return 404.
+- Customer delivery still requires owner visual approval, cleared narration rights, and cleared soundtrack rights.
 - Production has not been deployed with this branch.

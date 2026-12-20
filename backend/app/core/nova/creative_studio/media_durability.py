@@ -14,9 +14,9 @@ def resolve_creative_media_root() -> Path:
     elif Path("/data/onboarding_docs").is_dir():
         root = Path("/data/onboarding_docs/nova_creative_media")
     else:
-        # Local/dev fallback only — production Render mounts /data/onboarding_docs.
+        # Local/dev fallback stays outside the public static tree.
         here = Path(__file__).resolve()
-        root = here.parents[4] / "static" / "generated" / "nova-creative"
+        root = here.parents[4] / "data" / "nova-creative-media"
     root.mkdir(parents=True, exist_ok=True)
     return root
 
@@ -30,6 +30,37 @@ def media_is_durable(root: Path | None = None) -> bool:
         return target.resolve().as_posix().startswith("/data/")
     except Exception:
         return False
+
+
+def legacy_public_media_root() -> Path:
+    here = Path(__file__).resolve()
+    return here.parents[4] / "static" / "generated" / "nova-creative"
+
+
+def relocate_legacy_public_media() -> dict[str, int]:
+    """Move leftover public generated files into the private media root."""
+    import shutil
+
+    if str(os.getenv("NOVA_CREATIVE_MEDIA_DIR") or "").strip():
+        return {"moved": 0, "skipped": 0}
+    source = legacy_public_media_root()
+    dest = resolve_creative_media_root()
+    moved = 0
+    skipped = 0
+    if not source.is_dir() or source.resolve() == dest.resolve():
+        return {"moved": 0, "skipped": 0}
+    dest.mkdir(parents=True, exist_ok=True)
+    for item in source.iterdir():
+        if not item.is_file() or item.name.startswith("."):
+            skipped += 1
+            continue
+        target = dest / item.name
+        if target.exists():
+            skipped += 1
+            continue
+        shutil.move(str(item), str(target))
+        moved += 1
+    return {"moved": moved, "skipped": skipped}
 
 
 def ensure_durable_marker(root: Path | None = None) -> Path:
@@ -57,6 +88,7 @@ def media_storage_status() -> dict[str, Any]:
         "public_prefix": str(os.getenv("NOVA_CREATIVE_MEDIA_PUBLIC_PREFIX") or "/media/nova-creative").rstrip(
             "/"
         ),
+        "public_serving": False,
         "auth_download_preferred": True,
         "infra": "existing_render_disk_/data/onboarding_docs",
         "note": (
