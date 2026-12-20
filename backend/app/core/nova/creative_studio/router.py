@@ -653,16 +653,16 @@ def creative_enterprise_status_endpoint(
         "production_cost_report": cost,
         "visual_production": get_service(db).visual_production_status(),
         "natural_performance_acceptance": _natural_performance_record(),
-        "production_platform": _production_platform_snapshot(),
+        "production_platform": _production_platform_snapshot(_workspace_owner(user)),
         "stripe_live_authorized": False,
         "external_publishing_authorized": False,
     }
 
 
-def _production_platform_snapshot() -> dict[str, Any]:
+def _production_platform_snapshot(owner_id: str | None = None) -> dict[str, Any]:
     from app.core.nova.creative_studio.production_platform import enterprise_production_snapshot
 
-    return enterprise_production_snapshot()
+    return enterprise_production_snapshot(owner_id)
 
 
 @router.get("/production-platform/status")
@@ -799,7 +799,7 @@ def download_production_asset(
 
 class RecordingUploadIn(BaseModel):
     filename: str = Field(default="recording.webm", max_length=80)
-    audio_base64: str = Field(min_length=1)
+    audio_base64: str = Field(min_length=1, max_length=12_000_000)
     owner_consent: bool = False
     rights_attestation: bool = False
     impersonate: bool = False

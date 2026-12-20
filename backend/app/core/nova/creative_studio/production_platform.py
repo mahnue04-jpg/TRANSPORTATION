@@ -272,6 +272,27 @@ def provider_capability_registry() -> list[dict[str, Any]]:
     ]
 
 
+def revenue_pathway_status() -> dict[str, Any]:
+    """Prepare the first-customer path without enabling sales or LIVE payments."""
+    stripe = stripe_test_presence()
+    return {
+        "requested_first_customer_price_usd": 29.0,
+        "studio_checkout_price_usd": 49.0,
+        "price_change_authorized": False,
+        "sales_enabled": False,
+        "live_payments": False,
+        "stripe_test_values_present": bool(stripe.get("secret_present") and stripe.get("publishable_present")),
+        "real_test_checkout_available": stripe.get("real_test_checkout_available") is True,
+        "actual_revenue_usd": 0.0,
+        "simulated_payments_are_revenue": False,
+        "blocker": (
+            "Stripe TEST secret values are not present in this runtime."
+            if not stripe.get("real_test_checkout_available")
+            else "Owner approval is still required before any customer charge."
+        ),
+    }
+
+
 def production_cost_estimates() -> dict[str, Any]:
     plan = full_length_production_plan()
     return {
@@ -1357,6 +1378,7 @@ def production_platform_status() -> dict[str, Any]:
         "capability_inventory": capability_inventory(),
         "formats": FORMATS,
         "cost_estimates": production_cost_estimates(),
+        "revenue_pathway": revenue_pathway_status(),
         "internal_use_first": True,
         "public_sales_enabled": False,
         "live_payments": False,
@@ -1381,6 +1403,21 @@ def resolve_project_asset(owner_id: str, project_id: str, asset_id: str) -> Path
     return path
 
 
+def _recording_magic_ok(audio_bytes: bytes, suffix: str) -> bool:
+    header = audio_bytes[:16]
+    if suffix == ".wav":
+        return header.startswith(b"RIFF") and b"WAVE" in audio_bytes[:16]
+    if suffix == ".webm":
+        return header.startswith(b"\x1a\x45\xdf\xa3")
+    if suffix == ".ogg":
+        return header.startswith(b"OggS")
+    if suffix == ".mp3":
+        return header.startswith(b"ID3") or header[:2] in {b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"}
+    if suffix == ".m4a":
+        return b"ftyp" in audio_bytes[:12]
+    return False
+
+
 def store_human_recording(
     owner_id: str,
     project_id: str,
@@ -1400,6 +1437,8 @@ def store_human_recording(
     suffix = Path(filename or "recording.webm").suffix.lower()
     if suffix not in {".wav", ".webm", ".mp3", ".m4a", ".ogg"}:
         raise ValueError("Upload a WAV, WebM, MP3, M4A, or OGG recording.")
+    if not _recording_magic_ok(audio_bytes, suffix):
+        raise ValueError("Recording bytes do not match the declared audio type.")
     project = get_workspace_project(owner_id, project_id)
     dest = _project_dir(project_id) / f"human-recording{suffix}"
     dest.write_bytes(audio_bytes)
@@ -1424,7 +1463,7 @@ def backup_workspace() -> dict[str, Any]:
         _persist_locked()
         backup = platform_root() / "workspace.backup.json"
         shutil.copy2(_store_path(), backup)
-    return {"backup": str(backup), "sha256": _sha256(backup), "paid_generation": False}
+    return {"backup_present": True, "sha256": _sha256(backup), "paid_generation": False}
 
 
 def restore_workspace() -> dict[str, Any]:
@@ -1456,9 +1495,10 @@ def fifteen_second_review_file() -> Path:
     return path
 
 
-def enterprise_production_snapshot() -> dict[str, Any]:
+def enterprise_production_snapshot(owner_id: str | None = None) -> dict[str, Any]:
     status = production_platform_status()
     stripe = stripe_test_presence()
+    organization = str(owner_id or "").split(":", 1)[0]
     with _LOCK:
         _load_locked()
         orders = [
@@ -1469,12 +1509,19 @@ def enterprise_production_snapshot() -> dict[str, Any]:
                 "title": row["title"],
             }
             for row in _PROJECTS.values()
+            if not organization or str(row.get("owner_id") or "").startswith(organization + ":")
         ]
     return {
         "production_orders": orders,
         "customer_orders": [],
         "customer_delivery": "owner_preview_and_authenticated_download",
-        "pricing": {"customer_price_usd": 49.0, "sales_enabled": False},
+        "pricing": {
+            "customer_price_usd": 49.0,
+            "requested_first_customer_price_usd": 29.0,
+            "price_change_authorized": False,
+            "sales_enabled": False,
+        },
+        "revenue_pathway": revenue_pathway_status(),
         "estimated_margin_note": "Planning remainder is not verified revenue.",
         "stripe_test": "configured" if stripe.get("real_test_checkout_available") else "unconfigured_runtime_local_simulation_only",
         "stripe_values_returned": False,

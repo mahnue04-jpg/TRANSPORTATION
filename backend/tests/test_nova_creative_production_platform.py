@@ -257,7 +257,7 @@ def test_recording_upload_requires_consent_and_stays_private():
         store_human_recording(
             "owner-a",
             project["id"],
-            audio_bytes=b"RIFF",
+            audio_bytes=b"RIFF....WAVE",
             filename="take.wav",
             owner_consent=False,
             rights_attestation=True,
@@ -265,7 +265,7 @@ def test_recording_upload_requires_consent_and_stays_private():
     stored = store_human_recording(
         "owner-a",
         project["id"],
-        audio_bytes=b"RIFF-owner-take",
+        audio_bytes=b"RIFF\x00\x00\x00\x00WAVEowner-take",
         filename="take.wav",
         owner_consent=True,
         rights_attestation=True,
@@ -314,6 +314,36 @@ def test_movie_preview_is_labeled_preview_only():
     assert job["result"]["preview_only"] is True
     assert job["result"]["rendered_performance"] is False
     assert job["result"]["preview_asset"]["kind"] == "video"
+
+
+def test_recording_rejects_mismatched_audio_bytes():
+    project = create_workspace_project("owner-a", division="voice", title="Bad upload")
+    with pytest.raises(ValueError, match="do not match"):
+        store_human_recording(
+            "owner-a",
+            project["id"],
+            audio_bytes=b"not-audio",
+            filename="take.wav",
+            owner_consent=True,
+            rights_attestation=True,
+        )
+
+
+def test_enterprise_snapshot_is_tenant_scoped_and_keeps_sales_off():
+    from app.core.nova.creative_studio.production_platform import enterprise_production_snapshot
+
+    create_workspace_project("org-a:owner", division="voice", title="A")
+    create_workspace_project("org-b:owner", division="music", title="B")
+    snapshot = enterprise_production_snapshot("org-a:owner")
+    titles = {row["title"] for row in snapshot["production_orders"]}
+    assert titles == {"A"}
+    assert snapshot["actual_revenue_usd"] == 0.0
+    assert snapshot["pricing"]["sales_enabled"] is False
+    assert snapshot["revenue_pathway"]["requested_first_customer_price_usd"] == 29.0
+    assert snapshot["revenue_pathway"]["price_change_authorized"] is False
+    backup = backup_workspace()
+    assert "backup" not in backup
+    assert backup["backup_present"] is True
 
 
 def test_production_platform_routes_require_authentication():
