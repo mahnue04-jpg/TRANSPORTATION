@@ -44,15 +44,77 @@ COMMERCIAL_SCRIPT_SEGMENTS = (
     "Visit getamicor.com today.",
 )
 PRESENTER_PROMPT = (
-    "Animate this exact woman. Keep the same face, short black hair, navy jacket, white "
-    "blouse, gold earring and complexion. Natural subtle presenter movement and a calm "
-    "speaking expression. Locked camera and stable office background. No identity change, "
-    "no morphing, no walking out of frame, no text, no logo."
+    "Animate this exact woman as a full-body walking presenter. Keep the same face, short "
+    "black hair, navy jacket, white blouse, gold earring and complexion. Show her head to "
+    "toe in a stable modern office. She walks naturally toward camera with a normal gait, "
+    "natural arm swing and conversational hand gestures. Speaking pace stays calm and "
+    "conversational. Locked camera. No identity change, no morphing, no chest-up crop, "
+    "no frozen body, no text, no logo."
 )
 PRESENTER_NEGATIVE = (
     "identity change, different face, different hair, different clothing, morphing, "
-    "extra limbs, background shake, blur, text, watermark, cartoon"
+    "extra limbs, background shake, blur, text, watermark, cartoon, chest-up crop, "
+    "talking head only, frozen body, stationary presenter, silent mouth, rushed speech"
 )
+REJECTED_COMMERCIAL_CHECKSUM = "999e6230cacdcf00394e7f786ad168dd49495433aacaec0a7fa8aec1dfc0fc66"
+WALKING_COMMERCIAL_STORYBOARD = (
+    {
+        "index": 0,
+        "start_seconds": 0,
+        "beat": "Full-body entrance toward camera with natural arm swing.",
+        "narration": COMMERCIAL_SCRIPT_SEGMENTS[0],
+    },
+    {
+        "index": 1,
+        "start_seconds": 5,
+        "beat": "Continue walking with a small explanatory gesture.",
+        "narration": COMMERCIAL_SCRIPT_SEGMENTS[1],
+    },
+    {
+        "index": 2,
+        "start_seconds": 10,
+        "beat": "Walk and glance toward the office workspace.",
+        "narration": COMMERCIAL_SCRIPT_SEGMENTS[2],
+    },
+    {
+        "index": 3,
+        "start_seconds": 15,
+        "beat": "Slow the walk and use an open-hand gesture.",
+        "narration": COMMERCIAL_SCRIPT_SEGMENTS[3],
+    },
+    {
+        "index": 4,
+        "start_seconds": 20,
+        "beat": "Continue with a short nod and natural hands.",
+        "narration": COMMERCIAL_SCRIPT_SEGMENTS[4],
+    },
+    {
+        "index": 5,
+        "start_seconds": 25,
+        "beat": "Stop, face camera, remain full body for the call to action.",
+        "narration": COMMERCIAL_SCRIPT_SEGMENTS[5],
+    },
+)
+
+
+def rejected_commercial_status() -> dict[str, Any]:
+    """The reviewed 30s master failed owner visual acceptance and stays unapproved."""
+    return {
+        "checksum_sha256": REJECTED_COMMERCIAL_CHECKSUM,
+        "owner_visual_review": "failed",
+        "full_body_walking": False,
+        "stationary_talking_head": True,
+        "audible_narration": False,
+        "commercial_complete": False,
+        "publish_ready": False,
+        "reason": (
+            "Owner review found a chest-up stationary presenter, human clips that look alike, "
+            "and no accepted full-body walking performance. The five-second clips are silent."
+        ),
+        "regeneration_requires_separate_owner_approval": True,
+        "full_body_reference_still_required": True,
+        "storyboard": list(WALKING_COMMERCIAL_STORYBOARD),
+    }
 LIPSYNC_USD_PER_FIVE_SECONDS = 0.014
 
 
@@ -439,6 +501,9 @@ def generate_commercial(
         "live_flags_restored_off": True,
         "publish_ready": False,
         "owner_visual_review": "pending",
+        "full_body_walking": False,
+        "audible_narration": False,
+        "commercial_complete": False,
     }
 
 

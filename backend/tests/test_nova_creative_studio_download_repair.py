@@ -83,6 +83,11 @@ def _complete_metadata() -> dict:
         "soundtrack_source": "amicor_original",
         "soundtrack_provenance": "amicor-original-instrumental",
         "soundtrack_commercial_use": True,
+        "owner_visual_review": "approved",
+        "full_body_walking": True,
+        "stationary_talking_head": False,
+        "audio_present": True,
+        "audible_narration": True,
     }
 
 

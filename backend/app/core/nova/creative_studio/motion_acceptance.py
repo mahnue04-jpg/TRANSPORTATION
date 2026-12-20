@@ -36,15 +36,17 @@ CLIP_SECONDS = 5
 CARTOON_MOTION_PROMPT = (
     "Animate this exact single cartoon character. Keep the same face, large dark eyes, "
     "long dark hair in a side ponytail, teal jacket, white shirt, brown shoes, body "
-    "proportions and cartoon animation style. Natural subtle motion only: a small smile, "
-    "slight head turn and gentle weight shift. Locked camera and stable plain background. "
-    "Exactly one character. No second figure, no identity change, no text, no logo."
+    "proportions and cartoon animation style. Show the full body. She walks naturally "
+    "with a small conversational gesture. Locked camera and stable plain background. "
+    "Exactly one character. No second figure, no identity change, no hairstyle change, "
+    "no text, no logo. Dialogue audio is added only in a later approved lip-sync pass."
 )
 PHOTOREAL_MOTION_PROMPT = (
-    "Animate this exact woman. Keep the same face, short black hair, navy jacket, white "
-    "blouse, gold earring and complexion. Natural subtle presenter movement: a small blink, "
-    "slight head turn and gentle shoulder motion. Locked camera and stable office background. "
-    "No identity change, no morphing, no walking out of frame, no text, no logo."
+    "Animate this exact woman as a full-body walking presenter. Keep the same face, short "
+    "black hair, navy jacket, white blouse, gold earring and complexion. Show her head to "
+    "toe in a stable office. She walks naturally with arm swing and a calm conversational "
+    "expression. Locked camera. No identity change, no morphing, no chest-up crop, "
+    "no frozen body, no text, no logo."
 )
 CARTOON_NEGATIVE = (
     "second person, extra character, identity change, different hairstyle, different jacket, "

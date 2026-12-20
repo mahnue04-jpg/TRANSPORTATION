@@ -33,6 +33,10 @@ def _genuine_meta(**overrides):
         "soundtrack_source": "amicor_original",
         "soundtrack_provenance": "amicor-original-instrumental",
         "soundtrack_commercial_use": True,
+        "owner_visual_review": "approved",
+        "full_body_walking": True,
+        "stationary_talking_head": False,
+        "audible_narration": True,
         "click_destination": {
             "website_field_url": "https://getamicor.com/nova-today/?utm_source=tiktok&utm_medium=profile_website&utm_campaign=nova_30s_commercial",
             "http_status": 200,

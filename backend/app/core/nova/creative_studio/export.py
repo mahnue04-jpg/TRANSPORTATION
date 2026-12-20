@@ -134,6 +134,9 @@ def export_project_package(payload: dict[str, Any], *, fmt: str = "json") -> dic
         and audio_ok
         and pipeline_ok
         and rights["allowed"]
+        and owner_visual_review_approved(final_meta)
+        and full_body_walking_accepted(final_meta)
+        and audible_narration_accepted(final_meta)
     )
     readiness = _montage_readiness(
         artifact_ok=bool(final_video_ready and not slideshow_blocked and str((final_video or {}).get("url") or "").lower().endswith(".mp4")),
@@ -307,6 +310,26 @@ def _montage_readiness(
     return checks
 
 
+def owner_visual_review_approved(metadata: dict[str, Any] | None) -> bool:
+    """Owner visual approval is required. Failed or pending review stays closed."""
+    meta = metadata or {}
+    return str(meta.get("owner_visual_review") or "").strip().lower() == "approved"
+
+
+def full_body_walking_accepted(metadata: dict[str, Any] | None) -> bool:
+    """A chest-up talking head is not a full-body walking commercial."""
+    meta = metadata or {}
+    if meta.get("stationary_talking_head") is True:
+        return False
+    return meta.get("full_body_walking") is True
+
+
+def audible_narration_accepted(metadata: dict[str, Any] | None) -> bool:
+    """Silent clips and unheard narration cannot complete the commercial."""
+    meta = metadata or {}
+    return meta.get("audio_present") is True and meta.get("audible_narration") is True
+
+
 def commercial_complete_allowed(metadata: dict[str, Any] | None) -> bool:
     """Commercial-complete requires certified motion, lip sync, and cleared narration.
 
@@ -335,6 +358,9 @@ def commercial_complete_allowed(metadata: dict[str, Any] | None) -> bool:
         and narration.get("engine") == "nova-neural"
         and license_name == "commercial-cleared"
         and customer_delivery_rights(meta)["allowed"]
+        and owner_visual_review_approved(meta)
+        and full_body_walking_accepted(meta)
+        and audible_narration_accepted(meta)
     )
 
 
