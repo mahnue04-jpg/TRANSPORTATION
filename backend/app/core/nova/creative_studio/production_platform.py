@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import uuid
 import wave
 from datetime import datetime, timezone
@@ -1522,6 +1523,7 @@ def submit_workspace_job(
         raise ValueError("This production request is blocked by the safety screen.")
     job_kind = str(kind or "plan")
     waiter: threading.Event | None = None
+    foreign_id: str | None = None
     job_id = ""
     with _LOCK:
         _load_locked()
@@ -1533,12 +1535,11 @@ def submit_workspace_job(
         if existing_id == "pending" or (existing_id in _JOBS and _JOBS[existing_id].get("status") == "running"):
             waiter = _PENDING.get(key)
             if waiter is None:
-                running = _JOBS.get(existing_id) if existing_id in _JOBS else None
-                if running is not None:
-                    snapshot = json.loads(json.dumps(running))
-                    snapshot["duplicate"] = True
-                    return snapshot
-                raise ValueError("This production request is already running.")
+                foreign_id = existing_id if existing_id in _JOBS else None
+                if foreign_id is None:
+                    raise ValueError("This production request is already running.")
+            else:
+                foreign_id = None
         elif existing_id and existing_id in _JOBS and _JOBS[existing_id].get("status") in {"failed", "cancelled", "interrupted"}:
             duplicate = json.loads(json.dumps(_JOBS[existing_id]))
             duplicate["duplicate"] = True
@@ -1562,6 +1563,23 @@ def submit_workspace_job(
                 "created_at": _now(),
             }
             _persist_locked()
+    if foreign_id is not None:
+        deadline = time.time() + 900
+        while time.time() < deadline:
+            time.sleep(0.25)
+            with _LOCK:
+                global _LOADED
+                _PROJECTS.clear()
+                _JOBS.clear()
+                _IDEMPOTENCY.clear()
+                _LOADED = False
+                _load_locked()
+                current = _JOBS.get(foreign_id)
+                if current and current.get("status") != "running":
+                    duplicate = json.loads(json.dumps(current))
+                    duplicate["duplicate"] = True
+                    return duplicate
+        raise ValueError("This production request is already running.")
     if waiter is not None:
         waiter.wait(timeout=900)
         with _LOCK:

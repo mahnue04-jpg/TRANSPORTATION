@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -505,6 +506,45 @@ def test_editing_assembles_stored_preview_without_claiming_performance():
     assert assembled["result"]["preview_only"] is True
     assert assembled["result"]["video_asset"]["sha256"]
     assert assembled["result"]["paid_generation"] is False
+
+
+def test_cross_process_idempotency_waits_for_the_live_worker(tmp_path, monkeypatch):
+    import os
+    import subprocess
+    import textwrap
+
+    monkeypatch.setenv("NOVA_CREATIVE_PLATFORM_DIR", str(tmp_path / "xproc"))
+    reset_production_platform_for_tests()
+    project = create_workspace_project("owner-a", division="voice", title="Cross")
+    env = os.environ.copy()
+    env["NOVA_CREATIVE_PLATFORM_DIR"] = str(tmp_path / "xproc")
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
+    env["PYTEST_CURRENT_TEST"] = "cross-process-worker"
+    worker = textwrap.dedent(
+        f"""
+        import json
+        from app.core.nova.creative_studio.production_platform import submit_workspace_job
+        job = submit_workspace_job(
+            "owner-a",
+            "{project['id']}",
+            kind="produce",
+            payload={{"script": "Welcome to AMICOR."}},
+            idempotency_key="shared-key",
+        )
+        print(json.dumps({{"id": job["id"], "status": job["status"], "duplicate": job.get("duplicate")}}))
+        """
+    )
+    procs = [
+        subprocess.Popen(["python3", "-c", worker], cwd=env["PYTHONPATH"], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        for _ in range(2)
+    ]
+    results = []
+    for proc in procs:
+        out, err = proc.communicate(timeout=60)
+        assert proc.returncode == 0, err
+        results.append(json.loads(out.strip().splitlines()[-1]))
+    assert results[0]["id"] == results[1]["id"]
+    assert {row["status"] for row in results} == {"completed"}
 
 
 def test_concurrent_idempotency_returns_one_job():
