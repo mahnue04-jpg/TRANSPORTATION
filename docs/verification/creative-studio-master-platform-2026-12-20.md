@@ -31,14 +31,14 @@ Offline `produce` jobs can write local narration, two-character dialogue, captio
 | --- | --- | --- |
 | Commercial | Five-second accepted artifact, offline 15/30/60 quotes, local narration and caption planning, narration-only rights gate | Full-length genuine walking commercial is not accepted. The 15-second clip awaits owner review |
 | Drama | Two-character script, locked identities, separate local voices, dialogue audio and captions | Verified multi-character performance video and lip sync |
-| Cartoon | Identity lock, storyboard, and local character narration | Consistent episode animation |
-| Kids movie | Age band, parental review hold, child-data refusal, local multi-scene narration after review | Animated children's scenes |
-| Movie | Shot planning, scene records, resumable local jobs, local narration assembly | Multi-scene cinematic rendering |
-| Music | Song structure plan and local original instrumental with WAV/MP3 export | Genuine singing. Spoken TTS is not singing |
-| Music video | Lyric timing against a local instrumental | Singing, dance, and music-synced picture |
-| Soundtrack | Original instrumental with authorship, license, checksum, and fades | Test tones remain uncleared |
-| Voice | Local female and male narration, AMICOR pronunciation, speed control, owner consent gate, impersonation block | Additional languages. Human recording upload is consent-gated and not stored by the offline job |
-| Editing | Local audio timeline, fades, caption files, and secure owner playback/download | Full video mastering suite |
+| Cartoon | Identity lock, storyboard, local narration, and a local scene-card MP4 preview | Consistent episode animation |
+| Kids movie | Age band, parental review hold, child-data refusal, local multi-scene narration and scene-card preview after review | Animated children's scenes |
+| Movie | Shot planning, scene records, resumable local jobs, local narration assembly, and scene-card MP4 preview | Multi-scene cinematic rendering |
+| Music | Song plan and original local composition with genre, tempo, key, rhythm, instrument, WAV/MP3, and stem export | Genuine singing. Spoken TTS is not singing |
+| Music video | Lyric timing and a local lyric-video preview against the instrumental | Singing, dance, and music-synced performance picture |
+| Soundtrack | Controlled original score, original chime or whoosh, authorship, license, checksum, fades, and mastering | Test tones remain uncleared |
+| Voice | Local female and male narration, AMICOR pronunciation, speed control, consent-gated private recording upload, impersonation block | Additional languages |
+| Editing | Local audio timeline, fades, mastering, MP3 export, caption files, and secure owner playback/download | Full video mastering suite |
 
 ## Verification
 
