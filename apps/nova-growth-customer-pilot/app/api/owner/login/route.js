@@ -4,7 +4,26 @@ import { toClientError } from "../../../../lib/errors.js";
 
 export const dynamic = "force-dynamic";
 
+function loginOriginAllowed(request) {
+  const site = String(request.headers.get("sec-fetch-site") || "").toLowerCase();
+  if (site === "same-origin" || site === "none") return true;
+  if (site) return false;
+  const origin = request.headers.get("origin");
+  if (!origin) return false;
+  try {
+    return new URL(origin).host === new URL(request.url).host;
+  } catch {
+    return false;
+  }
+}
+
 export async function POST(request) {
+  if (!loginOriginAllowed(request)) {
+    return Response.json(
+      { error: "csrf_rejected" },
+      { status: 403, headers: { "cache-control": "private, no-store" } },
+    );
+  }
   try {
     const body = await readJson(request);
     const ip = request.headers.get("x-forwarded-for") || "anon";

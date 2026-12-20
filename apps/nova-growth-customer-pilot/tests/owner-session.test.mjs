@@ -1,11 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { sql } from "../lib/db.js";
 import { dashboard, discoverLead } from "../lib/pilot-store.js";
+import { POST as loginPost } from "../app/api/owner/login/route.js";
+import { POST as logoutPost } from "../app/api/owner/logout/route.js";
 import {
+  destroyOwnerSession,
   emailOnOwnerAllowlist,
   loginOwner,
   ownerIdentityFromRequest,
   resolveOwnerAccount,
+  sessionCookieHeader,
 } from "../lib/owner-session.js";
 import { paymentExecutionAuthorized } from "../lib/stripe.js";
 import { createCheckout } from "../lib/pilot-store.js";
@@ -109,6 +114,127 @@ test("Health ISF owner login creates a session without Cursor identity", async (
     const session = await ownerIdentityFromRequest(request);
     assert.equal(session.email, "owner@amicor.example");
     assert.equal(session.auth_source, "health_isf_owner_session");
+  } finally {
+    if (prevAllow !== undefined) process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = prevAllow;
+    else delete process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST;
+  }
+});
+
+test("owner session cookie is HttpOnly and SameSite, logout and expiry revoke it", async () => {
+  const prevAllow = process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST;
+  const stamp = Date.now();
+  const email = `cookie_${stamp}@amicor.example`;
+  process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = email;
+  try {
+    const result = await loginOwner({
+      email,
+      password: "existing-password",
+      clientKey: `cookie-${stamp}`,
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ email, user_id: `isf-${stamp}`, organization_id: "amicor" }),
+      }),
+    });
+    const request = {
+      url: "https://nova-growth-pilot.apps.grok.bot/api/owner/logout",
+      headers: {
+        get(name) {
+          if (name === "cookie") return `nova_growth_owner_session=${result.token}`;
+          return null;
+        },
+      },
+    };
+    const cookie = sessionCookieHeader(result.token, request);
+    assert.match(cookie, /HttpOnly/);
+    assert.match(cookie, /SameSite=Lax/);
+    assert.match(cookie, /Secure/);
+    assert.equal((await ownerIdentityFromRequest(request))?.email, email);
+    await sql(`update pilot_owner_sessions set expires_at = now() - interval '1 minute' where email=$1`, [
+      email,
+    ]);
+    assert.equal(await ownerIdentityFromRequest(request), null);
+
+    const again = await loginOwner({
+      email,
+      password: "existing-password",
+      clientKey: `cookie-again-${stamp}`,
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ email, user_id: `isf-${stamp}`, organization_id: "amicor" }),
+      }),
+    });
+    const live = {
+      url: request.url,
+      headers: {
+        get(name) {
+          if (name === "cookie") return `nova_growth_owner_session=${again.token}`;
+          return null;
+        },
+      },
+    };
+    assert.equal((await ownerIdentityFromRequest(live))?.email, email);
+    await destroyOwnerSession(live);
+    assert.equal(await ownerIdentityFromRequest(live), null);
+  } finally {
+    if (prevAllow !== undefined) process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = prevAllow;
+    else delete process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST;
+  }
+});
+
+test("owner login rate limit and CSRF reject unsafe browser posts", async () => {
+  const prevAllow = process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST;
+  process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = "owner@amicor.example";
+  const key = `rate-${Date.now()}`;
+  try {
+    for (let i = 0; i < 8; i += 1) {
+      await assert.rejects(
+        () =>
+          loginOwner({
+            email: "owner@amicor.example",
+            password: "wrong",
+            clientKey: key,
+            fetchImpl: async () => ({ ok: false, status: 401, json: async () => ({}) }),
+          }),
+        /invalid_owner_credentials/,
+      );
+    }
+    await assert.rejects(
+      () =>
+        loginOwner({
+          email: "owner@amicor.example",
+          password: "wrong",
+          clientKey: key,
+          fetchImpl: async () => ({ ok: false, status: 401, json: async () => ({}) }),
+        }),
+      /owner_login_rate_limited/,
+    );
+
+    const csrfLogin = await loginPost(
+      new Request("https://nova-growth-pilot.apps.grok.bot/api/owner/login", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "https://evil.example",
+          "sec-fetch-site": "cross-site",
+        },
+        body: JSON.stringify({ email: "owner@amicor.example", password: "x" }),
+      }),
+    );
+    assert.equal(csrfLogin.status, 403);
+    assert.equal((await csrfLogin.json()).error, "csrf_rejected");
+
+    const csrfLogout = await logoutPost(
+      new Request("https://nova-growth-pilot.apps.grok.bot/api/owner/logout", {
+        method: "POST",
+        headers: {
+          origin: "https://evil.example",
+          "sec-fetch-site": "cross-site",
+        },
+      }),
+    );
+    assert.equal(csrfLogout.status, 403);
   } finally {
     if (prevAllow !== undefined) process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = prevAllow;
     else delete process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST;
