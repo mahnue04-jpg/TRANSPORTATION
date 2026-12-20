@@ -42,7 +42,13 @@ Offline `produce` jobs can write local narration, two-character dialogue, captio
 
 ## Verification
 
-- Creative Studio regression: 249 passed, 2 skipped
+- Creative Studio regression: 254 passed, 2 skipped
+- Local composition changes with genre, key, tempo, and rhythm
+- Lyric-video and multi-scene MP4 previews are local and labeled preview-only
+- Human recording upload requires consent and stays private
+- Workspace backup and restore recover saved projects
+- Concurrent identical requests resolve to one job
+- Stripe TEST key names exist unbound, and the values are absent from this runtime
 - Frontend job and import tests: 20 passed
 - Unauthenticated platform status returns 401
 - A non-owner signed-in account receives 403 on the platform status route

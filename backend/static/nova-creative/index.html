@@ -215,7 +215,33 @@
         <label class="wide">Script or story
           <textarea id="platform-script" rows="3" maxlength="1200">Welcome to AMICOR. Business work stays clear.</textarea>
         </label>
+        <label>Genre
+          <select id="platform-genre">
+            <option value="gospel">Gospel</option>
+            <option value="afrobeats">Afrobeats</option>
+            <option value="rnb">R&amp;B</option>
+            <option value="hip-hop">Hip-hop</option>
+            <option value="reggae">Reggae</option>
+            <option value="jazz">Jazz</option>
+            <option value="pop">Pop</option>
+          </select>
+        </label>
+        <label>Key
+          <select id="platform-key">
+            <option>C</option><option>D</option><option>E</option><option>F</option><option>G</option><option>A</option><option>B</option>
+          </select>
+        </label>
+        <label>Tempo<input id="platform-tempo" type="number" min="60" max="180" value="96" /></label>
+        <label>Rhythm
+          <select id="platform-rhythm">
+            <option value="straight">Straight</option>
+            <option value="swing">Swing</option>
+            <option value="clave">Clave</option>
+          </select>
+        </label>
         <label class="wide platform-check"><input id="platform-parental-review" type="checkbox" /> Parental review completed for kids movie work</label>
+        <label class="wide platform-check"><input id="platform-recording-consent" type="checkbox" /> I consent to store this human recording for this AMICOR project</label>
+        <label class="wide">Human recording<input id="platform-recording" type="file" accept="audio/*" /></label>
         <div class="actions wide wrap">
           <button type="submit" id="run-production-platform">Create project and run offline production</button>
         </div>

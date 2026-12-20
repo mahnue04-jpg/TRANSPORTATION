@@ -27,6 +27,11 @@ from app.core.nova.creative_studio.local_voice import (
     synthesize_local_voice,
     voice_root,
 )
+from app.core.nova.creative_studio.local_composition import (
+    capability_inventory,
+    compose_controlled_score,
+    compose_original_effect,
+)
 from app.core.nova.creative_studio.offline_release import (
     ORIGINAL_SCORE_ID,
     compose_original_instrumental,
@@ -551,24 +556,187 @@ def _write_srt(cues: list[dict[str, Any]], dest: Path) -> Path:
     return dest
 
 
-def compose_division_instrumental(path: Path, *, seconds: float = 8.0, mood: str = "steady") -> dict[str, Any]:
+def _master_wav(source: Path, dest: Path) -> Path:
+    run = subprocess.run(
+        [
+            _ffmpeg_bin(),
+            "-y",
+            "-i",
+            str(source),
+            "-af",
+            "loudnorm=I=-16:TP=-1.5:LRA=11",
+            "-ar",
+            "24000",
+            "-ac",
+            "1",
+            str(dest),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=40,
+        check=False,
+    )
+    if run.returncode != 0 or not dest.is_file():
+        raise ValueError("Audio mastering failed.")
+    return dest
+
+
+def compose_division_instrumental(
+    path: Path,
+    *,
+    seconds: float = 8.0,
+    mood: str = "steady",
+    genre: str = "gospel",
+    tempo_bpm: int = 96,
+    musical_key: str = "C",
+    rhythm: str = "straight",
+    instruments: list[str] | None = None,
+) -> dict[str, Any]:
     raw = Path(path).with_suffix(".raw.wav")
-    record = compose_original_instrumental(raw, seconds=seconds)
-    faded = _fade_wav(raw, Path(path))
+    record = compose_controlled_score(
+        raw,
+        seconds=seconds,
+        genre=genre,
+        tempo_bpm=tempo_bpm,
+        musical_key=musical_key,
+        rhythm=rhythm,
+        instruments=instruments,
+        mood=mood,
+    )
+    faded = _fade_wav(raw, Path(path).with_suffix(".fade.wav"))
+    mastered = _master_wav(faded, Path(path))
     raw.unlink(missing_ok=True)
-    record["path"] = str(faded)
-    record["sha256"] = _sha256(faded)
+    faded.unlink(missing_ok=True)
+    record["path"] = str(mastered)
+    record["sha256"] = _sha256(mastered)
     record["mood"] = mood
     record["fade_seconds"] = 0.4
+    record["mastered"] = True
     record["rights"] = original_instrumental_rights(record)
     record["test_tone"] = False
     sidecar = Path(path).with_suffix(".provenance.json")
     sidecar.write_text(json.dumps(record, indent=2), encoding="utf-8")
-    mp3 = _export_mp3(faded)
+    mp3 = _export_mp3(mastered)
     if mp3:
         record["mp3_path"] = str(mp3)
         record["mp3_sha256"] = _sha256(mp3)
     return record
+
+
+def _render_lyric_video(audio: Path, srt: Path, dest: Path, *, width: int, height: int) -> Path:
+    duration = max(1.0, _probe_seconds(audio))
+    run = subprocess.run(
+        [
+            _ffmpeg_bin(),
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            f"color=c=0x0f5c4c:s={width}x{height}:d={duration:.3f}",
+            "-i",
+            str(audio),
+            "-vf",
+            f"subtitles={srt}:force_style='FontSize=28,PrimaryColour=&H00FFFFFF&,Alignment=2'",
+            "-shortest",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-movflags",
+            "+faststart",
+            str(dest),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    if run.returncode != 0 or not dest.is_file() or dest.stat().st_size < 1000:
+        raise ValueError("Lyric video render failed.")
+    return dest
+
+
+def _render_scene_preview(scenes: list[str], audio: Path, dest: Path, *, width: int, height: int) -> Path:
+    from PIL import Image, ImageDraw, ImageFont
+
+    duration = max(1.0, _probe_seconds(audio))
+    slot = duration / max(1, len(scenes))
+    with tempfile.TemporaryDirectory(prefix="amicor-scenes-") as tmp:
+        tmp_path = Path(tmp)
+        clips = []
+        font = ImageFont.load_default()
+        for index, scene in enumerate(scenes, 1):
+            image = Image.new("RGB", (width, height), (15, 92, 76))
+            draw = ImageDraw.Draw(image)
+            draw.text((36, height // 2), f"{index}. {scene[:80]}", fill="white", font=font)
+            png = tmp_path / f"{index}.png"
+            image.save(png)
+            clip = tmp_path / f"{index}.mp4"
+            run = subprocess.run(
+                [
+                    _ffmpeg_bin(),
+                    "-y",
+                    "-loop",
+                    "1",
+                    "-i",
+                    str(png),
+                    "-t",
+                    f"{slot:.3f}",
+                    "-vf",
+                    f"scale={width}:{height}",
+                    "-c:v",
+                    "libx264",
+                    "-pix_fmt",
+                    "yuv420p",
+                    str(clip),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=40,
+                check=False,
+            )
+            if run.returncode != 0 or not clip.is_file():
+                raise ValueError("Scene preview card failed.")
+            clips.append(clip)
+        manifest = tmp_path / "list.txt"
+        manifest.write_text("".join(f"file '{clip}'\n" for clip in clips), encoding="utf-8")
+        silent = tmp_path / "silent.mp4"
+        run = subprocess.run(
+            [_ffmpeg_bin(), "-y", "-f", "concat", "-safe", "0", "-i", str(manifest), "-c", "copy", str(silent)],
+            capture_output=True,
+            text=True,
+            timeout=40,
+            check=False,
+        )
+        if run.returncode != 0 or not silent.is_file():
+            raise ValueError("Scene preview assembly failed.")
+        run = subprocess.run(
+            [
+                _ffmpeg_bin(),
+                "-y",
+                "-i",
+                str(silent),
+                "-i",
+                str(audio),
+                "-c:v",
+                "copy",
+                "-c:a",
+                "aac",
+                "-shortest",
+                "-movflags",
+                "+faststart",
+                str(dest),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=40,
+            check=False,
+        )
+        if run.returncode != 0 or not dest.is_file():
+            raise ValueError("Scene preview audio mux failed.")
+    return dest
 
 
 def kids_safety_gate(story: str, *, age_band: str, parental_review: bool, collects_child_data: bool) -> dict[str, Any]:
@@ -775,12 +943,24 @@ def _produce_soundtrack(project: dict[str, Any], body: dict[str, Any]) -> dict[s
     seconds = float(body.get("seconds") or 8.0)
     mood = str(body.get("mood") or "steady")
     wav = _project_dir(project["id"]) / "soundtrack.wav"
-    record = compose_division_instrumental(wav, seconds=seconds, mood=mood)
+    record = compose_division_instrumental(
+        wav,
+        seconds=seconds,
+        mood=mood,
+        genre=str(body.get("genre") or "gospel"),
+        tempo_bpm=int(body.get("tempo_bpm") or 96),
+        musical_key=str(body.get("musical_key") or "C"),
+        rhythm=str(body.get("rhythm") or "straight"),
+        instruments=body.get("instruments") if isinstance(body.get("instruments"), list) else None,
+    )
+    effect = compose_original_effect(_project_dir(project["id"]) / "effect-chime.wav", kind=str(body.get("effect") or "chime"))
     asset = _register_asset(project, kind="audio", path=wav, label="soundtrack")
+    effect_asset = _register_asset(project, kind="audio", path=Path(effect["path"]), label="effect")
     return {
         "division": "soundtrack",
         "score": record,
         "asset": asset,
+        "effect_asset": effect_asset,
         "test_tones_cleared": False,
         "rights_status": record["rights"]["status"],
         "paid_generation": False,
@@ -796,7 +976,18 @@ def _produce_music(project: dict[str, Any], body: dict[str, Any]) -> dict[str, A
         musical_key=str(body.get("musical_key") or "C"),
         request_singing=body.get("request_singing") is True,
     )
-    soundtrack = _produce_soundtrack(project, {"seconds": body.get("seconds") or 8.0, "mood": plan["genre"]})
+    soundtrack = _produce_soundtrack(
+        project,
+        {
+            "seconds": body.get("seconds") or 8.0,
+            "mood": plan["genre"],
+            "genre": plan["genre"],
+            "tempo_bpm": plan["tempo_bpm"],
+            "musical_key": plan["musical_key"],
+            "rhythm": body.get("rhythm") or "straight",
+            "instruments": body.get("instruments"),
+        },
+    )
     plan.update(
         {
             "division": "music",
@@ -944,12 +1135,22 @@ def _produce_story_division(project: dict[str, Any], body: dict[str, Any], *, di
         cursor += duration + 0.25
     assembled = _concat_wavs(clips, work / f"{division}-narration.wav")
     srt = _write_srt(cues, work / f"{division}-narration.srt")
+    pixels = project.get("format_pixels") or FORMATS["9:16"]
+    preview = _render_scene_preview(
+        lines,
+        assembled,
+        work / f"{division}-preview.mp4",
+        width=int(pixels["width"] // 2),
+        height=int(pixels["height"] // 2),
+    )
     return {
         "division": division,
         "storyboard": storyboard,
         "scene_count": len(lines),
         "audio_asset": _register_asset(project, kind="audio", path=assembled, label=f"{division}-narration"),
         "caption_asset": _register_asset(project, kind="subtitle", path=srt, label=f"{division}-captions"),
+        "preview_asset": _register_asset(project, kind="video", path=preview, label=f"{division}-preview"),
+        "preview_only": True,
         "animated_scenes_generated": False,
         "rendered_performance": False,
         "parental_review": body.get("parental_review") is True if division == "kids_movie" else None,
@@ -968,18 +1169,30 @@ def _produce_music_video(project: dict[str, Any], body: dict[str, Any]) -> dict[
     cues = []
     for index, line in enumerate(lyrics):
         cues.append({"start": index * slot, "end": min(duration, (index + 1) * slot), "text": line})
-    srt = _write_srt(cues, _project_dir(project["id"]) / "music-video-lyrics.srt")
+    work = _project_dir(project["id"])
+    srt = _write_srt(cues, work / "music-video-lyrics.srt")
+    pixels = project.get("format_pixels") or FORMATS["9:16"]
+    lyric_video = _render_lyric_video(
+        work / "soundtrack.wav",
+        srt,
+        work / "lyric-video.mp4",
+        width=int(pixels["width"] // 2),
+        height=int(pixels["height"] // 2),
+    )
     return {
         "division": "music_video",
         "instrumental_asset": music["instrumental_asset"],
         "lyric_asset": _register_asset(project, kind="subtitle", path=srt, label="music-video-lyrics"),
+        "lyric_video_asset": _register_asset(project, kind="video", path=lyric_video, label="lyric-video"),
         "lyric_cues": cues,
+        "lyric_video_rendered": True,
         "singing_generated": False,
         "spoken_tts_is_not_singing": True,
         "picture_generated": False,
+        "performance_picture_generated": False,
         "dance_generated": False,
         "paid_generation": False,
-        "dependency": "Genuine singing, dance, and music-synced picture require separately authorized providers.",
+        "dependency": "Genuine singing, dance, and music-synced performance picture require separately authorized providers.",
     }
 
 
@@ -999,11 +1212,15 @@ def _produce_editing(project: dict[str, Any], body: dict[str, Any]) -> dict[str,
         paths.append(path)
     timeline = _concat_wavs(paths, work / "edit-master.wav", gap_seconds=0.15)
     faded = _fade_wav(timeline, work / "edit-master-faded.wav")
+    mastered = _master_wav(faded, work / "edit-master-mastered.wav")
+    mp3 = _export_mp3(mastered)
     return {
         "division": "editing",
         "timeline_tracks": ["dialogue", "music", "captions"],
         "source_assets": [row["id"] for row in assets],
-        "master_asset": _register_asset(project, kind="audio", path=faded, label="edit-master"),
+        "master_asset": _register_asset(project, kind="audio", path=mastered, label="edit-master"),
+        "mp3_asset": _register_asset(project, kind="audio", path=mp3, label="edit-master-mp3") if mp3 else None,
+        "mastered": True,
         "video_assembled": False,
         "paid_generation": False,
     }
@@ -1039,11 +1256,6 @@ def submit_workspace_job(
 ) -> dict[str, Any]:
     project = get_workspace_project(owner_id, project_id)
     key = f"{owner_id}:{project_id}:{idempotency_key}"
-    with _LOCK:
-        _load_locked()
-        existing_id = _IDEMPOTENCY.get(key)
-        if existing_id:
-            return json.loads(json.dumps(_JOBS[existing_id]))
     if float(spend_ceiling_usd or 0) > 0:
         raise ValueError("This workspace job cannot authorize spending.")
     body = payload or {}
@@ -1051,17 +1263,35 @@ def submit_workspace_job(
     if screening.get("decision") == BLOCK or screening.get("status") == BLOCK:
         raise ValueError("This production request is blocked by the safety screen.")
     job_kind = str(kind or "plan")
-    if job_kind == "produce":
+    with _LOCK:
+        _load_locked()
+        existing_id = _IDEMPOTENCY.get(key)
+        if existing_id and existing_id in _JOBS:
+            return json.loads(json.dumps(_JOBS[existing_id]))
+        if existing_id == "pending":
+            raise ValueError("This production request is already running.")
+        _IDEMPOTENCY[key] = "pending"
+        _persist_locked()
+    try:
+        if job_kind == "produce":
+            with _LOCK:
+                _load_locked()
+                live = _PROJECTS[project_id]
+                result = produce_division_work(live, live["division"], body)
+                live["status"] = "produced_offline"
+                live["updated_at"] = _now()
+                project_snapshot = json.loads(json.dumps(live))
+                _persist_locked()
+        else:
+            result = plan_division_work(project["division"], body)
+            project_snapshot = project
+    except Exception:
         with _LOCK:
             _load_locked()
-            live = _PROJECTS[project_id]
-            result = produce_division_work(live, live["division"], body)
-            live["status"] = "produced_offline"
-            live["updated_at"] = _now()
-            project_snapshot = json.loads(json.dumps(live))
-    else:
-        result = plan_division_work(project["division"], body)
-        project_snapshot = project
+            if _IDEMPOTENCY.get(key) == "pending":
+                _IDEMPOTENCY.pop(key, None)
+                _persist_locked()
+        raise
     job_id = uuid.uuid4().hex
     job = {
         "id": job_id,
@@ -1079,8 +1309,9 @@ def submit_workspace_job(
     }
     with _LOCK:
         _load_locked()
-        if key in _IDEMPOTENCY:
-            return json.loads(json.dumps(_JOBS[_IDEMPOTENCY[key]]))
+        current = _IDEMPOTENCY.get(key)
+        if current and current in _JOBS:
+            return json.loads(json.dumps(_JOBS[current]))
         _JOBS[job_id] = job
         _IDEMPOTENCY[key] = job_id
         project_record = _PROJECTS[project_id]
@@ -1123,6 +1354,7 @@ def production_platform_status() -> dict[str, Any]:
         "architecture": "shared_production_platform",
         "divisions": division_catalog(),
         "providers": provider_capability_registry(),
+        "capability_inventory": capability_inventory(),
         "formats": FORMATS,
         "cost_estimates": production_cost_estimates(),
         "internal_use_first": True,
@@ -1136,6 +1368,92 @@ def production_platform_status() -> dict[str, Any]:
         "paid_generation": False,
         "workspace_persistence": True,
     }
+
+
+def resolve_project_asset(owner_id: str, project_id: str, asset_id: str) -> Path:
+    project = get_workspace_project(owner_id, project_id)
+    asset = next((row for row in project.get("assets") or [] if row.get("id") == asset_id), None)
+    if not asset:
+        raise KeyError("Asset not found.")
+    path = (_project_dir(project_id) / str(asset.get("filename") or "")).resolve()
+    if path.parent != _project_dir(project_id).resolve() or not path.is_file():
+        raise KeyError("Asset not found.")
+    return path
+
+
+def store_human_recording(
+    owner_id: str,
+    project_id: str,
+    *,
+    audio_bytes: bytes,
+    filename: str,
+    owner_consent: bool,
+    rights_attestation: bool,
+    impersonate: bool = False,
+) -> dict[str, Any]:
+    if impersonate:
+        raise ValueError("Unauthorized voice impersonation is blocked.")
+    if not owner_consent or not rights_attestation:
+        raise ValueError("Human voice recording requires owner consent and a rights attestation.")
+    if not audio_bytes or len(audio_bytes) > 8 * 1024 * 1024:
+        raise ValueError("Recording upload must be a non-empty file up to 8 MB.")
+    suffix = Path(filename or "recording.webm").suffix.lower()
+    if suffix not in {".wav", ".webm", ".mp3", ".m4a", ".ogg"}:
+        raise ValueError("Upload a WAV, WebM, MP3, M4A, or OGG recording.")
+    project = get_workspace_project(owner_id, project_id)
+    dest = _project_dir(project_id) / f"human-recording{suffix}"
+    dest.write_bytes(audio_bytes)
+    with _LOCK:
+        _load_locked()
+        live = _PROJECTS[project_id]
+        asset = _register_asset(live, kind="audio", path=dest, label="human-recording")
+        live["recording_consent"] = {
+            "owner_consent": True,
+            "rights_attestation": True,
+            "impersonation": False,
+            "sha256": asset["sha256"],
+        }
+        live["updated_at"] = _now()
+        _persist_locked()
+    return {"asset": asset, "consent_recorded": True, "public_url": None, "paid_generation": False}
+
+
+def backup_workspace() -> dict[str, Any]:
+    with _LOCK:
+        _load_locked()
+        _persist_locked()
+        backup = platform_root() / "workspace.backup.json"
+        shutil.copy2(_store_path(), backup)
+    return {"backup": str(backup), "sha256": _sha256(backup), "paid_generation": False}
+
+
+def restore_workspace() -> dict[str, Any]:
+    global _LOADED
+    backup = platform_root() / "workspace.backup.json"
+    if not backup.is_file():
+        raise ValueError("No workspace backup is available.")
+    with _LOCK:
+        shutil.copy2(backup, _store_path())
+        _PROJECTS.clear()
+        _JOBS.clear()
+        _IDEMPOTENCY.clear()
+        _LOADED = False
+        _load_locked()
+    return {"restored": True, "projects": len(_PROJECTS), "jobs": len(_JOBS)}
+
+
+FIFTEEN_SECOND_REVIEW_CHECKSUM = "d68348c41d2fc0aece2739c7c123ae16fb9df78fa0253ee98b9aa848f4591383"
+
+
+def fifteen_second_review_file() -> Path:
+    configured = str(os.getenv("NOVA_CREATIVE_FIFTEEN_SECOND_REVIEW") or "").strip()
+    path = Path(configured) if configured else Path("/opt/cursor/artifacts/amicor-15s-narration-only-commercial.mp4")
+    if not path.is_file():
+        raise FileNotFoundError("The 15-second review file is not available in this environment.")
+    digest = _sha256(path)
+    if digest != FIFTEEN_SECOND_REVIEW_CHECKSUM:
+        raise ValueError("The 15-second review file checksum does not match the preserved commercial.")
+    return path
 
 
 def enterprise_production_snapshot() -> dict[str, Any]:

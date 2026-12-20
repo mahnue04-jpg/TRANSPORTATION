@@ -101,6 +101,52 @@ def verify_owner_preview_token(token: str) -> dict[str, Any]:
     return payload
 
 
+def mint_owner_review_token(*, checksum: str, filename: str, ttl_seconds: int = 3600) -> dict[str, Any]:
+    ttl = max(300, min(int(ttl_seconds or 3600), 86400))
+    now = int(time.time())
+    payload = {
+        "v": 1,
+        "checksum": str(checksum),
+        "filename": str(filename or "review.mp4"),
+        "iat": now,
+        "exp": now + ttl,
+        "purpose": "nova_creative_owner_review",
+        "publish": False,
+    }
+    body = _b64url(json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8"))
+    sig = _b64url(hmac.new(_signing_key(), body.encode("ascii"), hashlib.sha256).digest())
+    token = f"{body}.{sig}"
+    return {
+        "token": token,
+        "expires_at": payload["exp"],
+        "ttl_seconds": ttl,
+        "preview_path": f"/api/nova/creative/owner-review/{token}",
+        "publish_ready": False,
+        "owner_review_required": True,
+    }
+
+
+def verify_owner_review_token(token: str) -> dict[str, Any]:
+    raw = str(token or "").strip()
+    if not raw or "." not in raw:
+        raise ValueError("INVALID_PREVIEW_TOKEN")
+    body, sig = raw.rsplit(".", 1)
+    expected = _b64url(hmac.new(_signing_key(), body.encode("ascii"), hashlib.sha256).digest())
+    if not hmac.compare_digest(expected, sig):
+        raise ValueError("INVALID_PREVIEW_TOKEN")
+    try:
+        payload = json.loads(_b64url_decode(body).decode("utf-8"))
+    except Exception as exc:
+        raise ValueError("INVALID_PREVIEW_TOKEN") from exc
+    if payload.get("purpose") != "nova_creative_owner_review":
+        raise ValueError("INVALID_PREVIEW_TOKEN")
+    if payload.get("publish") is not False:
+        raise ValueError("INVALID_PREVIEW_TOKEN")
+    if int(payload.get("exp") or 0) < int(time.time()):
+        raise ValueError("PREVIEW_TOKEN_EXPIRED")
+    return payload
+
+
 def preview_token_store_path(media_root: Path) -> Path:
     path = media_root / "owner_previews"
     path.mkdir(parents=True, exist_ok=True)

@@ -19,6 +19,10 @@ from app.core.nova.creative_studio.production_platform import (
     recover_workspace_job,
     register_character,
     reset_production_platform_for_tests,
+    resolve_project_asset,
+    restore_workspace,
+    backup_workspace,
+    store_human_recording,
     submit_workspace_job,
 )
 
@@ -235,6 +239,81 @@ def test_production_platform_create_route_is_not_shadowed():
     ]
     assert len(posts) == 1
     assert posts[0].endpoint.__name__ == "create_production_project"
+
+
+def test_controlled_composition_changes_with_genre_and_key(tmp_path):
+    from app.core.nova.creative_studio.local_composition import compose_controlled_score
+
+    gospel = compose_controlled_score(tmp_path / "gospel.wav", seconds=2.0, genre="gospel", musical_key="C", tempo_bpm=96)
+    jazz = compose_controlled_score(tmp_path / "jazz.wav", seconds=2.0, genre="jazz", musical_key="G", tempo_bpm=120, rhythm="swing")
+    assert gospel["sha256"] != jazz["sha256"]
+    assert gospel["singing"] is False
+    assert jazz["third_party_samples"] is False
+
+
+def test_recording_upload_requires_consent_and_stays_private():
+    project = create_workspace_project("owner-a", division="voice", title="Upload")
+    with pytest.raises(ValueError, match="consent"):
+        store_human_recording(
+            "owner-a",
+            project["id"],
+            audio_bytes=b"RIFF",
+            filename="take.wav",
+            owner_consent=False,
+            rights_attestation=True,
+        )
+    stored = store_human_recording(
+        "owner-a",
+        project["id"],
+        audio_bytes=b"RIFF-owner-take",
+        filename="take.wav",
+        owner_consent=True,
+        rights_attestation=True,
+    )
+    assert stored["public_url"] is None
+    assert stored["consent_recorded"] is True
+    path = resolve_project_asset("owner-a", project["id"], stored["asset"]["id"])
+    assert path.is_file()
+    with pytest.raises(KeyError):
+        resolve_project_asset("owner-b", project["id"], stored["asset"]["id"])
+
+
+def test_workspace_backup_restores_projects():
+    project = create_workspace_project("owner-a", division="movie", title="Backup reel")
+    backup_workspace()
+    forget_production_platform_memory()
+    restored = restore_workspace()
+    assert restored["restored"] is True
+    assert get_workspace_project("owner-a", project["id"])["title"] == "Backup reel"
+
+
+def test_music_video_renders_lyric_preview_without_singing():
+    project = create_workspace_project("owner-a", division="music_video", title="Lyric", output_format="9:16")
+    job = submit_workspace_job(
+        "owner-a",
+        project["id"],
+        kind="produce",
+        payload={"lyrics": "Original line one\nOriginal line two", "genre": "pop", "musical_key": "D", "tempo_bpm": 100, "seconds": 2},
+        idempotency_key="lyric-1",
+    )
+    assert job["result"]["singing_generated"] is False
+    assert job["result"]["lyric_video_rendered"] is True
+    assert job["result"]["lyric_video_asset"]["sha256"]
+    assert job["result"]["performance_picture_generated"] is False
+
+
+def test_movie_preview_is_labeled_preview_only():
+    project = create_workspace_project("owner-a", division="movie", title="Scenes")
+    job = submit_workspace_job(
+        "owner-a",
+        project["id"],
+        kind="produce",
+        payload={"scenes": ["The team arrives.", "The team finishes the review."]},
+        idempotency_key="movie-1",
+    )
+    assert job["result"]["preview_only"] is True
+    assert job["result"]["rendered_performance"] is False
+    assert job["result"]["preview_asset"]["kind"] == "video"
 
 
 def test_production_platform_routes_require_authentication():

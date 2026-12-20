@@ -2989,7 +2989,12 @@
           lyrics: script,
           parental_review: Boolean($("platform-parental-review") && $("platform-parental-review").checked),
           collects_child_data: false,
-          age_band: "6-8"
+          age_band: "6-8",
+          genre: ($("platform-genre") && $("platform-genre").value) || "gospel",
+          musical_key: ($("platform-key") && $("platform-key").value) || "C",
+          tempo_bpm: Number(($("platform-tempo") && $("platform-tempo").value) || 96),
+          rhythm: ($("platform-rhythm") && $("platform-rhythm").value) || "straight",
+          instruments: ["keys", "bass", "drums"]
         };
         if (division === "drama" && script.indexOf(":") !== -1) payload.dialogue = script;
         if (scenes.length >= 2) payload.scenes = scenes;
@@ -3002,10 +3007,33 @@
             spend_ceiling_usd: 0
           })
         });
+        var recordingInput = $("platform-recording");
+        if (recordingInput && recordingInput.files && recordingInput.files[0]) {
+          if (!($("platform-recording-consent") && $("platform-recording-consent").checked)) {
+            throw new Error("Human recording requires owner consent.");
+          }
+          var file = recordingInput.files[0];
+          var buffer = await file.arrayBuffer();
+          var bytes = new Uint8Array(buffer);
+          var binary = "";
+          for (var i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+          await api("/api/nova/creative/production-platform/projects/" + project.id + "/recordings", {
+            method: "POST",
+            body: JSON.stringify({
+              filename: file.name || "recording.webm",
+              audio_base64: btoa(binary),
+              owner_consent: true,
+              rights_attestation: true,
+              impersonate: false
+            })
+          });
+        }
+        var previewAsset = job.result && (job.result.preview_asset || job.result.lyric_video_asset || job.result.asset || job.result.audio_asset || job.result.master_asset || job.result.instrumental_asset);
         if (resultNode) {
           resultNode.textContent = "Offline " + division + " job " + job.status +
             ". Paid generation: no. Singing generated: " +
-            String((job.result && job.result.singing_generated) || false) + ".";
+            String((job.result && job.result.singing_generated) || false) +
+            (previewAsset ? ". Private asset ready for owner download." : ".");
         }
         renderOutput(job);
       } catch (err) {

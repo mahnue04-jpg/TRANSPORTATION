@@ -116,10 +116,18 @@ def compose_original_instrumental(path: Path, *, seconds: float = 15.0) -> dict[
 
 def original_instrumental_rights(record: dict[str, Any] | None) -> dict[str, Any]:
     meta = record or {}
-    cleared = (
+    original_walk = (
         meta.get("score_id") == ORIGINAL_SCORE_ID
-        and meta.get("license") == "AMICOR original work"
         and meta.get("provenance") == ORIGINAL_SCORE_PROVENANCE
+    )
+    controlled = (
+        str(meta.get("score_id") or "").startswith("amicor-original-")
+        and str(meta.get("provenance") or "").startswith("AMICOR Creative Studio local original")
+        and meta.get("authorship") == "AMICOR Creative Studio"
+    )
+    cleared = (
+        (original_walk or controlled)
+        and meta.get("license") == "AMICOR original work"
         and meta.get("commercial_use") is True
         and meta.get("third_party_samples") is False
         and meta.get("synthetic_test_tone") is False

@@ -150,6 +150,43 @@ def serve_owner_preview(token: str, request: Request, db: Session = Depends(get_
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response
 
+
+@webhook_router.api_route("/owner-review/{token}", methods=["GET", "HEAD"])
+def serve_owner_review(token: str, request: Request) -> FileResponse:
+    """Signed owner review of the preserved 15-second commercial. Not a publish action."""
+    from app.core.nova.creative_studio.owner_preview import verify_owner_review_token
+    from app.core.nova.creative_studio.production_platform import (
+        FIFTEEN_SECOND_REVIEW_CHECKSUM,
+        fifteen_second_review_file,
+    )
+
+    try:
+        claims = verify_owner_review_token(token)
+        path = fifteen_second_review_file()
+    except ValueError as exc:
+        code = str(exc)
+        status = 410 if code == "PREVIEW_TOKEN_EXPIRED" else 403
+        raise HTTPException(status_code=status, detail=code) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if str(claims.get("checksum") or "") != FIFTEEN_SECOND_REVIEW_CHECKSUM:
+        raise HTTPException(status_code=403, detail="INVALID_PREVIEW_TOKEN")
+    download = str(request.query_params.get("download") or "").strip() == "1"
+    response = FileResponse(
+        path,
+        media_type="video/mp4",
+        filename=path.name if download else None,
+        content_disposition_type="attachment" if download else "inline",
+    )
+    if not download:
+        response.headers["Content-Disposition"] = "inline"
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["Accept-Ranges"] = "bytes"
+    response.headers["X-Amicor-Preview"] = "owner-only"
+    response.headers["X-Amicor-Publish-Ready"] = "false"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
 _final_promo_lock = threading.Lock()
 _final_promo_running: set[tuple[str, str]] = set()
 
@@ -734,6 +771,113 @@ def cancel_production_job(
         return cancel_workspace_job(_workspace_owner(user), job_id)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="Job not found.") from exc
+
+
+@router.get("/production-platform/projects/{project_id}/assets/{asset_id}")
+def download_production_asset(
+    project_id: str,
+    asset_id: str,
+    user: UserContext = Depends(get_current_user_context),
+) -> FileResponse:
+    _require_owner(user)
+    from app.core.nova.creative_studio.production_platform import resolve_project_asset
+
+    try:
+        path = resolve_project_asset(_workspace_owner(user), project_id, asset_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Asset not found.") from exc
+    media = "video/mp4" if path.suffix.lower() == ".mp4" else "application/octet-stream"
+    if path.suffix.lower() == ".wav":
+        media = "audio/wav"
+    elif path.suffix.lower() == ".mp3":
+        media = "audio/mpeg"
+    response = FileResponse(path, media_type=media, filename=path.name, content_disposition_type="inline")
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["X-Amicor-Publish-Ready"] = "false"
+    return response
+
+
+class RecordingUploadIn(BaseModel):
+    filename: str = Field(default="recording.webm", max_length=80)
+    audio_base64: str = Field(min_length=1)
+    owner_consent: bool = False
+    rights_attestation: bool = False
+    impersonate: bool = False
+
+
+@router.post("/production-platform/projects/{project_id}/recordings")
+def upload_production_recording(
+    project_id: str,
+    payload: RecordingUploadIn,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    import base64
+
+    from app.core.nova.creative_studio.production_platform import store_human_recording
+
+    try:
+        audio = base64.b64decode(payload.audio_base64, validate=True)
+        return store_human_recording(
+            _workspace_owner(user),
+            project_id,
+            audio_bytes=audio,
+            filename=payload.filename,
+            owner_consent=payload.owner_consent,
+            rights_attestation=payload.rights_attestation,
+            impersonate=payload.impersonate,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Project not found.") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/production-platform/backup")
+def backup_production_workspace(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.production_platform import backup_workspace
+
+    return backup_workspace()
+
+
+@router.post("/production-platform/restore")
+def restore_production_workspace(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.production_platform import restore_workspace
+
+    try:
+        return restore_workspace()
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/production-platform/owner-review/fifteen-second")
+def mint_fifteen_second_review_link(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.owner_preview import mint_owner_review_token
+    from app.core.nova.creative_studio.production_platform import (
+        FIFTEEN_SECOND_REVIEW_CHECKSUM,
+        fifteen_second_review_file,
+    )
+
+    try:
+        path = fifteen_second_review_file()
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    minted = mint_owner_review_token(checksum=FIFTEEN_SECOND_REVIEW_CHECKSUM, filename=path.name)
+    minted["checksum_sha256"] = FIFTEEN_SECOND_REVIEW_CHECKSUM
+    minted["owner_accepted"] = False
+    minted["regenerated"] = False
+    return minted
 
 
 @router.post("/production-platform/jobs/{job_id}/recover")
