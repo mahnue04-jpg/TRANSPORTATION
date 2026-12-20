@@ -43,7 +43,8 @@ def test_acceptance_sequence_quotes_steps_and_never_claims_free_generation(monke
     ]
     assert sequence["steps"][0]["cost_ceiling_usd"] == 0.003
     assert sequence["steps"][4]["cost_ceiling_usd"] == 0.7
-    assert sequence["steps"][5]["cost_ceiling_usd"] == 0.714
+    assert sequence["steps"][5]["cost_ceiling_usd"] == 0.77
+    assert sequence["steps"][6]["cost_ceiling_usd"] == 4.62
     assert sequence["dry_run"] is True
     assert sequence["generation_invoked"] is False
     assert sequence["inventory"]["free_generation_route_verified"] is False

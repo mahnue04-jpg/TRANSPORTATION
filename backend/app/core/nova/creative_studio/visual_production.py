@@ -188,7 +188,8 @@ def visual_provider_inventory() -> dict[str, Any]:
         },
         "lipsync": {
             "model": "fal-ai/kling-video/lipsync/audio-to-video",
-            "planning_usd_per_five_seconds": 0.014,
+            "planning_usd_per_second": 0.014,
+            "planning_usd_per_five_seconds": 0.07,
             "billable": True,
             "free_route": False,
         },

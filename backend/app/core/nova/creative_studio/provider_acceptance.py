@@ -33,7 +33,7 @@ PUBLIC_PAGE_RATES = {
     "fal-ai/flux/schnell": {"unit_price": 0.003, "unit": "megapixels", "source": "fal_public_model_page"},
     "fal-ai/flux/dev": {"unit_price": 0.025, "unit": "megapixels", "source": "fal_public_model_page"},
     MOTION_MODEL: {"unit_price": 0.112, "unit": "seconds", "source": "fal_public_model_page_audio_off"},
-    LIPSYNC_MODEL: {"unit_price": 0.014, "unit": "units", "source": "fal_public_model_page_per_5s_increment"},
+    LIPSYNC_MODEL: {"unit_price": 0.014, "unit": "seconds", "source": "fal_observed_per_second"},
 }
 
 OPENAI_GPT_IMAGE_2_PORTRAIT = {
@@ -200,9 +200,10 @@ def _motion_cost(seconds: int, prices: dict[str, dict[str, Any]]) -> float:
     return round(max(1, int(seconds)) * float(rate.get("unit_price") or 0.0), 4)
 
 
-def _lipsync_cost(clips: int, prices: dict[str, dict[str, Any]]) -> float:
+def _lipsync_cost(clips: int, prices: dict[str, dict[str, Any]], *, seconds_per_clip: int = 5) -> float:
     rate = prices.get(LIPSYNC_MODEL) or PUBLIC_PAGE_RATES[LIPSYNC_MODEL]
-    return round(max(0, int(clips)) * float(rate.get("unit_price") or 0.0), 4)
+    seconds = max(0, int(clips)) * max(1, int(seconds_per_clip))
+    return round(seconds * float(rate.get("unit_price") or 0.0), 4)
 
 
 def credential_inventory() -> dict[str, Any]:
