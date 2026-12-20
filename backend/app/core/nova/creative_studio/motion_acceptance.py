@@ -88,7 +88,7 @@ def prepare_commercial_30s(*, photoreal_reference: str, spent_usd: float, probe:
     return {
         "id": "amicor_commercial_30s",
         "execute": False,
-        "blocked_until": "owner_visual_approval_of_5s_motion",
+        "blocked_until": "owner_visual_approval_of_5s_walking_and_talking",
         "presenter_reference": photoreal_reference,
         "duration_seconds": 30,
         "segment_seconds": 5,

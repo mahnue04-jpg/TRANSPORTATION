@@ -286,6 +286,16 @@ def generate_commercial(
     work_dir: Path,
     state_path: Path,
 ) -> dict[str, Any]:
+    from app.core.nova.creative_studio.natural_performance import thirty_second_generation_allowed
+
+    if not thirty_second_generation_allowed():
+        return {
+            "ok": False,
+            "generation_invoked": False,
+            "blocker": "A successful five-second walking-and-talking acceptance test is required before the 30-second commercial.",
+            "publish_ready": False,
+            "owner_visual_review": "failed",
+        }
     quote = quote_commercial()
     if not quote["within_remaining_allowance"]:
         return {

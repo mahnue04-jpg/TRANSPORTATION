@@ -2760,6 +2760,148 @@
     });
   }
 
+  async function uploadStudioForm(path, form) {
+    var shared = (typeof window !== "undefined" && window.AmiCorSession) ? window.AmiCorSession : null;
+    var res;
+    if (shared && typeof shared.ensureReady === "function") await shared.ensureReady();
+    if (shared && typeof shared.authFetch === "function") {
+      res = await shared.authFetch(path, { method: "POST", body: form });
+    } else {
+      var headers = {};
+      if (token()) headers.Authorization = "Bearer " + token();
+      res = await fetch(path, { method: "POST", body: form, headers: headers });
+    }
+    var body = null;
+    try { body = await res.json(); } catch (err) { body = null; }
+    if (!res.ok) throw new Error(detailText(body, "Upload failed. (" + res.status + ")"));
+    return body;
+  }
+
+  var recordedNarrationBlob = null;
+  var recordNarrationButton = $("record-owner-narration");
+  if (recordNarrationButton) {
+    recordNarrationButton.addEventListener("click", async function () {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showBanner("This browser cannot record. Upload an audio file instead.", false);
+        return;
+      }
+      recordNarrationButton.disabled = true;
+      try {
+        var stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        var recorder = new MediaRecorder(stream);
+        var chunks = [];
+        recorder.ondataavailable = function (event) { if (event.data && event.data.size) chunks.push(event.data); };
+        var stopped = new Promise(function (resolve) { recorder.onstop = resolve; });
+        recorder.start();
+        showBanner("Recording narration. Speak the script, then wait for the recording to stop.", true);
+        await new Promise(function (resolve) { setTimeout(resolve, 8000); });
+        recorder.stop();
+        await stopped;
+        stream.getTracks().forEach(function (track) { track.stop(); });
+        recordedNarrationBlob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+        showBanner("Narration recorded. Check the consent box, then save the recording.", true);
+      } catch (err) {
+        showBanner("Microphone access was not granted. Upload an audio file instead.", false);
+      } finally {
+        recordNarrationButton.disabled = false;
+      }
+    });
+  }
+
+  var saveNarrationButton = $("save-owner-narration");
+  if (saveNarrationButton) {
+    saveNarrationButton.addEventListener("click", async function () {
+      if (!activeProjectId) {
+        showBanner("Select a project before saving narration.", false);
+        return;
+      }
+      var consent = $("owner-narration-consent");
+      if (!consent || !consent.checked) {
+        showBanner("Consent is required before a recording can be saved.", false);
+        return;
+      }
+      var fileInput = $("owner-narration-file");
+      var file = recordedNarrationBlob || (fileInput && fileInput.files && fileInput.files[0]);
+      if (!file) {
+        showBanner("Record narration or choose an audio file.", false);
+        return;
+      }
+      var form = new FormData();
+      form.append("file", file, file.name || "owner-narration.webm");
+      form.append("script", ($("owner-narration-script") && $("owner-narration-script").value) || "");
+      form.append("consent", "true");
+      form.append("speaker_role", "owner");
+      saveNarrationButton.disabled = true;
+      try {
+        var saved = await uploadStudioForm(
+          "/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/natural-performance/narration",
+          form
+        );
+        renderOutput(saved);
+        showBanner("Consented narration saved privately. Commercial approval stays off.", true);
+      } catch (err) {
+        showBanner(err.message || "Could not save narration.", false);
+      } finally {
+        saveNarrationButton.disabled = false;
+      }
+    });
+  }
+
+  var saveReferenceButton = $("save-full-body-reference");
+  if (saveReferenceButton) {
+    saveReferenceButton.addEventListener("click", async function () {
+      if (!activeProjectId) {
+        showBanner("Select a project before saving a full-body reference.", false);
+        return;
+      }
+      var fileInput = $("full-body-reference-file");
+      var file = fileInput && fileInput.files && fileInput.files[0];
+      if (!file) {
+        showBanner("Choose a full-body still.", false);
+        return;
+      }
+      var form = new FormData();
+      form.append("file", file, file.name || "full-body.png");
+      form.append("feet_visible", ($("full-body-feet") && $("full-body-feet").checked) ? "true" : "false");
+      form.append("full_body_visible", ($("full-body-visible") && $("full-body-visible").checked) ? "true" : "false");
+      form.append("identity_matches", ($("full-body-identity") && $("full-body-identity").checked) ? "true" : "false");
+      saveReferenceButton.disabled = true;
+      try {
+        var saved = await uploadStudioForm(
+          "/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/natural-performance/full-body-reference",
+          form
+        );
+        renderOutput(saved);
+        showBanner("Full-body reference saved for review. Paid motion was not started.", true);
+      } catch (err) {
+        showBanner(err.message || "Could not save the full-body reference.", false);
+      } finally {
+        saveReferenceButton.disabled = false;
+      }
+    });
+  }
+
+  var loadPerformanceButton = $("load-natural-performance");
+  if (loadPerformanceButton) {
+    loadPerformanceButton.addEventListener("click", async function () {
+      loadPerformanceButton.disabled = true;
+      try {
+        var status = await api("/api/nova/creative/natural-performance/status");
+        var node = $("natural-performance-status");
+        if (node) {
+          var quote = status.five_second_quote || {};
+          node.textContent = "Commercial remains rejected. Five-second walking-and-talking test accepted: no. Quoted test cost: $" +
+            String(quote.total_usd || "unavailable") + ". Confirmed balance: $" + String(quote.balance_usd || "unverified") + ".";
+        }
+        renderOutput(status);
+      } catch (err) {
+        showBanner(err.message || "Could not load acceptance status.", false);
+      } finally {
+        loadPerformanceButton.disabled = false;
+      }
+    });
+  }
+
   boot();
 })();
 

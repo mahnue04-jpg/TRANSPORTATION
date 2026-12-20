@@ -29,7 +29,7 @@ def test_authenticated_style_quote_uses_stage_cap(monkeypatch):
     assert quote["combined_usd"] <= MOTION_STAGE_CAP_USD
     plan = prepare_commercial_30s(photoreal_reference="photoreal_still_1", spent_usd=1.421, probe=probe)
     assert plan["execute"] is False
-    assert plan["blocked_until"] == "owner_visual_approval_of_5s_motion"
+    assert plan["blocked_until"] == "owner_visual_approval_of_5s_walking_and_talking"
     assert len(plan["segments"]) == 6
 
 

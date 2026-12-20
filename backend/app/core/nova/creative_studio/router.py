@@ -200,6 +200,12 @@ def _owner_emails() -> set[str]:
     return owners
 
 
+def _natural_performance_record() -> dict[str, Any]:
+    from app.core.nova.creative_studio.natural_performance import current_acceptance_record
+
+    return current_acceptance_record()
+
+
 def _require_owner(user: UserContext) -> None:
     """Owner emails and the in-process test suite may use production tools.
 
@@ -609,6 +615,7 @@ def creative_enterprise_status_endpoint(
         "sandbox": True,
         "production_cost_report": cost,
         "visual_production": get_service(db).visual_production_status(),
+        "natural_performance_acceptance": _natural_performance_record(),
         "stripe_live_authorized": False,
         "external_publishing_authorized": False,
     }
@@ -2397,6 +2404,117 @@ def assemble_final_promo(
         "queued_at": queued_at,
         "already_running": already_running,
     }
+
+
+@router.get("/natural-performance/status")
+def natural_performance_status(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    """Offline production sequence and acceptance holds. No generation."""
+    _require_owner(user)
+    from app.core.nova.creative_studio.natural_performance import current_acceptance_record, five_second_acceptance_quote
+
+    record = current_acceptance_record()
+    record["five_second_quote"] = five_second_acceptance_quote()
+    from app.core.nova.creative_studio.creative_ops_report import store_creative_ops_report
+
+    store_creative_ops_report(user.organization_id, record)
+    return record
+
+
+class DialoguePlanIn(BaseModel):
+    characters: list[dict[str, Any]] = Field(default_factory=list)
+    timeline: list[dict[str, Any]] = Field(default_factory=list)
+
+
+@router.post("/natural-performance/dialogue-plan")
+def natural_performance_dialogue_plan(
+    payload: DialoguePlanIn,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    """Check a two-character conversation plan. Does not generate voices or video."""
+    _require_owner(user)
+    from app.core.nova.creative_studio.natural_performance import dialogue_turn_plan
+
+    return dialogue_turn_plan(payload.model_dump())
+
+
+@router.post("/projects/{project_id}/natural-performance/narration")
+async def upload_owner_narration(
+    project_id: str,
+    file: UploadFile = File(...),
+    script: str = Form(...),
+    consent: str = Form("false"),
+    speaker_role: str = Form("owner"),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        payload = await file.read(20 * 1024 * 1024 + 1)
+        return get_service(db).save_owner_narration(
+            user.user_id,
+            project_id,
+            data=payload,
+            filename=file.filename or "narration.webm",
+            content_type=file.content_type or "application/octet-stream",
+            script=script,
+            consent=str(consent).strip().lower() in {"1", "true", "yes", "on"},
+            speaker_role=speaker_role,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/natural-performance/full-body-reference")
+async def upload_full_body_reference(
+    project_id: str,
+    file: UploadFile = File(...),
+    feet_visible: str = Form("false"),
+    full_body_visible: str = Form("false"),
+    identity_matches: str = Form("false"),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    truthy = {"1", "true", "yes", "on"}
+    try:
+        payload = await file.read(15 * 1024 * 1024 + 1)
+        return get_service(db).save_full_body_reference(
+            user.user_id,
+            project_id,
+            data=payload,
+            filename=file.filename or "full-body.png",
+            feet_visible=str(feet_visible).strip().lower() in truthy,
+            full_body_visible=str(full_body_visible).strip().lower() in truthy,
+            identity_matches=str(identity_matches).strip().lower() in truthy,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+class PerformanceVerifyIn(BaseModel):
+    asset_id: str = Field(min_length=1, max_length=80)
+    script: str | None = Field(default=None, max_length=4000)
+
+
+@router.post("/projects/{project_id}/natural-performance/verify")
+def verify_natural_performance(
+    project_id: str,
+    payload: PerformanceVerifyIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        return get_service(db).verify_natural_performance(
+            user.user_id, project_id, payload.asset_id, script=payload.script
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
 
 
 @router.post("/projects/{project_id}/export")

@@ -3297,6 +3297,12 @@ class CreativeStudioService(ShortDramaMixin):
             and bool(readiness.get("fal_key_present"))
             and budget.get("allowed") is True
         )
+        from app.core.nova.creative_studio.natural_performance import (
+            current_acceptance_record,
+            thirty_second_generation_allowed,
+        )
+
+        acceptance = current_acceptance_record()
         if dry_run or not live_ok:
             return {
                 "status": "BLOCKED" if not live_ok else "DRY_RUN",
@@ -3311,7 +3317,16 @@ class CreativeStudioService(ShortDramaMixin):
                 "purchases_credits": False,
                 "publish": False,
                 "minimum_additional_credit_usd_if_unfunded": estimated,
+                "five_second_walking_talking_accepted": False,
+                "thirty_second_commercial_blocked": True,
+                "acceptance": acceptance,
             }
+        if not thirty_second_generation_allowed(acceptance):
+            raise CreativeStudioError(
+                "FIVE_SECOND_ACCEPTANCE_REQUIRED",
+                "Generate and owner-approve one five-second walking-and-talking test before a 30-second commercial.",
+                http_status=422,
+            )
 
         presenter_image = None
         if presenter_image_path:
@@ -4823,6 +4838,155 @@ class CreativeStudioService(ShortDramaMixin):
         self._finish_job(job, status="GENERATED", message="Export package ready for download.", asset_ids=[asset.id])
         return {"job": job.as_dict(), "export": exported, "asset": asset.as_dict()}
 
+    def save_owner_narration(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        data: bytes,
+        filename: str,
+        content_type: str,
+        script: str,
+        consent: bool,
+        speaker_role: str = "owner",
+    ) -> dict[str, Any]:
+        from app.core.nova.creative_studio.natural_performance import (
+            narration_consent_metadata,
+            narration_pace_plan,
+            verify_narration_audio,
+        )
+        from app.core.nova.creative_studio.pipeline_verify import _ffmpeg_bin
+
+        self._project_or_404(owner_id, project_id)
+        if consent is not True:
+            raise CreativeStudioError(
+                "NARRATION_CONSENT_REQUIRED",
+                "Recorded narration stays blocked until the speaker consents to commercial use.",
+                http_status=422,
+            )
+        if not data:
+            raise CreativeStudioError("EMPTY_UPLOAD", "The narration recording was empty.", http_status=422)
+        if len(data) > 20 * 1024 * 1024:
+            raise CreativeStudioError("UPLOAD_TOO_LARGE", "Narration recordings must be 20 MB or smaller.", http_status=422)
+        suffix = Path(filename or "").suffix.lower()
+        if suffix not in {".wav", ".mp3", ".m4a", ".webm", ".ogg"}:
+            raise CreativeStudioError("INVALID_AUDIO", "Upload a WAV, MP3, M4A, WEBM, or OGG narration recording.", http_status=422)
+        root, prefix = _creative_media_root_and_prefix()
+        root.mkdir(parents=True, exist_ok=True)
+        token = new_id("narr").split("_", 1)[-1]
+        source = root / f"nova-owner-narration-{token}{suffix}"
+        source.write_bytes(data)
+        stored = source
+        if suffix in {".webm", ".ogg"}:
+            wav = root / f"nova-owner-narration-{token}.wav"
+            run = __import__("subprocess").run(
+                [_ffmpeg_bin(), "-y", "-i", str(source), "-ac", "1", "-ar", "24000", str(wav)],
+                check=False,
+                capture_output=True,
+                timeout=40,
+            )
+            if run.returncode != 0 or not wav.is_file():
+                raise CreativeStudioError("AUDIO_DECODE_FAILED", "The narration recording could not be decoded.", http_status=422)
+            stored = wav
+        checks = verify_narration_audio(stored, script)
+        metadata = narration_consent_metadata(consent=True, speaker_role=speaker_role, script=script)
+        metadata.update({
+            "sha256": hashlib.sha256(stored.read_bytes()).hexdigest(),
+            "audio_checks": checks,
+            "pace_plan": narration_pace_plan(script),
+            "preview_only": True,
+            "content_type": content_type,
+        })
+        asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="audio",
+            title="Owner-recorded narration",
+            content="Owner-recorded narration with consent. Not commercial approval.",
+            status="GENERATED",
+            metadata=metadata,
+            url=f"{prefix}/{stored.name}",
+        )
+        return {
+            "asset": asset.as_dict(),
+            "audio_checks": checks,
+            "narration_rights": metadata["narration_rights"],
+            "commercial_approved": False,
+            "paid_generation": False,
+        }
+
+    def save_full_body_reference(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        data: bytes,
+        filename: str,
+        feet_visible: bool,
+        full_body_visible: bool,
+        identity_matches: bool,
+    ) -> dict[str, Any]:
+        from app.core.nova.creative_studio.natural_performance import inspect_reference_image
+
+        self._project_or_404(owner_id, project_id)
+        if not (feet_visible and full_body_visible and identity_matches):
+            raise CreativeStudioError(
+                "FULL_BODY_ATTESTATION_REQUIRED",
+                "Confirm the still shows the approved face, full body, and both feet.",
+                http_status=422,
+            )
+        if not data or len(data) > 15 * 1024 * 1024:
+            raise CreativeStudioError("INVALID_REFERENCE", "Upload a full-body reference image of 15 MB or smaller.", http_status=422)
+        inspected = inspect_reference_image(data, filename)
+        if not inspected.get("ok"):
+            raise CreativeStudioError("FULL_BODY_REFERENCE_REJECTED", str(inspected.get("reason") or "Reference rejected."), http_status=422)
+        suffix = Path(filename or "").suffix.lower() or ".png"
+        if suffix not in {".png", ".jpg", ".jpeg", ".webp"}:
+            raise CreativeStudioError("INVALID_REFERENCE", "Upload a PNG, JPEG, or WEBP full-body still.", http_status=422)
+        root, prefix = _creative_media_root_and_prefix()
+        root.mkdir(parents=True, exist_ok=True)
+        dest = root / f"nova-full-body-reference-{new_id('still').split('_', 1)[-1]}{suffix}"
+        dest.write_bytes(data)
+        asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="image",
+            title="Full-body presenter reference",
+            content="Owner-attested full-body reference. Motion generation still requires separate approval.",
+            status="GENERATED",
+            metadata={
+                "full_body_reference": True,
+                "feet_visible": True,
+                "identity_matches_approved_presenter": True,
+                "sha256": inspected["sha256"],
+                "width": inspected["width"],
+                "height": inspected["height"],
+                "owner_visual_review": "pending",
+                "paid_generation": False,
+                "commercial_approval": False,
+            },
+            url=f"{prefix}/{dest.name}",
+        )
+        return {"asset": asset.as_dict(), "inspection": inspected, "paid_generation": False, "commercial_approved": False}
+
+    def verify_natural_performance(self, owner_id: str, project_id: str, asset_id: str, script: str | None = None) -> dict[str, Any]:
+        from app.core.nova.creative_studio.natural_performance import verify_performance_clip
+
+        asset = next((row for row in self.store.list_assets(project_id, owner_id) if row.id == asset_id), None)
+        if asset is None:
+            raise CreativeStudioError("ASSET_NOT_FOUND", "Asset was not found.", http_status=404)
+        path = _resolve_creative_media_url(asset.url)
+        if path is None or not path.is_file():
+            raise CreativeStudioError("MEDIA_MISSING", "The private media file is unavailable.", http_status=404)
+        return {
+            "asset_id": asset_id,
+            "checks": verify_performance_clip(path, script=script),
+            "commercial_approved": False,
+            "paid_generation": False,
+        }
+
+
+
 
 def _download_filename(title: str, suffix: str, *, captions: bool = False) -> str:
     cleaned = []
@@ -4832,6 +4996,7 @@ def _download_filename(title: str, suffix: str, *, captions: bool = False) -> st
     if captions:
         return stem + "-captions.srt"
     return stem + (suffix if suffix.startswith(".") else "")
+
 
 
 def get_service(db=None) -> CreativeStudioService:
