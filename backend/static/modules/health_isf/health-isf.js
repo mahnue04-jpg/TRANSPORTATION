@@ -5019,6 +5019,52 @@
     ].join("");
   }
 
+  function renderNovaGrowthEnterpriseStrip(enterprise) {
+    const growth = enterprise && enterprise.nova_growth && typeof enterprise.nova_growth === "object"
+      ? enterprise.nova_growth
+      : null;
+    if (!growth) {
+      return [
+        '<section class="enterprise-panel-block" id="nova-growth-enterprise-strip">',
+        '<h4>AMICOR Growth Agent · Enterprise operations</h4>',
+        '<p class="health-summary">Growth status is not present on this enterprise snapshot yet.</p>',
+        '</section>',
+      ].join('');
+    }
+    const ops = growth.operations && typeof growth.operations === "object" ? growth.operations : {};
+    const linked = !!(growth.operations_linked && growth.bidirectional);
+    const genuine = growth.genuine_prospects != null ? growth.genuine_prospects : ops.genuine_prospects;
+    const qualified = growth.qualified_buyers != null ? growth.qualified_buyers : ops.qualified_buyers;
+    const followups = growth.followups_queued != null ? growth.followups_queued : ops.followups_queued;
+    const runs = growth.autonomous_runs != null ? growth.autonomous_runs : ops.autonomous_runs;
+    const schedules = Array.isArray(growth.schedules) ? growth.schedules : (Array.isArray(ops.schedules) ? ops.schedules : []);
+    const scheduleLabel = schedules.length
+      ? schedules.map(function (row) {
+          return String(row.window_kind || 'window') + ' next ' + String(row.next_due_at || 'unverified');
+        }).join(' · ')
+      : 'unverified';
+    function shown(value) {
+      return value == null || value === '' ? 'unverified' : formatNumber(value);
+    }
+    return [
+      '<section class="enterprise-panel-block" id="nova-growth-enterprise-strip">',
+      '<h4>AMICOR Growth Agent · Enterprise operations</h4>',
+      '<div class="enterprise-inline-grid">',
+      MetricCard('Link', linked ? 'bidirectional' : 'pending', 'Stored Growth S2S ops report only; missing reports stay unverified', linked ? 'ok' : 'warn'),
+      MetricCard('Genuine prospects', shown(genuine), 'From the last authenticated Growth ops snapshot', linked ? 'ok' : 'warn'),
+      MetricCard('Qualified buyers', shown(qualified), 'From the last authenticated Growth ops snapshot', linked ? 'ok' : 'warn'),
+      MetricCard('Queued follow-ups', shown(followups), 'Queued, not sent; automatic outreach stays off', 'ok'),
+      MetricCard('Two-hour runs', shown(runs), 'Durable scheduler run count from Growth', linked ? 'ok' : 'warn'),
+      MetricCard('LIVE flag', growth.stripe_live_authorized ? 'authorized' : 'off', 'Authorization echo only; this strip never charges', 'ok'),
+      MetricCard('Payment execution', 'off', 'Payment execution stays disabled until separately authorized', 'ok'),
+      MetricCard('Outreach', 'off', 'Automatic outreach stays refused', 'ok'),
+      '</div>',
+      '<p class="health-summary">Ops received: ' + escapeHtml(String(growth.operations_received_at || 'unverified')) +
+        '. Scheduler: ' + escapeHtml(scheduleLabel) + '.</p>',
+      '</section>',
+    ].join('');
+  }
+
   function renderNovaCreativeEnterpriseStrip(enterprise) {
     const creative = enterprise && enterprise.nova_creative && typeof enterprise.nova_creative === "object"
       ? enterprise.nova_creative
@@ -5224,6 +5270,7 @@
       (!enterpriseReady ? '<p class="health-summary">Enterprise dashboard adjunct metrics are unavailable for this refresh window. Core dispatch KPIs are rendered from the local operations snapshot only.</p>' : ''),
       '<p class="health-summary">' + escapeHtml(operationalSummary) + '</p>',
       '</section>',
+      renderNovaGrowthEnterpriseStrip(enterpriseReady ? enterprise : {}),
       renderNovaCreativeEnterpriseStrip(enterpriseReady ? enterprise : {}),
       '</div>',
       '<div class="health-flow-board">',
