@@ -384,10 +384,14 @@ def test_default_commercial_script_keeps_duration_beats():
     spoken = _commercial_beats(30, {"script": "Owners review drafts. Follow-ups stay private."})
     assert spoken[0] == "Owners review drafts."
     assert spoken[1] == "Follow-ups stay private."
+    domain = _commercial_beats(15, {"script": "Review the draft. Visit getamicor.com today."})
+    assert domain[0] == "Review the draft."
+    assert domain[1] == "Visit getamicor.com today."
+    assert domain[-1] != "Visit getamicor.com."
 
 
 def test_editing_rejects_video_outside_the_project():
-    from app.core.nova.creative_studio.production_platform import _PROJECTS, _LOCK
+    from app.core.nova.creative_studio.production_platform import _PROJECTS, _LOCK, _persist_locked
 
     project = create_workspace_project("owner-a", division="editing", title="Escape")
     with _LOCK:
@@ -395,6 +399,7 @@ def test_editing_rejects_video_outside_the_project():
             {"id": "aud", "kind": "audio", "filename": "../outside.wav", "label": "narration"},
             {"id": "vid", "kind": "video", "filename": "../outside.mp4", "label": "preview"},
         ]
+        _persist_locked()
     with pytest.raises(ValueError, match="outside|stored"):
         submit_workspace_job(
             "owner-a",
@@ -443,6 +448,7 @@ def test_interrupted_job_can_be_listed_and_resumed():
     )
     again = resume_workspace_job("owner-a", job["id"])
     assert again["id"] != other["id"]
+    assert again["id"] == resumed["id"]
 
 
 def test_commercial_durations_stay_preview_only_and_preserve_fifteen_second_file():
@@ -482,7 +488,7 @@ def test_editing_assembles_stored_preview_without_claiming_performance():
     )
     assert produced["result"]["preview_asset"]["sha256"]
     edit_project = create_workspace_project("owner-a", division="editing", title="Edit")
-    from app.core.nova.creative_studio.production_platform import _PROJECTS, _LOCK, platform_root
+    from app.core.nova.creative_studio.production_platform import _PROJECTS, _LOCK, _persist_locked, platform_root
     import shutil
 
     source = platform_root() / "projects" / project["id"]
@@ -495,6 +501,7 @@ def test_editing_assembles_stored_preview_without_claiming_performance():
     with _LOCK:
         live = _PROJECTS[edit_project["id"]]
         live["assets"] = source_assets
+        _persist_locked()
     assembled = submit_workspace_job(
         "owner-a",
         edit_project["id"],

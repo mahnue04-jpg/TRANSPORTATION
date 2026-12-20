@@ -9,9 +9,11 @@ separately authorized. Spoken text-to-speech is not singing.
 from __future__ import annotations
 
 import contextvars
+import fcntl
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -79,6 +81,7 @@ FEMALE_VOICE = "en_US-ljspeech-medium"
 MALE_VOICE = "en_US-norman-medium"
 
 _LOCK = threading.RLock()
+_PERSIST_ON_LOAD = True
 _PROJECTS: dict[str, dict[str, Any]] = {}
 _JOBS: dict[str, dict[str, Any]] = {}
 _IDEMPOTENCY: dict[str, str] = {}
@@ -101,6 +104,55 @@ def platform_root() -> Path:
 
 def _store_path() -> Path:
     return platform_root() / "workspace.json"
+
+
+def _workspace_lock_path() -> Path:
+    root = platform_root()
+    root.mkdir(parents=True, exist_ok=True)
+    return root / "workspace.lock"
+
+
+_FILE_GUARD = threading.local()
+
+
+class _WorkspaceFileLock:
+    """Serialize workspace.json writers across processes and threads."""
+
+    def __enter__(self) -> "_WorkspaceFileLock":
+        depth = int(getattr(_FILE_GUARD, "depth", 0) or 0)
+        if depth:
+            _FILE_GUARD.depth = depth + 1
+            return self
+        handle = open(_workspace_lock_path(), "a+", encoding="utf-8")
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        _FILE_GUARD.handle = handle
+        _FILE_GUARD.depth = 1
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        depth = int(getattr(_FILE_GUARD, "depth", 1) or 1) - 1
+        _FILE_GUARD.depth = depth
+        if depth:
+            return
+        handle = getattr(_FILE_GUARD, "handle", None)
+        _FILE_GUARD.handle = None
+        if handle is not None:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            handle.close()
+
+
+def _reload_workspace_locked(*, persist: bool) -> None:
+    global _LOADED, _PERSIST_ON_LOAD
+    _PROJECTS.clear()
+    _JOBS.clear()
+    _IDEMPOTENCY.clear()
+    _LOADED = False
+    previous = _PERSIST_ON_LOAD
+    _PERSIST_ON_LOAD = persist
+    try:
+        _load_locked()
+    finally:
+        _PERSIST_ON_LOAD = previous
 
 
 def _persist_locked() -> None:
@@ -166,7 +218,7 @@ def _interrupt_stale_jobs_locked() -> None:
             else:
                 _IDEMPOTENCY[key] = match["id"]
             changed = True
-    if changed and _store_path().parent.exists():
+    if changed and _store_path().parent.exists() and _PERSIST_ON_LOAD:
         _persist_locked()
 
 
@@ -373,14 +425,18 @@ def _project_dir(project_id: str) -> Path:
     return path
 
 
-def _commit_staged_project(project_id: str, staged: Path) -> None:
+def _commit_staged_project(project_id: str, staged: Path, unchanged: dict[str, str]) -> None:
     dest = platform_root() / "projects" / project_id
     dest.mkdir(parents=True, exist_ok=True)
     if not staged.is_dir():
         return
     for item in staged.iterdir():
-        if item.is_file():
-            shutil.copy2(item, dest / item.name)
+        if not item.is_file():
+            continue
+        digest = _sha256(item)
+        if unchanged.get(item.name) == digest:
+            continue
+        shutil.copy2(item, dest / item.name)
     shutil.rmtree(staged, ignore_errors=True)
 
 
@@ -1343,7 +1399,7 @@ def _commercial_beats(duration_seconds: int, body: dict[str, Any]) -> list[str]:
     if normalized == default_bits or (not lines and script == _DEFAULT_COMMERCIAL_SCRIPT):
         lines = []
     elif len(lines) < 2 and script and script != _DEFAULT_COMMERCIAL_SCRIPT:
-        lines = [part.strip() + "." for part in script.replace("?", ".").replace("!", ".").split(".") if part.strip()]
+        lines = [part.strip() for part in re.split(r"(?<=[.!?])\s+", script) if part.strip()]
     if len(lines) >= 2:
         if not any("getamicor.com" in line.lower() for line in lines):
             lines.append("Visit getamicor.com.")
@@ -1504,6 +1560,60 @@ def produce_division_work(project: dict[str, Any], division: str, payload: dict[
     return plan_division_work(division, body)
 
 
+def _claim_workspace_job(
+    owner_id: str,
+    project_id: str,
+    *,
+    key: str,
+    job_kind: str,
+    body: dict[str, Any],
+    idempotency_key: str,
+) -> dict[str, Any]:
+    global _LOADED
+    with _LOCK:
+        _PROJECTS.clear()
+        _JOBS.clear()
+        _IDEMPOTENCY.clear()
+        _LOADED = False
+        _load_locked()
+        existing_id = _IDEMPOTENCY.get(key)
+        if existing_id and existing_id in _JOBS and _JOBS[existing_id].get("status") == "completed":
+            duplicate = json.loads(json.dumps(_JOBS[existing_id]))
+            duplicate["duplicate"] = True
+            return duplicate
+        if existing_id == "pending" or (existing_id in _JOBS and _JOBS[existing_id].get("status") == "running"):
+            waiter = _PENDING.get(key)
+            if waiter is not None:
+                return {"_wait": "local", "event": waiter}
+            running_id = existing_id if existing_id in _JOBS else None
+            if running_id is None:
+                raise ValueError("This production request is already running.")
+            return {"_wait": "foreign", "job_id": running_id}
+        if existing_id and existing_id in _JOBS and _JOBS[existing_id].get("status") in {"failed", "cancelled", "interrupted"}:
+            duplicate = json.loads(json.dumps(_JOBS[existing_id]))
+            duplicate["duplicate"] = True
+            return duplicate
+        job_id = uuid.uuid4().hex
+        _IDEMPOTENCY[key] = "pending"
+        _PENDING[key] = threading.Event()
+        _JOBS[job_id] = {
+            "id": job_id,
+            "owner_id": str(owner_id),
+            "project_id": project_id,
+            "division": _PROJECTS[project_id]["division"],
+            "kind": job_kind,
+            "status": "running",
+            "worker_pid": os.getpid(),
+            "idempotency_key": idempotency_key,
+            "payload": body,
+            "duplicate": False,
+            "paid_generation": False,
+            "created_at": _now(),
+        }
+        _persist_locked()
+        return {"_wait": "start", "job_id": job_id}
+
+
 def submit_workspace_job(
     owner_id: str,
     project_id: str,
@@ -1525,55 +1635,29 @@ def submit_workspace_job(
     waiter: threading.Event | None = None
     foreign_id: str | None = None
     job_id = ""
-    with _LOCK:
-        _load_locked()
-        existing_id = _IDEMPOTENCY.get(key)
-        if existing_id and existing_id in _JOBS and _JOBS[existing_id].get("status") == "completed":
-            duplicate = json.loads(json.dumps(_JOBS[existing_id]))
-            duplicate["duplicate"] = True
-            return duplicate
-        if existing_id == "pending" or (existing_id in _JOBS and _JOBS[existing_id].get("status") == "running"):
-            waiter = _PENDING.get(key)
-            if waiter is None:
-                foreign_id = existing_id if existing_id in _JOBS else None
-                if foreign_id is None:
-                    raise ValueError("This production request is already running.")
-            else:
-                foreign_id = None
-        elif existing_id and existing_id in _JOBS and _JOBS[existing_id].get("status") in {"failed", "cancelled", "interrupted"}:
-            duplicate = json.loads(json.dumps(_JOBS[existing_id]))
-            duplicate["duplicate"] = True
-            return duplicate
-        else:
-            job_id = uuid.uuid4().hex
-            _IDEMPOTENCY[key] = "pending"
-            _PENDING[key] = threading.Event()
-            _JOBS[job_id] = {
-                "id": job_id,
-                "owner_id": str(owner_id),
-                "project_id": project_id,
-                "division": project["division"],
-                "kind": job_kind,
-                "status": "running",
-                "worker_pid": os.getpid(),
-                "idempotency_key": idempotency_key,
-                "payload": body,
-                "duplicate": False,
-                "paid_generation": False,
-                "created_at": _now(),
-            }
-            _persist_locked()
+    with _WorkspaceFileLock():
+        early = _claim_workspace_job(
+            owner_id,
+            project_id,
+            key=key,
+            job_kind=job_kind,
+            body=body,
+            idempotency_key=idempotency_key,
+        )
+    if early.get("_wait") == "foreign":
+        foreign_id = str(early["job_id"])
+    elif early.get("_wait") == "local":
+        waiter = early["event"]
+    elif early.get("_wait") == "start":
+        job_id = str(early["job_id"])
+    else:
+        return early
     if foreign_id is not None:
         deadline = time.time() + 900
         while time.time() < deadline:
             time.sleep(0.25)
             with _LOCK:
-                global _LOADED
-                _PROJECTS.clear()
-                _JOBS.clear()
-                _IDEMPOTENCY.clear()
-                _LOADED = False
-                _load_locked()
+                _reload_workspace_locked(persist=False)
                 current = _JOBS.get(foreign_id)
                 if current and current.get("status") != "running":
                     duplicate = json.loads(json.dumps(current))
@@ -1582,9 +1666,10 @@ def submit_workspace_job(
         raise ValueError("This production request is already running.")
     if waiter is not None:
         waiter.wait(timeout=900)
-        with _LOCK:
-            _load_locked()
-            finished_id = _IDEMPOTENCY.get(key)
+        with _WorkspaceFileLock():
+            with _LOCK:
+                _reload_workspace_locked(persist=False)
+                finished_id = _IDEMPOTENCY.get(key)
             if finished_id == "pending":
                 finished_id = next((job["id"] for job in _JOBS.values() if job.get("idempotency_key") == idempotency_key and job.get("project_id") == project_id and job.get("owner_id") == str(owner_id)), None)
             if finished_id and finished_id in _JOBS:
@@ -1593,12 +1678,13 @@ def submit_workspace_job(
                 return duplicate
         raise ValueError("This production request is already running.")
     try:
-        with _LOCK:
-            _load_locked()
-            live_job = _JOBS.get(job_id) or {}
-            if live_job.get("status") == "cancelled":
-                raise ValueError("This production request was cancelled.")
-            working = json.loads(json.dumps(_PROJECTS[project_id]))
+        with _WorkspaceFileLock():
+            with _LOCK:
+                _reload_workspace_locked(persist=True)
+                live_job = _JOBS.get(job_id) or {}
+                if live_job.get("status") == "cancelled":
+                    raise ValueError("This production request was cancelled.")
+                working = json.loads(json.dumps(_PROJECTS[project_id]))
             start_asset_ids = {str(row.get("id")) for row in working.get("assets") or []}
             start_script = working.get("script")
             start_storyboard = json.loads(json.dumps(working.get("storyboard") or []))
@@ -1606,11 +1692,13 @@ def submit_workspace_job(
         if job_kind == "produce":
             staged = platform_root() / "staging" / job_id
             source = platform_root() / "projects" / project_id
+            unchanged: dict[str, str] = {}
             if source.is_dir():
                 staged.mkdir(parents=True, exist_ok=True)
                 for item in source.iterdir():
                     if item.is_file():
                         shutil.copy2(item, staged / item.name)
+                        unchanged[item.name] = _sha256(item)
             token = _RENDER_DIR.set(staged)
             try:
                 result = produce_division_work(working, working["division"], body)
@@ -1619,103 +1707,107 @@ def submit_workspace_job(
                 raise
             finally:
                 _RENDER_DIR.reset(token)
-            with _LOCK:
-                _load_locked()
-                job = _JOBS.get(job_id)
-                if job is None:
-                    shutil.rmtree(staged, ignore_errors=True)
-                    raise ValueError("This production request is no longer available.")
-                if job.get("status") == "cancelled":
-                    shutil.rmtree(staged, ignore_errors=True)
-                    project_snapshot = json.loads(json.dumps(_PROJECTS.get(project_id) or working))
-                else:
-                    _commit_staged_project(project_id, staged)
-                    live = _PROJECTS[project_id]
-                    if working.get("script") != start_script:
-                        live["script"] = working.get("script")
-                    if working.get("storyboard") != start_storyboard:
-                        live["storyboard"] = working.get("storyboard")
-                    if working.get("characters") != start_characters:
-                        live["characters"] = working.get("characters")
-                    live_ids = {str(row.get("id")) for row in live.get("assets") or []}
-                    for asset in working.get("assets") or []:
-                        if str(asset.get("id")) not in start_asset_ids and str(asset.get("id")) not in live_ids:
-                            live.setdefault("assets", []).append(asset)
-                    live["status"] = "produced_offline"
-                    live["updated_at"] = _now()
-                    project_snapshot = json.loads(json.dumps(live))
-                    _persist_locked()
+            with _WorkspaceFileLock():
+                with _LOCK:
+                    _reload_workspace_locked(persist=True)
+                    job = _JOBS.get(job_id)
+                    if job is None:
+                        shutil.rmtree(staged, ignore_errors=True)
+                        raise ValueError("This production request is no longer available.")
+                    if job.get("status") == "cancelled":
+                        shutil.rmtree(staged, ignore_errors=True)
+                        project_snapshot = json.loads(json.dumps(_PROJECTS.get(project_id) or working))
+                    else:
+                        _commit_staged_project(project_id, staged, unchanged)
+                        live = _PROJECTS[project_id]
+                        if working.get("script") != start_script:
+                            live["script"] = working.get("script")
+                        if working.get("storyboard") != start_storyboard:
+                            live["storyboard"] = working.get("storyboard")
+                        if working.get("characters") != start_characters:
+                            live["characters"] = working.get("characters")
+                        live_ids = {str(row.get("id")) for row in live.get("assets") or []}
+                        for asset in working.get("assets") or []:
+                            if str(asset.get("id")) not in start_asset_ids and str(asset.get("id")) not in live_ids:
+                                live.setdefault("assets", []).append(asset)
+                        live["status"] = "produced_offline"
+                        live["updated_at"] = _now()
+                        project_snapshot = json.loads(json.dumps(live))
+                        _persist_locked()
         else:
             result = plan_division_work(project["division"], body)
             project_snapshot = project
     except Exception as exc:
-        with _LOCK:
-            _load_locked()
-            job = _JOBS.get(job_id)
-            if job and job.get("status") != "cancelled":
-                job["status"] = "failed"
-                job["error"] = str(exc)
-            if job is not None:
-                _IDEMPOTENCY[key] = job_id
-            elif _IDEMPOTENCY.get(key) == "pending":
-                _IDEMPOTENCY.pop(key, None)
-            event = _PENDING.pop(key, None)
-            _persist_locked()
+        with _WorkspaceFileLock():
+            with _LOCK:
+                _reload_workspace_locked(persist=True)
+                job = _JOBS.get(job_id)
+                if job and job.get("status") != "cancelled":
+                    job["status"] = "failed"
+                    job["error"] = str(exc)
+                if job is not None:
+                    _IDEMPOTENCY[key] = job_id
+                elif _IDEMPOTENCY.get(key) == "pending":
+                    _IDEMPOTENCY.pop(key, None)
+                event = _PENDING.pop(key, None)
+                _persist_locked()
         if event is not None:
             event.set()
         raise
-    with _LOCK:
-        _load_locked()
-        job = _JOBS.get(job_id)
-        if job is None:
-            event = _PENDING.pop(key, None)
-            if event is not None:
-                event.set()
-            raise ValueError("This production request is no longer available.")
-        if job.get("status") == "cancelled":
+    with _WorkspaceFileLock():
+        with _LOCK:
+            _reload_workspace_locked(persist=True)
+            job = _JOBS.get(job_id)
+            if job is None:
+                event = _PENDING.pop(key, None)
+                if event is not None:
+                    event.set()
+                raise ValueError("This production request is no longer available.")
+            if job.get("status") == "cancelled":
+                _IDEMPOTENCY[key] = job_id
+                event = _PENDING.pop(key, None)
+                _persist_locked()
+                if event is not None:
+                    event.set()
+                return json.loads(json.dumps(job))
+            job.update(
+                {
+                    "status": "completed",
+                    "result": result,
+                    "project_status": project_snapshot.get("status"),
+                    "completed_at": _now(),
+                }
+            )
             _IDEMPOTENCY[key] = job_id
+            project_record = _PROJECTS.get(project_id)
+            if project_record is not None and job_kind != "produce":
+                project_record["status"] = "planned"
+                project_record["updated_at"] = _now()
             event = _PENDING.pop(key, None)
             _persist_locked()
-            if event is not None:
-                event.set()
-            return json.loads(json.dumps(job))
-        job.update(
-            {
-                "status": "completed",
-                "result": result,
-                "project_status": project_snapshot.get("status"),
-                "completed_at": _now(),
-            }
-        )
-        _IDEMPOTENCY[key] = job_id
-        project_record = _PROJECTS.get(project_id)
-        if project_record is not None and job_kind != "produce":
-            project_record["status"] = "planned"
-            project_record["updated_at"] = _now()
-        event = _PENDING.pop(key, None)
-        _persist_locked()
-        snapshot = json.loads(json.dumps(job))
+            snapshot = json.loads(json.dumps(job))
     if event is not None:
         event.set()
     return snapshot
 
 
 def cancel_workspace_job(owner_id: str, job_id: str) -> dict[str, Any]:
-    with _LOCK:
-        _load_locked()
-        job = _JOBS.get(job_id)
-        if not job or job["owner_id"] != str(owner_id):
-            raise KeyError("Job not found.")
-        if job["status"] == "completed":
-            job["cancel_note"] = "Completed local plans stay recorded. Cancellation does not delete the project."
-        else:
-            job["status"] = "cancelled"
-            job["cancelled_at"] = _now()
-            key = f"{job['owner_id']}:{job['project_id']}:{job.get('idempotency_key')}"
-            if _IDEMPOTENCY.get(key) == "pending" and key not in _PENDING:
-                _IDEMPOTENCY[key] = job_id
-        _persist_locked()
-        return json.loads(json.dumps(job))
+    with _WorkspaceFileLock():
+        with _LOCK:
+            _reload_workspace_locked(persist=True)
+            job = _JOBS.get(job_id)
+            if not job or job["owner_id"] != str(owner_id):
+                raise KeyError("Job not found.")
+            if job["status"] == "completed":
+                job["cancel_note"] = "Completed local plans stay recorded. Cancellation does not delete the project."
+            else:
+                job["status"] = "cancelled"
+                job["cancelled_at"] = _now()
+                key = f"{job['owner_id']}:{job['project_id']}:{job.get('idempotency_key')}"
+                if _IDEMPOTENCY.get(key) == "pending" and key not in _PENDING:
+                    _IDEMPOTENCY[key] = job_id
+            _persist_locked()
+            return json.loads(json.dumps(job))
 
 
 def recover_workspace_job(owner_id: str, job_id: str) -> dict[str, Any]:
@@ -1752,7 +1844,7 @@ def resume_workspace_job(owner_id: str, job_id: str) -> dict[str, Any]:
         project_id,
         kind=kind,
         payload=payload,
-        idempotency_key=f"resume-{job_id}-{uuid.uuid4().hex[:8]}",
+        idempotency_key=f"resume-{job_id}",
         spend_ceiling_usd=0.0,
     )
     resumed["resumed"] = True

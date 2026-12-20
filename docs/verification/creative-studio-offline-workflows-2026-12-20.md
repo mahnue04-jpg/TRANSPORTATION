@@ -25,7 +25,8 @@ Commercial 15/30/60, drama, cartoon, kids, movie, music, music video, soundtrack
 
 ## Tests
 
-- Production platform and owner-preview playback: 23 passed
-- Creative Studio price, access, media containment, release security, download repair, and offline commercial: 32 passed, 1 skipped
+- Production platform: 25 passed after the domain-safe beat split, changed-file staging commit, read-only cross-process wait, and stable resume key
+- Owner preview, release security, and offline commercial: 11 passed, 1 skipped
+- Earlier broader regression set remains separate: 32 passed, 1 skipped
 
 Creative Studio customer price remains $49. Sales remain disabled. Stripe TEST values were absent, so no TEST checkout was run.
