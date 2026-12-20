@@ -15,7 +15,7 @@ Date: 2026-12-20. Times below are America/Chicago.
 
 ## CI
 
-At the start of this pass, #731 and #732 had completed with no failed checks. New commits on #731 will start a fresh CI run.
+#731 head `c86a1a34` completed 14 checks with no failures, including MoneyMaker regression, commercial revenue regression, and Work and Revenue regression. #732 completed 4 checks with no failures. Bugbot did not run because the usage limit was reached; that check is neutral, not a failure.
 
 ## Security verification
 
@@ -51,7 +51,7 @@ Live read-only evidence, not a deployment claim:
 
 - Growth ops linked and bidirectional.
 - Genuine prospects 8, qualified buyers 7, queued follow-ups 8, two-hour runs 200.
-- Last ops receipt observed: 2026-12-20 2:15 AM CT.
+- Last ops receipt observed: 2026-12-20 2:30 AM CT.
 - Automatic outreach echo: false.
 
 ## Payment and outreach gates
