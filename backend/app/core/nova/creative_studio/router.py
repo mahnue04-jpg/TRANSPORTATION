@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
@@ -777,6 +777,7 @@ def cancel_production_job(
 def download_production_asset(
     project_id: str,
     asset_id: str,
+    request: Request,
     user: UserContext = Depends(get_current_user_context),
 ) -> FileResponse:
     _require_owner(user)
@@ -791,9 +792,21 @@ def download_production_asset(
         media = "audio/wav"
     elif path.suffix.lower() == ".mp3":
         media = "audio/mpeg"
-    response = FileResponse(path, media_type=media, filename=path.name, content_disposition_type="inline")
+    elif path.suffix.lower() == ".srt":
+        media = "application/x-subrip"
+    download = str(request.query_params.get("download") or "").strip() == "1"
+    response = FileResponse(
+        path,
+        media_type=media,
+        filename=path.name if download else None,
+        content_disposition_type="attachment" if download else "inline",
+    )
+    if not download:
+        response.headers["Content-Disposition"] = "inline"
     response.headers["Cache-Control"] = "private, no-store"
+    response.headers["Accept-Ranges"] = "bytes"
     response.headers["X-Amicor-Publish-Ready"] = "false"
+    response.headers["X-Content-Type-Options"] = "nosniff"
     return response
 
 
@@ -877,7 +890,60 @@ def mint_fifteen_second_review_link(
     minted["checksum_sha256"] = FIFTEEN_SECOND_REVIEW_CHECKSUM
     minted["owner_accepted"] = False
     minted["regenerated"] = False
+    minted["playback_path"] = minted["preview_path"]
+    minted["download_path"] = minted["preview_path"] + "?download=1"
+    minted["review_page_path"] = minted["preview_path"] + "/page"
+    minted["hand_shape_owner_review_required"] = True
+    minted["lip_sync_verified"] = False
     return minted
+
+
+@webhook_router.api_route("/owner-review/{token}/page", methods=["GET", "HEAD"])
+def serve_owner_review_page(token: str) -> Response:
+    """Owner-minted iPhone review page for the preserved 15-second commercial."""
+    from fastapi.responses import HTMLResponse
+
+    from app.core.nova.creative_studio.owner_preview import verify_owner_review_token
+    from app.core.nova.creative_studio.production_platform import FIFTEEN_SECOND_REVIEW_CHECKSUM
+
+    try:
+        claims = verify_owner_review_token(token)
+    except ValueError as exc:
+        code = str(exc)
+        status = 410 if code == "PREVIEW_TOKEN_EXPIRED" else 403
+        raise HTTPException(status_code=status, detail=code) from exc
+    if str(claims.get("checksum") or "") != FIFTEEN_SECOND_REVIEW_CHECKSUM:
+        raise HTTPException(status_code=403, detail="INVALID_PREVIEW_TOKEN")
+    playback = f"/api/nova/creative/owner-review/{token}"
+    page = f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AMICOR 15-second owner review</title></head>
+<body style="font-family:sans-serif;max-width:420px;margin:1rem auto;padding:0 1rem">
+<h1>15-second owner review</h1>
+<p>Private owner review. Not accepted. Not published. Hand shape and lip sync still need owner review.</p>
+<video controls playsinline style="width:100%" src="{playback}"></video>
+<p><a href="{playback}?download=1">Download the preserved commercial</a></p>
+</body></html>"""
+    response = HTMLResponse(page)
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["X-Amicor-Publish-Ready"] = "false"
+    return response
+
+
+@router.post("/production-platform/jobs/{job_id}/resume")
+def resume_production_job(
+    job_id: str,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.production_platform import resume_workspace_job
+
+    try:
+        return resume_workspace_job(_workspace_owner(user), job_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Job not found.") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.post("/production-platform/jobs/{job_id}/recover")

@@ -76,10 +76,11 @@ GENRES = (
 FEMALE_VOICE = "en_US-ljspeech-medium"
 MALE_VOICE = "en_US-norman-medium"
 
-_LOCK = threading.Lock()
+_LOCK = threading.RLock()
 _PROJECTS: dict[str, dict[str, Any]] = {}
 _JOBS: dict[str, dict[str, Any]] = {}
 _IDEMPOTENCY: dict[str, str] = {}
+_PENDING: dict[str, threading.Event] = {}
 _LOADED = False
 
 
@@ -128,6 +129,7 @@ def reset_production_platform_for_tests() -> None:
         _PROJECTS.clear()
         _JOBS.clear()
         _IDEMPOTENCY.clear()
+        _PENDING.clear()
         root = platform_root()
         if root.exists():
             shutil.rmtree(root)
@@ -141,6 +143,7 @@ def forget_production_platform_memory() -> None:
         _PROJECTS.clear()
         _JOBS.clear()
         _IDEMPOTENCY.clear()
+        _PENDING.clear()
         _LOADED = False
 
 
@@ -152,12 +155,12 @@ def division_catalog() -> list[dict[str, Any]]:
             "status": "partial",
             "working": [
                 "Approved five-second walking-and-talking artifact",
-                "15/30/60 offline storyboards and unpaid quotes",
-                "Local narration, captions, AMICOR pronunciation, and CTA planning",
+                "15/30/60 offline storyboards, local narration, captions, and CTA planning",
+                "Duration-specific offline commercial previews that do not replace the preserved 15-second file",
                 "Narration-only rights gate",
             ],
             "preview_or_simulation": [
-                "Local 15/30/60 walking previews",
+                "Local 15/30/60 scene-card previews",
                 "Generated 15-second narration-only commercial awaiting owner review",
             ],
             "provider_dependent": ["Genuine full-length walking, gestures, and lip sync"],
@@ -249,6 +252,7 @@ def division_catalog() -> list[dict[str, Any]]:
             "status": "partial",
             "working": [
                 "Timeline plan, local audio sequence, caption files, and secure owner playback",
+                "Local assembly of stored project video, dialogue, and captions",
             ],
             "preview_or_simulation": ["Local preview exports"],
             "provider_dependent": [],
@@ -1217,6 +1221,86 @@ def _produce_music_video(project: dict[str, Any], body: dict[str, Any]) -> dict[
     }
 
 
+def _commercial_beats(duration_seconds: int, body: dict[str, Any]) -> list[str]:
+    supplied = body.get("scenes") or body.get("script") or ""
+    if isinstance(supplied, list):
+        lines = [str(item).strip() for item in supplied if str(item).strip()]
+    else:
+        lines = [line.strip() for line in str(supplied).splitlines() if line.strip()]
+    if len(lines) >= 2:
+        if not any("getamicor.com" in line.lower() for line in lines):
+            lines.append("Visit getamicor.com.")
+        return lines
+    defaults = {
+        15: [
+            "AMICOR keeps business work clear.",
+            "Owners can review each step before anything is published.",
+            "Visit getamicor.com.",
+        ],
+        30: [
+            "AMICOR keeps business work clear.",
+            "Creative review stays private until the owner accepts it.",
+            "Captions keep the AMICOR name readable.",
+            "Visit getamicor.com.",
+        ],
+        60: [
+            "AMICOR keeps business work clear.",
+            "Each commercial stays inside an owner-reviewed workspace.",
+            "Narration, captions, and the website call to action are checked together.",
+            "Paid generation stays off until the owner separately authorizes it.",
+            "The preserved review file is not replaced by this offline preview.",
+            "Visit getamicor.com.",
+        ],
+    }
+    return defaults[duration_seconds]
+
+
+def _produce_commercial(project: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+    duration = int(body.get("duration_seconds") or 15)
+    if duration not in {15, 30, 60}:
+        raise ValueError("Commercial duration must be 15, 30, or 60 seconds.")
+    lines = _commercial_beats(duration, body)
+    preview = _produce_story_division(project, {**body, "scenes": lines}, division="commercial")
+    preserved = Path("/opt/cursor/artifacts/amicor-15s-narration-only-commercial.mp4")
+    preserved_checksum = _sha256(preserved) if preserved.is_file() else None
+    return {
+        **preview,
+        "division": "commercial",
+        "duration_seconds": duration,
+        "cta": "getamicor.com",
+        "caption_keeps_brand": True,
+        "preview_only": True,
+        "rendered_performance": False,
+        "lip_sync_verified": False,
+        "natural_motion_verified": False,
+        "hand_shape_owner_review_required": True,
+        "preserved_fifteen_second_checksum": preserved_checksum,
+        "preserved_fifteen_second_replaced": False,
+        "paid_generation": False,
+    }
+
+
+def _mux_project_video(video: Path, audio: Path | None, srt: Path | None, dest: Path) -> Path:
+    command = [_ffmpeg_bin(), "-y", "-i", str(video)]
+    if audio is not None:
+        command.extend(["-i", str(audio)])
+    filters = []
+    if srt is not None and srt.is_file():
+        filters.append(f"subtitles={srt}:force_style='FontSize=22,PrimaryColour=&H00FFFFFF&,Alignment=2'")
+    if filters:
+        command.extend(["-vf", ",".join(filters)])
+    command.extend(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart"])
+    if audio is not None:
+        command.extend(["-c:a", "aac", "-shortest"])
+    else:
+        command.append("-an")
+    command.append(str(dest))
+    run = subprocess.run(command, capture_output=True, text=True, timeout=60, check=False)
+    if run.returncode != 0 or not dest.is_file():
+        raise ValueError("Editing could not assemble the stored project video.")
+    return dest
+
+
 def _produce_editing(project: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
     assets = [row for row in project.get("assets") or [] if row.get("kind") == "audio"]
     if not assets:
@@ -1235,14 +1319,24 @@ def _produce_editing(project: dict[str, Any], body: dict[str, Any]) -> dict[str,
     faded = _fade_wav(timeline, work / "edit-master-faded.wav")
     mastered = _master_wav(faded, work / "edit-master-mastered.wav")
     mp3 = _export_mp3(mastered)
+    video_assets = [row for row in project.get("assets") or [] if row.get("kind") == "video"]
+    caption_assets = [row for row in project.get("assets") or [] if row.get("kind") == "subtitle"]
+    video_asset = None
+    if video_assets:
+        video_path = work / video_assets[-1]["filename"]
+        caption_path = work / caption_assets[-1]["filename"] if caption_assets else None
+        assembled = _mux_project_video(video_path, mastered, caption_path, work / "edit-assembly.mp4")
+        video_asset = _register_asset(project, kind="video", path=assembled, label="edit-assembly")
     return {
         "division": "editing",
-        "timeline_tracks": ["dialogue", "music", "captions"],
+        "timeline_tracks": ["video", "dialogue", "music", "captions"],
         "source_assets": [row["id"] for row in assets],
         "master_asset": _register_asset(project, kind="audio", path=mastered, label="edit-master"),
         "mp3_asset": _register_asset(project, kind="audio", path=mp3, label="edit-master-mp3") if mp3 else None,
+        "video_asset": video_asset,
         "mastered": True,
-        "video_assembled": False,
+        "video_assembled": video_asset is not None,
+        "preview_only": True,
         "paid_generation": False,
     }
 
@@ -1257,7 +1351,9 @@ def produce_division_work(project: dict[str, Any], division: str, payload: dict[
         return _produce_music(project, body)
     if division == "drama":
         return _produce_drama(project, body)
-    if division in {"cartoon", "kids_movie", "movie", "commercial"}:
+    if division == "commercial":
+        return _produce_commercial(project, body)
+    if division in {"cartoon", "kids_movie", "movie"}:
         return _produce_story_division(project, body, division=division)
     if division == "music_video":
         return _produce_music_video(project, body)
@@ -1284,21 +1380,61 @@ def submit_workspace_job(
     if screening.get("decision") == BLOCK or screening.get("status") == BLOCK:
         raise ValueError("This production request is blocked by the safety screen.")
     job_kind = str(kind or "plan")
+    waiter: threading.Event | None = None
+    job_id = ""
     with _LOCK:
         _load_locked()
         existing_id = _IDEMPOTENCY.get(key)
-        if existing_id and existing_id in _JOBS:
-            return json.loads(json.dumps(_JOBS[existing_id]))
-        if existing_id == "pending":
-            raise ValueError("This production request is already running.")
-        _IDEMPOTENCY[key] = "pending"
-        _persist_locked()
+        if existing_id and existing_id in _JOBS and _JOBS[existing_id].get("status") == "completed":
+            duplicate = json.loads(json.dumps(_JOBS[existing_id]))
+            duplicate["duplicate"] = True
+            return duplicate
+        if existing_id == "pending" or (existing_id in _JOBS and _JOBS[existing_id].get("status") == "running"):
+            waiter = _PENDING.get(key)
+            if waiter is None:
+                raise ValueError("This production request is already running.")
+        else:
+            job_id = uuid.uuid4().hex
+            _IDEMPOTENCY[key] = "pending"
+            _PENDING[key] = threading.Event()
+            _JOBS[job_id] = {
+                "id": job_id,
+                "owner_id": str(owner_id),
+                "project_id": project_id,
+                "division": project["division"],
+                "kind": job_kind,
+                "status": "running",
+                "idempotency_key": idempotency_key,
+                "payload": body,
+                "duplicate": False,
+                "paid_generation": False,
+                "created_at": _now(),
+            }
+            _persist_locked()
+    if waiter is not None:
+        waiter.wait(timeout=120)
+        with _LOCK:
+            _load_locked()
+            finished_id = _IDEMPOTENCY.get(key)
+            if finished_id and finished_id in _JOBS:
+                duplicate = json.loads(json.dumps(_JOBS[finished_id]))
+                duplicate["duplicate"] = True
+                return duplicate
+        raise ValueError("This production request is already running.")
     try:
+        with _LOCK:
+            _load_locked()
+            live_job = _JOBS.get(job_id) or {}
+            if live_job.get("status") == "cancelled":
+                raise ValueError("This production request was cancelled.")
         if job_kind == "produce":
             with _LOCK:
                 _load_locked()
                 live = _PROJECTS[project_id]
-                result = produce_division_work(live, live["division"], body)
+            result = produce_division_work(live, live["division"], body)
+            with _LOCK:
+                _load_locked()
+                live = _PROJECTS[project_id]
                 live["status"] = "produced_offline"
                 live["updated_at"] = _now()
                 project_snapshot = json.loads(json.dumps(live))
@@ -1309,38 +1445,44 @@ def submit_workspace_job(
     except Exception:
         with _LOCK:
             _load_locked()
+            job = _JOBS.get(job_id)
+            if job and job.get("status") != "cancelled":
+                job["status"] = "failed"
             if _IDEMPOTENCY.get(key) == "pending":
                 _IDEMPOTENCY.pop(key, None)
-                _persist_locked()
+            event = _PENDING.pop(key, None)
+            _persist_locked()
+        if event is not None:
+            event.set()
         raise
-    job_id = uuid.uuid4().hex
-    job = {
-        "id": job_id,
-        "owner_id": str(owner_id),
-        "project_id": project_id,
-        "division": project["division"],
-        "kind": job_kind,
-        "status": "completed",
-        "idempotency_key": idempotency_key,
-        "duplicate": False,
-        "paid_generation": False,
-        "result": result,
-        "project_status": project_snapshot.get("status"),
-        "created_at": _now(),
-    }
     with _LOCK:
         _load_locked()
-        current = _IDEMPOTENCY.get(key)
-        if current and current in _JOBS:
-            return json.loads(json.dumps(_JOBS[current]))
-        _JOBS[job_id] = job
+        job = _JOBS[job_id]
+        if job.get("status") == "cancelled":
+            event = _PENDING.pop(key, None)
+            _persist_locked()
+            if event is not None:
+                event.set()
+            return json.loads(json.dumps(job))
+        job.update(
+            {
+                "status": "completed",
+                "result": result,
+                "project_status": project_snapshot.get("status"),
+                "completed_at": _now(),
+            }
+        )
         _IDEMPOTENCY[key] = job_id
         project_record = _PROJECTS[project_id]
         if job_kind != "produce":
             project_record["status"] = "planned"
             project_record["updated_at"] = _now()
+        event = _PENDING.pop(key, None)
         _persist_locked()
-    return json.loads(json.dumps(job))
+        snapshot = json.loads(json.dumps(job))
+    if event is not None:
+        event.set()
+    return snapshot
 
 
 def cancel_workspace_job(owner_id: str, job_id: str) -> dict[str, Any]:
@@ -1353,6 +1495,13 @@ def cancel_workspace_job(owner_id: str, job_id: str) -> dict[str, Any]:
             job["cancel_note"] = "Completed local plans stay recorded. Cancellation does not delete the project."
         else:
             job["status"] = "cancelled"
+            job["cancelled_at"] = _now()
+            key = f"{job['owner_id']}:{job['project_id']}:{job.get('idempotency_key')}"
+            if _IDEMPOTENCY.get(key) == "pending":
+                _IDEMPOTENCY.pop(key, None)
+            event = _PENDING.pop(key, None)
+            if event is not None:
+                event.set()
         _persist_locked()
         return json.loads(json.dumps(job))
 
@@ -1367,6 +1516,36 @@ def recover_workspace_job(owner_id: str, job_id: str) -> dict[str, Any]:
     recovered["recovered"] = True
     recovered["resubmitted"] = False
     return recovered
+
+
+def resume_workspace_job(owner_id: str, job_id: str) -> dict[str, Any]:
+    with _LOCK:
+        _load_locked()
+        job = _JOBS.get(job_id)
+        if not job or job["owner_id"] != str(owner_id):
+            raise KeyError("Job not found.")
+        status = str(job.get("status") or "")
+        project_id = str(job["project_id"])
+        kind = str(job.get("kind") or "plan")
+        payload = dict(job.get("payload") or {})
+        idempotency_key = str(job.get("idempotency_key") or job_id)
+    if status == "completed":
+        recovered = recover_workspace_job(owner_id, job_id)
+        recovered["resumed"] = False
+        return recovered
+    if status not in {"cancelled", "failed"}:
+        raise ValueError("Only a cancelled or failed job can be resumed.")
+    resumed = submit_workspace_job(
+        owner_id,
+        project_id,
+        kind=kind,
+        payload=payload,
+        idempotency_key=f"{idempotency_key}-resume",
+        spend_ceiling_usd=0.0,
+    )
+    resumed["resumed"] = True
+    resumed["resumed_from"] = job_id
+    return resumed
 
 
 def production_platform_status() -> dict[str, Any]:

@@ -2990,6 +2990,7 @@
           parental_review: Boolean($("platform-parental-review") && $("platform-parental-review").checked),
           collects_child_data: false,
           age_band: "6-8",
+          duration_seconds: Number(($("platform-duration") && $("platform-duration").value) || 15),
           genre: ($("platform-genre") && $("platform-genre").value) || "gospel",
           musical_key: ($("platform-key") && $("platform-key").value) || "C",
           tempo_bpm: Number(($("platform-tempo") && $("platform-tempo").value) || 96),
@@ -3041,6 +3042,28 @@
         showBanner(err.message || "Offline production did not complete.", false);
       } finally {
         if (runButton) runButton.disabled = false;
+      }
+    });
+  }
+
+  var mintReviewButton = $("mint-fifteen-second-review");
+  if (mintReviewButton) {
+    mintReviewButton.addEventListener("click", async function () {
+      mintReviewButton.disabled = true;
+      var resultNode = $("production-platform-result");
+      try {
+        var minted = await api("/api/nova/creative/production-platform/owner-review/fifteen-second", { method: "POST" });
+        if (resultNode) {
+          resultNode.textContent = "Private review page: " + minted.review_page_path +
+            ". Download: " + minted.download_path +
+            ". Owner accepted: no. Lip sync verified: no.";
+        }
+        renderOutput(minted);
+      } catch (err) {
+        if (resultNode) resultNode.textContent = err.message || "The private review link could not be created.";
+        showBanner(err.message || "The private review link could not be created.", false);
+      } finally {
+        mintReviewButton.disabled = false;
       }
     });
   }

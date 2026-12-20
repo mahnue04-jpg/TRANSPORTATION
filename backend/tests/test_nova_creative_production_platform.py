@@ -358,3 +358,189 @@ def test_production_platform_routes_require_authentication():
     client = TestClient(app)
     response = client.get("/api/nova/creative/production-platform/status")
     assert response.status_code == 401
+
+
+def test_commercial_durations_stay_preview_only_and_preserve_fifteen_second_file():
+    preserved = Path("/opt/cursor/artifacts/amicor-15s-narration-only-commercial.mp4")
+    before = preserved.read_bytes() if preserved.is_file() else b""
+    for duration in (15, 30, 60):
+        project = create_workspace_project("owner-a", division="commercial", title=f"Spot {duration}")
+        job = submit_workspace_job(
+            "owner-a",
+            project["id"],
+            kind="produce",
+            payload={"duration_seconds": duration},
+            idempotency_key=f"commercial-{duration}",
+        )
+        result = job["result"]
+        assert result["duration_seconds"] == duration
+        assert result["preview_only"] is True
+        assert result["rendered_performance"] is False
+        assert result["lip_sync_verified"] is False
+        assert result["cta"] == "getamicor.com"
+        assert result["paid_generation"] is False
+        assert result["preview_asset"]["sha256"]
+        assert result["preserved_fifteen_second_replaced"] is False
+    if preserved.is_file():
+        assert preserved.read_bytes() == before
+
+
+def test_editing_assembles_stored_preview_without_claiming_performance():
+    project = create_workspace_project("owner-a", division="movie", title="Assembly")
+    produced = submit_workspace_job(
+        "owner-a",
+        project["id"],
+        kind="produce",
+        payload={"scenes": ["The team arrives.", "The team finishes the review."]},
+        idempotency_key="movie-for-edit",
+    )
+    assert produced["result"]["preview_asset"]["sha256"]
+    edit_project = create_workspace_project("owner-a", division="editing", title="Edit")
+    from app.core.nova.creative_studio.production_platform import _PROJECTS, _LOCK, platform_root
+    import shutil
+
+    source = platform_root() / "projects" / project["id"]
+    dest = platform_root() / "projects" / edit_project["id"]
+    dest.mkdir(parents=True, exist_ok=True)
+    for item in source.iterdir():
+        if item.is_file():
+            shutil.copy2(item, dest / item.name)
+    source_assets = list(get_workspace_project("owner-a", project["id"])["assets"])
+    with _LOCK:
+        live = _PROJECTS[edit_project["id"]]
+        live["assets"] = source_assets
+    assembled = submit_workspace_job(
+        "owner-a",
+        edit_project["id"],
+        kind="produce",
+        payload={},
+        idempotency_key="edit-1",
+    )
+    assert assembled["result"]["video_assembled"] is True
+    assert assembled["result"]["preview_only"] is True
+    assert assembled["result"]["video_asset"]["sha256"]
+    assert assembled["result"]["paid_generation"] is False
+
+
+def test_concurrent_idempotency_returns_one_job():
+    import threading
+
+    project = create_workspace_project("owner-a", division="voice", title="Once")
+    results: list[dict] = []
+
+    def run():
+        results.append(
+            submit_workspace_job(
+                "owner-a",
+                project["id"],
+                kind="produce",
+                payload={"script": "Welcome to AMICOR."},
+                idempotency_key="same-voice",
+            )
+        )
+
+    threads = [threading.Thread(target=run) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(results) == 2
+    assert results[0]["id"] == results[1]["id"]
+    assert results[0]["status"] == "completed"
+
+
+def test_cancelled_job_can_resume_without_deleting_the_project():
+    from app.core.nova.creative_studio.production_platform import _JOBS, _LOCK, resume_workspace_job
+
+    project = create_workspace_project("owner-a", division="soundtrack", title="Resume")
+    job = submit_workspace_job(
+        "owner-a",
+        project["id"],
+        kind="plan",
+        payload={"mood": "steady"},
+        idempotency_key="score-plan",
+    )
+    with _LOCK:
+        _JOBS[job["id"]]["status"] = "cancelled"
+        _JOBS[job["id"]]["payload"] = {"mood": "steady"}
+    resumed = resume_workspace_job("owner-a", job["id"])
+    assert resumed["resumed"] is True
+    assert resumed["status"] == "completed"
+    assert get_workspace_project("owner-a", project["id"])["title"] == "Resume"
+    with pytest.raises(KeyError):
+        resume_workspace_job("owner-b", job["id"])
+
+
+def test_owner_asset_playback_supports_range_download_and_tenant_isolation(tmp_path, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.auth import UserContext, get_current_user_context
+    from app.core.nova.creative_studio.router import router
+    from app.core.nova.router import require_nova_access
+
+    monkeypatch.setenv("NOVA_CREATIVE_PLATFORM_DIR", str(tmp_path / "platform-http"))
+    reset_production_platform_for_tests()
+    project = create_workspace_project("org-a:owner-a", division="voice", title="Private voice")
+    job = submit_workspace_job(
+        "org-a:owner-a",
+        project["id"],
+        kind="produce",
+        payload={"script": "Welcome to AMICOR."},
+        idempotency_key="private-voice",
+    )
+    asset_id = job["result"]["asset"]["id"]
+    app = FastAPI()
+    app.include_router(router)
+    holder = {"user": UserContext(user_id="owner-a", email="owner@amicor.test", role="admin", organization_id="org-a")}
+    app.dependency_overrides[require_nova_access] = lambda: None
+    app.dependency_overrides[get_current_user_context] = lambda: holder["user"]
+    client = TestClient(app)
+    path = f"/api/nova/creative/production-platform/projects/{project['id']}/assets/{asset_id}"
+    played = client.get(path)
+    assert played.status_code == 200, played.text
+    assert played.headers["accept-ranges"] == "bytes"
+    assert played.headers["content-disposition"].lower().startswith("inline")
+    ranged = client.get(path, headers={"Range": "bytes=0-15"})
+    assert ranged.status_code == 206, ranged.text
+    assert ranged.content == played.content[:16]
+    downloaded = client.get(path + "?download=1")
+    assert downloaded.status_code == 200
+    assert "attachment" in downloaded.headers["content-disposition"].lower()
+    holder["user"] = UserContext(user_id="owner-b", email="other@amicor.test", role="admin", organization_id="org-b")
+    hidden = client.get(path)
+    assert hidden.status_code == 404
+
+
+def test_fifteen_second_owner_review_page_and_range_playback(monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.core.nova.creative_studio.owner_preview import mint_owner_review_token
+    from app.core.nova.creative_studio.production_platform import FIFTEEN_SECOND_REVIEW_CHECKSUM
+    from app.core.nova.creative_studio.router import webhook_router
+
+    preserved = Path("/opt/cursor/artifacts/amicor-15s-narration-only-commercial.mp4")
+    if not preserved.is_file():
+        pytest.skip("preserved 15-second commercial is not in this environment")
+    monkeypatch.setenv("JWT_SECRET", "unit-test-review-secret")
+    minted = mint_owner_review_token(checksum=FIFTEEN_SECOND_REVIEW_CHECKSUM, filename=preserved.name)
+    app = FastAPI()
+    app.include_router(webhook_router)
+    client = TestClient(app)
+    page = client.get(minted["preview_path"] + "/page")
+    assert page.status_code == 200, page.text
+    assert "playsinline" in page.text
+    assert "download=1" in page.text
+    assert "Lip sync" in page.text or "lip sync" in page.text
+    played = client.get(minted["preview_path"])
+    assert played.status_code == 200
+    assert played.headers["content-type"].startswith("video/mp4")
+    assert played.headers["accept-ranges"] == "bytes"
+    ranged = client.get(minted["preview_path"], headers={"Range": "bytes=0-31"})
+    assert ranged.status_code == 206
+    assert ranged.content == played.content[:32]
+    downloaded = client.get(minted["preview_path"] + "?download=1")
+    assert "attachment" in downloaded.headers["content-disposition"].lower()
+    rejected = client.get("/api/nova/creative/owner-review/not-a-token/page")
+    assert rejected.status_code == 403
