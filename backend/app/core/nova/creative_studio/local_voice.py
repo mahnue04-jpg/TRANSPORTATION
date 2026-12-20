@@ -20,7 +20,7 @@ from app.core.nova.creative_studio.natural_performance import (
     word_count,
 )
 from app.core.nova.creative_studio.pipeline_verify import _ffmpeg_bin
-from app.core.nova.creative_studio.walking_presenter import canonical_spoken_script
+from app.core.nova.creative_studio.pronunciation import apply_pronunciation, caption_keeps_brand
 
 ENGINE_ID = "piper-local"
 ENGINE_RELEASE = "rhasspy/piper 2023.11.14-2"
@@ -142,7 +142,10 @@ def synthesize_local_voice(
     card_text = card.read_text(encoding="utf-8", errors="replace").lower()
     if "public domain" not in card_text:
         raise ValueError("Voice model card does not record a public-domain license.")
-    spoken = canonical_spoken_script(script)
+    pronounced = apply_pronunciation(script)
+    spoken = pronounced["spoken_script"]
+    if "AMICOR" in pronounced["caption_script"] and not caption_keeps_brand(pronounced["caption_script"]):
+        raise ValueError("Captions must keep AMICOR and must not show the spoken respelling.")
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     raw = dest.with_suffix(".raw.wav")
@@ -185,7 +188,8 @@ def synthesize_local_voice(
         "engine_license": ENGINE_LICENSE,
         "voice": voice,
         "spoken_script": spoken,
-        "caption_script": script,
+        "caption_script": pronounced["caption_script"],
+        "pronunciation": pronounced["applied"],
         "language": language,
         "speed": float(speed),
         "wav_path": str(dest),
@@ -199,6 +203,48 @@ def synthesize_local_voice(
         "phonemizer_note": PHONEMIZER_NOTE,
         "paid_provider_charges": False,
         "video_generation_blocked": True,
+    }
+
+
+def piper_phonemes(text: str, voice_id: str = "en_US-ljspeech-medium") -> str:
+    binary = piper_bin()
+    model = voice_root() / f"{voice_id}.onnx"
+    if not binary.is_file() or not model.is_file():
+        raise FileNotFoundError("The local voice engine is not installed.")
+    run = subprocess.run(
+        [str(binary), "--model", str(model), "--output_file", "/tmp/nova-phoneme-check.wav", "--debug"],
+        input=text,
+        text=True,
+        capture_output=True,
+        timeout=30,
+        check=False,
+    )
+    match = re_search_phonemes((run.stderr or "") + (run.stdout or ""))
+    if not match:
+        raise RuntimeError("Piper did not report phonemes.")
+    return match
+
+
+def re_search_phonemes(debug_text: str) -> str:
+    import re
+
+    match = re.search(r"to ids: (.+)", debug_text)
+    return match.group(1).strip() if match else ""
+
+
+def verify_amicor_pronunciation(voice_id: str = "en_US-ljspeech-medium") -> dict[str, Any]:
+    pronounced = apply_pronunciation("Welcome to AMICOR.")
+    phonemes = piper_phonemes(pronounced["spoken_script"], voice_id)
+    letter_names = "eɪˈeɪtʃ" in phonemes or "ˌeɪˈeɪtʃ" in phonemes
+    expected = "ɑː" in phonemes and "mˈɪ" in phonemes and "kˈɔ" in phonemes
+    return {
+        "caption_script": pronounced["caption_script"],
+        "spoken_script": pronounced["spoken_script"],
+        "approved_pronunciation": "AH-mih-kor",
+        "phonemes": phonemes,
+        "caption_preserves_amicor": caption_keeps_brand(pronounced["caption_script"]),
+        "spoken_as_letter_names": letter_names,
+        "matches_ah_mih_kor": bool(expected and not letter_names),
     }
 
 

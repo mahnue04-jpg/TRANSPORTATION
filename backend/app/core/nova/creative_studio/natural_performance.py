@@ -333,6 +333,7 @@ def five_second_billable_gate(
     *,
     narration_metadata: dict[str, Any] | None,
     owner_spending_authorized: bool,
+    voice_sample_approved: bool = False,
     quote: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Block every billable five-second request until narration, quote, and owner authorization are confirmed."""
@@ -352,6 +353,8 @@ def five_second_billable_gate(
         blockers.append("Prepaid fal balance is unverified.")
     elif not checked_quote.get("fits_confirmed_balance"):
         blockers.append("Quoted acceptance cost exceeds the confirmed prepaid balance.")
+    if voice_sample_approved is not True:
+        blockers.append("Owner approval of the narration sample is required before any billable request.")
     if owner_spending_authorized is not True:
         blockers.append("Separate owner spending authorization is required before any billable request.")
     return {
@@ -360,6 +363,7 @@ def five_second_billable_gate(
         "narration": narration,
         "quote": checked_quote,
         "owner_spending_authorized": owner_spending_authorized is True,
+        "voice_sample_approved": voice_sample_approved is True,
         "maximum_usd": MAX_FIVE_SECOND_ACCEPTANCE_USD,
         "generation_invoked": False,
         "actual_expenditure_usd": 0.0,
@@ -370,6 +374,7 @@ def prepare_five_second_acceptance(
     *,
     narration_metadata: dict[str, Any] | None = None,
     owner_spending_authorized: bool = False,
+    voice_sample_approved: bool = False,
     probe: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Prepare the five-second walking-and-talking package. Never submits generation."""
@@ -377,6 +382,7 @@ def prepare_five_second_acceptance(
     gate = five_second_billable_gate(
         narration_metadata=narration_metadata,
         owner_spending_authorized=owner_spending_authorized,
+        voice_sample_approved=voice_sample_approved,
         quote=quote,
     )
     pace = narration_pace_plan(FIVE_SECOND_SCRIPT)

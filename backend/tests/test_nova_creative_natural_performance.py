@@ -98,9 +98,17 @@ def test_five_second_acceptance_stays_blocked_without_narration_and_owner_spend_
     authorized = five_second_billable_gate(
         narration_metadata=cleared,
         owner_spending_authorized=True,
+        voice_sample_approved=False,
         quote=package["gate"]["quote"],
     )
-    assert authorized["allowed"] is True
+    assert authorized["allowed"] is False
+    approved = five_second_billable_gate(
+        narration_metadata=cleared,
+        owner_spending_authorized=True,
+        voice_sample_approved=True,
+        quote=package["gate"]["quote"],
+    )
+    assert approved["allowed"] is True
     assert authorized["generation_invoked"] is False
 
 
