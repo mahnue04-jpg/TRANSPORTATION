@@ -188,6 +188,25 @@
       <h2>Natural human performance</h2>
       <p class="hint">Sequence: script, narration, character reference, storyboard, motion, lip synchronization, audio mixing, captions, quality verification, owner approval. A five-second walking-and-talking test must pass before any 30-second commercial. Paid generation stays off.</p>
       <p id="natural-performance-status" class="hint">Sign in to load the acceptance hold.</p>
+      <form id="local-voice-form" class="grid">
+        <label>Voice
+          <select id="local-voice-id">
+            <option value="en_US-ljspeech-medium">Female · LJ Speech</option>
+            <option value="en_US-norman-medium">Male · Norman</option>
+          </select>
+        </label>
+        <label>Language
+          <select id="local-voice-language"><option value="en-US" selected>English (US)</option></select>
+        </label>
+        <label>Speech speed
+          <input id="local-voice-speed" type="number" min="0.8" max="1.25" step="0.01" value="1.12" />
+        </label>
+        <div class="actions wide wrap">
+          <button type="button" id="preview-local-voice">Preview selected voice</button>
+        </div>
+        <audio id="local-voice-player" class="wide" controls preload="none"></audio>
+        <p class="hint wide">Local voices use public-domain LJ Speech and Norman models with the archived MIT Piper engine. Human recording and consent stay available below. Paid video generation stays blocked.</p>
+      </form>
       <form id="owner-narration-form" class="grid">
         <label class="wide">Narration script
           <textarea id="owner-narration-script" rows="3" maxlength="1600">Welcome to AMICOR. Business work stays clear.</textarea>

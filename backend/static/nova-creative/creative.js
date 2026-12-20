@@ -2777,6 +2777,41 @@
     return body;
   }
 
+  var previewVoiceButton = $("preview-local-voice");
+  if (previewVoiceButton) {
+    previewVoiceButton.addEventListener("click", async function () {
+      if (!activeProjectId) {
+        showBanner("Select a project before previewing a voice.", false);
+        return;
+      }
+      previewVoiceButton.disabled = true;
+      try {
+        var preview = await api(
+          "/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/local-voices/preview",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              script: ($("owner-narration-script") && $("owner-narration-script").value) || "",
+              voice_id: ($("local-voice-id") && $("local-voice-id").value) || "en_US-ljspeech-medium",
+              language: ($("local-voice-language") && $("local-voice-language").value) || "en-US",
+              speed: Number(($("local-voice-speed") && $("local-voice-speed").value) || 1)
+            })
+          }
+        );
+        var player = $("local-voice-player");
+        if (player && preview.playback_url) {
+          player.src = preview.playback_url;
+          player.play().catch(function () {});
+        }
+        showBanner("Voice preview ready. Paid video generation stays blocked.", true);
+      } catch (err) {
+        showBanner(err.message || "Could not preview the local voice.", false);
+      } finally {
+        previewVoiceButton.disabled = false;
+      }
+    });
+  }
+
   var recordedNarrationBlob = null;
   var recordNarrationButton = $("record-owner-narration");
   if (recordNarrationButton) {

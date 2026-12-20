@@ -4838,6 +4838,63 @@ class CreativeStudioService(ShortDramaMixin):
         self._finish_job(job, status="GENERATED", message="Export package ready for download.", asset_ids=[asset.id])
         return {"job": job.as_dict(), "export": exported, "asset": asset.as_dict()}
 
+    def preview_local_voice(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        script: str,
+        voice_id: str,
+        language: str = "en-US",
+        speed: float = 1.0,
+    ) -> dict[str, Any]:
+        from app.core.nova.creative_studio.local_voice import synthesize_local_voice
+
+        self._project_or_404(owner_id, project_id)
+        root, prefix = _creative_media_root_and_prefix()
+        root.mkdir(parents=True, exist_ok=True)
+        dest = root / f"nova-local-voice-{new_id('voice').split('_', 1)[-1]}.wav"
+        try:
+            result = synthesize_local_voice(script, dest, voice_id=voice_id, language=language, speed=speed)
+        except (ValueError, FileNotFoundError, RuntimeError) as exc:
+            raise CreativeStudioError("LOCAL_VOICE_FAILED", str(exc), http_status=422) from exc
+        voice = result["voice"]
+        asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="audio",
+            title=f"Local narration · {voice['label']}",
+            content="Local public-domain voice preview. Paid video generation stays blocked.",
+            metadata={
+                "narration": {
+                    "engine": "piper-local",
+                    "license": "commercial-cleared",
+                    "voice_license": voice["voice_license"],
+                    "voice_id": voice["id"],
+                    "gender": voice["gender"],
+                },
+                "voice_license": voice["voice_license"],
+                "audio_checks": result["audio_checks"],
+                "words_per_minute": result["words_per_minute"],
+                "sha256": result["sha256"],
+                "preview_only": True,
+                "video_generation_blocked": True,
+                "commercial_approval": False,
+            },
+            url=f"{prefix}/{dest.name}",
+        )
+        preview = self.create_owner_preview_link(owner_id, project_id, asset.id)
+        return {
+            "asset": asset.as_dict(),
+            "playback_url": preview.get("preview_path"),
+            "audio_checks": result["audio_checks"],
+            "words_per_minute": result["words_per_minute"],
+            "conversational_pace": result["conversational_pace"],
+            "voice": voice,
+            "paid_video_generation": False,
+            "commercial_approved": False,
+        }
+
     def save_owner_narration(
         self,
         owner_id: str,

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-CLEARED_NARRATION_ENGINES = {"owner_recorded", "nova-neural", "azure_speech_paid"}
+CLEARED_NARRATION_ENGINES = {"owner_recorded", "nova-neural", "azure_speech_paid", "piper-local"}
 CLEARED_SOUNDTRACK_SOURCES = {"amicor_original", "licensed"}
 
 
@@ -26,12 +26,27 @@ def narration_rights(metadata: dict[str, Any] | None) -> dict[str, Any]:
             "commercial_redistribution": False,
             "reason": "edge-tts and Microsoft Edge Read Aloud have no explicit commercial redistribution license.",
         }
+    voice_license = str(narration.get("voice_license") or meta.get("voice_license") or "").strip()
+    if engine == "piper-local" and license_name == "commercial-cleared" and voice_license == "public-domain":
+        return {
+            "status": "GREEN",
+            "engine": engine,
+            "commercial_redistribution": True,
+            "reason": "Local Piper narration uses a public-domain voice model and the archived MIT engine.",
+        }
     if engine == "owner_recorded" and consent and license_name == "owner-recorded-consent":
         return {
             "status": "GREEN",
             "engine": engine,
             "commercial_redistribution": True,
             "reason": "Owner-recorded narration includes recorded consent.",
+        }
+    if engine == "piper-local":
+        return {
+            "status": "RED",
+            "engine": engine,
+            "commercial_redistribution": False,
+            "reason": "Local Piper narration is cleared only with a public-domain voice model card.",
         }
     if engine in CLEARED_NARRATION_ENGINES and license_name == "commercial-cleared":
         return {

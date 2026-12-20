@@ -2406,6 +2406,47 @@ def assemble_final_promo(
     }
 
 
+@router.get("/local-voices")
+def local_voice_catalog(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.local_voice import dialogue_voice_pair, voice_catalog
+
+    catalog = voice_catalog()
+    catalog["dialogue_pair"] = dialogue_voice_pair()
+    return catalog
+
+
+class LocalVoicePreviewIn(BaseModel):
+    script: str = Field(min_length=1, max_length=1600)
+    voice_id: str = Field(min_length=1, max_length=80)
+    language: str = Field(default="en-US", max_length=16)
+    speed: float = Field(default=1.0, ge=0.8, le=1.25)
+
+
+@router.post("/projects/{project_id}/local-voices/preview")
+def preview_local_voice(
+    project_id: str,
+    payload: LocalVoicePreviewIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        return get_service(db).preview_local_voice(
+            user.user_id,
+            project_id,
+            script=payload.script,
+            voice_id=payload.voice_id,
+            language=payload.language,
+            speed=payload.speed,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
 @router.get("/natural-performance/status")
 def natural_performance_status(
     user: UserContext = Depends(get_current_user_context),
