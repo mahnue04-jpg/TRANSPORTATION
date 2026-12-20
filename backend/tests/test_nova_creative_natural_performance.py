@@ -13,14 +13,18 @@ from fastapi.testclient import TestClient
 
 from app.auth import UserContext, get_current_user_context
 from app.core.nova.creative_studio.natural_performance import (
+    FIVE_SECOND_SCRIPT,
     PRODUCTION_SEQUENCE,
     current_acceptance_record,
     dialogue_turn_plan,
     five_second_acceptance_quote,
+    five_second_billable_gate,
     inspect_reference_image,
     narration_pace_plan,
+    prepare_five_second_acceptance,
     thirty_second_generation_allowed,
     verify_narration_audio,
+    word_count,
     words_per_minute,
 )
 from app.core.nova.creative_studio.router import router
@@ -60,6 +64,44 @@ def test_sequence_blocks_thirty_second_commercial_until_five_second_acceptance()
     assert plan["prepare_before_video"] is True
     assert plan["target_wpm_min"] == 130
     assert words_per_minute("one two three four five", 2.0) == 150.0
+
+
+def test_five_second_acceptance_stays_blocked_without_narration_and_owner_spend_authorization():
+    package = prepare_five_second_acceptance(
+        probe={
+            "balance_confirmed": True,
+            "credits": {"current_balance": 3.1173685},
+            "prices": [
+                {"endpoint_id": "fal-ai/flux/schnell", "unit_price": 0.003, "unit": "megapixels", "source": "test"},
+                {"endpoint_id": "fal-ai/kling-video/v3/pro/image-to-video", "unit_price": 0.14, "unit": "seconds", "source": "test"},
+                {"endpoint_id": "fal-ai/kling-video/lipsync/audio-to-video", "unit_price": 0.014, "unit": "units", "source": "test"},
+            ],
+        }
+    )
+    assert package["generation_invoked"] is False
+    assert package["actual_expenditure_usd"] == 0.0
+    assert package["iphone_preview_ready"] is False
+    assert package["thirty_second_commercial"] is False
+    assert package["gate"]["allowed"] is False
+    assert word_count(FIVE_SECOND_SCRIPT) == 12
+    assert 4.5 <= package["narration_plan"]["target_duration_seconds"] <= 6.0
+    cleared = {
+        "narration": {"engine": "owner_recorded", "license": "owner-recorded-consent", "consent": True},
+        "owner_narration_consent": True,
+    }
+    still_blocked = five_second_billable_gate(
+        narration_metadata=cleared,
+        owner_spending_authorized=False,
+        quote=package["gate"]["quote"],
+    )
+    assert still_blocked["allowed"] is False
+    authorized = five_second_billable_gate(
+        narration_metadata=cleared,
+        owner_spending_authorized=True,
+        quote=package["gate"]["quote"],
+    )
+    assert authorized["allowed"] is True
+    assert authorized["generation_invoked"] is False
 
 
 def test_quote_uses_authenticated_rates_and_does_not_generate():

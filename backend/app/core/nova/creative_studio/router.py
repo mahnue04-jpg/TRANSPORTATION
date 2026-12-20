@@ -2416,6 +2416,16 @@ def natural_performance_status(
 
     record = current_acceptance_record()
     record["five_second_quote"] = five_second_acceptance_quote()
+    from app.core.nova.creative_studio.natural_performance import prepare_five_second_acceptance
+
+    from app.core.nova.creative_studio.natural_performance import five_second_billable_gate
+
+    record["five_second_acceptance"] = prepare_five_second_acceptance()
+    record["five_second_acceptance"]["gate"] = five_second_billable_gate(
+        narration_metadata=None,
+        owner_spending_authorized=False,
+        quote=record["five_second_quote"],
+    )
     from app.core.nova.creative_studio.creative_ops_report import store_creative_ops_report
 
     store_creative_ops_report(user.organization_id, record)

@@ -50,6 +50,18 @@ TARGET_WPM_MAX = 150
 ACCEPTANCE_CLIP_SECONDS = 5
 FULL_BODY_STILL_WIDTH = 576
 FULL_BODY_STILL_HEIGHT = 1024
+MAX_FIVE_SECOND_ACCEPTANCE_USD = 0.80
+FIVE_SECOND_SCRIPT = (
+    "Welcome to AMICOR. Business work stays clear, and you stay in control."
+)
+FIVE_SECOND_MOTION_PROMPT = (
+    "Animate this exact woman from a full-body reference. Keep her face, short black hair, "
+    "complexion, body proportions, navy jacket, white blouse, and closed shoes. Show her "
+    "entire body, including both feet. She walks naturally toward the camera in a stable "
+    "office, with natural arm swing, looks toward the camera, and speaks calmly. "
+    "Conversational pace. No chest-up crop, no frozen body, no exaggerated mouth motion, "
+    "no identity change, no text, no logo."
+)
 
 # Chest-up acceptance stills cannot be used as a full-body walking reference.
 CHEST_UP_REFERENCE_SHA256 = {
@@ -301,6 +313,92 @@ def dialogue_turn_plan(plan: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def narration_source_confirmed(metadata: dict[str, Any] | None) -> dict[str, Any]:
+    """A five-second test needs a commercially cleared narration file before any billable call."""
+    rights = narration_rights(metadata)
+    cleared = rights.get("status") == "GREEN" and rights.get("commercial_redistribution") is True
+    return {
+        "confirmed": cleared,
+        "engine": rights.get("engine"),
+        "rights": rights,
+        "reason": (
+            "Narration source is commercially cleared."
+            if cleared
+            else "No commercially cleared narration file is on record. Owner-recorded narration with consent is required."
+        ),
+    }
+
+
+def five_second_billable_gate(
+    *,
+    narration_metadata: dict[str, Any] | None,
+    owner_spending_authorized: bool,
+    quote: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Block every billable five-second request until narration, quote, and owner authorization are confirmed."""
+    checked_quote = quote or five_second_acceptance_quote()
+    narration = narration_source_confirmed(narration_metadata)
+    total = float(checked_quote.get("total_usd") or 0.0)
+    blockers = []
+    if not narration["confirmed"]:
+        blockers.append(narration["reason"])
+    if checked_quote.get("generation_invoked") is True:
+        blockers.append("Quote unexpectedly reported a generation call.")
+    if total <= 0 or total > MAX_FIVE_SECOND_ACCEPTANCE_USD:
+        blockers.append(
+            f"Quoted acceptance cost ${total:.3f} is outside the $0.80 prepaid maximum."
+        )
+    if not checked_quote.get("balance_confirmed"):
+        blockers.append("Prepaid fal balance is unverified.")
+    elif not checked_quote.get("fits_confirmed_balance"):
+        blockers.append("Quoted acceptance cost exceeds the confirmed prepaid balance.")
+    if owner_spending_authorized is not True:
+        blockers.append("Separate owner spending authorization is required before any billable request.")
+    return {
+        "allowed": not blockers,
+        "blockers": blockers,
+        "narration": narration,
+        "quote": checked_quote,
+        "owner_spending_authorized": owner_spending_authorized is True,
+        "maximum_usd": MAX_FIVE_SECOND_ACCEPTANCE_USD,
+        "generation_invoked": False,
+        "actual_expenditure_usd": 0.0,
+    }
+
+
+def prepare_five_second_acceptance(
+    *,
+    narration_metadata: dict[str, Any] | None = None,
+    owner_spending_authorized: bool = False,
+    probe: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Prepare the five-second walking-and-talking package. Never submits generation."""
+    quote = five_second_acceptance_quote(probe)
+    gate = five_second_billable_gate(
+        narration_metadata=narration_metadata,
+        owner_spending_authorized=owner_spending_authorized,
+        quote=quote,
+    )
+    pace = narration_pace_plan(FIVE_SECOND_SCRIPT)
+    return {
+        "stage": "five_second_walking_talking_acceptance",
+        "script": FIVE_SECOND_SCRIPT,
+        "narration_plan": pace,
+        "full_body_reference_prompt": FULL_BODY_REFERENCE_PROMPT,
+        "motion_prompt": FIVE_SECOND_MOTION_PROMPT,
+        "presenter_identity": PRESENTER_IDENTITY,
+        "rejected_chest_up_reference": True,
+        "thirty_second_commercial": False,
+        "lip_sync_requires_prepared_narration": True,
+        "gate": gate,
+        "generation_invoked": False,
+        "actual_expenditure_usd": 0.0,
+        "iphone_preview_ready": False,
+        "commercial_approved": False,
+        "publish_ready": False,
+    }
+
+
 def current_acceptance_record() -> dict[str, Any]:
     rejected = rejected_commercial_status()
     return {
@@ -320,6 +418,9 @@ def current_acceptance_record() -> dict[str, Any]:
         "storyboard": list(WALKING_STORYBOARD),
         "cartoon_identity_lock": CARTOON_IDENTITY_LOCK,
         "narration_plan": narration_pace_plan(" ".join(COMMERCIAL_SCRIPT_SEGMENTS)),
+        "five_second_acceptance": prepare_five_second_acceptance(
+            probe={"balance_confirmed": False, "prices": [], "credits": None},
+        ),
         "rejected_commercial": rejected,
         "free_route": {
             "owner_recorded_narration": True,
