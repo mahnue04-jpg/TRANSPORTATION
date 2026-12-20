@@ -1670,12 +1670,12 @@ def submit_workspace_job(
             with _LOCK:
                 _reload_workspace_locked(persist=False)
                 finished_id = _IDEMPOTENCY.get(key)
-            if finished_id == "pending":
-                finished_id = next((job["id"] for job in _JOBS.values() if job.get("idempotency_key") == idempotency_key and job.get("project_id") == project_id and job.get("owner_id") == str(owner_id)), None)
-            if finished_id and finished_id in _JOBS:
-                duplicate = json.loads(json.dumps(_JOBS[finished_id]))
-                duplicate["duplicate"] = True
-                return duplicate
+                if finished_id == "pending":
+                    finished_id = next((job["id"] for job in _JOBS.values() if job.get("idempotency_key") == idempotency_key and job.get("project_id") == project_id and job.get("owner_id") == str(owner_id)), None)
+                if finished_id and finished_id in _JOBS:
+                    duplicate = json.loads(json.dumps(_JOBS[finished_id]))
+                    duplicate["duplicate"] = True
+                    return duplicate
         raise ValueError("This production request is already running.")
     try:
         with _WorkspaceFileLock():
@@ -1698,7 +1698,7 @@ def submit_workspace_job(
                 for item in source.iterdir():
                     if item.is_file():
                         shutil.copy2(item, staged / item.name)
-                        unchanged[item.name] = _sha256(item)
+                        unchanged[item.name] = _sha256(staged / item.name)
             token = _RENDER_DIR.set(staged)
             try:
                 result = produce_division_work(working, working["division"], body)
@@ -1839,12 +1839,33 @@ def resume_workspace_job(owner_id: str, job_id: str) -> dict[str, Any]:
         return recovered
     if status not in {"cancelled", "failed", "interrupted"}:
         raise ValueError("Only a cancelled, failed, or interrupted job can be resumed.")
+    resume_from = job_id
+    resume_key = f"resume-{resume_from}"
+    seen_resume_ids = {job_id}
+    while True:
+        with _LOCK:
+            _load_locked()
+            existing_id = _IDEMPOTENCY.get(f"{owner_id}:{project_id}:{resume_key}")
+            existing = _JOBS.get(existing_id) if existing_id and existing_id != "pending" else None
+            existing_status = str((existing or {}).get("status") or "")
+            existing_job_id = str((existing or {}).get("id") or "")
+        if (
+            existing
+            and existing_status in {"failed", "cancelled", "interrupted"}
+            and existing_job_id
+            and existing_job_id not in seen_resume_ids
+        ):
+            seen_resume_ids.add(existing_job_id)
+            resume_from = existing_job_id
+            resume_key = f"resume-{resume_from}"
+            continue
+        break
     resumed = submit_workspace_job(
         owner_id,
         project_id,
         kind=kind,
         payload=payload,
-        idempotency_key=f"resume-{job_id}",
+        idempotency_key=resume_key,
         spend_ceiling_usd=0.0,
     )
     resumed["resumed"] = True

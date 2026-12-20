@@ -449,6 +449,13 @@ def test_interrupted_job_can_be_listed_and_resumed():
     again = resume_workspace_job("owner-a", job["id"])
     assert again["id"] != other["id"]
     assert again["id"] == resumed["id"]
+    with _LOCK:
+        _JOBS[resumed["id"]]["status"] = "failed"
+        _persist_locked()
+    retried = resume_workspace_job("owner-a", job["id"])
+    assert retried["id"] != resumed["id"]
+    assert retried["status"] == "completed"
+    assert resume_workspace_job("owner-a", job["id"])["id"] == retried["id"]
 
 
 def test_commercial_durations_stay_preview_only_and_preserve_fifteen_second_file():
