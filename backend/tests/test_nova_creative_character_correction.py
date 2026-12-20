@@ -5,10 +5,13 @@ from __future__ import annotations
 from pathlib import Path
 
 from app.core.nova.creative_studio.character_correction import (
+    APPROVED_PRESENTER_REFERENCE_SHA256,
     CARTOON_CORRECTION_PROMPT,
     CORRECTION_ALLOWANCE_USD,
+    PHOTOREAL_FULL_BODY_MAX_USD,
     _trusted_https_host,
     correct_cartoon_still,
+    correct_photoreal_full_body_still,
     prepare_motion_jobs,
     quote_correction_usd,
 )
@@ -70,3 +73,83 @@ def test_correction_stops_when_ceiling_would_be_exceeded(monkeypatch, tmp_path):
     assert result["generation_invoked"] is False
     assert called["upload"] is False
     assert "ceiling" in result["blocker"]
+
+
+def test_photoreal_full_body_edit_requires_owner_approval_and_approved_still(monkeypatch, tmp_path):
+    called = {"upload": False}
+
+    def _no_upload(path):
+        called["upload"] = True
+        raise AssertionError("upload must not run")
+
+    monkeypatch.setattr(
+        "app.core.nova.creative_studio.character_correction._upload_reference",
+        _no_upload,
+    )
+    reference = tmp_path / "presenter.png"
+    reference.write_bytes(b"not-the-approved-still")
+    blocked = correct_photoreal_full_body_still(
+        reference_path=reference,
+        spent_usd=1.421,
+        owner_approval=False,
+    )
+    assert blocked["ok"] is False
+    assert blocked["generation_invoked"] is False
+    assert called["upload"] is False
+    wrong = correct_photoreal_full_body_still(
+        reference_path=reference,
+        spent_usd=1.421,
+        owner_approval=True,
+    )
+    assert wrong["ok"] is False
+    assert wrong["generation_invoked"] is False
+    assert called["upload"] is False
+    assert "approved presenter" in wrong["blocker"]
+    retry = correct_photoreal_full_body_still(
+        reference_path=reference,
+        spent_usd=1.421,
+        owner_approval=True,
+        allow_retry=True,
+    )
+    assert retry["generation_invoked"] is False
+    assert "retry" in retry["blocker"]
+    assert PHOTOREAL_FULL_BODY_MAX_USD == 0.009
+    assert len(APPROVED_PRESENTER_REFERENCE_SHA256) == 64
+
+
+def test_photoreal_full_body_edit_stops_when_authenticated_quote_exceeds_maximum(monkeypatch, tmp_path):
+    called = {"upload": False}
+
+    def _no_upload(path):
+        called["upload"] = True
+        raise AssertionError("upload must not run")
+
+    monkeypatch.setattr(
+        "app.core.nova.creative_studio.character_correction._upload_reference",
+        _no_upload,
+    )
+    monkeypatch.setattr(
+        "app.core.nova.creative_studio.character_correction._authenticated_klein_quote",
+        lambda: {
+            "source": "fal_authenticated_pricing_api",
+            "quoted_usd": 0.018,
+            "unit_price": 0.018,
+            "balance_usd": 3.1143685,
+        },
+    )
+    reference = tmp_path / "presenter.png"
+    reference.write_bytes(b"approved-bytes")
+    monkeypatch.setattr(
+        "app.core.nova.creative_studio.character_correction.hashlib.sha256",
+        lambda data: type("H", (), {"hexdigest": lambda self: APPROVED_PRESENTER_REFERENCE_SHA256})(),
+    )
+    result = correct_photoreal_full_body_still(
+        reference_path=reference,
+        spent_usd=1.421,
+        owner_approval=True,
+        max_usd=0.009,
+    )
+    assert result["ok"] is False
+    assert result["generation_invoked"] is False
+    assert called["upload"] is False
+    assert "0.009" in result["blocker"]

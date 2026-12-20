@@ -19,8 +19,11 @@ def test_corrected_reference_plan_uses_klein_and_does_not_submit():
     assert plan["quoted_usd"] == 0.009
     assert plan["execute"] is False
     assert plan["generation_invoked"] is False
-    assert "both shoes" in plan["prompt"]
-    assert "head to toe" in plan["prompt"]
+    prompt = plan["prompt"].lower()
+    assert "both shoes" in prompt
+    assert "head to toe" in prompt
+    assert "arm movement" in prompt
+    assert "white blouse" in prompt
 
 
 def test_cropped_and_unapproved_references_cannot_start_motion():

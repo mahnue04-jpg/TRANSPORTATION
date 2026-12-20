@@ -73,11 +73,12 @@ APPROVED_PRESENTER_REFERENCE_SHA256 = "6e3df8034c834b25ea8e3a4b6823360c176cbaad1
 FULL_BODY_EDIT_MODEL = "blackforestlabs/flux-3/klein/edit-image"
 FULL_BODY_EDIT_PROMPT = (
     "Edit the first image. Keep the same woman and the same identity: same face, "
-    "complexion, short black hair, small gold earring, navy tailored jacket, white shirt, "
-    "and natural adult proportions. Extend the portrait into a vertical 9:16 full-body "
-    "view from head to toe. Show both shoes and enough floor around her for a natural walk. "
-    "Keep the bright modern office. Do not crop the legs or feet. Do not change her face, "
-    "hair, clothing, or body proportions. No text, no logo."
+    "complexion, short black hair, small gold earring, professional navy jacket, white blouse, "
+    "and natural adult proportions. Extend the portrait into a vertical 9:16 photograph of her "
+    "complete body from head to toe. Both shoes must be clearly visible. Leave enough floor and "
+    "side space for a natural walk and arm movement. Keep the professional office environment. "
+    "Do not crop the legs or feet. Do not change her face, hair, clothing, or body proportions. "
+    "One person only. No text, no logo."
 )
 
 PRESENTER_IDENTITY = {
