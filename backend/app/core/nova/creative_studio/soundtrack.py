@@ -169,6 +169,7 @@ def mix_narration_with_ducked_bed(
         "genuine_motion_certified": False,
         "commercial_approval": False,
         "soundtrack_source": source,
-        "soundtrack_rights": "GREEN" if source in {"amicor_original", "licensed"} else "RED",
-        "publication_blocked": source not in {"amicor_original", "licensed"},
+        "soundtrack_rights": "RED",
+        "publication_blocked": True,
+        "rights_note": "A mix label alone does not clear soundtrack rights. Original or licensed provenance is required.",
     }

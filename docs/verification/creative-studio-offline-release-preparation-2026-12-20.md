@@ -57,6 +57,39 @@ These are planning figures, not recorded revenue.
 
 Sales remain disabled. Actual revenue is `$0`.
 
+## Narration-only and original instrumental
+
+- A narration-only commercial can pass the rights gate when narration is GREEN and `audio_mode` is `narration_only` with no bed.
+- An optional original instrumental can be composed locally. The record stores authorship, license, provenance, and checksum.
+- Synthetic test tones remain uncleared. A mix labeled `amicor_original` does not become publishable from the label alone.
+
+## Piper redistribution
+
+- Installed LJ Speech and Norman model cards record public-domain voices.
+- Commercial narration output from those voices is reviewed separately from engine redistribution.
+- Redistributing the Piper bundle stays blocked because bundled espeak-ng is GPL-3.0.
+- Owner-recorded consent remains available.
+
+## Stripe TEST presence
+
+- `STRIPE_SECRET_KEY` and `STRIPE_PUBLISHABLE_KEY` exist as unbound personal secret names.
+- Those values are not present in this runtime. No secret value was printed or copied.
+- Real Stripe TEST checkout, refund, and delivery cannot be verified in this environment.
+- Local checkout simulation is not an actual Stripe TEST transaction.
+- LIVE checkout stays off.
+
+## Full-length quotes
+
+Authenticated rates: motion `$0.14` per second, lip sync `$0.014` per second. No generation was submitted.
+
+| Duration | Motion | Lip sync | Total |
+| --- | ---: | ---: | ---: |
+| 15 seconds | $2.10 | $0.21 | $2.31 |
+| 30 seconds | $4.20 | $0.42 | $4.62 |
+| 60 seconds | $8.40 | $0.84 | $9.24 |
+
+The prepaid balance `$2.4763684` covers the 15-second quote and does not cover the 30-second or 60-second quotes. These quotes are not authorization to generate.
+
 ## Release blockers
 
 - The 30-second commercial is rejected and unapproved.

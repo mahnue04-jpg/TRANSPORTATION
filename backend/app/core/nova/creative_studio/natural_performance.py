@@ -528,7 +528,14 @@ def current_acceptance_record() -> dict[str, Any]:
         "paid_generation": False,
         "live_payments": False,
         "offline_release_preparation": offline_release_preparation(),
+        "offline_release_batch": _offline_release_batch(),
     }
+
+
+def _offline_release_batch() -> dict[str, Any]:
+    from app.core.nova.creative_studio.offline_release import offline_release_batch
+
+    return offline_release_batch()
 
 
 def offline_release_preparation() -> dict[str, Any]:

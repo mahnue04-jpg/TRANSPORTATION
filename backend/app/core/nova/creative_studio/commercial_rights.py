@@ -91,8 +91,26 @@ def soundtrack_rights(metadata: dict[str, Any] | None) -> dict[str, Any]:
 
 
 def customer_delivery_rights(metadata: dict[str, Any] | None) -> dict[str, Any]:
-    narration = narration_rights(metadata)
-    soundtrack = soundtrack_rights(metadata)
+    meta = metadata or {}
+    narration = narration_rights(meta)
+    mode = str(meta.get("audio_mode") or meta.get("soundtrack_mode") or "").strip()
+    if mode == "narration_only":
+        from app.core.nova.creative_studio.offline_release import narration_only_delivery_rights
+
+        narration_only = narration_only_delivery_rights(meta)
+        return {
+            "allowed": narration_only["allowed"],
+            "narration": narration,
+            "soundtrack": {
+                "status": "GREEN" if narration_only["allowed"] else "RED",
+                "source": "none",
+                "commercial_use": narration_only["allowed"],
+                "reason": narration_only["reason"],
+            },
+            "audio_mode": "narration_only",
+            "publication_blocked": not narration_only["allowed"],
+        }
+    soundtrack = soundtrack_rights(meta)
     allowed = narration["status"] == "GREEN" and soundtrack["status"] == "GREEN"
     return {
         "allowed": allowed,
