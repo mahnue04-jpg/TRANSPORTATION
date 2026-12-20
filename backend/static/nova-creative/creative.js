@@ -2998,7 +2998,13 @@
           instruments: ["keys", "bass", "drums"]
         };
         if (division === "drama" && script.indexOf(":") !== -1) payload.dialogue = script;
-        if (scenes.length >= 2) payload.scenes = scenes;
+        var defaultCommercialScript = script.trim() === "Welcome to AMICOR. Business work stays clear.";
+        if (division === "commercial") {
+          var commercialLines = script.split(/\n+/).map(function (line) { return line.trim(); }).filter(Boolean);
+          if (!defaultCommercialScript && commercialLines.length >= 2) payload.scenes = commercialLines;
+        } else if (scenes.length >= 2) {
+          payload.scenes = scenes;
+        }
         var job = await api("/api/nova/creative/production-platform/projects/" + project.id + "/jobs", {
           method: "POST",
           body: JSON.stringify({

@@ -735,6 +735,16 @@ def get_production_project(
         raise HTTPException(status_code=404, detail="Project not found.") from exc
 
 
+@router.get("/production-platform/jobs")
+def list_production_jobs(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.production_platform import list_workspace_jobs
+
+    return {"jobs": list_workspace_jobs(_workspace_owner(user)), "tenant_scoped": True}
+
+
 @router.post("/production-platform/projects/{project_id}/jobs")
 def submit_production_job(
     project_id: str,

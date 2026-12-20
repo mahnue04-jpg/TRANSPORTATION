@@ -360,6 +360,68 @@ def test_production_platform_routes_require_authentication():
     assert response.status_code == 401
 
 
+def test_default_commercial_script_keeps_duration_beats():
+    from app.core.nova.creative_studio.production_platform import _commercial_beats
+
+    beats = _commercial_beats(
+        60,
+        {
+            "script": "Welcome to AMICOR. Business work stays clear.",
+            "scenes": ["Welcome to AMICOR.", "Business work stays clear."],
+        },
+    )
+    assert len(beats) == 6
+    assert beats[-1] == "Visit getamicor.com."
+
+
+def test_editing_rejects_video_outside_the_project():
+    from app.core.nova.creative_studio.production_platform import _PROJECTS, _LOCK
+
+    project = create_workspace_project("owner-a", division="editing", title="Escape")
+    with _LOCK:
+        _PROJECTS[project["id"]]["assets"] = [
+            {"id": "aud", "kind": "audio", "filename": "../outside.wav", "label": "narration"},
+            {"id": "vid", "kind": "video", "filename": "../outside.mp4", "label": "preview"},
+        ]
+    with pytest.raises(ValueError, match="outside|stored"):
+        submit_workspace_job(
+            "owner-a",
+            project["id"],
+            kind="produce",
+            payload={},
+            idempotency_key="escape-edit",
+        )
+
+
+def test_interrupted_job_can_be_listed_and_resumed():
+    from app.core.nova.creative_studio.production_platform import (
+        _JOBS,
+        _LOCK,
+        _persist_locked,
+        forget_production_platform_memory,
+        list_workspace_jobs,
+        resume_workspace_job,
+    )
+
+    project = create_workspace_project("owner-a", division="voice", title="Restart")
+    job = submit_workspace_job(
+        "owner-a",
+        project["id"],
+        kind="plan",
+        payload={"script": "Welcome to AMICOR."},
+        idempotency_key="restart-plan",
+    )
+    with _LOCK:
+        _JOBS[job["id"]]["status"] = "running"
+        _persist_locked()
+    forget_production_platform_memory()
+    listed = list_workspace_jobs("owner-a")
+    assert listed[0]["status"] == "interrupted"
+    resumed = resume_workspace_job("owner-a", job["id"])
+    assert resumed["resumed"] is True
+    assert resumed["status"] == "completed"
+
+
 def test_commercial_durations_stay_preview_only_and_preserve_fifteen_second_file():
     preserved = Path("/opt/cursor/artifacts/amicor-15s-narration-only-commercial.mp4")
     before = preserved.read_bytes() if preserved.is_file() else b""
@@ -380,6 +442,7 @@ def test_commercial_durations_stay_preview_only_and_preserve_fifteen_second_file
         assert result["cta"] == "getamicor.com"
         assert result["paid_generation"] is False
         assert result["preview_asset"]["sha256"]
+        assert result["rendered_duration_seconds"] >= duration - 0.35
         assert result["preserved_fifteen_second_replaced"] is False
     if preserved.is_file():
         assert preserved.read_bytes() == before

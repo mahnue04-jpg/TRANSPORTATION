@@ -120,7 +120,35 @@ def _load_locked() -> None:
         _PROJECTS.update(payload.get("projects") or {})
         _JOBS.update(payload.get("jobs") or {})
         _IDEMPOTENCY.update(payload.get("idempotency") or {})
+        _interrupt_stale_jobs_locked()
     _LOADED = True
+
+
+def _interrupt_stale_jobs_locked() -> None:
+    """A process restart cannot keep an in-memory worker alive."""
+    changed = False
+    for job in _JOBS.values():
+        if job.get("status") == "running":
+            job["status"] = "interrupted"
+            job["interrupt_note"] = "The process restarted before this job finished."
+            changed = True
+    for key, value in list(_IDEMPOTENCY.items()):
+        if value == "pending":
+            match = next(
+                (
+                    job
+                    for job in _JOBS.values()
+                    if f"{job.get('owner_id')}:{job.get('project_id')}:{job.get('idempotency_key')}" == key
+                ),
+                None,
+            )
+            if match is None:
+                _IDEMPOTENCY.pop(key, None)
+            else:
+                _IDEMPOTENCY[key] = match["id"]
+            changed = True
+    if changed and _store_path().parent.exists():
+        _persist_locked()
 
 
 def reset_production_platform_for_tests() -> None:
@@ -683,6 +711,50 @@ def _render_lyric_video(audio: Path, srt: Path, dest: Path, *, width: int, heigh
     return dest
 
 
+def _contained_project_file(project_id: str, filename: str) -> Path:
+    work = _project_dir(project_id).resolve()
+    path = (work / str(filename or "")).resolve()
+    if path.parent != work or not path.is_file():
+        raise ValueError("Editing refused a file outside the project workspace.")
+    return path
+
+
+def _hold_media_duration(source: Path, dest: Path, seconds: float) -> Path:
+    current = _probe_seconds(source)
+    target = max(float(seconds), current)
+    video_pad = max(0.0, target - current)
+    run = subprocess.run(
+        [
+            _ffmpeg_bin(),
+            "-y",
+            "-i",
+            str(source),
+            "-vf",
+            f"tpad=stop_mode=clone:stop_duration={video_pad:.3f}",
+            "-af",
+            "apad",
+            "-t",
+            f"{target:.3f}",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-movflags",
+            "+faststart",
+            str(dest),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=90,
+        check=False,
+    )
+    if run.returncode != 0 or not dest.is_file():
+        raise ValueError("Commercial preview could not be held to the requested duration.")
+    return dest
+
+
 def _render_scene_preview(scenes: list[str], audio: Path, dest: Path, *, width: int, height: int) -> Path:
     from PIL import Image, ImageDraw, ImageFont
 
@@ -1221,12 +1293,19 @@ def _produce_music_video(project: dict[str, Any], body: dict[str, Any]) -> dict[
     }
 
 
+_DEFAULT_COMMERCIAL_SCRIPT = "Welcome to AMICOR. Business work stays clear."
+
+
 def _commercial_beats(duration_seconds: int, body: dict[str, Any]) -> list[str]:
     supplied = body.get("scenes") or body.get("script") or ""
     if isinstance(supplied, list):
         lines = [str(item).strip() for item in supplied if str(item).strip()]
     else:
         lines = [line.strip() for line in str(supplied).splitlines() if line.strip()]
+    default_bits = [part.strip() for part in _DEFAULT_COMMERCIAL_SCRIPT.replace("?", ".").split(".") if part.strip()]
+    script = str(body.get("script") or "").strip()
+    if lines == default_bits or (script == _DEFAULT_COMMERCIAL_SCRIPT and len(lines) <= 2):
+        lines = []
     if len(lines) >= 2:
         if not any("getamicor.com" in line.lower() for line in lines):
             lines.append("Visit getamicor.com.")
@@ -1261,12 +1340,20 @@ def _produce_commercial(project: dict[str, Any], body: dict[str, Any]) -> dict[s
         raise ValueError("Commercial duration must be 15, 30, or 60 seconds.")
     lines = _commercial_beats(duration, body)
     preview = _produce_story_division(project, {**body, "scenes": lines}, division="commercial")
-    preserved = Path("/opt/cursor/artifacts/amicor-15s-narration-only-commercial.mp4")
-    preserved_checksum = _sha256(preserved) if preserved.is_file() else None
+    preview_path = _project_dir(project["id"]) / "commercial-preview.mp4"
+    held = _hold_media_duration(preview_path, preview_path.with_name("commercial-preview-held.mp4"), float(duration))
+    held.replace(preview_path)
+    preview["preview_asset"] = _register_asset(project, kind="video", path=preview_path, label="commercial-preview")
+    try:
+        preserved_checksum = _sha256(fifteen_second_review_file())
+    except (FileNotFoundError, ValueError):
+        preserved_checksum = None
+    rendered = _probe_seconds(preview_path)
     return {
         **preview,
         "division": "commercial",
         "duration_seconds": duration,
+        "rendered_duration_seconds": rendered,
         "cta": "getamicor.com",
         "caption_keeps_brand": True,
         "preview_only": True,
@@ -1281,21 +1368,25 @@ def _produce_commercial(project: dict[str, Any], body: dict[str, Any]) -> dict[s
 
 
 def _mux_project_video(video: Path, audio: Path | None, srt: Path | None, dest: Path) -> Path:
+    video_seconds = max(0.1, _probe_seconds(video))
+    audio_seconds = max(0.1, _probe_seconds(audio)) if audio is not None else video_seconds
+    target = max(video_seconds, audio_seconds)
     command = [_ffmpeg_bin(), "-y", "-i", str(video)]
     if audio is not None:
         command.extend(["-i", str(audio)])
-    filters = []
+    filters = [f"tpad=stop_mode=clone:stop_duration={max(0.0, target - video_seconds):.3f}"]
     if srt is not None and srt.is_file():
         filters.append(f"subtitles={srt}:force_style='FontSize=22,PrimaryColour=&H00FFFFFF&,Alignment=2'")
-    if filters:
-        command.extend(["-vf", ",".join(filters)])
-    command.extend(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart"])
+    command.extend(["-vf", ",".join(filters)])
     if audio is not None:
-        command.extend(["-c:a", "aac", "-shortest"])
+        command.extend(["-af", "apad"])
+    command.extend(["-t", f"{target:.3f}", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart"])
+    if audio is not None:
+        command.extend(["-c:a", "aac"])
     else:
         command.append("-an")
     command.append(str(dest))
-    run = subprocess.run(command, capture_output=True, text=True, timeout=60, check=False)
+    run = subprocess.run(command, capture_output=True, text=True, timeout=90, check=False)
     if run.returncode != 0 or not dest.is_file():
         raise ValueError("Editing could not assemble the stored project video.")
     return dest
@@ -1309,11 +1400,10 @@ def _produce_editing(project: dict[str, Any], body: dict[str, Any]) -> dict[str,
     work = _project_dir(project["id"])
     paths = []
     for asset in assets:
-        path = work / asset["filename"]
-        if not path.is_file():
-            raise ValueError("Editing can only assemble audio already stored in this project.")
-        if path.resolve().parent != work.resolve():
-            raise ValueError("Editing refused a file outside the project workspace.")
+        try:
+            path = _contained_project_file(project["id"], str(asset.get("filename") or ""))
+        except ValueError as exc:
+            raise ValueError("Editing can only assemble audio already stored in this project.") from exc
         paths.append(path)
     timeline = _concat_wavs(paths, work / "edit-master.wav", gap_seconds=0.15)
     faded = _fade_wav(timeline, work / "edit-master-faded.wav")
@@ -1323,13 +1413,18 @@ def _produce_editing(project: dict[str, Any], body: dict[str, Any]) -> dict[str,
     caption_assets = [row for row in project.get("assets") or [] if row.get("kind") == "subtitle"]
     video_asset = None
     if video_assets:
-        video_path = work / video_assets[-1]["filename"]
-        caption_path = work / caption_assets[-1]["filename"] if caption_assets else None
+        video_path = _contained_project_file(project["id"], str(video_assets[-1].get("filename") or ""))
+        caption_path = None
+        if caption_assets:
+            caption_path = _contained_project_file(project["id"], str(caption_assets[-1].get("filename") or ""))
         assembled = _mux_project_video(video_path, mastered, caption_path, work / "edit-assembly.mp4")
         video_asset = _register_asset(project, kind="video", path=assembled, label="edit-assembly")
+    tracks = ["dialogue", "music", "captions"]
+    if video_asset is not None:
+        tracks.insert(0, "video")
     return {
         "division": "editing",
-        "timeline_tracks": ["video", "dialogue", "music", "captions"],
+        "timeline_tracks": tracks,
         "source_assets": [row["id"] for row in assets],
         "master_asset": _register_asset(project, kind="audio", path=mastered, label="edit-master"),
         "mp3_asset": _register_asset(project, kind="audio", path=mp3, label="edit-master-mp3") if mp3 else None,
@@ -1392,7 +1487,16 @@ def submit_workspace_job(
         if existing_id == "pending" or (existing_id in _JOBS and _JOBS[existing_id].get("status") == "running"):
             waiter = _PENDING.get(key)
             if waiter is None:
+                running = _JOBS.get(existing_id) if existing_id in _JOBS else None
+                if running is not None:
+                    snapshot = json.loads(json.dumps(running))
+                    snapshot["duplicate"] = True
+                    return snapshot
                 raise ValueError("This production request is already running.")
+        elif existing_id and existing_id in _JOBS and _JOBS[existing_id].get("status") in {"failed", "cancelled", "interrupted"}:
+            duplicate = json.loads(json.dumps(_JOBS[existing_id]))
+            duplicate["duplicate"] = True
+            return duplicate
         else:
             job_id = uuid.uuid4().hex
             _IDEMPOTENCY[key] = "pending"
@@ -1412,10 +1516,12 @@ def submit_workspace_job(
             }
             _persist_locked()
     if waiter is not None:
-        waiter.wait(timeout=120)
+        waiter.wait(timeout=900)
         with _LOCK:
             _load_locked()
             finished_id = _IDEMPOTENCY.get(key)
+            if finished_id == "pending":
+                finished_id = next((job["id"] for job in _JOBS.values() if job.get("idempotency_key") == idempotency_key and job.get("project_id") == project_id and job.get("owner_id") == str(owner_id)), None)
             if finished_id and finished_id in _JOBS:
                 duplicate = json.loads(json.dumps(_JOBS[finished_id]))
                 duplicate["duplicate"] = True
@@ -1427,28 +1533,35 @@ def submit_workspace_job(
             live_job = _JOBS.get(job_id) or {}
             if live_job.get("status") == "cancelled":
                 raise ValueError("This production request was cancelled.")
+            working = json.loads(json.dumps(_PROJECTS[project_id]))
         if job_kind == "produce":
+            result = produce_division_work(working, working["division"], body)
             with _LOCK:
                 _load_locked()
-                live = _PROJECTS[project_id]
-            result = produce_division_work(live, live["division"], body)
-            with _LOCK:
-                _load_locked()
-                live = _PROJECTS[project_id]
-                live["status"] = "produced_offline"
-                live["updated_at"] = _now()
-                project_snapshot = json.loads(json.dumps(live))
-                _persist_locked()
+                job = _JOBS.get(job_id)
+                if job is None:
+                    raise ValueError("This production request is no longer available.")
+                if job.get("status") == "cancelled":
+                    project_snapshot = json.loads(json.dumps(_PROJECTS.get(project_id) or working))
+                else:
+                    working["status"] = "produced_offline"
+                    working["updated_at"] = _now()
+                    _PROJECTS[project_id] = working
+                    project_snapshot = json.loads(json.dumps(working))
+                    _persist_locked()
         else:
             result = plan_division_work(project["division"], body)
             project_snapshot = project
-    except Exception:
+    except Exception as exc:
         with _LOCK:
             _load_locked()
             job = _JOBS.get(job_id)
             if job and job.get("status") != "cancelled":
                 job["status"] = "failed"
-            if _IDEMPOTENCY.get(key) == "pending":
+                job["error"] = str(exc)
+            if job is not None:
+                _IDEMPOTENCY[key] = job_id
+            elif _IDEMPOTENCY.get(key) == "pending":
                 _IDEMPOTENCY.pop(key, None)
             event = _PENDING.pop(key, None)
             _persist_locked()
@@ -1457,8 +1570,14 @@ def submit_workspace_job(
         raise
     with _LOCK:
         _load_locked()
-        job = _JOBS[job_id]
+        job = _JOBS.get(job_id)
+        if job is None:
+            event = _PENDING.pop(key, None)
+            if event is not None:
+                event.set()
+            raise ValueError("This production request is no longer available.")
         if job.get("status") == "cancelled":
+            _IDEMPOTENCY[key] = job_id
             event = _PENDING.pop(key, None)
             _persist_locked()
             if event is not None:
@@ -1473,8 +1592,8 @@ def submit_workspace_job(
             }
         )
         _IDEMPOTENCY[key] = job_id
-        project_record = _PROJECTS[project_id]
-        if job_kind != "produce":
+        project_record = _PROJECTS.get(project_id)
+        if project_record is not None and job_kind != "produce":
             project_record["status"] = "planned"
             project_record["updated_at"] = _now()
         event = _PENDING.pop(key, None)
@@ -1497,11 +1616,8 @@ def cancel_workspace_job(owner_id: str, job_id: str) -> dict[str, Any]:
             job["status"] = "cancelled"
             job["cancelled_at"] = _now()
             key = f"{job['owner_id']}:{job['project_id']}:{job.get('idempotency_key')}"
-            if _IDEMPOTENCY.get(key) == "pending":
-                _IDEMPOTENCY.pop(key, None)
-            event = _PENDING.pop(key, None)
-            if event is not None:
-                event.set()
+            if _IDEMPOTENCY.get(key) == "pending" and key not in _PENDING:
+                _IDEMPOTENCY[key] = job_id
         _persist_locked()
         return json.loads(json.dumps(job))
 
@@ -1533,8 +1649,8 @@ def resume_workspace_job(owner_id: str, job_id: str) -> dict[str, Any]:
         recovered = recover_workspace_job(owner_id, job_id)
         recovered["resumed"] = False
         return recovered
-    if status not in {"cancelled", "failed"}:
-        raise ValueError("Only a cancelled or failed job can be resumed.")
+    if status not in {"cancelled", "failed", "interrupted"}:
+        raise ValueError("Only a cancelled, failed, or interrupted job can be resumed.")
     resumed = submit_workspace_job(
         owner_id,
         project_id,
@@ -1645,16 +1761,34 @@ def backup_workspace() -> dict[str, Any]:
     return {"backup_present": True, "sha256": _sha256(backup), "paid_generation": False}
 
 
+def list_workspace_jobs(owner_id: str, project_id: str | None = None) -> list[dict[str, Any]]:
+    with _LOCK:
+        _load_locked()
+        rows = [
+            json.loads(json.dumps(job))
+            for job in _JOBS.values()
+            if job.get("owner_id") == str(owner_id) and (project_id is None or job.get("project_id") == project_id)
+        ]
+    rows.sort(key=lambda row: row.get("created_at") or "", reverse=True)
+    return rows
+
+
 def restore_workspace() -> dict[str, Any]:
     global _LOADED
     backup = platform_root() / "workspace.backup.json"
     if not backup.is_file():
         raise ValueError("No workspace backup is available.")
     with _LOCK:
+        _load_locked()
+        if any(job.get("status") == "running" for job in _JOBS.values()) or _PENDING:
+            raise ValueError("Restore refused while a production job is running.")
         shutil.copy2(backup, _store_path())
         _PROJECTS.clear()
         _JOBS.clear()
         _IDEMPOTENCY.clear()
+        for event in _PENDING.values():
+            event.set()
+        _PENDING.clear()
         _LOADED = False
         _load_locked()
     return {"restored": True, "projects": len(_PROJECTS), "jobs": len(_JOBS)}
