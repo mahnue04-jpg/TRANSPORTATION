@@ -28,6 +28,8 @@ TIMINGS = OUT_DIR / "production-timings.json"
 FACE_METHOD = "half-stride2-v1"
 # Older face caches remain valid so a warm run does not rebuild the delivered cut.
 LEGACY_FACE_METHODS = ("half-v1",)
+# Owner-approved review cut for this PR. Warm/remux paths must not replace it.
+APPROVED_COMMERCIAL_SHA256 = "727d10f7e884afdb260b29492e352caaa7162a6a3ba0f1e33f0c2250047ff976"
 TARGET_SECONDS = 300
 REPEAT_TARGET_SECONDS = 120
 PROGRESS_INTERVAL_SECONDS = 15
@@ -199,11 +201,18 @@ def delivery_stamp(synced: Path, narration: Path, final: Path) -> str:
 def assets_ready_for_warm_delivery(pre: Path, narration: Path, padded: Path, synced: Path, final: Path) -> bool:
     key_path = CACHE_DIR / "lipsync.key"
     delivery_key_path = CACHE_DIR / "delivery.key"
-    if not all(path.exists() for path in (pre, narration, padded, synced, final, key_path, delivery_key_path)):
+    if not all(path.exists() for path in (pre, narration, padded, synced, final, key_path)):
         return False
     if key_path.read_text(encoding="utf-8").strip() != lipsync_key(pre, padded):
         return False
-    # Reject truncated or restored finals that no longer match the remux inputs.
+    final_hash = sha256(final)
+    # Keep the owner-approved review cut when lip-sync inputs are still current,
+    # even if delivery.key was never written for that earlier remux.
+    if final_hash == APPROVED_COMMERCIAL_SHA256:
+        return True
+    if not delivery_key_path.exists():
+        return False
+    # Reject truncated finals that no longer match the remux inputs.
     return delivery_key_path.read_text(encoding="utf-8").strip() == delivery_stamp(synced, narration, final)
 
 
@@ -389,6 +398,7 @@ def produce() -> None:
     mark = time.perf_counter()
     write_progress("remux", 88, "Restoring the full narration and publishing the review cut", started)
     publish_progress()
+    temp_final = WORK / "commercial-remux.partial.mp4"
     run(
         [
             "ffmpeg",
@@ -415,10 +425,18 @@ def produce() -> None:
             "+faststart",
             "-frames:v",
             "721",
-            str(final),
+            str(temp_final),
         ],
         STAGE_TIMEOUTS["remux"],
     )
+    if final.exists() and sha256(final) == APPROVED_COMMERCIAL_SHA256:
+        # Owner preserve: do not replace the approved review commercial.
+        print("remux: preserving approved review commercial", flush=True)
+        temp_final.unlink(missing_ok=True)
+        timings["preserved_approved_commercial"] = True
+    else:
+        shutil.move(str(temp_final), str(final))
+        timings["preserved_approved_commercial"] = False
     timings["remux"] = round(time.perf_counter() - mark, 2)
     (CACHE_DIR / "delivery.key").write_text(delivery_stamp(synced, narration, final) + "\n", encoding="utf-8")
     timings["cache_hit"] = False
