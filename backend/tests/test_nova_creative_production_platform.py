@@ -597,6 +597,73 @@ def test_concurrent_idempotency_returns_one_job():
     assert results[0]["status"] == "completed"
 
 
+def test_waiting_resume_does_not_restart_after_owner_cancels(monkeypatch):
+    import threading
+    import time
+
+    from app.core.nova.creative_studio import production_platform as platform
+    from app.core.nova.creative_studio.production_platform import (
+        _JOBS,
+        _LOCK,
+        _persist_locked,
+        cancel_workspace_job,
+        list_workspace_jobs,
+        resume_workspace_job,
+    )
+
+    project = create_workspace_project("owner-a", division="voice", title="Cancel wait")
+    job = submit_workspace_job(
+        "owner-a",
+        project["id"],
+        kind="plan",
+        payload={"script": "Welcome to AMICOR."},
+        idempotency_key="cancel-wait-plan",
+    )
+    with _LOCK:
+        _JOBS[job["id"]]["status"] = "failed"
+        _persist_locked()
+
+    started = threading.Event()
+    release = threading.Event()
+    real_plan = platform.plan_division_work
+
+    def slow_plan(division, payload=None):
+        started.set()
+        assert release.wait(15)
+        return real_plan(division, payload)
+
+    monkeypatch.setattr(platform, "plan_division_work", slow_plan)
+    results: list[dict] = []
+    errors: list[BaseException] = []
+
+    def resume():
+        try:
+            results.append(resume_workspace_job("owner-a", job["id"]))
+        except BaseException as exc:  # noqa: BLE001 - capture thread failures for the assertion
+            errors.append(exc)
+
+    first = threading.Thread(target=resume)
+    first.start()
+    assert started.wait(10)
+    running = [row for row in list_workspace_jobs("owner-a") if row["status"] == "running"]
+    assert len(running) == 1
+    second = threading.Thread(target=resume)
+    second.start()
+    time.sleep(0.4)
+    cancel_workspace_job("owner-a", running[0]["id"])
+    release.set()
+    first.join(15)
+    second.join(15)
+    assert errors == []
+    jobs = list_workspace_jobs("owner-a")
+    resume_jobs = [row for row in jobs if str(row.get("idempotency_key") or "").startswith("resume-")]
+    assert resume_jobs
+    assert all(row["status"] == "cancelled" for row in resume_jobs)
+    assert not any(row["status"] == "completed" and str(row.get("idempotency_key") or "").startswith("resume-") for row in jobs)
+    assert results
+    assert all(row.get("status") == "cancelled" for row in results)
+
+
 def test_cancelled_job_can_resume_without_deleting_the_project():
     from app.core.nova.creative_studio.production_platform import (
         _JOBS,

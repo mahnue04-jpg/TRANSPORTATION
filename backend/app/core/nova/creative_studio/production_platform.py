@@ -1868,7 +1868,11 @@ def resume_workspace_job(owner_id: str, job_id: str) -> dict[str, Any]:
             idempotency_key=resume_key,
             spend_ceiling_usd=0.0,
         )
-        if resumed.get("duplicate") and resumed.get("status") in {"failed", "cancelled", "interrupted"}:
+        if resumed.get("duplicate") and resumed.get("status") == "cancelled":
+            resumed["resumed"] = False
+            resumed["resumed_from"] = job_id
+            return resumed
+        if resumed.get("duplicate") and resumed.get("status") in {"failed", "interrupted"}:
             failed_id = str(resumed.get("id") or "")
             if not failed_id or failed_id in seen_resume_ids:
                 raise ValueError("Resume retry chain could not advance.")
