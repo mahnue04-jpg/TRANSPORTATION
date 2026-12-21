@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from app.core.nova.creative_studio.presenter_engine import (
+    _probe_fps,
     inspect_presenter_quality,
     local_presenter_runtime,
     plan_continuous_presenter,
@@ -229,3 +230,40 @@ def test_quality_check_allows_closing_hold_and_times_twelve_fps_cuts(tmp_path):
     assert twelve_report["fps"] == 12
     assert twelve_report["abrupt_transitions"]
     assert twelve_report["abrupt_transitions"][0]["time_seconds"] == pytest.approx(0.5, abs=0.09)
+
+
+def test_probe_fps_falls_back_to_ffmpeg_when_ffprobe_is_missing(monkeypatch, tmp_path):
+    clip = tmp_path / "twelve.mp4"
+    run = subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=s=160x240:d=1.0:r=12",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            str(clip),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if run.returncode != 0 or not clip.is_file():
+        pytest.skip("ffmpeg could not encode the fps fallback fixture")
+
+    real_run = subprocess.run
+
+    def fake_run(command, *args, **kwargs):
+        if command and command[0] == "ffprobe":
+            raise FileNotFoundError("ffprobe")
+        return real_run(command, *args, **kwargs)
+
+    monkeypatch.setattr(
+        "app.core.nova.creative_studio.presenter_engine.subprocess.run",
+        fake_run,
+    )
+    assert _probe_fps(clip) == pytest.approx(12, abs=0.1)

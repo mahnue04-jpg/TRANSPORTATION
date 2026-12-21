@@ -9,6 +9,7 @@ local, commercially permitted runtime is actually present.
 from __future__ import annotations
 
 import importlib.util
+import re
 import subprocess
 import wave
 from pathlib import Path
@@ -76,6 +77,25 @@ def plan_continuous_presenter(
     }
 
 
+def _fps_from_rate(raw: str) -> float:
+    text = str(raw or "").strip()
+    if not text or text == "0/0":
+        return 0.0
+    if "/" in text:
+        numerator, denominator = text.split("/", 1)
+        try:
+            denom = float(denominator)
+            if denom == 0:
+                return 0.0
+            return float(numerator) / denom
+        except ValueError:
+            return 0.0
+    try:
+        return float(text)
+    except ValueError:
+        return 0.0
+
+
 def _probe_fps(path: Path) -> float:
     try:
         probe = subprocess.run(
@@ -96,24 +116,27 @@ def _probe_fps(path: Path) -> float:
             text=True,
             timeout=30,
         )
+        if probe.returncode == 0:
+            fps = _fps_from_rate(probe.stdout)
+            if fps > 0:
+                return fps
+    except Exception:
+        pass
+    try:
+        run = subprocess.run(
+            [_ffmpeg_bin(), "-hide_banner", "-i", str(path)],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
     except Exception:
         return 0.0
-    raw = (probe.stdout or "").strip()
-    if probe.returncode != 0 or not raw or raw == "0/0":
+    text = (run.stderr or "") + (run.stdout or "")
+    match = re.search(r"Video:.*?(\d+(?:\.\d+)?)\s*fps", text)
+    if not match:
         return 0.0
-    if "/" in raw:
-        numerator, denominator = raw.split("/", 1)
-        try:
-            denom = float(denominator)
-        except ValueError:
-            return 0.0
-        if denom == 0:
-            return 0.0
-        return float(numerator) / denom
-    try:
-        return float(raw)
-    except ValueError:
-        return 0.0
+    return float(match.group(1))
 
 
 def _decode_gray_frames(path: Path, *, width: int = 134, height: int = 240) -> tuple[int, bytes]:
