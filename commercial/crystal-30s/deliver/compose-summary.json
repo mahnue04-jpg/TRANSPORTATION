@@ -1,9 +1,11 @@
 {
-  "output": "/opt/cursor/artifacts/crystal-30s-continuous/deliver/crystal-product-commercial-30s.mp4",
+  "output": "/tmp/crystal-30s-compose/composited-silent.mp4",
   "duration_seconds": 30.041667,
   "frames": 721,
   "fps": 24.0,
   "paid_generation": false,
+  "skip_final": true,
+  "reused_silent_composite": true,
   "displays": {
     "A": [
       39,
@@ -182,5 +184,6 @@
       "start": 24.12,
       "text": "Explore AMICOR at getamicor.com."
     }
-  ]
+  ],
+  "label_strip_version": "label-strip-v1"
 }

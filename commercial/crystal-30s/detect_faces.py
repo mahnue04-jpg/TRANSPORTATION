@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Detect Crystal's face boxes for local Wav2Lip.
 
-Half-resolution detection keeps a cold 30-second pass inside the production
-time target. Boxes are scaled back to the source frame, padded, and smoothed
-the same way Wav2Lip expects. This script does not rewrite the delivered
-commercial.
+Half-resolution detection on every other frame, with linear interpolation for
+skipped frames, keeps a cold 30-second pass inside the five-minute production
+target. Boxes are scaled back to the source frame, padded, and smoothed the
+same way Wav2Lip expects. This script does not rewrite the delivered commercial.
 """
 
 from __future__ import annotations
@@ -19,8 +19,11 @@ import cv2
 import numpy as np
 
 WAV2LIP = Path("/tmp/wav2lip/Wav2Lip")
-METHOD = "half-v1"
+METHOD = "half-stride2-v1"
+SCALE = 0.5
+STRIDE = 2
 PADS = (0, 12, 0, 0)
+EXPECTED_FRAMES = 721
 
 
 def smooth(boxes: np.ndarray, window: int = 5) -> np.ndarray:
@@ -29,6 +32,59 @@ def smooth(boxes: np.ndarray, window: int = 5) -> np.ndarray:
         chunk = boxes[len(boxes) - window :] if index + window > len(boxes) else boxes[index : index + window]
         out[index] = np.mean(chunk, axis=0)
     return out
+
+
+def interpolate_boxes(
+    predictions: list[tuple[float, float, float, float] | None],
+    width: int,
+    height: int,
+) -> tuple[list[list[float]], list[int]]:
+    """Fill stride gaps by lerping neighboring detections; carry on true misses."""
+    detected = [index for index, rect in enumerate(predictions) if rect is not None]
+    filled: list[list[float] | None] = [None] * len(predictions)
+    missing: list[int] = []
+
+    for index, rect in enumerate(predictions):
+        if rect is not None:
+            filled[index] = [float(value) / SCALE for value in rect]
+            continue
+        previous = [item for item in detected if item < index]
+        following = [item for item in detected if item > index]
+        if previous and following:
+            left = previous[-1]
+            right = following[0]
+            blend = (index - left) / (right - left)
+            left_box = np.array(predictions[left], dtype=np.float32) / SCALE
+            right_box = np.array(predictions[right], dtype=np.float32) / SCALE
+            filled[index] = (left_box * (1.0 - blend) + right_box * blend).tolist()
+        elif previous:
+            filled[index] = [float(value) / SCALE for value in predictions[previous[-1]]]
+        elif following:
+            filled[index] = [float(value) / SCALE for value in predictions[following[0]]]
+        else:
+            missing.append(index)
+            filled[index] = [0.0, 0.0, float(width), float(height)]
+
+    # Sampled frames where the detector returned nothing are true misses.
+    for index in detected:
+        if predictions[index] is None:
+            missing.append(index)
+
+    results: list[list[float]] = []
+    last: list[float] | None = None
+    pady1, pady2, padx1, padx2 = PADS
+    for index, rect in enumerate(filled):
+        assert rect is not None
+        if index in missing:
+            rect = last if last is not None else [0.0, 0.0, float(width), float(height)]
+        else:
+            last = rect
+        x1 = max(0.0, rect[0] - padx1)
+        y1 = max(0.0, rect[1] - pady1)
+        x2 = min(float(width), rect[2] + padx2)
+        y2 = min(float(height), rect[3] + pady2)
+        results.append([x1, y1, x2, y2])
+    return results, sorted(set(missing))
 
 
 def detect(video: Path, progress_path: Path | None = None) -> tuple[np.ndarray, np.ndarray, float]:
@@ -44,38 +100,37 @@ def detect(video: Path, progress_path: Path | None = None) -> tuple[np.ndarray, 
             break
         frames.append(frame)
     capture.release()
-    if len(frames) != 721:
-        raise SystemExit(f"expected 721 frames, found {len(frames)}")
+    if len(frames) != EXPECTED_FRAMES:
+        raise SystemExit(f"expected {EXPECTED_FRAMES} frames, found {len(frames)}")
 
+    height, width = frames[0].shape[:2]
     detector = face_detection.FaceAlignment(face_detection.LandmarksType._2D, flip_input=False, device="cpu")
-    predictions = []
-    for start in range(0, len(frames), 8):
-        batch = [cv2.resize(frame, (360, 640)) for frame in frames[start : start + 8]]
-        predictions.extend(detector.get_detections_for_batch(np.array(batch)))
+    predictions: list[tuple[float, float, float, float] | None] = [None] * len(frames)
+    sample_indexes = list(range(0, len(frames), STRIDE))
+    for start in range(0, len(sample_indexes), 8):
+        batch_indexes = sample_indexes[start : start + 8]
+        batch = [
+            cv2.resize(frames[index], (int(width * SCALE), int(height * SCALE)))
+            for index in batch_indexes
+        ]
+        for index, rect in zip(batch_indexes, detector.get_detections_for_batch(np.array(batch))):
+            predictions[index] = rect
         if progress_path is not None:
-            done = min(len(frames), start + 8)
+            done = min(len(frames), batch_indexes[-1] + 1)
             progress_path.write_text(
-                json.dumps({"stage": "face-detection", "done": done, "total": len(frames)}),
+                json.dumps(
+                    {
+                        "stage": "face-detection",
+                        "method": METHOD,
+                        "done": done,
+                        "total": len(frames),
+                        "sampled": len(sample_indexes),
+                    }
+                ),
                 encoding="utf-8",
             )
 
-    height, width = frames[0].shape[:2]
-    pady1, pady2, padx1, padx2 = PADS
-    results = []
-    missing: list[int] = []
-    last = None
-    for index, rect in enumerate(predictions):
-        if rect is None:
-            missing.append(index)
-            rect = last if last is not None else [0, 0, width, height]
-        else:
-            rect = [float(value) * 2 for value in rect]
-            last = rect
-        x1 = max(0, rect[0] - padx1)
-        y1 = max(0, rect[1] - pady1)
-        x2 = min(width, rect[2] + padx2)
-        y2 = min(height, rect[3] + pady2)
-        results.append([x1, y1, x2, y2])
+    results, missing = interpolate_boxes(predictions, width, height)
     smoothed = smooth(np.array(results, dtype=np.float32))
     # Wav2Lip cache order is y1, y2, x1, x2.
     boxes = np.stack([smoothed[:, 1], smoothed[:, 3], smoothed[:, 0], smoothed[:, 2]], axis=1)
@@ -91,7 +146,18 @@ def main() -> None:
     boxes, missing, elapsed = detect(Path(args.video), Path(args.progress) if args.progress else None)
     Path(args.outfile).parent.mkdir(parents=True, exist_ok=True)
     np.savez(args.outfile, boxes=boxes, missing=missing)
-    print(json.dumps({"method": METHOD, "frames": int(len(boxes)), "missing": int(len(missing)), "seconds": round(elapsed, 2)}))
+    print(
+        json.dumps(
+            {
+                "method": METHOD,
+                "scale": SCALE,
+                "stride": STRIDE,
+                "frames": int(len(boxes)),
+                "missing": int(len(missing)),
+                "seconds": round(elapsed, 2),
+            }
+        )
+    )
 
 
 if __name__ == "__main__":

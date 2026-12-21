@@ -7,6 +7,8 @@ Does not call paid generation services.
 
 from __future__ import annotations
 
+import argparse
+import hashlib
 import json
 import subprocess
 import time
@@ -31,6 +33,7 @@ PLACEMENT_VERSION = "smooth-v6"
 LOCAL_CACHE = WORK / "local-cache"
 CARD_VERSION = "cards-v2"
 COMPOSITE_VERSION = "composite-v3"
+LABEL_STRIP_VERSION = "label-strip-v1"
 
 # Measured empty-screen interiors on the 720x1280 paid take.
 DISPLAYS = {
@@ -881,14 +884,19 @@ def load_or_build_placements(frames: list[np.ndarray], mattes: list[np.ndarray])
     return placements
 
 
+def file_fingerprint(path: Path) -> str:
+    """Content hash so identical voice assets keep the composite cache warm."""
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+    return f"{path.stat().st_size}:{digest}"
+
+
 def caption_stamp() -> str:
     """Caption timing is burned into the silent composite, so narration changes must invalidate it."""
     parts = [COMPOSITE_VERSION]
     for name, start, text in LINES:
         source = VOICE / f"{name}.wav"
-        stat = source.stat()
         duration = "" if DURATIONS is None else f"{DURATIONS[name]:.3f}"
-        parts.append(f"{name}:{start}:{text}:{stat.st_size}:{int(stat.st_mtime)}:{duration}")
+        parts.append(f"{name}:{start}:{text}:{file_fingerprint(source)}:{duration}")
     return "|".join(parts)
 
 
@@ -1009,11 +1017,14 @@ def build_narration(path: Path, duration: float = 30.041667) -> None:
             raise SystemExit(f"{name} overruns commercial at {end / sr:.3f}s")
         bed[offset:end] = samples
         previous_end = start + (DURATIONS[name] if DURATIONS else 0)
-    with wave.open(str(path), "wb") as handle:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(path.name + ".partial")
+    with wave.open(str(temp), "wb") as handle:
         handle.setnchannels(1)
         handle.setsampwidth(2)
         handle.setframerate(sr)
         handle.writeframes(bed.tobytes())
+    temp.replace(path)
 
 
 def speech_report() -> dict:
@@ -1060,8 +1071,27 @@ def stage(name: str, started: float) -> float:
     return time.perf_counter()
 
 
+def strip_labels(frames: list[np.ndarray], mattes: list[np.ndarray], plate: np.ndarray) -> tuple[list[np.ndarray], list[np.ndarray]]:
+    """Frame 0 shows uncovered placeholder labels. Strip those strokes from Crystal's matte."""
+    reference = label_glyph_reference(frames[0], plate)
+    cleaned_frames = []
+    cleaned_mattes = []
+    for frame, mask in zip(frames, mattes):
+        cleaned, cleaned_mask = strip_label_glyphs(frame, mask, plate, reference, frames[0])
+        cleaned_frames.append(cleaned)
+        cleaned_mattes.append(cleaned_mask)
+    return cleaned_frames, cleaned_mattes
+
+
 def main() -> None:
     global DURATIONS
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--skip-final",
+        action="store_true",
+        help="Write silent composite and narration only. Do not overwrite the lip-synced commercial.",
+    )
+    args = parser.parse_args()
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     WORK.mkdir(parents=True, exist_ok=True)
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
@@ -1077,38 +1107,37 @@ def main() -> None:
     mark = stage("plate", mark)
     mattes = load_or_build_mattes(frames, plate)
     mark = stage("mattes", mark)
-    # Frame 0 shows the placeholder labels uncovered. Strip those strokes so a
-    # later shift cannot carry "Display A/B/C" fragments across the stage.
-    reference = label_glyph_reference(frames[0], plate)
-    cleaned_frames = []
-    cleaned_mattes = []
-    for frame, mask in zip(frames, mattes):
-        cleaned, cleaned_mask = strip_label_glyphs(frame, mask, plate, reference, frames[0])
-        cleaned_frames.append(cleaned)
-        cleaned_mattes.append(cleaned_mask)
-    frames = cleaned_frames
-    mattes = cleaned_mattes
-    mark = stage("label-strip", mark)
-    placements = load_or_build_placements(frames, mattes)
-    mark = stage("placement", mark)
+    # Placement cache is keyed to the source mattes. Try it before the expensive
+    # label strip so a warm composite stamp can skip that work entirely.
+    placement_path = CACHE_DIR / "placements.json"
+    placements: list[tuple[float, int]] | None = None
+    if placement_path.exists():
+        payload = json.loads(placement_path.read_text(encoding="utf-8"))
+        if payload.get("stamp") == placement_stamp() and len(payload.get("placements", [])) == len(frames):
+            placements = [(float(scale), int(dx)) for scale, dx in payload["placements"]]
+            print("placements: reused cache", flush=True)
+    mark = stage("placement-probe", mark)
     fps = 24.0
     narration = OUT_DIR / "narration-30s.wav"
     build_narration(narration, len(frames) / fps)
     mark = stage("narration", mark)
     silent = WORK / "composited-silent.mp4"
     composite_cache = CACHE_DIR / "composite.stamp"
-    stamp = composite_stamp(placements)
     preview_times = {0.4, 2.2, 6.2, 7.5, 9.4, 11.4, 13.2, 15.2, 19.0, 22.2, 26.0, 29.2}
     saved = set()
     overlap_frames = []
     products_seen = set()
-    reused_composite = (
-        silent.exists()
-        and composite_cache.exists()
-        and composite_cache.read_text(encoding="utf-8").strip() == stamp
-    )
+    reused_composite = False
+    if placements is not None:
+        stamp = composite_stamp(placements)
+        reused_composite = (
+            silent.exists()
+            and composite_cache.exists()
+            and composite_cache.read_text(encoding="utf-8").strip() == stamp
+        )
     if reused_composite:
         print("composite: reused silent render", flush=True)
+        print("label-strip: skipped (silent composite cache hit)", flush=True)
         previous = OUT_DIR / "compose-summary.json"
         if previous.exists():
             saved_summary = json.loads(previous.read_text(encoding="utf-8"))
@@ -1116,7 +1145,17 @@ def main() -> None:
         for index in range(len(frames)):
             assignment = product_for_time(index / fps)
             products_seen.update(assignment.values())
+        mark = stage("label-strip", mark)
+        mark = stage("placement", mark)
+        mark = stage("composite", mark)
     else:
+        frames, mattes = strip_labels(frames, mattes, plate)
+        mark = stage("label-strip", mark)
+        if placements is None:
+            placements = load_or_build_placements(frames, mattes)
+        mark = stage("placement", mark)
+        assert placements is not None
+        stamp = composite_stamp(placements)
         writer = cv2.VideoWriter(str(silent), cv2.VideoWriter_fourcc(*"mp4v"), fps, (720, 1280))
         for index, (frame, mask, (scale, dx)) in enumerate(zip(frames, mattes, placements)):
             t = index / fps
@@ -1135,29 +1174,37 @@ def main() -> None:
         writer.release()
         composite_cache.write_text(stamp + "\n", encoding="utf-8")
         print("composite: rendered", flush=True)
-    mark = stage("composite", mark)
+        mark = stage("composite", mark)
 
+    assert placements is not None
     final = OUT_DIR / "crystal-product-commercial-30s.mp4"
-    subprocess.check_call(
-        [
-            "ffmpeg", "-y", "-i", str(silent), "-i", str(narration),
-            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "17",
-            "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
-            str(final),
-        ]
-    )
+    if args.skip_final:
+        print("encode: skipped final commercial overwrite", flush=True)
+        probe_target = silent
+    else:
+        subprocess.check_call(
+            [
+                "ffmpeg", "-y", "-i", str(silent), "-i", str(narration),
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "17",
+                "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
+                str(final),
+            ]
+        )
+        probe_target = final
     stage("encode", mark)
     print(f"stage compose-total: {time.perf_counter() - run_started:.2f}s", flush=True)
     probe = subprocess.check_output(
-        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(final)],
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(probe_target)],
         text=True,
     ).strip()
     summary = {
-        "output": str(final),
+        "output": str(final if not args.skip_final else silent),
         "duration_seconds": float(probe),
         "frames": len(frames),
         "fps": fps,
         "paid_generation": False,
+        "skip_final": bool(args.skip_final),
+        "reused_silent_composite": reused_composite,
         "displays": DISPLAYS,
         "durations": DURATIONS,
         "speech": speech_report(),
@@ -1168,6 +1215,7 @@ def main() -> None:
         "shift_max": max(dx for _scale, dx in placements),
         "scale_min": min(scale for scale, _dx in placements),
         "lines": [{"name": name, "start": start, "text": text} for name, start, text in LINES],
+        "label_strip_version": LABEL_STRIP_VERSION,
     }
     (OUT_DIR / "compose-summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(json.dumps(summary, indent=2))

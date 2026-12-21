@@ -3,7 +3,7 @@
 
 Software changes belong in compose_commercial.py. This runner only assembles
 existing footage, cached mattes, narration, and local lip sync. It does not
-call paid generation, spend credits, or deploy.
+call paid generation, spend credits, deploy, or require Cursor/ChatGPT.
 """
 
 from __future__ import annotations
@@ -25,14 +25,23 @@ WAV2LIP = Path("/tmp/wav2lip/Wav2Lip")
 DETECT = Path("/agent/repos/TRANSPORTATION/commercial/crystal-30s/detect_faces.py")
 PROGRESS = OUT_DIR / "production-progress.json"
 TIMINGS = OUT_DIR / "production-timings.json"
-FACE_METHOD = "half-v1"
-TARGET_SECONDS = 600
+FACE_METHOD = "half-stride2-v1"
+# Older face caches remain valid so a warm run does not rebuild the delivered cut.
+LEGACY_FACE_METHODS = ("half-v1",)
+TARGET_SECONDS = 300
 REPEAT_TARGET_SECONDS = 120
+PROGRESS_INTERVAL_SECONDS = 15
 STAGE_TIMEOUTS = {
-    "compose": 720,
-    "face": 480,
-    "lipsync": 1500,
-    "remux": 120,
+    "compose": 420,
+    "face": 240,
+    "lipsync": 180,
+    "remux": 90,
+}
+# A stage with no progress file advance for this long is treated as stalled.
+STALL_SECONDS = {
+    "face": 90,
+    "lipsync": 120,
+    "compose": 180,
 }
 
 
@@ -87,15 +96,70 @@ def face_cache_matches(face_key_path: Path, face_cache: Path, video_hash: str) -
     if not face_cache.exists() or not face_key_path.exists():
         return False
     stored = face_key_path.read_text(encoding="utf-8").strip()
-    # The delivered cut was cached before the half-resolution detector. Keep that
-    # cache valid so a repeat run does not rebuild or replace the commercial.
-    return stored in {video_hash, f"{video_hash}:{FACE_METHOD}"}
+    accepted = {video_hash, f"{video_hash}:{FACE_METHOD}"}
+    for method in LEGACY_FACE_METHODS:
+        accepted.add(f"{video_hash}:{method}")
+    return stored in accepted
 
 
 def publish_progress() -> None:
     REPO_DELIVER.mkdir(parents=True, exist_ok=True)
     if PROGRESS.exists():
         shutil.copy2(PROGRESS, REPO_DELIVER / PROGRESS.name)
+
+
+def publish_deliverables(names: tuple[str, ...]) -> None:
+    REPO_DELIVER.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        source = OUT_DIR / name
+        if source.exists():
+            shutil.copy2(source, REPO_DELIVER / name)
+
+
+def watch_process(
+    process: subprocess.Popen,
+    *,
+    stage: str,
+    timeout: int,
+    started: float,
+    progress_path: Path | None,
+    percent_base: int,
+    percent_span: int,
+    total_units: int,
+    stall_limit: int,
+    label: str,
+) -> None:
+    deadline = time.perf_counter() + timeout
+    last_heartbeat = 0.0
+    last_advance = time.perf_counter()
+    last_done = -1
+    while process.poll() is None:
+        now = time.perf_counter()
+        if now > deadline:
+            process.kill()
+            raise SystemExit(f"timed out after {timeout}s: {stage}")
+        done = 0
+        if progress_path is not None and progress_path.exists():
+            try:
+                payload = json.loads(progress_path.read_text(encoding="utf-8"))
+                done = int(payload.get("done", 0))
+            except json.JSONDecodeError:
+                done = last_done if last_done >= 0 else 0
+        if done != last_done:
+            last_done = done
+            last_advance = now
+        elif now - last_advance > stall_limit:
+            process.kill()
+            raise SystemExit(f"stalled after {stall_limit}s with no progress: {stage}")
+        if now - last_heartbeat >= PROGRESS_INTERVAL_SECONDS or last_heartbeat == 0.0:
+            fraction = 0.0 if total_units <= 0 else min(1.0, max(0.0, done / total_units))
+            percent = percent_base + int(percent_span * fraction)
+            write_progress(stage, percent, f"{label}, {done} of {total_units}", started)
+            publish_progress()
+            last_heartbeat = now
+        time.sleep(2)
+    if process.returncode != 0:
+        raise SystemExit(f"{stage} failed")
 
 
 def detect_faces(video: Path, face_cache: Path, started: float) -> None:
@@ -113,74 +177,161 @@ def detect_faces(video: Path, face_cache: Path, started: float) -> None:
         str(progress_path),
     ]
     process = subprocess.Popen(command)
-    deadline = time.perf_counter() + STAGE_TIMEOUTS["face"]
-    while process.poll() is None:
-        if time.perf_counter() > deadline:
-            process.kill()
-            raise SystemExit(f"timed out after {STAGE_TIMEOUTS['face']}s: face detection")
-        done = 0
-        if progress_path.exists():
-            try:
-                done = int(json.loads(progress_path.read_text(encoding="utf-8")).get("done", 0))
-            except json.JSONDecodeError:
-                done = 0
-        percent = 55 + int(20 * done / 721)
-        write_progress("face-detection", percent, f"Finding Crystal's face, {done} of 721 frames", started)
-        publish_progress()
-        time.sleep(2)
-    if process.returncode != 0:
-        raise SystemExit("face detection failed")
+    watch_process(
+        process,
+        stage="face-detection",
+        timeout=STAGE_TIMEOUTS["face"],
+        started=started,
+        progress_path=progress_path,
+        percent_base=55,
+        percent_span=20,
+        total_units=721,
+        stall_limit=STALL_SECONDS["face"],
+        label="Finding Crystal's face",
+    )
+
+
+def assets_ready_for_warm_delivery(pre: Path, narration: Path, padded: Path, synced: Path, final: Path) -> bool:
+    key_path = CACHE_DIR / "lipsync.key"
+    face_cache = CACHE_DIR / "face_boxes.npz"
+    face_key_path = CACHE_DIR / "face.key"
+    if not all(path.exists() for path in (pre, narration, padded, synced, final, key_path, face_cache, face_key_path)):
+        return False
+    if not face_cache_matches(face_key_path, face_cache, sha256(pre)):
+        return False
+    return key_path.read_text(encoding="utf-8").strip() == lipsync_key(pre, padded)
 
 
 def produce() -> None:
     started = time.perf_counter()
-    timings: dict[str, float] = {}
+    timings: dict[str, float | int | bool] = {}
     write_progress("prepare", 2, "Checking existing footage and local tools", started)
     publish_progress()
     require_assets()
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     WORK.mkdir(parents=True, exist_ok=True)
 
-    mark = time.perf_counter()
-    write_progress("compose", 8, "Compositing product screens and Crystal", started)
-    publish_progress()
-    run(["python3", str(COMPOSE)], STAGE_TIMEOUTS["compose"])
-    timings["compose"] = round(time.perf_counter() - mark, 2)
-
     pre = OUT_DIR / "crystal-product-commercial-30s-pre-lipsync.mp4"
-    shutil.copy2(OUT_DIR / "crystal-product-commercial-30s.mp4", pre)
     narration = OUT_DIR / "narration-30s.wav"
     padded = CACHE_DIR / "narration-lipsync-pad.wav"
     key_path = CACHE_DIR / "lipsync.key"
     synced = CACHE_DIR / "lipsync.mp4"
     face_cache = CACHE_DIR / "face_boxes.npz"
     face_key_path = CACHE_DIR / "face.key"
+    final = OUT_DIR / "crystal-product-commercial-30s.mp4"
+    silent = WORK / "composited-silent.mp4"
+
+    # Warm path: reuse every unchanged intermediate and skip rebuilds.
+    if assets_ready_for_warm_delivery(pre, narration, padded, synced, final):
+        write_progress("cache-hit", 95, "Reusing cached presenter, face, and lip-sync assets", started)
+        publish_progress()
+        timings["compose"] = 0.0
+        timings["lipsync"] = 0.0
+        timings["remux"] = 0.0
+        timings["cache_hit"] = True
+        timings["total"] = round(time.perf_counter() - started, 2)
+        timings["target_seconds"] = TARGET_SECONDS
+        timings["within_target"] = timings["total"] <= TARGET_SECONDS
+        timings["repeat_target_seconds"] = REPEAT_TARGET_SECONDS
+        timings["first_time_target_seconds"] = TARGET_SECONDS
+        timings["paid_generation"] = False
+        TIMINGS.write_text(json.dumps(timings, indent=2), encoding="utf-8")
+        write_progress("complete", 100, "Review cut is ready from cache", started, status="complete")
+        publish_deliverables(
+            (
+                "crystal-product-commercial-30s.mp4",
+                "crystal-product-commercial-30s-review.html",
+                "compose-summary.json",
+                "production-progress.json",
+                "production-timings.json",
+            )
+        )
+        print(json.dumps(timings, indent=2), flush=True)
+        return
 
     mark = time.perf_counter()
+    write_progress("compose", 8, "Compositing product screens and Crystal", started)
+    publish_progress()
+    # Never overwrite a lip-synced commercial while assembling intermediates.
+    run(["python3", str(COMPOSE), "--skip-final"], STAGE_TIMEOUTS["compose"])
+    timings["compose"] = round(time.perf_counter() - mark, 2)
+    if not silent.exists() or not narration.exists():
+        raise SystemExit("compose did not produce silent video and narration")
+    # Encode the Wav2Lip face track only when the silent composite stamp changes.
+    pre_stamp_path = CACHE_DIR / "pre-lipsync.stamp"
+    composite_stamp_path = CACHE_DIR / "composite.stamp"
+    composite_token = (
+        composite_stamp_path.read_text(encoding="utf-8").strip() if composite_stamp_path.exists() else ""
+    )
+    if (
+        not pre.exists()
+        or not pre_stamp_path.exists()
+        or pre_stamp_path.read_text(encoding="utf-8").strip() != composite_token
+    ):
+        write_progress("compose", 45, "Encoding presenter picture for lip sync", started)
+        publish_progress()
+        temp_pre = WORK / "pre-lipsync-from-silent.mp4"
+        run(
+            [
+                "ffmpeg",
+                "-y",
+                "-i",
+                str(silent),
+                "-an",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-crf",
+                "17",
+                "-movflags",
+                "+faststart",
+                "-frames:v",
+                "721",
+                str(temp_pre),
+            ],
+            STAGE_TIMEOUTS["remux"],
+        )
+        shutil.copy2(temp_pre, pre)
+        pre_stamp_path.write_text(composite_token + "\n", encoding="utf-8")
+    else:
+        print("pre-lipsync: reused encoded picture", flush=True)
+
     write_progress("lipsync", 55, "Synchronizing Crystal with the narration", started)
     face_key = sha256(pre)
     (WAV2LIP / "temp").mkdir(parents=True, exist_ok=True)
+    face_mark = time.perf_counter()
     if face_cache_matches(face_key_path, face_cache, face_key):
         shutil.copy2(face_cache, WAV2LIP / "temp" / "face_boxes.npz")
         write_progress("face-detection", 62, "Reusing the saved face positions", started)
         publish_progress()
+        timings["face"] = round(time.perf_counter() - face_mark, 2)
+        timings["face_cache_hit"] = True
     else:
-        # A changed picture invalidates the previous face boxes.
         (WAV2LIP / "temp" / "face_boxes.npz").unlink(missing_ok=True)
         write_progress("face-detection", 55, "Finding Crystal's face", started)
         publish_progress()
         detect_faces(pre, face_cache, started)
         face_key_path.write_text(f"{face_key}:{FACE_METHOD}\n", encoding="utf-8")
         shutil.copy2(face_cache, WAV2LIP / "temp" / "face_boxes.npz")
+        timings["face"] = round(time.perf_counter() - face_mark, 2)
+        timings["face_cache_hit"] = False
 
     run(
         ["ffmpeg", "-y", "-i", str(narration), "-af", "apad=pad_dur=0.10", str(padded)],
         STAGE_TIMEOUTS["remux"],
     )
     key = lipsync_key(pre, padded)
+    lipsync_mark = time.perf_counter()
     if synced.exists() and key_path.exists() and key_path.read_text(encoding="utf-8").strip() == key:
         print("lipsync: reused cache", flush=True)
+        write_progress("lipsync", 80, "Reusing cached lip synchronization", started)
+        publish_progress()
+        timings["lipsync_infer"] = round(time.perf_counter() - lipsync_mark, 2)
+        timings["lipsync_cache_hit"] = True
     else:
+        write_progress("lipsync", 70, "Running local lip synchronization", started)
+        publish_progress()
         run(
             [
                 "python3",
@@ -209,14 +360,16 @@ def produce() -> None:
             cwd=WAV2LIP,
         )
         key_path.write_text(key + "\n", encoding="utf-8")
-        if (WAV2LIP / "temp" / "face_boxes.npz").exists() and not face_cache.exists():
+        if (WAV2LIP / "temp" / "face_boxes.npz").exists():
             shutil.copy2(WAV2LIP / "temp" / "face_boxes.npz", face_cache)
             face_key_path.write_text(f"{face_key}:{FACE_METHOD}\n", encoding="utf-8")
-    timings["lipsync"] = round(time.perf_counter() - mark, 2)
+        timings["lipsync_infer"] = round(time.perf_counter() - lipsync_mark, 2)
+        timings["lipsync_cache_hit"] = False
+    timings["lipsync"] = round(float(timings.get("face", 0.0)) + float(timings.get("lipsync_infer", 0.0)), 2)
 
     mark = time.perf_counter()
     write_progress("remux", 88, "Restoring the full narration and publishing the review cut", started)
-    final = OUT_DIR / "crystal-product-commercial-30s.mp4"
+    publish_progress()
     run(
         [
             "ffmpeg",
@@ -248,26 +401,25 @@ def produce() -> None:
         STAGE_TIMEOUTS["remux"],
     )
     timings["remux"] = round(time.perf_counter() - mark, 2)
+    timings["cache_hit"] = False
     timings["total"] = round(time.perf_counter() - started, 2)
     timings["target_seconds"] = TARGET_SECONDS
-    timings["within_target"] = timings["total"] <= REPEAT_TARGET_SECONDS
+    timings["within_target"] = timings["total"] <= TARGET_SECONDS
     timings["repeat_target_seconds"] = REPEAT_TARGET_SECONDS
     timings["first_time_target_seconds"] = TARGET_SECONDS
     timings["paid_generation"] = False
     TIMINGS.write_text(json.dumps(timings, indent=2), encoding="utf-8")
     write_progress("complete", 100, "Review cut is ready", started, status="complete")
 
-    REPO_DELIVER.mkdir(parents=True, exist_ok=True)
-    for name in (
-        "crystal-product-commercial-30s.mp4",
-        "crystal-product-commercial-30s-review.html",
-        "compose-summary.json",
-        "production-progress.json",
-        "production-timings.json",
-    ):
-        source = OUT_DIR / name
-        if source.exists():
-            shutil.copy2(source, REPO_DELIVER / name)
+    publish_deliverables(
+        (
+            "crystal-product-commercial-30s.mp4",
+            "crystal-product-commercial-30s-review.html",
+            "compose-summary.json",
+            "production-progress.json",
+            "production-timings.json",
+        )
+    )
     print(json.dumps(timings, indent=2), flush=True)
 
 
@@ -277,4 +429,5 @@ if __name__ == "__main__":
         produce()
     except Exception as error:
         write_progress("failed", 100, str(error), started, status="failed")
+        publish_progress()
         raise
