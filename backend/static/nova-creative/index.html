@@ -187,6 +187,7 @@
     <section class="card" aria-label="Shared production platform">
       <h2>Shared production platform</h2>
       <p class="hint">Commercial, drama, cartoon, kids movie, movie, music, music video, soundtrack, voice, and editing share one internal workspace. Paid generation, genuine singing, public sale, and LIVE payments stay off. Spoken text-to-speech is not singing.</p>
+      <p id="platform-presenter-restriction" class="hint">Crystal continuous presenter generation is blocked. Offline commercial files are previews, not completed presenter commercials.</p>
       <button type="button" id="load-production-platform" class="secondary">Load production platform status</button>
       <div id="production-platform-status" class="hint">Sign in to load the shared production platform.</div>
       <form id="production-platform-form" class="grid">
@@ -211,9 +212,25 @@
             <option value="1:1">Square 1:1</option>
           </select>
         </label>
+        <label>Commercial duration
+          <select id="platform-duration">
+            <option value="15">15 seconds</option>
+            <option value="30">30 seconds</option>
+            <option value="60">60 seconds</option>
+          </select>
+        </label>
         <label class="wide">Project title<input id="platform-title" maxlength="120" value="Internal AMICOR workspace" /></label>
+        <label class="wide">Presenter
+          <select id="platform-presenter" disabled>
+            <option value="crystal" selected>Crystal — continuous generation blocked</option>
+          </select>
+        </label>
         <label class="wide">Script or story
           <textarea id="platform-script" rows="3" maxlength="1200">Welcome to AMICOR. Business work stays clear.</textarea>
+        </label>
+        <label class="wide">Storyboard scenes, one per line
+          <textarea id="platform-storyboard" rows="3" maxlength="1200">Welcome to AMICOR.
+Business work stays clear.</textarea>
         </label>
         <label>Genre
           <select id="platform-genre">
@@ -244,6 +261,15 @@
         <label class="wide">Human recording<input id="platform-recording" type="file" accept="audio/*" /></label>
         <div class="actions wide wrap">
           <button type="submit" id="run-production-platform">Create project and run offline production</button>
+          <button type="button" id="save-platform-script" class="secondary">Save script</button>
+          <button type="button" id="save-platform-storyboard" class="secondary">Save storyboard</button>
+          <button type="button" id="approve-platform-preview" class="secondary">Approve preview</button>
+          <button type="button" id="revise-platform-preview" class="secondary">Request revision</button>
+          <button type="button" id="mint-fifteen-second-review" class="secondary">Create private 15-second review link</button>
+        </div>
+        <div id="platform-preview" class="wide" hidden>
+          <video id="platform-preview-video" controls playsinline preload="metadata"></video>
+          <button type="button" id="platform-preview-download" class="secondary">Download private preview</button>
         </div>
         <p id="production-platform-result" class="hint wide" role="status" aria-live="polite"></p>
       </form>
