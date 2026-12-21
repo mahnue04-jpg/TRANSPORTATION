@@ -94,8 +94,12 @@ def test_quality_check_flags_held_frames_abrupt_cut_and_long_audio_gap(tmp_path)
             "lavfi",
             "-i",
             "anullsrc=r=44100:cl=mono:d=1.2",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=0.4",
             "-filter_complex",
-            "[0:v][1:v]concat=n=2:v=1:a=0[v];[2:a][3:a]concat=n=2:v=0:a=1[a]",
+            "[0:v][1:v]concat=n=2:v=1:a=0[v];[2:a][3:a][4:a]concat=n=3:v=0:a=1[a]",
             "-map",
             "[v]",
             "-map",
@@ -123,5 +127,105 @@ def test_quality_check_flags_held_frames_abrupt_cut_and_long_audio_gap(tmp_path)
     cut_report = inspect_presenter_quality(cut)
     assert cut_report["abrupt_transitions"]
     assert cut_report["abrupt_transitions_ok"] is False
+    assert cut_report["fps"] == 30
+    assert cut_report["abrupt_transitions"][0]["time_seconds"] == pytest.approx(0.5, abs=0.05)
     assert cut_report["audio_gaps"]
     assert cut_report["audio_gaps_ok"] is False
+
+
+def test_quality_check_rejects_silent_audio_and_failed_scan(tmp_path):
+    silent = tmp_path / "silent.mp4"
+    _encode(silent, source="color=c=gray", seconds=1.2, audio="anullsrc=r=44100:cl=mono:d=1.2")
+    silent_report = inspect_presenter_quality(silent)
+    assert silent_report["audio_scan_ok"] is True
+    assert silent_report["audio_gaps"]
+    assert silent_report["audio_gaps_ok"] is False
+
+    missing = inspect_presenter_quality(silent, tmp_path / "missing.wav")
+    assert missing["audio_scan_ok"] is False
+    assert missing["audio_gaps_ok"] is False
+
+
+def test_quality_check_allows_closing_hold_and_times_twelve_fps_cuts(tmp_path):
+    hold = tmp_path / "hold.mp4"
+    twelve = tmp_path / "twelve.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=s=160x240:d=2.0:r=12",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=0.8",
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=r=44100:cl=mono:d=1.2",
+            "-filter_complex",
+            "[1:a][2:a]concat=n=2:v=0:a=1[a]",
+            "-map",
+            "0:v",
+            "-map",
+            "[a]",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            str(hold),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=160x240:d=0.5:r=12",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=white:s=160x240:d=0.5:r=12",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=1.0",
+            "-filter_complex",
+            "[0:v][1:v]concat=n=2:v=1:a=0[v]",
+            "-map",
+            "[v]",
+            "-map",
+            "2:a",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            str(twelve),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if not hold.is_file() or not twelve.is_file():
+        pytest.skip("ffmpeg could not encode the hold or 12 fps fixture")
+
+    hold_report = inspect_presenter_quality(hold)
+    assert hold_report["audio_scan_ok"] is True
+    assert hold_report["audio_gaps"] == []
+    assert hold_report["audio_gaps_ok"] is True
+
+    twelve_report = inspect_presenter_quality(twelve)
+    assert twelve_report["fps"] == 12
+    assert twelve_report["abrupt_transitions"]
+    assert twelve_report["abrupt_transitions"][0]["time_seconds"] == pytest.approx(0.5, abs=0.09)

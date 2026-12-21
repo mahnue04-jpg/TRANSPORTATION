@@ -76,6 +76,46 @@ def plan_continuous_presenter(
     }
 
 
+def _probe_fps(path: Path) -> float:
+    try:
+        probe = subprocess.run(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=r_frame_rate",
+                "-of",
+                "default=noprint_wrappers=1:nokey=1",
+                str(path),
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    except Exception:
+        return 0.0
+    raw = (probe.stdout or "").strip()
+    if probe.returncode != 0 or not raw or raw == "0/0":
+        return 0.0
+    if "/" in raw:
+        numerator, denominator = raw.split("/", 1)
+        try:
+            denom = float(denominator)
+        except ValueError:
+            return 0.0
+        if denom == 0:
+            return 0.0
+        return float(numerator) / denom
+    try:
+        return float(raw)
+    except ValueError:
+        return 0.0
+
+
 def _decode_gray_frames(path: Path, *, width: int = 134, height: int = 240) -> tuple[int, bytes]:
     raw = subprocess.check_output(
         [
@@ -102,23 +142,31 @@ def _frame_diff(left: bytes, right: bytes) -> float:
     return sum(abs(right[index] - left[index]) for index in range(len(left))) / len(left)
 
 
-def _silence_windows(path: Path) -> list[dict[str, float]]:
-    run = subprocess.run(
-        [
-            _ffmpeg_bin(),
-            "-hide_banner",
-            "-i",
-            str(path),
-            "-af",
-            "silencedetect=noise=-35dB:d=0.25",
-            "-f",
-            "null",
-            "-",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+def _silence_windows(path: Path) -> tuple[bool, list[dict[str, float]]]:
+    if not path.is_file():
+        return False, []
+    try:
+        run = subprocess.run(
+            [
+                _ffmpeg_bin(),
+                "-hide_banner",
+                "-i",
+                str(path),
+                "-af",
+                "silencedetect=noise=-35dB:d=0.25",
+                "-f",
+                "null",
+                "-",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+    except Exception:
+        return False, []
+    if run.returncode != 0:
+        return False, []
     windows: list[dict[str, float]] = []
     start: float | None = None
     for line in (run.stderr or "").splitlines():
@@ -129,7 +177,24 @@ def _silence_windows(path: Path) -> list[dict[str, float]]:
             end = float(end_text)
             windows.append({"start": start, "end": end, "duration": round(end - start, 3)})
             start = None
-    return windows
+    if start is not None:
+        end = _probe_seconds(path)
+        if end > start:
+            windows.append({"start": start, "end": end, "duration": round(end - start, 3)})
+    return True, windows
+
+
+def _audio_gaps(windows: list[dict[str, float]], media_seconds: float) -> list[dict[str, float]]:
+    """Return internal silences. A closing hold that runs to the end is allowed."""
+    gaps: list[dict[str, float]] = []
+    for row in windows:
+        if row["duration"] <= _MAX_INTERNAL_SILENCE:
+            continue
+        reaches_end = media_seconds > 0 and row["end"] >= media_seconds - 0.08
+        if reaches_end and row["start"] > 0.05:
+            continue
+        gaps.append(row)
+    return gaps
 
 
 def inspect_presenter_quality(
@@ -143,6 +208,7 @@ def inspect_presenter_quality(
     audio = Path(audio_path) if audio_path is not None else None
     size, raw = _decode_gray_frames(video)
     frame_count = len(raw) // size if size else 0
+    fps = _probe_fps(video)
     held = 0
     cuts: list[dict[str, float]] = []
     previous: bytes | None = None
@@ -153,25 +219,32 @@ def inspect_presenter_quality(
             if diff < _HOLD_DIFF:
                 held += 1
             if diff > _CUT_DIFF:
-                cuts.append({"frame": index, "time_seconds": round(index / 30.0, 3), "diff": round(diff, 2)})
+                cut = {"frame": index, "diff": round(diff, 2)}
+                if fps > 0:
+                    cut["time_seconds"] = round(index / fps, 3)
+                cuts.append(cut)
         previous = frame
-    silence = _silence_windows(audio or video)
-    long_gaps = [row for row in silence if row["duration"] > _MAX_INTERNAL_SILENCE and row["start"] > 0.05]
+    audio_target = audio or video
+    scan_ok, silence = _silence_windows(audio_target)
+    media_seconds = _probe_seconds(audio_target)
+    long_gaps = _audio_gaps(silence, media_seconds) if scan_ok else []
     sync = verify_av_sync(video, audio)
     repeated_ratio = (held / max(1, frame_count - 1)) if frame_count else 0.0
     continuity_ok = not cuts if expect_continuous_pose else True
     return {
         "video_path": str(video),
         "frame_count": frame_count,
+        "fps": round(fps, 3) if fps > 0 else None,
         "held_frame_transitions": held,
         "held_frame_ratio": round(repeated_ratio, 3),
         "abrupt_transitions": cuts,
         "audio_gaps": long_gaps,
         "silence_windows": silence,
+        "audio_scan_ok": scan_ok,
         "sync": sync,
         "repeated_frames_ok": held == 0,
         "abrupt_transitions_ok": continuity_ok,
-        "audio_gaps_ok": not long_gaps,
+        "audio_gaps_ok": scan_ok and not long_gaps,
         "lip_sync_verified": False,
         "motion_reversal_checked": False,
         "motion_reversal_note": "Direction tracking needs a local vision runtime that is not installed.",
