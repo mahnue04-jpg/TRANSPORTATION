@@ -25,8 +25,18 @@ Commercial 15/30/60, drama, cartoon, kids, movie, music, music video, soundtrack
 
 ## Tests
 
-- Production platform: 25 passed after the domain-safe beat split, changed-file staging commit, read-only cross-process wait, and stable resume key
-- Owner preview, release security, and offline commercial: 11 passed, 1 skipped
-- Earlier broader regression set remains separate: 32 passed, 1 skipped
+- Production platform: 25 passed after resume now reloads workspace.json under the file lock and walks past a failed resume written by another process
+- Creative, delivery, ops-report, Growth S2S, and Stripe-gate batch: 237 passed
+- Backend diagnostic suites rerun locally: Stripe billing 10, casting database 15, cross-page 41 and 36, marketplace 9, work and revenue 320
+- Node checks from the diagnostic workflow passed, including 13 Creative job tests and 7 import tests
+- Local Postgres readiness probe returned HTTP 200 and `overall_status: ready`
 
-Creative Studio customer price remains $49. Sales remain disabled. Stripe TEST values were absent, so no TEST checkout was run.
+## Commercial verification
+
+Offline 15/30/60 produce completed with local narration, AMICOR captions, `getamicor.com`, H.264/AAC previews, and editing assembly exports at 15.0, 30.0, and 60.0 seconds. Spoken narration lasted 9.252, 12.102, and 23.654 seconds and was padded to the requested duration. These files are preview-only. Lip sync is unverified. Preserved checksums stayed unchanged.
+
+## Connectivity and checkout
+
+Owner reads of `/api/nova/creative/ops-report` and `/api/nova/creative/enterprise-status` returned 200. Unauthenticated reads returned 401 locally and on `https://amicor-health-isf.onrender.com`. The Operations Agent snapshot was present, not fabricated, outreach off, and actual revenue 0 cents. Production Growth self-check returned 503 because `NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN` is not configured. Stripe TEST secret, publishable, and webhook values were absent, so no real TEST checkout session was created. A local simulated checkout marked one $49 order paid and queued production. That simulation is not a Stripe TEST charge. LIVE remains disabled.
+
+Creative Studio customer price remains $49. Sales remain disabled. Owner acceptance of the 15-second commercial is not claimed.

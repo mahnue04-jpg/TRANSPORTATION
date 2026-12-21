@@ -1823,54 +1823,62 @@ def recover_workspace_job(owner_id: str, job_id: str) -> dict[str, Any]:
 
 
 def resume_workspace_job(owner_id: str, job_id: str) -> dict[str, Any]:
-    with _LOCK:
-        _load_locked()
-        job = _JOBS.get(job_id)
-        if not job or job["owner_id"] != str(owner_id):
-            raise KeyError("Job not found.")
-        status = str(job.get("status") or "")
-        project_id = str(job["project_id"])
-        kind = str(job.get("kind") or "plan")
-        payload = dict(job.get("payload") or {})
-        idempotency_key = str(job.get("idempotency_key") or job_id)
+    with _WorkspaceFileLock():
+        with _LOCK:
+            _reload_workspace_locked(persist=False)
+            job = _JOBS.get(job_id)
+            if not job or job["owner_id"] != str(owner_id):
+                raise KeyError("Job not found.")
+            status = str(job.get("status") or "")
+            project_id = str(job["project_id"])
+            kind = str(job.get("kind") or "plan")
+            payload = dict(job.get("payload") or {})
     if status == "completed":
         recovered = recover_workspace_job(owner_id, job_id)
         recovered["resumed"] = False
         return recovered
     if status not in {"cancelled", "failed", "interrupted"}:
         raise ValueError("Only a cancelled, failed, or interrupted job can be resumed.")
-    resume_from = job_id
-    resume_key = f"resume-{resume_from}"
     seen_resume_ids = {job_id}
-    while True:
-        with _LOCK:
-            _load_locked()
-            existing_id = _IDEMPOTENCY.get(f"{owner_id}:{project_id}:{resume_key}")
-            existing = _JOBS.get(existing_id) if existing_id and existing_id != "pending" else None
-            existing_status = str((existing or {}).get("status") or "")
-            existing_job_id = str((existing or {}).get("id") or "")
+    resume_from = job_id
+    for _ in range(32):
+        resume_key = f"resume-{resume_from}"
+        with _WorkspaceFileLock():
+            with _LOCK:
+                _reload_workspace_locked(persist=False)
+                existing_id = _IDEMPOTENCY.get(f"{owner_id}:{project_id}:{resume_key}")
+                existing = _JOBS.get(existing_id) if existing_id and existing_id != "pending" else None
+                existing_status = str((existing or {}).get("status") or "")
+                existing_job_id = str((existing or {}).get("id") or "")
         if (
             existing
             and existing_status in {"failed", "cancelled", "interrupted"}
             and existing_job_id
-            and existing_job_id not in seen_resume_ids
         ):
+            if existing_job_id in seen_resume_ids:
+                raise ValueError("Resume retry chain could not advance.")
             seen_resume_ids.add(existing_job_id)
             resume_from = existing_job_id
-            resume_key = f"resume-{resume_from}"
             continue
-        break
-    resumed = submit_workspace_job(
-        owner_id,
-        project_id,
-        kind=kind,
-        payload=payload,
-        idempotency_key=resume_key,
-        spend_ceiling_usd=0.0,
-    )
-    resumed["resumed"] = True
-    resumed["resumed_from"] = job_id
-    return resumed
+        resumed = submit_workspace_job(
+            owner_id,
+            project_id,
+            kind=kind,
+            payload=payload,
+            idempotency_key=resume_key,
+            spend_ceiling_usd=0.0,
+        )
+        if resumed.get("duplicate") and resumed.get("status") in {"failed", "cancelled", "interrupted"}:
+            failed_id = str(resumed.get("id") or "")
+            if not failed_id or failed_id in seen_resume_ids:
+                raise ValueError("Resume retry chain could not advance.")
+            seen_resume_ids.add(failed_id)
+            resume_from = failed_id
+            continue
+        resumed["resumed"] = True
+        resumed["resumed_from"] = job_id
+        return resumed
+    raise ValueError("Resume retry limit reached.")
 
 
 def production_platform_status() -> dict[str, Any]:

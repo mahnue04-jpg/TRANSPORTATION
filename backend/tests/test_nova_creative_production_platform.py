@@ -456,6 +456,15 @@ def test_interrupted_job_can_be_listed_and_resumed():
     assert retried["id"] != resumed["id"]
     assert retried["status"] == "completed"
     assert resume_workspace_job("owner-a", job["id"])["id"] == retried["id"]
+    from app.core.nova.creative_studio.production_platform import platform_root
+
+    store = platform_root() / "workspace.json"
+    payload = json.loads(store.read_text(encoding="utf-8"))
+    payload["jobs"][retried["id"]]["status"] = "failed"
+    store.write_text(json.dumps(payload), encoding="utf-8")
+    stale_retry = resume_workspace_job("owner-a", job["id"])
+    assert stale_retry["id"] != retried["id"]
+    assert stale_retry["status"] == "completed"
 
 
 def test_commercial_durations_stay_preview_only_and_preserve_fifteen_second_file():
@@ -589,7 +598,12 @@ def test_concurrent_idempotency_returns_one_job():
 
 
 def test_cancelled_job_can_resume_without_deleting_the_project():
-    from app.core.nova.creative_studio.production_platform import _JOBS, _LOCK, resume_workspace_job
+    from app.core.nova.creative_studio.production_platform import (
+        _JOBS,
+        _LOCK,
+        _persist_locked,
+        resume_workspace_job,
+    )
 
     project = create_workspace_project("owner-a", division="soundtrack", title="Resume")
     job = submit_workspace_job(
@@ -602,6 +616,7 @@ def test_cancelled_job_can_resume_without_deleting_the_project():
     with _LOCK:
         _JOBS[job["id"]]["status"] = "cancelled"
         _JOBS[job["id"]]["payload"] = {"mood": "steady"}
+        _persist_locked()
     resumed = resume_workspace_job("owner-a", job["id"])
     assert resumed["resumed"] is True
     assert resumed["status"] == "completed"
