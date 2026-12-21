@@ -196,7 +196,9 @@ Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
         }, null, 2);
         waitEl.textContent = `Customer wait: ${elapsed}s`;
         const job = state.job || {};
-        if (job.status === "queued" || job.status === "running") {
+        const reviewLatest = isReviewPage && !currentOrderId;
+        const trackingThisJob = reviewLatest || (currentOrderId && currentOrderId === job.order_id);
+        if (trackingThisJob && (job.status === "queued" || job.status === "running")) {
           if (player.getAttribute("data-order") && player.getAttribute("data-order") !== job.order_id) {
             player.removeAttribute("src");
             player.removeAttribute("data-order");
@@ -207,9 +209,15 @@ Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
         // A submitted order is shown only when the job id matches. The review
         // page may show the latest completed or failed job only when this tab
         // has not submitted an order of its own.
-        const reviewLatest = isReviewPage && !currentOrderId;
         const activeOrderId = currentOrderId || (reviewLatest ? job.order_id : null);
-        if (activeOrderId && job.order_id === activeOrderId && job.status === "complete") {
+        if (currentOrderId && job.order_id && job.order_id !== currentOrderId && (job.status === "complete" || job.status === "failed")) {
+          player.removeAttribute("src");
+          player.removeAttribute("data-order");
+          delivery.classList.remove("ok");
+          delivery.textContent = job.status === "complete"
+            ? "A later order finished. This earlier delivery is no longer the latest commercial."
+            : (job.error || "A later order failed.");
+        } else if (activeOrderId && job.order_id === activeOrderId && job.status === "complete") {
           const videoUrl = (job.video_url || "/crystal-product-commercial-30s.mp4") + "?order=" + activeOrderId;
           if (player.getAttribute("data-order") !== activeOrderId) {
             player.src = videoUrl;
