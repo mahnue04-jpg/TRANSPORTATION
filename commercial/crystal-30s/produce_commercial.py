@@ -110,12 +110,36 @@ def publish_progress() -> None:
         shutil.copy2(PROGRESS, REPO_DELIVER / PROGRESS.name)
 
 
+def is_approved_commercial(path: Path) -> bool:
+    return path.exists() and sha256(path) == APPROVED_COMMERCIAL_SHA256
+
+
+def ensure_approved_working_copy(final: Path) -> bool:
+    """Restore the owner-approved cut into the artifact dir from the repo review file."""
+    repo_final = REPO_DELIVER / final.name
+    if is_approved_commercial(final):
+        return True
+    if is_approved_commercial(repo_final):
+        OUT_DIR.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(repo_final, final)
+        print("commercial: restored approved review cut from repo deliver", flush=True)
+        return True
+    return False
+
+
 def publish_deliverables(names: tuple[str, ...]) -> None:
     REPO_DELIVER.mkdir(parents=True, exist_ok=True)
     for name in names:
         source = OUT_DIR / name
-        if source.exists():
-            shutil.copy2(source, REPO_DELIVER / name)
+        dest = REPO_DELIVER / name
+        if not source.exists():
+            continue
+        if name == "crystal-product-commercial-30s.mp4":
+            # Never replace the owner-approved repo review cut with a regenerated file.
+            if is_approved_commercial(dest) and not is_approved_commercial(source):
+                print("publish: keeping approved repo review commercial", flush=True)
+                continue
+        shutil.copy2(source, dest)
 
 
 def watch_process(
@@ -205,10 +229,9 @@ def assets_ready_for_warm_delivery(pre: Path, narration: Path, padded: Path, syn
         return False
     if key_path.read_text(encoding="utf-8").strip() != lipsync_key(pre, padded):
         return False
-    final_hash = sha256(final)
     # Keep the owner-approved review cut when lip-sync inputs are still current,
     # even if delivery.key was never written for that earlier remux.
-    if final_hash == APPROVED_COMMERCIAL_SHA256:
+    if is_approved_commercial(final) or is_approved_commercial(REPO_DELIVER / final.name):
         return True
     if not delivery_key_path.exists():
         return False
@@ -234,6 +257,7 @@ def produce() -> None:
     face_key_path = CACHE_DIR / "face.key"
     final = OUT_DIR / "crystal-product-commercial-30s.mp4"
     silent = WORK / "composited-silent.mp4"
+    ensure_approved_working_copy(final)
 
     # Warm path: reuse every unchanged intermediate and skip rebuilds.
     if assets_ready_for_warm_delivery(pre, narration, padded, synced, final):
@@ -429,10 +453,13 @@ def produce() -> None:
         ],
         STAGE_TIMEOUTS["remux"],
     )
-    if final.exists() and sha256(final) == APPROVED_COMMERCIAL_SHA256:
-        # Owner preserve: do not replace the approved review commercial.
+    repo_final = REPO_DELIVER / final.name
+    if ensure_approved_working_copy(final) or is_approved_commercial(repo_final):
+        # Owner preserve: keep both artifact and repo review cuts on the approved hash.
         print("remux: preserving approved review commercial", flush=True)
         temp_final.unlink(missing_ok=True)
+        if not is_approved_commercial(final) and is_approved_commercial(repo_final):
+            shutil.copy2(repo_final, final)
         timings["preserved_approved_commercial"] = True
     else:
         shutil.move(str(temp_final), str(final))
