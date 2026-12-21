@@ -192,10 +192,12 @@ Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
           customer_wait_seconds: Number(elapsed),
         }, null, 2);
         waitEl.textContent = `Customer wait: ${elapsed}s`;
-        const reviewOrderId = (!currentOrderId && isReviewPage && state.job?.status === "complete")
+        // The review page shows the latest completed delivery, even if this tab
+        // still has an older submitted order id in session storage.
+        const reviewOrderId = (isReviewPage && state.job?.status === "complete")
           ? state.job.order_id
           : null;
-        const activeOrderId = currentOrderId || reviewOrderId;
+        const activeOrderId = reviewOrderId || currentOrderId;
         if (activeOrderId && state.job?.order_id === activeOrderId && state.job?.status === "complete") {
           const videoUrl = (state.job.video_url || "/crystal-product-commercial-30s.mp4") + "?order=" + activeOrderId;
           if (player.getAttribute("data-order") !== activeOrderId) {
@@ -249,7 +251,7 @@ Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
         progressEl.textContent = String(error);
       }
     });
-    rememberOrder(sessionStorage.getItem("crystal30OrderId"));
+    if (!isReviewPage) rememberOrder(sessionStorage.getItem("crystal30OrderId"));
     document.getElementById("revision").addEventListener("click", () => {
       document.querySelectorAll("#products input").forEach((el) => {
         el.checked = ["personal", "growth", "studio"].includes(el.value);
