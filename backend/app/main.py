@@ -847,6 +847,12 @@ def enterprise_nova_growth_self_check(db: Session = Depends(get_db)):
                 "genuine_prospects": (nova_growth.get("operations") or {}).get("genuine_prospects")
                 if isinstance(nova_growth.get("operations"), dict)
                 else None,
+                "demo_leads": (nova_growth.get("operations") or {}).get("demo_leads")
+                if isinstance(nova_growth.get("operations"), dict)
+                else None,
+                "fictional_or_demo": (nova_growth.get("operations") or {}).get("fictional_or_demo")
+                if isinstance(nova_growth.get("operations"), dict)
+                else None,
                 "autonomous_runs": (nova_growth.get("operations") or {}).get("autonomous_runs")
                 if isinstance(nova_growth.get("operations"), dict)
                 else None,
