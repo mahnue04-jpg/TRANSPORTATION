@@ -191,15 +191,20 @@ def detect_faces(video: Path, face_cache: Path, started: float) -> None:
     )
 
 
+def delivery_stamp(synced: Path, narration: Path, final: Path) -> str:
+    """Bind the published commercial to the lip-sync and narration that created it."""
+    return f"{sha256(synced)}:{sha256(narration)}:{sha256(final)}"
+
+
 def assets_ready_for_warm_delivery(pre: Path, narration: Path, padded: Path, synced: Path, final: Path) -> bool:
     key_path = CACHE_DIR / "lipsync.key"
-    face_cache = CACHE_DIR / "face_boxes.npz"
-    face_key_path = CACHE_DIR / "face.key"
-    if not all(path.exists() for path in (pre, narration, padded, synced, final, key_path, face_cache, face_key_path)):
+    delivery_key_path = CACHE_DIR / "delivery.key"
+    if not all(path.exists() for path in (pre, narration, padded, synced, final, key_path, delivery_key_path)):
         return False
-    if not face_cache_matches(face_key_path, face_cache, sha256(pre)):
+    if key_path.read_text(encoding="utf-8").strip() != lipsync_key(pre, padded):
         return False
-    return key_path.read_text(encoding="utf-8").strip() == lipsync_key(pre, padded)
+    # Reject truncated or restored finals that no longer match the remux inputs.
+    return delivery_key_path.read_text(encoding="utf-8").strip() == delivery_stamp(synced, narration, final)
 
 
 def produce() -> None:
@@ -415,6 +420,7 @@ def produce() -> None:
         STAGE_TIMEOUTS["remux"],
     )
     timings["remux"] = round(time.perf_counter() - mark, 2)
+    (CACHE_DIR / "delivery.key").write_text(delivery_stamp(synced, narration, final) + "\n", encoding="utf-8")
     timings["cache_hit"] = False
     timings["total"] = round(time.perf_counter() - started, 2)
     timings["target_seconds"] = TARGET_SECONDS

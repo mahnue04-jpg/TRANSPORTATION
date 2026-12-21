@@ -38,15 +38,23 @@ def interpolate_boxes(
     predictions: list[tuple[float, float, float, float] | None],
     width: int,
     height: int,
+    sampled: set[int],
 ) -> tuple[list[list[float]], list[int]]:
     """Fill stride gaps by lerping neighboring detections; carry on true misses."""
     detected = [index for index, rect in enumerate(predictions) if rect is not None]
+    # Only sampled frames can be true detector misses. Unsampled frames stay None
+    # until filled by interpolation below.
+    missing = sorted(index for index in sampled if predictions[index] is None)
+    missing_set = set(missing)
     filled: list[list[float] | None] = [None] * len(predictions)
-    missing: list[int] = []
 
     for index, rect in enumerate(predictions):
         if rect is not None:
             filled[index] = [float(value) / SCALE for value in rect]
+            continue
+        if index in missing_set:
+            # True miss: placeholder only; the carry-forward pass replaces it.
+            filled[index] = [0.0, 0.0, float(width), float(height)]
             continue
         previous = [item for item in detected if item < index]
         following = [item for item in detected if item > index]
@@ -63,19 +71,15 @@ def interpolate_boxes(
             filled[index] = [float(value) / SCALE for value in predictions[following[0]]]
         else:
             missing.append(index)
+            missing_set.add(index)
             filled[index] = [0.0, 0.0, float(width), float(height)]
-
-    # Sampled frames where the detector returned nothing are true misses.
-    for index in detected:
-        if predictions[index] is None:
-            missing.append(index)
 
     results: list[list[float]] = []
     last: list[float] | None = None
     pady1, pady2, padx1, padx2 = PADS
     for index, rect in enumerate(filled):
         assert rect is not None
-        if index in missing:
+        if index in missing_set:
             rect = last if last is not None else [0.0, 0.0, float(width), float(height)]
         else:
             last = rect
@@ -84,7 +88,7 @@ def interpolate_boxes(
         x2 = min(float(width), rect[2] + padx2)
         y2 = min(float(height), rect[3] + pady2)
         results.append([x1, y1, x2, y2])
-    return results, sorted(set(missing))
+    return results, sorted(missing_set)
 
 
 def detect(video: Path, progress_path: Path | None = None) -> tuple[np.ndarray, np.ndarray, float]:
@@ -130,7 +134,7 @@ def detect(video: Path, progress_path: Path | None = None) -> tuple[np.ndarray, 
                 encoding="utf-8",
             )
 
-    results, missing = interpolate_boxes(predictions, width, height)
+    results, missing = interpolate_boxes(predictions, width, height, set(sample_indexes))
     smoothed = smooth(np.array(results, dtype=np.float32))
     # Wav2Lip cache order is y1, y2, x1, x2.
     boxes = np.stack([smoothed[:, 1], smoothed[:, 3], smoothed[:, 0], smoothed[:, 2]], axis=1)
