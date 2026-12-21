@@ -19,10 +19,12 @@ from PIL import Image, ImageDraw, ImageFont
 ROOT = Path("/opt/cursor/artifacts/crystal-30s-continuous")
 SRC = ROOT / "recovered" / "motion-raw.mp4"
 SCREENS = ROOT / "screens"
-VOICE = ROOT / "voice-v4"
+VOICE = ROOT / "voice-v5"
 LOGO = Path("/agent/repos/TRANSPORTATION/assets/branding/amicor-official-source.png")
 OUT_DIR = ROOT / "deliver"
 WORK = Path("/tmp/crystal-30s-compose")
+MATTE_DIR = ROOT / "mattes"
+PLATE_PATH = ROOT / "stage-plate.png"
 
 # Measured empty-screen interiors on the 720x1280 paid take.
 DISPLAYS = {
@@ -36,18 +38,17 @@ LABELS = {
     "C": (268, 256, 460, 292),
 }
 
-# Starts are placed so spoken phrases follow Crystal's existing gestures.
+# Revised owner script. Starts follow Crystal's existing gestures.
+# Captions keep brand spelling. Speech uses the approved pronunciations.
 LINES = [
-    ("intro", 0.08, "Welcome to AMICOR."),
+    ("intro", 0.12, "Meet AMICOR."),
     ("personal", 1.42, "VoiceLedger Pro Personal tracks income, expenses, and mileage."),
-    ("to_business", 5.12, "Next, VoiceLedger Pro Business."),
-    ("business", 7.22, "VoiceLedger Pro Business keeps a separate company ledger and tax reserve."),
-    ("growth", 10.86, "Growth Agent audits websites and plans monthly marketing."),
-    ("operations", 13.78, "Operations Agent drafts research and tasks, then waits for your review."),
-    ("work", 17.62, "Work and Revenue tracks opportunities through one shared pipeline."),
-    ("studio", 20.70, "Creative Studio plans scripts and storyboards for each production."),
-    ("close", 24.20, "Explore every AMICOR product at getamicor.com."),
-    ("hold", 27.00, "Start with every AMICOR product at getamicor.com."),
+    ("business", 5.72, "VoiceLedger Pro Business manages company finances and tax reserves."),
+    ("growth", 10.64, "Growth Agent plans your marketing."),
+    ("operations", 13.52, "Operations Agent prepares tasks for your review."),
+    ("work", 17.42, "Work & Revenue tracks business opportunities."),
+    ("studio", 20.78, "Creative Studio plans your productions."),
+    ("close", 24.12, "Explore AMICOR at getamicor.com."),
 ]
 
 # Tight screenshot regions so product names and working controls stay readable
@@ -83,6 +84,20 @@ CROPS = {
     "studio_steps": (48, 742, 620, 860),
 }
 
+WRITTEN_WORDS = {
+    "intro": 2,
+    "personal": 8,
+    "business": 9,
+    "growth": 5,
+    "operations": 7,
+    "work": 6,
+    "studio": 5,
+    "close": 4,
+}
+# Close is spoken as "Explore AH-mih-kor at get AH-mih-kor dot com."
+SPOKEN_WORDS = dict(WRITTEN_WORDS)
+SPOKEN_WORDS["close"] = 7
+
 
 def font(size: int) -> ImageFont.FreeTypeFont:
     for path in (
@@ -111,17 +126,6 @@ def fit_width(src: Image.Image, size: tuple[int, int]) -> Image.Image:
     return canvas
 
 
-def cover_crop(src: Image.Image, size: tuple[int, int], focus: str = "top") -> Image.Image:
-    tw, th = size
-    sw, sh = src.size
-    scale = max(tw / sw, th / sh)
-    nw, nh = max(1, int(sw * scale)), max(1, int(sh * scale))
-    resized = src.resize((nw, nh), Image.Resampling.LANCZOS)
-    left = 0 if focus == "left" else max(0, (nw - tw) // 2)
-    top = 0 if focus in {"top", "left"} else max(0, (nh - th) // 2)
-    return resized.crop((left, top, left + tw, top + th))
-
-
 def shot_for(name: str) -> Path:
     return {
         "personal": SCREENS / "voiceledger-personal.png",
@@ -142,11 +146,6 @@ def title_for(name: str) -> str:
         "work": "Work & Revenue",
         "studio": "Creative Studio",
     }[name]
-
-
-def paste_fit(card: Image.Image, src: Image.Image, dest: tuple[int, int, int, int]) -> None:
-    x, y, w, h = dest
-    card.paste(fit_width(src, (w, h)), (x, y))
 
 
 def settings_shot(name: str) -> Image.Image:
@@ -197,6 +196,8 @@ def make_card(name: str, size: tuple[int, int]) -> Image.Image:
         pieces = [scale_to_width(image.crop(box), inner_w) for image, box in regions]
         total = sum(piece.size[1] for piece in pieces) + gap * (len(pieces) - 1)
         if total > body_h:
+            # The center display is short. Keep the authentic panels at full
+            # width so product names and amounts stay readable.
             factor = body_h / total
             pieces = [
                 piece.resize((inner_w, max(1, int(piece.size[1] * factor))), Image.Resampling.LANCZOS)
@@ -205,8 +206,6 @@ def make_card(name: str, size: tuple[int, int]) -> Image.Image:
             total = sum(piece.size[1] for piece in pieces) + gap * (len(pieces) - 1)
         cursor = body_top
         extra = max(0, body_h - total)
-        # Spread a small remainder between panels. A large remainder stays under
-        # the last panel in that panel's own background, without stretching type.
         gap_extra = 0
         if extra and len(pieces) > 1 and extra <= 28:
             gap_extra = extra // (len(pieces) - 1)
@@ -290,48 +289,51 @@ def make_card(name: str, size: tuple[int, int]) -> Image.Image:
     return card
 
 
+def official_logo() -> Image.Image:
+    logo = Image.open(LOGO).convert("RGBA")
+    alpha = np.array(logo)[:, :, 3]
+    ys, xs = np.where(alpha > 8)
+    if len(xs):
+        logo = logo.crop((int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1))
+    return logo
+
+
 def make_logo_card(size: tuple[int, int]) -> Image.Image:
     w, h = size
     card = Image.new("RGB", (w, h), (0, 0, 0))
-    logo = Image.open(LOGO).convert("RGBA")
-    logo.thumbnail((w - 12, h - 28), Image.Resampling.LANCZOS)
+    logo = official_logo()
+    url_band = 28 if h < 220 else 42
+    logo.thumbnail((w - 16, h - url_band - 12), Image.Resampling.LANCZOS)
     canvas = Image.new("RGBA", logo.size, (0, 0, 0, 255))
     canvas.alpha_composite(logo)
     rgb = canvas.convert("RGB")
     x = (w - rgb.size[0]) // 2
-    y = max(2, (h - rgb.size[1]) // 2 - 6)
+    y = max(4, (h - url_band - rgb.size[1]) // 2)
     card.paste(rgb, (x, y))
     draw = ImageDraw.Draw(card)
-    url_font = font(16 if w > 200 else 13)
+    url_font = font(22 if w > 200 else 15)
     text = "getamicor.com"
     tw = draw.textlength(text, font=url_font)
-    draw.text(((w - tw) / 2, h - 20), text, fill=(180, 230, 120), font=url_font)
+    draw.text(((w - tw) / 2, h - url_band + 4), text, fill=(186, 230, 120), font=url_font)
     return card
 
 
 def product_for_time(t: float) -> dict[str, str]:
-    """Keep every display filled. Put the spoken product on the display she addresses and on the large center screen."""
-    if t < 1.40:
+    """Keep every display filled. Put the spoken product on the addressed display and the large center screen."""
+    if t < 1.42:
         return {"A": "personal", "B": "business", "C": "growth"}
-    if t < 5.05:
-        # She looks at Display A and presents it.
+    if t < 5.72:
         return {"A": "personal", "B": "business", "C": "personal"}
-    if t < 10.75:
-        # She walks to Display B and presents the company ledger.
+    if t < 10.64:
         return {"A": "personal", "B": "business", "C": "business"}
-    if t < 13.70:
-        # She turns back toward the left. Growth stays large on the center display.
+    if t < 13.52:
         return {"A": "growth", "B": "operations", "C": "growth"}
-    if t < 17.55:
-        # She returns to Display A.
+    if t < 17.42:
         return {"A": "operations", "B": "growth", "C": "operations"}
-    if t < 20.60:
-        # She faces the camera. Work & Revenue is the large center screen.
-        return {"A": "operations", "B": "growth", "C": "work"}
-    if t < 24.20:
-        # She raises her hand to Display A. Studio is also large on the center screen because her hand covers A.
+    if t < 20.78:
+        return {"A": "studio", "B": "work", "C": "work"}
+    if t < 24.12:
         return {"A": "studio", "B": "operations", "C": "studio"}
-    # She finishes facing camera, with the official logo on the displays beside her.
     return {"A": "logo", "B": "logo", "C": "logo"}
 
 
@@ -349,7 +351,7 @@ def trim_wav(src: Path, dest: Path) -> float:
     voiced = np.where(rms > 180)[0]
     if len(voiced) == 0:
         raise SystemExit(f"no speech in {src}")
-    pad = int(0.05 * sr)
+    pad = int(0.04 * sr)
     start = max(0, int(voiced[0] * win) - pad)
     end = min(len(samples), int((voiced[-1] + 1) * win) + pad)
     clipped = samples[start:end]
@@ -359,6 +361,19 @@ def trim_wav(src: Path, dest: Path) -> float:
         handle.setframerate(sr)
         handle.writeframes(clipped.astype(np.int16).tobytes())
     return len(clipped) / sr
+
+
+def voiced_seconds(path: Path) -> float:
+    with wave.open(str(path), "rb") as handle:
+        sr = handle.getframerate()
+        samples = np.frombuffer(handle.readframes(handle.getnframes()), dtype=np.int16)
+    win = max(1, int(0.02 * sr))
+    usable = len(samples) - (len(samples) % win)
+    rms = np.sqrt(np.mean(samples[:usable].reshape(-1, win).astype(np.float32) ** 2, axis=1))
+    voiced = np.where(rms > 180)[0]
+    if len(voiced) == 0:
+        raise SystemExit(f"no speech in {path}")
+    return float((voiced[-1] - voiced[0] + 1) * win / sr)
 
 
 def prepare_voice() -> dict[str, float]:
@@ -378,8 +393,6 @@ def caption_for_time(t: float) -> str:
     for name, start, text in LINES:
         if start <= t <= start + DURATIONS[name]:
             return text
-    if t >= 29.4:
-        return "getamicor.com"
     return ""
 
 
@@ -398,116 +411,386 @@ def build_cards() -> dict[str, dict[str, np.ndarray]]:
     return cards
 
 
-def load_clean_plate() -> np.ndarray:
+def skin_mask(frame: np.ndarray) -> np.ndarray:
+    ycrcb = cv2.cvtColor(frame, cv2.COLOR_BGR2YCrCb)
+    luma, cr, cb = cv2.split(ycrcb)
+    skin = ((cr > 135) & (cr < 180) & (cb > 85) & (cb < 135) & (luma > 40)).astype(np.uint8)
+    return cv2.morphologyEx(skin, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+
+
+def head_x(frame: np.ndarray) -> float:
+    skin = skin_mask(frame)
+    ys, xs = np.where((skin > 0) & (np.arange(frame.shape[0])[:, None] < 700))
+    if len(xs) < 20:
+        return 360.0
+    return float(np.median(xs))
+
+
+def read_frames() -> list[np.ndarray]:
     cap = cv2.VideoCapture(str(SRC))
-    cap.set(cv2.CAP_PROP_POS_FRAMES, 12)
-    ok, frame = cap.read()
+    frames: list[np.ndarray] = []
+    while True:
+        ok, frame = cap.read()
+        if not ok:
+            break
+        frames.append(frame)
     cap.release()
-    if not ok:
-        raise SystemExit("could not read clean plate frame")
-    return frame
+    if len(frames) != 721:
+        raise SystemExit(f"expected 721 source frames, found {len(frames)}")
+    return frames
 
 
-def paint_labels(frame: np.ndarray, clean: np.ndarray) -> None:
-    mask = np.zeros(frame.shape[:2], dtype=np.uint8)
+def build_plate(frames: list[np.ndarray]) -> np.ndarray:
+    if PLATE_PATH.exists():
+        plate = cv2.imread(str(PLATE_PATH))
+        if plate is not None:
+            return plate
+    heads = np.array([head_x(frame) for frame in frames])
+    left = [i for i, value in enumerate(heads) if value < 180]
+    right = [i for i, value in enumerate(heads) if value > 500]
+    side = [i for i, value in enumerate(heads) if value < 170 or value > 540]
+    if len(left) < 8 or len(right) < 8 or len(side) < 8:
+        raise SystemExit("not enough opposite-side frames to build the stage plate")
+    plate = np.zeros_like(frames[0])
+    right_stack = np.stack([frames[i] for i in right[::2]], axis=0)
+    left_stack = np.stack([frames[i] for i in left[::2]], axis=0)
+    side_stack = np.stack([frames[i] for i in side], axis=0)
+    plate[:, :280] = np.median(right_stack[:, :, :280], axis=0).astype(np.uint8)
+    plate[:, 440:] = np.median(left_stack[:, :, 440:], axis=0).astype(np.uint8)
+    plate[:, 280:440] = np.median(side_stack[:, :, 280:440], axis=0).astype(np.uint8)
+    # Remove the placeholder display labels from the empty stage.
+    mask = np.zeros(plate.shape[:2], dtype=np.uint8)
     for x0, y0, x1, y1 in LABELS.values():
-        ref = clean[y0:y1, x0:x1]
-        roi = frame[y0:y1, x0:x1]
-        gray = cv2.cvtColor(ref, cv2.COLOR_BGR2GRAY)
-        diff = np.mean(np.abs(roi.astype(np.int16) - ref.astype(np.int16)), axis=2)
-        # Glyphs are lighter than the wall. Leave Crystal untouched if she crosses the band.
-        glyphs = (gray > 42) & (diff < 18)
-        glyphs = cv2.dilate(glyphs.astype(np.uint8), np.ones((3, 3), np.uint8), iterations=1)
-        mask[y0:y1, x0:x1] = np.maximum(mask[y0:y1, x0:x1], glyphs * 255)
-    if mask.any():
-        frame[:] = cv2.inpaint(frame, mask, 3, cv2.INPAINT_TELEA)
+        mask[y0:y1, x0:x1] = 255
+    plate = cv2.inpaint(plate, mask, 4, cv2.INPAINT_TELEA)
+    PLATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    cv2.imwrite(str(PLATE_PATH), plate)
+    return plate
+
+
+def clean_floor_matte(mask: np.ndarray) -> np.ndarray:
+    """Drop platform pixels that GrabCut sometimes keeps under Crystal's feet."""
+    cleaned = mask.copy()
+    band = cleaned[850:890]
+    xs = np.where(band > 0)[1]
+    if len(xs) < 10:
+        return cleaned
+    x0 = max(0, int(xs.min()) - 18)
+    x1 = min(cleaned.shape[1] - 1, int(xs.max()) + 18)
+    cleaned[900:, :x0] = 0
+    cleaned[900:, x1 + 1 :] = 0
+    return cleaned
+
+
+def crystal_matte(frame: np.ndarray, plate: np.ndarray) -> np.ndarray:
+    height, width = frame.shape[:2]
+    skin = skin_mask(frame)
+    ys, xs = np.where(skin > 0)
+    if len(xs) < 20:
+        return np.zeros((height, width), dtype=np.uint8)
+    prior = cv2.dilate(skin, np.ones((31, 31), np.uint8), iterations=1)
+    x0 = max(0, int(xs.min()) - 36)
+    x1 = min(width - 1, int(xs.max()) + 36)
+    y0 = max(0, int(ys.min()) - 78)
+    y1 = min(height - 1, 1235)
+    prior[y0:y1, x0:x1] = 1
+    mask = np.full((height, width), cv2.GC_BGD, np.uint8)
+    mask[prior > 0] = cv2.GC_PR_FGD
+    mask[skin > 0] = cv2.GC_FGD
+    mask[:8, :] = cv2.GC_BGD
+    mask[-8:, :] = cv2.GC_BGD
+    mask[:, :8] = cv2.GC_BGD
+    mask[:, -8:] = cv2.GC_BGD
+    bgd = np.zeros((1, 65), np.float64)
+    fgd = np.zeros((1, 65), np.float64)
+    cv2.grabCut(frame, mask, None, bgd, fgd, 3, cv2.GC_INIT_WITH_MASK)
+    person = np.where((mask == cv2.GC_FGD) | (mask == cv2.GC_PR_FGD), 255, 0).astype(np.uint8)
+    allow = cv2.dilate(prior, np.ones((25, 25), np.uint8))
+    person[allow == 0] = 0
+    diff = np.mean(np.abs(frame.astype(np.int16) - plate.astype(np.int16)), axis=2)
+    gray = cv2.cvtColor(plate, cv2.COLOR_BGR2GRAY)
+    platform = (gray > 40) & (np.arange(height)[:, None] > 860)
+    person[platform & (diff < 18)] = 0
+    person = clean_floor_matte(person)
+    person = cv2.morphologyEx(person, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(person, 8)
+    keep = np.zeros_like(person)
+    skin_near = cv2.dilate(skin, np.ones((25, 25), np.uint8))
+    for index in range(1, count):
+        if stats[index, cv2.CC_STAT_AREA] > 180 and np.any(skin_near[labels == index]):
+            keep[labels == index] = 255
+    inverse = cv2.bitwise_not(keep)
+    hole_count, hole_labels, hole_stats, _ = cv2.connectedComponentsWithStats(inverse, 4)
+    border = set(
+        np.unique(np.concatenate([hole_labels[0], hole_labels[-1], hole_labels[:, 0], hole_labels[:, -1]])).tolist()
+    )
+    for index in range(1, hole_count):
+        if index not in border and hole_stats[index, cv2.CC_STAT_AREA] < 2500:
+            keep[hole_labels == index] = 255
+    return keep
+
+
+def matte_path(index: int) -> Path:
+    return MATTE_DIR / f"frame-{index:03d}.png"
+
+
+def load_or_build_mattes(frames: list[np.ndarray], plate: np.ndarray) -> list[np.ndarray]:
+    MATTE_DIR.mkdir(parents=True, exist_ok=True)
+    mattes: list[np.ndarray] = []
+    for index, frame in enumerate(frames):
+        path = matte_path(index)
+        if path.exists():
+            matte = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+            if matte is None:
+                raise SystemExit(f"could not read matte {path}")
+            cleaned = clean_floor_matte(matte)
+            if not np.array_equal(cleaned, matte):
+                matte = cleaned
+                cv2.imwrite(str(path), matte)
+        else:
+            matte = crystal_matte(frame, plate)
+            cv2.imwrite(str(path), matte)
+            if index % 24 == 0:
+                print(f"matte {index}/{len(frames)}", flush=True)
+        mattes.append(matte)
+    return mattes
+
+
+# Original placeholder labels, measured on the recovered take.
+# Glyphs inside these boxes must not travel with Crystal's matte.
+LABEL_GLYPH_BOXES = {
+    "A": (78, 511, 165, 539),
+    "B": (556, 511, 642, 539),
+    "C": (317, 261, 403, 289),
+}
+_LABEL_GLYPHS: np.ndarray | None = None
+
+
+def label_glyph_reference(frame: np.ndarray, plate: np.ndarray) -> np.ndarray:
+    """Mark the original Display A/B/C placeholder strokes on an uncovered frame."""
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    plate_gray = cv2.cvtColor(plate, cv2.COLOR_BGR2GRAY)
+    sat = frame.max(axis=2).astype(np.int16) - frame.min(axis=2).astype(np.int16)
+    glyph = np.zeros(gray.shape, dtype=np.uint8)
+    for x0, y0, x1, y1 in LABEL_GLYPH_BOXES.values():
+        region = (
+            ((gray[y0:y1, x0:x1].astype(np.int16) - plate_gray[y0:y1, x0:x1].astype(np.int16)) > 14)
+            & (sat[y0:y1, x0:x1] < 40)
+            & (gray[y0:y1, x0:x1] > 55)
+        )
+        glyph[y0:y1, x0:x1] = np.where(region, 255, 0).astype(np.uint8)
+    return cv2.dilate(glyph, np.ones((5, 5), np.uint8))
+
+
+def strip_label_glyphs(
+    frame: np.ndarray,
+    mask: np.ndarray,
+    plate: np.ndarray,
+    reference: np.ndarray,
+    uncovered: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Keep placeholder label strokes on the clean plate instead of Crystal's matte."""
+    cleaned = frame.copy()
+    cleaned_mask = mask.copy()
+    # Match the uncovered source stroke. A shirt or hand covering the label
+    # does not match that stroke, so those pixels stay with Crystal.
+    stroke_distance = np.mean(np.abs(frame.astype(np.int16) - uncovered.astype(np.int16)), axis=2)
+    plate_distance = np.mean(np.abs(frame.astype(np.int16) - plate.astype(np.int16)), axis=2)
+    skin = skin_mask(frame) > 0
+    visible = (reference > 0) & (stroke_distance < 28) & (plate_distance > 14) & (~skin)
+    cleaned[visible] = plate[visible]
+    cleaned_mask[visible] = 0
+    return cleaned, cleaned_mask
+
+
+def display_overlap(mask: np.ndarray, dx: int) -> int:
+    shifted = shift_mask(mask, dx)
+    total = 0
+    for x0, y0, x1, y1 in DISPLAYS.values():
+        total += int((shifted[y0:y1, x0:x1] > 0).sum())
+    return total
+
+
+def shift_mask(mask: np.ndarray, dx: int) -> np.ndarray:
+    shifted = np.zeros_like(mask)
+    width = mask.shape[1]
+    if dx == 0:
+        return mask.copy()
+    if dx > 0:
+        shifted[:, dx:] = mask[:, : width - dx]
+    else:
+        shifted[:, : width + dx] = mask[:, -dx:]
+    return shifted
+
+
+def clearing_shift(mask: np.ndarray) -> int | None:
+    ys, xs = np.where(mask > 0)
+    if len(xs) == 0 or display_overlap(mask, 0) == 0:
+        return 0
+    best = None
+    for dx in range(-240, 241):
+        if int(xs.min()) + dx < 4 or int(xs.max()) + dx > 715:
+            continue
+        if display_overlap(mask, dx) == 0:
+            if best is None or abs(dx) < abs(best):
+                best = dx
+    return best
+
+
+def scale_about_feet(frame: np.ndarray, mask: np.ndarray, scale: float) -> tuple[np.ndarray, np.ndarray]:
+    if scale >= 0.999:
+        return frame, mask
+    ys, xs = np.where(mask > 0)
+    foot_y = int(ys.max())
+    foot_x = int(np.median(xs[ys >= foot_y - 8]))
+    matrix = cv2.getRotationMatrix2D((foot_x, foot_y), 0, scale)
+    warped = cv2.warpAffine(frame, matrix, (frame.shape[1], frame.shape[0]), flags=cv2.INTER_LINEAR, borderValue=(0, 0, 0))
+    warped_mask = cv2.warpAffine(mask, matrix, (mask.shape[1], mask.shape[0]), flags=cv2.INTER_NEAREST, borderValue=0)
+    return warped, warped_mask
+
+
+def placement_for(frame: np.ndarray, mask: np.ndarray) -> tuple[float, int]:
+    """Keep Crystal visible and clear of the displays. Scale only when a shift cannot."""
+    dx = clearing_shift(mask)
+    if dx is not None:
+        return 1.0, dx
+    for step in range(1, 26):
+        scale = 1.0 - step * 0.01
+        _warped, scaled_mask = scale_about_feet(frame, mask, scale)
+        dx = clearing_shift(scaled_mask)
+        if dx is not None:
+            return scale, dx
+    raise SystemExit("could not place Crystal clear of the product displays")
+
+
+def smooth_placements(frames: list[np.ndarray], mattes: list[np.ndarray]) -> list[tuple[float, int]]:
+    raw = [placement_for(frame, mask) for frame, mask in zip(frames, mattes)]
+    scales = np.array([item[0] for item in raw], dtype=np.float32)
+    shifts = np.array([item[1] for item in raw], dtype=np.float32)
+    # Ease the temporary scale and shift across neighboring frames.
+    radius = 6
+    eased_scales = scales.copy()
+    eased_shifts = shifts.copy()
+    for index in range(len(raw)):
+        window = slice(max(0, index - radius), index + radius + 1)
+        eased_scales[index] = float(scales[window].min())
+        eased_shifts[index] = float(np.mean(shifts[window]))
+    chosen: list[tuple[float, int]] = []
+    for index, (frame, mask) in enumerate(zip(frames, mattes)):
+        scale = float(eased_scales[index])
+        dx = int(round(float(eased_shifts[index])))
+        warped, scaled_mask = scale_about_feet(frame, mask, scale)
+        ys, xs = np.where(scaled_mask > 0)
+        if len(xs):
+            dx = max(dx, 4 - int(xs.min()))
+            dx = min(dx, 715 - int(xs.max()))
+        if display_overlap(scaled_mask, dx) > 0:
+            scale, dx = placement_for(frame, mask)
+        chosen.append((scale, dx))
+    return chosen
+
+
+def paste_placed(
+    plate: np.ndarray,
+    frame: np.ndarray,
+    mask: np.ndarray,
+    scale: float,
+    dx: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    warped, warped_mask = scale_about_feet(frame, mask, scale)
+    height, width = mask.shape
+    out = plate.copy()
+    shifted = shift_mask(warped_mask, dx)
+    source = np.zeros_like(warped)
+    if dx == 0:
+        source = warped
+    elif dx > 0:
+        source[:, dx:] = warped[:, : width - dx]
+    else:
+        source[:, : width + dx] = warped[:, -dx:]
+    alpha = cv2.GaussianBlur(shifted, (5, 5), 0).astype(np.float32) / 255.0
+    alpha = alpha[:, :, None]
+    blended = source.astype(np.float32) * alpha + out.astype(np.float32) * (1.0 - alpha)
+    out = np.clip(blended, 0, 255).astype(np.uint8)
+    return out, shifted
+
+
+def draw_caption(frame: np.ndarray, caption: str) -> np.ndarray:
+    if not caption:
+        return frame
+    overlay = frame.copy()
+    cv2.rectangle(overlay, (24, 1188), (696, 1256), (8, 14, 22), thickness=-1)
+    frame = cv2.addWeighted(overlay, 0.82, frame, 0.18, 0)
+    pil = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+    draw = ImageDraw.Draw(pil)
+    cap_font = font(22)
+    words = caption.split()
+    lines: list[str] = []
+    current = ""
+    for word in words:
+        trial = word if not current else f"{current} {word}"
+        if draw.textlength(trial, font=cap_font) <= 640:
+            current = trial
+        else:
+            lines.append(current)
+            current = word
+    if current:
+        lines.append(current)
+    y = 1196
+    for line in lines[:2]:
+        tw = draw.textlength(line, font=cap_font)
+        draw.text(((720 - tw) / 2, y), line, fill=(245, 248, 250), font=cap_font)
+        y += 26
+    return cv2.cvtColor(np.array(pil), cv2.COLOR_RGB2BGR)
+
+
+def draw_close_url(frame: np.ndarray) -> np.ndarray:
+    pil = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+    draw = ImageDraw.Draw(pil)
+    banner = (70, 1124, 650, 1180)
+    draw.rounded_rectangle(banner, radius=12, fill=(6, 16, 24))
+    url_font = font(36)
+    text = "getamicor.com"
+    tw = draw.textlength(text, font=url_font)
+    draw.text(((720 - tw) / 2, 1132), text, fill=(186, 230, 120), font=url_font)
+    return cv2.cvtColor(np.array(pil), cv2.COLOR_RGB2BGR)
 
 
 def composite_frame(
     frame: np.ndarray,
-    clean: np.ndarray,
+    plate: np.ndarray,
+    mask: np.ndarray,
+    scale: float,
+    dx: int,
     t: float,
     cards: dict[str, dict[str, np.ndarray]],
-) -> np.ndarray:
-    out = frame.copy()
-    paint_labels(out, clean)
+) -> tuple[np.ndarray, int]:
+    out, shifted = paste_placed(plate, frame, mask, scale, dx)
     assignment = product_for_time(t)
+    overlap = 0
     for key, (x0, y0, x1, y1) in DISPLAYS.items():
         card = cards[key][assignment[key]]
         roi = out[y0:y1, x0:x1]
-        src = frame[y0:y1, x0:x1]
-        ref = clean[y0:y1, x0:x1]
-        diff = np.mean(np.abs(src.astype(np.int16) - ref.astype(np.int16)), axis=2)
-        gray = cv2.cvtColor(src, cv2.COLOR_BGR2GRAY).astype(np.float32)
-        mean = cv2.blur(gray, (5, 5))
-        mean2 = cv2.blur(gray * gray, (5, 5))
-        std = np.sqrt(np.maximum(mean2 - mean * mean, 0))
-        # Empty screens are flat, dark, and unchanged from the clean plate.
-        # Dark hair can match the screen color, so keep textured edges and filled hair interiors.
-        screen_like = (diff < 20) & (gray < 34) & (std < 1.35)
-        presenter = (~screen_like).astype(np.uint8)
-        presenter = cv2.dilate(presenter, np.ones((3, 3), np.uint8), iterations=1)
-        # Seal small gaps inside dark hair so the screenshot cannot punch through.
-        presenter = cv2.morphologyEx(presenter, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
-        presenter = presenter.astype(bool)
-        # Fill hair interiors that are enclosed by the presenter silhouette.
-        screen_u8 = (~presenter).astype(np.uint8)
-        _count, labels = cv2.connectedComponents(screen_u8, connectivity=4)
-        border = np.unique(
-            np.concatenate(
-                [labels[0, :], labels[-1, :], labels[:, 0], labels[:, -1]]
-            )
-        )
-        enclosed = screen_u8.astype(bool) & ~np.isin(labels, border)
-        presenter = presenter | enclosed
-        replace = ~presenter
-        roi[replace] = card[replace]
+        presenter = shifted[y0:y1, x0:x1] > 0
+        overlap += int(presenter.sum())
+        # Product screens stay fully visible. A residual presenter pixel is
+        # counted for QA and left visible so a bad shift cannot hide the defect.
+        roi[~presenter] = card[~presenter]
         out[y0:y1, x0:x1] = roi
-    if t >= 24.20:
-        logo = Image.open(LOGO).convert("RGBA")
-        logo.thumbnail((168, 72), Image.Resampling.LANCZOS)
-        plate = Image.new("RGBA", (logo.size[0] + 16, logo.size[1] + 28), (0, 0, 0, 230))
-        plate.paste(logo, (8, 6), logo)
-        draw = ImageDraw.Draw(plate)
-        draw.text((10, logo.size[1] + 8), "getamicor.com", fill=(186, 230, 120, 255), font=font(14))
-        plate_bgr = cv2.cvtColor(np.array(plate.convert("RGB")), cv2.COLOR_RGB2BGR)
-        ph, pw = plate_bgr.shape[:2]
-        px, py = 720 - pw - 18, 1088
-        out[py : py + ph, px : px + pw] = plate_bgr
-    caption = caption_for_time(t)
-    if caption:
-        overlay = out.copy()
-        cv2.rectangle(overlay, (24, 1188), (696, 1256), (8, 14, 22), thickness=-1)
-        out = cv2.addWeighted(overlay, 0.82, out, 0.18, 0)
-        pil = Image.fromarray(cv2.cvtColor(out, cv2.COLOR_BGR2RGB))
-        draw = ImageDraw.Draw(pil)
-        cap_font = font(22)
-        words = caption.split()
-        lines: list[str] = []
-        current = ""
-        for word in words:
-            trial = word if not current else f"{current} {word}"
-            if draw.textlength(trial, font=cap_font) <= 640:
-                current = trial
-            else:
-                lines.append(current)
-                current = word
-        if current:
-            lines.append(current)
-        y = 1196
-        for line in lines[:2]:
-            tw = draw.textlength(line, font=cap_font)
-            draw.text(((720 - tw) / 2, y), line, fill=(245, 248, 250), font=cap_font)
-            y += 26
-        out = cv2.cvtColor(np.array(pil), cv2.COLOR_RGB2BGR)
-    return out
+    if t >= 24.12:
+        out = draw_close_url(out)
+    out = draw_caption(out, caption_for_time(t))
+    return out, overlap
 
 
 def build_narration(path: Path, duration: float = 30.041667) -> None:
     sr = 48000
     total = int(round(duration * sr))
     bed = np.zeros(total, dtype=np.int16)
+    previous_end = 0.0
     for name, start, _text in LINES:
+        if start < previous_end - 0.01:
+            raise SystemExit(f"{name} overlaps the previous line")
         raw = subprocess.check_output(
             ["ffmpeg", "-v", "error", "-i", str(WORK / "voice" / f"{name}.wav"), "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"]
         )
@@ -517,11 +800,50 @@ def build_narration(path: Path, duration: float = 30.041667) -> None:
         if end > total:
             raise SystemExit(f"{name} overruns commercial at {end / sr:.3f}s")
         bed[offset:end] = samples
+        previous_end = start + (DURATIONS[name] if DURATIONS else 0)
     with wave.open(str(path), "wb") as handle:
         handle.setnchannels(1)
         handle.setsampwidth(2)
         handle.setframerate(sr)
         handle.writeframes(bed.tobytes())
+
+
+def speech_report() -> dict:
+    lines = []
+    written_words = 0
+    spoken_words = 0
+    voiced_sum = 0.0
+    for name, start, text in LINES:
+        voiced = voiced_seconds(VOICE / f"{name}.wav")
+        written = WRITTEN_WORDS[name]
+        spoken = SPOKEN_WORDS[name]
+        lines.append(
+            {
+                "name": name,
+                "start": start,
+                "caption": text,
+                "voiced_seconds": round(voiced, 3),
+                "written_words": written,
+                "spoken_words": spoken,
+                "written_wpm": round(written / voiced * 60, 1),
+                "spoken_wpm": round(spoken / voiced * 60, 1),
+            }
+        )
+        written_words += written
+        spoken_words += spoken
+        voiced_sum += voiced
+    return {
+        "written_words": written_words,
+        "spoken_words": spoken_words,
+        "voiced_seconds": round(voiced_sum, 3),
+        "written_wpm": round(written_words / voiced_sum * 60, 1),
+        "spoken_wpm": round(spoken_words / voiced_sum * 60, 1),
+        "lines": lines,
+        "pronunciation": {
+            "AMICOR": "AH-mih-kor",
+            "getamicor.com": "get AH-mih-kor dot com",
+        },
+    }
 
 
 def main() -> None:
@@ -530,39 +852,42 @@ def main() -> None:
     WORK.mkdir(parents=True, exist_ok=True)
     DURATIONS = prepare_voice()
     cards = build_cards()
-    clean = load_clean_plate()
-    cap = cv2.VideoCapture(str(SRC))
-    fps = cap.get(cv2.CAP_PROP_FPS) or 24.0
-    source_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 721)
+    frames = read_frames()
+    plate = build_plate(frames)
+    mattes = load_or_build_mattes(frames, plate)
+    # Frame 0 shows the placeholder labels uncovered. Strip those strokes so a
+    # later shift cannot carry "Display A/B/C" fragments across the stage.
+    reference = label_glyph_reference(frames[0], plate)
+    cleaned_frames = []
+    cleaned_mattes = []
+    for frame, mask in zip(frames, mattes):
+        cleaned, cleaned_mask = strip_label_glyphs(frame, mask, plate, reference, frames[0])
+        cleaned_frames.append(cleaned)
+        cleaned_mattes.append(cleaned_mask)
+    frames = cleaned_frames
+    mattes = cleaned_mattes
+    placements = smooth_placements(frames, mattes)
+    fps = 24.0
     narration = OUT_DIR / "narration-30s.wav"
-    build_narration(narration, source_frames / fps)
-    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    build_narration(narration, len(frames) / fps)
     silent = WORK / "composited-silent.mp4"
-    writer = cv2.VideoWriter(str(silent), cv2.VideoWriter_fourcc(*"mp4v"), fps, (width, height))
-    index = 0
-    preview_times = {0.4, 2.2, 4.0, 6.2, 9.4, 11.4, 12.4, 15.2, 19.0, 22.2, 26.0, 29.2}
+    writer = cv2.VideoWriter(str(silent), cv2.VideoWriter_fourcc(*"mp4v"), fps, (720, 1280))
+    preview_times = {0.4, 2.2, 6.2, 7.5, 9.4, 11.4, 13.2, 15.2, 19.0, 22.2, 26.0, 29.2}
     saved = set()
-    unfilled = []
-    while True:
-        ok, frame = cap.read()
-        if not ok:
-            break
+    overlap_frames = []
+    products_seen = set()
+    for index, (frame, mask, (scale, dx)) in enumerate(zip(frames, mattes, placements)):
         t = index / fps
-        composed = composite_frame(frame, clean, t, cards)
+        composed, overlap = composite_frame(frame, plate, mask, scale, dx, t, cards)
         writer.write(composed)
-        if index % 24 == 0:
-            for key, (x0, y0, x1, y1) in DISPLAYS.items():
-                roi = composed[y0:y1, x0:x1]
-                dark = float(np.mean(cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY) < 22))
-                if dark > 0.45:
-                    unfilled.append((round(t, 2), key, round(dark, 3)))
+        assignment = product_for_time(t)
+        products_seen.update(assignment.values())
+        if overlap:
+            overlap_frames.append((round(t, 2), overlap, dx))
         for mark in preview_times:
             if mark not in saved and abs(t - mark) < (0.5 / fps):
                 cv2.imwrite(str(OUT_DIR / f"preview-{mark:.1f}.png"), composed)
                 saved.add(mark)
-        index += 1
-    cap.release()
     writer.release()
 
     final = OUT_DIR / "crystal-product-commercial-30s.mp4"
@@ -581,13 +906,19 @@ def main() -> None:
     summary = {
         "output": str(final),
         "duration_seconds": float(probe),
-        "frames": index,
+        "frames": len(frames),
         "fps": fps,
         "paid_generation": False,
         "displays": DISPLAYS,
         "durations": DURATIONS,
-        "unfilled_samples": unfilled[:20],
-        "lines": [{"name": n, "start": s, "text": t} for n, s, t in LINES],
+        "speech": speech_report(),
+        "products_seen": sorted(products_seen),
+        "overlap_frames": overlap_frames[:40],
+        "overlap_frame_count": len(overlap_frames),
+        "shift_min": min(dx for _scale, dx in placements),
+        "shift_max": max(dx for _scale, dx in placements),
+        "scale_min": min(scale for scale, _dx in placements),
+        "lines": [{"name": name, "start": start, "text": text} for name, start, text in LINES],
     }
     (OUT_DIR / "compose-summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(json.dumps(summary, indent=2))
