@@ -9,7 +9,10 @@
     main { max-width: 520px; margin: 0 auto; padding: 24px 16px 48px; }
     h1 { font-size: 22px; margin: 0 0 8px; }
     p { color: #b7c6cc; line-height: 1.45; }
-    video { width: 100%; background: #000; border-radius: 12px; }
+    video { width: 100%; background: #000; border-radius: 12px; display: block; }
+    .controls { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+    .controls button { padding: 8px 12px; border: 0; border-radius: 8px; background: #1c3b4a; color: white; font-weight: 700; }
+    .controls input { flex: 1; }
     a.cta { display: inline-block; margin-top: 16px; padding: 12px 16px; border-radius: 10px; background: #1f7a4d; color: white; text-decoration: none; font-weight: 700; }
     .note { font-size: 14px; }
   </style>
@@ -18,14 +21,52 @@
   <main>
     <h1>AMICOR product commercial</h1>
     <p>Private owner review for Saye and Sherita. Crystal presents VoiceLedger Pro Personal, VoiceLedger Pro Business, Growth Agent, Operations Agent, Work &amp; Revenue, and Creative Studio. This cut is not approved for production.</p>
-    <video id="commercial" controls playsinline preload="metadata" src="crystal-product-commercial-30s.mp4"></video>
+    <p class="note" id="progress">Review cut ready.</p>
+    <video id="commercial" playsinline preload="metadata" src="crystal-product-commercial-30s.mp4"></video>
+    <div class="controls">
+      <button id="play" type="button">Play</button>
+      <input id="seek" type="range" min="0" max="30" step="0.04" value="0" aria-label="Seek commercial">
+      <span id="clock" class="note">0:00 / 0:30</span>
+    </div>
     <p><a class="cta" id="explore" href="https://getamicor.com" target="_blank" rel="noopener noreferrer">Explore AMICOR Products</a></p>
     <p class="note" id="ended-note" hidden>Playback finished. Explore AMICOR Products stays available above.</p>
   </main>
   <script>
     const video = document.getElementById('commercial');
     const note = document.getElementById('ended-note');
-    video.addEventListener('ended', () => { note.hidden = false; });
+    const play = document.getElementById('play');
+    const seek = document.getElementById('seek');
+    const clock = document.getElementById('clock');
+    function stamp(seconds) {
+      const whole = Math.max(0, Math.floor(seconds || 0));
+      return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+    }
+    function syncClock() {
+      clock.textContent = `${stamp(video.currentTime)} / ${stamp(video.duration || 30)}`;
+      seek.value = String(video.currentTime || 0);
+      play.textContent = video.paused ? 'Play' : 'Pause';
+    }
+    play.addEventListener('click', () => { video.paused ? video.play() : video.pause(); });
+    video.addEventListener('click', () => { video.paused ? video.play() : video.pause(); });
+    seek.addEventListener('input', () => { video.currentTime = Number(seek.value); });
+    video.addEventListener('timeupdate', syncClock);
+    video.addEventListener('play', syncClock);
+    video.addEventListener('pause', syncClock);
+    video.addEventListener('ended', () => { note.hidden = false; syncClock(); });
+    const progress = document.getElementById('progress');
+    async function refreshProgress() {
+      try {
+        const response = await fetch('production-progress.json', { cache: 'no-store' });
+        if (!response.ok) return;
+        const state = await response.json();
+        const elapsed = Number(state.elapsed_seconds || 0).toFixed(1);
+        progress.textContent = `${state.message}. Stage: ${state.stage}. ${state.percent}%. ${elapsed}s elapsed.`;
+      } catch (error) {
+        return;
+      }
+    }
+    refreshProgress();
+    setInterval(refreshProgress, 2000);
   </script>
 </body>
 </html>

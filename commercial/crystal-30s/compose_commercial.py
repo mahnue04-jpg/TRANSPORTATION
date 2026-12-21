@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import time
 import wave
 from pathlib import Path
 
@@ -25,6 +26,11 @@ OUT_DIR = ROOT / "deliver"
 WORK = Path("/tmp/crystal-30s-compose")
 MATTE_DIR = ROOT / "mattes"
 PLATE_PATH = ROOT / "stage-plate.png"
+CACHE_DIR = ROOT / "cache"
+PLACEMENT_VERSION = "smooth-v5"
+LOCAL_CACHE = WORK / "local-cache"
+CARD_VERSION = "cards-v2"
+COMPOSITE_VERSION = "composite-v2"
 
 # Measured empty-screen interiors on the 720x1280 paid take.
 DISPLAYS = {
@@ -302,7 +308,7 @@ def make_logo_card(size: tuple[int, int]) -> Image.Image:
     w, h = size
     card = Image.new("RGB", (w, h), (0, 0, 0))
     logo = official_logo()
-    url_band = 28 if h < 220 else 42
+    url_band = 36 if h < 220 else 46
     logo.thumbnail((w - 16, h - url_band - 12), Image.Resampling.LANCZOS)
     canvas = Image.new("RGBA", logo.size, (0, 0, 0, 255))
     canvas.alpha_composite(logo)
@@ -314,7 +320,11 @@ def make_logo_card(size: tuple[int, int]) -> Image.Image:
     url_font = font(22 if w > 200 else 15)
     text = "getamicor.com"
     tw = draw.textlength(text, font=url_font)
-    draw.text(((w - tw) / 2, h - url_band + 4), text, fill=(186, 230, 120), font=url_font)
+    # Keep the full URL, including descenders, inside the card.
+    text_box = draw.textbbox((0, 0), text, font=url_font)
+    text_h = text_box[3] - text_box[1]
+    text_y = h - text_h - 6
+    draw.text(((w - tw) / 2, text_y), text, fill=(186, 230, 120), font=url_font)
     return card
 
 
@@ -396,18 +406,47 @@ def caption_for_time(t: float) -> str:
     return ""
 
 
+def card_stamp() -> str:
+    parts = [CARD_VERSION, cache_stamp()]
+    for path in sorted(SCREENS.glob("*.png")):
+        stat = path.stat()
+        parts.append(f"{path.name}:{stat.st_size}:{int(stat.st_mtime)}")
+    logo = LOGO.stat()
+    parts.append(f"logo:{logo.st_size}:{int(logo.st_mtime)}")
+    return "|".join(parts)
+
+
 def build_cards() -> dict[str, dict[str, np.ndarray]]:
+    preview = WORK / "cards"
+    preview.mkdir(parents=True, exist_ok=True)
+    stamp_path = preview / "VERSION"
+    names = ("personal", "business", "growth", "operations", "work", "studio", "logo")
+    if stamp_path.exists() and stamp_path.read_text(encoding="utf-8").strip() == card_stamp():
+        cached: dict[str, dict[str, np.ndarray]] = {key: {} for key in DISPLAYS}
+        complete = True
+        for key in DISPLAYS:
+            for name in names:
+                image = cv2.imread(str(preview / f"{key}-{name}.png"))
+                if image is None:
+                    complete = False
+                    break
+                cached[key][name] = image
+            if not complete:
+                break
+        if complete:
+            print("cards: reused cache", flush=True)
+            return cached
     cards: dict[str, dict[str, np.ndarray]] = {key: {} for key in DISPLAYS}
     for key, (x0, y0, x1, y1) in DISPLAYS.items():
         size = (x1 - x0, y1 - y0)
         for name in ("personal", "business", "growth", "operations", "work", "studio"):
             cards[key][name] = cv2.cvtColor(np.array(make_card(name, size)), cv2.COLOR_RGB2BGR)
         cards[key]["logo"] = cv2.cvtColor(np.array(make_logo_card(size)), cv2.COLOR_RGB2BGR)
-    preview = WORK / "cards"
-    preview.mkdir(parents=True, exist_ok=True)
     for key in DISPLAYS:
         for name, image in cards[key].items():
             cv2.imwrite(str(preview / f"{key}-{name}.png"), image)
+    stamp_path.write_text(card_stamp() + "\n", encoding="utf-8")
+    print("cards: rebuilt", flush=True)
     return cards
 
 
@@ -440,8 +479,27 @@ def read_frames() -> list[np.ndarray]:
     return frames
 
 
+MATTE_VERSION = "shoes-v2"
+MATTE_STAMP = MATTE_DIR / "VERSION"
+
+
+def cache_stamp() -> str:
+    source = SRC.stat()
+    return f"{MATTE_VERSION}:{source.st_size}:{int(source.st_mtime)}"
+
+
+def cache_is_current() -> bool:
+    return MATTE_STAMP.exists() and MATTE_STAMP.read_text(encoding="utf-8").strip() == cache_stamp()
+
+
+def write_cache_stamp() -> None:
+    MATTE_DIR.mkdir(parents=True, exist_ok=True)
+    MATTE_STAMP.write_text(cache_stamp() + "\n", encoding="utf-8")
+
+
 def build_plate(frames: list[np.ndarray]) -> np.ndarray:
-    if PLATE_PATH.exists():
+    plate_stamp = PLATE_PATH.with_suffix(".stamp")
+    if PLATE_PATH.exists() and plate_stamp.exists() and plate_stamp.read_text(encoding="utf-8").strip() == cache_stamp():
         plate = cv2.imread(str(PLATE_PATH))
         if plate is not None:
             return plate
@@ -465,21 +523,43 @@ def build_plate(frames: list[np.ndarray]) -> np.ndarray:
     plate = cv2.inpaint(plate, mask, 4, cv2.INPAINT_TELEA)
     PLATE_PATH.parent.mkdir(parents=True, exist_ok=True)
     cv2.imwrite(str(PLATE_PATH), plate)
+    PLATE_PATH.with_suffix(".stamp").write_text(cache_stamp() + "\n", encoding="utf-8")
     return plate
 
 
-def clean_floor_matte(mask: np.ndarray) -> np.ndarray:
-    """Drop platform pixels that GrabCut sometimes keeps under Crystal's feet."""
+def clean_floor_matte(mask: np.ndarray, frame: np.ndarray | None = None, plate: np.ndarray | None = None) -> np.ndarray:
+    """Drop floor pixels the matte kept. Leave shoes that differ from the plate."""
     cleaned = mask.copy()
-    band = cleaned[850:890]
-    xs = np.where(band > 0)[1]
-    if len(xs) < 10:
+    if frame is None or plate is None:
         return cleaned
-    x0 = max(0, int(xs.min()) - 18)
-    x1 = min(cleaned.shape[1] - 1, int(xs.max()) + 18)
-    cleaned[900:, :x0] = 0
-    cleaned[900:, x1 + 1 :] = 0
+    diff = np.mean(np.abs(frame.astype(np.int16) - plate.astype(np.int16)), axis=2)
+    floor_like = (diff < 12) & (np.arange(cleaned.shape[0])[:, None] > 980)
+    cleaned[floor_like] = 0
     return cleaned
+
+
+def recover_shoes(frame: np.ndarray, mask: np.ndarray, plate: np.ndarray) -> np.ndarray:
+    """Restore heels and soles that the floor cleanup or GrabCut dropped."""
+    diff = np.mean(np.abs(frame.astype(np.int16) - plate.astype(np.int16)), axis=2)
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    candidate = ((diff > 16) | (gray < 22)).astype(np.uint8) * 255
+    candidate[:900, :] = 0
+    seed = mask.copy()
+    seed[:900, :] = 0
+    ys, xs = np.where(seed > 0)
+    if len(xs) == 0:
+        return mask
+    grown = cv2.dilate(seed, np.ones((9, 9), np.uint8), iterations=6)
+    keep = candidate.copy()
+    keep[grown == 0] = 0
+    x0 = max(0, int(xs.min()) - 28)
+    x1 = min(mask.shape[1] - 1, int(xs.max()) + 28)
+    keep[:, :x0] = 0
+    keep[:, x1 + 1 :] = 0
+    recovered = mask.copy()
+    recovered[keep > 0] = 255
+    recovered = cv2.morphologyEx(recovered, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    return recovered
 
 
 def crystal_matte(frame: np.ndarray, plate: np.ndarray) -> np.ndarray:
@@ -511,7 +591,8 @@ def crystal_matte(frame: np.ndarray, plate: np.ndarray) -> np.ndarray:
     gray = cv2.cvtColor(plate, cv2.COLOR_BGR2GRAY)
     platform = (gray > 40) & (np.arange(height)[:, None] > 860)
     person[platform & (diff < 18)] = 0
-    person = clean_floor_matte(person)
+    person = clean_floor_matte(person, frame, plate)
+    person = recover_shoes(frame, person, plate)
     person = cv2.morphologyEx(person, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
     count, labels, stats, _ = cv2.connectedComponentsWithStats(person, 8)
     keep = np.zeros_like(person)
@@ -534,25 +615,56 @@ def matte_path(index: int) -> Path:
     return MATTE_DIR / f"frame-{index:03d}.png"
 
 
+def local_matte_dir() -> Path:
+    """Keep a local copy of mattes. The artifact store is too slow for repeat reads."""
+    local = LOCAL_CACHE / "mattes"
+    stamp_path = local / "VERSION"
+    local.mkdir(parents=True, exist_ok=True)
+    if stamp_path.exists() and stamp_path.read_text(encoding="utf-8").strip() == cache_stamp():
+        if all((local / f"frame-{index:03d}.png").exists() for index in range(721)):
+            return local
+    for index in range(721):
+        source = matte_path(index)
+        if source.exists():
+            (local / f"frame-{index:03d}.png").write_bytes(source.read_bytes())
+    stamp_path.write_text(cache_stamp() + "\n", encoding="utf-8")
+    print("mattes: copied to local cache", flush=True)
+    return local
+
+
 def load_or_build_mattes(frames: list[np.ndarray], plate: np.ndarray) -> list[np.ndarray]:
     MATTE_DIR.mkdir(parents=True, exist_ok=True)
     mattes: list[np.ndarray] = []
+    current = cache_is_current() and all(matte_path(index).exists() for index in range(len(frames)))
+    if current:
+        source_dir = local_matte_dir()
+        for index in range(len(frames)):
+            matte = cv2.imread(str(source_dir / f"frame-{index:03d}.png"), cv2.IMREAD_GRAYSCALE)
+            if matte is None:
+                raise SystemExit(f"could not read matte frame {index}")
+            mattes.append(matte)
+        print(f"mattes: reused {len(mattes)} cached frames", flush=True)
+        return mattes
+    # Existing mattes can be repaired in place. Rebuild only a missing frame.
     for index, frame in enumerate(frames):
         path = matte_path(index)
         if path.exists():
             matte = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
             if matte is None:
                 raise SystemExit(f"could not read matte {path}")
-            cleaned = clean_floor_matte(matte)
-            if not np.array_equal(cleaned, matte):
-                matte = cleaned
-                cv2.imwrite(str(path), matte)
         else:
             matte = crystal_matte(frame, plate)
             cv2.imwrite(str(path), matte)
             if index % 24 == 0:
                 print(f"matte {index}/{len(frames)}", flush=True)
+        cleaned = clean_floor_matte(matte, frame, plate)
+        cleaned = recover_shoes(frame, cleaned, plate)
+        if not np.array_equal(cleaned, matte):
+            matte = cleaned
+            cv2.imwrite(str(path), matte)
         mattes.append(matte)
+    write_cache_stamp()
+    print("mattes: repaired or rebuilt", flush=True)
     return mattes
 
 
@@ -604,10 +716,17 @@ def strip_label_glyphs(
 
 
 def display_overlap(mask: np.ndarray, dx: int) -> int:
-    shifted = shift_mask(mask, dx)
+    """Count presenter pixels inside the displays after a horizontal shift."""
     total = 0
+    width = mask.shape[1]
     for x0, y0, x1, y1 in DISPLAYS.values():
-        total += int((shifted[y0:y1, x0:x1] > 0).sum())
+        src0 = x0 - dx
+        src1 = x1 - dx
+        left = max(0, src0)
+        right = min(width, src1)
+        if right <= left:
+            continue
+        total += int((mask[y0:y1, left:right] > 0).sum())
     return total
 
 
@@ -637,12 +756,25 @@ def clearing_shift(mask: np.ndarray) -> int | None:
     return best
 
 
-def scale_about_feet(frame: np.ndarray, mask: np.ndarray, scale: float) -> tuple[np.ndarray, np.ndarray]:
-    if scale >= 0.999:
-        return frame, mask
+def foot_anchor(mask: np.ndarray) -> tuple[int, int]:
     ys, xs = np.where(mask > 0)
     foot_y = int(ys.max())
     foot_x = int(np.median(xs[ys >= foot_y - 8]))
+    return foot_x, foot_y
+
+
+def scale_mask_about_feet(mask: np.ndarray, scale: float) -> np.ndarray:
+    if scale >= 0.999:
+        return mask
+    foot_x, foot_y = foot_anchor(mask)
+    matrix = cv2.getRotationMatrix2D((foot_x, foot_y), 0, scale)
+    return cv2.warpAffine(mask, matrix, (mask.shape[1], mask.shape[0]), flags=cv2.INTER_NEAREST, borderValue=0)
+
+
+def scale_about_feet(frame: np.ndarray, mask: np.ndarray, scale: float) -> tuple[np.ndarray, np.ndarray]:
+    if scale >= 0.999:
+        return frame, mask
+    foot_x, foot_y = foot_anchor(mask)
     matrix = cv2.getRotationMatrix2D((foot_x, foot_y), 0, scale)
     warped = cv2.warpAffine(frame, matrix, (frame.shape[1], frame.shape[0]), flags=cv2.INTER_LINEAR, borderValue=(0, 0, 0))
     warped_mask = cv2.warpAffine(mask, matrix, (mask.shape[1], mask.shape[0]), flags=cv2.INTER_NEAREST, borderValue=0)
@@ -663,31 +795,92 @@ def placement_for(frame: np.ndarray, mask: np.ndarray) -> tuple[float, int]:
     raise SystemExit("could not place Crystal clear of the product displays")
 
 
+def clearing_shifts(mask: np.ndarray) -> list[int]:
+    ys, xs = np.where(mask > 0)
+    if len(xs) == 0:
+        return [0]
+    options = []
+    for dx in range(-240, 241):
+        if int(xs.min()) + dx < 4 or int(xs.max()) + dx > 715:
+            continue
+        if display_overlap(mask, dx) == 0:
+            options.append(dx)
+    return options
+
+
+def nearest_clearing_shift(mask: np.ndarray, prev_dx: int) -> int | None:
+    """Return the clearing shift closest to the previous frame, without scanning every offset."""
+    ys, xs = np.where(mask > 0)
+    if len(xs) == 0:
+        return 0
+    xmin = int(xs.min())
+    xmax = int(xs.max())
+
+    def clears(dx: int) -> bool:
+        return -240 <= dx <= 240 and xmin + dx >= 4 and xmax + dx <= 715 and display_overlap(mask, dx) == 0
+
+    for delta in range(0, 241):
+        candidates = [prev_dx] if delta == 0 else [prev_dx - delta, prev_dx + delta]
+        valid = [dx for dx in candidates if clears(dx)]
+        if valid:
+            return min(valid, key=lambda value: (abs(value - prev_dx), abs(value)))
+    return None
+
+
 def smooth_placements(frames: list[np.ndarray], mattes: list[np.ndarray]) -> list[tuple[float, int]]:
-    raw = [placement_for(frame, mask) for frame, mask in zip(frames, mattes)]
-    scales = np.array([item[0] for item in raw], dtype=np.float32)
-    shifts = np.array([item[1] for item in raw], dtype=np.float32)
-    # Ease the temporary scale and shift across neighboring frames.
-    radius = 6
-    eased_scales = scales.copy()
-    eased_shifts = shifts.copy()
-    for index in range(len(raw)):
-        window = slice(max(0, index - radius), index + radius + 1)
-        eased_scales[index] = float(scales[window].min())
-        eased_shifts[index] = float(np.mean(shifts[window]))
+    """Keep Crystal clear of the displays without jumping between adjacent frames."""
     chosen: list[tuple[float, int]] = []
-    for index, (frame, mask) in enumerate(zip(frames, mattes)):
-        scale = float(eased_scales[index])
-        dx = int(round(float(eased_shifts[index])))
-        warped, scaled_mask = scale_about_feet(frame, mask, scale)
-        ys, xs = np.where(scaled_mask > 0)
-        if len(xs):
-            dx = max(dx, 4 - int(xs.min()))
-            dx = min(dx, 715 - int(xs.max()))
-        if display_overlap(scaled_mask, dx) > 0:
-            scale, dx = placement_for(frame, mask)
+    prev_scale = 1.0
+    prev_dx = 0
+    for frame, mask in zip(frames, mattes):
+        best: tuple[float, float, int] | None = None
+        for step in range(0, 26):
+            scale = 1.0 - step * 0.01
+            scaled_mask = scale_mask_about_feet(mask, scale)
+            dx = nearest_clearing_shift(scaled_mask, prev_dx)
+            if dx is None:
+                continue
+            # Prefer a continuous move. A small scale change is cheaper than a sideways jump.
+            cost = abs(dx - prev_dx) + 90.0 * abs(scale - prev_scale) + 0.05 * abs(dx)
+            if best is None or cost < best[0]:
+                best = (cost, scale, dx)
+            if abs(dx - prev_dx) <= 8 and scale + 0.001 >= prev_scale:
+                best = (cost, scale, dx)
+                break
+        if best is None:
+            raise SystemExit("could not place Crystal clear of the product displays")
+        _cost, scale, dx = best
         chosen.append((scale, dx))
+        prev_scale = scale
+        prev_dx = dx
+        if len(chosen) % 60 == 0:
+            print(f"placement {len(chosen)}/{len(frames)}", flush=True)
     return chosen
+
+
+def placement_stamp() -> str:
+    return f"{PLACEMENT_VERSION}:{cache_stamp()}"
+
+
+def load_or_build_placements(frames: list[np.ndarray], mattes: list[np.ndarray]) -> list[tuple[float, int]]:
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    path = CACHE_DIR / "placements.json"
+    if path.exists():
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        if payload.get("stamp") == placement_stamp() and len(payload.get("placements", [])) == len(frames):
+            print("placements: reused cache", flush=True)
+            return [(float(scale), int(dx)) for scale, dx in payload["placements"]]
+    placements = smooth_placements(frames, mattes)
+    path.write_text(
+        json.dumps({"stamp": placement_stamp(), "placements": placements}, indent=2),
+        encoding="utf-8",
+    )
+    print("placements: rebuilt", flush=True)
+    return placements
+
+
+def composite_stamp(placements: list[tuple[float, int]]) -> str:
+    return f"{COMPOSITE_VERSION}:{placement_stamp()}:{card_stamp()}:{len(placements)}"
 
 
 def paste_placed(
@@ -708,7 +901,9 @@ def paste_placed(
         source[:, dx:] = warped[:, : width - dx]
     else:
         source[:, : width + dx] = warped[:, -dx:]
+    # Feather only inside Crystal's silhouette. Pixels outside the matte stay on the plate.
     alpha = cv2.GaussianBlur(shifted, (5, 5), 0).astype(np.float32) / 255.0
+    alpha = np.minimum(alpha, (shifted > 0).astype(np.float32))
     alpha = alpha[:, :, None]
     blended = source.astype(np.float32) * alpha + out.astype(np.float32) * (1.0 - alpha)
     out = np.clip(blended, 0, 255).astype(np.uint8)
@@ -846,15 +1041,29 @@ def speech_report() -> dict:
     }
 
 
+def stage(name: str, started: float) -> float:
+    elapsed = time.perf_counter() - started
+    print(f"stage {name}: {elapsed:.2f}s", flush=True)
+    return time.perf_counter()
+
+
 def main() -> None:
     global DURATIONS
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     WORK.mkdir(parents=True, exist_ok=True)
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    run_started = time.perf_counter()
+    mark = run_started
     DURATIONS = prepare_voice()
+    mark = stage("voice", mark)
     cards = build_cards()
+    mark = stage("cards", mark)
     frames = read_frames()
+    mark = stage("frames", mark)
     plate = build_plate(frames)
+    mark = stage("plate", mark)
     mattes = load_or_build_mattes(frames, plate)
+    mark = stage("mattes", mark)
     # Frame 0 shows the placeholder labels uncovered. Strip those strokes so a
     # later shift cannot carry "Display A/B/C" fragments across the stage.
     reference = label_glyph_reference(frames[0], plate)
@@ -866,29 +1075,54 @@ def main() -> None:
         cleaned_mattes.append(cleaned_mask)
     frames = cleaned_frames
     mattes = cleaned_mattes
-    placements = smooth_placements(frames, mattes)
+    mark = stage("label-strip", mark)
+    placements = load_or_build_placements(frames, mattes)
+    mark = stage("placement", mark)
     fps = 24.0
     narration = OUT_DIR / "narration-30s.wav"
     build_narration(narration, len(frames) / fps)
+    mark = stage("narration", mark)
     silent = WORK / "composited-silent.mp4"
-    writer = cv2.VideoWriter(str(silent), cv2.VideoWriter_fourcc(*"mp4v"), fps, (720, 1280))
+    composite_cache = CACHE_DIR / "composite.stamp"
+    stamp = composite_stamp(placements)
     preview_times = {0.4, 2.2, 6.2, 7.5, 9.4, 11.4, 13.2, 15.2, 19.0, 22.2, 26.0, 29.2}
     saved = set()
     overlap_frames = []
     products_seen = set()
-    for index, (frame, mask, (scale, dx)) in enumerate(zip(frames, mattes, placements)):
-        t = index / fps
-        composed, overlap = composite_frame(frame, plate, mask, scale, dx, t, cards)
-        writer.write(composed)
-        assignment = product_for_time(t)
-        products_seen.update(assignment.values())
-        if overlap:
-            overlap_frames.append((round(t, 2), overlap, dx))
-        for mark in preview_times:
-            if mark not in saved and abs(t - mark) < (0.5 / fps):
-                cv2.imwrite(str(OUT_DIR / f"preview-{mark:.1f}.png"), composed)
-                saved.add(mark)
-    writer.release()
+    reused_composite = (
+        silent.exists()
+        and composite_cache.exists()
+        and composite_cache.read_text(encoding="utf-8").strip() == stamp
+    )
+    if reused_composite:
+        print("composite: reused silent render", flush=True)
+        previous = OUT_DIR / "compose-summary.json"
+        if previous.exists():
+            saved_summary = json.loads(previous.read_text(encoding="utf-8"))
+            overlap_frames = saved_summary.get("overlap_frames", [])
+        for index in range(len(frames)):
+            assignment = product_for_time(index / fps)
+            products_seen.update(assignment.values())
+    else:
+        writer = cv2.VideoWriter(str(silent), cv2.VideoWriter_fourcc(*"mp4v"), fps, (720, 1280))
+        for index, (frame, mask, (scale, dx)) in enumerate(zip(frames, mattes, placements)):
+            t = index / fps
+            composed, overlap = composite_frame(frame, plate, mask, scale, dx, t, cards)
+            writer.write(composed)
+            assignment = product_for_time(t)
+            products_seen.update(assignment.values())
+            if overlap:
+                overlap_frames.append((round(t, 2), overlap, dx))
+            for mark_time in preview_times:
+                if mark_time not in saved and abs(t - mark_time) < (0.5 / fps):
+                    cv2.imwrite(str(OUT_DIR / f"preview-{mark_time:.1f}.png"), composed)
+                    saved.add(mark_time)
+            if index and index % 120 == 0:
+                print(f"composite {index}/{len(frames)}", flush=True)
+        writer.release()
+        composite_cache.write_text(stamp + "\n", encoding="utf-8")
+        print("composite: rendered", flush=True)
+    mark = stage("composite", mark)
 
     final = OUT_DIR / "crystal-product-commercial-30s.mp4"
     subprocess.check_call(
@@ -899,6 +1133,8 @@ def main() -> None:
             str(final),
         ]
     )
+    stage("encode", mark)
+    print(f"stage compose-total: {time.perf_counter() - run_started:.2f}s", flush=True)
     probe = subprocess.check_output(
         ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(final)],
         text=True,

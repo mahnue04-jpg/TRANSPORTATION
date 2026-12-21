@@ -138,9 +138,9 @@
   ],
   "overlap_frames": [],
   "overlap_frame_count": 0,
-  "shift_min": -166,
-  "shift_max": 166,
-  "scale_min": 0.8399999737739563,
+  "shift_min": 0,
+  "shift_max": 103,
+  "scale_min": 0.75,
   "lines": [
     {
       "name": "intro",

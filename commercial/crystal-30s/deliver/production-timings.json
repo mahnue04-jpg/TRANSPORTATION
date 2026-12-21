@@ -1,0 +1,9 @@
+{
+  "compose": 47.23,
+  "lipsync": 2.02,
+  "remux": 5.01,
+  "total": 55.25,
+  "target_seconds": 600,
+  "within_target": true,
+  "paid_generation": false
+}
