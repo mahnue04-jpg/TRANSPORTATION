@@ -150,8 +150,14 @@ Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
     function selectedProducts() {
       return Array.from(document.querySelectorAll("#products input:checked")).map((el) => el.value);
     }
+    function captionLines() {
+      return document.getElementById("script").value.split("\n").map((s) => s.trim()).filter(Boolean);
+    }
     function linesFromTextareas() {
-      const captions = document.getElementById("script").value.split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 8);
+      const captions = captionLines();
+      if (captions.length > 8) {
+        throw new Error("30-second orders support at most 8 caption lines.");
+      }
       const spoken = document.getElementById("spoken").value.split("\n").map((s) => s.trim()).filter(Boolean);
       return captions.map((text, index) => ({
         name: names[index],
@@ -160,11 +166,17 @@ Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
         spoken: spoken[index] || text,
       }));
     }
+    function rememberOrder(orderId) {
+      currentOrderId = orderId || null;
+      if (currentOrderId) sessionStorage.setItem("crystal30OrderId", currentOrderId);
+      else sessionStorage.removeItem("crystal30OrderId");
+    }
     async function refreshProgress() {
       try {
         const response = await fetch("/api/progress", { cache: "no-store" });
         if (!response.ok) return;
         const state = await response.json();
+        if (!currentOrderId && state.job?.order_id) rememberOrder(state.job.order_id);
         const now = Date.now();
         if (!lastProgressAt || now - lastProgressAt >= 14000) {
           progressMarks.push({ at_ms: now, state });
@@ -203,9 +215,6 @@ Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
       submittedAt = Date.now();
       lastProgressAt = 0;
       progressMarks.length = 0;
-      delivery.classList.remove("ok");
-      delivery.textContent = "Production started in the isolated runner.";
-      player.removeAttribute("src");
       const response = await fetch("/api/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -213,21 +222,30 @@ Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
       });
       const body = await response.json();
       if (!response.ok) {
-        currentOrderId = null;
+        if (response.status !== 409) rememberOrder(null);
         progressEl.textContent = JSON.stringify(body, null, 2);
         return;
       }
-      currentOrderId = body.order_id;
+      rememberOrder(body.order_id);
+      delivery.classList.remove("ok");
+      delivery.textContent = "Production started in the isolated runner.";
+      player.removeAttribute("src");
+      player.removeAttribute("data-order");
       progressEl.textContent = JSON.stringify(body, null, 2);
     }
     document.getElementById("submit").addEventListener("click", () => {
-      submitOrder({
-        duration_seconds: 30,
-        products: selectedProducts(),
-        lines: linesFromTextareas(),
-        cta_url: safeHttps(document.getElementById("cta").value.trim() || "https://getamicor.com"),
-      });
+      try {
+        submitOrder({
+          duration_seconds: 30,
+          products: selectedProducts(),
+          lines: linesFromTextareas(),
+          cta_url: safeHttps(document.getElementById("cta").value.trim() || "https://getamicor.com"),
+        });
+      } catch (error) {
+        progressEl.textContent = String(error);
+      }
     });
+    rememberOrder(sessionStorage.getItem("crystal30OrderId"));
     document.getElementById("revision").addEventListener("click", () => {
       document.querySelectorAll("#products input").forEach((el) => {
         el.checked = ["personal", "growth", "studio"].includes(el.value);

@@ -227,7 +227,7 @@ def invalidate_order_caches() -> None:
 def run_produce(order_id: str, order: dict) -> None:
     started = time.perf_counter()
     job = _jobs[order_id]
-    job.update({"status": "running", "started_unix": int(time.time())})
+    job.update({"status": "running", "message": "Preparing customer order", "started_unix": int(time.time())})
     write_state({"active_order_id": order_id, **job})
     write_order_progress(order_id, "running", "Preparing customer order")
     try:
@@ -351,9 +351,15 @@ class Handler(BaseHTTPRequestHandler):
             job = read_json(STATE)
             if job:
                 payload["job"] = job
-                if job.get("status") in {"queued", "running", "failed"}:
-                    payload["status"] = job["status"]
-                    payload["message"] = job.get("error") or job.get("message") or payload.get("message")
+                if job.get("status") == "failed":
+                    payload["status"] = "failed"
+                    payload["message"] = job.get("error") or payload.get("message")
+                elif job.get("status") == "queued":
+                    payload["status"] = "queued"
+                    payload["message"] = job.get("message") or payload.get("message")
+                elif job.get("status") == "running":
+                    # Keep the producer stage message once production has started.
+                    payload["status"] = payload.get("status") if payload.get("status") not in {None, "idle", "complete"} else "running"
                 if job.get("order_id"):
                     payload["order_id"] = job["order_id"]
             self._json(200, payload)
