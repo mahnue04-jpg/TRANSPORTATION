@@ -1973,6 +1973,12 @@ def _build_enterprise_dashboard_payload(db: Session, organization_id: str) -> di
                 # Echo Growth pilot owner-approval gates from the ops snapshot.
                 "stripe_live_authorized": bool(report.get("stripe_live_authorized")),
                 "automatic_outreach_authorized": bool(report.get("automatic_outreach_authorized")),
+                "genuine_prospects": report.get("genuine_prospects"),
+                "qualified_buyers": report.get("qualified_buyers"),
+                "followups_queued": report.get("followups_queued"),
+                "autonomous_runs": report.get("autonomous_runs"),
+                "schedules": report.get("schedules") if isinstance(report.get("schedules"), list) else None,
+                "payment_execution_authorized": False,
             }
         else:
             nova_growth_commercial = {
