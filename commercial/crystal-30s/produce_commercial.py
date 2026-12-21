@@ -226,12 +226,14 @@ def produce() -> None:
         write_progress("cache-hit", 95, "Reusing cached presenter, face, and lip-sync assets", started)
         publish_progress()
         timings["compose"] = 0.0
+        timings["face"] = 0.0
         timings["lipsync"] = 0.0
         timings["remux"] = 0.0
         timings["cache_hit"] = True
         timings["total"] = round(time.perf_counter() - started, 2)
         timings["target_seconds"] = TARGET_SECONDS
         timings["within_target"] = timings["total"] <= TARGET_SECONDS
+        timings["within_repeat_target"] = timings["total"] <= REPEAT_TARGET_SECONDS
         timings["repeat_target_seconds"] = REPEAT_TARGET_SECONDS
         timings["first_time_target_seconds"] = TARGET_SECONDS
         timings["paid_generation"] = False
@@ -300,13 +302,29 @@ def produce() -> None:
     write_progress("lipsync", 55, "Synchronizing Crystal with the narration", started)
     face_key = sha256(pre)
     (WAV2LIP / "temp").mkdir(parents=True, exist_ok=True)
+    run(
+        ["ffmpeg", "-y", "-i", str(narration), "-af", "apad=pad_dur=0.10", str(padded)],
+        STAGE_TIMEOUTS["remux"],
+    )
+    key = lipsync_key(pre, padded)
+    lipsync_ready = synced.exists() and key_path.exists() and key_path.read_text(encoding="utf-8").strip() == key
+
+    # Face boxes are only required when Wav2Lip must rebuild. A valid lip-sync
+    # cache already embeds the mouth motion, so skip detection on that path.
     face_mark = time.perf_counter()
-    if face_cache_matches(face_key_path, face_cache, face_key):
+    if lipsync_ready:
+        timings["face"] = 0.0
+        timings["face_cache_hit"] = True
+        timings["face_skipped_for_lipsync_cache"] = True
+        write_progress("face-detection", 62, "Skipping face detection; lip sync cache is current", started)
+        publish_progress()
+    elif face_cache_matches(face_key_path, face_cache, face_key):
         shutil.copy2(face_cache, WAV2LIP / "temp" / "face_boxes.npz")
         write_progress("face-detection", 62, "Reusing the saved face positions", started)
         publish_progress()
         timings["face"] = round(time.perf_counter() - face_mark, 2)
         timings["face_cache_hit"] = True
+        timings["face_skipped_for_lipsync_cache"] = False
     else:
         (WAV2LIP / "temp" / "face_boxes.npz").unlink(missing_ok=True)
         write_progress("face-detection", 55, "Finding Crystal's face", started)
@@ -316,14 +334,10 @@ def produce() -> None:
         shutil.copy2(face_cache, WAV2LIP / "temp" / "face_boxes.npz")
         timings["face"] = round(time.perf_counter() - face_mark, 2)
         timings["face_cache_hit"] = False
+        timings["face_skipped_for_lipsync_cache"] = False
 
-    run(
-        ["ffmpeg", "-y", "-i", str(narration), "-af", "apad=pad_dur=0.10", str(padded)],
-        STAGE_TIMEOUTS["remux"],
-    )
-    key = lipsync_key(pre, padded)
     lipsync_mark = time.perf_counter()
-    if synced.exists() and key_path.exists() and key_path.read_text(encoding="utf-8").strip() == key:
+    if lipsync_ready:
         print("lipsync: reused cache", flush=True)
         write_progress("lipsync", 80, "Reusing cached lip synchronization", started)
         publish_progress()
@@ -405,6 +419,7 @@ def produce() -> None:
     timings["total"] = round(time.perf_counter() - started, 2)
     timings["target_seconds"] = TARGET_SECONDS
     timings["within_target"] = timings["total"] <= TARGET_SECONDS
+    timings["within_repeat_target"] = timings["total"] <= REPEAT_TARGET_SECONDS
     timings["repeat_target_seconds"] = REPEAT_TARGET_SECONDS
     timings["first_time_target_seconds"] = TARGET_SECONDS
     timings["paid_generation"] = False
@@ -427,7 +442,9 @@ if __name__ == "__main__":
     started = time.perf_counter()
     try:
         produce()
-    except Exception as error:
-        write_progress("failed", 100, str(error), started, status="failed")
-        publish_progress()
+    except BaseException as error:
+        # SystemExit from timeouts must still publish a terminal review status.
+        if isinstance(error, (SystemExit, Exception)):
+            write_progress("failed", 100, str(error), started, status="failed")
+            publish_progress()
         raise

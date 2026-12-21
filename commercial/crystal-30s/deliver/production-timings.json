@@ -8,5 +8,7 @@
   "within_target": true,
   "repeat_target_seconds": 120,
   "first_time_target_seconds": 300,
-  "paid_generation": false
+  "paid_generation": false,
+  "within_repeat_target": true,
+  "notes": "within_target uses the 300s first-time limit; within_repeat_target uses 120s."
 }
