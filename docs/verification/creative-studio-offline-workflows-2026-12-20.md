@@ -40,3 +40,28 @@ Offline 15/30/60 produce completed with local narration, AMICOR captions, `getam
 Owner reads of `/api/nova/creative/ops-report` and `/api/nova/creative/enterprise-status` returned 200. Unauthenticated reads returned 401 locally and on `https://amicor-health-isf.onrender.com`. The Operations Agent snapshot was present, not fabricated, outreach off, and actual revenue 0 cents. Production Growth self-check returned 503 because `NOVA_GROWTH_ENTERPRISE_SERVICE_TOKEN` is not configured. Stripe TEST secret, publishable, and webhook values were absent, so no real TEST checkout session was created. A local simulated checkout marked one $49 order paid and queued production. That simulation is not a Stripe TEST charge. LIVE remains disabled.
 
 Creative Studio customer price remains $49. Sales remain disabled. Owner acceptance of the 15-second commercial is not claimed.
+
+## Local presenter engine
+
+`DESKTOP-T5MSVS1` was reached through the already connected Windows worker. Nothing was installed, downloaded, or generated on that machine.
+
+- Host: Surface Laptop Studio, Windows 11 Home build 26300, Intel Core i5-11300H.
+- Graphics: Intel Iris Xe only. `dxdiag` reported 128 MB dedicated memory and 8098 MB shared memory. `nvidia-smi`, `nvcc`, and CUDA DLLs are absent. Free adapter memory could not be measured.
+- Memory: 16983347200 bytes physical RAM. Final free reading was 2266736 KB.
+- Storage: C: is the only fixed drive, 254468419584 bytes total and 5777633280 bytes free on the final read.
+- Runtimes: PATH `python` 3.13.0 imports numpy 2.4.4 and PIL 12.3.0. torch, torchvision, onnxruntime, cv2, mediapipe, whisper, diffusers, and transformers do not import. `ffmpeg` and `ffprobe` are not on PATH. CapCut has an off-PATH ffmpeg 20.5.0 with ffprobe disabled.
+- DirectML.dll loads. No Wav2Lip, SadTalker, LivePortrait, MuseTalk, or LatentSync checkpoints were found. Piper and `en_US-ljspeech-medium.onnx` were absent from the searched local checkouts.
+
+A continuous 15-second Crystal performance cannot be generated on this workstation without paid services. The machine has no CUDA device, the presenter runtimes and checkpoints are absent, and free disk is about 5.38 GiB. CPU generation was not repeated.
+
+License notes used for the compatibility decision:
+
+- Wav2Lip open-source weights prohibit commercial use because they were trained on LRS2. The hosted commercial API is a paid service and was not used.
+- LivePortrait code is MIT, but its InsightFace detection models are non-commercial unless replaced.
+- MuseTalk code and weights are described by the maintainers as commercially usable, with HDTF training-data questions directed to that dataset's maintainers. The published minimum test GPU is an NVIDIA RTX 3050 Ti with 4 GB VRAM.
+- LatentSync is Apache 2.0. The repository states minimum inference VRAM of 8 GB for version 1.5 and 18 GB for version 1.6.
+- SadTalker is Apache 2.0 except for listed third-party components, which still need a separate review.
+
+The reusable planner in `presenter_engine.py` supports 15, 30, and 60 seconds, requires narration first, forbids pose restart, and keeps paid generation disabled. The completed 10.818-second narration was reused for the 15-second plan, which leaves a 4.182-second closing hold. Generation stays blocked.
+
+Offline quality checks on the preserved 15-second commercial found 171 held-frame transitions, abrupt cuts at 5.0 seconds and 9.967 seconds, and internal silences longer than 0.8 seconds. Lip sync remains unverified. The preserved checksums were not rewritten. Owner playback of a corrected commercial was not produced because continuous presenter generation is not feasible on the available hardware.

@@ -1,0 +1,199 @@
+"""Continuous presenter timeline and offline quality checks.
+
+This module plans one uninterrupted presenter performance for 15, 30, and 60
+seconds. It does not call paid providers and it does not restart the presenter
+pose at an internal segment boundary. Video generation stays blocked until a
+local, commercially permitted runtime is actually present.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import subprocess
+import wave
+from pathlib import Path
+from typing import Any
+
+from app.core.nova.creative_studio.pipeline_verify import _ffmpeg_bin, _probe_seconds, verify_av_sync
+
+SUPPORTED_DURATIONS = (15, 30, 60)
+NARRATION_PATH = Path("/opt/cursor/artifacts/crystal-continuous-engine/continuous-narration-15s.wav")
+_HOLD_DIFF = 0.4
+_CUT_DIFF = 40.0
+_MAX_INTERNAL_SILENCE = 0.8
+
+
+def local_presenter_runtime() -> dict[str, Any]:
+    """Report whether a local presenter runtime exists. Never installs or downloads."""
+    modules = {
+        name: importlib.util.find_spec(name) is not None
+        for name in ("torch", "onnxruntime", "cv2", "mediapipe")
+    }
+    missing = [name for name, present in modules.items() if not present]
+    return {
+        "modules": modules,
+        "missing_modules": missing,
+        "local_generation_ready": False,
+        "paid_provider_allowed": False,
+        "reason": (
+            "No local presenter or lip-sync runtime is installed. "
+            "Billable motion and lip-sync providers stay disabled."
+        ),
+    }
+
+
+def plan_continuous_presenter(
+    duration_seconds: int,
+    *,
+    narration_seconds: float,
+    identity: str = "Crystal",
+) -> dict[str, Any]:
+    """Plan one continuous performance. Internal cuts may not reset the pose."""
+    duration = int(duration_seconds)
+    if duration not in SUPPORTED_DURATIONS:
+        raise ValueError("Presenter duration must be 15, 30, or 60 seconds.")
+    spoken = max(0.0, float(narration_seconds))
+    if spoken <= 0:
+        raise ValueError("Continuous narration must be generated before presenter movement.")
+    if spoken > duration + 0.05:
+        raise ValueError("Narration is longer than the commercial duration.")
+    runtime = local_presenter_runtime()
+    return {
+        "identity": identity,
+        "duration_seconds": duration,
+        "narration_seconds": round(spoken, 3),
+        "closing_hold_seconds": round(max(0.0, duration - spoken), 3),
+        "narration_first": True,
+        "pose_restart_allowed": False,
+        "forward_movement_required": True,
+        "mouth_closed_during_silence": True,
+        "segment_boundaries_continue_pose": True,
+        "supported_durations": list(SUPPORTED_DURATIONS),
+        "generation_ready": False,
+        "paid_generation": False,
+        "runtime": runtime,
+        "blocked_reason": runtime["reason"],
+    }
+
+
+def _decode_gray_frames(path: Path, *, width: int = 134, height: int = 240) -> tuple[int, bytes]:
+    raw = subprocess.check_output(
+        [
+            _ffmpeg_bin(),
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-i",
+            str(path),
+            "-vf",
+            f"scale={width}:{height},format=gray",
+            "-f",
+            "rawvideo",
+            "-",
+        ]
+    )
+    size = width * height
+    return size, raw[: len(raw) - (len(raw) % size)]
+
+
+def _frame_diff(left: bytes, right: bytes) -> float:
+    if not left or len(left) != len(right):
+        return 0.0
+    return sum(abs(right[index] - left[index]) for index in range(len(left))) / len(left)
+
+
+def _silence_windows(path: Path) -> list[dict[str, float]]:
+    run = subprocess.run(
+        [
+            _ffmpeg_bin(),
+            "-hide_banner",
+            "-i",
+            str(path),
+            "-af",
+            "silencedetect=noise=-35dB:d=0.25",
+            "-f",
+            "null",
+            "-",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    windows: list[dict[str, float]] = []
+    start: float | None = None
+    for line in (run.stderr or "").splitlines():
+        if "silence_start:" in line:
+            start = float(line.split("silence_start:")[-1].strip())
+        elif "silence_end:" in line and start is not None:
+            end_text = line.split("silence_end:")[-1].split("|")[0].strip()
+            end = float(end_text)
+            windows.append({"start": start, "end": end, "duration": round(end - start, 3)})
+            start = None
+    return windows
+
+
+def inspect_presenter_quality(
+    video_path: str | Path,
+    audio_path: str | Path | None = None,
+    *,
+    expect_continuous_pose: bool = True,
+) -> dict[str, Any]:
+    """Measure continuity defects. This does not verify phoneme-level lip sync."""
+    video = Path(video_path)
+    audio = Path(audio_path) if audio_path is not None else None
+    size, raw = _decode_gray_frames(video)
+    frame_count = len(raw) // size if size else 0
+    held = 0
+    cuts: list[dict[str, float]] = []
+    previous: bytes | None = None
+    for index in range(frame_count):
+        frame = raw[index * size : (index + 1) * size]
+        if previous is not None:
+            diff = _frame_diff(previous, frame)
+            if diff < _HOLD_DIFF:
+                held += 1
+            if diff > _CUT_DIFF:
+                cuts.append({"frame": index, "time_seconds": round(index / 30.0, 3), "diff": round(diff, 2)})
+        previous = frame
+    silence = _silence_windows(audio or video)
+    long_gaps = [row for row in silence if row["duration"] > _MAX_INTERNAL_SILENCE and row["start"] > 0.05]
+    sync = verify_av_sync(video, audio)
+    repeated_ratio = (held / max(1, frame_count - 1)) if frame_count else 0.0
+    continuity_ok = not cuts if expect_continuous_pose else True
+    return {
+        "video_path": str(video),
+        "frame_count": frame_count,
+        "held_frame_transitions": held,
+        "held_frame_ratio": round(repeated_ratio, 3),
+        "abrupt_transitions": cuts,
+        "audio_gaps": long_gaps,
+        "silence_windows": silence,
+        "sync": sync,
+        "repeated_frames_ok": held == 0,
+        "abrupt_transitions_ok": continuity_ok,
+        "audio_gaps_ok": not long_gaps,
+        "lip_sync_verified": False,
+        "motion_reversal_checked": False,
+        "motion_reversal_note": "Direction tracking needs a local vision runtime that is not installed.",
+    }
+
+
+def wav_seconds(path: str | Path) -> float:
+    target = Path(path)
+    with wave.open(str(target), "rb") as handle:
+        rate = float(handle.getframerate() or 1)
+        return handle.getnframes() / rate
+
+
+def existing_continuous_narration() -> dict[str, Any]:
+    path = NARRATION_PATH
+    if not path.is_file():
+        return {"present": False, "path": str(path), "duration_seconds": 0.0}
+    probed = _probe_seconds(path)
+    measured = wav_seconds(path)
+    return {
+        "present": True,
+        "path": str(path),
+        "duration_seconds": round(measured, 3),
+        "probed_seconds": round(probed, 3),
+    }

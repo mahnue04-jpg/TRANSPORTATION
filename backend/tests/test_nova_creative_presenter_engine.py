@@ -1,0 +1,127 @@
+"""Continuous presenter planning and offline quality checks. No paid generation."""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from app.core.nova.creative_studio.presenter_engine import (
+    inspect_presenter_quality,
+    local_presenter_runtime,
+    plan_continuous_presenter,
+)
+
+pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg is required")
+
+
+def _encode(path: Path, *, source: str, seconds: float, audio: str) -> None:
+    run = subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            f"{source}:s=160x240:d={seconds}:r=30",
+            "-f",
+            "lavfi",
+            "-i",
+            audio,
+            "-shortest",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if run.returncode != 0 or not path.is_file():
+        pytest.skip("ffmpeg could not encode the presenter quality fixture")
+
+
+def test_continuous_plan_supports_fifteen_thirty_and_sixty_without_pose_restart():
+    for duration in (15, 30, 60):
+        plan = plan_continuous_presenter(duration, narration_seconds=10.818)
+        assert plan["duration_seconds"] == duration
+        assert plan["pose_restart_allowed"] is False
+        assert plan["segment_boundaries_continue_pose"] is True
+        assert plan["narration_first"] is True
+        assert plan["mouth_closed_during_silence"] is True
+        assert plan["generation_ready"] is False
+        assert plan["paid_generation"] is False
+        assert plan["closing_hold_seconds"] == round(duration - 10.818, 3)
+    runtime = local_presenter_runtime()
+    assert runtime["paid_provider_allowed"] is False
+    assert runtime["local_generation_ready"] is False
+
+
+def test_continuous_plan_rejects_missing_narration_and_unsupported_duration():
+    with pytest.raises(ValueError, match="narration"):
+        plan_continuous_presenter(15, narration_seconds=0)
+    with pytest.raises(ValueError, match="15, 30, or 60"):
+        plan_continuous_presenter(20, narration_seconds=4)
+
+
+def test_quality_check_flags_held_frames_abrupt_cut_and_long_audio_gap(tmp_path):
+    held = tmp_path / "held.mp4"
+    cut = tmp_path / "cut.mp4"
+    _encode(held, source="color=c=black", seconds=1.0, audio="sine=frequency=440:duration=1.0")
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=160x240:d=0.5:r=30",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=white:s=160x240:d=0.5:r=30",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=0.4",
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=r=44100:cl=mono:d=1.2",
+            "-filter_complex",
+            "[0:v][1:v]concat=n=2:v=1:a=0[v];[2:a][3:a]concat=n=2:v=0:a=1[a]",
+            "-map",
+            "[v]",
+            "-map",
+            "[a]",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            str(cut),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if not cut.is_file():
+        pytest.skip("ffmpeg could not encode the cut fixture")
+
+    held_report = inspect_presenter_quality(held)
+    assert held_report["held_frame_transitions"] > 0
+    assert held_report["repeated_frames_ok"] is False
+    assert held_report["lip_sync_verified"] is False
+
+    cut_report = inspect_presenter_quality(cut)
+    assert cut_report["abrupt_transitions"]
+    assert cut_report["abrupt_transitions_ok"] is False
+    assert cut_report["audio_gaps"]
+    assert cut_report["audio_gaps_ok"] is False
