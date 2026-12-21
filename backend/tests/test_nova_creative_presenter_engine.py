@@ -304,3 +304,45 @@ def test_unsupported_presenter_requests_fail_without_paid_credits(tmp_path):
         assert sync["closing_hold_seconds"] == pytest.approx(4.182, abs=0.01)
         assert sync["mouth_closed_windows"]
         assert sync["lip_sync_verified"] is False
+
+
+def test_failed_audio_scan_keeps_planned_closing_hold(monkeypatch, tmp_path):
+    narration = tmp_path / "voice.wav"
+    import wave
+
+    with wave.open(str(narration), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(24000)
+        handle.writeframes(b"\x00\x00" * 24000 * 4)
+
+    monkeypatch.setattr(
+        "app.core.nova.creative_studio.presenter_engine._silence_windows",
+        lambda path: (False, []),
+    )
+    sync = narration_sync_plan(narration, duration_seconds=15)
+    assert sync["audio_scan_ok"] is False
+    assert sync["silence_windows"] == []
+    assert sync["mouth_closed_windows"] == [
+        {"start": 4.0, "end": 15.0, "duration": 11.0}
+    ]
+
+
+def test_onnxruntime_is_not_reported_as_an_intel_runtime(monkeypatch):
+    real_find = __import__("importlib").util.find_spec
+
+    def fake_find(name, *args, **kwargs):
+        if name == "onnxruntime":
+            return object()
+        if name == "openvino":
+            return None
+        return real_find(name, *args, **kwargs)
+
+    monkeypatch.setattr(
+        "app.core.nova.creative_studio.presenter_engine.importlib.util.find_spec",
+        fake_find,
+    )
+    capabilities = detect_presenter_capabilities()
+    assert capabilities["modules"]["onnxruntime"] is True
+    assert capabilities["modules"]["openvino"] is False
+    assert capabilities["intel_runtime_present"] is False

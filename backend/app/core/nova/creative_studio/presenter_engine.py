@@ -313,7 +313,7 @@ def detect_presenter_capabilities() -> dict[str, Any]:
     return {
         "modules": modules,
         "cuda_available": cuda_available,
-        "intel_runtime_present": bool(modules["openvino"] or modules["onnxruntime"]),
+        "intel_runtime_present": bool(modules["openvino"]),
         "local_generation_ready": False,
         "paid_provider_allowed": False,
         "paid_credits_consumed": 0,
@@ -335,7 +335,7 @@ def narration_sync_plan(
     mouth_closed = [
         row
         for row in silence
-        if row["duration"] >= 0.25
+        if scan_ok and row["duration"] >= 0.25
     ]
     if plan["closing_hold_seconds"] > 0:
         mouth_closed.append(
@@ -350,8 +350,8 @@ def narration_sync_plan(
         "narration_seconds": spoken,
         "closing_hold_seconds": plan["closing_hold_seconds"],
         "audio_scan_ok": scan_ok,
-        "silence_windows": silence,
-        "mouth_closed_windows": mouth_closed if scan_ok else [],
+        "silence_windows": silence if scan_ok else [],
+        "mouth_closed_windows": mouth_closed,
         "mouth_closed_during_silence": True,
         "lip_sync_verified": False,
     }
