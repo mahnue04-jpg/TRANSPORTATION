@@ -794,6 +794,7 @@ def test_customer_workflow_keeps_presenter_preview_honest():
     )
     assert len(board["storyboard"]) == 2
     assert "presenter blocked" in board["storyboard"][0]["camera"]
+    assert board["script"].startswith("Welcome to AMICOR")
     board["assets"] = [{"id": "preview"}]
     from app.core.nova.creative_studio import production_platform
 
@@ -828,6 +829,61 @@ def test_customer_workflow_keeps_presenter_preview_honest():
         assert snapshot["live_payments"] is False
     finally:
         studio_checkout._ORDERS.pop("order-sim", None)
+
+
+def test_preview_review_requires_a_video_preview():
+    from app.core.nova.creative_studio.production_platform import review_project_preview
+
+    project = create_workspace_project("owner-a", division="voice", title="Recording only")
+    from app.core.nova.creative_studio import production_platform
+
+    with production_platform._LOCK:
+        production_platform._load_locked()
+        production_platform._PROJECTS[project["id"]]["assets"] = [{"id": "rec", "kind": "audio"}]
+        production_platform._persist_locked()
+    with pytest.raises(ValueError, match="video preview"):
+        review_project_preview("owner-a", project["id"], decision="approve_preview")
+
+
+def test_commercial_produce_uses_saved_duration_and_storyboard(monkeypatch):
+    from app.core.nova.creative_studio import production_platform
+
+    project = create_workspace_project(
+        "owner-a",
+        division="commercial",
+        title="Saved thirty",
+        duration_seconds=30,
+    )
+    production_platform.save_project_storyboard(
+        "owner-a",
+        project["id"],
+        ["Owners review the private draft.", "Follow-ups stay inside AMICOR."],
+    )
+    seen = {}
+
+    def fake_beats(duration_seconds, body):
+        seen["duration"] = duration_seconds
+        seen["scenes"] = body.get("scenes")
+        return ["Owners review the private draft.", "Visit getamicor.com."]
+
+    def fake_story(project, body, division="commercial"):
+        return {"preview_asset": None, "scenes": body.get("scenes")}
+
+    monkeypatch.setattr(production_platform, "_commercial_beats", fake_beats)
+    monkeypatch.setattr(production_platform, "_produce_story_division", fake_story)
+    def fake_hold(src, dest, seconds):
+        dest.write_bytes(b"held")
+        return dest
+
+    monkeypatch.setattr(production_platform, "_hold_media_duration", fake_hold)
+    monkeypatch.setattr(production_platform, "_probe_seconds", lambda path: 30.0)
+    monkeypatch.setattr(production_platform, "_sha256", lambda path: "abc")
+    work = production_platform._project_dir(project["id"])
+    (work / "commercial-preview.mp4").write_bytes(b"preview")
+    saved = production_platform.get_workspace_project("owner-a", project["id"])
+    production_platform._produce_commercial(saved, {})
+    assert seen["duration"] == 30
+    assert seen["scenes"][0] == "Owners review the private draft."
 
 
 def test_commercial_duration_rejects_unsupported_length():

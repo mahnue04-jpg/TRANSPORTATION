@@ -588,7 +588,6 @@ def save_project_storyboard(owner_id: str, project_id: str, scenes: list[Any]) -
             raise KeyError("Project not found.")
         camera = "scene-card preview; continuous presenter blocked" if record.get("division") == "commercial" else "locked continuity shot"
         record["storyboard"] = _storyboard_from_lines(lines, camera=camera)
-        record["script"] = "\n".join(lines)
         record["status"] = "storyboard_ready"
         record["preview_review"] = None
         record["publish_ready"] = False
@@ -607,8 +606,8 @@ def review_project_preview(owner_id: str, project_id: str, *, decision: str, not
         record = _PROJECTS.get(project_id)
         if not record or record["owner_id"] != str(owner_id):
             raise KeyError("Project not found.")
-        if not record.get("assets"):
-            raise ValueError("A private preview is required before review.")
+        if not any(row.get("kind") == "video" for row in record.get("assets") or []):
+            raise ValueError("A private video preview is required before review.")
         if choice == "request_revision":
             record["revision"] = int(record.get("revision") or 1) + 1
             record["status"] = "revision_requested"
@@ -1389,7 +1388,12 @@ def _produce_story_division(project: dict[str, Any], body: dict[str, Any], *, di
         )
         if not gate["allowed"]:
             raise ValueError(gate["reason"])
-    scenes = body.get("scenes") or [
+    scenes = body.get("scenes")
+    if not scenes and project.get("storyboard"):
+        scenes = [str(row.get("action") or "").strip() for row in project.get("storyboard") or []]
+    if not scenes and str(project.get("script") or "").strip():
+        scenes = [line.strip() for line in str(project.get("script") or "").splitlines() if line.strip()]
+    scenes = scenes or [
         "The friends arrive and notice a problem.",
         "They work together and learn the lesson.",
         "They finish safely and say goodbye.",
@@ -1527,11 +1531,17 @@ def _commercial_beats(duration_seconds: int, body: dict[str, Any]) -> list[str]:
 
 
 def _produce_commercial(project: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
-    duration = int(body.get("duration_seconds") or 15)
+    duration = int(body.get("duration_seconds") or project.get("duration_seconds") or 15)
     if duration not in {15, 30, 60}:
         raise ValueError("Commercial duration must be 15, 30, or 60 seconds.")
-    lines = _commercial_beats(duration, body)
-    preview = _produce_story_division(project, {**body, "scenes": lines}, division="commercial")
+    prepared = dict(body)
+    if not prepared.get("scenes") and not str(prepared.get("script") or "").strip():
+        if project.get("storyboard"):
+            prepared["scenes"] = [str(row.get("action") or "").strip() for row in project.get("storyboard") or [] if str(row.get("action") or "").strip()]
+        elif str(project.get("script") or "").strip():
+            prepared["script"] = str(project.get("script") or "")
+    lines = _commercial_beats(duration, prepared)
+    preview = _produce_story_division(project, {**prepared, "scenes": lines}, division="commercial")
     preview_path = _project_dir(project["id"]) / "commercial-preview.mp4"
     held = _hold_media_duration(preview_path, preview_path.with_name("commercial-preview-held.mp4"), float(duration))
     held.replace(preview_path)
