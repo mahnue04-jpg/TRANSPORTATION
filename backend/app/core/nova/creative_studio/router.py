@@ -679,6 +679,20 @@ class WorkspaceProjectIn(BaseModel):
     division: str = Field(min_length=1, max_length=40)
     title: str = Field(default="", max_length=120)
     output_format: str = Field(default="9:16", pattern="^(9:16|16:9|1:1)$")
+    duration_seconds: int | None = Field(default=None)
+
+
+class WorkspaceScriptIn(BaseModel):
+    script: str = Field(min_length=1, max_length=4000)
+
+
+class WorkspaceStoryboardIn(BaseModel):
+    scenes: list[Any] = Field(min_length=2, max_length=12)
+
+
+class WorkspacePreviewReviewIn(BaseModel):
+    decision: str = Field(min_length=1, max_length=40)
+    note: str = Field(default="", max_length=400)
 
 
 class WorkspaceJobIn(BaseModel):
@@ -716,7 +730,64 @@ def create_production_project(
             division=payload.division,
             title=payload.title,
             output_format=payload.output_format,
+            duration_seconds=payload.duration_seconds,
         )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.put("/production-platform/projects/{project_id}/script")
+def save_production_script(
+    project_id: str,
+    payload: WorkspaceScriptIn,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.production_platform import save_project_script
+
+    try:
+        return save_project_script(_workspace_owner(user), project_id, payload.script)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Project not found.") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.put("/production-platform/projects/{project_id}/storyboard")
+def save_production_storyboard(
+    project_id: str,
+    payload: WorkspaceStoryboardIn,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.production_platform import save_project_storyboard
+
+    try:
+        return save_project_storyboard(_workspace_owner(user), project_id, payload.scenes)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Project not found.") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/production-platform/projects/{project_id}/preview-review")
+def review_production_preview(
+    project_id: str,
+    payload: WorkspacePreviewReviewIn,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.production_platform import review_project_preview
+
+    try:
+        return review_project_preview(
+            _workspace_owner(user),
+            project_id,
+            decision=payload.decision,
+            note=payload.note,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Project not found.") from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 

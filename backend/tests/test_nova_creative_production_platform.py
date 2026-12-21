@@ -765,3 +765,71 @@ def test_fifteen_second_owner_review_page_and_range_playback(monkeypatch):
     assert "attachment" in downloaded.headers["content-disposition"].lower()
     rejected = client.get("/api/nova/creative/owner-review/not-a-token/page")
     assert rejected.status_code == 403
+
+
+def test_customer_workflow_keeps_presenter_preview_honest():
+    from app.core.nova.creative_studio.production_platform import (
+        enterprise_production_snapshot,
+        production_platform_status,
+        review_project_preview,
+        save_project_script,
+        save_project_storyboard,
+    )
+    from app.core.nova.creative_studio import studio_checkout
+
+    project = create_workspace_project(
+        "org-a:owner",
+        division="commercial",
+        title="Customer commercial",
+        duration_seconds=30,
+    )
+    assert project["duration_seconds"] == 30
+    assert project["presenter_commercial_complete"] is False
+    saved = save_project_script("org-a:owner", project["id"], "Welcome to AMICOR. Business work stays clear.")
+    assert saved["script"].startswith("Welcome to AMICOR")
+    board = save_project_storyboard(
+        "org-a:owner",
+        project["id"],
+        ["Welcome to AMICOR.", "Business work stays clear."],
+    )
+    assert len(board["storyboard"]) == 2
+    assert "presenter blocked" in board["storyboard"][0]["camera"]
+    board["assets"] = [{"id": "preview"}]
+    from app.core.nova.creative_studio import production_platform
+
+    with production_platform._LOCK:
+        production_platform._load_locked()
+        production_platform._PROJECTS[project["id"]]["assets"] = [{"id": "preview", "kind": "video"}]
+        production_platform._persist_locked()
+    reviewed = review_project_preview("org-a:owner", project["id"], decision="approve_preview")
+    assert reviewed["status"] == "preview_approved"
+    assert reviewed["publish_ready"] is False
+    assert reviewed["presenter_commercial_complete"] is False
+    revised = review_project_preview("org-a:owner", project["id"], decision="request_revision")
+    assert revised["revision"] == 2
+    assert revised["status"] == "revision_requested"
+    status = production_platform_status()
+    assert status["presenter_generation"]["presenter_generation_available"] is False
+    assert status["presenter_generation"]["preview_is_completed_presenter_commercial"] is False
+    studio_checkout._ORDERS["order-sim"] = {
+        "id": "order-sim",
+        "owner_id": "owner",
+        "project_id": project["id"],
+        "status": "paid",
+        "payment_status": "paid",
+        "payment_mode": "simulated",
+    }
+    try:
+        snapshot = enterprise_production_snapshot("org-a:owner")
+        assert snapshot["customer_orders"][0]["order_id"] == "order-sim"
+        assert snapshot["customer_orders"][0]["counts_as_revenue"] is False
+        assert snapshot["actual_revenue_usd"] == 0.0
+        assert snapshot["pricing"]["customer_price_usd"] == 49.0
+        assert snapshot["live_payments"] is False
+    finally:
+        studio_checkout._ORDERS.pop("order-sim", None)
+
+
+def test_commercial_duration_rejects_unsupported_length():
+    with pytest.raises(ValueError, match="15, 30, or 60"):
+        create_workspace_project("owner-a", division="commercial", title="Bad", duration_seconds=20)

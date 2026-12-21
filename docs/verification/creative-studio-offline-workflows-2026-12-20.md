@@ -78,4 +78,10 @@ A second read-only check on `DESKTOP-T5MSVS1` found no installed Intel inference
 - `request_continuous_performance` refuses Kling, FAL, Wav2Lip, MuseTalk, LatentSync, LivePortrait, and local generation. Each refusal reports `paid_credits_consumed` 0 and `network_called` false.
 - The 10.818-second narration sync plan marks four internal pauses and the 4.182-second closing hold as mouth-closed windows. Lip sync remains unverified.
 
+## Customer workflow
+
+The shared production platform now stores commercial duration, saves script and storyboard edits, and records preview approval or revision without marking a presenter commercial complete. Commercial results stay `preview_only` and `presenter_commercial_complete` false. The Creative Studio page shows that Crystal continuous presenter generation is blocked.
+
+An authenticated local run created a 15-second commercial project, saved the script and storyboard, produced a 15.0-second preview, downloaded it, approved the preview, and returned the same job for a repeated idempotency key. Paid generation stayed false. Enterprise reporting lists checkout orders without counting simulated payments as revenue. Stripe TEST credentials remain absent, so checkout stays on the existing simulated path. LIVE stays disabled.
+
 Offline quality checks on the preserved 15-second commercial found 171 held-frame transitions, abrupt cuts at 5.0 seconds and 9.967 seconds, and internal silences longer than 0.8 seconds at 3.249–5.004 seconds and 8.239–9.965 seconds. A trailing silence that runs to the end is treated as the planned closing hold. Lip sync remains unverified. The preserved checksums were not rewritten. Owner playback of a corrected commercial was not produced because continuous presenter generation is not feasible on the available hardware.

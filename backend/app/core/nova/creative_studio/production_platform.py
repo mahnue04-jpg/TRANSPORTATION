@@ -461,17 +461,44 @@ def _register_asset(project: dict[str, Any], *, kind: str, path: Path, label: st
     return asset
 
 
+def presenter_generation_restriction() -> dict[str, Any]:
+    """Customer-facing block. Previews are not completed presenter commercials."""
+    from app.core.nova.creative_studio.presenter_engine import detect_presenter_capabilities
+
+    capabilities = detect_presenter_capabilities()
+    return {
+        "presenter": "Crystal",
+        "presenter_generation_available": False,
+        "continuous_performance_blocked": True,
+        "preview_is_completed_presenter_commercial": False,
+        "paid_generation": False,
+        "capabilities": capabilities,
+        "customer_message": (
+            "Crystal continuous presenter generation is blocked until a suitable local runtime is available. "
+            "Offline files are previews, not completed presenter commercials."
+        ),
+    }
+
+
 def create_workspace_project(
     owner_id: str,
     *,
     division: str,
     title: str,
     output_format: str = "9:16",
+    duration_seconds: int | None = None,
 ) -> dict[str, Any]:
     if division not in DIVISIONS:
         raise ValueError("Choose one Creative Studio division.")
     if output_format not in FORMATS:
         raise ValueError("Choose vertical, landscape, or square output.")
+    duration = None
+    if division == "commercial":
+        duration = int(duration_seconds or 15)
+        if duration not in {15, 30, 60}:
+            raise ValueError("Commercial duration must be 15, 30, or 60 seconds.")
+    elif duration_seconds is not None:
+        raise ValueError("Duration selection applies to commercial projects.")
     project_id = uuid.uuid4().hex
     record = {
         "id": project_id,
@@ -480,15 +507,19 @@ def create_workspace_project(
         "title": str(title or "").strip() or division,
         "format": output_format,
         "format_pixels": FORMATS[output_format],
+        "duration_seconds": duration,
         "status": "draft",
         "script": "",
         "storyboard": [],
         "characters": [],
         "assets": [],
+        "revision": 1,
+        "preview_review": None,
         "created_at": _now(),
         "updated_at": _now(),
         "paid_generation": False,
         "publish_ready": False,
+        "presenter_commercial_complete": False,
     }
     with _LOCK:
         _load_locked()
@@ -527,9 +558,76 @@ def save_project_script(owner_id: str, project_id: str, script: str) -> dict[str
         if not record or record["owner_id"] != str(owner_id):
             raise KeyError("Project not found.")
         record["script"] = text
+        record["status"] = "script_ready"
+        record["preview_review"] = None
+        record["publish_ready"] = False
+        record["presenter_commercial_complete"] = False
         record["updated_at"] = _now()
         _persist_locked()
         return json.loads(json.dumps(record))
+
+
+def save_project_storyboard(owner_id: str, project_id: str, scenes: list[Any]) -> dict[str, Any]:
+    lines: list[str] = []
+    for scene in scenes or []:
+        if isinstance(scene, dict):
+            text = str(scene.get("action") or scene.get("text") or "").strip()
+        else:
+            text = str(scene or "").strip()
+        if text:
+            lines.append(text)
+    if len(lines) < 2:
+        raise ValueError("A storyboard needs at least two scenes.")
+    screening = screen_creative_text("\n".join(lines))
+    if screening.get("decision") == BLOCK or screening.get("status") == BLOCK:
+        raise ValueError("This storyboard is blocked by the safety screen.")
+    with _LOCK:
+        _load_locked()
+        record = _PROJECTS.get(project_id)
+        if not record or record["owner_id"] != str(owner_id):
+            raise KeyError("Project not found.")
+        camera = "scene-card preview; continuous presenter blocked" if record.get("division") == "commercial" else "locked continuity shot"
+        record["storyboard"] = _storyboard_from_lines(lines, camera=camera)
+        record["script"] = "\n".join(lines)
+        record["status"] = "storyboard_ready"
+        record["preview_review"] = None
+        record["publish_ready"] = False
+        record["presenter_commercial_complete"] = False
+        record["updated_at"] = _now()
+        _persist_locked()
+        return json.loads(json.dumps(record))
+
+
+def review_project_preview(owner_id: str, project_id: str, *, decision: str, note: str = "") -> dict[str, Any]:
+    choice = str(decision or "").strip().lower()
+    if choice not in {"approve_preview", "request_revision"}:
+        raise ValueError("Choose approve preview or request revision.")
+    with _LOCK:
+        _load_locked()
+        record = _PROJECTS.get(project_id)
+        if not record or record["owner_id"] != str(owner_id):
+            raise KeyError("Project not found.")
+        if not record.get("assets"):
+            raise ValueError("A private preview is required before review.")
+        if choice == "request_revision":
+            record["revision"] = int(record.get("revision") or 1) + 1
+            record["status"] = "revision_requested"
+        else:
+            record["status"] = "preview_approved"
+        record["preview_review"] = {
+            "decision": choice,
+            "note": str(note or "").strip()[:400],
+            "reviewed_at": _now(),
+            "preview_only": True,
+            "presenter_commercial_complete": False,
+        }
+        record["publish_ready"] = False
+        record["presenter_commercial_complete"] = False
+        record["updated_at"] = _now()
+        _persist_locked()
+        saved = json.loads(json.dumps(record))
+    saved["customer_restriction"] = presenter_generation_restriction()["customer_message"]
+    return saved
 
 
 def register_character(owner_id: str, project_id: str, character: dict[str, Any]) -> dict[str, Any]:
@@ -1303,7 +1401,7 @@ def _produce_story_division(project: dict[str, Any], body: dict[str, Any], *, di
         "cartoon": "storybook wide shot",
         "kids_movie": "gentle eye-level shot",
         "movie": "planned cinematic coverage",
-        "commercial": "full-body walking presenter",
+        "commercial": "scene-card preview; continuous presenter blocked",
     }.get(division, "locked continuity shot")
     storyboard = _storyboard_from_lines(lines, camera=camera)
     project["storyboard"] = storyboard
@@ -1467,6 +1565,9 @@ def _produce_commercial(project: dict[str, Any], body: dict[str, Any]) -> dict[s
         "preserved_fifteen_second_checksum": preserved_checksum,
         "preserved_fifteen_second_replaced": False,
         "paid_generation": False,
+        "presenter_generation_available": False,
+        "presenter_commercial_complete": False,
+        "customer_restriction": presenter_generation_restriction()["customer_message"],
     }
 
 
@@ -1905,6 +2006,7 @@ def production_platform_status() -> dict[str, Any]:
         "fifteen_second_owner_accepted": False,
         "paid_generation": False,
         "workspace_persistence": True,
+        "presenter_generation": presenter_generation_restriction(),
     }
 
 
@@ -2029,6 +2131,33 @@ def fifteen_second_review_file() -> Path:
     return path
 
 
+def _checkout_orders_for_snapshot(owner_id: str | None) -> list[dict[str, Any]]:
+    if not owner_id:
+        return []
+    checkout_owner = str(owner_id).split(":", 1)[-1]
+    try:
+        from app.core.nova.creative_studio.studio_checkout import list_studio_orders
+
+        rows = list_studio_orders(owner_id=checkout_owner)
+    except Exception:
+        return []
+    safe = []
+    for row in rows:
+        safe.append(
+            {
+                "order_id": row.get("id") or row.get("order_id"),
+                "project_id": row.get("project_id"),
+                "status": row.get("status"),
+                "payment_status": row.get("payment_status"),
+                "payment_mode": row.get("payment_mode"),
+                "amount_usd": 49.0,
+                "simulated": str(row.get("payment_mode") or "") not in {"test", "live"},
+                "counts_as_revenue": False,
+            }
+        )
+    return safe
+
+
 def enterprise_production_snapshot(owner_id: str | None = None) -> dict[str, Any]:
     status = production_platform_status()
     stripe = stripe_test_presence()
@@ -2047,8 +2176,9 @@ def enterprise_production_snapshot(owner_id: str | None = None) -> dict[str, Any
         ]
     return {
         "production_orders": orders,
-        "customer_orders": [],
+        "customer_orders": _checkout_orders_for_snapshot(owner_id),
         "customer_delivery": "owner_preview_and_authenticated_download",
+        "presenter_generation": presenter_generation_restriction(),
         "pricing": {
             "customer_price_usd": 49.0,
             "moneymaker_introductory_price_usd": 29.0,

@@ -2946,12 +2946,15 @@
       try {
         var status = await api("/api/nova/creative/production-platform/status");
         var node = $("production-platform-status");
+        var restriction = (status.presenter_generation && status.presenter_generation.customer_message) || "";
         if (node) {
           var names = (status.divisions || []).map(function (row) {
             return row.name + " (" + row.status + ")";
           }).join("; ");
           node.textContent = "Internal workspace only. Public sales: no. Actual revenue: $0. " + names;
         }
+        var restrictionNode = $("platform-presenter-restriction");
+        if (restrictionNode && restriction) restrictionNode.textContent = restriction;
         renderOutput(status);
       } catch (err) {
         showBanner(err.message || "Could not load the production platform.", false);
@@ -2975,11 +2978,14 @@
           body: JSON.stringify({
             division: division,
             title: ($("platform-title") && $("platform-title").value) || division,
-            output_format: ($("platform-format") && $("platform-format").value) || "9:16"
+            output_format: ($("platform-format") && $("platform-format").value) || "9:16",
+            duration_seconds: division === "commercial" ? Number(($("platform-duration") && $("platform-duration").value) || 15) : null
           })
         });
+        window.__platformProjectId = project.id;
         var script = ($("platform-script") && $("platform-script").value) || "";
-        var scenes = script.split(/\n+/).map(function (line) { return line.trim(); }).filter(Boolean);
+        var storyboardScenes = String(($("platform-storyboard") && $("platform-storyboard").value) || "").split(/\n+/).map(function (line) { return line.trim(); }).filter(Boolean);
+        var scenes = storyboardScenes.length >= 2 ? storyboardScenes : script.split(/\n+/).map(function (line) { return line.trim(); }).filter(Boolean);
         if (scenes.length < 2) {
           scenes = script.split(/(?<=[.!?])\s+/).map(function (line) { return line.trim(); }).filter(Boolean);
         }
@@ -3035,11 +3041,32 @@
           });
         }
         var previewAsset = job.result && (job.result.preview_asset || job.result.lyric_video_asset || job.result.asset || job.result.audio_asset || job.result.master_asset || job.result.instrumental_asset);
+        var restriction = (job.result && job.result.customer_restriction) || "Offline files are previews, not completed presenter commercials.";
         if (resultNode) {
           resultNode.textContent = "Offline " + division + " job " + job.status +
-            ". Paid generation: no. Singing generated: " +
+            ". Paid generation: no. Preview only: yes. Presenter commercial complete: no. Singing generated: " +
             String((job.result && job.result.singing_generated) || false) +
-            (previewAsset ? ". Private asset ready for owner download." : ".");
+            (previewAsset ? ". Private preview ready for owner review." : ".") +
+            " " + restriction;
+        }
+        var previewBox = $("platform-preview");
+        var previewVideo = $("platform-preview-video");
+        var previewDownload = $("platform-preview-download");
+        if (previewAsset && previewAsset.id && previewBox && previewVideo && previewDownload) {
+          var previewUrl = "/api/nova/creative/production-platform/projects/" + project.id + "/assets/" + previewAsset.id;
+          var authToken = typeof token === "function" ? token() : "";
+          var previewResponse = await fetch(previewUrl, {
+            headers: authToken ? { Authorization: "Bearer " + authToken } : {}
+          });
+          if (!previewResponse.ok) throw new Error("The private preview could not be loaded.");
+          var previewBlob = await previewResponse.blob();
+          if (previewVideo._objectUrl) URL.revokeObjectURL(previewVideo._objectUrl);
+          previewVideo._objectUrl = URL.createObjectURL(previewBlob);
+          previewVideo.src = previewVideo._objectUrl;
+          previewDownload.onclick = function () {
+            downloadProtectedAsset(previewUrl + "?download=1", previewAsset.filename || "preview.mp4");
+          };
+          previewBox.hidden = false;
         }
         renderOutput(job);
       } catch (err) {
@@ -3047,6 +3074,86 @@
         showBanner(err.message || "Offline production did not complete.", false);
       } finally {
         if (runButton) runButton.disabled = false;
+      }
+    });
+  }
+
+  async function platformProjectAction(path, options, okText) {
+    var resultNode = $("production-platform-result");
+    var projectId = window.__platformProjectId;
+    if (!projectId) {
+      var division = ($("platform-division") && $("platform-division").value) || "commercial";
+      var created = await api("/api/nova/creative/production-platform/projects", {
+        method: "POST",
+        body: JSON.stringify({
+          division: division,
+          title: ($("platform-title") && $("platform-title").value) || division,
+          output_format: ($("platform-format") && $("platform-format").value) || "9:16",
+          duration_seconds: division === "commercial" ? Number(($("platform-duration") && $("platform-duration").value) || 15) : null
+        })
+      });
+      projectId = created.id;
+      window.__platformProjectId = projectId;
+    }
+    var saved = await api("/api/nova/creative/production-platform/projects/" + projectId + path, options);
+    if (resultNode) resultNode.textContent = okText;
+    renderOutput(saved);
+    return saved;
+  }
+
+  var saveScriptButton = $("save-platform-script");
+  if (saveScriptButton) {
+    saveScriptButton.addEventListener("click", async function () {
+      try {
+        await platformProjectAction("/script", {
+          method: "PUT",
+          body: JSON.stringify({ script: ($("platform-script") && $("platform-script").value) || "" })
+        }, "Script saved. Presenter commercial complete: no.");
+      } catch (err) {
+        showBanner(err.message || "The script could not be saved.", false);
+      }
+    });
+  }
+
+  var saveStoryboardButton = $("save-platform-storyboard");
+  if (saveStoryboardButton) {
+    saveStoryboardButton.addEventListener("click", async function () {
+      try {
+        var scenes = String(($("platform-storyboard") && $("platform-storyboard").value) || "").split(/\n+/).map(function (line) { return line.trim(); }).filter(Boolean);
+        await platformProjectAction("/storyboard", {
+          method: "PUT",
+          body: JSON.stringify({ scenes: scenes })
+        }, "Storyboard saved. Presenter commercial complete: no.");
+      } catch (err) {
+        showBanner(err.message || "The storyboard could not be saved.", false);
+      }
+    });
+  }
+
+  var approvePreviewButton = $("approve-platform-preview");
+  if (approvePreviewButton) {
+    approvePreviewButton.addEventListener("click", async function () {
+      try {
+        await platformProjectAction("/preview-review", {
+          method: "POST",
+          body: JSON.stringify({ decision: "approve_preview", note: "Owner reviewed the private preview." })
+        }, "Preview approved for owner review only. Presenter commercial complete: no.");
+      } catch (err) {
+        showBanner(err.message || "The preview could not be approved.", false);
+      }
+    });
+  }
+
+  var revisePreviewButton = $("revise-platform-preview");
+  if (revisePreviewButton) {
+    revisePreviewButton.addEventListener("click", async function () {
+      try {
+        await platformProjectAction("/preview-review", {
+          method: "POST",
+          body: JSON.stringify({ decision: "request_revision", note: "Owner requested a preview revision." })
+        }, "Revision requested. Presenter commercial complete: no.");
+      } catch (err) {
+        showBanner(err.message || "The revision could not be requested.", false);
       }
     });
   }
