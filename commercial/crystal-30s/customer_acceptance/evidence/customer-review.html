@@ -136,6 +136,7 @@ Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
     let submittedAt = null;
     let lastProgressAt = 0;
     let currentOrderId = null;
+    const isReviewPage = location.pathname.endsWith("customer-review.html");
     const progressMarks = [];
 
     function safeHttps(url) {
@@ -176,7 +177,6 @@ Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
         const response = await fetch("/api/progress", { cache: "no-store" });
         if (!response.ok) return;
         const state = await response.json();
-        if (!currentOrderId && state.job?.order_id) rememberOrder(state.job.order_id);
         const now = Date.now();
         if (!lastProgressAt || now - lastProgressAt >= 14000) {
           progressMarks.push({ at_ms: now, state });
@@ -192,11 +192,15 @@ Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
           customer_wait_seconds: Number(elapsed),
         }, null, 2);
         waitEl.textContent = `Customer wait: ${elapsed}s`;
-        if (currentOrderId && state.job?.order_id === currentOrderId && state.job?.status === "complete") {
-          const videoUrl = (state.job.video_url || "/crystal-product-commercial-30s.mp4") + "?order=" + currentOrderId;
-          if (player.getAttribute("data-order") !== currentOrderId) {
+        const reviewOrderId = (!currentOrderId && isReviewPage && state.job?.status === "complete")
+          ? state.job.order_id
+          : null;
+        const activeOrderId = currentOrderId || reviewOrderId;
+        if (activeOrderId && state.job?.order_id === activeOrderId && state.job?.status === "complete") {
+          const videoUrl = (state.job.video_url || "/crystal-product-commercial-30s.mp4") + "?order=" + activeOrderId;
+          if (player.getAttribute("data-order") !== activeOrderId) {
             player.src = videoUrl;
-            player.setAttribute("data-order", currentOrderId);
+            player.setAttribute("data-order", activeOrderId);
           }
           delivery.textContent = `Playable commercial ready. SHA-256 ${state.job?.commercial_sha256 || "(see deliver folder)"}.`;
           delivery.classList.add("ok");
