@@ -50,6 +50,21 @@
       <div class="actions"><a class="button" href="/nova/one-minute-demo">Open the 60-second full-body demo</a></div>
     </section>
 
+    <section class="card" aria-label="Existing Crystal footage customer order test">
+      <h2>Existing Crystal footage · 30s customer order (isolated test)</h2>
+      <p class="hint">Connects Creative Studio’s customer order flow to the local <code>produce_commercial.py</code> runner for existing Crystal presenter footage. Isolated test only: no Cursor/ChatGPT, no paid generation, no merge, no deployment. Release STOP remains active. Do not use this path for the 60-second commercial.</p>
+      <ol class="path-steps">
+        <li>Start the isolated customer studio server from <code>commercial/crystal-30s/customer_acceptance/</code></li>
+        <li>Select products, enter a script, and request a 30-second commercial</li>
+        <li>Watch progress updates while production runs independently</li>
+      </ol>
+      <div class="actions wrap path-actions">
+        <a class="button" id="open-crystal30-customer-test" href="http://127.0.0.1:8765/">Open isolated customer order UI</a>
+        <a class="button secondary" href="/static/nova-creative/crystal30-customer-bridge.html">Bridge instructions</a>
+      </div>
+      <p class="hint" id="crystal30-customer-status" role="status">Isolated server expected at http://127.0.0.1:8765/</p>
+    </section>
+
     <section class="card" aria-label="Sign in">
       <p id="session-meta" class="hint">Sign in to use Creative Studio.</p>
       <div class="actions">

@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import subprocess
 import time
 import wave
@@ -19,13 +20,13 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-ROOT = Path("/opt/cursor/artifacts/crystal-30s-continuous")
+ROOT = Path(os.environ.get("CRYSTAL30_ROOT", "/opt/cursor/artifacts/crystal-30s-continuous"))
 SRC = ROOT / "recovered" / "motion-raw.mp4"
 SCREENS = ROOT / "screens"
-VOICE = ROOT / "voice-v5"
+VOICE = Path(os.environ.get("CRYSTAL30_VOICE", str(ROOT / "voice-v5")))
 LOGO = Path("/agent/repos/TRANSPORTATION/assets/branding/amicor-official-source.png")
 OUT_DIR = ROOT / "deliver"
-WORK = Path("/tmp/crystal-30s-compose")
+WORK = Path(os.environ.get("CRYSTAL30_WORK", "/tmp/crystal-30s-compose"))
 MATTE_DIR = ROOT / "mattes"
 PLATE_PATH = ROOT / "stage-plate.png"
 CACHE_DIR = ROOT / "cache"
@@ -34,6 +35,7 @@ LOCAL_CACHE = WORK / "local-cache"
 CARD_VERSION = "cards-v2"
 COMPOSITE_VERSION = "composite-v3"
 LABEL_STRIP_VERSION = "label-strip-v1"
+ORDER_PATH = Path(os.environ["CRYSTAL30_ORDER_PATH"]) if os.environ.get("CRYSTAL30_ORDER_PATH") else None
 
 # Measured empty-screen interiors on the 720x1280 paid take.
 DISPLAYS = {
@@ -331,8 +333,23 @@ def make_logo_card(size: tuple[int, int]) -> Image.Image:
     return card
 
 
+ORDER_PRODUCTS: list[str] | None = None
+
+
 def product_for_time(t: float) -> dict[str, str]:
     """Keep every display filled. Put the spoken product on the addressed display and the large center screen."""
+    if ORDER_PRODUCTS:
+        # Customer revision path: rotate only the selected products, then close on logo.
+        selected = [name for name in ORDER_PRODUCTS if name in {"personal", "business", "growth", "operations", "work", "studio"}]
+        if not selected:
+            selected = ["personal", "business", "growth"]
+        if t >= 24.12:
+            return {"A": "logo", "B": "logo", "C": "logo"}
+        slot = int(t // 4.0) % len(selected)
+        primary = selected[slot]
+        secondary = selected[(slot + 1) % len(selected)]
+        tertiary = selected[(slot + 2) % len(selected)]
+        return {"A": primary, "B": secondary, "C": tertiary}
     if t < 1.42:
         return {"A": "personal", "B": "business", "C": "growth"}
     if t < 5.72:
@@ -348,6 +365,26 @@ def product_for_time(t: float) -> dict[str, str]:
     if t < 24.12:
         return {"A": "studio", "B": "operations", "C": "studio"}
     return {"A": "logo", "B": "logo", "C": "logo"}
+
+
+def apply_customer_order() -> None:
+    """Optional isolated customer order overrides for script lines and products."""
+    global LINES, ORDER_PRODUCTS, COMPOSITE_VERSION
+    if ORDER_PATH is None or not ORDER_PATH.exists():
+        return
+    payload = json.loads(ORDER_PATH.read_text(encoding="utf-8"))
+    products = payload.get("products")
+    if isinstance(products, list) and products:
+        ORDER_PRODUCTS = [str(item) for item in products]
+    lines = payload.get("lines")
+    if isinstance(lines, list) and lines:
+        rebuilt = []
+        for row in lines:
+            rebuilt.append((str(row["name"]), float(row["start"]), str(row["text"])))
+        LINES = rebuilt
+    # Force composite invalidation when a customer order is attached.
+    order_token = hashlib.sha256(ORDER_PATH.read_bytes()).hexdigest()[:12]
+    COMPOSITE_VERSION = f"{COMPOSITE_VERSION}:order-{order_token}"
 
 
 def trim_wav(src: Path, dest: Path) -> float:
@@ -1092,6 +1129,7 @@ def main() -> None:
         help="Write silent composite and narration only. Do not overwrite the lip-synced commercial.",
     )
     args = parser.parse_args()
+    apply_customer_order()
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     WORK.mkdir(parents=True, exist_ok=True)
     CACHE_DIR.mkdir(parents=True, exist_ok=True)

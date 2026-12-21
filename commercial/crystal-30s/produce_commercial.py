@@ -10,16 +10,23 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import time
 from pathlib import Path
 
-ROOT = Path("/opt/cursor/artifacts/crystal-30s-continuous")
+DEFAULT_ROOT = Path("/opt/cursor/artifacts/crystal-30s-continuous")
+ROOT = Path(os.environ.get("CRYSTAL30_ROOT", str(DEFAULT_ROOT)))
 OUT_DIR = ROOT / "deliver"
 CACHE_DIR = ROOT / "cache"
-WORK = Path("/tmp/crystal-30s-compose")
-REPO_DELIVER = Path("/agent/repos/TRANSPORTATION/commercial/crystal-30s/deliver")
+WORK = Path(os.environ.get("CRYSTAL30_WORK", "/tmp/crystal-30s-compose"))
+REPO_DELIVER = Path(
+    os.environ.get(
+        "CRYSTAL30_REPO_DELIVER",
+        "/agent/repos/TRANSPORTATION/commercial/crystal-30s/deliver",
+    )
+)
 COMPOSE = Path("/agent/repos/TRANSPORTATION/commercial/crystal-30s/compose_commercial.py")
 WAV2LIP = Path("/tmp/wav2lip/Wav2Lip")
 DETECT = Path("/agent/repos/TRANSPORTATION/commercial/crystal-30s/detect_faces.py")
@@ -28,8 +35,13 @@ TIMINGS = OUT_DIR / "production-timings.json"
 FACE_METHOD = "half-stride2-v1"
 # Older face caches remain valid so a warm run does not rebuild the delivered cut.
 LEGACY_FACE_METHODS = ("half-v1",)
-# Owner-approved review cut for this PR. Warm/remux paths must not replace it.
-APPROVED_COMMERCIAL_SHA256 = "727d10f7e884afdb260b29492e352caaa7162a6a3ba0f1e33f0c2250047ff976"
+# Owner-approved review cut for this PR. Warm/remux paths must not replace it
+# on the shared review root. Isolated customer-acceptance roots remux freely.
+APPROVED_COMMERCIAL_SHA256 = (
+    ""
+    if os.environ.get("CRYSTAL30_ISOLATED", "").strip() in {"1", "true", "yes"}
+    else "727d10f7e884afdb260b29492e352caaa7162a6a3ba0f1e33f0c2250047ff976"
+)
 TARGET_SECONDS = 300
 REPEAT_TARGET_SECONDS = 120
 PROGRESS_INTERVAL_SECONDS = 15
@@ -106,8 +118,12 @@ def face_cache_matches(face_key_path: Path, face_cache: Path, video_hash: str) -
 
 def publish_progress() -> None:
     REPO_DELIVER.mkdir(parents=True, exist_ok=True)
-    if PROGRESS.exists():
-        shutil.copy2(PROGRESS, REPO_DELIVER / PROGRESS.name)
+    if not PROGRESS.exists():
+        return
+    dest = REPO_DELIVER / PROGRESS.name
+    if dest.resolve() == PROGRESS.resolve():
+        return
+    shutil.copy2(PROGRESS, dest)
 
 
 def is_approved_commercial(path: Path) -> bool:
@@ -133,6 +149,8 @@ def publish_deliverables(names: tuple[str, ...]) -> None:
         source = OUT_DIR / name
         dest = REPO_DELIVER / name
         if not source.exists():
+            continue
+        if dest.resolve() == source.resolve():
             continue
         if name == "crystal-product-commercial-30s.mp4":
             # Never replace the owner-approved repo review cut with a regenerated file.

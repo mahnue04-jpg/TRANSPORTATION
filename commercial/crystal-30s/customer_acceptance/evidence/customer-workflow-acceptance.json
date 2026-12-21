@@ -1,0 +1,259 @@
+{
+  "preserved_commit": "3dee99a68cd620a78fc498f1801d3a73094b1beb",
+  "approved_commercial_sha256": "727d10f7e884afdb260b29492e352caaa7162a6a3ba0f1e33f0c2250047ff976",
+  "approved_repo_sha256": "727d10f7e884afdb260b29492e352caaa7162a6a3ba0f1e33f0c2250047ff976",
+  "approved_preserved": true,
+  "health": {
+    "ok": true,
+    "isolated": true,
+    "cursor_required": false,
+    "chatgpt_required": false,
+    "paid_generation": false,
+    "root": "/tmp/crystal-30s-customer-acceptance"
+  },
+  "baseline_order_id": "1298be2eb7a8",
+  "revision_order_id": "991fde7bafdd",
+  "baseline": {
+    "customer_wait_seconds": 218.43,
+    "within_five_minutes": true,
+    "progress_marks": [
+      {
+        "elapsed_seconds": 0.0,
+        "status": "complete",
+        "stage": "complete",
+        "percent": 100,
+        "message": "Review cut is ready"
+      },
+      {
+        "elapsed_seconds": 16.01,
+        "status": "running",
+        "stage": "compose",
+        "percent": 8,
+        "message": "Compositing product screens and Crystal"
+      },
+      {
+        "elapsed_seconds": 32.03,
+        "status": "running",
+        "stage": "compose",
+        "percent": 8,
+        "message": "Compositing product screens and Crystal"
+      },
+      {
+        "elapsed_seconds": 48.05,
+        "status": "running",
+        "stage": "compose",
+        "percent": 8,
+        "message": "Compositing product screens and Crystal"
+      },
+      {
+        "elapsed_seconds": 64.06,
+        "status": "running",
+        "stage": "compose",
+        "percent": 45,
+        "message": "Encoding presenter picture for lip sync"
+      },
+      {
+        "elapsed_seconds": 80.1,
+        "status": "running",
+        "stage": "face-detection",
+        "percent": 55,
+        "message": "Finding Crystal's face, 0 of 721"
+      },
+      {
+        "elapsed_seconds": 96.14,
+        "status": "running",
+        "stage": "face-detection",
+        "percent": 57,
+        "message": "Finding Crystal's face, 79 of 721"
+      },
+      {
+        "elapsed_seconds": 112.18,
+        "status": "running",
+        "stage": "face-detection",
+        "percent": 59,
+        "message": "Finding Crystal's face, 175 of 721"
+      },
+      {
+        "elapsed_seconds": 128.21,
+        "status": "running",
+        "stage": "face-detection",
+        "percent": 62,
+        "message": "Finding Crystal's face, 271 of 721"
+      },
+      {
+        "elapsed_seconds": 144.26,
+        "status": "running",
+        "stage": "face-detection",
+        "percent": 65,
+        "message": "Finding Crystal's face, 367 of 721"
+      },
+      {
+        "elapsed_seconds": 160.3,
+        "status": "running",
+        "stage": "face-detection",
+        "percent": 67,
+        "message": "Finding Crystal's face, 463 of 721"
+      },
+      {
+        "elapsed_seconds": 176.34,
+        "status": "running",
+        "stage": "face-detection",
+        "percent": 70,
+        "message": "Finding Crystal's face, 559 of 721"
+      },
+      {
+        "elapsed_seconds": 192.38,
+        "status": "running",
+        "stage": "lipsync",
+        "percent": 70,
+        "message": "Running local lip synchronization"
+      },
+      {
+        "elapsed_seconds": 208.41,
+        "status": "running",
+        "stage": "lipsync",
+        "percent": 70,
+        "message": "Running local lip synchronization"
+      }
+    ],
+    "progress_interval_ok": true,
+    "cache_invalidated": true,
+    "commercial_sha256": "02604d0df22f5f361169b5a3ac766c80696068f84bff6bfe4c6fe3c9cc11e2c1",
+    "probe": {
+      "duration_seconds": 30.041667,
+      "has_audio": true,
+      "path": "/tmp/crystal-30s-customer-acceptance/deliver/crystal-product-commercial-30s.mp4"
+    },
+    "cta_url": "https://getamicor.com"
+  },
+  "revision": {
+    "customer_wait_seconds": 222.43,
+    "within_five_minutes": true,
+    "progress_marks": [
+      {
+        "elapsed_seconds": 0.0,
+        "status": "complete",
+        "stage": "complete",
+        "percent": 100,
+        "message": "Review cut is ready"
+      },
+      {
+        "elapsed_seconds": 16.03,
+        "status": "running",
+        "stage": "compose",
+        "percent": 8,
+        "message": "Compositing product screens and Crystal"
+      },
+      {
+        "elapsed_seconds": 32.04,
+        "status": "running",
+        "stage": "compose",
+        "percent": 8,
+        "message": "Compositing product screens and Crystal"
+      },
+      {
+        "elapsed_seconds": 48.05,
+        "status": "running",
+        "stage": "compose",
+        "percent": 8,
+        "message": "Compositing product screens and Crystal"
+      },
+      {
+        "elapsed_seconds": 64.07,
+        "status": "running",
+        "stage": "compose",
+        "percent": 45,
+        "message": "Encoding presenter picture for lip sync"
+      },
+      {
+        "elapsed_seconds": 80.11,
+        "status": "running",
+        "stage": "face-detection",
+        "percent": 55,
+        "message": "Finding Crystal's face, 0 of 721"
+      },
+      {
+        "elapsed_seconds": 96.15,
+        "status": "running",
+        "stage": "face-detection",
+        "percent": 56,
+        "message": "Finding Crystal's face, 63 of 721"
+      },
+      {
+        "elapsed_seconds": 112.19,
+        "status": "running",
+        "stage": "face-detection",
+        "percent": 59,
+        "message": "Finding Crystal's face, 159 of 721"
+      },
+      {
+        "elapsed_seconds": 128.22,
+        "status": "running",
+        "stage": "face-detection",
+        "percent": 62,
+        "message": "Finding Crystal's face, 255 of 721"
+      },
+      {
+        "elapsed_seconds": 144.26,
+        "status": "running",
+        "stage": "face-detection",
+        "percent": 64,
+        "message": "Finding Crystal's face, 351 of 721"
+      },
+      {
+        "elapsed_seconds": 160.3,
+        "status": "running",
+        "stage": "face-detection",
+        "percent": 67,
+        "message": "Finding Crystal's face, 447 of 721"
+      },
+      {
+        "elapsed_seconds": 176.34,
+        "status": "running",
+        "stage": "face-detection",
+        "percent": 70,
+        "message": "Finding Crystal's face, 543 of 721"
+      },
+      {
+        "elapsed_seconds": 192.38,
+        "status": "running",
+        "stage": "face-detection",
+        "percent": 72,
+        "message": "Finding Crystal's face, 639 of 721"
+      },
+      {
+        "elapsed_seconds": 208.41,
+        "status": "running",
+        "stage": "lipsync",
+        "percent": 70,
+        "message": "Running local lip synchronization"
+      }
+    ],
+    "progress_interval_ok": true,
+    "cache_invalidated": true,
+    "commercial_sha256": "cd911bfde17bb453ffd090416177562fe7c5eadc2a321b1483e58d7b11042177",
+    "probe": {
+      "duration_seconds": 30.041667,
+      "has_audio": true,
+      "path": "/tmp/crystal-30s-customer-acceptance/deliver/crystal-product-commercial-30s.mp4"
+    },
+    "cta_url": "https://getamicor.com",
+    "different_from_baseline": true
+  },
+  "playback_checks": {
+    "baseline_has_audio": true,
+    "revision_has_audio": true,
+    "baseline_duration_ok": true,
+    "revision_duration_ok": true,
+    "website_link": "https://getamicor.com"
+  },
+  "independence": {
+    "ran_via": "customer_studio_server.py -> produce_commercial.py",
+    "cursor_required": false,
+    "chatgpt_required": false,
+    "paid_generation": false
+  },
+  "release_stop": true,
+  "sixty_second_started": false,
+  "evidence_video": "/agent/repos/TRANSPORTATION/commercial/crystal-30s/customer_acceptance/evidence/customer-revision-commercial-30s.mp4"
+}
