@@ -64,4 +64,18 @@ License notes used for the compatibility decision:
 
 The reusable planner in `presenter_engine.py` supports 15, 30, and 60 seconds, requires narration first, forbids pose restart, and keeps paid generation disabled. The completed 10.818-second narration was reused for the 15-second plan, which leaves a 4.182-second closing hold. Generation stays blocked.
 
+## Intel runtime check
+
+A second read-only check on `DESKTOP-T5MSVS1` found no installed Intel inference runtime that can generate Crystal's continuous performance.
+
+- Latest free RAM: 2118244 KiB. Latest free space on C:: 5714583552 bytes.
+- Python 3.13.0 and 3.14.4 do not import openvino, onnxruntime, onnxruntime-directml, torch, or intel_extension_for_pytorch.
+- `openvino`, `benchmark_app`, `sycl-ls`, and `clinfo` are absent.
+- DirectML.dll 1.15.6, OpenCL.dll 3.0.6.0, and ze_loader.dll 1.24.0 load. nvcuda.dll does not.
+- No OpenCL or Level Zero device-listing tool is installed, so devices were not enumerated.
+- OpenVINO is Apache 2.0 and can run models on Intel CPU and integrated GPU, but it is not installed, and MuseTalk, LatentSync, and LivePortrait do not ship an OpenVINO or DirectML pipeline.
+- LatentSync inference hard-codes CUDA. MuseTalk's official script falls back to CPU only when CUDA is absent; that path is not a verified continuous presenter generator, and the weights are not installed. MuseTalk also needs an existing source performance before lip sync.
+- `request_continuous_performance` refuses Kling, FAL, Wav2Lip, MuseTalk, LatentSync, LivePortrait, and local generation. Each refusal reports `paid_credits_consumed` 0 and `network_called` false.
+- The 10.818-second narration sync plan marks four internal pauses and the 4.182-second closing hold as mouth-closed windows. Lip sync remains unverified.
+
 Offline quality checks on the preserved 15-second commercial found 171 held-frame transitions, abrupt cuts at 5.0 seconds and 9.967 seconds, and internal silences longer than 0.8 seconds at 3.249–5.004 seconds and 8.239–9.965 seconds. A trailing silence that runs to the end is treated as the planned closing hold. Lip sync remains unverified. The preserved checksums were not rewritten. Owner playback of a corrected commercial was not produced because continuous presenter generation is not feasible on the available hardware.

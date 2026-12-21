@@ -10,9 +10,12 @@ import pytest
 
 from app.core.nova.creative_studio.presenter_engine import (
     _probe_fps,
+    detect_presenter_capabilities,
     inspect_presenter_quality,
     local_presenter_runtime,
+    narration_sync_plan,
     plan_continuous_presenter,
+    request_continuous_performance,
 )
 
 pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg is required")
@@ -267,3 +270,37 @@ def test_probe_fps_falls_back_to_ffmpeg_when_ffprobe_is_missing(monkeypatch, tmp
         fake_run,
     )
     assert _probe_fps(clip) == pytest.approx(12, abs=0.1)
+
+
+def test_unsupported_presenter_requests_fail_without_paid_credits(tmp_path):
+    narration = Path("/opt/cursor/artifacts/crystal-continuous-engine/continuous-narration-15s.wav")
+    if not narration.is_file():
+        narration = tmp_path / "voice.wav"
+        import wave
+
+        with wave.open(str(narration), "wb") as handle:
+            handle.setnchannels(1)
+            handle.setsampwidth(2)
+            handle.setframerate(24000)
+            handle.writeframes(b"\x00\x00" * 24000)
+
+    capabilities = detect_presenter_capabilities()
+    assert capabilities["paid_provider_allowed"] is False
+    assert capabilities["local_generation_ready"] is False
+    assert capabilities["paid_credits_consumed"] == 0
+
+    for provider in ("kling", "fal", "wav2lip", "latentsync", "musetalk", "liveportrait", "local"):
+        result = request_continuous_performance(15, narration_path=narration, provider=provider)
+        assert result["accepted"] is False
+        assert result["generated"] is False
+        assert result["paid_credits_consumed"] == 0
+        assert result["network_called"] is False
+        assert result["reason"]
+
+    if narration.name == "continuous-narration-15s.wav":
+        sync = narration_sync_plan(narration, duration_seconds=15)
+        assert sync["audio_scan_ok"] is True
+        assert sync["narration_seconds"] == pytest.approx(10.818, abs=0.01)
+        assert sync["closing_hold_seconds"] == pytest.approx(4.182, abs=0.01)
+        assert sync["mouth_closed_windows"]
+        assert sync["lip_sync_verified"] is False

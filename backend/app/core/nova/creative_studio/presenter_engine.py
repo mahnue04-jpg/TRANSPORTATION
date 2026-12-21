@@ -281,6 +281,126 @@ def wav_seconds(path: str | Path) -> float:
         return handle.getnframes() / rate
 
 
+_BILLABLE_PROVIDERS = {
+    "kling",
+    "kling-v3",
+    "kling-lipsync",
+    "fal",
+    "fal_kling",
+    "runway",
+    "openai",
+    "sync",
+    "sync.so",
+}
+_NONCOMMERCIAL_PROVIDERS = {"wav2lip"}
+_LOCAL_PROVIDERS = {"local", "local-continuous", "musetalk", "latentsync", "liveportrait"}
+
+
+def detect_presenter_capabilities() -> dict[str, Any]:
+    """Detect local runtimes only. Never installs packages or calls a paid provider."""
+    modules = {
+        name: importlib.util.find_spec(name) is not None
+        for name in ("torch", "onnxruntime", "openvino", "cv2", "mediapipe")
+    }
+    cuda_available = False
+    if modules["torch"]:
+        try:
+            import torch
+
+            cuda_available = bool(torch.cuda.is_available())
+        except Exception:
+            cuda_available = False
+    return {
+        "modules": modules,
+        "cuda_available": cuda_available,
+        "intel_runtime_present": bool(modules["openvino"] or modules["onnxruntime"]),
+        "local_generation_ready": False,
+        "paid_provider_allowed": False,
+        "paid_credits_consumed": 0,
+    }
+
+
+def narration_sync_plan(
+    narration_path: str | Path,
+    *,
+    duration_seconds: int,
+) -> dict[str, Any]:
+    """Map speech and silence so a later generator can close the mouth in pauses."""
+    plan = plan_continuous_presenter(
+        duration_seconds,
+        narration_seconds=wav_seconds(narration_path) if Path(narration_path).suffix.lower() == ".wav" else _probe_seconds(Path(narration_path)),
+    )
+    scan_ok, silence = _silence_windows(Path(narration_path))
+    spoken = float(plan["narration_seconds"])
+    mouth_closed = [
+        row
+        for row in silence
+        if row["duration"] >= 0.25
+    ]
+    if plan["closing_hold_seconds"] > 0:
+        mouth_closed.append(
+            {
+                "start": spoken,
+                "end": float(plan["duration_seconds"]),
+                "duration": plan["closing_hold_seconds"],
+            }
+        )
+    return {
+        "duration_seconds": plan["duration_seconds"],
+        "narration_seconds": spoken,
+        "closing_hold_seconds": plan["closing_hold_seconds"],
+        "audio_scan_ok": scan_ok,
+        "silence_windows": silence,
+        "mouth_closed_windows": mouth_closed if scan_ok else [],
+        "mouth_closed_during_silence": True,
+        "lip_sync_verified": False,
+    }
+
+
+def request_continuous_performance(
+    duration_seconds: int,
+    *,
+    narration_path: str | Path,
+    provider: str = "local",
+) -> dict[str, Any]:
+    """Refuse unsupported presenter generation without contacting a paid provider."""
+    selected = str(provider or "local").strip().lower()
+    narration = Path(narration_path)
+    spoken = wav_seconds(narration) if narration.suffix.lower() == ".wav" and narration.is_file() else _probe_seconds(narration)
+    plan = plan_continuous_presenter(duration_seconds, narration_seconds=spoken)
+    capabilities = detect_presenter_capabilities()
+    sync = narration_sync_plan(narration, duration_seconds=duration_seconds) if narration.is_file() else None
+    billable = selected in _BILLABLE_PROVIDERS
+    noncommercial = selected in _NONCOMMERCIAL_PROVIDERS
+    local = selected in _LOCAL_PROVIDERS
+    if billable:
+        reason = "Billable presenter providers stay disabled. No paid credit was used."
+    elif noncommercial:
+        reason = "This presenter model is not cleared for commercial use."
+    elif not local:
+        reason = "Unknown presenter provider. Generation was refused."
+    elif selected == "latentsync":
+        reason = "LatentSync inference requires CUDA. This runtime is not available."
+    elif selected == "liveportrait":
+        reason = "LivePortrait is not an audio-driven generator, and its bundled face models are not cleared for commercial use."
+    elif selected == "musetalk":
+        reason = "MuseTalk needs a continuous source performance, CUDA-class inference, and model weights that are not installed."
+    else:
+        reason = plan["blocked_reason"]
+    return {
+        "accepted": False,
+        "generated": False,
+        "provider": selected,
+        "billable_provider": billable,
+        "paid_credits_consumed": 0,
+        "network_called": False,
+        "plan": plan,
+        "sync": sync,
+        "capabilities": capabilities,
+        "reason": reason,
+    }
+
+
 def existing_continuous_narration() -> dict[str, Any]:
     path = NARRATION_PATH
     if not path.is_file():
