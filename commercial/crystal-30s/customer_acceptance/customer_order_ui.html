@@ -135,17 +135,27 @@ Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
     const explore = document.getElementById("explore");
     let submittedAt = null;
     let lastProgressAt = 0;
+    let currentOrderId = null;
     const progressMarks = [];
+
+    function safeHttps(url) {
+      try {
+        const parsed = new URL(url);
+        return parsed.protocol === "https:" ? parsed.href : "https://getamicor.com";
+      } catch (error) {
+        return "https://getamicor.com";
+      }
+    }
 
     function selectedProducts() {
       return Array.from(document.querySelectorAll("#products input:checked")).map((el) => el.value);
     }
     function linesFromTextareas() {
-      const captions = document.getElementById("script").value.split("\n").map((s) => s.trim()).filter(Boolean);
+      const captions = document.getElementById("script").value.split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 8);
       const spoken = document.getElementById("spoken").value.split("\n").map((s) => s.trim()).filter(Boolean);
       return captions.map((text, index) => ({
-        name: names[index] || ("line" + index),
-        start: starts[index] || (index * 3.5),
+        name: names[index],
+        start: starts[index],
         text,
         spoken: spoken[index] || text,
       }));
@@ -170,15 +180,20 @@ Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
           customer_wait_seconds: Number(elapsed),
         }, null, 2);
         waitEl.textContent = `Customer wait: ${elapsed}s`;
-        if ((state.status === "complete") || state.job?.status === "complete") {
-          const videoUrl = state.job?.video_url || "/crystal-product-commercial-30s.mp4";
-          if (player.src.indexOf(videoUrl) === -1) {
-            player.src = videoUrl + "?t=" + Date.now();
+        if (currentOrderId && state.job?.order_id === currentOrderId && state.job?.status === "complete") {
+          const videoUrl = (state.job.video_url || "/crystal-product-commercial-30s.mp4") + "?order=" + currentOrderId;
+          if (player.getAttribute("data-order") !== currentOrderId) {
+            player.src = videoUrl;
+            player.setAttribute("data-order", currentOrderId);
           }
           delivery.textContent = `Playable commercial ready. SHA-256 ${state.job?.commercial_sha256 || "(see deliver folder)"}.`;
           delivery.classList.add("ok");
-          if (state.job?.cta_url) explore.href = state.job.cta_url;
+          explore.href = safeHttps(state.job?.cta_url || "https://getamicor.com");
           window.__acceptanceProgressMarks = progressMarks;
+        }
+        if (currentOrderId && state.job?.order_id === currentOrderId && state.job?.status === "failed") {
+          delivery.textContent = state.job.error || "Production failed.";
+          delivery.classList.remove("ok");
         }
       } catch (error) {
         progressEl.textContent = String(error);
@@ -198,9 +213,11 @@ Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
       });
       const body = await response.json();
       if (!response.ok) {
+        currentOrderId = null;
         progressEl.textContent = JSON.stringify(body, null, 2);
         return;
       }
+      currentOrderId = body.order_id;
       progressEl.textContent = JSON.stringify(body, null, 2);
     }
     document.getElementById("submit").addEventListener("click", () => {
@@ -208,7 +225,7 @@ Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
         duration_seconds: 30,
         products: selectedProducts(),
         lines: linesFromTextareas(),
-        cta_url: document.getElementById("cta").value.trim() || "https://getamicor.com",
+        cta_url: safeHttps(document.getElementById("cta").value.trim() || "https://getamicor.com"),
       });
     });
     document.getElementById("revision").addEventListener("click", () => {

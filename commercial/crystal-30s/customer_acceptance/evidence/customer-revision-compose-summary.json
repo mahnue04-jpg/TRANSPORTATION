@@ -37,11 +37,11 @@
     "close": 2.2
   },
   "speech": {
-    "written_words": 46,
-    "spoken_words": 49,
+    "written_words": 40,
+    "spoken_words": 46,
     "voiced_seconds": 16.78,
-    "written_wpm": 164.5,
-    "spoken_wpm": 175.2,
+    "written_wpm": 143.0,
+    "spoken_wpm": 164.5,
     "lines": [
       {
         "name": "intro",
@@ -58,39 +58,39 @@
         "start": 1.42,
         "caption": "VoiceLedger Pro Personal keeps your books clear.",
         "voiced_seconds": 2.42,
-        "written_words": 8,
-        "spoken_words": 8,
-        "written_wpm": 198.3,
-        "spoken_wpm": 198.3
+        "written_words": 7,
+        "spoken_words": 7,
+        "written_wpm": 173.6,
+        "spoken_wpm": 173.6
       },
       {
         "name": "business",
         "start": 5.72,
         "caption": "Growth Agent shapes your next campaign.",
         "voiced_seconds": 1.88,
-        "written_words": 9,
-        "spoken_words": 9,
-        "written_wpm": 287.2,
-        "spoken_wpm": 287.2
+        "written_words": 6,
+        "spoken_words": 6,
+        "written_wpm": 191.5,
+        "spoken_wpm": 191.5
       },
       {
         "name": "growth",
         "start": 10.64,
         "caption": "Creative Studio builds your customer videos.",
         "voiced_seconds": 2.3,
-        "written_words": 5,
-        "spoken_words": 5,
-        "written_wpm": 130.4,
-        "spoken_wpm": 130.4
+        "written_words": 6,
+        "spoken_words": 6,
+        "written_wpm": 156.5,
+        "spoken_wpm": 156.5
       },
       {
         "name": "operations",
         "start": 13.52,
         "caption": "Explore AMICOR at getamicor.com.",
         "voiced_seconds": 3.06,
-        "written_words": 7,
+        "written_words": 4,
         "spoken_words": 7,
-        "written_wpm": 137.3,
+        "written_wpm": 78.4,
         "spoken_wpm": 137.3
       },
       {
@@ -98,10 +98,10 @@
         "start": 17.42,
         "caption": "Start with the products you already use.",
         "voiced_seconds": 2.0,
-        "written_words": 6,
-        "spoken_words": 6,
-        "written_wpm": 180.0,
-        "spoken_wpm": 180.0
+        "written_words": 7,
+        "spoken_words": 7,
+        "written_wpm": 210.0,
+        "spoken_wpm": 210.0
       },
       {
         "name": "studio",
@@ -118,10 +118,10 @@
         "start": 24.12,
         "caption": "Visit getamicor.com today.",
         "voiced_seconds": 2.12,
-        "written_words": 4,
-        "spoken_words": 7,
-        "written_wpm": 113.2,
-        "spoken_wpm": 198.1
+        "written_words": 3,
+        "spoken_words": 6,
+        "written_wpm": 84.9,
+        "spoken_wpm": 169.8
       }
     ],
     "pronunciation": {

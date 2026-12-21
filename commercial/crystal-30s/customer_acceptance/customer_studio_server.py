@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -28,6 +29,8 @@ ORDERS = ROOT / "orders"
 STATE = ROOT / "customer-state.json"
 HOST = os.environ.get("CRYSTAL30_CUSTOMER_HOST", "127.0.0.1")
 PORT = int(os.environ.get("CRYSTAL30_CUSTOMER_PORT", "8765"))
+SAFE_LINE_NAME = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+DEFAULT_CTA = "https://getamicor.com"
 
 DEFAULT_PRODUCTS = [
     "personal",
@@ -87,14 +90,84 @@ _lock = threading.Lock()
 _jobs: dict[str, dict] = {}
 
 
+def write_json(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(path.name + ".partial")
+    temp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    temp.replace(path)
+
+
+def read_json(path: Path) -> dict | None:
+    if not path.exists():
+        return None
+    for _ in range(8):
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            time.sleep(0.05)
+    return None
+
+
 def write_state(payload: dict) -> None:
-    STATE.parent.mkdir(parents=True, exist_ok=True)
-    STATE.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    write_json(STATE, payload)
+
+
+def write_order_progress(order_id: str, status: str, message: str, percent: int = 2) -> None:
+    write_json(
+        ROOT / "deliver" / "production-progress.json",
+        {
+            "status": status,
+            "stage": "order",
+            "percent": percent,
+            "message": message,
+            "elapsed_seconds": 0,
+            "order_id": order_id,
+            "updated_unix": int(time.time()),
+        },
+    )
 
 
 def order_fingerprint(order: dict) -> str:
     blob = json.dumps(order, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(blob).hexdigest()
+
+
+def safe_https_url(value: object) -> str:
+    text = str(value or DEFAULT_CTA).strip() or DEFAULT_CTA
+    parsed = urlparse(text)
+    if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password:
+        raise ValueError("CTA must be an https URL")
+    return text
+
+
+def normalize_lines(raw_lines: object) -> list[dict]:
+    if not isinstance(raw_lines, list) or not raw_lines:
+        raise ValueError("script lines are required")
+    if len(raw_lines) > 8:
+        raise ValueError("30-second orders support at most 8 caption lines")
+    lines = []
+    seen: set[str] = set()
+    for index, row in enumerate(raw_lines):
+        if not isinstance(row, dict):
+            raise ValueError("each script line must be an object")
+        name = str(row.get("name") or f"line{index}")
+        if not SAFE_LINE_NAME.fullmatch(name):
+            raise ValueError(f"unsafe line name: {name}")
+        if name in seen:
+            raise ValueError(f"duplicate line name: {name}")
+        seen.add(name)
+        text = str(row.get("text") or "").strip()
+        if not text:
+            raise ValueError(f"line {name} is empty")
+        lines.append(
+            {
+                "name": name,
+                "start": float(row.get("start", index * 3.5)),
+                "text": text,
+                "spoken": str(row.get("spoken") or text),
+            }
+        )
+    return lines
 
 
 async def _edge_save(text: str, dest: Path) -> None:
@@ -108,11 +181,16 @@ def synthesize_voice(lines: list[dict], voice_dir: Path) -> None:
     import asyncio
 
     voice_dir.mkdir(parents=True, exist_ok=True)
+    voice_root = voice_dir.resolve()
     for row in lines:
         name = row["name"]
+        if not SAFE_LINE_NAME.fullmatch(name):
+            raise ValueError(f"unsafe line name: {name}")
         spoken = row.get("spoken") or row["text"]
-        mp3 = voice_dir / f"{name}.mp3"
-        wav = voice_dir / f"{name}.wav"
+        mp3 = (voice_dir / f"{name}.mp3").resolve()
+        wav = (voice_dir / f"{name}.wav").resolve()
+        if voice_root not in mp3.parents or voice_root not in wav.parents:
+            raise ValueError(f"line name escaped voice directory: {name}")
         asyncio.run(_edge_save(spoken, mp3))
         subprocess.run(
             ["ffmpeg", "-y", "-i", str(mp3), "-ac", "1", "-ar", "48000", str(wav)],
@@ -151,10 +229,11 @@ def run_produce(order_id: str, order: dict) -> None:
     job = _jobs[order_id]
     job.update({"status": "running", "started_unix": int(time.time())})
     write_state({"active_order_id": order_id, **job})
+    write_order_progress(order_id, "running", "Preparing customer order")
     try:
         ORDERS.mkdir(parents=True, exist_ok=True)
         order_path = ORDERS / f"{order_id}.json"
-        order_path.write_text(json.dumps(order, indent=2), encoding="utf-8")
+        write_json(order_path, order)
         voice_dir = ROOT / "voice-orders" / order_id
         synthesize_voice(order["lines"], voice_dir)
         previous = STATE.parent / "last-order.fingerprint"
@@ -198,8 +277,8 @@ def run_produce(order_id: str, order: dict) -> None:
         log_path.write_text("".join(lines[-400:]), encoding="utf-8")
         if code != 0:
             raise SystemExit(f"produce failed with exit {code}")
-        progress = json.loads((ROOT / "deliver" / "production-progress.json").read_text(encoding="utf-8"))
-        timings = json.loads((ROOT / "deliver" / "production-timings.json").read_text(encoding="utf-8"))
+        progress = read_json(ROOT / "deliver" / "production-progress.json") or {}
+        timings = read_json(ROOT / "deliver" / "production-timings.json") or {}
         commercial = ROOT / "deliver" / "crystal-product-commercial-30s.mp4"
         # Customer-facing review page for this isolated order.
         review = ROOT / "deliver" / "customer-review.html"
@@ -216,7 +295,7 @@ def run_produce(order_id: str, order: dict) -> None:
                 else None,
                 "review_url": "/customer-review.html",
                 "video_url": "/crystal-product-commercial-30s.mp4",
-                "cta_url": order.get("cta_url", "https://getamicor.com"),
+                "cta_url": order.get("cta_url", DEFAULT_CTA),
             }
         )
     except BaseException as error:  # noqa: BLE001 - surface timeouts/SystemExit too
@@ -229,6 +308,7 @@ def run_produce(order_id: str, order: dict) -> None:
                 "elapsed_seconds": round(time.perf_counter() - started, 2),
             }
         )
+        write_order_progress(order_id, "failed", str(error), percent=100)
     write_state({"active_order_id": order_id, **job})
 
 
@@ -264,16 +344,22 @@ class Handler(BaseHTTPRequestHandler):
             )
             return
         if path == "/api/progress":
-            progress_path = ROOT / "deliver" / "production-progress.json"
             payload = {"status": "idle", "message": "Waiting for a customer order"}
-            if progress_path.exists():
-                payload = json.loads(progress_path.read_text(encoding="utf-8"))
-            if STATE.exists():
-                payload["job"] = json.loads(STATE.read_text(encoding="utf-8"))
+            parsed = read_json(ROOT / "deliver" / "production-progress.json")
+            if parsed:
+                payload = parsed
+            job = read_json(STATE)
+            if job:
+                payload["job"] = job
+                if job.get("status") in {"queued", "running", "failed"}:
+                    payload["status"] = job["status"]
+                    payload["message"] = job.get("error") or job.get("message") or payload.get("message")
+                if job.get("order_id"):
+                    payload["order_id"] = job["order_id"]
             self._json(200, payload)
             return
         if path == "/api/state":
-            payload = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {"status": "idle"}
+            payload = read_json(STATE) or {"status": "idle"}
             self._json(200, payload)
             return
         # Static deliverables from the isolated root.
@@ -306,24 +392,38 @@ class Handler(BaseHTTPRequestHandler):
         if path != "/api/orders":
             self._json(404, {"error": "not found"})
             return
-        products = payload.get("products") or DEFAULT_PRODUCTS
-        lines = payload.get("lines") or DEFAULT_LINES
-        if int(payload.get("duration_seconds", 30)) != 30:
-            self._json(400, {"error": "only 30-second existing-footage orders are enabled in this isolated test"})
+        try:
+            products = payload.get("products") or DEFAULT_PRODUCTS
+            if not isinstance(products, list) or not products:
+                raise ValueError("select at least one product")
+            lines = normalize_lines(payload.get("lines") or DEFAULT_LINES)
+            cta_url = safe_https_url(payload.get("cta_url", DEFAULT_CTA))
+            if int(payload.get("duration_seconds", 30)) != 30:
+                raise ValueError("only 30-second existing-footage orders are enabled in this isolated test")
+        except (TypeError, ValueError) as error:
+            self._json(400, {"error": str(error)})
             return
         order = {
             "duration_seconds": 30,
-            "products": products,
+            "products": [str(item) for item in products],
             "lines": lines,
-            "cta_url": payload.get("cta_url", "https://getamicor.com"),
+            "cta_url": cta_url,
             "notes": payload.get("notes", ""),
         }
         order_id = uuid.uuid4().hex[:12]
+        queued = {
+            "order_id": order_id,
+            "status": "queued",
+            "order": order,
+            "message": "Order accepted",
+        }
         with _lock:
-            if any(job.get("status") == "running" for job in _jobs.values()):
+            if any(job.get("status") in {"queued", "running"} for job in _jobs.values()):
                 self._json(409, {"error": "another order is already producing"})
                 return
-            _jobs[order_id] = {"order_id": order_id, "status": "queued", "order": order}
+            _jobs[order_id] = queued
+            write_state({"active_order_id": order_id, **queued})
+            write_order_progress(order_id, "queued", "Order accepted", percent=1)
         thread = threading.Thread(target=run_produce, args=(order_id, order), daemon=True)
         thread.start()
         self._json(202, {"order_id": order_id, "status": "queued"})

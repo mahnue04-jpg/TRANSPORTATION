@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 import time
 import wave
@@ -36,6 +37,9 @@ CARD_VERSION = "cards-v2"
 COMPOSITE_VERSION = "composite-v3"
 LABEL_STRIP_VERSION = "label-strip-v1"
 ORDER_PATH = Path(os.environ["CRYSTAL30_ORDER_PATH"]) if os.environ.get("CRYSTAL30_ORDER_PATH") else None
+SAFE_LINE_NAME = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+DEFAULT_PRODUCTS = ("personal", "business", "growth", "operations", "work", "studio")
+ORDER_SPOKEN: dict[str, str] = {}
 
 # Measured empty-screen interiors on the 720x1280 paid take.
 DISPLAYS = {
@@ -336,14 +340,26 @@ def make_logo_card(size: tuple[int, int]) -> Image.Image:
 ORDER_PRODUCTS: list[str] | None = None
 
 
+def close_start() -> float:
+    for name, start, _text in LINES:
+        if name == "close":
+            return float(start)
+    return 24.12
+
+
+def word_count(text: str) -> int:
+    return len([part for part in text.replace("&", " and ").split() if part])
+
+
 def product_for_time(t: float) -> dict[str, str]:
     """Keep every display filled. Put the spoken product on the addressed display and the large center screen."""
+    close_at = close_start()
     if ORDER_PRODUCTS:
         # Customer revision path: rotate only the selected products, then close on logo.
-        selected = [name for name in ORDER_PRODUCTS if name in {"personal", "business", "growth", "operations", "work", "studio"}]
+        selected = [name for name in ORDER_PRODUCTS if name in set(DEFAULT_PRODUCTS)]
         if not selected:
             selected = ["personal", "business", "growth"]
-        if t >= 24.12:
+        if t >= close_at:
             return {"A": "logo", "B": "logo", "C": "logo"}
         slot = int(t // 4.0) % len(selected)
         primary = selected[slot]
@@ -362,26 +378,35 @@ def product_for_time(t: float) -> dict[str, str]:
         return {"A": "operations", "B": "growth", "C": "operations"}
     if t < 20.78:
         return {"A": "studio", "B": "work", "C": "work"}
-    if t < 24.12:
+    if t < close_at:
         return {"A": "studio", "B": "operations", "C": "studio"}
     return {"A": "logo", "B": "logo", "C": "logo"}
 
 
 def apply_customer_order() -> None:
     """Optional isolated customer order overrides for script lines and products."""
-    global LINES, ORDER_PRODUCTS, COMPOSITE_VERSION
+    global LINES, ORDER_PRODUCTS, COMPOSITE_VERSION, ORDER_SPOKEN
     if ORDER_PATH is None or not ORDER_PATH.exists():
         return
     payload = json.loads(ORDER_PATH.read_text(encoding="utf-8"))
     products = payload.get("products")
     if isinstance(products, list) and products:
-        ORDER_PRODUCTS = [str(item) for item in products]
+        cleaned = [str(item) for item in products]
+        # Keep the approved display timing when the customer selected the default set.
+        if set(cleaned) != set(DEFAULT_PRODUCTS) or len(cleaned) != len(DEFAULT_PRODUCTS):
+            ORDER_PRODUCTS = cleaned
     lines = payload.get("lines")
     if isinstance(lines, list) and lines:
         rebuilt = []
+        spoken = {}
         for row in lines:
-            rebuilt.append((str(row["name"]), float(row["start"]), str(row["text"])))
+            name = str(row["name"])
+            if not SAFE_LINE_NAME.fullmatch(name):
+                raise SystemExit(f"unsafe line name: {name}")
+            rebuilt.append((name, float(row["start"]), str(row["text"])))
+            spoken[name] = str(row.get("spoken") or row["text"])
         LINES = rebuilt
+        ORDER_SPOKEN = spoken
     # Force composite invalidation when a customer order is attached.
     order_token = hashlib.sha256(ORDER_PATH.read_bytes()).hexdigest()[:12]
     COMPOSITE_VERSION = f"{COMPOSITE_VERSION}:order-{order_token}"
@@ -431,6 +456,8 @@ def prepare_voice() -> dict[str, float]:
     trimmed.mkdir(parents=True, exist_ok=True)
     durations = {}
     for name, _start, _text in LINES:
+        if not SAFE_LINE_NAME.fullmatch(name):
+            raise SystemExit(f"unsafe line name: {name}")
         durations[name] = trim_wav(VOICE / f"{name}.wav", trimmed / f"{name}.wav")
     return durations
 
@@ -1030,7 +1057,7 @@ def composite_frame(
         # counted for QA and left visible so a bad shift cannot hide the defect.
         roi[~presenter] = card[~presenter]
         out[y0:y1, x0:x1] = roi
-    if t >= 24.12:
+    if t >= close_start():
         out = draw_close_url(out)
     out = draw_caption(out, caption_for_time(t))
     return out, overlap
@@ -1071,8 +1098,12 @@ def speech_report() -> dict:
     voiced_sum = 0.0
     for name, start, text in LINES:
         voiced = voiced_seconds(VOICE / f"{name}.wav")
-        written = WRITTEN_WORDS[name]
-        spoken = SPOKEN_WORDS[name]
+        if ORDER_PATH is not None or name not in WRITTEN_WORDS:
+            written = word_count(text)
+            spoken = word_count(ORDER_SPOKEN.get(name, text))
+        else:
+            written = WRITTEN_WORDS[name]
+            spoken = SPOKEN_WORDS[name]
         lines.append(
             {
                 "name": name,

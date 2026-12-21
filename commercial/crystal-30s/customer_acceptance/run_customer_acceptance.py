@@ -32,7 +32,7 @@ def http_json(method: str, path: str, payload: dict | None = None) -> dict:
         return json.loads(response.read().decode("utf-8"))
 
 
-def wait_for_complete(timeout: int = 320) -> dict:
+def wait_for_complete(order_id: str, timeout: int = 320) -> dict:
     started = time.perf_counter()
     marks = []
     last_mark = 0.0
@@ -47,10 +47,14 @@ def wait_for_complete(timeout: int = 320) -> dict:
                     "stage": state.get("stage"),
                     "percent": state.get("percent"),
                     "message": state.get("message") or state.get("job", {}).get("error"),
+                    "order_id": (state.get("job") or {}).get("order_id"),
                 }
             )
             last_mark = now
         job = state.get("job") or {}
+        if job.get("order_id") != order_id:
+            time.sleep(2)
+            continue
         if job.get("status") == "complete":
             return {"wait_seconds": round(time.perf_counter() - started, 2), "marks": marks, "job": job, "final_progress": state}
         if job.get("status") == "failed":
@@ -191,12 +195,12 @@ def main() -> None:
     }
 
     first = http_json("POST", "/api/orders", baseline)
-    baseline_result = wait_for_complete()
+    baseline_result = wait_for_complete(first["order_id"])
     baseline_video = Path(baseline_result["job"]["commercial"])
     baseline_probe = probe_video(baseline_video)
 
     second = http_json("POST", "/api/orders", revision)
-    revision_result = wait_for_complete()
+    revision_result = wait_for_complete(second["order_id"])
     revision_video = Path(revision_result["job"]["commercial"])
     revision_probe = probe_video(revision_video)
 

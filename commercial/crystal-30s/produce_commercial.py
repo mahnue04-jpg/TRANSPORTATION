@@ -70,7 +70,9 @@ def write_progress(stage: str, percent: int, message: str, started: float, statu
         "target_seconds": TARGET_SECONDS,
         "updated_unix": int(time.time()),
     }
-    PROGRESS.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    temp = PROGRESS.with_name(PROGRESS.name + ".partial")
+    temp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    temp.replace(PROGRESS)
     print(f"{stage} {percent}% {message} ({payload['elapsed_seconds']}s)", flush=True)
 
 
@@ -293,7 +295,9 @@ def produce() -> None:
         timings["repeat_target_seconds"] = REPEAT_TARGET_SECONDS
         timings["first_time_target_seconds"] = TARGET_SECONDS
         timings["paid_generation"] = False
-        TIMINGS.write_text(json.dumps(timings, indent=2), encoding="utf-8")
+        temp_timings = TIMINGS.with_name(TIMINGS.name + ".partial")
+        temp_timings.write_text(json.dumps(timings, indent=2), encoding="utf-8")
+        temp_timings.replace(TIMINGS)
         write_progress("complete", 100, "Review cut is ready from cache", started, status="complete")
         publish_deliverables(
             (
@@ -492,7 +496,9 @@ def produce() -> None:
     timings["repeat_target_seconds"] = REPEAT_TARGET_SECONDS
     timings["first_time_target_seconds"] = TARGET_SECONDS
     timings["paid_generation"] = False
-    TIMINGS.write_text(json.dumps(timings, indent=2), encoding="utf-8")
+    temp_timings = TIMINGS.with_name(TIMINGS.name + ".partial")
+    temp_timings.write_text(json.dumps(timings, indent=2), encoding="utf-8")
+    temp_timings.replace(TIMINGS)
     write_progress("complete", 100, "Review cut is ready", started, status="complete")
 
     publish_deliverables(
