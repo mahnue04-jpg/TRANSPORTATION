@@ -191,6 +191,7 @@ def produce() -> None:
     timings["within_target"] = timings["total"] <= TARGET_SECONDS
     timings["paid_generation"] = False
     TIMINGS.write_text(json.dumps(timings, indent=2), encoding="utf-8")
+    write_progress("complete", 100, "Review cut is ready", started, status="complete")
 
     REPO_DELIVER.mkdir(parents=True, exist_ok=True)
     for name in (
@@ -203,7 +204,6 @@ def produce() -> None:
         source = OUT_DIR / name
         if source.exists():
             shutil.copy2(source, REPO_DELIVER / name)
-    write_progress("complete", 100, "Review cut is ready", started, status="complete")
     print(json.dumps(timings, indent=2), flush=True)
 
 

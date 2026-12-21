@@ -27,10 +27,10 @@ WORK = Path("/tmp/crystal-30s-compose")
 MATTE_DIR = ROOT / "mattes"
 PLATE_PATH = ROOT / "stage-plate.png"
 CACHE_DIR = ROOT / "cache"
-PLACEMENT_VERSION = "smooth-v5"
+PLACEMENT_VERSION = "smooth-v6"
 LOCAL_CACHE = WORK / "local-cache"
 CARD_VERSION = "cards-v2"
-COMPOSITE_VERSION = "composite-v2"
+COMPOSITE_VERSION = "composite-v3"
 
 # Measured empty-screen interiors on the 720x1280 paid take.
 DISPLAYS = {
@@ -819,7 +819,9 @@ def nearest_clearing_shift(mask: np.ndarray, prev_dx: int) -> int | None:
     def clears(dx: int) -> bool:
         return -240 <= dx <= 240 and xmin + dx >= 4 and xmax + dx <= 715 and display_overlap(mask, dx) == 0
 
-    for delta in range(0, 241):
+    # Allowed shifts span -240..240, so a previous shift near one edge can be
+    # 480 pixels from a valid shift at the other edge.
+    for delta in range(0, 481):
         candidates = [prev_dx] if delta == 0 else [prev_dx - delta, prev_dx + delta]
         valid = [dx for dx in candidates if clears(dx)]
         if valid:
@@ -879,8 +881,19 @@ def load_or_build_placements(frames: list[np.ndarray], mattes: list[np.ndarray])
     return placements
 
 
+def caption_stamp() -> str:
+    """Caption timing is burned into the silent composite, so narration changes must invalidate it."""
+    parts = [COMPOSITE_VERSION]
+    for name, start, text in LINES:
+        source = VOICE / f"{name}.wav"
+        stat = source.stat()
+        duration = "" if DURATIONS is None else f"{DURATIONS[name]:.3f}"
+        parts.append(f"{name}:{start}:{text}:{stat.st_size}:{int(stat.st_mtime)}:{duration}")
+    return "|".join(parts)
+
+
 def composite_stamp(placements: list[tuple[float, int]]) -> str:
-    return f"{COMPOSITE_VERSION}:{placement_stamp()}:{card_stamp()}:{len(placements)}"
+    return f"{COMPOSITE_VERSION}:{placement_stamp()}:{card_stamp()}:{caption_stamp()}:{len(placements)}"
 
 
 def paste_placed(
