@@ -136,6 +136,7 @@ Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
     let submittedAt = null;
     let lastProgressAt = 0;
     let currentOrderId = null;
+    let progressSeq = 0;
     const isReviewPage = location.pathname.endsWith("customer-review.html");
     const progressMarks = [];
 
@@ -173,10 +174,12 @@ Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
       else sessionStorage.removeItem("crystal30OrderId");
     }
     async function refreshProgress() {
+      const seq = ++progressSeq;
       try {
         const response = await fetch("/api/progress", { cache: "no-store" });
         if (!response.ok) return;
         const state = await response.json();
+        if (seq !== progressSeq) return;
         const now = Date.now();
         if (!lastProgressAt || now - lastProgressAt >= 14000) {
           progressMarks.push({ at_ms: now, state });
@@ -192,25 +195,33 @@ Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
           customer_wait_seconds: Number(elapsed),
         }, null, 2);
         waitEl.textContent = `Customer wait: ${elapsed}s`;
-        // The review page shows the latest completed delivery, even if this tab
-        // still has an older submitted order id in session storage.
-        const reviewOrderId = (isReviewPage && state.job?.status === "complete")
-          ? state.job.order_id
-          : null;
-        const activeOrderId = reviewOrderId || currentOrderId;
-        if (activeOrderId && state.job?.order_id === activeOrderId && state.job?.status === "complete") {
-          const videoUrl = (state.job.video_url || "/crystal-product-commercial-30s.mp4") + "?order=" + activeOrderId;
+        const job = state.job || {};
+        if (job.status === "queued" || job.status === "running") {
+          if (player.getAttribute("data-order") && player.getAttribute("data-order") !== job.order_id) {
+            player.removeAttribute("src");
+            player.removeAttribute("data-order");
+            delivery.classList.remove("ok");
+            delivery.textContent = "Production in progress.";
+          }
+        }
+        // A submitted order is shown only when the job id matches. The review
+        // page may show the latest completed or failed job only when this tab
+        // has not submitted an order of its own.
+        const reviewLatest = isReviewPage && !currentOrderId;
+        const activeOrderId = currentOrderId || (reviewLatest ? job.order_id : null);
+        if (activeOrderId && job.order_id === activeOrderId && job.status === "complete") {
+          const videoUrl = (job.video_url || "/crystal-product-commercial-30s.mp4") + "?order=" + activeOrderId;
           if (player.getAttribute("data-order") !== activeOrderId) {
             player.src = videoUrl;
             player.setAttribute("data-order", activeOrderId);
           }
-          delivery.textContent = `Playable commercial ready. SHA-256 ${state.job?.commercial_sha256 || "(see deliver folder)"}.`;
+          delivery.textContent = `Playable commercial ready. SHA-256 ${job.commercial_sha256 || "(see deliver folder)"}.`;
           delivery.classList.add("ok");
-          explore.href = safeHttps(state.job?.cta_url || "https://getamicor.com");
+          explore.href = safeHttps(job.cta_url || "https://getamicor.com");
           window.__acceptanceProgressMarks = progressMarks;
         }
-        if (currentOrderId && state.job?.order_id === currentOrderId && state.job?.status === "failed") {
-          delivery.textContent = state.job.error || "Production failed.";
+        if (activeOrderId && job.order_id === activeOrderId && job.status === "failed") {
+          delivery.textContent = job.error || "Production failed.";
           delivery.classList.remove("ok");
         }
       } catch (error) {
@@ -251,7 +262,7 @@ Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
         progressEl.textContent = String(error);
       }
     });
-    if (!isReviewPage) rememberOrder(sessionStorage.getItem("crystal30OrderId"));
+    rememberOrder(sessionStorage.getItem("crystal30OrderId"));
     document.getElementById("revision").addEventListener("click", () => {
       document.querySelectorAll("#products input").forEach((el) => {
         el.checked = ["personal", "growth", "studio"].includes(el.value);
