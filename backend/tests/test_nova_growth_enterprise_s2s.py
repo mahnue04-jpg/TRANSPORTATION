@@ -193,7 +193,9 @@ def test_ops_report_store_and_read_sanitizes_secrets(tmp_path, monkeypatch):
     stored = store_ops_report(
         "org-test-1",
         {
-            "genuine_prospects": 5,
+            "genuine_prospects": 8,
+            "demo_leads": 4,
+            "fictional_or_demo": 4,
             "followups_queued": 2,
             "stripe_live_authorized": True,
             "automatic_outreach_authorized": False,
@@ -205,7 +207,8 @@ def test_ops_report_store_and_read_sanitizes_secrets(tmp_path, monkeypatch):
     assert stored.get("durable") is True
     assert "service_token" not in stored["report"]
     assert "api_key" not in stored["report"]
-    assert stored["report"]["genuine_prospects"] == 5
+    assert stored["report"]["genuine_prospects"] == 8
+    assert stored["report"]["demo_leads"] == 4
     assert stored["report"]["stripe_live_authorized"] is True
     loaded = get_ops_report("org-test-1")
     assert loaded is not None
@@ -216,6 +219,9 @@ def test_ops_report_store_and_read_sanitizes_secrets(tmp_path, monkeypatch):
     assert meta["growth_ops_echo"]["ops_report_present"] is True
     assert meta["growth_ops_echo"]["stripe_live_authorized"] is True
     assert meta["growth_ops_echo"]["automatic_outreach_authorized"] is False
+    assert meta["growth_ops_echo"]["genuine_prospects"] == 8
+    assert meta["growth_ops_echo"]["demo_leads"] == 4
+    assert meta["growth_ops_echo"]["fictional_or_demo"] == 4
     clear_ops_reports_for_tests()
 
 

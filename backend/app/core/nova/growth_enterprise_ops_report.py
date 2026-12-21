@@ -224,6 +224,8 @@ def latest_ops_authorization_echo() -> dict[str, Any]:
         "automatic_outreach_authorized": bool(report.get("automatic_outreach_authorized")),
         "received_at": top.get("received_at"),
         "genuine_prospects": report.get("genuine_prospects"),
+        "demo_leads": report.get("demo_leads"),
+        "fictional_or_demo": report.get("fictional_or_demo"),
         "followups_queued": report.get("followups_queued"),
         "autonomous_runs": report.get("autonomous_runs"),
         "deploy_sha_short": report.get("deploy_sha_short") or (

@@ -445,6 +445,8 @@ def service_auth_metadata(db: Session | None = None) -> dict[str, Any]:
             "received_at": ops_echo.get("received_at"),
             "autonomous_runs": ops_echo.get("autonomous_runs"),
             "genuine_prospects": ops_echo.get("genuine_prospects"),
+            "demo_leads": ops_echo.get("demo_leads"),
+            "fictional_or_demo": ops_echo.get("fictional_or_demo"),
             "followups_queued": ops_echo.get("followups_queued"),
             "deploy_sha_short": ops_echo.get("deploy_sha_short"),
         },
