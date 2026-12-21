@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AMICOR 30-second product commercial review</title>
+  <style>
+    body { margin: 0; background: #071018; color: #eef4f6; font-family: system-ui, sans-serif; }
+    main { max-width: 520px; margin: 0 auto; padding: 24px 16px 48px; }
+    h1 { font-size: 22px; margin: 0 0 8px; }
+    p { color: #b7c6cc; line-height: 1.45; }
+    video { width: 100%; background: #000; border-radius: 12px; }
+    a.cta { display: inline-block; margin-top: 16px; padding: 12px 16px; border-radius: 10px; background: #1f7a4d; color: white; text-decoration: none; font-weight: 700; }
+    .note { font-size: 14px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>AMICOR product commercial</h1>
+    <p>Private owner review. Crystal presents VoiceLedger Pro Personal, VoiceLedger Pro Business, Growth Agent, Operations Agent, Work &amp; Revenue, and Creative Studio.</p>
+    <video id="commercial" controls playsinline preload="metadata" src="crystal-product-commercial-30s.mp4"></video>
+    <p><a class="cta" href="https://getamicor.com" target="_blank" rel="noopener noreferrer">Visit getamicor.com</a></p>
+    <p class="note" id="ended-note" hidden>Playback finished. The website link stays available above.</p>
+  </main>
+  <script>
+    const video = document.getElementById('commercial');
+    const note = document.getElementById('ended-note');
+    video.addEventListener('ended', () => { note.hidden = false; });
+  </script>
+</body>
+</html>
