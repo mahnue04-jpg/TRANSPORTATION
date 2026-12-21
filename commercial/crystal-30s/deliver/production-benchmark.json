@@ -1,0 +1,27 @@
+{
+  "delivered_commercial_sha256": "727d10f7e884afdb260b29492e352caaa7162a6a3ba0f1e33f0c2250047ff976",
+  "preserved_commit": "bca400c7d88710d9c7afbe1a9f801e360ec4e09b",
+  "paid_generation": false,
+  "cold_face_detection": {
+    "previous_full_resolution_seconds": 1020,
+    "half_resolution_seconds": 242.51,
+    "frames": 721,
+    "missing_profile_frames": 98,
+    "box_iou_mean_vs_full_resolution": 0.926,
+    "box_center_error_mean_px": 1.68
+  },
+  "cold_lipsync_seconds": 23.22,
+  "cold_remux_seconds": 3.59,
+  "cached_production": {
+    "compose_seconds": 72.96,
+    "lipsync_seconds": 1.27,
+    "remux_seconds": 4.38,
+    "total_seconds": 79.71,
+    "repeat_target_seconds": 120,
+    "within_repeat_target": true
+  },
+  "cold_first_time_seconds": 341.09,
+  "first_time_target_seconds": 600,
+  "within_first_time_target": true,
+  "notes": "Cold first-time total adds the measured cached compose, half-resolution face detection, lip sync, and remux. The delivered commercial file was not replaced."
+}

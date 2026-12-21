@@ -22,11 +22,15 @@ WORK = Path("/tmp/crystal-30s-compose")
 REPO_DELIVER = Path("/agent/repos/TRANSPORTATION/commercial/crystal-30s/deliver")
 COMPOSE = Path("/agent/repos/TRANSPORTATION/commercial/crystal-30s/compose_commercial.py")
 WAV2LIP = Path("/tmp/wav2lip/Wav2Lip")
+DETECT = Path("/agent/repos/TRANSPORTATION/commercial/crystal-30s/detect_faces.py")
 PROGRESS = OUT_DIR / "production-progress.json"
 TIMINGS = OUT_DIR / "production-timings.json"
+FACE_METHOD = "half-v1"
 TARGET_SECONDS = 600
+REPEAT_TARGET_SECONDS = 120
 STAGE_TIMEOUTS = {
     "compose": 720,
+    "face": 480,
     "lipsync": 1500,
     "remux": 120,
 }
@@ -79,16 +83,67 @@ def lipsync_key(face: Path, audio: Path) -> str:
     return f"{sha256(face)}:{sha256(audio)}"
 
 
+def face_cache_matches(face_key_path: Path, face_cache: Path, video_hash: str) -> bool:
+    if not face_cache.exists() or not face_key_path.exists():
+        return False
+    stored = face_key_path.read_text(encoding="utf-8").strip()
+    # The delivered cut was cached before the half-resolution detector. Keep that
+    # cache valid so a repeat run does not rebuild or replace the commercial.
+    return stored in {video_hash, f"{video_hash}:{FACE_METHOD}"}
+
+
+def publish_progress() -> None:
+    REPO_DELIVER.mkdir(parents=True, exist_ok=True)
+    if PROGRESS.exists():
+        shutil.copy2(PROGRESS, REPO_DELIVER / PROGRESS.name)
+
+
+def detect_faces(video: Path, face_cache: Path, started: float) -> None:
+    progress_path = CACHE_DIR / "face-progress.json"
+    if progress_path.exists():
+        progress_path.unlink()
+    command = [
+        "python3",
+        str(DETECT),
+        "--video",
+        str(video),
+        "--outfile",
+        str(face_cache),
+        "--progress",
+        str(progress_path),
+    ]
+    process = subprocess.Popen(command)
+    deadline = time.perf_counter() + STAGE_TIMEOUTS["face"]
+    while process.poll() is None:
+        if time.perf_counter() > deadline:
+            process.kill()
+            raise SystemExit(f"timed out after {STAGE_TIMEOUTS['face']}s: face detection")
+        done = 0
+        if progress_path.exists():
+            try:
+                done = int(json.loads(progress_path.read_text(encoding="utf-8")).get("done", 0))
+            except json.JSONDecodeError:
+                done = 0
+        percent = 55 + int(20 * done / 721)
+        write_progress("face-detection", percent, f"Finding Crystal's face, {done} of 721 frames", started)
+        publish_progress()
+        time.sleep(2)
+    if process.returncode != 0:
+        raise SystemExit("face detection failed")
+
+
 def produce() -> None:
     started = time.perf_counter()
     timings: dict[str, float] = {}
     write_progress("prepare", 2, "Checking existing footage and local tools", started)
+    publish_progress()
     require_assets()
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     WORK.mkdir(parents=True, exist_ok=True)
 
     mark = time.perf_counter()
     write_progress("compose", 8, "Compositing product screens and Crystal", started)
+    publish_progress()
     run(["python3", str(COMPOSE)], STAGE_TIMEOUTS["compose"])
     timings["compose"] = round(time.perf_counter() - mark, 2)
 
@@ -104,11 +159,18 @@ def produce() -> None:
     mark = time.perf_counter()
     write_progress("lipsync", 55, "Synchronizing Crystal with the narration", started)
     face_key = sha256(pre)
-    if not (face_cache.exists() and face_key_path.exists() and face_key_path.read_text(encoding="utf-8").strip() == face_key):
+    (WAV2LIP / "temp").mkdir(parents=True, exist_ok=True)
+    if face_cache_matches(face_key_path, face_cache, face_key):
+        shutil.copy2(face_cache, WAV2LIP / "temp" / "face_boxes.npz")
+        write_progress("face-detection", 62, "Reusing the saved face positions", started)
+        publish_progress()
+    else:
         # A changed picture invalidates the previous face boxes.
         (WAV2LIP / "temp" / "face_boxes.npz").unlink(missing_ok=True)
-    elif face_cache.exists():
-        (WAV2LIP / "temp").mkdir(parents=True, exist_ok=True)
+        write_progress("face-detection", 55, "Finding Crystal's face", started)
+        publish_progress()
+        detect_faces(pre, face_cache, started)
+        face_key_path.write_text(f"{face_key}:{FACE_METHOD}\n", encoding="utf-8")
         shutil.copy2(face_cache, WAV2LIP / "temp" / "face_boxes.npz")
 
     run(
@@ -147,9 +209,9 @@ def produce() -> None:
             cwd=WAV2LIP,
         )
         key_path.write_text(key + "\n", encoding="utf-8")
-        if (WAV2LIP / "temp" / "face_boxes.npz").exists():
+        if (WAV2LIP / "temp" / "face_boxes.npz").exists() and not face_cache.exists():
             shutil.copy2(WAV2LIP / "temp" / "face_boxes.npz", face_cache)
-            face_key_path.write_text(face_key + "\n", encoding="utf-8")
+            face_key_path.write_text(f"{face_key}:{FACE_METHOD}\n", encoding="utf-8")
     timings["lipsync"] = round(time.perf_counter() - mark, 2)
 
     mark = time.perf_counter()
@@ -188,7 +250,9 @@ def produce() -> None:
     timings["remux"] = round(time.perf_counter() - mark, 2)
     timings["total"] = round(time.perf_counter() - started, 2)
     timings["target_seconds"] = TARGET_SECONDS
-    timings["within_target"] = timings["total"] <= TARGET_SECONDS
+    timings["within_target"] = timings["total"] <= REPEAT_TARGET_SECONDS
+    timings["repeat_target_seconds"] = REPEAT_TARGET_SECONDS
+    timings["first_time_target_seconds"] = TARGET_SECONDS
     timings["paid_generation"] = False
     TIMINGS.write_text(json.dumps(timings, indent=2), encoding="utf-8")
     write_progress("complete", 100, "Review cut is ready", started, status="complete")
