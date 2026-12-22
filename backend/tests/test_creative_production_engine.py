@@ -114,6 +114,13 @@ def test_worker_refuses_production_until_dependencies_are_verified(tmp_path, mon
     from commercial.production.engine import product_for_line
 
     assert product_for_line("Work & Revenue tracks business opportunities.", 5) == "work"
+    from commercial.production.engine import ProductionError, split_script
+
+    try:
+        split_script("\n".join(f"Line {index}." for index in range(9)))
+        raise AssertionError("long script was collapsed")
+    except ProductionError as exc:
+        assert "8 script lines" in str(exc)
 
 
 def test_windows_user_piper_is_discovered(tmp_path, monkeypatch):
@@ -125,6 +132,14 @@ def test_windows_user_piper_is_discovered(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr("commercial.production.narration.shutil.which", lambda _name: None)
     assert piper_command() == [str(piper)]
+
+
+def test_full_scale_peak_is_measured_without_int16_overflow():
+    import numpy as np
+
+    mix = np.array([-32768, 1200], dtype=np.int16)
+    peak = int(np.max(np.abs(mix.astype(np.int32))))
+    assert peak == 32768
 
 
 def test_windows_ffmpeg_directory_is_added_to_path(tmp_path, monkeypatch):

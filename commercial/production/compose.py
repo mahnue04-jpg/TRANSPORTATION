@@ -172,7 +172,7 @@ def mix_narration(lines: list[dict], voice_dir: Path, dest: Path, duration: floa
         if start >= total or end > total:
             raise ComposeError(f"{line['name']} narration extends past the commercial")
         mix[start:end] = samples
-    peak = int(np.max(np.abs(mix))) if mix.size else 0
+    peak = int(np.max(np.abs(mix.astype(np.int32)))) if mix.size else 0
     if peak > 0:
         target = int(0.89 * 32767)
         if peak > target:

@@ -59,7 +59,7 @@ def split_script(script: str) -> list[str]:
     if not lines:
         raise ProductionError("approved script is required")
     if len(lines) > 8:
-        lines = lines[:7] + [" ".join(lines[7:])]
+        raise ProductionError("30-second production supports at most 8 script lines")
     return lines
 
 

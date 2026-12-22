@@ -23,9 +23,25 @@ def production_blockers() -> list[str]:
     # Avery is authorized for internal production. Customer-facing approval stays separate.
     if os.environ.get("AMICOR_INTERNAL_PRESENTER", "avery").strip().lower() != "avery":
         blockers.append("Internal production presenter must be Avery")
-    if shutil.disk_usage(Path.home()).free < 1_000_000_000:
-        blockers.append("Production worker has less than 1 GB free disk")
+    if _output_free_bytes() < 1_000_000_000:
+        blockers.append("Production output volume has less than 1 GB free disk")
     return blockers
+
+
+def _output_free_bytes() -> int:
+    candidates = [Path.cwd()]
+    for key in ("STUDIO_JOBS_ROOT", "NOVA_CREATIVE_JOBS_ROOT"):
+        value = os.environ.get(key, "").strip()
+        if value:
+            candidates.append(Path(value))
+    free_values = []
+    for candidate in candidates:
+        probe = candidate if candidate.exists() else candidate.parent
+        try:
+            free_values.append(shutil.disk_usage(probe).free)
+        except OSError:
+            continue
+    return min(free_values) if free_values else 0
 
 
 def production_ready() -> bool:
