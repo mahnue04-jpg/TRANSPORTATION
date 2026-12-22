@@ -122,6 +122,7 @@ def test_signed_in_walking_commercial_download(monkeypatch, tmp_path):
     pytest.importorskip("PIL")
     monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
     monkeypatch.setenv("NOVA_CREATIVE_MEDIA_PUBLIC_PREFIX", "/media/nova-creative")
+    monkeypatch.setenv("NOVA_CREATIVE_EXISTING_ASSET_COMMERCIAL", "0")
     service = CreativeStudioService(CreativeStudioStore())
     client, _holder = _client(monkeypatch, service, "owner-351-api")
 

@@ -154,7 +154,19 @@ async def _edge_save(text: str, dest: Path) -> None:
     await communicate.save(str(dest))
 
 
-def synthesize_voice(lines: list[dict], voice_dir: Path, job_id: str | None = None) -> None:
+async def _edge_save_rate(text: str, dest: Path, rate: str) -> None:
+    import edge_tts
+
+    communicate = edge_tts.Communicate(text, "en-US-JennyNeural", rate=rate)
+    await communicate.save(str(dest))
+
+
+def synthesize_voice(
+    lines: list[dict],
+    voice_dir: Path,
+    job_id: str | None = None,
+    rate: str = "+0%",
+) -> None:
     import asyncio
 
     voice_dir.mkdir(parents=True, exist_ok=True)
@@ -167,7 +179,7 @@ def synthesize_voice(lines: list[dict], voice_dir: Path, job_id: str | None = No
         wav = (voice_dir / f"{name}.wav").resolve()
         if voice_root not in mp3.parents or voice_root not in wav.parents:
             raise JobSpecError(f"line name escaped voice directory: {name}")
-        asyncio.run(_edge_save(row.get("spoken") or row["text"], mp3))
+        asyncio.run(_edge_save_rate(row.get("spoken") or row["text"], mp3, rate))
         subprocess.run(
             ["ffmpeg", "-y", "-i", str(mp3), "-ac", "1", "-ar", "48000", str(wav)],
             check=True,
@@ -498,7 +510,7 @@ def run_job(job_id: str, spec: dict) -> dict:
         voice_dir = root / "voice"
         state["message"] = "Synthesizing narration"
         save_state(job_id, state)
-        synthesize_voice(spec["lines"], voice_dir, job_id)
+        synthesize_voice(spec["lines"], voice_dir, job_id, str(spec.get("narration_rate") or "+0%"))
         spec = dict(spec)
         spec["lines"] = fit_line_starts(spec["lines"], voice_dir)
         write_json(order_path, spec)

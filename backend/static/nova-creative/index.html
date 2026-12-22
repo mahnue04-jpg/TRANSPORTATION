@@ -90,7 +90,14 @@
     <section class="card path-card" aria-label="Second commercial path">
       <p class="path-kicker">Second commercial · 15 / 30 / 60 seconds</p>
       <h2>Presenter preview commercial</h2>
-      <p class="hint"><strong>AMICOR Creative Studio</strong> free assemble: stable Genova still plate (or illustrated preview) + free edge-tts narration + captions. This is <strong>not</strong> genuine photoreal walking or lip synthesis. Paid Kling/D-ID motion stays owner-gated and off by default. Creative Studio sales remain disabled. TEST checkout scaffolding may still show $49 — LIVE Stripe stays blocked.</p>
+      <p class="hint"><strong>AMICOR Creative Studio</strong> 30-second production uses the existing Crystal walking footage, local narration, local lip sync, and authentic product screens when that asset pack is present. Captions keep the spelling AMICOR. Narration speed is adjustable. 15-second and 60-second jobs, drama, cartoon, film, and paid generation stay unsupported or on hold. Release STOP remains active.</p>
+      <label>Narration speed
+        <select id="narration-speed">
+          <option value="slow">Slow</option>
+          <option value="natural" selected>Natural</option>
+          <option value="brisk">Brisk</option>
+        </select>
+      </label>
       <p id="active-project-label" class="hint path-active" role="status">No project selected yet.</p>
       <ol class="path-steps">
         <li>Select <strong>AMICOR Second Commercial</strong> (or create a 15/30/60s project + storyboard)</li>
@@ -102,7 +109,7 @@
         <button type="button" id="select-second-commercial" class="secondary">Select Second Commercial</button>
         <button type="button" id="accept-voice-license" class="secondary">Accept voice license</button>
         <button type="button" id="build-walking-commercial-15s" class="secondary">Build 15s preview</button>
-        <button type="button" id="build-walking-commercial-30s" class="btn-primary">Build 30s presenter preview</button>
+        <button type="button" id="build-walking-commercial-30s" class="btn-primary">Build 30s commercial</button>
         <button type="button" id="build-walking-commercial-60s" class="secondary">Build 60s preview</button>
       </div>
       <p id="owner-preview-status" class="hint" role="status" aria-live="polite"></p>
@@ -131,6 +138,8 @@
           <div id="social-caption-pack" class="hint">Platform captions stay non-clickable; use the profile Website field.</div>
           <div class="actions wrap">
             <button type="button" id="load-interactive-player" class="secondary">Load newest video + CTAs</button>
+            <a id="commercial-website-button" class="button" href="https://getamicor.com" target="_blank" rel="noopener noreferrer">Explore AMICOR Products</a>
+            <button type="button" id="download-commercial" class="secondary">Download commercial</button>
             <button type="button" id="refresh-conversion-summary" class="secondary">Conversion summary</button>
           </div>
           <div id="conversion-summary" class="hint"></div>

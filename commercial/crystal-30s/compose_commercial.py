@@ -344,7 +344,28 @@ def close_start() -> float:
     for name, start, _text in LINES:
         if name == "close":
             return float(start)
+    # Customer orders name lines line1..lineN. The closing scene is the last line.
+    if ORDER_PATH is not None and LINES:
+        return float(LINES[-1][1])
     return 24.12
+
+
+def products_mentioned(text: str) -> list[str]:
+    lowered = str(text or "").lower()
+    found = []
+    checks = (
+        ("personal", "voiceledger pro personal"),
+        ("business", "voiceledger pro business"),
+        ("growth", "growth agent"),
+        ("operations", "operations agent"),
+        ("work", "work and revenue"),
+        ("work", "work & revenue"),
+        ("studio", "creative studio"),
+    )
+    for name, needle in checks:
+        if needle in lowered and name not in found:
+            found.append(name)
+    return found
 
 
 def word_count(text: str) -> int:
@@ -354,14 +375,23 @@ def word_count(text: str) -> int:
 def product_for_time(t: float) -> dict[str, str]:
     """Keep every display filled. Put the spoken product on the addressed display and the large center screen."""
     close_at = close_start()
-    if ORDER_PRODUCTS:
-        # Customer revision path: rotate only the selected products, then close on logo.
-        selected = [name for name in ORDER_PRODUCTS if name in set(DEFAULT_PRODUCTS)]
+    if ORDER_PATH is not None:
+        # Customer orders follow the submitted script timing, including all six products.
+        selected = [name for name in (ORDER_PRODUCTS or list(DEFAULT_PRODUCTS)) if name in set(DEFAULT_PRODUCTS)]
         if not selected:
-            selected = ["personal", "business", "growth"]
+            selected = list(DEFAULT_PRODUCTS)
         if t >= close_at:
             return {"A": "logo", "B": "logo", "C": "logo"}
-        slot = int(t // 4.0) % len(selected)
+        active = LINES[0][2] if LINES else ""
+        for _name, start, text in LINES:
+            if t + 0.001 >= float(start):
+                active = text
+        mentioned = [name for name in products_mentioned(active) if name in selected]
+        if mentioned:
+            primary = mentioned[0]
+            others = [name for name in selected if name != primary] or selected
+            return {"A": others[0], "B": others[1 % len(others)], "C": primary}
+        slot = int(max(0.0, t) // 4.0) % len(selected)
         primary = selected[slot]
         secondary = selected[(slot + 1) % len(selected)]
         tertiary = selected[(slot + 2) % len(selected)]
@@ -393,8 +423,7 @@ def apply_customer_order() -> None:
     if isinstance(products, list) and products:
         cleaned = [str(item) for item in products]
         # Keep the approved display timing when the customer selected the default set.
-        if set(cleaned) != set(DEFAULT_PRODUCTS) or len(cleaned) != len(DEFAULT_PRODUCTS):
-            ORDER_PRODUCTS = cleaned
+        ORDER_PRODUCTS = cleaned
     lines = payload.get("lines")
     if isinstance(lines, list) and lines:
         rebuilt = []

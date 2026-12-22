@@ -1,0 +1,41 @@
+{
+  "interface": "http://127.0.0.1:8010/nova/creative",
+  "requested_project": "cproj_81b068aa5e9a",
+  "requested_project_found": false,
+  "tested_project_note": "The named project was not present in this isolated environment. The same signed-in Creative Studio customer interface created and produced a new project.",
+  "customer_wait_seconds": 213.19,
+  "duration_seconds": 30.041667,
+  "audio_present": true,
+  "resolution": "720x1280",
+  "narration_rate_requested": "natural",
+  "narration_speed_check_seconds": {
+    "slow_-12%": 3.576,
+    "natural_+0%": 3.168,
+    "brisk_+12%": 2.832
+  },
+  "products_verified_on_center_screen": [
+    "personal",
+    "business",
+    "growth",
+    "operations",
+    "work",
+    "studio"
+  ],
+  "closing": "official AMICOR logo and getamicor.com",
+  "player_website_button": "https://getamicor.com",
+  "download_bytes": 2599792,
+  "lipsync_stage": "local Wav2Lip completed",
+  "paid_generation": false,
+  "approved_commercial_sha256": "727d10f7e884afdb260b29492e352caaa7162a6a3ba0f1e33f0c2250047ff976",
+  "unsupported": {
+    "commercial_15s": "preview path, not the existing-asset walking engine",
+    "commercial_60s": "held",
+    "drama": "preview only",
+    "cartoon": "not implemented",
+    "film": "not implemented",
+    "paid_generation": "off",
+    "new_presenter_footage": "only the existing Crystal asset pack is available"
+  },
+  "release_stop": true,
+  "production_lines_preserved": true
+}
