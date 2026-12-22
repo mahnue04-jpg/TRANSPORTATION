@@ -193,6 +193,7 @@ def test_export_validate_rejects_forged_client_metadata_and_foreign_assets(studi
     project_id = studio_media["project"]["id"]
     client = studio_media["client"]
     service.generate_storyboard("owner-media", project_id)
+    monkeypatch.setenv("NOVA_CREATIVE_EXISTING_ASSET_COMMERCIAL", "0")
     rendered = service.render_walking_commercial(
         "owner-media",
         project_id,

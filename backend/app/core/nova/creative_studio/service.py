@@ -997,16 +997,30 @@ class CreativeStudioService(ShortDramaMixin):
         if duration not in DURATIONS:
             duration = 30
         job = self._start_job(owner_id, project_id, "storyboard")
-        assembly = assemble_short_video(
-            topic=(brief.topic if brief else project.title),
-            audience=project.audience or (brief.audience if brief else "general audience"),
-            platform=project.platform,
-            duration_target=duration,
-            style=(brief.style if brief and brief.style else "clean social"),
-            tone=project.tone or (brand.tone if brand else "clear"),
-            cta=(brief.cta if brief and brief.cta else (brand.preferred_cta if brand else "Learn more.")),
-            brand_name=brand.business_name if brand else "AMICOR",
-        )
+        customer_script = self._customer_script_text(owner_id, project_id)
+        brief_topic = brief.topic if brief else project.title
+        brief_cta = brief.cta if brief and brief.cta else (brand.preferred_cta if brand else "Learn more.")
+        if customer_script:
+            from app.core.nova.creative_studio.customer_commercial import storyboard_from_customer_script
+
+            assembly = storyboard_from_customer_script(
+                customer_script,
+                brief_topic=brief_topic or "",
+                brief_cta=brief_cta or "",
+                duration_seconds=duration,
+                audience=project.audience or (brief.audience if brief else "general audience"),
+            )
+        else:
+            assembly = assemble_short_video(
+                topic=brief_topic,
+                audience=project.audience or (brief.audience if brief else "general audience"),
+                platform=project.platform,
+                duration_target=duration,
+                style=(brief.style if brief and brief.style else "clean social"),
+                tone=project.tone or (brand.tone if brand else "clear"),
+                cta=brief_cta,
+                brand_name=brand.business_name if brand else "AMICOR",
+            )
         # Replace scenes
         self.store.delete_scenes(project_id, owner_id)
         saved_scenes = []
@@ -1054,13 +1068,16 @@ class CreativeStudioService(ShortDramaMixin):
             content=storyboard_text,
             metadata={"full_script": assembly["full_script"], "final_cta": assembly["final_cta"]},
         )
-        script_asset = self._save_text_asset(
-            owner_id=owner_id,
-            project_id=project_id,
-            kind="script",
-            title="Short video full script",
-            content=assembly["full_script"],
-        )
+        # Keep a customer script intact. Only save a generated script when none exists.
+        script_asset = None
+        if not customer_script:
+            script_asset = self._save_text_asset(
+                owner_id=owner_id,
+                project_id=project_id,
+                kind="script",
+                title="Short video full script",
+                content=assembly["full_script"],
+            )
         project.status = "storyboarded"
         project.updated_at = _now()
         self.store.save_project(project)
@@ -1068,13 +1085,17 @@ class CreativeStudioService(ShortDramaMixin):
             job,
             status="GENERATED",
             message="Storyboard and scenes generated. No video file produced.",
-            asset_ids=[asset.id, script_asset.id],
+            asset_ids=[asset.id] + ([script_asset.id] if script_asset else []),
         )
+        assets = [asset.as_dict()]
+        if script_asset:
+            assets.append(script_asset.as_dict())
         return {
             "job": job.as_dict(),
             "assembly": assembly,
             "scenes": [s.as_dict() for s in saved_scenes],
-            "assets": [asset.as_dict(), script_asset.as_dict()],
+            "assets": assets,
+            "script_source": assembly.get("script_source") or "generated_brief",
         }
 
     def generate_image_prompt(
@@ -3573,6 +3594,24 @@ class CreativeStudioService(ShortDramaMixin):
 
 
     @serialized_media
+    def _customer_script_text(self, owner_id: str, project_id: str) -> str:
+        assets = self.store.list_assets(project_id, owner_id)
+        presenter = [
+            asset
+            for asset in assets
+            if asset.kind == "presenter_script" and str(asset.content or "").strip()
+        ]
+        if presenter:
+            return str(presenter[-1].content or "").strip()
+        scripts = [
+            asset
+            for asset in assets
+            if asset.kind == "script" and str(asset.content or "").strip()
+        ]
+        if scripts:
+            return str(scripts[-1].content or "").strip()
+        return ""
+
     def _resolve_walking_commercial_script(
         self,
         owner_id: str,
@@ -3814,11 +3853,13 @@ class CreativeStudioService(ShortDramaMixin):
         *,
         duration_seconds: int = 30,
         organization_id: str | None = None,
+        speech_rate: str | None = None,
     ) -> dict[str, Any]:
-        """15/30/60s H.264/AAC presenter preview commercial. No paid provider spend.
+        """15/30/60s H.264/AAC presenter commercial. No paid provider spend.
 
-        Output is a static plate or illustrated preview with narration — not genuine
-        photoreal walking. Commercial-complete / genuine-motion gates stay FAIL.
+        Supported 30-second jobs use existing Crystal footage, local narration,
+        and local lip sync when that asset pack is present. 15s and 60s remain
+        preview paths.
         """
         from app.core.nova.creative_studio.creative_ops_report import (
             build_creative_status_strip,
@@ -3850,6 +3891,24 @@ class CreativeStudioService(ShortDramaMixin):
                 "SCRIPT_REQUIRED",
                 "Save an approved presenter script or generate the storyboard before walking assemble.",
                 http_status=422,
+            )
+        from app.core.nova.creative_studio.customer_commercial import (
+            existing_asset_engine_available,
+            normalize_speech_rate,
+        )
+
+        chosen_rate = normalize_speech_rate(
+            speech_rate or (project.metadata or {}).get("narration_rate") or "natural"
+        )
+        if seconds == 30 and existing_asset_engine_available():
+            return self._render_existing_asset_commercial(
+                owner_id,
+                project_id,
+                project=project,
+                selected_script=selected_script,
+                script_selection=script_selection,
+                speech_rate=chosen_rate,
+                organization_id=organization_id,
             )
         output_dir, public_prefix = _creative_media_root_and_prefix()
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -4049,6 +4108,130 @@ class CreativeStudioService(ShortDramaMixin):
             "storyboard_script_diverged": bool(script_selection.get("storyboard_script_diverged")),
             "speech_complete": speech_complete,
             "speech_truncated": bool(pipeline.get("speech_truncated")),
+        }
+
+    def _render_existing_asset_commercial(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        project: Any,
+        selected_script: str,
+        script_selection: dict[str, Any],
+        speech_rate: str,
+        organization_id: str | None,
+    ) -> dict[str, Any]:
+        from app.core.nova.creative_studio.customer_commercial import (
+            copy_delivery,
+            render_existing_asset_commercial,
+        )
+        from app.core.nova.creative_studio.interactive_commercial import interactive_commercial_pack
+
+        output_dir, public_prefix = _creative_media_root_and_prefix()
+        output_dir.mkdir(parents=True, exist_ok=True)
+        job = self._start_job(owner_id, project_id, "walking_commercial_30s")
+        try:
+            produced = render_existing_asset_commercial(
+                project_id=project_id,
+                script=selected_script,
+                speech_rate=speech_rate,
+                cta_url="https://getamicor.com",
+            )
+        except Exception as exc:
+            self._finish_job(job, status="ERROR", message=str(exc)[:500], asset_ids=[], provider="existing_asset_commercial")
+            raise CreativeStudioError("EXISTING_ASSET_COMMERCIAL_FAILED", str(exc)[:500], http_status=422) from exc
+
+        token = new_id("promo30").split("_", 1)[-1]
+        output_path = output_dir / f"nova-customer-commercial-30s-{token}.mp4"
+        copy_delivery(produced["commercial"], output_path)
+        public_url = public_prefix + "/" + output_path.name
+        click = interactive_commercial_pack(str(project.platform or "website"))
+        products = list((produced.get("compose_summary") or {}).get("products_seen") or produced.get("products") or [])
+        video_asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="video",
+            title="30s AMICOR customer commercial",
+            content=produced["script"],
+            status="GENERATED",
+            metadata={
+                "final_promo": True,
+                "render_mode": "existing_asset_commercial_30s",
+                "duration_seconds": produced["duration_seconds"],
+                "commercial_sha256": produced["sha256"],
+                "elapsed_seconds": produced["elapsed_seconds"],
+                "products_seen": products,
+                "narration_rate": produced["narration_rate"],
+                "script_source": script_selection.get("script_source"),
+                "click_destination": click,
+                "cta_url": "https://getamicor.com",
+                "lip_sync": True,
+                "body_lipsync": True,
+                "full_body_walking": True,
+                "existing_asset_footage": True,
+                "true_ai_motion_synthesis": False,
+                "preview_only": False,
+                "paid_provider_charges": False,
+                "quality_state": "EXISTING_ASSET_REVIEW",
+                "audio_present": produced["audio_present"],
+            },
+            url=public_url,
+        )
+        meta = dict(project.metadata or {})
+        meta["narration_rate"] = speech_rate
+        meta["interactive_commercial"] = click
+        project.metadata = meta
+        project.updated_at = _now()
+        self.store.save_project(project)
+        self._finish_job(
+            job,
+            status="GENERATED",
+            message=(
+                f"30s existing-asset commercial ready in {produced['elapsed_seconds']}s. "
+                "Crystal walking footage, local lip sync, and authenticated download are available."
+            ),
+            asset_ids=[video_asset.id],
+            provider="existing_asset_commercial",
+        )
+        owner_preview = self.create_owner_preview_link(owner_id, project_id, video_asset.id)
+        return {
+            "job": job.as_dict(),
+            "asset": video_asset.as_dict(),
+            "url": public_url,
+            "download_url": f"/api/nova/creative/projects/{project_id}/assets/{video_asset.id}/file",
+            "owner_preview": owner_preview,
+            "poll_url": f"/api/nova/creative/projects/{project_id}/jobs/{job.id}",
+            "lip_sync": True,
+            "full_body_walking": True,
+            "genuine_motion_certified": False,
+            "preview_only": False,
+            "render_mode": "existing_asset_commercial_30s",
+            "true_ai_motion_synthesis": False,
+            "existing_asset_footage": True,
+            "acceptance_gate_genuine_walking": "EXISTING_FOOTAGE",
+            "paid_provider_charges": False,
+            "mobile_download_ready": True,
+            "publish_ready": False,
+            "owner_review_required": True,
+            "duration_target": 30,
+            "script": produced["script"],
+            "script_source": script_selection.get("script_source"),
+            "narration_rate": produced["narration_rate"],
+            "products_seen": products,
+            "elapsed_seconds": produced["elapsed_seconds"],
+            "cta_url": "https://getamicor.com",
+            "validation": {
+                "ok": bool(produced["audio_present"]) and 28.0 <= float(produced["duration_seconds"]) <= 32.0,
+                "duration_seconds": produced["duration_seconds"],
+            },
+            "commercial_complete": False,
+            "unsupported": {
+                "commercial_60s": "held",
+                "drama": "preview only",
+                "cartoon": "not implemented",
+                "film": "not implemented",
+                "paid_generation": "off",
+            },
         }
 
     def create_owner_preview_link(

@@ -1,0 +1,8 @@
+{
+  "customer_wait_seconds": 227.36,
+  "build_banner": "30s commercial is ready to review and download. Commercial complete stays off until genuine motion, verified lip sync, clean narration, and provider/license clearance.",
+  "assemble_request": "{\"duration_seconds\":30,\"speech_rate\":\"natural\"}",
+  "video_src_present": true,
+  "website_href": "https://getamicor.com",
+  "download_bytes": 2595813
+}

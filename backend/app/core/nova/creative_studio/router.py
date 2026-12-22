@@ -2248,6 +2248,7 @@ def assemble_walking_presenter_proof(
 
 class WalkingCommercialIn(BaseModel):
     duration_seconds: int = Field(default=30, description="Free local assemble: 15, 30, or 60.")
+    speech_rate: str | None = Field(default=None, description="Narration speed: slow, natural, brisk, or a percent rate.")
 
 
 @router.post("/projects/{project_id}/assemble/walking-commercial-30s")
@@ -2286,6 +2287,7 @@ def assemble_walking_commercial(
             project_id,
             duration_seconds=int(body.duration_seconds or 30),
             organization_id=user.organization_id,
+            speech_rate=body.speech_rate,
         )
     except CreativeStudioError as exc:
         _raise(exc)

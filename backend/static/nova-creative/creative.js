@@ -1689,6 +1689,9 @@
       }
       renderOutput(polled || rendered);
       await refreshAssets();
+      if (body && Number(body.duration_seconds) === 30 && typeof loadInteractivePlayer === "function") {
+        try { await loadInteractivePlayer(); } catch (_err) { /* player load is retried from the button */ }
+      }
       var preview = (polled && polled.owner_preview) || (rendered && rendered.owner_preview);
       var previewEl = $("owner-preview-status");
       if (previewEl) {
@@ -1738,9 +1741,9 @@
       return runWalkingRender(
         "/assemble/walking-commercial",
         walkingCommercialButton,
-        "Rendering the 30s presenter preview. No paid provider is charged. This is not walking or lip sync.",
-        "30s presenter preview is ready for owner review and download. Preview only — not genuine walking or lip sync.",
-        { duration_seconds: 30 }
+        "Rendering the 30s commercial from the saved customer script. No paid provider is charged.",
+        "30s commercial is ready to review and download.",
+        { duration_seconds: 30, speech_rate: (($("narration-speed") && $("narration-speed").value) || "natural") }
       );
     });
   }
@@ -2642,6 +2645,27 @@
       video.src = video._objectUrl;
     }
     showBanner("Interactive player loaded with clickable overlays. Burned-in MP4 text stays non-clickable.", true);
+  }
+
+  var downloadCommercialButton = $("download-commercial");
+  if (downloadCommercialButton) {
+    downloadCommercialButton.addEventListener("click", async function () {
+      if (!activeProjectId) {
+        showBanner("Select a project first.", false);
+        return;
+      }
+      downloadCommercialButton.disabled = true;
+      try {
+        var config = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/interactive-player");
+        if (!config.download_url) throw new Error("No commercial is ready to download.");
+        await downloadProtectedAsset(config.download_url, "amicor-commercial-30s.mp4");
+        showBanner("Commercial download started.", true);
+      } catch (err) {
+        showBanner(err.message || "Commercial download failed.", false);
+      } finally {
+        downloadCommercialButton.disabled = false;
+      }
+    });
   }
 
   var loadPlayerButton = $("load-interactive-player");

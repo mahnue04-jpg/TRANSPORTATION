@@ -125,4 +125,15 @@ def validate_job_spec(payload: dict[str, Any]) -> dict[str, Any]:
         "cta_url": safe_https_url(payload.get("cta_url", DEFAULT_CTA)),
         "paid_generation": False,
         "notes": str(payload.get("notes") or ""),
+        "narration_rate": _narration_rate(payload.get("narration_rate") or payload.get("speech_rate")),
     }
+
+
+def _narration_rate(value: object) -> str:
+    text = str(value or "+0%").strip()
+    aliases = {"slow": "-12%", "natural": "+0%", "brisk": "+12%"}
+    if text.lower() in aliases:
+        return aliases[text.lower()]
+    if re.fullmatch(r"[+-]\d{1,2}%", text):
+        return text
+    raise JobSpecError("narration rate must be a percent such as -12%, +0%, or +12%")
