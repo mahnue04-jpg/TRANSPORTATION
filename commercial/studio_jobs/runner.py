@@ -292,20 +292,60 @@ def kill_job_tree(pid: int, state: dict | None = None) -> None:
             pass
 
 
+def customer_wait_seconds(state: dict) -> float | None:
+    started = state.get("started_unix")
+    if not isinstance(started, (int, float)):
+        return None
+    return round(max(0.0, time.time() - float(started)), 2)
+
+
+def find_job_producer(job_id: str) -> dict | None:
+    needle = f"CRYSTAL30_JOB_ID={job_id}".encode("utf-8")
+    proc = Path("/proc")
+    if not proc.exists():
+        return None
+    for entry in proc.iterdir():
+        if not entry.name.isdigit():
+            continue
+        pid = int(entry.name)
+        identity = producer_identity(pid)
+        if not identity:
+            continue
+        try:
+            environ = (entry / "environ").read_bytes().split(b"\0")
+        except OSError:
+            continue
+        if needle in environ:
+            return identity
+    return None
+
+
+def reap_job_producer(job_id: str, state: dict) -> None:
+    pid = state.get("pid")
+    if isinstance(pid, int) and pid > 1 and producer_matches(state):
+        kill_job_tree(pid, state)
+        return
+    identity = find_job_producer(job_id)
+    if identity:
+        kill_job_tree(int(identity["pid"]), identity)
+
+
 def request_cancel(job_id: str) -> dict:
     state = load_state(job_id) or {"job_id": job_id}
     if state.get("status") in {"complete", "failed", "cancelled"}:
+        reap_job_producer(job_id, state)
         return state
     cancel_path(job_id).parent.mkdir(parents=True, exist_ok=True)
     cancel_path(job_id).write_text("cancel\n", encoding="utf-8")
-    pid = state.get("pid")
-    if isinstance(pid, int) and pid > 1:
-        kill_job_tree(pid, state)
-    started = state.get("started_unix")
-    elapsed = state.get("elapsed_seconds")
-    if elapsed is None and isinstance(started, int):
-        elapsed = round(max(0.0, time.time() - started), 2)
-    state.update({"status": "cancelled", "message": "Cancellation requested", "elapsed_seconds": elapsed})
+    reap_job_producer(job_id, state)
+    waited = customer_wait_seconds(state)
+    state.update(
+        {
+            "status": "cancelled",
+            "message": "Cancellation requested",
+            "elapsed_seconds": waited if waited is not None else state.get("elapsed_seconds"),
+        }
+    )
     save_state(job_id, state)
     return state
 
@@ -315,8 +355,13 @@ def stop_active_jobs() -> None:
         return
     for state_file in JOBS_ROOT.glob("*/state.json"):
         state = read_json(state_file)
-        if state and state.get("status") in {"queued", "running"}:
-            request_cancel(state_file.parent.name)
+        if not state:
+            continue
+        job_id = state_file.parent.name
+        if state.get("status") in {"queued", "running"}:
+            request_cancel(job_id)
+        elif state.get("status") == "cancelled":
+            reap_job_producer(job_id, state)
 
 
 def acquire_jobs_lock() -> None:
@@ -339,13 +384,25 @@ def recover_stale_jobs() -> None:
     JOBS_ROOT.mkdir(parents=True, exist_ok=True)
     for state_file in JOBS_ROOT.glob("*/state.json"):
         state = read_json(state_file)
-        if not state or state.get("status") not in {"queued", "running"}:
+        if not state:
             continue
-        pid = state.get("pid")
-        if isinstance(pid, int) and producer_matches(state):
-            kill_job_tree(pid, state)
-        state.update({"status": "failed", "message": "Job interrupted by server restart", "error": "interrupted"})
-        save_state(state_file.parent.name, state)
+        job_id = state_file.parent.name
+        if state.get("status") == "cancelled":
+            reap_job_producer(job_id, state)
+            continue
+        if state.get("status") not in {"queued", "running"}:
+            continue
+        reap_job_producer(job_id, state)
+        waited = customer_wait_seconds(state)
+        update = {
+            "status": "failed",
+            "message": "Job interrupted by server restart",
+            "error": "interrupted",
+        }
+        if waited is not None:
+            update["elapsed_seconds"] = waited
+        state.update(update)
+        save_state(job_id, state)
 
 
 def latest_job() -> dict | None:
@@ -432,16 +489,18 @@ def run_job(job_id: str, spec: dict) -> dict:
             text=True,
             start_new_session=True,
         )
+        # Record the pid before identity polling so shutdown can still find it.
+        state["pid"] = process.pid
+        save_state(job_id, state)
         identity = None
         for _ in range(20):
             identity = producer_identity(process.pid)
             if identity:
                 break
             time.sleep(0.05)
-        state["pid"] = process.pid
         if identity and identity.get("pid_starttime") is not None:
             state["pid_starttime"] = identity["pid_starttime"]
-        save_state(job_id, state)
+            save_state(job_id, state)
         log_path = root / "deliver" / "produce.log"
         lines: list[str] = []
         assert process.stdout is not None
@@ -455,7 +514,10 @@ def run_job(job_id: str, spec: dict) -> dict:
                 state["progress"] = progress
                 state["stage"] = progress.get("stage")
                 state["percent"] = progress.get("percent")
-                state["elapsed_seconds"] = progress.get("elapsed_seconds")
+                # Keep customer wait separate from the producer timer.
+                waited = customer_wait_seconds(state)
+                if waited is not None:
+                    state["elapsed_seconds"] = waited
                 state["message"] = progress.get("message") or state["message"]
                 save_state(job_id, state)
         code = process.wait()

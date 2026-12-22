@@ -44,12 +44,16 @@ class RunnerGuardTests(unittest.TestCase):
         path.mkdir(parents=True, exist_ok=True)
         (path / "state.json").write_text(json.dumps(payload) + "\n", encoding="utf-8")
 
-    def _spawn_producer(self) -> subprocess.Popen:
+    def _spawn_producer(self, job_id: str | None = None) -> subprocess.Popen:
         script = self.root / "produce_commercial.py"
         script.write_text("import time\ntime.sleep(30)\n", encoding="utf-8")
+        env = os.environ.copy()
+        if job_id:
+            env["CRYSTAL30_JOB_ID"] = job_id
         child = subprocess.Popen(
             [sys.executable, str(script)],
             start_new_session=True,
+            env=env,
         )
         self.children.append(child)
         deadline = time.time() + 2
@@ -94,6 +98,7 @@ class RunnerGuardTests(unittest.TestCase):
                 "status": "running",
                 "pid": producer.pid,
                 "pid_starttime": identity["pid_starttime"],
+                "started_unix": int(time.time()) - 3,
             },
         )
         runner.recover_stale_jobs()
@@ -101,6 +106,7 @@ class RunnerGuardTests(unittest.TestCase):
         self.assertIsNotNone(producer.poll())
         state = json.loads((self.root / "orphan1" / "state.json").read_text(encoding="utf-8"))
         self.assertEqual(state["status"], "failed")
+        self.assertIn("elapsed_seconds", state)
 
     def test_second_lock_holder_is_rejected(self) -> None:
         runner.acquire_jobs_lock()
@@ -125,11 +131,39 @@ class RunnerGuardTests(unittest.TestCase):
         started = int(time.time()) - 4
         self._write_state(
             "cancel1",
-            {"job_id": "cancel1", "status": "running", "started_unix": started},
+            {
+                "job_id": "cancel1",
+                "status": "running",
+                "started_unix": started,
+                "elapsed_seconds": 1.2,
+            },
         )
         state = runner.request_cancel("cancel1")
         self.assertEqual(state["status"], "cancelled")
         self.assertGreaterEqual(state["elapsed_seconds"], 4)
+
+    def test_recovery_records_customer_wait(self) -> None:
+        started = int(time.time()) - 6
+        self._write_state(
+            "restart1",
+            {"job_id": "restart1", "status": "running", "started_unix": started},
+        )
+        runner.recover_stale_jobs()
+        state = json.loads((self.root / "restart1" / "state.json").read_text(encoding="utf-8"))
+        self.assertEqual(state["status"], "failed")
+        self.assertGreaterEqual(state["elapsed_seconds"], 6)
+
+    def test_cancel_stops_producer_before_pid_is_saved(self) -> None:
+        producer = self._spawn_producer("early1")
+        self._write_state(
+            "early1",
+            {"job_id": "early1", "status": "running", "started_unix": int(time.time())},
+        )
+        runner.request_cancel("early1")
+        producer.wait(timeout=5)
+        self.assertIsNotNone(producer.poll())
+        state = json.loads((self.root / "early1" / "state.json").read_text(encoding="utf-8"))
+        self.assertEqual(state["status"], "cancelled")
 
 
 if __name__ == "__main__":
