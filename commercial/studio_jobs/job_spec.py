@@ -19,7 +19,7 @@ SUPPORTED_PRODUCTS = {"personal", "business", "growth", "operations", "work", "s
 CAPABILITIES = {
     "existing_asset_commercial_30s": {
         "supported": True,
-        "reason": "Existing Crystal footage, local narration, and local lip sync.",
+        "reason": "Existing Crystal footage. Commercial narration and lip sync stay closed until rights are cleared.",
     },
     "commercial_60s": {
         "supported": False,

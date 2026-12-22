@@ -504,6 +504,11 @@ def run_job(job_id: str, spec: dict) -> dict:
     try:
         if cancelled(job_id):
             raise JobSpecError("cancelled")
+        from commercial.independent_worker.readiness import commercial_blockers
+
+        blockers = commercial_blockers()
+        if blockers:
+            raise JobSpecError("commercial production is not ready: " + "; ".join(blockers))
         prepare_job_assets(root)
         order_path = root / "order.json"
         write_json(order_path, spec)

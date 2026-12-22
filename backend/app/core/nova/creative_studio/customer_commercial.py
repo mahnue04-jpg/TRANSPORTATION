@@ -151,6 +151,17 @@ def production_lines(script: str) -> list[dict[str, Any]]:
     return rows
 
 
+def commercial_license_blockers() -> list[str]:
+    """Asset files alone never clear commercial narration or lip-sync rights."""
+    if str(REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT))
+    try:
+        from commercial.independent_worker.readiness import commercial_blockers
+    except ImportError:
+        return ["Commercial worker package is not installed"]
+    return commercial_blockers()
+
+
 def existing_asset_engine_available() -> bool:
     flag = os.environ.get("NOVA_CREATIVE_EXISTING_ASSET_COMMERCIAL", "1").strip().lower()
     if flag in {"0", "false", "no", "off"}:
@@ -163,11 +174,12 @@ def existing_asset_engine_available() -> bool:
         "on",
     }:
         return False
-    return (
+    assets_present = (
         (ASSET_ROOT / "recovered" / "motion-raw.mp4").is_file()
         and (ASSET_ROOT / "screens").is_dir()
         and WAV2LIP_CHECKPOINT.is_file()
     )
+    return assets_present and not commercial_license_blockers()
 
 
 def render_existing_asset_commercial(
@@ -177,6 +189,9 @@ def render_existing_asset_commercial(
     speech_rate: str,
     cta_url: str = "https://getamicor.com",
 ) -> dict[str, Any]:
+    blockers = commercial_license_blockers()
+    if blockers:
+        raise RuntimeError("commercial production is not ready: " + "; ".join(blockers))
     if str(REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(REPO_ROOT))
     from commercial.studio_jobs import runner

@@ -342,6 +342,21 @@ class CreativeStudioService(ShortDramaMixin):
         from app.core.nova.creative_studio.studio_checkout import checkout_readiness, public_pricing
 
         readiness = checkout_readiness()
+        from app.core.nova.creative_studio.customer_commercial import commercial_license_blockers
+
+        production_blockers = commercial_license_blockers()
+        local_production_blockers: list[str] = []
+        try:
+            import sys
+
+            repo_root = Path(__file__).resolve().parents[5]
+            if str(repo_root) not in sys.path:
+                sys.path.insert(0, str(repo_root))
+            from commercial.production.readiness import production_blockers as local_blockers
+
+            local_production_blockers = local_blockers()
+        except Exception:
+            local_production_blockers = ["Local production engine is not installed"]
         return {
             **creative_guardrails(),
             "providers": provider_statuses(),
@@ -350,7 +365,11 @@ class CreativeStudioService(ShortDramaMixin):
             "durations": list(DURATIONS),
             "image_aspects": list(IMAGE_ASPECTS),
             "studio_test_feature": {
-                "walking_commercial_ready": True,
+                "walking_commercial_ready": not production_blockers,
+                "commercial_production_ready": not production_blockers,
+                "commercial_blockers": production_blockers,
+                "local_production_ready": not local_production_blockers,
+                "local_production_blockers": local_production_blockers,
                 "pricing": public_pricing(),
                 "checkout": readiness,
                 "live_billing": bool(readiness.get("live_checkout_available")),
