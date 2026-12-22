@@ -7,7 +7,9 @@
   var projectRowsCache = [];
 
   function setActiveProjectId(value) {
-    activeProjectId = value || null;
+    var nextProjectId = value || null;
+    if (nextProjectId !== activeProjectId) latestCommercialAssetId = null;
+    activeProjectId = nextProjectId;
     if (activeProjectId) localStorage.setItem(activeProjectKey, activeProjectId);
     else localStorage.removeItem(activeProjectKey);
     updateActiveProjectLabel();
