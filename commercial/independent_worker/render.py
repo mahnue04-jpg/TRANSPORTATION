@@ -1,0 +1,62 @@
+"""Render a commercial job only after license and readiness gates pass."""
+
+from __future__ import annotations
+
+import hashlib
+import subprocess
+from pathlib import Path
+
+from commercial.independent_worker.readiness import commercial_blockers
+from commercial.independent_worker.store import JobStore
+
+
+class CommercialRenderError(RuntimeError):
+    pass
+
+
+def render_commercial_job(job: dict, store: JobStore) -> dict:
+    blockers = commercial_blockers()
+    if blockers:
+        raise CommercialRenderError("commercial production is not ready: " + "; ".join(blockers))
+    payload = job.get("payload") or {}
+    script = str(payload.get("script") or "").strip()
+    if not script:
+        raise CommercialRenderError("approved script is required")
+    from app.core.nova.creative_studio.customer_commercial import render_existing_asset_commercial
+
+    produced = render_existing_asset_commercial(
+        project_id=str(payload.get("project_id") or job["job_id"]),
+        script=script,
+        speech_rate=str(payload.get("speech_rate") or "natural"),
+        cta_url=str(payload.get("cta_url") or "https://getamicor.com"),
+    )
+    commercial = Path(str(produced["commercial"]))
+    if not commercial.is_file() or commercial.stat().st_size <= 0:
+        raise CommercialRenderError("renderer did not produce a media file")
+    probe = subprocess.check_output(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(commercial)],
+        text=True,
+    ).strip()
+    audio = subprocess.check_output(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-select_streams",
+            "a:0",
+            "-show_entries",
+            "stream=codec_type",
+            "-of",
+            "default=nw=1:nk=1",
+            str(commercial),
+        ],
+        text=True,
+    ).strip()
+    duration = float(probe)
+    if audio != "audio" or not 28.0 <= duration <= 32.0:
+        raise CommercialRenderError("rendered file failed 30s audio validation")
+    data = commercial.read_bytes()
+    artifact = store.artifact_path(job["job_id"])
+    artifact.parent.mkdir(parents=True, exist_ok=True)
+    artifact.write_bytes(data)
+    return {"sha256": hashlib.sha256(data).hexdigest(), "duration_seconds": duration, "path": str(artifact)}

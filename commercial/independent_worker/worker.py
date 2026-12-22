@@ -1,0 +1,112 @@
+"""Outbound worker. Polls the localhost controller and writes synthetic fixtures only."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from commercial.independent_worker.readiness import commercial_blockers
+from commercial.independent_worker.store import JobStore
+
+
+class WorkerError(RuntimeError):
+    pass
+
+
+def _request(url: str, token: str, method: str = "GET", payload: dict | None = None, worker_id: str = "worker-1") -> dict:
+    data = None if payload is None else json.dumps(payload).encode()
+    request = urllib.request.Request(url, data=data, method=method)
+    request.add_header("Authorization", f"Bearer {token}")
+    request.add_header("X-Worker-Id", worker_id)
+    if data is not None:
+        request.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return json.loads(response.read().decode())
+    except urllib.error.HTTPError as exc:
+        raise WorkerError(f"controller returned {exc.code}") from exc
+
+
+def process_once(base_url: str, token: str, store: JobStore, worker_id: str = "worker-1") -> dict | None:
+    polled = _request(base_url.rstrip("/") + "/worker/poll", token, worker_id=worker_id)
+    job = polled.get("job")
+    if not job:
+        return None
+    if job.get("cancel_requested"):
+        return _request(
+            base_url.rstrip("/") + "/worker/complete",
+            token,
+            method="POST",
+            payload={"job_id": job["job_id"], "status": "cancelled", "error": "cancelled", "attempts": job.get("attempts")},
+            worker_id=worker_id,
+        )
+    if job.get("kind") == "commercial_30s":
+        blockers = commercial_blockers()
+        if not blockers:
+            from commercial.independent_worker.render import render_commercial_job
+
+            try:
+                rendered = render_commercial_job(job, store)
+            except Exception as exc:
+                return _request(
+                    base_url.rstrip("/") + "/worker/complete",
+                    token,
+                    method="POST",
+                    payload={
+                        "job_id": job["job_id"],
+                        "status": "failed",
+                        "error": str(exc)[:500],
+                        "attempts": job.get("attempts"),
+                    },
+                    worker_id=worker_id,
+                )
+            return _request(
+                base_url.rstrip("/") + "/worker/complete",
+                token,
+                method="POST",
+                payload={
+                    "job_id": job["job_id"],
+                    "status": "complete",
+                    "artifact_sha256": rendered["sha256"],
+                    "attempts": job.get("attempts"),
+                },
+                worker_id=worker_id,
+            )
+        return _request(
+            base_url.rstrip("/") + "/worker/complete",
+            token,
+            method="POST",
+            payload={
+                "job_id": job["job_id"],
+                "status": "failed",
+                "error": "commercial production is not ready: " + "; ".join(blockers),
+                "attempts": job.get("attempts"),
+            },
+            worker_id=worker_id,
+        )
+    if job.get("kind") != "synthetic_fixture":
+        return _request(
+            base_url.rstrip("/") + "/worker/complete",
+            token,
+            method="POST",
+            payload={"job_id": job["job_id"], "status": "failed", "error": "unsupported job kind", "attempts": job.get("attempts")},
+            worker_id=worker_id,
+        )
+    artifact = store.artifact_path(job["job_id"])
+    artifact.parent.mkdir(parents=True, exist_ok=True)
+    body = json.dumps(
+        {"fixture": True, "job_id": job["job_id"], "tenant_id": job["tenant_id"], "payload": job.get("payload") or {}},
+        sort_keys=True,
+    ).encode()
+    artifact.write_bytes(body)
+    digest = hashlib.sha256(body).hexdigest()
+    return _request(
+        base_url.rstrip("/") + "/worker/complete",
+        token,
+        method="POST",
+        payload={"job_id": job["job_id"], "status": "complete", "artifact_sha256": digest, "attempts": job.get("attempts")},
+        worker_id=worker_id,
+    )

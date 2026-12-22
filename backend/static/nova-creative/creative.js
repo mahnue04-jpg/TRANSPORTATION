@@ -799,12 +799,12 @@
       var feature = guards.studio_test_feature || {};
       var checkout = feature.checkout || {};
       var pricing = feature.pricing || {};
-      var walkReady = feature.walking_commercial_ready ? "Ready" : "Not ready";
+      var walkReady = feature.commercial_production_ready ? "Ready" : "Not ready";
       var mode = String(checkout.payment_mode || guards.STUDIO_CHECKOUT_TEST_MODE || "unconfigured");
       var price = Number(pricing.customer_price_usd || guards.STUDIO_CUSTOMER_PRICE_USD || 0).toFixed(2);
       var ceiling = Number(pricing.internal_render_cost_ceiling_usd || guards.STUDIO_RENDER_COST_CEILING_USD || 0).toFixed(2);
       ready.innerHTML =
-        "<div class=\"item\"><strong>Walking commercial:</strong> " + escapeHtml(walkReady) + "</div>" +
+        "<div class=\"item\"><strong>Commercial production:</strong> " + escapeHtml(walkReady) + "</div>" +
         "<div class=\"item\"><strong>Checkout:</strong> " + escapeHtml(mode) +
         (checkout.real_test_checkout_available ? " · Stripe TEST connected" : "") + "</div>" +
         "<div class=\"item\"><strong>Customer price:</strong> $" + escapeHtml(price) +

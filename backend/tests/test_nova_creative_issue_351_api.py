@@ -52,7 +52,9 @@ def test_guardrails_expose_studio_test_feature(monkeypatch):
         body = response.json()
         assert body["WALKING_COMMERCIAL_TEST_READY"] is True
         assert body["LIVE_STRIPE_BLOCKED"] is True
-        assert body["studio_test_feature"]["walking_commercial_ready"] is True
+        assert body["studio_test_feature"]["walking_commercial_ready"] is False
+        assert body["studio_test_feature"]["commercial_production_ready"] is False
+        assert body["studio_test_feature"]["commercial_blockers"]
         assert body["studio_test_feature"]["live_billing"] is False
         assert body["studio_test_feature"]["pricing"]["customer_price_usd"] == 49.0
     finally:
