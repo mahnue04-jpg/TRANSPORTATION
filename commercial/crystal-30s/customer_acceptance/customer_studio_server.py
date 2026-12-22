@@ -28,8 +28,11 @@ from commercial.studio_jobs.job_spec import CAPABILITIES, JobSpecError, validate
 from commercial.studio_jobs.runner import (
     JOBS_ROOT,
     capability_report,
+    active_disk_job,
     job_dir,
+    latest_job,
     load_state,
+    recover_stale_jobs,
     request_cancel,
     run_job,
     save_state,
@@ -364,6 +367,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/capabilities":
             self._json(200, capability_report())
             return
+        if path == "/api/jobs/latest":
+            state = latest_job()
+            if not state:
+                self._json(404, {"error": "no jobs"})
+                return
+            self._json(200, state)
+            return
         if path.startswith("/api/jobs/"):
             job_id = path.rsplit("/", 1)[-1]
             state = load_state(job_id)
@@ -437,8 +447,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path.startswith("/api/jobs/") and path.endswith("/cancel"):
             job_id = path.split("/")[3]
-            if not load_state(job_id):
+            state = load_state(job_id)
+            if not state:
                 self._json(404, {"error": "job not found"})
+                return
+            if state.get("status") in {"complete", "failed", "cancelled"}:
+                self._json(409, {"error": "job already finished", "job": state})
                 return
             self._json(200, request_cancel(job_id))
             return
@@ -450,7 +464,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             job_id = uuid.uuid4().hex[:12]
             with _lock:
-                if any(job.get("status") in {"queued", "running"} for job in _jobs.values()):
+                if any(job.get("status") in {"queued", "running"} for job in _jobs.values()) or active_disk_job():
                     self._json(409, {"error": "another job is already producing"})
                     return
                 _jobs[job_id] = {"job_id": job_id, "status": "queued", "spec": spec}
@@ -511,6 +525,7 @@ def _run_general_job(job_id: str, spec: dict) -> None:
 def main() -> None:
     ROOT.mkdir(parents=True, exist_ok=True)
     (ROOT / "deliver").mkdir(parents=True, exist_ok=True)
+    recover_stale_jobs()
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     print(json.dumps({"listening": f"http://{HOST}:{PORT}", "root": str(ROOT)}, indent=2), flush=True)
     server.serve_forever()

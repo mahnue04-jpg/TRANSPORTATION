@@ -11,9 +11,13 @@ import hashlib
 import json
 import os
 import shutil
+import signal
 import subprocess
 import time
+import wave
 from pathlib import Path
+
+import numpy as np
 
 from commercial.studio_jobs.job_spec import CAPABILITIES, JobSpecError, validate_job_spec
 
@@ -63,6 +67,14 @@ def load_state(job_id: str) -> dict | None:
 
 def save_state(job_id: str, payload: dict) -> None:
     payload = dict(payload)
+    existing = load_state(job_id)
+    # A cancel write must stay terminal. Later progress saves cannot revive it.
+    if (
+        existing
+        and existing.get("status") == "cancelled"
+        and payload.get("status") != "cancelled"
+    ):
+        return
     payload["job_id"] = job_id
     payload["updated_unix"] = int(time.time())
     write_json(state_path(job_id), payload)
@@ -125,22 +137,40 @@ def synthesize_voice(lines: list[dict], voice_dir: Path) -> None:
         )
 
 
-def wav_seconds(path: Path) -> float:
-    import wave
+COMMERCIAL_SECONDS = 30.041667
 
+
+def speech_seconds(path: Path) -> float:
+    """Match compositor trimming so silence does not force a repack."""
     with wave.open(str(path), "rb") as handle:
-        return handle.getnframes() / float(handle.getframerate())
+        sr = handle.getframerate()
+        channels = handle.getnchannels()
+        samples = np.frombuffer(handle.readframes(handle.getnframes()), dtype=np.int16)
+    if channels > 1:
+        samples = samples.reshape(-1, channels)[:, 0]
+    win = max(1, int(0.02 * sr))
+    usable = len(samples) - (len(samples) % win)
+    if usable <= 0:
+        raise JobSpecError(f"no speech in {path}")
+    rms = np.sqrt(np.mean(samples[:usable].reshape(-1, win).astype(np.float32) ** 2, axis=1))
+    voiced = np.where(rms > 180)[0]
+    if len(voiced) == 0:
+        raise JobSpecError(f"no speech in {path}")
+    pad = int(0.04 * sr)
+    start = max(0, int(voiced[0] * win) - pad)
+    end = min(len(samples), int((voiced[-1] + 1) * win) + pad)
+    return (end - start) / float(sr)
 
 
 def fit_line_starts(lines: list[dict], voice_dir: Path) -> list[dict]:
-    """Keep requested starts when speech fits. Otherwise pack the different script into 30s."""
+    """Keep requested starts when trimmed speech fits. Otherwise pack into the commercial."""
     ordered = [dict(row) for row in sorted(lines, key=lambda row: float(row["start"]))]
-    durations = {row["name"]: wav_seconds(voice_dir / f"{row['name']}.wav") for row in ordered}
+    durations = {row["name"]: speech_seconds(voice_dir / f"{row['name']}.wav") for row in ordered}
     fits = True
     for index, row in enumerate(ordered):
         end = float(row["start"]) + durations[row["name"]]
-        limit = float(ordered[index + 1]["start"]) if index + 1 < len(ordered) else 30.04
-        if end > limit + 0.05:
+        limit = float(ordered[index + 1]["start"]) if index + 1 < len(ordered) else COMMERCIAL_SECONDS
+        if end > limit:
             fits = False
             break
     if fits:
@@ -151,7 +181,7 @@ def fit_line_starts(lines: list[dict], voice_dir: Path) -> list[dict]:
         row["start"] = round(cursor, 2)
         cursor += durations[row["name"]] + 0.12
         packed.append(row)
-    if cursor - 0.12 > 30.04:
+    if cursor - 0.12 > COMMERCIAL_SECONDS:
         raise JobSpecError("script speech does not fit in 30 seconds")
     return packed
 
@@ -160,18 +190,77 @@ def cancelled(job_id: str) -> bool:
     return cancel_path(job_id).exists()
 
 
+def kill_job_tree(pid: int) -> None:
+    try:
+        os.killpg(pid, signal.SIGTERM)
+    except OSError:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+
+
 def request_cancel(job_id: str) -> dict:
     state = load_state(job_id) or {"job_id": job_id}
+    if state.get("status") in {"complete", "failed", "cancelled"}:
+        return state
+    cancel_path(job_id).parent.mkdir(parents=True, exist_ok=True)
     cancel_path(job_id).write_text("cancel\n", encoding="utf-8")
     pid = state.get("pid")
     if isinstance(pid, int) and pid > 1:
-        try:
-            os.kill(pid, 15)
-        except OSError:
-            pass
+        kill_job_tree(pid)
     state.update({"status": "cancelled", "message": "Cancellation requested"})
     save_state(job_id, state)
     return state
+
+
+def pid_alive(pid: object) -> bool:
+    if not isinstance(pid, int) or pid <= 1:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def recover_stale_jobs() -> None:
+    JOBS_ROOT.mkdir(parents=True, exist_ok=True)
+    for state_file in JOBS_ROOT.glob("*/state.json"):
+        state = read_json(state_file)
+        if not state or state.get("status") not in {"queued", "running"}:
+            continue
+        pid = state.get("pid")
+        if pid_alive(pid):
+            kill_job_tree(int(pid))
+        state.update({"status": "failed", "message": "Job interrupted by server restart", "error": "interrupted"})
+        save_state(state_file.parent.name, state)
+
+
+def latest_job() -> dict | None:
+    newest = None
+    newest_mtime = -1.0
+    if not JOBS_ROOT.exists():
+        return None
+    for state_file in JOBS_ROOT.glob("*/state.json"):
+        state = read_json(state_file)
+        if not state or state.get("status") != "complete":
+            continue
+        mtime = state_file.stat().st_mtime
+        if mtime >= newest_mtime:
+            newest = state
+            newest_mtime = mtime
+    return newest
+
+
+def active_disk_job() -> bool:
+    if not JOBS_ROOT.exists():
+        return False
+    for state_file in JOBS_ROOT.glob("*/state.json"):
+        state = read_json(state_file)
+        if state and state.get("status") in {"queued", "running"} and pid_alive(state.get("pid")):
+            return True
+    return False
 
 
 def sha256(path: Path) -> str:
@@ -226,6 +315,7 @@ def run_job(job_id: str, spec: dict) -> dict:
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
+            start_new_session=True,
         )
         state["pid"] = process.pid
         save_state(job_id, state)
@@ -235,11 +325,14 @@ def run_job(job_id: str, spec: dict) -> dict:
         for line in process.stdout:
             lines.append(line)
             if cancelled(job_id):
-                process.terminate()
+                kill_job_tree(process.pid)
                 raise JobSpecError("cancelled")
             progress = read_json(root / "deliver" / "production-progress.json")
             if progress:
                 state["progress"] = progress
+                state["stage"] = progress.get("stage")
+                state["percent"] = progress.get("percent")
+                state["elapsed_seconds"] = progress.get("elapsed_seconds")
                 state["message"] = progress.get("message") or state["message"]
                 save_state(job_id, state)
         code = process.wait()

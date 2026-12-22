@@ -188,12 +188,14 @@ Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
     async function refreshProgress() {
       const seq = ++progressSeq;
       try {
-        const endpoint = currentOrderId ? ("/api/jobs/" + currentOrderId) : "/api/capabilities";
+        const endpoint = currentOrderId
+          ? ("/api/jobs/" + currentOrderId)
+          : (isReviewPage ? "/api/jobs/latest" : "/api/capabilities");
         const response = await fetch(endpoint, { cache: "no-store" });
         if (!response.ok) return;
         const state = await response.json();
         if (seq !== progressSeq) return;
-        if (!currentOrderId) {
+        if (!currentOrderId && !isReviewPage) {
           progressEl.textContent = JSON.stringify(state, null, 2);
           return;
         }
@@ -202,18 +204,21 @@ Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
           progressMarks.push({ at_ms: now, state });
           lastProgressAt = now;
         }
-        const elapsed = submittedAt ? ((now - submittedAt) / 1000).toFixed(1) : (state.elapsed_seconds || 0);
+        const progress = state.progress || {};
+        if (!submittedAt && state.started_unix) submittedAt = Number(state.started_unix) * 1000;
+        const elapsed = submittedAt ? ((now - submittedAt) / 1000).toFixed(1) : (state.elapsed_seconds || progress.elapsed_seconds || 0);
         progressEl.textContent = JSON.stringify({
           status: state.status || state.job?.status,
-          stage: state.stage || state.job?.status,
-          percent: state.percent,
+          stage: state.stage || progress.stage || state.status,
+          percent: state.percent ?? progress.percent,
           message: state.message || state.job?.error || "Working",
-          elapsed_seconds: state.elapsed_seconds,
+          elapsed_seconds: state.elapsed_seconds || progress.elapsed_seconds,
           customer_wait_seconds: Number(elapsed),
         }, null, 2);
         waitEl.textContent = `Customer wait: ${elapsed}s`;
         const job = state.job_id ? state : (state.job || {});
         const reviewLatest = isReviewPage && !currentOrderId;
+        const jobKey = job.job_id || job.order_id;
         const trackingThisJob = reviewLatest || (currentOrderId && (currentOrderId === job.job_id || currentOrderId === job.order_id));
         if (trackingThisJob && (job.status === "queued" || job.status === "running")) {
           if (player.getAttribute("data-order") && player.getAttribute("data-order") !== (job.job_id || job.order_id)) {
@@ -226,7 +231,7 @@ Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
         // A submitted order is shown only when the job id matches. The review
         // page may show the latest completed or failed job only when this tab
         // has not submitted an order of its own.
-        const activeOrderId = currentOrderId || (reviewLatest ? job.order_id : null);
+        const activeOrderId = currentOrderId || (reviewLatest ? jobKey : null);
         if (currentOrderId && job.job_id && job.job_id !== currentOrderId && (job.status === "complete" || job.status === "failed")) {
           player.removeAttribute("src");
           player.removeAttribute("data-order");
@@ -247,6 +252,12 @@ Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
         }
         if (activeOrderId && (job.job_id === activeOrderId || job.order_id === activeOrderId) && job.status === "failed") {
           delivery.textContent = job.error || "Production failed.";
+          delivery.classList.remove("ok");
+        }
+        if (activeOrderId && (job.job_id === activeOrderId || job.order_id === activeOrderId) && job.status === "cancelled") {
+          player.removeAttribute("src");
+          player.removeAttribute("data-order");
+          delivery.textContent = "Job cancelled.";
           delivery.classList.remove("ok");
         }
       } catch (error) {
