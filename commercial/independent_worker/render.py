@@ -37,7 +37,8 @@ def render_production_job(job: dict, store: JobStore) -> dict:
         script=script,
         voice=str(payload.get("voice") or "female"),
         speech_rate=str(payload.get("speech_rate") or "natural"),
-        presenter=str(payload.get("presenter") or "original-avery"),
+        presenter=str(payload.get("presenter") or "realistic-human"),
+        style=str(payload.get("style") or "realistic_human"),
         pronunciations=payload.get("pronunciations") if isinstance(payload.get("pronunciations"), dict) else None,
         cta_url=str(payload.get("cta_url") or "https://getamicor.com"),
     )

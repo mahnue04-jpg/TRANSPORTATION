@@ -8,6 +8,8 @@ from pathlib import Path
 
 from commercial.production.assets import verify_product_assets
 from commercial.production.narration import narration_blockers
+from commercial.production.presenter_rights import cleared_presenter_blockers
+from commercial.production.styles import DEFAULT_STYLE
 from commercial.production.tools import ensure_tool_path
 
 
@@ -20,9 +22,9 @@ def production_blockers() -> list[str]:
     blockers.extend(verify_product_assets())
     if shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None:
         blockers.append("ffmpeg and ffprobe are required")
-    # Avery is authorized for internal production. Customer-facing approval stays separate.
-    if os.environ.get("AMICOR_INTERNAL_PRESENTER", "avery").strip().lower() != "avery":
-        blockers.append("Internal production presenter must be Avery")
+    # Customer commercials default to a realistic human presenter.
+    # Avery remains an internal preview and is not a public-release presenter.
+    blockers.extend(cleared_presenter_blockers(DEFAULT_STYLE))
     if _output_free_bytes() < 1_000_000_000:
         blockers.append("Production output volume has less than 1 GB free disk")
     return blockers

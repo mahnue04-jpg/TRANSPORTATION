@@ -94,6 +94,8 @@ def test_engine_renders_playable_short_commercial(tmp_path):
         size=(360, 640),
         synthesizer=_tone_synth,
         require_ready=False,
+        style="internal_avery",
+        presenter="original-avery",
     )
     commercial = Path(summary["commercial"])
     assert commercial.is_file()
@@ -103,7 +105,38 @@ def test_engine_renders_playable_short_commercial(tmp_path):
     assert summary["crystal_footage_used"] is False
     assert summary["edge_tts_used"] is False
     assert summary["presenter"] == PRESENTER_ID
+    assert summary["style"] == "internal_avery"
+    assert summary["public_release_approved"] is False
     assert summary["cta_url"] == "https://getamicor.com"
+
+
+def test_realistic_commercial_refuses_uncleared_presenter(tmp_path):
+    from commercial.production.engine import ProductionError, render_production
+    from commercial.production.styles import DEFAULT_STYLE, STYLES
+
+    assert DEFAULT_STYLE == "realistic_human"
+    assert STYLES["internal_avery"]["customer_default"] is False
+    try:
+        render_production(
+            job_dir=tmp_path / "realistic",
+            script="Meet AMICOR.",
+            require_ready=False,
+            synthesizer=_tone_synth,
+        )
+        raise AssertionError("realistic commercial rendered without a cleared presenter")
+    except ProductionError as exc:
+        assert "commercially cleared" in str(exc)
+
+
+def test_professional_stage_uses_a_large_product_display():
+    from commercial.production.compose import render_stage_frame
+
+    lines = [{"name": "line1", "text": "Meet AMICOR.", "start": 0.0, "duration": 1.0, "product": "personal"}]
+    frame = render_stage_frame(lines, 0.2, 4.0, (360, 640), style_label="Realistic human commercial")
+    assert frame.size == (360, 640)
+    # The display occupies the upper band and is wider than the earlier side panel.
+    sample = frame.crop((30, 70, 330, 300))
+    assert sample.getextrema()[0][1] > 40
 
 
 def test_worker_refuses_production_until_dependencies_are_verified(tmp_path, monkeypatch):

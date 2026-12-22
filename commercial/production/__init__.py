@@ -1,5 +1,5 @@
 """Local Creative Studio production engine.
 
-Commercial customer delivery stays closed until narration models are installed
-with authorization, the original presenter is approved, and the worker is verified.
+Customer commercials default to a realistic human presenter and stay closed
+until that presenter is commercially cleared. Avery is an internal preview only.
 """

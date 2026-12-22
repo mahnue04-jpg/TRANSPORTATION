@@ -84,7 +84,8 @@ def render_production(
     script: str,
     voice: str = "female",
     speech_rate: str = "natural",
-    presenter: str = PRESENTER_ID,
+    presenter: str = "realistic-human",
+    style: str = "realistic_human",
     products: list[str] | None = None,
     pronunciations: dict[str, str] | None = None,
     cta_url: str = "https://getamicor.com",
@@ -94,8 +95,21 @@ def render_production(
     synthesizer: Synthesizer | None = None,
     require_ready: bool = True,
 ) -> dict:
-    if presenter != PRESENTER_ID:
-        raise ProductionError("only the original Avery presenter is available on this engine")
+    from commercial.production.presenter_rights import cleared_presenter_blockers
+    from commercial.production.styles import STYLES, StyleError, normalize_style, style_for_presenter
+
+    try:
+        if presenter and presenter not in {"realistic-human", "realistic_human"}:
+            selected_style = style_for_presenter(presenter)
+        else:
+            selected_style = normalize_style(style)
+    except StyleError as exc:
+        raise ProductionError(str(exc)) from exc
+    rights_blockers = cleared_presenter_blockers(selected_style)
+    if rights_blockers:
+        raise ProductionError("; ".join(rights_blockers))
+    if selected_style == "internal_avery" and presenter not in {PRESENTER_ID, "original-avery", "avery", "internal-avery", ""}:
+        raise ProductionError("internal preview presenter must be Avery")
     if cta_url != "https://getamicor.com":
         raise ProductionError("CTA must be https://getamicor.com")
     selected = list(products or PRODUCT_ORDER)
@@ -161,7 +175,7 @@ def render_production(
             product = product_for_moment(lines, moment)
             if product not in shown:
                 shown.append(product)
-            yield render_frame(lines, timelines, moment, duration_seconds, size)
+            yield render_frame(lines, timelines, moment, duration_seconds, size, style=selected_style)
 
     encode_commercial(frames(), mixed, commercial, fps, size)
     validation = validate_commercial(commercial, duration=duration_seconds, products=shown)
@@ -169,7 +183,9 @@ def render_production(
     summary = {
         "commercial": str(commercial),
         "sha256": digest,
-        "presenter": PRESENTER_ID,
+        "presenter": STYLES[selected_style]["presenter"],
+        "style": selected_style,
+        "public_release_approved": False,
         "voice": voice,
         "speech_rate": speech_rate,
         "cta_url": cta_url,

@@ -94,7 +94,56 @@ def product_for_moment(lines: list[dict], moment: float) -> str:
     return PRODUCT_ORDER[index]
 
 
-def render_frame(lines: list[dict], timelines: dict[str, list], moment: float, duration: float, size: tuple[int, int]) -> Image.Image:
+def render_stage_frame(
+    lines: list[dict],
+    moment: float,
+    duration: float,
+    size: tuple[int, int],
+    *,
+    style_label: str,
+) -> Image.Image:
+    from commercial.production.stage import (
+        draw_caption,
+        draw_closing_brand,
+        draw_display,
+        draw_platform,
+        fitted_display_height,
+        presenter_hold,
+        studio_background,
+    )
+
+    width, height = size
+    frame = studio_background(size)
+    product = product_for_moment(lines, moment)
+    display_left = int(width * 0.05)
+    display_right = int(width * 0.95)
+    display_top = int(height * 0.055)
+    display_bottom = min(int(height * 0.60), display_top + fitted_display_height(product, display_right - display_left))
+    display = (display_left, display_top, display_right, display_bottom)
+    draw_display(frame, product, display)
+    platform_top = display[3] + int(height * 0.02)
+    draw_platform(frame, top=platform_top)
+    presenter_hold(frame, style_label, top=platform_top + int(height * 0.06))
+    line = active_line(lines, moment)
+    if moment >= duration - 3.2:
+        draw_closing_brand(frame)
+    else:
+        draw_caption(frame, str(line.get("text") or ""))
+    return frame
+
+
+def render_frame(
+    lines: list[dict],
+    timelines: dict[str, list],
+    moment: float,
+    duration: float,
+    size: tuple[int, int],
+    style: str = "internal_avery",
+) -> Image.Image:
+    if style != "internal_avery":
+        from commercial.production.styles import STYLES
+
+        return render_stage_frame(lines, moment, duration, size, style_label=STYLES[style]["label"])
     width, height = size
     scale = width / WIDTH
     frame = Image.new("RGB", size, (10, 22, 38))
