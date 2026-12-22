@@ -1,0 +1,186 @@
+{
+  "output": "/tmp/studio-jobs/10e30c8ce86e/work/composited-silent.mp4",
+  "duration_seconds": 30.041667,
+  "frames": 721,
+  "fps": 24.0,
+  "paid_generation": false,
+  "skip_final": true,
+  "reused_silent_composite": false,
+  "displays": {
+    "A": [
+      39,
+      162,
+      204,
+      489
+    ],
+    "B": [
+      517,
+      162,
+      682,
+      489
+    ],
+    "C": [
+      225,
+      90,
+      496,
+      239
+    ]
+  },
+  "durations": {
+    "intro": 1.62,
+    "personal": 2.36,
+    "business": 1.88,
+    "growth": 2.04,
+    "operations": 2.36,
+    "work": 2.12,
+    "studio": 2.34,
+    "close": 2.6
+  },
+  "speech": {
+    "written_words": 40,
+    "spoken_words": 43,
+    "voiced_seconds": 16.68,
+    "written_wpm": 143.9,
+    "spoken_wpm": 154.7,
+    "lines": [
+      {
+        "name": "intro",
+        "start": 0.12,
+        "caption": "AMICOR, hello.",
+        "voiced_seconds": 1.54,
+        "written_words": 2,
+        "spoken_words": 2,
+        "written_wpm": 77.9,
+        "spoken_wpm": 77.9
+      },
+      {
+        "name": "personal",
+        "start": 2.86,
+        "caption": "VoiceLedger Pro Personal records mileage.",
+        "voiced_seconds": 2.28,
+        "written_words": 5,
+        "spoken_words": 5,
+        "written_wpm": 131.6,
+        "spoken_wpm": 131.6
+      },
+      {
+        "name": "business",
+        "start": 6.31,
+        "caption": "Keep company books ready for review.",
+        "voiced_seconds": 1.8,
+        "written_words": 6,
+        "spoken_words": 6,
+        "written_wpm": 200.0,
+        "spoken_wpm": 200.0
+      },
+      {
+        "name": "growth",
+        "start": 9.31,
+        "caption": "Growth Agent drafts a local campaign.",
+        "voiced_seconds": 1.96,
+        "written_words": 6,
+        "spoken_words": 6,
+        "written_wpm": 183.7,
+        "spoken_wpm": 183.7
+      },
+      {
+        "name": "operations",
+        "start": 12.46,
+        "caption": "Operations Agent lists the next tasks.",
+        "voiced_seconds": 2.28,
+        "written_words": 6,
+        "spoken_words": 6,
+        "written_wpm": 157.9,
+        "spoken_wpm": 157.9
+      },
+      {
+        "name": "work",
+        "start": 15.96,
+        "caption": "Work and Revenue follows opportunities.",
+        "voiced_seconds": 2.04,
+        "written_words": 5,
+        "spoken_words": 5,
+        "written_wpm": 147.1,
+        "spoken_wpm": 147.1
+      },
+      {
+        "name": "studio",
+        "start": 19.2,
+        "caption": "Creative Studio keeps each job isolated.",
+        "voiced_seconds": 2.26,
+        "written_words": 6,
+        "spoken_words": 6,
+        "written_wpm": 159.3,
+        "spoken_wpm": 159.3
+      },
+      {
+        "name": "close",
+        "start": 22.66,
+        "caption": "Visit getamicor.com to continue.",
+        "voiced_seconds": 2.52,
+        "written_words": 4,
+        "spoken_words": 7,
+        "written_wpm": 95.2,
+        "spoken_wpm": 166.7
+      }
+    ],
+    "pronunciation": {
+      "AMICOR": "AH-mih-kor",
+      "getamicor.com": "get AH-mih-kor dot com"
+    }
+  },
+  "products_seen": [
+    "growth",
+    "logo",
+    "personal",
+    "studio"
+  ],
+  "overlap_frames": [],
+  "overlap_frame_count": 0,
+  "shift_min": 0,
+  "shift_max": 103,
+  "scale_min": 0.75,
+  "lines": [
+    {
+      "name": "intro",
+      "start": 0.12,
+      "text": "AMICOR, hello."
+    },
+    {
+      "name": "personal",
+      "start": 2.86,
+      "text": "VoiceLedger Pro Personal records mileage."
+    },
+    {
+      "name": "business",
+      "start": 6.31,
+      "text": "Keep company books ready for review."
+    },
+    {
+      "name": "growth",
+      "start": 9.31,
+      "text": "Growth Agent drafts a local campaign."
+    },
+    {
+      "name": "operations",
+      "start": 12.46,
+      "text": "Operations Agent lists the next tasks."
+    },
+    {
+      "name": "work",
+      "start": 15.96,
+      "text": "Work and Revenue follows opportunities."
+    },
+    {
+      "name": "studio",
+      "start": 19.2,
+      "text": "Creative Studio keeps each job isolated."
+    },
+    {
+      "name": "close",
+      "start": 22.66,
+      "text": "Visit getamicor.com to continue."
+    }
+  ],
+  "label_strip_version": "label-strip-v1"
+}

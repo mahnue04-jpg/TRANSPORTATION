@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AMICOR Creative Studio · Customer 30s order (isolated test)</title>
+  <title>AMICOR Creative Studio · Isolated job interface</title>
   <style>
     :root {
       --bg: #071018;
@@ -66,7 +66,18 @@
   <main>
     <p class="note">Isolated customer-acceptance environment · Release STOP · No paid generation · No Cursor required</p>
     <h1 class="brand">AMICOR</h1>
-    <p class="kicker">Creative Studio customer order · existing Crystal footage · 30-second commercial</p>
+    <p class="kicker">Creative Studio isolated job interface. Only existing-asset 30-second production is enabled. This is not general product readiness for 60s, drama, cartoon, or film.</p>
+    <section>
+      <h2>Job kind</h2>
+      <label for="job-kind">Capability</label>
+      <select id="job-kind">
+        <option value="existing_asset_commercial_30s">Existing-asset 30-second commercial</option>
+        <option value="commercial_60s">60-second commercial (held)</option>
+        <option value="drama">Drama (not enabled)</option>
+        <option value="cartoon">Cartoon (not enabled)</option>
+        <option value="film">Film (not enabled)</option>
+      </select>
+    </section>
 
     <section>
       <h2>1. Select products</h2>
@@ -105,7 +116,8 @@ Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
       <input id="cta" type="text" value="https://getamicor.com">
       <div class="actions">
         <button id="submit" type="button">Request 30-second commercial</button>
-        <button id="revision" class="secondary" type="button">Load revision sample</button>
+        <button id="cancel" class="secondary" type="button">Cancel job</button>
+        <button id="revision" class="secondary" type="button">Load different script sample</button>
       </div>
     </section>
 
@@ -176,10 +188,15 @@ Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
     async function refreshProgress() {
       const seq = ++progressSeq;
       try {
-        const response = await fetch("/api/progress", { cache: "no-store" });
+        const endpoint = currentOrderId ? ("/api/jobs/" + currentOrderId) : "/api/capabilities";
+        const response = await fetch(endpoint, { cache: "no-store" });
         if (!response.ok) return;
         const state = await response.json();
         if (seq !== progressSeq) return;
+        if (!currentOrderId) {
+          progressEl.textContent = JSON.stringify(state, null, 2);
+          return;
+        }
         const now = Date.now();
         if (!lastProgressAt || now - lastProgressAt >= 14000) {
           progressMarks.push({ at_ms: now, state });
@@ -195,11 +212,11 @@ Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
           customer_wait_seconds: Number(elapsed),
         }, null, 2);
         waitEl.textContent = `Customer wait: ${elapsed}s`;
-        const job = state.job || {};
+        const job = state.job_id ? state : (state.job || {});
         const reviewLatest = isReviewPage && !currentOrderId;
-        const trackingThisJob = reviewLatest || (currentOrderId && currentOrderId === job.order_id);
+        const trackingThisJob = reviewLatest || (currentOrderId && (currentOrderId === job.job_id || currentOrderId === job.order_id));
         if (trackingThisJob && (job.status === "queued" || job.status === "running")) {
-          if (player.getAttribute("data-order") && player.getAttribute("data-order") !== job.order_id) {
+          if (player.getAttribute("data-order") && player.getAttribute("data-order") !== (job.job_id || job.order_id)) {
             player.removeAttribute("src");
             player.removeAttribute("data-order");
             delivery.classList.remove("ok");
@@ -210,14 +227,14 @@ Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
         // page may show the latest completed or failed job only when this tab
         // has not submitted an order of its own.
         const activeOrderId = currentOrderId || (reviewLatest ? job.order_id : null);
-        if (currentOrderId && job.order_id && job.order_id !== currentOrderId && (job.status === "complete" || job.status === "failed")) {
+        if (currentOrderId && job.job_id && job.job_id !== currentOrderId && (job.status === "complete" || job.status === "failed")) {
           player.removeAttribute("src");
           player.removeAttribute("data-order");
           delivery.classList.remove("ok");
           delivery.textContent = job.status === "complete"
             ? "A later order finished. This earlier delivery is no longer the latest commercial."
             : (job.error || "A later order failed.");
-        } else if (activeOrderId && job.order_id === activeOrderId && job.status === "complete") {
+        } else if (activeOrderId && (job.job_id === activeOrderId || job.order_id === activeOrderId) && job.status === "complete") {
           const videoUrl = (job.video_url || "/crystal-product-commercial-30s.mp4") + "?order=" + activeOrderId;
           if (player.getAttribute("data-order") !== activeOrderId) {
             player.src = videoUrl;
@@ -228,7 +245,7 @@ Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
           explore.href = safeHttps(job.cta_url || "https://getamicor.com");
           window.__acceptanceProgressMarks = progressMarks;
         }
-        if (activeOrderId && job.order_id === activeOrderId && job.status === "failed") {
+        if (activeOrderId && (job.job_id === activeOrderId || job.order_id === activeOrderId) && job.status === "failed") {
           delivery.textContent = job.error || "Production failed.";
           delivery.classList.remove("ok");
         }
@@ -240,7 +257,7 @@ Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
       submittedAt = Date.now();
       lastProgressAt = 0;
       progressMarks.length = 0;
-      const response = await fetch("/api/orders", {
+      const response = await fetch("/api/jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -251,7 +268,7 @@ Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
         progressEl.textContent = JSON.stringify(body, null, 2);
         return;
       }
-      rememberOrder(body.order_id);
+      rememberOrder(body.job_id);
       delivery.classList.remove("ok");
       delivery.textContent = "Production started in the isolated runner.";
       player.removeAttribute("src");
@@ -261,14 +278,23 @@ Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
     document.getElementById("submit").addEventListener("click", () => {
       try {
         submitOrder({
+          job_kind: document.getElementById("job-kind").value,
           duration_seconds: 30,
+          character_id: "crystal",
+          asset_pack: "crystal-existing-footage",
           products: selectedProducts(),
           lines: linesFromTextareas(),
           cta_url: safeHttps(document.getElementById("cta").value.trim() || "https://getamicor.com"),
+          paid_generation: false,
         });
       } catch (error) {
         progressEl.textContent = String(error);
       }
+    });
+    document.getElementById("cancel").addEventListener("click", async () => {
+      if (!currentOrderId) return;
+      const response = await fetch("/api/jobs/" + currentOrderId + "/cancel", { method: "POST" });
+      progressEl.textContent = JSON.stringify(await response.json(), null, 2);
     });
     rememberOrder(sessionStorage.getItem("crystal30OrderId"));
     document.getElementById("revision").addEventListener("click", () => {

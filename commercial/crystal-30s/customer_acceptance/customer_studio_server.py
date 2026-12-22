@@ -19,6 +19,21 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
+import sys
+
+REPO_ROOT = Path("/agent/repos/TRANSPORTATION")
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+from commercial.studio_jobs.job_spec import CAPABILITIES, JobSpecError, validate_job_spec
+from commercial.studio_jobs.runner import (
+    JOBS_ROOT,
+    capability_report,
+    job_dir,
+    load_state,
+    request_cancel,
+    run_job,
+    save_state,
+)
 
 ROOT = Path(os.environ.get("CRYSTAL30_ROOT", "/tmp/crystal-30s-customer-acceptance"))
 WORK = Path(os.environ.get("CRYSTAL30_WORK", "/tmp/crystal-30s-customer-work"))
@@ -339,9 +354,34 @@ class Handler(BaseHTTPRequestHandler):
                     "cursor_required": False,
                     "chatgpt_required": False,
                     "paid_generation": False,
+                    "general_job_runner": True,
+                    "crystal_demo_is_not_product_readiness": True,
                     "root": str(ROOT),
+                    "jobs_root": str(JOBS_ROOT),
                 },
             )
+            return
+        if path == "/api/capabilities":
+            self._json(200, capability_report())
+            return
+        if path.startswith("/api/jobs/"):
+            job_id = path.rsplit("/", 1)[-1]
+            state = load_state(job_id)
+            if not state:
+                self._json(404, {"error": "job not found"})
+                return
+            self._json(200, state)
+            return
+        if path.startswith("/jobs/"):
+            parts = path.strip("/").split("/")
+            if len(parts) == 3:
+                candidate = job_dir(parts[1]) / "deliver" / parts[2]
+                if candidate.exists() and candidate.is_file():
+                    data = candidate.read_bytes()
+                    ctype = "video/mp4" if candidate.suffix == ".mp4" else "application/octet-stream"
+                    self._send(200, data, ctype)
+                    return
+            self._json(404, {"error": "not found"})
             return
         if path == "/api/progress":
             payload = {"status": "idle", "message": "Waiting for a customer order"}
@@ -395,6 +435,30 @@ class Handler(BaseHTTPRequestHandler):
         except json.JSONDecodeError:
             self._json(400, {"error": "invalid json"})
             return
+        if path.startswith("/api/jobs/") and path.endswith("/cancel"):
+            job_id = path.split("/")[3]
+            if not load_state(job_id):
+                self._json(404, {"error": "job not found"})
+                return
+            self._json(200, request_cancel(job_id))
+            return
+        if path == "/api/jobs":
+            try:
+                spec = validate_job_spec(payload)
+            except (JobSpecError, TypeError, ValueError) as error:
+                self._json(400, {"error": str(error)})
+                return
+            job_id = uuid.uuid4().hex[:12]
+            with _lock:
+                if any(job.get("status") in {"queued", "running"} for job in _jobs.values()):
+                    self._json(409, {"error": "another job is already producing"})
+                    return
+                _jobs[job_id] = {"job_id": job_id, "status": "queued", "spec": spec}
+                save_state(job_id, {"job_id": job_id, "status": "queued", "message": "Job accepted", "spec": spec})
+            thread = threading.Thread(target=_run_general_job, args=(job_id, spec), daemon=True)
+            thread.start()
+            self._json(202, {"job_id": job_id, "status": "queued"})
+            return
         if path != "/api/orders":
             self._json(404, {"error": "not found"})
             return
@@ -436,6 +500,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, fmt: str, *args) -> None:
         print(f"[customer-studio] {self.address_string()} {fmt % args}", flush=True)
+
+
+def _run_general_job(job_id: str, spec: dict) -> None:
+    _jobs[job_id]["status"] = "running"
+    state = run_job(job_id, spec)
+    _jobs[job_id] = state
 
 
 def main() -> None:
