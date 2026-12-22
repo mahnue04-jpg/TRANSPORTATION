@@ -68,19 +68,52 @@ def load_state(job_id: str) -> dict | None:
     return read_json(state_path(job_id))
 
 
+def _merge_producer_identity(target: dict, source: dict | None) -> None:
+    if not source:
+        return
+    source_pid = source.get("pid")
+    target_pid = target.get("pid")
+    if target_pid is None and isinstance(source_pid, int):
+        target["pid"] = source_pid
+        target_pid = source_pid
+    if (
+        target.get("pid_starttime") is None
+        and isinstance(source.get("pid_starttime"), int)
+        and target_pid in {None, source_pid}
+    ):
+        target["pid_starttime"] = source["pid_starttime"]
+        if target.get("pid") is None and isinstance(source_pid, int):
+            target["pid"] = source_pid
+
+
 def save_state(job_id: str, payload: dict) -> None:
     payload = dict(payload)
-    existing = load_state(job_id)
-    # A cancel write must stay terminal. Later progress saves cannot revive it.
-    if (
-        existing
-        and existing.get("status") == "cancelled"
-        and payload.get("status") != "cancelled"
-    ):
-        return
-    payload["job_id"] = job_id
-    payload["updated_unix"] = int(time.time())
-    write_json(state_path(job_id), payload)
+    lock_path = job_dir(job_id) / ".state.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock_path, "a+", encoding="utf-8") as lock_handle:
+        fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX)
+        existing = load_state(job_id)
+        # A cancel write must stay terminal. Later progress saves cannot revive it,
+        # but they may still record the producer identity needed for safe cleanup.
+        if (
+            existing
+            and existing.get("status") == "cancelled"
+            and payload.get("status") != "cancelled"
+        ):
+            merged = dict(existing)
+            _merge_producer_identity(merged, payload)
+            if merged != existing:
+                merged["job_id"] = job_id
+                merged["updated_unix"] = int(time.time())
+                write_json(state_path(job_id), merged)
+            return
+        if payload.get("status") == "cancelled":
+            _merge_producer_identity(payload, existing)
+            if payload.get("started_unix") is None and existing and existing.get("started_unix") is not None:
+                payload["started_unix"] = existing["started_unix"]
+        payload["job_id"] = job_id
+        payload["updated_unix"] = int(time.time())
+        write_json(state_path(job_id), payload)
 
 
 def link_or_copy(src: Path, dest: Path) -> None:

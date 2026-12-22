@@ -153,6 +153,44 @@ class RunnerGuardTests(unittest.TestCase):
         self.assertEqual(state["status"], "failed")
         self.assertGreaterEqual(state["elapsed_seconds"], 6)
 
+    def test_cancel_keeps_producer_starttime_written_after_snapshot(self) -> None:
+        self._write_state(
+            "race1",
+            {"job_id": "race1", "status": "running", "pid": 4242, "started_unix": int(time.time())},
+        )
+        stale = runner.load_state("race1")
+        assert stale is not None
+        runner.save_state(
+            "race1",
+            {"job_id": "race1", "status": "running", "pid": 4242, "pid_starttime": 99},
+        )
+        stale.update({"status": "cancelled", "message": "Cancellation requested"})
+        runner.save_state("race1", stale)
+        state = runner.load_state("race1")
+        assert state is not None
+        self.assertEqual(state["status"], "cancelled")
+        self.assertEqual(state["pid"], 4242)
+        self.assertEqual(state["pid_starttime"], 99)
+
+    def test_cancelled_job_accepts_later_producer_starttime(self) -> None:
+        self._write_state(
+            "race2",
+            {
+                "job_id": "race2",
+                "status": "cancelled",
+                "pid": 4242,
+                "started_unix": int(time.time()),
+            },
+        )
+        runner.save_state(
+            "race2",
+            {"job_id": "race2", "status": "running", "pid": 4242, "pid_starttime": 77},
+        )
+        state = runner.load_state("race2")
+        assert state is not None
+        self.assertEqual(state["status"], "cancelled")
+        self.assertEqual(state["pid_starttime"], 77)
+
     def test_cancel_stops_producer_before_pid_is_saved(self) -> None:
         producer = self._spawn_producer("early1")
         self._write_state(
