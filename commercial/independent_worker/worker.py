@@ -31,6 +31,72 @@ def _request(url: str, token: str, method: str = "GET", payload: dict | None = N
         raise WorkerError(f"controller returned {exc.code}") from exc
 
 
+def _render_and_complete(base_url: str, token: str, store: JobStore, worker_id: str, job: dict, *, production: bool) -> dict:
+    from commercial.independent_worker.render import render_commercial_job, render_production_job
+    from commercial.production.readiness import production_blockers
+
+    blockers = production_blockers() if production else commercial_blockers()
+    if blockers:
+        label = "production is not ready: " if production else "commercial production is not ready: "
+        return _request(
+            base_url.rstrip("/") + "/worker/complete",
+            token,
+            method="POST",
+            payload={
+                "job_id": job["job_id"],
+                "status": "failed",
+                "error": label + "; ".join(blockers),
+                "attempts": job.get("attempts"),
+            },
+            worker_id=worker_id,
+        )
+    stop = threading.Event()
+
+    def _renew() -> None:
+        while not stop.wait(10):
+            try:
+                store.renew(job["job_id"], worker_id, int(job.get("attempts") or 0))
+            except JobStoreError as exc:
+                message = str(exc)
+                if "does not match" in message or "not running" in message or "not found" in message:
+                    return
+            except Exception:
+                continue
+
+    heartbeat = threading.Thread(target=_renew, daemon=True)
+    heartbeat.start()
+    try:
+        rendered = render_production_job(job, store) if production else render_commercial_job(job, store)
+    except Exception as exc:
+        stop.set()
+        return _request(
+            base_url.rstrip("/") + "/worker/complete",
+            token,
+            method="POST",
+            payload={
+                "job_id": job["job_id"],
+                "status": "failed",
+                "error": str(exc)[:500],
+                "attempts": job.get("attempts"),
+            },
+            worker_id=worker_id,
+        )
+    finally:
+        stop.set()
+    return _request(
+        base_url.rstrip("/") + "/worker/complete",
+        token,
+        method="POST",
+        payload={
+            "job_id": job["job_id"],
+            "status": "complete",
+            "artifact_sha256": rendered["sha256"],
+            "attempts": job.get("attempts"),
+        },
+        worker_id=worker_id,
+    )
+
+
 def process_once(base_url: str, token: str, store: JobStore, worker_id: str = "worker-1") -> dict | None:
     polled = _request(base_url.rstrip("/") + "/worker/poll", token, worker_id=worker_id)
     job = polled.get("job")
@@ -44,6 +110,8 @@ def process_once(base_url: str, token: str, store: JobStore, worker_id: str = "w
             payload={"job_id": job["job_id"], "status": "cancelled", "error": "cancelled", "attempts": job.get("attempts")},
             worker_id=worker_id,
         )
+    if job.get("kind") == "production_30s":
+        return _render_and_complete(base_url, token, store, worker_id, job, production=True)
     if job.get("kind") == "commercial_30s":
         blockers = commercial_blockers()
         if not blockers:

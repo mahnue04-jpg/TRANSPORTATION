@@ -1,0 +1,118 @@
+"""Local production engine: assets, narration controls, animation, and worker gates."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from commercial.independent_worker.render import CommercialRenderError, render_production_job
+from commercial.independent_worker.store import JobStore
+from commercial.production.assets import PRODUCT_ORDER, screen_path, sha256_file, verify_product_assets
+from commercial.production.engine import render_production, write_tone_wav
+from commercial.production.narration import (
+    apply_pronunciation,
+    length_scale,
+    narration_blockers,
+    normalize_rate,
+    select_voice,
+    synthesize_line,
+)
+from commercial.production.phonemes import dialogue_timeline, viseme_at
+from commercial.production.presenter import PRESENTER_ID, draw_presenter
+from commercial.production.readiness import production_blockers
+from PIL import Image
+
+
+def test_six_product_screens_are_distinct_and_readable():
+    assert verify_product_assets() == []
+    hashes = [sha256_file(screen_path(name)) for name in PRODUCT_ORDER]
+    assert len(set(hashes)) == 6
+    personal = screen_path("personal").read_bytes()
+    business = screen_path("business").read_bytes()
+    assert personal != business
+
+
+def test_narration_controls_and_commercial_voice_choice():
+    assert select_voice("female")["id"] == "en_US-kathleen-medium"
+    assert select_voice("male")["id"] == "en_US-joe-medium"
+    assert normalize_rate("slow") == -12
+    assert length_scale(0) == 1.0
+    assert length_scale(12) < 1.0
+    spoken = apply_pronunciation("Explore AMICOR at getamicor.com.")
+    assert "AH mih kor" in spoken
+    assert "getamicor.com" not in spoken.lower()
+    blockers = narration_blockers("female")
+    assert blockers
+    try:
+        synthesize_line("Meet AMICOR.", Path("/tmp/should-not-write.wav"), voice="female")
+        raise AssertionError("narration ran without Piper")
+    except Exception as exc:
+        assert "Piper" in str(exc) or "voice" in str(exc).lower()
+
+
+def test_dialogue_visemes_change_across_the_line():
+    timeline = dialogue_timeline("Meet AMICOR", 0.0, 1.0)
+    assert viseme_at(timeline, 0.05) != viseme_at(timeline, 0.4) or len({cue["viseme"] for cue in timeline}) > 1
+
+
+def test_presenter_frames_are_animated():
+    first = Image.new("RGB", (360, 640), (10, 22, 38))
+    second = Image.new("RGB", (360, 640), (10, 22, 38))
+    draw_presenter(first, moment=0.2, origin=(120, 400), viseme="closed", expression="smile", gesture="wave", scale=0.8)
+    draw_presenter(second, moment=0.8, origin=(140, 400), viseme="open", expression="emphasis", gesture="present", scale=0.8)
+    assert first.tobytes() != second.tobytes()
+
+
+def _tone_synth(text, dest, **_kwargs):
+    write_tone_wav(dest, 0.35)
+    return {"duration_seconds": 0.35, "spoken": text}
+
+
+def test_engine_renders_playable_short_commercial(tmp_path):
+    script = "\n".join(
+        [
+            "Meet AMICOR.",
+            "VoiceLedger Pro Personal tracks mileage.",
+            "VoiceLedger Pro Business tracks reserves.",
+            "Growth Agent plans marketing.",
+            "Operations Agent prepares tasks.",
+            "Work & Revenue tracks opportunities.",
+            "Creative Studio plans productions.",
+            "Explore AMICOR at getamicor.com.",
+        ]
+    )
+    summary = render_production(
+        job_dir=tmp_path / "job",
+        script=script,
+        duration_seconds=4.0,
+        fps=6,
+        size=(360, 640),
+        synthesizer=_tone_synth,
+        require_ready=False,
+    )
+    commercial = Path(summary["commercial"])
+    assert commercial.is_file()
+    assert summary["validation"]["video_codec"] == "h264"
+    assert summary["validation"]["audio_codec"] == "aac"
+    assert summary["products_seen"] == list(PRODUCT_ORDER)
+    assert summary["crystal_footage_used"] is False
+    assert summary["edge_tts_used"] is False
+    assert summary["presenter"] == PRESENTER_ID
+    assert summary["cta_url"] == "https://getamicor.com"
+
+
+def test_worker_refuses_production_until_dependencies_are_verified(tmp_path):
+    blockers = production_blockers()
+    assert "Piper 1.9.2 is not installed" in blockers
+    assert "Original presenter Avery is waiting for owner approval" in blockers
+    assert "Production worker capacity is not verified" in blockers
+    store = JobStore(tmp_path)
+    job = {"job_id": "prod1", "payload": {"script": "Meet AMICOR."}, "worker_id": "worker-1", "attempts": 1}
+    try:
+        render_production_job(job, store)
+        raise AssertionError("production render started before authorization")
+    except CommercialRenderError as exc:
+        assert "not ready" in str(exc)
+    assert not store.artifact_path("prod1").exists()

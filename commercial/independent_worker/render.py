@@ -20,6 +20,43 @@ def ensure_backend_path() -> None:
         sys.path.insert(0, str(backend))
 
 
+def render_production_job(job: dict, store: JobStore) -> dict:
+    from commercial.production.engine import render_production
+    from commercial.production.readiness import production_blockers
+
+    blockers = production_blockers()
+    if blockers:
+        raise CommercialRenderError("production is not ready: " + "; ".join(blockers))
+    payload = job.get("payload") or {}
+    script = str(payload.get("script") or "").strip()
+    if not script:
+        raise CommercialRenderError("approved script is required")
+    job_dir = store.root / "production" / str(job["job_id"])
+    produced = render_production(
+        job_dir=job_dir,
+        script=script,
+        voice=str(payload.get("voice") or "female"),
+        speech_rate=str(payload.get("speech_rate") or "natural"),
+        presenter=str(payload.get("presenter") or "original-avery"),
+        pronunciations=payload.get("pronunciations") if isinstance(payload.get("pronunciations"), dict) else None,
+        cta_url=str(payload.get("cta_url") or "https://getamicor.com"),
+    )
+    commercial = Path(str(produced["commercial"]))
+    data = commercial.read_bytes()
+    digest = store.publish_artifact(
+        job["job_id"],
+        str(job.get("worker_id") or ""),
+        int(job.get("attempts") or 0),
+        data,
+    )
+    return {
+        "sha256": digest,
+        "duration_seconds": produced["validation"]["duration_seconds"],
+        "path": str(store.artifact_path(job["job_id"])),
+        "summary": produced,
+    }
+
+
 def render_commercial_job(job: dict, store: JobStore) -> dict:
     blockers = commercial_blockers()
     if blockers:

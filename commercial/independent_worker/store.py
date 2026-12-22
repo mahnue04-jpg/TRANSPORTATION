@@ -196,6 +196,7 @@ class JobStore:
         artifact_sha256: str = "",
         error: str = "",
         commercial_ready: bool = False,
+        production_ready: bool = False,
         attempts: int | None = None,
     ) -> dict[str, Any]:
         with self._locked():
@@ -218,6 +219,8 @@ class JobStore:
                 artifact_sha256 = ""
             elif job.get("kind") == "commercial_30s" and status == "complete" and not commercial_ready:
                 raise JobStoreError("commercial production is not ready")
+            elif job.get("kind") == "production_30s" and status == "complete" and not production_ready:
+                raise JobStoreError("production is not ready")
             if status == "complete":
                 artifact = self.artifact_path(job_id)
                 if not artifact.is_file() or sha256_file(artifact) != artifact_sha256:

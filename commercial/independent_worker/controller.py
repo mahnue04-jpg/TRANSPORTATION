@@ -9,6 +9,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from commercial.independent_worker.readiness import commercial_blockers, commercial_ready
+from commercial.production.readiness import production_blockers, production_ready
 from commercial.independent_worker.store import JobStore, JobStoreError, env_token, require_token, sha256_file
 
 
@@ -56,7 +57,16 @@ def make_handler(controller: Controller):
                 return
             if parsed.path == "/readiness":
                 blockers = commercial_blockers()
-                self._json(200, {"commercial_ready": not blockers, "blockers": blockers})
+                production = production_blockers()
+                self._json(
+                    200,
+                    {
+                        "commercial_ready": not blockers,
+                        "blockers": blockers,
+                        "production_ready": not production,
+                        "production_blockers": production,
+                    },
+                )
                 return
             parts = parsed.path.strip("/").split("/")
             if len(parts) == 2 and parts[0] == "jobs":
@@ -108,6 +118,11 @@ def make_handler(controller: Controller):
                     if blockers:
                         self._json(409, {"error": "commercial production is not ready", "blockers": blockers})
                         return
+                if kind == "production_30s":
+                    blockers = production_blockers()
+                    if blockers:
+                        self._json(409, {"error": "production is not ready", "blockers": blockers})
+                        return
                 try:
                     job = controller.store.create(
                         tenant_id=self._tenant(),
@@ -148,6 +163,7 @@ def make_handler(controller: Controller):
                         artifact_sha256=str(payload.get("artifact_sha256") or ""),
                         error=str(payload.get("error") or ""),
                         commercial_ready=commercial_ready(),
+                        production_ready=production_ready(),
                         attempts=attempts,
                     )
                 except JobStoreError as exc:
