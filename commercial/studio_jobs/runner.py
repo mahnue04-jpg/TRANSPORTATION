@@ -391,10 +391,13 @@ def stop_active_jobs() -> None:
         if not state:
             continue
         job_id = state_file.parent.name
-        if state.get("status") in {"queued", "running"}:
-            request_cancel(job_id)
-        elif state.get("status") == "cancelled":
-            reap_job_producer(job_id, state)
+        try:
+            if state.get("status") in {"queued", "running"}:
+                request_cancel(job_id)
+            elif state.get("status") == "cancelled":
+                reap_job_producer(job_id, state)
+        except Exception:
+            continue
 
 
 def acquire_jobs_lock() -> None:

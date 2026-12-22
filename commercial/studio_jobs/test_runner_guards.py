@@ -235,6 +235,8 @@ class RunnerGuardTests(unittest.TestCase):
         finally:
             fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
             lock_handle.close()
+        if server.poll() is None:
+            server.send_signal(signal.SIGTERM)
         server.wait(timeout=5)
         self.assertIsNotNone(server.poll())
         if server.stdout is not None:

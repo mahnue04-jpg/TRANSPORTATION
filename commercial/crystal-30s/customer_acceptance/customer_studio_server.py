@@ -538,20 +538,30 @@ def main() -> None:
         server.server_close()
         raise
     recover_stale_jobs()
-    stopping = threading.Event()
+    shutdown_thread: threading.Thread | None = None
 
     def _stop(signum: int, frame: object) -> None:
         # Signal handlers run on the main thread. Do not take the state lock here:
         # that thread may already hold it inside save_state.
-        if stopping.is_set():
+        nonlocal shutdown_thread
+        if shutdown_thread is not None and shutdown_thread.is_alive():
             return
-        stopping.set()
 
         def _shutdown() -> None:
-            stop_active_jobs()
-            server.shutdown()
+            try:
+                stop_active_jobs()
+            except Exception as error:  # noqa: BLE001 - still stop the server
+                print(f"[customer-studio] shutdown job stop failed: {error}", flush=True)
+            finally:
+                server.shutdown()
 
-        threading.Thread(target=_shutdown, daemon=True).start()
+        thread = threading.Thread(target=_shutdown, daemon=True)
+        try:
+            thread.start()
+        except Exception as error:  # noqa: BLE001 - a later signal can retry
+            print(f"[customer-studio] shutdown thread failed to start: {error}", flush=True)
+            return
+        shutdown_thread = thread
 
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
