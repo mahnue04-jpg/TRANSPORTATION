@@ -155,8 +155,10 @@ def commercial_license_blockers() -> list[str]:
     """Asset files alone never clear commercial narration or lip-sync rights."""
     if str(REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(REPO_ROOT))
-    from commercial.independent_worker.readiness import commercial_blockers
-
+    try:
+        from commercial.independent_worker.readiness import commercial_blockers
+    except ImportError:
+        return ["Commercial worker package is not installed"]
     return commercial_blockers()
 
 

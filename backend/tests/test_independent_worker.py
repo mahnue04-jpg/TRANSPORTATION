@@ -19,6 +19,15 @@ from commercial.independent_worker.worker import process_once
 TOKEN = "test-worker-token"
 
 
+def _write_artifact(store: JobStore, job_id: str, body: bytes) -> str:
+    import hashlib
+
+    path = store.artifact_path(job_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(body)
+    return hashlib.sha256(body).hexdigest()
+
+
 def _call(url: str, method: str = "GET", payload: dict | None = None, tenant: str = "tenant-a", idem: str = "", worker: str = "") -> tuple[int, dict | bytes]:
     data = None if payload is None else json.dumps(payload).encode()
     request = urllib.request.Request(url, data=data, method=method)
@@ -96,7 +105,8 @@ def test_second_claim_waits_while_one_job_runs(tmp_path, monkeypatch):
     claimed = store.claim_next("worker-1")
     assert claimed["job_id"] == first["job_id"]
     assert store.claim_next("worker-2") is None
-    store.finish(first["job_id"], status="complete", worker_id="worker-1", artifact_sha256="abc", attempts=claimed["attempts"])
+    digest = _write_artifact(store, first["job_id"], b"first")
+    store.finish(first["job_id"], status="complete", worker_id="worker-1", artifact_sha256=digest, attempts=claimed["attempts"])
     claimed_second = store.claim_next("worker-2")
     assert claimed_second["job_id"] == second["job_id"]
 
@@ -123,7 +133,8 @@ def test_expired_running_job_releases_the_queue(tmp_path):
     reclaimed = store.claim_next("worker-2")
     assert reclaimed is not None
     assert reclaimed["job_id"] == first["job_id"]
-    store.finish(first["job_id"], status="complete", worker_id="worker-2", artifact_sha256="abc", attempts=reclaimed["attempts"])
+    digest = _write_artifact(store, first["job_id"], b"reclaimed")
+    store.finish(first["job_id"], status="complete", worker_id="worker-2", artifact_sha256=digest, attempts=reclaimed["attempts"])
     claimed_second = store.claim_next("worker-2")
     assert claimed_second["job_id"] == second["job_id"]
 
@@ -212,15 +223,16 @@ def test_stale_attempt_cannot_finish_a_reclaimed_job(tmp_path):
         raise AssertionError("stale completion was accepted")
     except Exception as exc:
         assert "attempt" in str(exc)
+    digest = _write_artifact(store, job["job_id"], b"fresh")
     finished = store.finish(
         job["job_id"],
         status="complete",
         worker_id="worker-1",
-        artifact_sha256="fresh",
+        artifact_sha256=digest,
         attempts=reclaimed["attempts"],
     )
     assert finished["status"] == "complete"
-    assert finished["artifact_sha256"] == "fresh"
+    assert finished["artifact_sha256"] == digest
 
 
 def test_worker_completion_after_running_cancel_returns_cancelled(tmp_path, monkeypatch):
@@ -243,3 +255,28 @@ def test_worker_completion_after_running_cancel_returns_cancelled(tmp_path, monk
         assert acknowledged["job"]["status"] == "cancelled"
     finally:
         server.shutdown()
+
+
+def test_complete_requires_matching_artifact(tmp_path):
+    store = JobStore(tmp_path)
+    job = store.create(tenant_id="tenant-a", kind="synthetic_fixture", payload={}, idempotency_key="artifact")
+    claimed = store.claim_next("worker-1")
+    try:
+        store.finish(job["job_id"], status="complete", worker_id="worker-1", artifact_sha256="abc", attempts=claimed["attempts"])
+        raise AssertionError("completion without a media file was accepted")
+    except Exception as exc:
+        assert "artifact" in str(exc)
+    digest = _write_artifact(store, job["job_id"], b"playable")
+    finished = store.finish(job["job_id"], status="complete", worker_id="worker-1", artifact_sha256=digest, attempts=claimed["attempts"])
+    assert finished["status"] == "complete"
+
+
+def test_lease_renewal_keeps_a_long_job_claimed(tmp_path):
+    store = JobStore(tmp_path, lease_seconds=0.05)
+    job = store.create(tenant_id="tenant-a", kind="synthetic_fixture", payload={}, idempotency_key="renew")
+    claimed = store.claim_next("worker-1")
+    time.sleep(0.03)
+    store.renew(job["job_id"], "worker-1", claimed["attempts"])
+    time.sleep(0.03)
+    assert store.claim_next("worker-2") is None
+    assert store.get(job["job_id"])["status"] == "running"

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import subprocess
+import sys
 from pathlib import Path
 
 from commercial.independent_worker.readiness import commercial_blockers
@@ -14,6 +15,12 @@ class CommercialRenderError(RuntimeError):
     pass
 
 
+def ensure_backend_path() -> None:
+    backend = Path(__file__).resolve().parents[2] / "backend"
+    if str(backend) not in sys.path:
+        sys.path.insert(0, str(backend))
+
+
 def render_commercial_job(job: dict, store: JobStore) -> dict:
     blockers = commercial_blockers()
     if blockers:
@@ -22,6 +29,7 @@ def render_commercial_job(job: dict, store: JobStore) -> dict:
     script = str(payload.get("script") or "").strip()
     if not script:
         raise CommercialRenderError("approved script is required")
+    ensure_backend_path()
     from app.core.nova.creative_studio.customer_commercial import render_existing_asset_commercial
 
     produced = render_existing_asset_commercial(

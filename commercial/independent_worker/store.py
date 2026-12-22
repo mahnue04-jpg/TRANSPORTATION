@@ -173,6 +173,20 @@ class JobStore:
             self._write(job)
             return job
 
+    def renew(self, job_id: str, worker_id: str, attempts: int) -> dict[str, Any]:
+        with self._locked():
+            job = self.get(job_id)
+            if job is None:
+                raise JobStoreError("job not found")
+            if job.get("status") != "running":
+                raise JobStoreError("job is not running")
+            if job.get("worker_id") != worker_id or int(job.get("attempts") or 0) != int(attempts):
+                raise JobStoreError("lease renewal does not match the claim")
+            job["claimed_unix"] = time.time()
+            job["updated_unix"] = job["claimed_unix"]
+            self._write(job)
+            return job
+
     def finish(
         self,
         job_id: str,
@@ -204,6 +218,10 @@ class JobStore:
                 artifact_sha256 = ""
             elif job.get("kind") == "commercial_30s" and status == "complete" and not commercial_ready:
                 raise JobStoreError("commercial production is not ready")
+            if status == "complete":
+                artifact = self.artifact_path(job_id)
+                if not artifact.is_file() or sha256_file(artifact) != artifact_sha256:
+                    raise JobStoreError("artifact integrity check failed")
             if status == "failed" and int(job.get("attempts") or 0) < int(job.get("max_attempts") or 1):
                 job["status"] = "queued"
                 job["error"] = error

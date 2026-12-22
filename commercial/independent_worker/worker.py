@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -48,9 +49,21 @@ def process_once(base_url: str, token: str, store: JobStore, worker_id: str = "w
         if not blockers:
             from commercial.independent_worker.render import render_commercial_job
 
+            stop = threading.Event()
+
+            def _renew() -> None:
+                while not stop.wait(10):
+                    try:
+                        store.renew(job["job_id"], worker_id, int(job.get("attempts") or 0))
+                    except Exception:
+                        return
+
+            heartbeat = threading.Thread(target=_renew, daemon=True)
+            heartbeat.start()
             try:
                 rendered = render_commercial_job(job, store)
             except Exception as exc:
+                stop.set()
                 return _request(
                     base_url.rstrip("/") + "/worker/complete",
                     token,
@@ -63,6 +76,8 @@ def process_once(base_url: str, token: str, store: JobStore, worker_id: str = "w
                     },
                     worker_id=worker_id,
                 )
+            finally:
+                stop.set()
             return _request(
                 base_url.rstrip("/") + "/worker/complete",
                 token,

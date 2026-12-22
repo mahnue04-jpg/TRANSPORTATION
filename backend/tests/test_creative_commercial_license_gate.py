@@ -44,6 +44,26 @@ def test_renderer_refuses_before_narration_or_lipsync(tmp_path, monkeypatch):
     assert not store.artifact_path("job1").exists()
 
 
+def test_renderer_imports_backend_from_repo_root():
+    import subprocess
+    import sys
+
+    repo = Path(__file__).resolve().parents[2]
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from commercial.independent_worker.render import ensure_backend_path; ensure_backend_path(); import app.core.nova.creative_studio.customer_commercial",
+        ],
+        cwd=repo,
+        env={"PYTHONPATH": str(repo)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+
 def test_rc3_screens_are_distinct():
     personal = Path("/cursor/stores/self/artifacts/voiceledger-personal-v3-20261222/voiceledger-personal-overview-rc3.png")
     business = Path("/cursor/stores/self/artifacts/voiceledger-personal-v3-20261222/voiceledger-business-overview-rc3.png")
