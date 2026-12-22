@@ -163,6 +163,22 @@ def draw_closing_brand(frame: Image.Image) -> None:
 _VIDEO_DECODERS: dict[tuple[str, int, int], "PresenterVideo"] = {}
 
 
+def _stream_rotation(stream: dict) -> int:
+    tags = stream.get("tags") or {}
+    if tags.get("rotate") not in (None, ""):
+        return int(round(float(tags["rotate"]))) % 360
+    for item in stream.get("side_data_list") or []:
+        if item.get("rotation") not in (None, ""):
+            return int(round(float(item["rotation"]))) % 360
+    return 0
+
+
+def close_presenter_videos() -> None:
+    for decoder in list(_VIDEO_DECODERS.values()):
+        decoder.close()
+    _VIDEO_DECODERS.clear()
+
+
 class PresenterVideo:
     """Decode presenter frames in order with ffmpeg. Seeking MP4 by frame index is not reliable."""
 
@@ -181,7 +197,7 @@ class PresenterVideo:
                 "-select_streams",
                 "v:0",
                 "-show_entries",
-                "stream=width,height,avg_frame_rate",
+                "stream=width,height,avg_frame_rate:stream_tags=rotate:stream_side_data=rotation",
                 "-of",
                 "json",
                 str(path),
@@ -191,6 +207,7 @@ class PresenterVideo:
         stream = (json.loads(probe).get("streams") or [{}])[0]
         self.width = int(stream.get("width") or 0)
         self.height = int(stream.get("height") or 0)
+        self.rotation = _stream_rotation(stream)
         rate = str(stream.get("avg_frame_rate") or "24/1")
         numerator, _, denominator = rate.partition("/")
         self.fps = float(numerator) / float(denominator or 1) if float(denominator or 1) else 24.0
@@ -198,7 +215,7 @@ class PresenterVideo:
             raise RuntimeError("cleared presenter video could not be read")
         self.frame_bytes = self.width * self.height * 3
         self.process = subprocess.Popen(
-            ["ffmpeg", "-v", "error", "-i", str(path), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+            ["ffmpeg", "-v", "error", "-noautorotate", "-i", str(path), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         )
@@ -222,7 +239,10 @@ class PresenterVideo:
                 if self.image is None:
                     raise RuntimeError("cleared presenter video could not be read")
                 break
-            self.image = Image.frombytes("RGB", (self.width, self.height), payload).convert("RGBA")
+            image = Image.frombytes("RGB", (self.width, self.height), payload)
+            if self.rotation:
+                image = image.rotate(-self.rotation, expand=True)
+            self.image = image.convert("RGBA")
             self.index += 1
         if self.image is None:
             raise RuntimeError("cleared presenter video could not be read")

@@ -177,7 +177,12 @@ def render_production(
                 shown.append(product)
             yield render_frame(lines, timelines, moment, duration_seconds, size, style=selected_style)
 
-    encode_commercial(frames(), mixed, commercial, fps, size)
+    from commercial.production.stage import close_presenter_videos
+
+    try:
+        encode_commercial(frames(), mixed, commercial, fps, size)
+    finally:
+        close_presenter_videos()
     validation = validate_commercial(commercial, duration=duration_seconds, products=shown)
     digest = hashlib.sha256(commercial.read_bytes()).hexdigest()
     summary = {

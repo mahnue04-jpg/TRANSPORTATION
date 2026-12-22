@@ -219,6 +219,41 @@ def test_presenter_video_follows_the_timeline_and_file_changes(tmp_path, monkeyp
     write_video("green", "green")
     replaced = load_presenter_image("realistic_human", 0.1).convert("RGB").getpixel((8, 8))
     assert replaced[1] > replaced[0] and replaced[1] > replaced[2]
+    from commercial.production.stage import _VIDEO_DECODERS, close_presenter_videos
+
+    assert _VIDEO_DECODERS
+    close_presenter_videos()
+    assert _VIDEO_DECODERS == {}
+    video.unlink()
+    assert not video.exists()
+
+
+def test_rotated_presenter_video_keeps_display_orientation(tmp_path, monkeypatch):
+    import subprocess
+
+    from commercial.production.stage import _stream_rotation, load_presenter_image
+
+    assert _stream_rotation({"tags": {"rotate": "90"}}) == 90
+    assert _stream_rotation({"side_data_list": [{"rotation": -90}]}) == 270
+    presenter_dir = tmp_path / "presenter"
+    presenter_dir.mkdir()
+    video = presenter_dir / "presenter.mp4"
+    subprocess.check_call(
+        ["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=red:s=64x32:d=0.4:r=24", "-pix_fmt", "yuv420p", str(video)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    monkeypatch.setenv("AMICOR_REALISTIC_PRESENTER_DIR", str(presenter_dir))
+    frame = load_presenter_image("realistic_human", 0.0)
+    assert frame.size == (64, 32)
+    from commercial.production.stage import PresenterVideo, close_presenter_videos
+
+    close_presenter_videos()
+    decoder = PresenterVideo(video)
+    decoder.rotation = 90
+    rotated = decoder.frame_at(0.0)
+    decoder.close()
+    assert rotated.size == (32, 64)
 
 
 def test_professional_stage_uses_a_large_product_display():
