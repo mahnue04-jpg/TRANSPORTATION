@@ -182,11 +182,18 @@ class JobStore:
         artifact_sha256: str = "",
         error: str = "",
         commercial_ready: bool = False,
+        attempts: int | None = None,
     ) -> dict[str, Any]:
         with self._locked():
             job = self.get(job_id)
             if job is None:
                 raise JobStoreError("job not found")
+            if attempts is None or int(job.get("attempts") or 0) != int(attempts):
+                raise JobStoreError("completion attempt does not match the claim")
+            if job.get("status") == "cancelled":
+                if not worker_id or job.get("worker_id") != worker_id:
+                    raise JobStoreError("completion worker does not match the claim")
+                return job
             if job.get("status") != "running":
                 raise JobStoreError("job is not running")
             if not worker_id or job.get("worker_id") != worker_id:

@@ -134,6 +134,12 @@ def make_handler(controller: Controller):
                 if status not in {"complete", "failed", "cancelled"}:
                     self._json(400, {"error": "invalid status"})
                     return
+                raw_attempts = payload.get("attempts")
+                try:
+                    attempts = int(raw_attempts)
+                except (TypeError, ValueError):
+                    self._json(409, {"error": "completion attempt does not match the claim"})
+                    return
                 try:
                     job = controller.store.finish(
                         job_id,
@@ -142,6 +148,7 @@ def make_handler(controller: Controller):
                         artifact_sha256=str(payload.get("artifact_sha256") or ""),
                         error=str(payload.get("error") or ""),
                         commercial_ready=commercial_ready(),
+                        attempts=attempts,
                     )
                 except JobStoreError as exc:
                     message = str(exc)

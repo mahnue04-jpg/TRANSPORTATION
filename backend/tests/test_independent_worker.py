@@ -96,7 +96,7 @@ def test_second_claim_waits_while_one_job_runs(tmp_path, monkeypatch):
     claimed = store.claim_next("worker-1")
     assert claimed["job_id"] == first["job_id"]
     assert store.claim_next("worker-2") is None
-    store.finish(first["job_id"], status="complete", worker_id="worker-1", artifact_sha256="abc")
+    store.finish(first["job_id"], status="complete", worker_id="worker-1", artifact_sha256="abc", attempts=claimed["attempts"])
     claimed_second = store.claim_next("worker-2")
     assert claimed_second["job_id"] == second["job_id"]
 
@@ -104,11 +104,11 @@ def test_second_claim_waits_while_one_job_runs(tmp_path, monkeypatch):
 def test_failed_job_retries_until_bound(tmp_path):
     store = JobStore(tmp_path)
     job = store.create(tenant_id="tenant-a", kind="synthetic_fixture", payload={}, idempotency_key="retry", max_attempts=2)
-    store.claim_next("worker-1")
-    retried = store.finish(job["job_id"], status="failed", worker_id="worker-1", error="temporary")
+    first_claim = store.claim_next("worker-1")
+    retried = store.finish(job["job_id"], status="failed", worker_id="worker-1", error="temporary", attempts=first_claim["attempts"])
     assert retried["status"] == "queued"
-    store.claim_next("worker-1")
-    failed = store.finish(job["job_id"], status="failed", worker_id="worker-1", error="still failing")
+    second_claim = store.claim_next("worker-1")
+    failed = store.finish(job["job_id"], status="failed", worker_id="worker-1", error="still failing", attempts=second_claim["attempts"])
     assert failed["status"] == "failed"
     assert failed["attempts"] == 2
 
@@ -123,7 +123,7 @@ def test_expired_running_job_releases_the_queue(tmp_path):
     reclaimed = store.claim_next("worker-2")
     assert reclaimed is not None
     assert reclaimed["job_id"] == first["job_id"]
-    store.finish(first["job_id"], status="complete", worker_id="worker-2", artifact_sha256="abc")
+    store.finish(first["job_id"], status="complete", worker_id="worker-2", artifact_sha256="abc", attempts=reclaimed["attempts"])
     claimed_second = store.claim_next("worker-2")
     assert claimed_second["job_id"] == second["job_id"]
 
@@ -158,11 +158,11 @@ def test_completion_rejects_unclaimed_and_closed_commercial_jobs(tmp_path, monke
             payload={},
             idempotency_key="commercial-open",
         )
-        store.claim_next("worker-1")
+        claimed = store.claim_next("worker-1")
         status, blocked = _call(
             base + "/worker/complete",
             "POST",
-            {"job_id": commercial["job_id"], "status": "complete", "artifact_sha256": "abc"},
+            {"job_id": commercial["job_id"], "status": "complete", "artifact_sha256": "abc", "attempts": claimed["attempts"]},
             worker="worker-1",
         )
         assert status == 409
@@ -190,5 +190,56 @@ def test_commercial_idempotent_replay_returns_existing_job(tmp_path, monkeypatch
         status, replay = _call(base + "/jobs", "POST", {"kind": "commercial_30s"}, idem="commercial-replay")
         assert status == 200
         assert replay["job"]["job_id"] == created["job"]["job_id"]
+    finally:
+        server.shutdown()
+
+
+def test_stale_attempt_cannot_finish_a_reclaimed_job(tmp_path):
+    store = JobStore(tmp_path, lease_seconds=0.01)
+    job = store.create(tenant_id="tenant-a", kind="synthetic_fixture", payload={}, idempotency_key="fence")
+    first = store.claim_next("worker-1")
+    time.sleep(0.03)
+    reclaimed = store.claim_next("worker-1")
+    assert reclaimed["attempts"] == first["attempts"] + 1
+    try:
+        store.finish(
+            job["job_id"],
+            status="complete",
+            worker_id="worker-1",
+            artifact_sha256="stale",
+            attempts=first["attempts"],
+        )
+        raise AssertionError("stale completion was accepted")
+    except Exception as exc:
+        assert "attempt" in str(exc)
+    finished = store.finish(
+        job["job_id"],
+        status="complete",
+        worker_id="worker-1",
+        artifact_sha256="fresh",
+        attempts=reclaimed["attempts"],
+    )
+    assert finished["status"] == "complete"
+    assert finished["artifact_sha256"] == "fresh"
+
+
+def test_worker_completion_after_running_cancel_returns_cancelled(tmp_path, monkeypatch):
+    server, base = _start(tmp_path, monkeypatch)
+    try:
+        status, created = _call(base + "/jobs", "POST", {"kind": "synthetic_fixture"}, idem="cancel-running")
+        job_id = created["job"]["job_id"]
+        store = JobStore(tmp_path)
+        claimed = store.claim_next("worker-1")
+        assert claimed["job_id"] == job_id
+        status, cancelled = _call(base + f"/jobs/{job_id}/cancel", "POST", {})
+        assert cancelled["job"]["status"] == "cancelled"
+        status, acknowledged = _call(
+            base + "/worker/complete",
+            "POST",
+            {"job_id": job_id, "status": "complete", "artifact_sha256": "abc", "attempts": claimed["attempts"]},
+            worker="worker-1",
+        )
+        assert status == 200
+        assert acknowledged["job"]["status"] == "cancelled"
     finally:
         server.shutdown()

@@ -40,7 +40,7 @@ def process_once(base_url: str, token: str, store: JobStore, worker_id: str = "w
             base_url.rstrip("/") + "/worker/complete",
             token,
             method="POST",
-            payload={"job_id": job["job_id"], "status": "cancelled", "error": "cancelled"},
+            payload={"job_id": job["job_id"], "status": "cancelled", "error": "cancelled", "attempts": job.get("attempts")},
             worker_id=worker_id,
         )
     if job.get("kind") == "commercial_30s":
@@ -53,6 +53,7 @@ def process_once(base_url: str, token: str, store: JobStore, worker_id: str = "w
                 "job_id": job["job_id"],
                 "status": "failed",
                 "error": "commercial production is not ready: " + "; ".join(blockers),
+                "attempts": job.get("attempts"),
             },
             worker_id=worker_id,
         )
@@ -61,7 +62,7 @@ def process_once(base_url: str, token: str, store: JobStore, worker_id: str = "w
             base_url.rstrip("/") + "/worker/complete",
             token,
             method="POST",
-            payload={"job_id": job["job_id"], "status": "failed", "error": "unsupported job kind"},
+            payload={"job_id": job["job_id"], "status": "failed", "error": "unsupported job kind", "attempts": job.get("attempts")},
             worker_id=worker_id,
         )
     artifact = store.artifact_path(job["job_id"])
@@ -76,6 +77,6 @@ def process_once(base_url: str, token: str, store: JobStore, worker_id: str = "w
         base_url.rstrip("/") + "/worker/complete",
         token,
         method="POST",
-        payload={"job_id": job["job_id"], "status": "complete", "artifact_sha256": digest},
+        payload={"job_id": job["job_id"], "status": "complete", "artifact_sha256": digest, "attempts": job.get("attempts")},
         worker_id=worker_id,
     )
