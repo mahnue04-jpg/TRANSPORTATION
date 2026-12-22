@@ -84,7 +84,8 @@ _SHORT_FORM = frozenset({"TikTok", "Instagram", "YouTube Shorts", "Facebook"})
 _PRO_FORM = frozenset({"LinkedIn", "YouTube"})
 
 _BRAND_TOKENS = (
-    ("amicor nova", "AMICOR Nova"),
+    ("amicor nova", "AMICOR AI"),
+    ("AMICOR AI", "AMICOR AI"),
     ("amicor", "AMICOR"),
     ("nova", "Nova"),
 )
@@ -157,13 +158,13 @@ def _benefit_seed(topic: str) -> str:
 
 def _subject_brand(topic: str, brand_name: str) -> str:
     low = topic.lower()
-    if "amicor nova" in low:
-        return "AMICOR Nova"
-    if "amicor" in low:
+    if re.search(r"\bamicor\s+ai\b", low) or re.search(r"\bamicor\s+nova\b", low):
+        return "AMICOR AI"
+    if re.search(r"\bamicor\b", low):
         return "AMICOR"
-    if "nova" in low and brand_name:
+    if re.search(r"\bnova\b", low) and brand_name:
         return _preserve_brands(brand_name)
-    return _preserve_brands(brand_name) or "AMICOR Nova"
+    return _preserve_brands(brand_name) or "AMICOR AI"
 
 
 def _is_short_form(platform: str) -> bool:
@@ -207,7 +208,7 @@ def _hashtags(topic: str, platform: str, brand_name: str) -> list[str]:
     tags: list[str] = []
     brand = _subject_brand(topic, brand_name)
     if "AMICOR" in brand.upper():
-        tags.append("#AMICORNova" if "Nova" in brand else "#AMICOR")
+        tags.append("#AMICORAI" if re.search(r"\bAI\b", brand.upper()) else "#AMICOR")
     else:
         tags.append("#" + re.sub(r"[^A-Za-z0-9]", "", brand)[:24])
 
@@ -248,7 +249,8 @@ def _hashtags(topic: str, platform: str, brand_name: str) -> list[str]:
         seen.add(key)
         out.append(tag)
     # Guarantee a few useful defaults if topic was sparse.
-    for fallback in ("#AMICORNova", "#AIForBusiness", "#BusinessProductivity"):
+    brand_fallback = "#AMICORAI" if re.search(r"\bAI\b", brand.upper()) else "#AMICOR"
+    for fallback in (brand_fallback, "#AIForBusiness", "#BusinessProductivity"):
         if fallback.lower() not in seen and len(out) < 8:
             seen.add(fallback.lower())
             out.append(fallback)
@@ -279,7 +281,7 @@ def _short_script(
             hook,
             f"Teams like {aud} still spend too much energy on repeatable tasks.",
             f"{brand} is built to help you {benefit} with owner-approved workflows.",
-            "You review what matters. Nova prepares the rest.",
+            "You review what matters. AMICOR AI prepares the rest.",
             cta,
         ]
     return "\n".join(_preserve_brands(line) for line in lines)
@@ -335,7 +337,7 @@ def generate_content_pack(
     objective = str(objective or "awareness").strip()
     tone = str(tone or "clear and professional").strip()
     platform = str(platform or "generic").strip()
-    cta = _preserve_brands(str(cta or "Learn more with AMICOR Nova.").strip())
+    cta = _preserve_brands(str(cta or "Learn more with AMICOR AI.").strip())
     duration = int(duration_target or 30)
     if duration not in DURATIONS:
         duration = 30
@@ -446,8 +448,14 @@ def assemble_short_video(
     # Prefer getamicor.com on the closing beat when the brief CTA is empty/generic.
     cta_text = cta
     generic = re.sub(r"[.!?]+$", "", str(cta_text or "").strip().lower())
-    if generic in {"", "learn more", "learn more about amicor nova", "start free today"}:
-        cta_text = "Visit getamicor.com to explore AMICOR Nova."
+    if generic in {
+        "",
+        "learn more",
+        "learn more about amicor ai",
+        "learn more about amicor nova",
+        "start free today",
+    }:
+        cta_text = "Visit getamicor.com to explore AMICOR AI."
     cta = _preserve_brands(cta_text)
 
     if duration == 15:
@@ -473,7 +481,7 @@ def assemble_short_video(
         ),
         "Progress": "Keep ownership, clear the busywork, and make room for real business progress.",
         "Solution": f"{brand} helps you {benefit} with drafts you can review first.",
-        "Proof": "Owner controls stay with you. Nova prepares the next step.",
+        "Proof": "Owner controls stay with you. AMICOR AI prepares the next step.",
         "Value": f"{brand} helps you {benefit} without handing over the keys.",
         "CTA": cta,
     }

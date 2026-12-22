@@ -97,7 +97,7 @@ APPROVED_SERVICES: dict[str, dict[str, Any]] = {
     },
     "nova_ops_assist": {
         "product": "nova",
-        "name": "AMICOR Nova operations assist",
+        "name": "AMICOR AI operations assist",
         "price": 299.0,
         "currency": "USD",
         "billing": "recurring",
@@ -107,7 +107,7 @@ APPROVED_SERVICES: dict[str, dict[str, Any]] = {
     },
     "nova_admin_automation": {
         "product": "nova",
-        "name": "AMICOR Nova administrative automation",
+        "name": "AMICOR AI administrative automation",
         "price": 199.0,
         "currency": "USD",
         "billing": "recurring",
@@ -138,14 +138,14 @@ APPROVED_SERVICES: dict[str, dict[str, Any]] = {
 }
 
 APPROVED_FAQ = {
-    "what is nova": "AMICOR Nova is an owner-controlled operations assistant. Live actions stay off until the owner authorizes them.",
+    "what is amicor ai": "AMICOR AI is an owner-controlled operations assistant. Live actions stay off until the owner authorizes them.",
     "what is delivery": "AMICOR Delivery is a local B2B delivery service. Coverage and pricing require owner confirmation for each market.",
     "what is health": "AMICOR Health includes owner-controlled transportation workflows. Eligibility and pricing are not invented by Nova.",
     "trial": "A seven-day trial may apply only to approved Nova catalog plans that publish trial_days.",
     "pricing": "Nova will not invent pricing. Approved catalog prices are used, otherwise OWNER_ACTION_REQUIRED.",
 }
 
-BRAND_NAMES = ("AMICOR", "AMICOR Delivery", "AMICOR Nova", "AMICOR Health")
+BRAND_NAMES = ("AMICOR", "AMICOR Delivery", "AMICOR AI", "AMICOR Health")
 REGULATED_INDUSTRIES = frozenset({"pharmacy", "clinic", "healthcare", "medical office", "accident clinic"})
 PROHIBITED_SENSITIVE = ("ssn", "social security", "hipaa phi dump", "undocumented status", "credit card full pan")
 FABRICATION_TOKENS = (

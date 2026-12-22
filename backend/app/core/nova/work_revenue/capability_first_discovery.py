@@ -577,7 +577,7 @@ SEARCH_FAMILIES: dict[str, dict[str, Any]] = {
         "verified_only": True,
     },
     "nova_anonymous_clients": {
-        "label": "Nova Anonymous client acquisition",
+        "label": "AMICOR Anonymous client acquisition",
         "capability_ids": (
             "administrative_operations",
             "business_research",
@@ -792,7 +792,16 @@ _FAMILY_REQUEST_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("content_media_processing", re.compile(r"\b(transcription|show notes|podcast|content repurposing|transcript cleanup|timestamped|media formatting|blog formatting)\b", re.I)),
     ("b2b_workflow_automation", re.compile(r"\b(b2b automation|business automation|workflow automation|intake automation|document routing|crm automation|email automation)\b", re.I)),
     ("api_micro_saas", re.compile(r"\b(api endpoint|micro[- ]?saas|microservice|rapidapi|webhook|api integration|document parser|data parser)\b", re.I)),
-    ("nova_anonymous_clients", re.compile(r"\b(nova anonymous|amicor anonymous|anonymous operations agent|anonymous operation agent|autonomous operations agent|autonomous operation agent)\b", re.I)),
+    ("nova_anonymous_clients", re.compile(
+        r"\b("
+        r"nova anonymous|amicor anonymous|"
+        r"anonymous operations agent|anonymous operation agent|"
+        r"autonomous operations agent|autonomous operation agent|"
+        r"amicor anonymous operations agent|amicor operations agent|"
+        r"nova operations agent"
+        r")\b",
+        re.I,
+    )),
     ("bookkeeping_support", re.compile(r"\b(bookkeep(?:ing)?|accounts? payable|accounts? receivable|reconciliation|invoice prep|expense categorization|financial spreadsheet)\b", re.I)),
     ("document_writing", re.compile(r"\b(writing|writer|document|proposal|rfp|sop|content writing|content writer|report writing|business correspondence)\b", re.I)),
     ("research_analysis", re.compile(r"\b(research|market research|competitor research|lead research|supplier research|analysis research)\b", re.I)),

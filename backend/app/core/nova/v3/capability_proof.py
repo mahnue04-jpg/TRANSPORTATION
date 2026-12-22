@@ -1,4 +1,4 @@
-"""Capability-proof portfolio builder for AMICOR Nova.
+"""Capability-proof portfolio builder for AMICOR AI.
 
 Creates internal demonstration briefs that prove a capability without claiming the
 demo was prior paid client work. Nothing here publishes, sends, applies, deploys,
@@ -67,7 +67,7 @@ def build_capability_proof(opportunity: dict[str, Any]) -> dict[str, Any]:
     quality_checks = packet.get("quality_checks") or []
 
     sample_brief = (
-        f"Create a new AMICOR/Nova demonstration for {label}. "
+        f"Create a new AMICOR/AMICOR AI demonstration for {label}. "
         f"Use synthetic, public, or owner-approved non-confidential inputs. "
         f"Show the same class of deliverable the opportunity requests: "
         f"{', '.join(deliverables[:6]) or sample_type}. "

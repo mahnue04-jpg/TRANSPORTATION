@@ -1,4 +1,4 @@
-"""Nova Freight V1 Phase 4 — proof of pickup and proof of delivery."""
+"""AMICOR Freight V1 Phase 4 — proof of pickup and proof of delivery."""
 from __future__ import annotations
 
 from pathlib import Path

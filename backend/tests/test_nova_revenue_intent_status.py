@@ -31,7 +31,7 @@ def test_discovery_uses_existing_pipeline_with_sources(client, monkeypatch, page
         return NovaTodayBrainOut(answer="Search completed: one qualified result, draft ready for review.", fact_label="VERIFIED DATA", next_actions=["Review application"], generated_at="2026-10-01T00:00:00Z", source_href="/nova/work", sources=[{"title": "Buyer", "url": "https://example.com/request"}], verification_status="verified")
     monkeypatch.setenv("NOVA_V3_OWNER_EMAILS", "dispatcher@amicor.local")
     monkeypatch.setattr(today, "_run_work_revenue_job_search" if kind == "jobs" else "_find_nova_anonymous_clients", search)
-    question = "Find suitable revenue-ready jobs and prepare applications for my review" if kind == "jobs" else "Find clients for AMICOR Nova Anonymous Operations Agent"
+    question = "Find suitable revenue-ready jobs and prepare applications for my review" if kind == "jobs" else "Find clients for AMICOR Anonymous Operations Agent"
     result = client.post(f"/api/nova/{page}/ask", headers=headers(client), json={"action": "ask", "question": question})
     assert result.status_code == 200, result.text
     data = result.json()
@@ -59,7 +59,7 @@ def test_failed_discovery_returns_unavailable_not_setup_advice(client, monkeypat
     def failed(*args, **kwargs):
         raise RuntimeError("provider unavailable")
     monkeypatch.setattr(today, "_find_nova_anonymous_clients", failed)
-    result = client.post(f"/api/nova/{page}/ask", headers=headers(client), json={"action": "ask", "question": "Find clients for Nova Anonymous Operations Agent"})
+    result = client.post(f"/api/nova/{page}/ask", headers=headers(client), json={"action": "ask", "question": "Find clients for AMICOR Anonymous Operations Agent"})
     assert result.status_code == 200, result.text
     assert "couldn't complete" in result.json()["answer"]
     assert result.json()["sources"] == []

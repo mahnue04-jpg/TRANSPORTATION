@@ -1,4 +1,4 @@
-"""Controlled executor for owner-started Nova Work & Revenue engagements."""
+"""Controlled executor for owner-started AMICOR Work & Revenue engagements."""
 from __future__ import annotations
 
 from typing import Any
@@ -48,7 +48,7 @@ def run_autonomous_engagement(
 ) -> dict[str, Any]:
     engagement = get_engagement(db, engagement_id, organization_id=organization_id, user=user)
     if str(engagement.get("source") or "") != "nova_autonomous":
-        raise NovaWorkError("Autonomous executor is limited to Nova autonomous engagements", status_code=409)
+        raise NovaWorkError("Autonomous executor is limited to AMICOR AI autonomous engagements", status_code=409)
 
     if str(engagement.get("status") or "") in {"ARCHIVED", "CLOSED", "CANCELLED", "COMPLETE"}:
         raise NovaWorkError("This engagement is not open for autonomous execution", status_code=409)

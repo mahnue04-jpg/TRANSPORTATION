@@ -141,7 +141,7 @@ export default function PilotPage() {
     <div className="shell">
       <header className="top">
         <a className="brand" href="/">
-          AMICOR Nova · Growth
+          AMICOR AI · Growth
         </a>
         <p className="badge" role="status">
           {dash?.stripe_live_authorized

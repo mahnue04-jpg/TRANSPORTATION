@@ -1,4 +1,4 @@
-"""Application-package readiness review for AMICOR Nova.
+"""Application-package readiness review for AMICOR AI.
 
 This is a pre-owner-review quality gate. It measures completeness and evidence;
 it does not predict hiring outcomes and does not authorize external submission.

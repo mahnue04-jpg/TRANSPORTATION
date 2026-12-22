@@ -1,4 +1,4 @@
-"""Nova Work & Revenue Engine. Local paid-work foundation. No Stripe, no external apply, no Lifesaver."""
+"""AMICOR Work & Revenue Engine. Local paid-work foundation. No Stripe, no external apply, no Lifesaver."""
 from __future__ import annotations
 
 import json

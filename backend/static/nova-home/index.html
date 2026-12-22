@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>AMICOR Nova</title>
+  <title>AMICOR AI</title>
   <link rel="icon" href="/static/branding/favicon.ico" sizes="any" />
   <link rel="stylesheet" href="/static/branding/brand.css" />
   <link rel="stylesheet" href="/static/nova-home/home.css" />
@@ -11,7 +11,7 @@
 <body>
   <div id="boot-screen" class="boot-screen" aria-live="polite">
     <img class="amicor-logo-full" src="/static/branding/amicor-logo-full.png" alt="AMICOR" />
-    <p class="brand-kicker">AMICOR NOVA</p>
+    <p class="brand-kicker">AMICOR AI</p>
     <p id="boot-greeting">Good morning. Let's make today count.</p>
   </div>
 
@@ -19,8 +19,8 @@
     <header class="home-header amicor-brand-lockup">
       <img class="amicor-logo-full" src="/static/branding/amicor-logo-full.png" alt="AMICOR" />
       <div>
-        <p class="brand-kicker">AMICOR NOVA</p>
-        <h1>AMICOR NOVA</h1>
+        <p class="brand-kicker">AMICOR AI</p>
+        <h1>AMICOR AI</h1>
         <p id="home-greeting" class="greeting">Good morning. Let's make today count.</p>
       </div>
     </header>
@@ -46,50 +46,50 @@
 
     <div id="banner" class="banner hidden"></div>
 
-    <section class="brain-card" aria-label="AMICOR Nova 60-second demo">
-      <div class="brain-title"><h2>See Nova in 60 seconds</h2></div>
-      <p class="hint">Our main AMICOR Nova product demo: Today, Workspace, Operations Agent, Work & Revenue, Government, Creative Studio, and more.</p>
+    <section class="brain-card" aria-label="AMICOR AI 60-second demo">
+      <div class="brain-title"><h2>See AMICOR AI in 60 seconds</h2></div>
+      <p class="hint">Our main AMICOR AI product demo: Today, Workspace, Operations Agent, Work & Revenue, Government, Creative Studio, and more.</p>
       <div class="command-actions"><a class="button" href="/nova/one-minute-demo">Watch the 60-second demo</a></div>
     </section>
 
     <section class="command-card" aria-label="Universal command">
       <form id="command-form">
-        <label class="sr-only" for="command-input">Search the world, your work, or ask Nova.</label>
+        <label class="sr-only" for="command-input">Search the world, your work, or ask AMICOR AI.</label>
         <input
           id="command-input"
           name="command"
           type="search"
           autocomplete="off"
-          placeholder="Search the world, your work, or ask Nova."
+          placeholder="Search the world, your work, or ask AMICOR AI."
         />
         <div class="command-actions">
-          <button type="submit" id="ask-nova" data-nova-i18n="Ask Mrs. Nova Brain">Ask Mrs. Nova Brain</button>
+          <button type="submit" id="ask-nova" data-nova-i18n="Ask AMICOR">Ask AMICOR</button>
           <button type="button" id="search-web" class="secondary">Search the web</button>
           <button type="button" id="search-news" class="secondary">News</button>
         </div>
       </form>
-      <p class="hint">Ask uses existing Mrs. Nova Brain APIs. Web and News reuse the existing /api/search capability. No new engines.</p>
+      <p class="hint">Ask uses existing AMICOR AI APIs. Web and News reuse the existing /api/search capability. No new engines.</p>
     </section>
 
-    <section class="brain-card" aria-label="Mrs. Nova Brain">
+    <section class="brain-card" aria-label="AMICOR AI">
       <div class="brain-title">
-        <h2>Mrs. Nova Brain</h2>
-        <p id="session-meta" class="hint">Sign in to ask Mrs. Nova Brain.</p>
+        <h2>AMICOR AI</h2>
+        <p id="session-meta" class="hint">Sign in to ask AMICOR AI.</p>
       </div>
-      <pre id="brain-output">Mrs. Nova Brain is ready when you are signed in.</pre>
+      <pre id="brain-output">AMICOR AI is ready when you are signed in.</pre>
       <p id="trust-labels" class="hint">Trust labels: VERIFIED DATA · USER-SAVED INFORMATION · AI SUGGESTION</p>
       <div class="command-actions">
         <button type="button" id="sign-in-toggle" class="secondary" data-nova-i18n="Sign in">Sign in</button>
         <a class="button" id="create-nova-account" href="/nova/signup">Create account / Start free trial</a>
         <button type="button" id="sign-out" class="secondary hidden">Sign out</button>
-        <a class="button secondary" href="/nova/workspace">Open Nova Workspace</a>
-        <button type="button" id="upgrade-nova" class="secondary hidden">Upgrade Nova</button>
+        <a class="button secondary" href="/nova/workspace">Open AMICOR Workspace</a>
+        <button type="button" id="upgrade-nova" class="secondary hidden">Upgrade AMICOR AI</button>
       </div>
       <form id="login-form" class="login-grid hidden">
         <label>Email<input id="login-email" type="email" autocomplete="username" required /></label>
         <label>Password<input id="login-password" type="password" autocomplete="current-password" required /></label>
         <button type="submit">Sign in</button>
-        <p class="hint"><a href="/nova/forgot-password">Forgot password?</a> · New to Nova? <a href="/nova/signup">Create an account</a>.</p>
+        <p class="hint"><a href="/nova/forgot-password">Forgot password?</a> · New to AMICOR AI? <a href="/nova/signup">Create an account</a>.</p>
       </form>
     </section>
 
@@ -99,7 +99,7 @@
       <div id="search-results">No search yet.</div>
     </section>
 
-    <section class="destinations" aria-label="Nova destinations">
+    <section class="destinations" aria-label="AMICOR AI destinations">
       <article class="tile">
         <h3>AMICOR Synapse</h3>
         <p>Meet by video, share your screen, and invite guests with a meeting link.</p>
@@ -107,13 +107,13 @@
       </article>
       <article class="tile" data-today-tile="true">
         <h3>Today / Command Center</h3>
-        <p>Ranked work that needs attention now. Linked Nova records only.</p>
+        <p>Ranked work that needs attention now. Linked AMICOR AI records only.</p>
         <p id="today-attention-count" class="hint">Open the Command Center.</p>
         <a class="button" href="/nova/today" data-destination="today">Open Today</a>
       </article>
       <article class="tile">
         <h3 data-nova-i18n="Workspace">Workspace</h3>
-        <p>True Nova Workspace for Mrs. Nova Brain, projects, and files. Health /workspace stays separate.</p>
+        <p>True AMICOR Workspace for AMICOR AI, projects, and files. Health /workspace stays separate.</p>
         <a class="button" href="/nova/workspace" data-destination="workspace">Open Workspace</a>
       </article>
       <article class="tile">
@@ -123,7 +123,7 @@
       </article>
       <article class="tile">
         <h3 data-nova-i18n="Files">Files</h3>
-        <p>Nova Workspace files, plus existing /api/upload.</p>
+        <p>AMICOR Workspace files, plus existing /api/upload.</p>
         <a class="button" href="/nova/workspace#files" data-destination="files">Open Files</a>
       </article>
       <article class="tile">
@@ -133,22 +133,22 @@
       </article>
       <article class="tile" data-paid-nova="true">
         <h3>Creative Studio</h3>
-        <p>Generate Nova images, scripts, storyboards, and branded creative assets from the shared Nova creative engine.</p>
+        <p>Generate AMICOR AI images, scripts, storyboards, and branded creative assets from the shared AMICOR AI creative engine.</p>
         <a class="button" href="/nova/creative" data-destination="creative">Generate an image</a>
       </article>
       <article class="tile" data-paid-nova="true">
         <h3 data-nova-i18n="Communications">Communications</h3>
-        <p>Nova-owned inbox, email drafts, calendar, and notifications.</p>
+        <p>AMICOR AI-owned inbox, email drafts, calendar, and notifications.</p>
         <a class="button" href="/nova/communications" data-destination="communications">Open Communications</a>
       </article>
       <article class="tile" data-paid-nova="true">
         <h3 data-nova-i18n="Government">Government</h3>
-        <p>Nova-owned research, documents, deadlines, and assistance. Not a live agency filing system.</p>
+        <p>AMICOR AI-owned research, documents, deadlines, and assistance. Not a live agency filing system.</p>
         <a class="button" href="/nova/government" data-destination="government">Open Government</a>
       </article>
       <article class="tile" data-paid-nova="true">
         <h3 data-nova-i18n="Business">Business</h3>
-        <p>Nova-owned operations, customers, opportunities, and tasks. Not a ledger or live CRM engine.</p>
+        <p>AMICOR AI-owned operations, customers, opportunities, and tasks. Not a ledger or live CRM engine.</p>
         <a class="button" href="/nova/business" data-destination="business">Open Business</a>
       </article>
       <article class="tile" data-paid-nova="true">

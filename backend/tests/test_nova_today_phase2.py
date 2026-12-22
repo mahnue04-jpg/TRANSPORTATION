@@ -40,7 +40,7 @@ def test_nova_today_phase2_ui_workflow_copy() -> None:
     assert "Government / Compliance" in TODAY_HTML
     assert "Business / Operations" in TODAY_HTML
     assert "Approval Queue" in TODAY_HTML
-    assert "Ask Nova" in TODAY_HTML
+    assert "Ask AMICOR" in TODAY_HTML
     assert "Owner workflow" in TODAY_HTML
     assert "Prepare draft" in TODAY_JS
     assert "if_approved" in TODAY_JS

@@ -1,4 +1,4 @@
-"""Nova Freight V1 Phase 1 — shipment intake APIs, auth isolation, UI smoke."""
+"""AMICOR Freight V1 Phase 1 — shipment intake APIs, auth isolation, UI smoke."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -257,7 +257,7 @@ def test_shipment_id_uniqueness(client: TestClient, monkeypatch: pytest.MonkeyPa
 def test_shipper_form_saves_and_lists(client: TestClient) -> None:
     page = client.get("/nova/freight")
     assert page.status_code == 200
-    assert "AMICOR Nova" in page.text
+    assert "AMICOR AI" in page.text
     assert "Freight / Logistics" in page.text
     assert "New Freight Request" in page.text
     assert "My Shipments / Shipment Requests" in page.text
@@ -275,7 +275,7 @@ def test_shipper_form_saves_and_lists(client: TestClient) -> None:
     assert any(row["shipment_id"] == shipment_id for row in listed.json())
     detail_page = client.get(f"/nova/freight/shipments/{shipment_id}")
     assert detail_page.status_code == 200
-    assert "AMICOR Nova" in detail_page.text
+    assert "AMICOR AI" in detail_page.text
 
 
 def test_health_and_delivery_surfaces_unchanged(client: TestClient) -> None:

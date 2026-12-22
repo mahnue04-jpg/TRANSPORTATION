@@ -167,7 +167,7 @@ async function deliverViaSendgrid({ to, subject, body, draftId, orgId }) {
   const key = sendgridKey();
   const payload = {
     personalizations: [{ to: [{ email: to }] }],
-    from: { email: fromAddress(), name: "AMICOR Nova Growth" },
+    from: { email: fromAddress(), name: "AMICOR AI Growth" },
     subject,
     content: [{ type: "text/plain", value: body }],
     custom_args: {

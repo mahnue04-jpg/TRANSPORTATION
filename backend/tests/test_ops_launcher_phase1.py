@@ -75,7 +75,7 @@ def test_launcher_reuses_existing_authoritative_routes() -> None:
     assert "LAUNCHER_CORE_TILES" in OPS_JS
     assert 'title: "Driver Mobile"' in OPS_JS
     assert 'title: "Drivers / Fleet Desk"' in OPS_JS
-    assert 'title: "AI Assistant / Amicor Nova"' in OPS_JS
+    assert 'title: "AI Assistant / AMICOR AI"' in OPS_JS
     assert "getSessionAuthorizedRoles" in OPS_JS
     assert "The role selector is a view lens only" in OPS_JS
 

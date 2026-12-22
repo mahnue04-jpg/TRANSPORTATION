@@ -114,7 +114,7 @@
     var loudness = provider.loudness || {};
     var text = String(meta.caption_render_error || loudness.normalization_error || "");
     if (text.toLowerCase().indexOf("insufficient server memory headroom") === -1) return "";
-    return "<p class=\"hint memory-notice\">Nova paused extra video processing because server memory was tight. Your existing presenter video is still available to preview and download.</p>";
+    return "<p class=\"hint memory-notice\">AMICOR AI paused extra video processing because server memory was tight. Your existing presenter video is still available to preview and download.</p>";
   }
   function clickVerified(meta) {
     var click = meta && meta.website_field_url ? meta : (meta && meta.click_destination);
@@ -392,7 +392,7 @@
       var audio = document.createElement("audio");
       audio.preload = "auto";
       audio.onloadedmetadata = function () { resolve(audio); };
-      audio.onerror = function () { reject(new Error("Could not load the generated Nova voice track.")); };
+      audio.onerror = function () { reject(new Error("Could not load the generated AMICOR AI voice track.")); };
       audio.src = src;
       audio.load();
     });
@@ -596,12 +596,12 @@
     wrap.className = "item";
 
     var title = document.createElement("strong");
-    title.textContent = "Final AMICOR Nova promo";
+    title.textContent = "Final AMICOR AI promo";
     var meta = document.createElement("div");
     meta.className = "muted";
     var visualCount = result.clipCount || result.artworkCount || 0;
     var visualLabel = result.clipCount ? " AI scene clip(s)" : " artwork scene(s)";
-    meta.textContent = visualCount + visualLabel + (result.hasVoice ? " · Nova voice included" : " · no voice track") +
+    meta.textContent = visualCount + visualLabel + (result.hasVoice ? " · AMICOR AI voice included" : " · no voice track") +
       (result.renderMode === "browser_artwork_slideshow" ? " · browser-safe render" : "");
 
     var video = document.createElement("video");
@@ -955,7 +955,7 @@
       { label: "Presenter captions", ok: presenterCaptionsReady, note: presenterCaptionsReady ? (bodyCaptionedReady ? "Burned in" : "Not required yet") : "Finalize full-body captions", action: "finalize-presenter-captions", actionLabel: "Finalize presenter captions" },
       { label: "Final video", ok: commercialCandidate, note: !finalVideo || !finalVideo.url ? "Build the 30s presenter preview. The offline montage is preview only." : (offlinePreview ? "PREVIEW_ONLY title cards. Presenter NOT USED." : (finalIsSlideshow ? "Blocked: still slideshow" : (!finalIsMp4 ? "Need MP4 export" : (finalCaptionsOk ? ((finalVideoMeta.true_ai_motion_synthesis === true || finalVideoMeta.real_motion === true) ? "Genuine motion MP4 ready for owner review" : "Preview MP4 ready for owner review. Not genuine walking or lip sync.") : "Need captions / subtitle track")))), action: (offlinePreview || !finalVideo || !finalVideo.url) ? "build-walking-commercial" : "build-final-promo", actionLabel: (offlinePreview || !finalVideo || !finalVideo.url) ? "Build 30s presenter preview" : "Build Final Promo" },
       { label: "Commercial complete", ok: commerciallyComplete, note: commerciallyComplete ? "Real motion, lip-sync, clean narration, and provider clearance are on file." : "Held until real motion, lip-sync, clean narration, and provider/license clearance.", action: "build-walking-commercial", actionLabel: "Build 30s presenter" },
-      { label: "Nova click destination", ok: clickReady, note: clickUrl ? (String(clickUrl) + (clickReady ? " verified" : " not yet verified")) : "Prepare the profile Website link. Captions are not clickable.", action: "prepare-nova-links", actionLabel: "Prepare Nova links" },
+      { label: "AMICOR click destination", ok: clickReady, note: clickUrl ? (String(clickUrl) + (clickReady ? " verified" : " not yet verified")) : "Prepare the profile Website link. Captions are not clickable.", action: "prepare-nova-links", actionLabel: "Prepare AMICOR AI links" },
       { label: "Thumbnail / artwork", ok: !!(artwork && artwork.url), note: artwork && artwork.url ? "Ready" : "Generate image", action: "generate-image", actionLabel: "Generate image" },
       { label: "Voice audio", ok: !!(audio && audio.url), note: audio && audio.url ? "Ready" : "Generate voice", action: "generate-voice", actionLabel: "Generate voice" },
       { label: "Caption copy", ok: !!(caption && String(caption.content || "").trim()) || finalCaptionsOk, note: (caption || finalCaptionsOk) ? "Ready" : "Generate caption", action: "generate-caption", actionLabel: "Generate caption" },
@@ -1033,7 +1033,7 @@
           if (brandForm && brandForm.scrollIntoView) brandForm.scrollIntoView({ behavior: "smooth", block: "center" });
           var defaults = $("load-amicor-brand-defaults");
           if (defaults) defaults.focus();
-          showBanner("Set up or select the AMICOR Nova brand profile, then return to production readiness.", true);
+          showBanner("Set up or select the AMICOR AI brand profile, then return to production readiness.", true);
           return;
         }
         if (targetButton) {
@@ -1088,7 +1088,7 @@
     try {
       fillDrama(await api("/api/nova/creative/drama/sample"));
       $("project-type").value = "short_drama";
-      $("project-title").value = "The Envelope — Nova Studio";
+      $("project-title").value = "The Envelope — AMICOR Creative Studio";
       showBanner("Sample loaded. Create a Short drama project, then save its cast and dialogue.", true);
     } catch (error) { showBanner(error.message, false); }
   });
@@ -1100,7 +1100,7 @@
         var dramaProject = projectRowsCache.find(function (row) { return row.project_type === "short_drama"; });
         if (!dramaProject) {
           $("project-type").value = "short_drama";
-          $("project-title").value = $("project-title").value.trim() || "Nova Short Drama";
+          $("project-title").value = $("project-title").value.trim() || "AMICOR Short Drama";
           showBanner("No Short drama project exists yet. I selected Short drama above; click Create project, then use this button again.", false);
           var createButton = $("project-create-btn");
           if (createButton && createButton.scrollIntoView) createButton.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -1228,7 +1228,7 @@
       if (row.kind === "image" && row.url && mediaAvailable) {
         var isAmicor = String(row.content || "").toUpperCase().indexOf("AMICOR") >= 0;
         media = "<figure class=\"generated-media\"><img src=\"" + escapeHtml(row.url) + "\" alt=\"" +
-          escapeHtml(row.title || "Nova generated image") + "\" loading=\"lazy\" />" +
+          escapeHtml(row.title || "AMICOR generated image") + "\" loading=\"lazy\" />" +
           (isAmicor ? "<img class=\"official-brand-overlay\" src=\"/static/branding/amicor-logo-full.png\" alt=\"AMICOR official logo\" />" : "") +
           "</figure>" +
           (isAmicor ? "<button type=\"button\" class=\"secondary branded-download\" data-image-url=\"" +
@@ -1545,7 +1545,7 @@
       if (!job) throw new Error("Scene job could not be found. Refresh the project to check its status.");
       if (job.status === "QUEUED" || job.status === "RUNNING") {
         if (activeProjectId === projectId) {
-          showBanner("Nova is generating the scene in the background... " + String((attempt + 1) * 5) + "s", true);
+          showBanner("AMICOR AI is generating the scene in the background... " + String((attempt + 1) * 5) + "s", true);
         }
         continue;
       }
@@ -1570,7 +1570,7 @@
       var detail = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId));
       var assets = detail.assets || [];
       var fresh = assets.filter(function (row) {
-        if (row.title !== "Final AMICOR Nova promo") return false;
+        if (row.title !== "Final AMICOR AI promo") return false;
         var createdMs = Date.parse(row.created_at || "") || 0;
         return createdMs >= startedMs - 2000;
       });
@@ -1585,7 +1585,7 @@
         throw new Error(failed.content || "Final promo render failed.");
       }
       if (attempts % 2 === 0) {
-        showBanner("Nova is rendering the final promo in the background... " + String(attempts * 5) + "s", true);
+        showBanner("AMICOR AI is rendering the final promo in the background... " + String(attempts * 5) + "s", true);
         await refreshAssets();
       }
     }
@@ -2060,10 +2060,10 @@
         }
         renderOutput(pack);
         var clickReady = clickVerified(pack);
-        var verified = clickReady ? "Verified first-party Nova URL." : "Not verified. Readiness stays orange.";
+        var verified = clickReady ? "Verified first-party AMICOR URL." : "Not verified. Readiness stays orange.";
         showBanner("Profile Website field: " + pack.website_field_url + " " + verified + " Nothing was posted.", clickReady);
       } catch (err) {
-        showBanner(err.message || "Could not prepare Nova links.", false);
+        showBanner(err.message || "Could not prepare AMICOR AI links.", false);
       } finally {
         novaLinksButton.disabled = false;
       }
@@ -2088,7 +2088,7 @@
         showBanner(started.message || "Final promo render started.", true);
         var result = await waitForFinalPromo(selectedProjectId, started.queued_at);
         renderOutput(result);
-        showBanner("Final AMICOR Nova promo created successfully. Scrolling to the finished video now.", true);
+        showBanner("Final AMICOR AI promo created successfully. Scrolling to the finished video now.", true);
         await refreshAssets();
         var assetList = $("asset-list");
         if (assetList && assetList.scrollIntoView) {
@@ -2101,7 +2101,7 @@
         if (!memoryBlocked) {
           showBanner(message || "Final promo assembly failed.", false);
         } else {
-          showBanner("Render server memory is tight, so Nova is switching to the browser-safe final promo builder...", true);
+          showBanner("Render server memory is tight, so AMICOR AI is switching to the browser-safe final promo builder...", true);
           try {
             var detail = await api("/api/nova/creative/projects/" + encodeURIComponent(selectedProjectId));
             var localResult = await buildFinalPromo(detail);
@@ -2110,7 +2110,7 @@
             try {
               savedResult = await uploadBrowserFinalPromo(selectedProjectId, localResult);
             } catch (saveErr) {
-              showBanner("Final promo was built, but Nova could not save it to the project yet. Use the Download final promo link below. " + (saveErr.message || ""), false);
+              showBanner("Final promo was built, but AMICOR AI could not save it to the project yet. Use the Download final promo link below. " + (saveErr.message || ""), false);
             }
             if (savedResult) await refreshAssets();
             if (downloadLink && downloadLink.scrollIntoView) {
@@ -2120,7 +2120,7 @@
               showBanner(
                 "Final promo built safely in this browser and saved to the project with " +
                 String(localResult.clipCount || localResult.artworkCount || 0) +
-                " visual asset(s)" + (localResult.hasVoice ? " and Nova voice." : "."),
+                " visual asset(s)" + (localResult.hasVoice ? " and AMICOR AI voice." : "."),
                 true
               );
             }
@@ -2232,12 +2232,12 @@
     }
   });
   var amicorDefaults = {
-    business_name: "AMICOR Nova",
+    business_name: "AMICOR AI",
     tagline: "AI help for everyday business operations",
     tone: "Professional, friendly, trustworthy",
     target_audience: "Small business owners, service businesses, local businesses, and growing teams",
-    preferred_cta: "Visit getamicor.com to explore AMICOR Nova.",
-    brand_description: "AMICOR Nova helps small businesses handle documents, emails, reports, scheduling, outreach, and other day-to-day operational tasks with AI-assisted drafts you review first. Save time, stay organized, and stay in control."
+    preferred_cta: "Visit getamicor.com to explore AMICOR AI.",
+    brand_description: "AMICOR AI helps small businesses handle documents, emails, reports, scheduling, outreach, and other day-to-day operational tasks with AI-assisted drafts you review first. Save time, stay organized, and stay in control."
   };
   var latestPreflight = null;
 
@@ -2248,7 +2248,7 @@
     $("brand-audience").value = amicorDefaults.target_audience;
     $("brand-cta").value = amicorDefaults.preferred_cta;
     $("brand-description").value = amicorDefaults.brand_description;
-    showBanner("AMICOR Nova brand defaults loaded. Review them, then save the brand.", true);
+    showBanner("AMICOR AI brand defaults loaded. Review them, then save the brand.", true);
   }
 
   var loadAmicorDefaults = $("load-amicor-brand-defaults");

@@ -60,7 +60,7 @@ def test_nova_communications_route_loads(client: TestClient) -> None:
     response = client.get("/nova/communications")
     assert response.status_code == 200
     assert "Communications" in response.text
-    assert "Mrs. Nova Brain" in response.text
+    assert "AMICOR AI" in response.text
     assert "ops-shell.js" not in response.text
     assert 'src="/static/nova-communications/communications.js"' in response.text
     assert "Health ISF Workspace" not in response.text
@@ -88,7 +88,7 @@ def test_nova_communications_dashboard_and_brain(client: TestClient) -> None:
     )
     assert asked.status_code == 200, asked.text
     assert asked.json()["answer"]
-    assert "Mrs. Nova Brain" in COMMS_HTML
+    assert "AMICOR AI" in COMMS_HTML
 
 
 def test_nova_communications_email_list_read_and_draft_no_send(client: TestClient) -> None:
@@ -189,7 +189,7 @@ def test_nova_communications_notifications_and_isolation(client: TestClient) -> 
 def test_nova_communications_navigation_and_responsive() -> None:
     assert 'href="/nova/communications" data-destination="communications"' in HOME_HTML
     assert 'href="/nova/communications">Communications' in WS_HTML
-    assert 'href="/nova">Nova Home' in COMMS_HTML
+    assert 'href="/nova">AMICOR Home' in COMMS_HTML
     assert 'href="/nova/workspace">Workspace' in COMMS_HTML
     assert 'href="/nova/government">Government' in COMMS_HTML
     assert 'href="/nova/business">Business' in COMMS_HTML

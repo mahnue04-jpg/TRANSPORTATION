@@ -1,4 +1,4 @@
-"""Read-only live utilities and lightweight per-user conversational memory for Nova Today."""
+"""Read-only live utilities and lightweight per-user conversational memory for AMICOR Today."""
 from __future__ import annotations
 
 import re

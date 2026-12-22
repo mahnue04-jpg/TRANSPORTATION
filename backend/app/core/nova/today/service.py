@@ -150,7 +150,7 @@ _PRODUCT_COUNT_SPECS = (
     },
     {
         "key": "freight",
-        "label": "AMICOR Nova Freight",
+        "label": "AMICOR Freight",
         "metric": "Active shipments",
         "href": "/nova/freight",
         "roles": _FREIGHT_COUNT_ROLES,
@@ -241,9 +241,9 @@ def _owner_filter(query, user: UserContext):
 _SOURCE_LABELS = {
     "communications": "Nova Communications",
     "government": "Nova Government / Compliance",
-    "business": "Nova Business / Operations",
-    "workspace": "Nova Workspace",
-    "work_revenue": "Nova Work & Revenue",
+    "business": "AMICOR Business / Operations",
+    "workspace": "AMICOR Workspace",
+    "work_revenue": "AMICOR Work & Revenue",
     "link": "Product shortcut",
 }
 
@@ -310,7 +310,7 @@ def action_consequences(recommended_action: str) -> tuple[str, str, str]:
     if recommended_action == "acknowledge":
         return (
             "Mark that you have seen this item. No external action is taken.",
-            "The item is recorded as acknowledged on Nova Today.",
+            "The item is recorded as acknowledged on AMICOR Today.",
             "No email send, filing, payment, Stripe charge, ledger post, or phone call.",
         )
     if recommended_action == "recheck_source":
@@ -320,7 +320,7 @@ def action_consequences(recommended_action: str) -> tuple[str, str, str]:
             "No send, recreate, edit, payment, Stripe charge, ledger post, call, submit, delete, or filing.",
         )
     return (
-        "This action is not supported on Nova Today.",
+        "This action is not supported on AMICOR Today.",
         "Nothing will be executed.",
         "No email send, filing, payment, Stripe charge, ledger post, or phone call.",
     )
@@ -934,7 +934,7 @@ def _collect_v1_cards(db: Session, *, organization_id: str, user: UserContext) -
                     source_ref_id=row.draft_id,
                     title=f"Draft: {row.subject}",
                     detail="Saved draft. Nothing was sent.",
-                    explanation="This is a saved Communications draft. Nova Today will not send it.",
+                    explanation="This is a saved Communications draft. AMICOR Today will not send it.",
                     href="/nova/communications",
                     source_href="/nova/communications",
                     trust_label="USER-SAVED INFORMATION",
@@ -1146,7 +1146,7 @@ def _collect_v1_cards(db: Session, *, organization_id: str, user: UserContext) -
         _card(
             source_module="link",
             source_ref_id="freight",
-            title="AMICOR Nova Freight",
+            title="AMICOR Freight",
             detail="Open the frozen Freight V1 product.",
             href="/nova/freight",
             source_href="/nova/freight",
@@ -1166,7 +1166,7 @@ def _collect_v1_cards(db: Session, *, organization_id: str, user: UserContext) -
                 source_module="business",
                 source_ref_id="rec-attention",
                 title="Review today's follow-ups and overdue work",
-                detail="Mrs. Nova Brain suggestion from existing Business and Government records.",
+                detail="AMICOR AI suggestion from existing Business and Government records.",
                 explanation="AI suggestion based on real saved records already listed on Today. Not a new deadline.",
                 href="/nova/today",
                 source_href=None,
@@ -1487,7 +1487,7 @@ def approve_action(
     if row.recommended_action == "create_draft":
         subject = (payload.draft_subject or f"Follow-up: {row.title}").strip()
         body = payload.draft_body or (
-            "Draft created from Nova Today.\n\nNothing was sent. Confirm send only in Communications."
+            "Draft created from AMICOR Today.\n\nNothing was sent. Confirm send only in Communications."
         )
         draft = create_communications_draft(
             db,
@@ -1544,7 +1544,7 @@ def approve_action(
         title = (payload.task_title or row.title).strip()
         task = create_business_task(
             db,
-            NovaBizTaskCreate(title=title[:220], notes="Created from Nova Today approval."),
+            NovaBizTaskCreate(title=title[:220], notes="Created from AMICOR Today approval."),
             organization_id=organization_id,
             user=user,
         )
@@ -1728,6 +1728,10 @@ def _is_work_revenue_job_request(question: str) -> bool:
         "buyer",
         "buyers",
         "nova anonymous",
+        "amicor anonymous",
+        "amicor anonymous operations agent",
+        "amicor operations agent",
+        "nova operations agent",
         "anonymous operations agent",
         "anonymous operation agent",
     )
@@ -1811,7 +1815,7 @@ def _run_work_revenue_job_search(
     return NovaTodayBrainOut(
         answer=answer,
         fact_label="VERIFIED DATA",
-        next_actions=["Review Nova Work & Revenue applications"] if selected else [],
+        next_actions=["Review AMICOR Work & Revenue applications"] if selected else [],
         generated_at=now().isoformat(),
         source_href="/nova/work",
         sources=sources[:10],
@@ -1824,6 +1828,9 @@ def _is_nova_anonymous_client_request(question: str) -> bool:
     names = (
         "nova anonymous",
         "amicor anonymous",
+        "amicor anonymous operations agent",
+        "amicor operations agent",
+        "nova operations agent",
         "anonymous operations agent",
         "anonymous operation agent",
         "autonomous operations agent",
@@ -2017,7 +2024,7 @@ def _discover_nova_anonymous_web_buyers(question: str, *, max_candidates: int = 
                     "compensation_text": None,
                     "simulated": False,
                     "search_family": "nova_anonymous_clients",
-                    "search_family_label": "Nova Anonymous client acquisition",
+                    "search_family_label": "AMICOR Anonymous client acquisition",
                     "why_searched": question,
                     "qualification_status": "NEEDS_OWNER_REVIEW",
                     "live_qualification": {
@@ -2105,7 +2112,7 @@ def _find_nova_anonymous_clients(
         for raw in multi.get("jobs") or []:
             item = dict(raw)
             item["search_family"] = str(planned.get("search_family") or "nova_anonymous_clients")
-            item["search_family_label"] = str(planned.get("search_family_label") or "Nova Anonymous client acquisition")
+            item["search_family_label"] = str(planned.get("search_family_label") or "AMICOR Anonymous client acquisition")
             item["why_searched"] = str(planned.get("why_searched") or question)
             item["capability_registry_matches"] = list(planned.get("capability_registry_matches") or [])
             collected.append(item)
@@ -2199,13 +2206,13 @@ def _find_nova_anonymous_clients(
         sources.append({
             "title": str(row.get("company_name") or row.get("client") or row.get("title") or "Buyer"),
             "url": url,
-            "label": str(row.get("title") or "Nova Anonymous client opportunity"),
+            "label": str(row.get("title") or "AMICOR Anonymous client opportunity"),
         })
 
     ready = [row for row in persisted if row.get("ready_for_owner_review")]
     held = [row for row in persisted if row.get("package_review_status") == "HELD_FOR_OWNER_REVIEW"]
 
-    # Surface held Work & Revenue opportunities in Nova Today's Approval Queue.
+    # Surface held Work & Revenue opportunities in AMICOR Today's Approval Queue.
     # Approval only opens the stored opportunity for owner review; it does not
     # contact the buyer, submit a proposal, accept a contract, or move money.
     candidate_by_id = {}
@@ -2267,7 +2274,7 @@ def _find_nova_anonymous_clients(
                 status_code=500,
             ) from exc
     answer = (
-        f"Nova Anonymous client search completed. I replaced {reset.get('archived_count', 0)} prior "
+        f"AMICOR Anonymous client search completed. I replaced {reset.get('archived_count', 0)} prior "
         f"unprotected live-search opportunities and found {len(qualified)} revenue-ready client "
         f"opportunit{'y' if len(qualified) == 1 else 'ies'} plus {len(reviewable)} legitimate "
         f"opportunit{'y' if len(reviewable) == 1 else 'ies'} that need owner review "
@@ -2295,7 +2302,7 @@ def _find_nova_anonymous_clients(
             ) or "none"
 
         answer = (
-            f"Nova Anonymous dedicated-source search completed. I replaced {reset.get('archived_count', 0)} prior "
+            f"AMICOR Anonymous dedicated-source search completed. I replaced {reset.get('archived_count', 0)} prior "
             "unprotected live-search opportunities. "
             f"Dedicated providers queried: {providers}. "
             f"Provider accepted-result counts: {count_text}. Provider screened counts: {screened_text}. "
@@ -2307,7 +2314,7 @@ def _find_nova_anonymous_clients(
             f"Discovery bands: {_fmt_counts(qualification_diagnostics['discovery_band_counts'])}. "
             f"Capability classifications: {_fmt_counts(qualification_diagnostics['capability_classification_counts'])}. "
             f"Provider qualification outcomes: {_fmt_counts(qualification_diagnostics['provider_status_counts'])}. "
-            "No qualified buyer opportunity passed Nova's capability and safety gates. "
+            "No qualified buyer opportunity passed AMICOR AI's capability and safety gates. "
             "Public-web fallback was intentionally not used. "
             "No client was contacted and nothing was submitted."
         )
@@ -2315,7 +2322,7 @@ def _find_nova_anonymous_clients(
     return NovaTodayBrainOut(
         answer=answer,
         fact_label="VERIFIED DATA",
-        next_actions=["Review Nova Work & Revenue client files"] if candidates else [],
+        next_actions=["Review AMICOR Work & Revenue client files"] if candidates else [],
         generated_at=now().isoformat(),
         source_href="/nova/work",
         sources=sources[:10],
@@ -2332,7 +2339,7 @@ def _find_approval_queue_work_opportunity(
     organization_id: str,
     user: UserContext,
 ):
-    """Resolve a Work & Revenue opportunity through Nova Today's approval queue."""
+    """Resolve a Work & Revenue opportunity through AMICOR Today's approval queue."""
     from app.core.nova.work_revenue import service as work_service
 
     text = " ".join(str(question or "").split())
@@ -2412,7 +2419,7 @@ def _find_referenced_work_opportunity(
 ):
     """Resolve free-text references to a persisted Work & Revenue opportunity.
 
-    This keeps Ask Nova connected to opportunities that Nova itself discovered
+    This keeps Ask AMICOR connected to opportunities that Nova itself discovered
     even when the browser request does not carry action_id/source_ref_id.
     """
     from app.core.nova.work_revenue import service as work_service
@@ -2439,7 +2446,7 @@ def _find_referenced_work_opportunity(
     for row in rows:
         # A defensive guard is required here because historical/partially
         # reconciled Work & Revenue listings can contain a null entry.  One
-        # malformed row must not crash the entire Nova Today search request.
+        # malformed row must not crash the entire AMICOR Today search request.
         if row is None:
             continue
         blob = " ".join(
@@ -2939,7 +2946,7 @@ def _today_live_or_memory_answer(
                 safe_detail = "pipeline_error=NovaTodayError"
             return NovaTodayBrainOut(
                 answer=(
-                    "I couldn't complete the Nova Anonymous client search right now. "
+                    "I couldn't complete the AMICOR Anonymous client search right now. "
                     f"Safe diagnostic: {safe_detail}. "
                     "I did not contact any client or submit anything. "
                     "The failure was recorded in server logs for diagnosis."
@@ -2956,7 +2963,7 @@ def _today_live_or_memory_answer(
             safe_error = type(exc).__name__
             return NovaTodayBrainOut(
                 answer=(
-                    "I couldn't complete the Nova Anonymous client search right now. "
+                    "I couldn't complete the AMICOR Anonymous client search right now. "
                     f"Safe diagnostic: pipeline_error={safe_error}. "
                     "I did not contact any client or submit anything. "
                     "The failure was recorded in server logs for diagnosis."
@@ -3322,7 +3329,7 @@ def ask_today(
     next_actions = [item for item in next_actions if "send" not in item.lower() and "file" not in item.lower()][:6]
     return NovaTodayBrainOut(
         answer=asked.answer,
-        fact_label="AI SUGGESTION unless the answer cites USER-SAVED INFORMATION or VERIFIED DATA. ACTION REQUIRES APPROVAL before any write. Ask Nova does not execute external actions.",
+        fact_label="AI SUGGESTION unless the answer cites USER-SAVED INFORMATION or VERIFIED DATA. ACTION REQUIRES APPROVAL before any write. Ask AMICOR does not execute external actions.",
         next_actions=next_actions,
         generated_at=asked.generated_at,
         source_href=resolved,
@@ -3507,16 +3514,16 @@ def readiness_checklist() -> NovaTodayReadinessOut:
 
 
 def refuse_send() -> None:
-    raise NovaTodayError("Nova Today does not send external email. Use a Communications draft after approval.", status_code=403)
+    raise NovaTodayError("AMICOR Today does not send external email. Use a Communications draft after approval.", status_code=403)
 
 
 def refuse_file() -> None:
-    raise NovaTodayError("Nova Today does not submit government filings or pay government fees.", status_code=403)
+    raise NovaTodayError("AMICOR Today does not submit government filings or pay government fees.", status_code=403)
 
 
 def refuse_ledger() -> None:
-    raise NovaTodayError("Nova Today does not create ledgers, payroll, tax filings, or LIVE charges.", status_code=403)
+    raise NovaTodayError("AMICOR Today does not create ledgers, payroll, tax filings, or LIVE charges.", status_code=403)
 
 
 def refuse_call() -> None:
-    raise NovaTodayError("Nova Today does not place calls.", status_code=403)
+    raise NovaTodayError("AMICOR Today does not place calls.", status_code=403)

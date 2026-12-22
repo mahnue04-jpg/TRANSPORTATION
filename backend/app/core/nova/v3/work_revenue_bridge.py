@@ -1,4 +1,4 @@
-"""Bridge live multi-source discovery into the persistent Nova Work & Revenue store.
+"""Bridge live multi-source discovery into the persistent AMICOR Work & Revenue store.
 
 No external submission, client contact, contract acceptance, invoicing, payment,
 Stripe, or financial execution is performed here.
@@ -294,7 +294,7 @@ def persist_live_job(
         "created": created,
         "provider_id": provider_id,
         # Preserve source/display metadata in the plain result dict consumed by
-        # Nova Today. Do not make the UI re-query ORM rows just to build links.
+        # AMICOR Today. Do not make the UI re-query ORM rows just to build links.
         "title": title,
         "opportunity_title": title,
         "company_name": company,

@@ -1,4 +1,4 @@
-"""Owner-controlled completion and invoice preparation for Nova Work & Revenue."""
+"""Owner-controlled completion and invoice preparation for AMICOR Work & Revenue."""
 from __future__ import annotations
 
 from typing import Any

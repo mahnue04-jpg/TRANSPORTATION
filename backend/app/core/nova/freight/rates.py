@@ -1,4 +1,4 @@
-"""Nova Freight V1 rate constants and suggested-quote engine.
+"""AMICOR Freight V1 rate constants and suggested-quote engine.
 
 Tax is not configured in V1 — tax_amount is always 0.00.
 Fuel surcharge is a placeholder and defaults to 0.00.

@@ -48,8 +48,12 @@ from app.modules.health_isf.service import DEFAULT_ORGANIZATION, LEGACY_ORG_CODE
 
 logger = logging.getLogger(__name__)
 
-DEMO_ORGANIZATION_NAME = "AMICOR Nova Demo"
-DEMO_OWNER_DISPLAY_NAME = "Nova Demo Owner"
+DEMO_ORGANIZATION_NAME = "AMICOR AI Demo"
+LEGACY_DEMO_ORGANIZATION_NAMES = (
+    "AMICOR Nova Demo",
+    "Amicor Nova Demo",
+)
+DEMO_OWNER_DISPLAY_NAME = "AMICOR AI Demo Owner"
 DEMO_OWNER_EMAIL = "nova.demo.owner@amicor.local"
 
 _BLOCKED_ORG_NAMES = frozenset(
@@ -314,6 +318,21 @@ def provision_isolated_nova_tenant(
         .filter(func.lower(HealthISFOrganization.name) == organization_name.lower())
         .first()
     )
+    # Idempotent demo re-provision after the AMICOR AI display rename.
+    # Only reclaim the known demo owner email + legacy demo org names.
+    rename_legacy_demo_org = False
+    if (
+        existing_org is None
+        and organization_name.strip().lower() == DEMO_ORGANIZATION_NAME.lower()
+        and owner_email == DEMO_OWNER_EMAIL.strip().lower()
+        and existing_user is not None
+        and existing_user.organization_id
+    ):
+        legacy_names = {name.strip().lower() for name in LEGACY_DEMO_ORGANIZATION_NAMES}
+        legacy_org = db.get(HealthISFOrganization, str(existing_user.organization_id))
+        if legacy_org is not None and str(legacy_org.name or "").strip().lower() in legacy_names:
+            existing_org = legacy_org
+            rename_legacy_demo_org = str(legacy_org.name or "").strip() != DEMO_ORGANIZATION_NAME
 
     if existing_org is not None:
         if default_org is not None and str(existing_org.id) == str(default_org.id):
@@ -326,6 +345,8 @@ def provision_isolated_nova_tenant(
             raise TenantProvisionError("Email already belongs to another organization", status_code=409)
         if normalize_role(existing_user.role) != ROLE_ADMIN:
             raise TenantProvisionError("Existing user is not the tenant owner/admin", status_code=409)
+        if rename_legacy_demo_org:
+            existing_org.name = DEMO_ORGANIZATION_NAME
         flag = _ensure_phase2_off(db, str(existing_org.id))
         db.commit()
         logger.info(

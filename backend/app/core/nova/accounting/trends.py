@@ -373,7 +373,7 @@ def _saas_business_group(
         key = "business_recorded_expenses"
         label = "Recorded business expenses"
         timestamp_field = "nova_business_expenses.created_at"
-        note = "Customer-entered Nova Business expenses grouped by record creation month. Not bank-synced or independently verified."
+        note = "Customer-entered AMICOR Business expenses grouped by record creation month. Not bank-synced or independently verified."
 
     typed = [(stamp, amount, "USD") for stamp, amount in rows]
     return NovaTrendGroup(
@@ -446,7 +446,7 @@ def trends(db: Session, *, organization_id: str, user: UserContext, months: int 
             stripe_mode="N/A",
             streams=streams,
             disclaimer=(
-                "Customer-safe monthly trends from this tenant's Nova Business records only. "
+                "Customer-safe monthly trends from this tenant's AMICOR Business records only. "
                 "Opportunity values are operational estimates, won status is not proof of collected cash, "
                 "and expenses are user-entered. Internal AMICOR Health, Delivery, Freight, and "
                 "platform-payment ledgers are not read."

@@ -72,14 +72,14 @@ def ask_today(
         if access.get("trial_expired"):
             raise HTTPException(
                 status_code=403,
-                detail="Your 7-day AMICOR Nova trial has ended. Upgrade to continue using Ask Nova and Operations Agent features.",
+                detail="Your 7-day AMICOR AI trial has ended. Upgrade to continue using Ask AMICOR and Operations Agent features.",
             )
         usage = consume_free_ask(db, organization_id=org_id)
         if usage.get("is_free") and not usage.get("allowed"):
             raise HTTPException(
                 status_code=429,
                 detail=(
-                    "Free AMICOR Nova includes 5 Ask Nova requests per day. "
+                    "Free AMICOR AI includes 5 Ask AMICOR requests per day. "
                     "Upgrade to continue with full Nova access."
                 ),
             )

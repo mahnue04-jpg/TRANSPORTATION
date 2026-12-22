@@ -255,7 +255,7 @@ def _saas_open_opportunity_group(db: Session, organization_id: str, as_of: datet
         collectible=False,
         stripe_mode="N/A",
         source_note=(
-            "Age since each customer-saved Nova Business opportunity was created. "
+            "Age since each customer-saved AMICOR Business opportunity was created. "
             "Estimated values are pipeline estimates, not invoices and not collected cash."
         ),
         currencies=_aggregate(typed, as_of=as_of, amount_mode="money"),
@@ -283,7 +283,7 @@ def _saas_expense_group(db: Session, organization_id: str, as_of: datetime) -> N
         collectible=False,
         stripe_mode="N/A",
         source_note=(
-            "Age since each customer-entered Nova Business expense was recorded. "
+            "Age since each customer-entered AMICOR Business expense was recorded. "
             "These are user-entered records and are not bank-synced or independently verified."
         ),
         currencies=_aggregate(typed, as_of=as_of, amount_mode="money"),
@@ -320,7 +320,7 @@ def aging(db: Session, *, organization_id: str, user: UserContext) -> NovaAccoun
                 groups=[expense_group],
             ),
             disclaimer=(
-                "Customer-safe aging from this tenant's Nova Business records only. "
+                "Customer-safe aging from this tenant's AMICOR Business records only. "
                 "Opportunity age is not receivables aging, and recorded expenses are user-entered. "
                 "Internal AMICOR Health, Delivery, Freight, and platform-payment ledgers are not read."
             ),

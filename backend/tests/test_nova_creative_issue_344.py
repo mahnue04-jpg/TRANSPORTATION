@@ -1,4 +1,4 @@
-"""Issue #344 — Nova Creative Studio commercial pipeline (non-billable)."""
+"""Issue #344 — AMICOR Creative Studio commercial pipeline (non-billable)."""
 
 from __future__ import annotations
 
@@ -14,13 +14,13 @@ from app.core.nova.creative_studio.store import CreativeStudioStore
 
 def test_thirty_second_storyboard_has_six_commercial_beats():
     board = assemble_short_video(
-        topic="AMICOR Nova business services commercial",
+        topic="AMICOR AI business services commercial",
         audience="small business owners",
         platform="TikTok",
         duration_target=30,
         style="modern professional",
         tone="clear and confident",
-        cta="Visit getamicor.com to explore AMICOR Nova.",
+        cta="Visit getamicor.com to explore AMICOR AI.",
         brand_name="AMICOR",
     )
     headings = [scene["heading"] for scene in board["scenes"]]
@@ -128,7 +128,7 @@ def test_export_caption_copy_alone_is_not_commercial_ready():
     payload = {
         "project": {"title": "Promo", "platform": "TikTok", "status": "ACTIVE"},
         "brief": {"cta": "Visit getamicor.com"},
-        "brand": {"business_name": "AMICOR Nova"},
+        "brand": {"business_name": "AMICOR AI"},
         "scenes": [],
         "assets": [
             {"id": "img1", "kind": "image", "title": "Artwork", "status": "GENERATED", "url": "/media/art.png", "metadata": {}},
@@ -207,7 +207,7 @@ def test_duration_contract_keeps_sixty_seconds_beside_thirty_second_default():
 
 def test_even_spaced_english_captions_cover_script():
     cues = even_spaced_cues(
-        "Meet AMICOR Nova. Busywork piles up. Visit getamicor.com.",
+        "Meet AMICOR AI. Busywork piles up. Visit getamicor.com.",
         12.0,
         words_per_cue=4,
     )

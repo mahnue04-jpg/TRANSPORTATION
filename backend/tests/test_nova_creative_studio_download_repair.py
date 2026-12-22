@@ -129,11 +129,11 @@ def test_brand_save_persists_on_the_project_and_click_verification_is_not_false_
         {"title": "Validation 350", "project_type": "short_video", "platform": "TikTok", "duration_target": 30},
     )
     assert service.get_project("owner-a", project["id"])["brand"] is None
-    brand = service.create_brand("owner-a", {"business_name": "AMICOR Nova", "tagline": "AI help"})
+    brand = service.create_brand("owner-a", {"business_name": "AMICOR AI", "tagline": "AI help"})
     service.attach_brand_to_project("owner-a", project["id"], brand["id"])
     saved = service.get_project("owner-a", project["id"])
     assert saved["brand"]["id"] == brand["id"]
-    assert saved["brand"]["business_name"] == "AMICOR Nova"
+    assert saved["brand"]["business_name"] == "AMICOR AI"
     assert saved["project"]["brand_profile_id"] == brand["id"]
 
     def ok_fetch(url: str):
@@ -205,7 +205,7 @@ def test_signed_in_download_caption_tenant_revocation_and_relogin(tmp_path, monk
         project_id=project["id"],
         owner_id="owner-a",
         kind="video",
-        title="Offline 30s AMICOR Nova montage",
+        title="Offline 30s AMICOR AI montage",
         content="PREVIEW_ONLY title cards",
         status="GENERATED",
         url="/media/nova-creative/clip.mp4",

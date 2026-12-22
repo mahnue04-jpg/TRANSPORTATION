@@ -15,11 +15,11 @@ from app.core.nova.creative_studio.walking_presenter import (
 
 
 def test_spoken_and_caption_scripts_split_pronunciation():
-    raw = "Meet AMICOR Nova today."
+    raw = "Meet AMICOR AI today."
     spoken = canonical_spoken_script(raw)
     assert "AH-mih-kor" in spoken
     assert "AMICOR" not in spoken
-    assert caption_script(spoken) == "Meet AMICOR Nova today."
+    assert caption_script(spoken) == "Meet AMICOR AI today."
 
 
 def test_ensure_complete_spoken_sentences_adds_terminal_period():

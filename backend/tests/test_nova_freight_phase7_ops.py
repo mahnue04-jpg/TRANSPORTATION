@@ -1,4 +1,4 @@
-"""Nova Freight V1 Phase 7 — launch readiness, history, and ops hardening."""
+"""AMICOR Freight V1 Phase 7 — launch readiness, history, and ops hardening."""
 from __future__ import annotations
 
 from pathlib import Path

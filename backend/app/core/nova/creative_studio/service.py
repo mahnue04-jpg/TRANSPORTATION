@@ -64,11 +64,11 @@ def _repair_guided_demo_copy(text: str) -> str:
     if "website guided demo" not in value.lower():
         return value
     return (
-        "Meet AMICOR Nova, your AI operations workspace for everyday business work. "
+        "Meet AMICOR AI, your AI operations workspace for everyday business work. "
         "Busywork piles up fast for small business owners, and it steals focus from the work that matters. "
         "Nova helps organize requests, follow-ups, documents, and next steps, with drafts you can review first. "
         "Owner control stays with you while Nova prepares the work. "
-        "Visit getamicor.com to explore AMICOR Nova."
+        "Visit getamicor.com to explore AMICOR AI."
     )
 
 
@@ -1886,18 +1886,18 @@ class CreativeStudioService(ShortDramaMixin):
                 )
                 if clean_publish:
                     render_mode = "publish_ready_presenter_passthrough"
-                    promo_message = "Final AMICOR Nova promo promoted from the publish-ready Genova presenter without re-encoding."
+                    promo_message = "Final AMICOR AI promo promoted from the publish-ready Genova presenter without re-encoding."
                 elif legacy_demo_ready:
                     render_mode = "legacy_did_demo_passthrough"
-                    promo_message = "Final AMICOR Nova promo promoted from the existing D-ID demo presenter without re-encoding."
+                    promo_message = "Final AMICOR AI promo promoted from the existing D-ID demo presenter without re-encoding."
                 else:
                     render_mode = "presenter_mp4_passthrough"
-                    promo_message = "Final AMICOR Nova promo reused the existing presenter video without re-encoding."
+                    promo_message = "Final AMICOR AI promo reused the existing presenter video without re-encoding."
                 asset = self._save_text_asset(
                     owner_id=owner_id,
                     project_id=project_id,
                     kind="video",
-                    title="Final AMICOR Nova promo",
+                    title="Final AMICOR AI promo",
                     content=presenter.content or "Final promo using the existing Genova presenter.",
                     status="GENERATED",
                     metadata={
@@ -2176,8 +2176,8 @@ class CreativeStudioService(ShortDramaMixin):
                 owner_id=owner_id,
                 project_id=project_id,
                 kind="video",
-                title="Final AMICOR Nova promo",
-                content="Final promo assembled from existing generated scene clips with Nova voice narration.",
+                title="Final AMICOR AI promo",
+                content="Final promo assembled from existing generated scene clips with AMICOR AI voice narration.",
                 status="GENERATED",
                 metadata={
                     "final_promo": True,
@@ -2207,9 +2207,9 @@ class CreativeStudioService(ShortDramaMixin):
                 job,
                 status="GENERATED",
                 message=(
-                    "Final AMICOR Nova promo assembled after low-memory scene normalization."
+                    "Final AMICOR AI promo assembled after low-memory scene normalization."
                     if normalized_scene_clips
-                    else "Final AMICOR Nova promo assembled with motion clips, English voice, captions, and CTA fade."
+                    else "Final AMICOR AI promo assembled with motion clips, English voice, captions, and CTA fade."
                 ),
                 asset_ids=[asset.id],
                 provider="nova_ffmpeg_copy",
@@ -2300,8 +2300,8 @@ class CreativeStudioService(ShortDramaMixin):
             owner_id=owner_id,
             project_id=project_id,
             kind="video",
-            title="Final AMICOR Nova promo",
-            content="Final promo rendered from local still-hold previews with Nova voice narration, captions, and getamicor.com CTA fade. Not genuine motion.",
+            title="Final AMICOR AI promo",
+            content="Final promo rendered from local still-hold previews with AMICOR AI voice narration, captions, and getamicor.com CTA fade. Not genuine motion.",
             status="GENERATED",
             metadata={
                 "final_promo": True,
@@ -2329,7 +2329,7 @@ class CreativeStudioService(ShortDramaMixin):
         self._finish_job(
             job,
             status="GENERATED",
-            message="Final AMICOR Nova promo rendered from local still-hold previews. Not genuine motion or lip sync.",
+            message="Final AMICOR AI promo rendered from local still-hold previews. Not genuine motion or lip sync.",
             asset_ids=[asset.id],
             provider="nova_ffmpeg_local_motion",
         )
@@ -2522,7 +2522,7 @@ class CreativeStudioService(ShortDramaMixin):
             owner_id=owner_id,
             project_id=project_id,
             kind="video",
-            title=("Imported commercial: " + Path(filename).name[:180]) if imported else "Final AMICOR Nova promo",
+            title=("Imported commercial: " + Path(filename).name[:180]) if imported else "Final AMICOR AI promo",
             content=("Owner-imported finished MP4. Original bytes preserved; playback and commercial approval remain separate.") if imported else "Final promo assembled safely in the owner's browser from generated Creative Studio assets.",
             status="GENERATED",
             metadata={
@@ -2548,7 +2548,7 @@ class CreativeStudioService(ShortDramaMixin):
         self._finish_job(
             job,
             status="GENERATED",
-            message="Finished MP4 imported successfully." if imported else "Browser-safe final AMICOR Nova promo saved successfully.",
+            message="Finished MP4 imported successfully." if imported else "Browser-safe final AMICOR AI promo saved successfully.",
             asset_ids=[asset.id],
             provider="nova_owner_media_import" if imported else "nova_browser_mediarecorder",
         )
@@ -4415,7 +4415,7 @@ class CreativeStudioService(ShortDramaMixin):
             owner_id=owner_id,
             project_id=project_id,
             kind="video",
-            title="Offline 30s AMICOR Nova montage",
+            title="Offline 30s AMICOR AI montage",
             content=(
                 "Local title-card montage with narration and burned captions. "
                 "Not a lip-synced presenter. Not approved for public posting."

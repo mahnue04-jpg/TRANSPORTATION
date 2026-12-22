@@ -13,7 +13,7 @@
     if(inside) inside.classList.toggle("hidden",!signedIn);
     if(signedIn){
       var name=document.getElementById("agent-account-name");
-      if(name) name.textContent="Signed in as "+(ident.name||ident.email||"AMICOR Nova customer");
+      if(name) name.textContent="Signed in as "+(ident.name||ident.email||"AMICOR AI customer");
     }
   }
   refreshAccountState();
@@ -141,7 +141,7 @@
       work_email:document.getElementById("email").value.trim(),
       phone:document.getElementById("phone").value.trim()||null,
       preferred_contact_method:document.getElementById("contact-method").value,
-      subject:"Nova Anonymous Operations Agent work request",
+      subject:"AMICOR Operations Agent work request",
       service_plan:plan,
       message:taskText,
       consent:document.getElementById("consent").checked,
