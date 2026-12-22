@@ -1176,51 +1176,6 @@ class CreativeStudioService(ShortDramaMixin):
         return {"job": job.as_dict(), "asset": asset.as_dict(), "aspect_ratio": aspect_ratio, "url": None}
 
     @serialized_media
-    def _local_professional_still(self, project_id: str, prompt: str, aspect_ratio: str) -> dict[str, Any] | None:
-        """Build a local review still from the official logo and product screens. No paid provider."""
-        try:
-            from PIL import Image, ImageDraw, ImageFont
-        except ImportError:
-            return None
-        repo = Path(__file__).resolve().parents[5]
-        logo_path = repo / "assets" / "branding" / "amicor-logo-primary.png"
-        screen_path = repo / "commercial" / "production" / "assets" / "screens" / "voiceledger-personal.png"
-        if not logo_path.is_file() or not screen_path.is_file():
-            return None
-        sizes = {"1:1": (1080, 1080), "4:5": (1080, 1350), "9:16": (1080, 1920), "16:9": (1920, 1080)}
-        width, height = sizes.get(aspect_ratio, (1080, 1080))
-        canvas = Image.new("RGB", (width, height), (7, 16, 24))
-        draw = ImageDraw.Draw(canvas)
-        draw.rectangle((0, 0, width, 160), fill=(10, 42, 58))
-        try:
-            font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 42)
-            small = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 28)
-        except OSError:
-            font = ImageFont.load_default()
-            small = font
-        draw.text((48, 40), "AMICOR", fill=(236, 248, 250), font=font)
-        draw.text((48, 100), "getamicor.com", fill=(168, 230, 120), font=small)
-        logo = Image.open(logo_path).convert("RGBA")
-        logo.thumbnail((int(width * 0.62), int(height * 0.28)), Image.Resampling.LANCZOS)
-        canvas.paste(logo, ((width - logo.size[0]) // 2, 200), logo)
-        screen = Image.open(screen_path).convert("RGB")
-        screen.thumbnail((int(width * 0.78), int(height * 0.42)), Image.Resampling.LANCZOS)
-        canvas.paste(screen, ((width - screen.size[0]) // 2, 200 + logo.size[1] + 36))
-        output_dir, public_prefix = _creative_media_root_and_prefix()
-        output_dir.mkdir(parents=True, exist_ok=True)
-        filename = f"nova-local-still-{project_id}-{aspect_ratio.replace(':', 'x')}.png"
-        dest = output_dir / filename
-        canvas.save(dest, format="PNG")
-        return {
-            "status": "LOCAL_REVIEW_STILL",
-            "message": "Local professional review still. Paid image generation stayed off.",
-            "url": public_prefix + "/" + filename,
-            "asset_generated": True,
-            "paid_provider_charges": False,
-            "prompt": prompt,
-            "aspect_ratio": aspect_ratio,
-        }
-
     def request_image_generation(
         self,
         owner_id: str,
@@ -1255,13 +1210,8 @@ class CreativeStudioService(ShortDramaMixin):
         # Provider generate() fails closed when credentials or live flags are OFF.
         result = image_provider().generate(prompt=prompt, aspect_ratio=aspect_ratio)
         status = result.get("status") or CONFIG_REQUIRED
-        if status == CONFIG_REQUIRED and not result.get("asset_generated"):
-            local = self._local_professional_still(project_id, prompt or "", aspect_ratio)
-            if local is not None:
-                result = local
-                status = "LOCAL_REVIEW_STILL"
         generated_url = str(result.get("url") or "").strip() or None if result.get("asset_generated") else None
-        genuine = bool(result.get("asset_generated")) and bool(generated_url) and status != "LOCAL_REVIEW_STILL"
+        genuine = bool(result.get("asset_generated")) and bool(generated_url)
         asset = self._save_text_asset(
             owner_id=owner_id,
             project_id=project_id,
