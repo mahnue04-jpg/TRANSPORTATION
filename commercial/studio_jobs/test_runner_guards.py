@@ -3,8 +3,10 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -190,6 +192,53 @@ class RunnerGuardTests(unittest.TestCase):
         assert state is not None
         self.assertEqual(state["status"], "cancelled")
         self.assertEqual(state["pid_starttime"], 77)
+
+    def test_shutdown_does_not_block_on_state_lock(self) -> None:
+        jobs = self.root / "jobs"
+        jobs.mkdir()
+        job = jobs / "lockjob"
+        job.mkdir()
+        env = os.environ.copy()
+        env["STUDIO_JOBS_ROOT"] = str(jobs)
+        env["CRYSTAL30_CUSTOMER_PORT"] = "8779"
+        env["CRYSTAL30_ROOT"] = str(self.root / "accept")
+        server = subprocess.Popen(
+            [sys.executable, str(REPO / "commercial/crystal-30s/customer_acceptance/customer_studio_server.py")],
+            cwd=str(REPO),
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        self.children.append(server)
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            try:
+                import urllib.request
+
+                urllib.request.urlopen("http://127.0.0.1:8779/api/health", timeout=0.5).read()
+                break
+            except OSError:
+                time.sleep(0.05)
+        else:
+            self.fail("isolated server did not start")
+        (job / "state.json").write_text(
+            json.dumps({"job_id": "lockjob", "status": "running", "started_unix": int(time.time())}) + "\n",
+            encoding="utf-8",
+        )
+        lock_handle = open(job / ".state.lock", "a+", encoding="utf-8")
+        fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX)
+        try:
+            server.send_signal(signal.SIGTERM)
+            time.sleep(0.4)
+            self.assertIsNone(server.poll(), "shutdown blocked while the state lock was held")
+        finally:
+            fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
+            lock_handle.close()
+        server.wait(timeout=5)
+        self.assertIsNotNone(server.poll())
+        if server.stdout is not None:
+            server.stdout.close()
 
     def test_cancel_stops_producer_before_pid_is_saved(self) -> None:
         producer = self._spawn_producer("early1")

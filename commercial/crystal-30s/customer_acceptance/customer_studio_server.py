@@ -538,10 +538,20 @@ def main() -> None:
         server.server_close()
         raise
     recover_stale_jobs()
+    stopping = threading.Event()
 
     def _stop(signum: int, frame: object) -> None:
-        stop_active_jobs()
-        threading.Thread(target=server.shutdown, daemon=True).start()
+        # Signal handlers run on the main thread. Do not take the state lock here:
+        # that thread may already hold it inside save_state.
+        if stopping.is_set():
+            return
+        stopping.set()
+
+        def _shutdown() -> None:
+            stop_active_jobs()
+            server.shutdown()
+
+        threading.Thread(target=_shutdown, daemon=True).start()
 
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
