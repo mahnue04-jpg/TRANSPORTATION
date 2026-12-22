@@ -10,7 +10,7 @@ import urllib.request
 from pathlib import Path
 
 from commercial.independent_worker.readiness import commercial_blockers
-from commercial.independent_worker.store import JobStore
+from commercial.independent_worker.store import JobStore, JobStoreError
 
 
 class WorkerError(RuntimeError):
@@ -55,8 +55,12 @@ def process_once(base_url: str, token: str, store: JobStore, worker_id: str = "w
                 while not stop.wait(10):
                     try:
                         store.renew(job["job_id"], worker_id, int(job.get("attempts") or 0))
+                    except JobStoreError as exc:
+                        message = str(exc)
+                        if "does not match" in message or "not running" in message or "not found" in message:
+                            return
                     except Exception:
-                        return
+                        continue
 
             heartbeat = threading.Thread(target=_renew, daemon=True)
             heartbeat.start()

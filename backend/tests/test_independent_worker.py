@@ -272,11 +272,28 @@ def test_complete_requires_matching_artifact(tmp_path):
 
 
 def test_lease_renewal_keeps_a_long_job_claimed(tmp_path):
-    store = JobStore(tmp_path, lease_seconds=0.05)
+    store = JobStore(tmp_path, lease_seconds=0.4)
     job = store.create(tenant_id="tenant-a", kind="synthetic_fixture", payload={}, idempotency_key="renew")
     claimed = store.claim_next("worker-1")
-    time.sleep(0.03)
+    time.sleep(0.15)
     store.renew(job["job_id"], "worker-1", claimed["attempts"])
-    time.sleep(0.03)
+    time.sleep(0.15)
     assert store.claim_next("worker-2") is None
     assert store.get(job["job_id"])["status"] == "running"
+
+
+def test_stale_claim_cannot_publish_an_artifact(tmp_path):
+    store = JobStore(tmp_path, lease_seconds=0.01)
+    job = store.create(tenant_id="tenant-a", kind="synthetic_fixture", payload={}, idempotency_key="publish")
+    first = store.claim_next("worker-1")
+    time.sleep(0.03)
+    reclaimed = store.claim_next("worker-1")
+    assert reclaimed["attempts"] == first["attempts"] + 1
+    try:
+        store.publish_artifact(job["job_id"], "worker-1", first["attempts"], b"stale")
+        raise AssertionError("stale artifact publish was accepted")
+    except Exception as exc:
+        assert "claim" in str(exc)
+    digest = store.publish_artifact(job["job_id"], "worker-1", reclaimed["attempts"], b"fresh")
+    assert store.artifact_path(job["job_id"]).read_bytes() == b"fresh"
+    assert digest

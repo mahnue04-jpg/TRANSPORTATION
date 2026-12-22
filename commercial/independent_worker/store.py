@@ -238,6 +238,18 @@ class JobStore:
     def artifact_path(self, job_id: str) -> Path:
         return self.root / "artifacts" / f"{job_id}.bin"
 
+    def publish_artifact(self, job_id: str, worker_id: str, attempts: int, data: bytes) -> str:
+        with self._locked():
+            job = self.get(job_id)
+            if job is None or job.get("status") != "running":
+                raise JobStoreError("job is not running")
+            if job.get("worker_id") != worker_id or int(job.get("attempts") or 0) != int(attempts):
+                raise JobStoreError("artifact publish does not match the claim")
+            path = self.artifact_path(job_id)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            return hashlib.sha256(data).hexdigest()
+
 
 def sha256_file(path: Path) -> str:
     digest = hashlib.sha256()

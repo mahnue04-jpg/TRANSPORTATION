@@ -64,7 +64,10 @@ def render_commercial_job(job: dict, store: JobStore) -> dict:
     if audio != "audio" or not 28.0 <= duration <= 32.0:
         raise CommercialRenderError("rendered file failed 30s audio validation")
     data = commercial.read_bytes()
-    artifact = store.artifact_path(job["job_id"])
-    artifact.parent.mkdir(parents=True, exist_ok=True)
-    artifact.write_bytes(data)
-    return {"sha256": hashlib.sha256(data).hexdigest(), "duration_seconds": duration, "path": str(artifact)}
+    digest = store.publish_artifact(
+        job["job_id"],
+        str(job.get("worker_id") or ""),
+        int(job.get("attempts") or 0),
+        data,
+    )
+    return {"sha256": digest, "duration_seconds": duration, "path": str(store.artifact_path(job["job_id"]))}
