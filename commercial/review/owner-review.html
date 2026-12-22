@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AMICOR commercial review</title>
+  <style>
+    body { margin: 0; background: #071018; color: #eef4f6; font-family: system-ui, sans-serif; }
+    main { max-width: 520px; margin: 0 auto; padding: 20px 16px 56px; }
+    h1 { font-size: 22px; margin: 0 0 8px; }
+    h2 { font-size: 18px; margin: 28px 0 8px; }
+    p { color: #b7c6cc; line-height: 1.45; }
+    video { width: 100%; max-height: 78vh; background: #000; border-radius: 12px; display: block; }
+    .controls, .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+    button, a.cta, a.download {
+      padding: 10px 14px; border: 0; border-radius: 10px; background: #1c3b4a; color: white;
+      font-weight: 700; text-decoration: none; display: inline-block;
+    }
+    a.cta { background: #1f7a4d; }
+    a.download { background: #24556a; }
+    input[type="range"] { flex: 1; min-width: 140px; }
+    .note { font-size: 14px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>AMICOR commercial review</h1>
+    <p>Private owner review for Saye and Sherita. Crystal presents the six AMICOR products. These cuts are not approved for production or public release.</p>
+
+    <h2>30-second commercial</h2>
+    <video id="commercial30" playsinline preload="metadata" src="crystal-product-commercial-30s.mp4"></video>
+    <div class="controls">
+      <button id="play30" type="button">Play</button>
+      <input id="seek30" type="range" min="0" max="30" step="0.04" value="0" aria-label="Seek 30-second commercial">
+      <span id="clock30" class="note">0:00 / 0:30</span>
+    </div>
+    <div class="actions">
+      <a class="download" href="crystal-product-commercial-30s.mp4" download="crystal-product-commercial-30s.mp4">Download 30-second MP4</a>
+    </div>
+
+    <h2>60-second commercial</h2>
+    <video id="commercial60" playsinline preload="metadata" src="crystal-product-commercial-60s.mp4"></video>
+    <div class="controls">
+      <button id="play60" type="button">Play</button>
+      <input id="seek60" type="range" min="0" max="60" step="0.04" value="0" aria-label="Seek 60-second commercial">
+      <span id="clock60" class="note">0:00 / 1:00</span>
+    </div>
+    <div class="actions">
+      <a class="download" href="crystal-product-commercial-60s.mp4" download="crystal-product-commercial-60s.mp4">Download 60-second MP4</a>
+      <a class="cta" href="https://getamicor.com" target="_blank" rel="noopener noreferrer">Explore AMICOR Products</a>
+    </div>
+    <p class="note">Player controls sit below the picture so the closing logo and getamicor.com stay visible.</p>
+  </main>
+  <script>
+    function stamp(seconds) {
+      const whole = Math.max(0, Math.floor(seconds || 0));
+      return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+    }
+    function bind(videoId, playId, seekId, clockId, fallback) {
+      const video = document.getElementById(videoId);
+      const play = document.getElementById(playId);
+      const seek = document.getElementById(seekId);
+      const clock = document.getElementById(clockId);
+      function sync() {
+        const duration = video.duration || fallback;
+        clock.textContent = `${stamp(video.currentTime)} / ${stamp(duration)}`;
+        seek.max = String(duration);
+        seek.value = String(video.currentTime || 0);
+        play.textContent = video.paused ? 'Play' : 'Pause';
+      }
+      play.addEventListener('click', () => { video.paused ? video.play() : video.pause(); });
+      seek.addEventListener('input', () => { video.currentTime = Number(seek.value); });
+      video.addEventListener('timeupdate', sync);
+      video.addEventListener('play', sync);
+      video.addEventListener('pause', sync);
+      video.addEventListener('loadedmetadata', sync);
+      video.addEventListener('error', () => { clock.textContent = 'Video failed to load'; });
+    }
+    bind('commercial30', 'play30', 'seek30', 'clock30', 30);
+    bind('commercial60', 'play60', 'seek60', 'clock60', 60);
+  </script>
+</body>
+</html>

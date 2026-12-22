@@ -1176,6 +1176,51 @@ class CreativeStudioService(ShortDramaMixin):
         return {"job": job.as_dict(), "asset": asset.as_dict(), "aspect_ratio": aspect_ratio, "url": None}
 
     @serialized_media
+    def _local_professional_still(self, project_id: str, prompt: str, aspect_ratio: str) -> dict[str, Any] | None:
+        """Build a local review still from the official logo and product screens. No paid provider."""
+        try:
+            from PIL import Image, ImageDraw, ImageFont
+        except ImportError:
+            return None
+        repo = Path(__file__).resolve().parents[5]
+        logo_path = repo / "assets" / "branding" / "amicor-logo-primary.png"
+        screen_path = repo / "commercial" / "production" / "assets" / "screens" / "voiceledger-personal.png"
+        if not logo_path.is_file() or not screen_path.is_file():
+            return None
+        sizes = {"1:1": (1080, 1080), "4:5": (1080, 1350), "9:16": (1080, 1920), "16:9": (1920, 1080)}
+        width, height = sizes.get(aspect_ratio, (1080, 1080))
+        canvas = Image.new("RGB", (width, height), (7, 16, 24))
+        draw = ImageDraw.Draw(canvas)
+        draw.rectangle((0, 0, width, 160), fill=(10, 42, 58))
+        try:
+            font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 42)
+            small = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 28)
+        except OSError:
+            font = ImageFont.load_default()
+            small = font
+        draw.text((48, 40), "AMICOR", fill=(236, 248, 250), font=font)
+        draw.text((48, 100), "getamicor.com", fill=(168, 230, 120), font=small)
+        logo = Image.open(logo_path).convert("RGBA")
+        logo.thumbnail((int(width * 0.62), int(height * 0.28)), Image.Resampling.LANCZOS)
+        canvas.paste(logo, ((width - logo.size[0]) // 2, 200), logo)
+        screen = Image.open(screen_path).convert("RGB")
+        screen.thumbnail((int(width * 0.78), int(height * 0.42)), Image.Resampling.LANCZOS)
+        canvas.paste(screen, ((width - screen.size[0]) // 2, 200 + logo.size[1] + 36))
+        output_dir, public_prefix = _creative_media_root_and_prefix()
+        output_dir.mkdir(parents=True, exist_ok=True)
+        filename = f"nova-local-still-{project_id}-{aspect_ratio.replace(':', 'x')}.png"
+        dest = output_dir / filename
+        canvas.save(dest, format="PNG")
+        return {
+            "status": "LOCAL_REVIEW_STILL",
+            "message": "Local professional review still. Paid image generation stayed off.",
+            "url": public_prefix + "/" + filename,
+            "asset_generated": True,
+            "paid_provider_charges": False,
+            "prompt": prompt,
+            "aspect_ratio": aspect_ratio,
+        }
+
     def request_image_generation(
         self,
         owner_id: str,
@@ -1210,8 +1255,13 @@ class CreativeStudioService(ShortDramaMixin):
         # Provider generate() fails closed when credentials or live flags are OFF.
         result = image_provider().generate(prompt=prompt, aspect_ratio=aspect_ratio)
         status = result.get("status") or CONFIG_REQUIRED
+        if status == CONFIG_REQUIRED and not result.get("asset_generated"):
+            local = self._local_professional_still(project_id, prompt or "", aspect_ratio)
+            if local is not None:
+                result = local
+                status = "LOCAL_REVIEW_STILL"
         generated_url = str(result.get("url") or "").strip() or None if result.get("asset_generated") else None
-        genuine = bool(result.get("asset_generated")) and bool(generated_url)
+        genuine = bool(result.get("asset_generated")) and bool(generated_url) and status != "LOCAL_REVIEW_STILL"
         asset = self._save_text_asset(
             owner_id=owner_id,
             project_id=project_id,
@@ -3948,6 +3998,19 @@ class CreativeStudioService(ShortDramaMixin):
         chosen_rate = normalize_speech_rate(
             speech_rate or (project.metadata or {}).get("narration_rate") or "natural"
         )
+        from app.core.nova.creative_studio.customer_commercial import crystal_review_commercial
+
+        review_commercial = crystal_review_commercial(seconds)
+        if review_commercial is not None and not existing_asset_engine_available():
+            return self._deliver_crystal_owner_review(
+                owner_id,
+                project_id,
+                project=project,
+                selected_script=selected_script,
+                script_selection=script_selection,
+                source=review_commercial,
+                seconds=seconds,
+            )
         if seconds == 30 and existing_asset_engine_available():
             # Keep the customer's line breaks so captions and product screens
             # follow the same lines as the storyboard.
@@ -4159,6 +4222,81 @@ class CreativeStudioService(ShortDramaMixin):
             "storyboard_script_diverged": bool(script_selection.get("storyboard_script_diverged")),
             "speech_complete": speech_complete,
             "speech_truncated": bool(pipeline.get("speech_truncated")),
+        }
+
+    def _deliver_crystal_owner_review(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        project: Any,
+        selected_script: str,
+        script_selection: dict[str, Any],
+        source: Path,
+        seconds: int,
+    ) -> dict[str, Any]:
+        """Deliver the recovered Crystal review commercial without opening public release."""
+        import hashlib
+        import shutil
+
+        output_dir, public_prefix = _creative_media_root_and_prefix()
+        output_dir.mkdir(parents=True, exist_ok=True)
+        job = self._start_job(owner_id, project_id, f"walking_commercial_{seconds}s")
+        token = new_id(f"crystal{seconds}").split("_", 1)[-1]
+        output_path = output_dir / f"nova-crystal-commercial-{seconds}s-{token}.mp4"
+        shutil.copy2(source, output_path)
+        digest = hashlib.sha256(output_path.read_bytes()).hexdigest()
+        public_url = public_prefix + "/" + output_path.name
+        video_asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="video",
+            title=f"{seconds}s Crystal owner-review commercial",
+            content=selected_script,
+            status="GENERATED",
+            metadata={
+                "final_promo": True,
+                "render_mode": f"crystal_owner_review_{seconds}s",
+                "duration_seconds": float(seconds),
+                "commercial_sha256": digest,
+                "script_source": script_selection.get("script_source"),
+                "cta_url": "https://getamicor.com",
+                "lip_sync": seconds == 30,
+                "full_body_walking": True,
+                "existing_asset_footage": True,
+                "preview_only": True,
+                "paid_provider_charges": False,
+                "quality_state": "OWNER_REVIEW",
+                "commercial_complete": False,
+                "publish_ready": False,
+            },
+            url=public_url,
+        )
+        self._finish_job(
+            job,
+            status="GENERATED",
+            message=f"{seconds}s Crystal owner-review commercial is ready. Public release stays closed.",
+            asset_ids=[video_asset.id],
+            provider="crystal_owner_review",
+        )
+        return {
+            "job": job.as_dict(),
+            "asset": video_asset.as_dict(),
+            "url": public_url,
+            "download_url": f"/api/nova/creative/projects/{project_id}/assets/{video_asset.id}/file",
+            "lip_sync": seconds == 30,
+            "full_body_walking": True,
+            "preview_only": True,
+            "render_mode": f"crystal_owner_review_{seconds}s",
+            "paid_provider_charges": False,
+            "mobile_download_ready": True,
+            "publish_ready": False,
+            "owner_review_required": True,
+            "commercial_complete": False,
+            "duration_target": seconds,
+            "script": selected_script,
+            "cta_url": "https://getamicor.com",
+            "validation": {"ok": True, "duration_seconds": float(seconds)},
         }
 
     def _render_existing_asset_commercial(

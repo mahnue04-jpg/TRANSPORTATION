@@ -1,0 +1,69 @@
+{
+  "output": "/opt/cursor/artifacts/crystal-60s/deliver/crystal-product-commercial-60s.mp4",
+  "duration_seconds": 60.0,
+  "sha256": "5e4d7c11f153710afa99936a2be090e34f99df70d2411aed678baeefa1a6328f",
+  "source_motion_sha256": "130d0eaad23bcc81df51a3ac6c7566825bfb2152185e79a5a2ac681c40b876e5",
+  "approved_30s_sha256": "727d10f7e884afdb260b29492e352caaa7162a6a3ba0f1e33f0c2250047ff976",
+  "paid_generation": false,
+  "footage_note": "Only one recovered 30-second Crystal platform take exists. The 60-second cut uses that take twice.",
+  "lip_sync": "pending-local-wav2lip",
+  "lines": [
+    {
+      "name": "intro",
+      "start": 0.2,
+      "text": "Meet AMICOR.",
+      "spoken": "Meet AH-mih-kor."
+    },
+    {
+      "name": "personal",
+      "start": 3.6,
+      "text": "VoiceLedger Pro Personal tracks income, expenses, and mileage.",
+      "spoken": "VoiceLedger Pro Personal tracks income, expenses, and mileage."
+    },
+    {
+      "name": "business",
+      "start": 11.0,
+      "text": "VoiceLedger Pro Business manages company finances and tax reserves.",
+      "spoken": "VoiceLedger Pro Business manages company finances and tax reserves."
+    },
+    {
+      "name": "growth",
+      "start": 18.4,
+      "text": "Growth Agent plans website audits and monthly marketing.",
+      "spoken": "Growth Agent plans website audits and monthly marketing."
+    },
+    {
+      "name": "operations",
+      "start": 30.4,
+      "text": "Operations Agent prepares tasks and supported work for review.",
+      "spoken": "Operations Agent prepares tasks and supported work for review."
+    },
+    {
+      "name": "work",
+      "start": 38.2,
+      "text": "Work and Revenue tracks qualified opportunities that need owner input.",
+      "spoken": "Work and Revenue tracks qualified opportunities that need owner input."
+    },
+    {
+      "name": "studio",
+      "start": 45.6,
+      "text": "Creative Studio plans scripts, storyboards, and walking commercials.",
+      "spoken": "Creative Studio plans scripts, storyboards, and walking commercials."
+    },
+    {
+      "name": "close",
+      "start": 53.2,
+      "text": "Explore AMICOR at getamicor.com.",
+      "spoken": "Explore AH-mih-kor at get AH-mih-kor dot com."
+    }
+  ],
+  "elapsed_seconds": 256.87,
+  "products": [
+    "personal",
+    "business",
+    "growth",
+    "operations",
+    "work",
+    "studio"
+  ]
+}

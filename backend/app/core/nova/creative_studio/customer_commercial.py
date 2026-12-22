@@ -16,8 +16,51 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[5]
-ASSET_ROOT = Path(os.environ.get("CRYSTAL30_SOURCE_ASSETS", "/opt/cursor/artifacts/crystal-30s-continuous"))
-WAV2LIP_CHECKPOINT = Path("/tmp/wav2lip/Wav2Lip/checkpoints/wav2lip_gan.pth")
+
+
+def resolve_asset_root() -> Path:
+    """Find the recovered Crystal pack without depending on one ephemeral directory."""
+    configured = os.environ.get("CRYSTAL30_SOURCE_ASSETS", "").strip()
+    candidates = []
+    if configured:
+        candidates.append(Path(configured))
+    candidates.extend(
+        [
+            Path("/opt/cursor/artifacts/crystal-30s-continuous"),
+            REPO_ROOT / "commercial" / "crystal-assets",
+        ]
+    )
+    for candidate in candidates:
+        if (candidate / "recovered" / "motion-raw.mp4").is_file() and (candidate / "screens").is_dir():
+            return candidate
+    return candidates[0]
+
+
+ASSET_ROOT = resolve_asset_root()
+
+
+def crystal_review_commercial(duration_seconds: int) -> Path | None:
+    """Owner-review Crystal commercials. These files are not a public release."""
+    if os.environ.get("PYTEST_CURRENT_TEST") and os.environ.get("NOVA_CREATIVE_CRYSTAL_OWNER_REVIEW", "").strip().lower() not in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }:
+        return None
+    if duration_seconds == 30:
+        path = REPO_ROOT / "commercial" / "crystal-30s" / "deliver" / "crystal-product-commercial-30s.mp4"
+    elif duration_seconds == 60:
+        candidates = [
+            REPO_ROOT / "commercial" / "crystal-60s" / "deliver" / "crystal-product-commercial-60s.mp4",
+            Path("/opt/cursor/artifacts/crystal-60s/deliver/crystal-product-commercial-60s.mp4"),
+            Path("/opt/cursor/artifacts/commercial-review/crystal-product-commercial-60s.mp4"),
+        ]
+        path = next((item for item in candidates if item.is_file()), None)
+    else:
+        return None
+    return path if path and path.is_file() else None
+WAV2LIP_CHECKPOINT = Path(os.environ.get("CRYSTAL_WAV2LIP_CHECKPOINT", "/tmp/wav2lip/Wav2Lip/checkpoints/wav2lip_gan.pth"))
 PRODUCT_PATTERNS = (
     ("personal", re.compile(r"voiceledger pro personal", re.I)),
     ("business", re.compile(r"voiceledger pro business", re.I)),

@@ -1,0 +1,34 @@
+{
+  "checkpoint": {
+    "pr": 739,
+    "requested_commit": "51405887",
+    "verified_pr_head": "048ebdf31762c1a86472beb25b93f0666ecad5d0",
+    "base_branch": "cursor/creative-studio-completion-617f"
+  },
+  "paid_generation": false,
+  "fal_balance": "2.0463684",
+  "release_stop": true,
+  "commercials": {
+    "30s": {
+      "path": "commercial/crystal-30s/deliver/crystal-product-commercial-30s.mp4",
+      "sha256": "727d10f7e884afdb260b29492e352caaa7162a6a3ba0f1e33f0c2250047ff976",
+      "duration_seconds": 30.041667,
+      "lip_sync": "preserved from the approved review master"
+    },
+    "60s": {
+      "path": "commercial/crystal-60s/deliver/crystal-product-commercial-60s.mp4",
+      "sha256": "5e4d7c11f153710afa99936a2be090e34f99df70d2411aed678baeefa1a6328f",
+      "duration_seconds": 60.0,
+      "lip_sync": "local Wav2Lip review pass started; commercial lip-sync rights remain uncleared"
+    }
+  },
+  "interface": {
+    "project_id": "cproj_1149d032ec3d",
+    "assemble_30_seconds": 0.03,
+    "assemble_60_seconds": 0.04,
+    "download_30_sha256": "727d10f7e884afdb260b29492e352caaa7162a6a3ba0f1e33f0c2250047ff976",
+    "download_60_sha256": "5e4d7c11f153710afa99936a2be090e34f99df70d2411aed678baeefa1a6328f"
+  },
+  "review_player": "http://127.0.0.1:8788/owner-review.html",
+  "production_ready": false
+}

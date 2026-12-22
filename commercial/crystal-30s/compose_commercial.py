@@ -33,7 +33,7 @@ PLATE_PATH = ROOT / "stage-plate.png"
 CACHE_DIR = ROOT / "cache"
 PLACEMENT_VERSION = "smooth-v6"
 LOCAL_CACHE = WORK / "local-cache"
-CARD_VERSION = "cards-v2"
+CARD_VERSION = "cards-v3"
 COMPOSITE_VERSION = "composite-v3"
 LABEL_STRIP_VERSION = "label-strip-v1"
 ORDER_PATH = Path(os.environ["CRYSTAL30_ORDER_PATH"]) if os.environ.get("CRYSTAL30_ORDER_PATH") else None
@@ -207,8 +207,17 @@ def make_card(name: str, size: tuple[int, int]) -> Image.Image:
     gap = 3
     inner_w = w - 8
 
+    def fitted_crop(image: Image.Image, box: tuple[int, int, int, int]) -> Image.Image:
+        x0, y0, x1, y1 = box
+        width, height = image.size
+        if x0 < 0 or y0 < 0 or x1 > width or y1 > height or x1 <= x0 or y1 <= y0:
+            # Recovered screens can differ from the original crop map. Keep the
+            # authentic interface visible instead of painting empty regions.
+            return fit_width(image, (inner_w, max(1, int(inner_w * height / max(width, 1)))))
+        return image.crop(box)
+
     def paint(regions: list[tuple[Image.Image, tuple[int, int, int, int]]]) -> None:
-        pieces = [scale_to_width(image.crop(box), inner_w) for image, box in regions]
+        pieces = [scale_to_width(fitted_crop(image, box), inner_w) for image, box in regions]
         total = sum(piece.size[1] for piece in pieces) + gap * (len(pieces) - 1)
         if total > body_h:
             # The center display is short. Keep the authentic panels at full
@@ -344,9 +353,12 @@ def close_start() -> float:
     for name, start, _text in LINES:
         if name == "close":
             return float(start)
-    # Customer orders name lines line1..lineN. The closing scene is the last line.
+    # Customer orders name lines line1..lineN. Close only when the last line is the site CTA.
     if ORDER_PATH is not None and LINES:
-        return float(LINES[-1][1])
+        last_text = str(LINES[-1][2] or "").lower()
+        if "getamicor.com" in last_text:
+            return float(LINES[-1][1])
+        return 10_000.0
     return 24.12
 
 
@@ -570,8 +582,9 @@ def read_frames() -> list[np.ndarray]:
             break
         frames.append(frame)
     cap.release()
-    if len(frames) != 721:
-        raise SystemExit(f"expected 721 source frames, found {len(frames)}")
+    expected_frames = int(os.environ.get("CRYSTAL_EXPECTED_FRAMES", "721"))
+    if len(frames) != expected_frames:
+        raise SystemExit(f"expected {expected_frames} source frames, found {len(frames)}")
     return frames
 
 
@@ -1275,7 +1288,7 @@ def main() -> None:
         mark = stage("composite", mark)
 
     assert placements is not None
-    final = OUT_DIR / "crystal-product-commercial-30s.mp4"
+    final = OUT_DIR / os.environ.get("CRYSTAL_OUTPUT_NAME", "crystal-product-commercial-30s.mp4")
     if args.skip_final:
         print("encode: skipped final commercial overwrite", flush=True)
         probe_target = silent
