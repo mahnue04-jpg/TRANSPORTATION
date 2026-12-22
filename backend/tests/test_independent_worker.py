@@ -1,0 +1,110 @@
+"""Synthetic fixture tests for the isolated Creative Studio worker."""
+
+from __future__ import annotations
+
+import json
+import sys
+import threading
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from commercial.independent_worker.controller import serve
+from commercial.independent_worker.store import JobStore
+from commercial.independent_worker.worker import process_once
+
+TOKEN = "test-worker-token"
+
+
+def _call(url: str, method: str = "GET", payload: dict | None = None, tenant: str = "tenant-a", idem: str = "") -> tuple[int, dict | bytes]:
+    data = None if payload is None else json.dumps(payload).encode()
+    request = urllib.request.Request(url, data=data, method=method)
+    request.add_header("Authorization", f"Bearer {TOKEN}")
+    request.add_header("X-Tenant-Id", tenant)
+    if idem:
+        request.add_header("Idempotency-Key", idem)
+    if data is not None:
+        request.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            body = response.read()
+            if response.headers.get_content_type() == "application/json":
+                return response.status, json.loads(body.decode())
+            return response.status, body
+    except urllib.error.HTTPError as exc:
+        body = exc.read()
+        try:
+            return exc.code, json.loads(body.decode())
+        except json.JSONDecodeError:
+            return exc.code, body
+
+
+def _start(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("INDEPENDENT_WORKER_TOKEN", TOKEN)
+    server = serve(tmp_path, port=0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    host, port = server.server_address
+    return server, f"http://{host}:{port}"
+
+
+def test_synthetic_job_is_tenant_scoped_and_downloadable(tmp_path, monkeypatch):
+    server, base = _start(tmp_path, monkeypatch)
+    try:
+        status, created = _call(base + "/jobs", "POST", {"kind": "synthetic_fixture", "payload": {"n": 1}}, idem="one")
+        assert status == 200
+        job_id = created["job"]["job_id"]
+        status, again = _call(base + "/jobs", "POST", {"kind": "synthetic_fixture", "payload": {"n": 1}}, idem="one")
+        assert again["job"]["job_id"] == job_id
+        finished = process_once(base, TOKEN, JobStore(tmp_path))
+        assert finished["job"]["status"] == "complete"
+        status, denied = _call(base + f"/jobs/{job_id}", tenant="tenant-b")
+        assert status == 404
+        status, artifact = _call(base + f"/jobs/{job_id}/artifact")
+        assert status == 200
+        assert isinstance(artifact, bytes)
+        assert b"fixture" in artifact
+    finally:
+        server.shutdown()
+
+
+def test_cancel_queued_job_and_commercial_fail_closed(tmp_path, monkeypatch):
+    server, base = _start(tmp_path, monkeypatch)
+    try:
+        status, created = _call(base + "/jobs", "POST", {"kind": "synthetic_fixture"}, idem="cancel-me")
+        job_id = created["job"]["job_id"]
+        status, cancelled = _call(base + f"/jobs/{job_id}/cancel", "POST", {})
+        assert cancelled["job"]["status"] == "cancelled"
+        status, blocked = _call(base + "/jobs", "POST", {"kind": "commercial_30s"}, idem="commercial")
+        assert status == 409
+        assert blocked["blockers"]
+        status, readiness = _call(base + "/readiness")
+        assert readiness["commercial_ready"] is False
+    finally:
+        server.shutdown()
+
+
+def test_second_claim_waits_while_one_job_runs(tmp_path, monkeypatch):
+    store = JobStore(tmp_path)
+    first = store.create(tenant_id="tenant-a", kind="synthetic_fixture", payload={}, idempotency_key="a")
+    second = store.create(tenant_id="tenant-a", kind="synthetic_fixture", payload={}, idempotency_key="b")
+    claimed = store.claim_next("worker-1")
+    assert claimed["job_id"] == first["job_id"]
+    assert store.claim_next("worker-2") is None
+    store.finish(first["job_id"], status="complete", artifact_sha256="abc")
+    claimed_second = store.claim_next("worker-2")
+    assert claimed_second["job_id"] == second["job_id"]
+
+
+def test_failed_job_retries_until_bound(tmp_path):
+    store = JobStore(tmp_path)
+    job = store.create(tenant_id="tenant-a", kind="synthetic_fixture", payload={}, idempotency_key="retry", max_attempts=2)
+    store.claim_next("worker-1")
+    retried = store.finish(job["job_id"], status="failed", error="temporary")
+    assert retried["status"] == "queued"
+    store.claim_next("worker-1")
+    failed = store.finish(job["job_id"], status="failed", error="still failing")
+    assert failed["status"] == "failed"
+    assert failed["attempts"] == 2
