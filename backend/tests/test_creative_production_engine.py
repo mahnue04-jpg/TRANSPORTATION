@@ -178,6 +178,49 @@ def test_cleared_presenter_is_composited_onto_the_stage(tmp_path, monkeypatch):
         assert "presenter" in str(exc).lower()
 
 
+def test_presenter_video_follows_the_timeline_and_file_changes(tmp_path, monkeypatch):
+    import subprocess
+
+    from commercial.production.stage import load_presenter_image
+
+    presenter_dir = tmp_path / "presenter"
+    presenter_dir.mkdir()
+    video = presenter_dir / "presenter.mp4"
+
+    def write_video(first: str, second: str) -> None:
+        subprocess.check_call(
+            [
+                "ffmpeg",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                f"color=c={first}:s=64x96:d=0.5:r=24",
+                "-f",
+                "lavfi",
+                "-i",
+                f"color=c={second}:s=64x96:d=0.5:r=24",
+                "-filter_complex",
+                "[0:v][1:v]concat=n=2:v=1:a=0",
+                "-pix_fmt",
+                "yuv420p",
+                str(video),
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+    write_video("red", "blue")
+    monkeypatch.setenv("AMICOR_REALISTIC_PRESENTER_DIR", str(presenter_dir))
+    early = load_presenter_image("realistic_human", 0.1).convert("RGB").getpixel((8, 8))
+    late = load_presenter_image("realistic_human", 0.7).convert("RGB").getpixel((8, 8))
+    assert early[0] > 180 and early[2] < 80
+    assert late[2] > 180 and late[0] < 80
+    write_video("green", "green")
+    replaced = load_presenter_image("realistic_human", 0.1).convert("RGB").getpixel((8, 8))
+    assert replaced[1] > replaced[0] and replaced[1] > replaced[2]
+
+
 def test_professional_stage_uses_a_large_product_display():
     from commercial.production.compose import render_stage_frame
 

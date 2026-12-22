@@ -160,7 +160,73 @@ def draw_closing_brand(frame: Image.Image) -> None:
     draw.text(((width - text_w) // 2, int(height * 0.915)), label, fill=(186, 236, 245), font=label_font)
 
 
-_VIDEO_CAPTURES: dict[str, object] = {}
+_VIDEO_DECODERS: dict[tuple[str, int, int], "PresenterVideo"] = {}
+
+
+class PresenterVideo:
+    """Decode presenter frames in order with ffmpeg. Seeking MP4 by frame index is not reliable."""
+
+    def __init__(self, path: Path) -> None:
+        import json
+        import subprocess
+
+        from commercial.production.tools import ensure_tool_path
+
+        ensure_tool_path()
+        probe = subprocess.check_output(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=width,height,avg_frame_rate",
+                "-of",
+                "json",
+                str(path),
+            ],
+            text=True,
+        )
+        stream = (json.loads(probe).get("streams") or [{}])[0]
+        self.width = int(stream.get("width") or 0)
+        self.height = int(stream.get("height") or 0)
+        rate = str(stream.get("avg_frame_rate") or "24/1")
+        numerator, _, denominator = rate.partition("/")
+        self.fps = float(numerator) / float(denominator or 1) if float(denominator or 1) else 24.0
+        if self.width <= 0 or self.height <= 0 or self.fps <= 0:
+            raise RuntimeError("cleared presenter video could not be read")
+        self.frame_bytes = self.width * self.height * 3
+        self.process = subprocess.Popen(
+            ["ffmpeg", "-v", "error", "-i", str(path), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        self.index = -1
+        self.image: Image.Image | None = None
+
+    def close(self) -> None:
+        if self.process.poll() is None:
+            self.process.kill()
+        self.process.wait(timeout=10)
+
+    def frame_at(self, moment: float) -> Image.Image:
+        target = int(max(0.0, moment) * self.fps)
+        if self.image is not None and target <= self.index:
+            return self.image
+        if self.process.stdout is None:
+            raise RuntimeError("cleared presenter video could not be read")
+        while self.index < target:
+            payload = self.process.stdout.read(self.frame_bytes)
+            if len(payload) != self.frame_bytes:
+                if self.image is None:
+                    raise RuntimeError("cleared presenter video could not be read")
+                break
+            self.image = Image.frombytes("RGB", (self.width, self.height), payload).convert("RGBA")
+            self.index += 1
+        if self.image is None:
+            raise RuntimeError("cleared presenter video could not be read")
+        return self.image
 
 
 def load_presenter_image(style: str, moment: float) -> Image.Image:
@@ -172,23 +238,19 @@ def load_presenter_image(style: str, moment: float) -> Image.Image:
     if path.suffix.lower() == ".png":
         with Image.open(path) as image:
             return image.convert("RGBA")
-    import cv2
-
-    capture = _VIDEO_CAPTURES.get(str(path))
-    if capture is None:
-        capture = cv2.VideoCapture(str(path))
-        _VIDEO_CAPTURES[str(path)] = capture
-    fps = float(capture.get(cv2.CAP_PROP_FPS) or 24.0)
-    frame_count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-    index = int(max(0.0, moment) * fps)
-    if frame_count > 0:
-        index = min(index, frame_count - 1)
-    capture.set(cv2.CAP_PROP_POS_FRAMES, index)
-    ok, frame = capture.read()
-    if not ok or frame is None:
-        raise RuntimeError("cleared presenter video could not be read")
-    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-    return Image.fromarray(rgb).convert("RGBA")
+    stat = path.stat()
+    key = (str(path), stat.st_mtime_ns, stat.st_size)
+    decoder = _VIDEO_DECODERS.get(key)
+    if decoder is None or moment < (decoder.index / decoder.fps if decoder.index >= 0 else 0):
+        if decoder is not None:
+            decoder.close()
+        for old_key, old_decoder in list(_VIDEO_DECODERS.items()):
+            if old_key[0] == str(path):
+                old_decoder.close()
+                _VIDEO_DECODERS.pop(old_key, None)
+        decoder = PresenterVideo(path)
+        _VIDEO_DECODERS[key] = decoder
+    return decoder.frame_at(moment)
 
 
 def paste_presenter(frame: Image.Image, image: Image.Image, platform_top: int) -> None:
