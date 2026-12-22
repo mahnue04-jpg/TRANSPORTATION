@@ -7,6 +7,7 @@ does not call Cursor, ChatGPT, or paid generation. Cancellation is durable.
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import os
@@ -27,6 +28,8 @@ SOURCE_ASSETS = Path("/opt/cursor/artifacts/crystal-30s-continuous")
 JOBS_ROOT = Path(os.environ.get("STUDIO_JOBS_ROOT", "/tmp/studio-jobs"))
 APPROVED_COMMERCIAL = REPO / "commercial/crystal-30s/deliver/crystal-product-commercial-30s.mp4"
 APPROVED_SHA256 = "727d10f7e884afdb260b29492e352caaa7162a6a3ba0f1e33f0c2250047ff976"
+PRODUCER_MARKER = "produce_commercial.py"
+_LOCK_FH = None
 
 
 def write_json(path: Path, payload: dict) -> None:
@@ -118,12 +121,14 @@ async def _edge_save(text: str, dest: Path) -> None:
     await communicate.save(str(dest))
 
 
-def synthesize_voice(lines: list[dict], voice_dir: Path) -> None:
+def synthesize_voice(lines: list[dict], voice_dir: Path, job_id: str | None = None) -> None:
     import asyncio
 
     voice_dir.mkdir(parents=True, exist_ok=True)
     voice_root = voice_dir.resolve()
     for row in lines:
+        if job_id and cancelled(job_id):
+            raise JobSpecError("cancelled")
         name = row["name"]
         mp3 = (voice_dir / f"{name}.mp3").resolve()
         wav = (voice_dir / f"{name}.wav").resolve()
@@ -190,12 +195,99 @@ def cancelled(job_id: str) -> bool:
     return cancel_path(job_id).exists()
 
 
-def kill_job_tree(pid: int) -> None:
+def pid_alive(pid: object) -> bool:
+    if not isinstance(pid, int) or pid <= 1:
+        return False
     try:
-        os.killpg(pid, signal.SIGTERM)
+        os.kill(pid, 0)
+        return True
     except OSError:
+        return False
+
+
+def producer_starttime(pid: int) -> int | None:
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    close = stat.rfind(")")
+    if close < 0:
+        return None
+    fields = stat[close + 2 :].split()
+    if len(fields) < 20:
+        return None
+    try:
+        return int(fields[19])
+    except ValueError:
+        return None
+
+
+def producer_cmdline(pid: int) -> str:
+    try:
+        raw = Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return ""
+    return raw.replace(b"\0", b" ").decode("utf-8", "replace")
+
+
+def producer_identity(pid: int) -> dict | None:
+    if not pid_alive(pid):
+        return None
+    starttime = producer_starttime(pid)
+    cmdline = producer_cmdline(pid)
+    if starttime is None or PRODUCER_MARKER not in cmdline:
+        return None
+    return {"pid": pid, "pid_starttime": starttime, "pid_cmdline": cmdline.strip()}
+
+
+def producer_matches(state: dict) -> bool:
+    pid = state.get("pid")
+    if not isinstance(pid, int) or pid <= 1 or pid == os.getpid():
+        return False
+    identity = producer_identity(pid)
+    if not identity:
+        return False
+    recorded = state.get("pid_starttime")
+    if isinstance(recorded, int) and recorded != identity["pid_starttime"]:
+        return False
+    return True
+
+
+def kill_job_tree(pid: int, state: dict | None = None) -> None:
+    if not isinstance(pid, int) or pid <= 1 or pid == os.getpid():
+        return
+    if state is not None and not producer_matches(state):
+        return
+    if state is None and not producer_matches({"pid": pid}):
+        return
+    try:
+        pgid = os.getpgid(pid)
+    except OSError:
+        return
+    # Never signal this server's own process group.
+    if pgid == os.getpgid(0):
+        targets = (("pid", pid),)
+    else:
+        targets = (("pgid", pgid), ("pid", pid))
+    for kind, value in targets:
         try:
-            os.kill(pid, signal.SIGTERM)
+            if kind == "pgid":
+                os.killpg(value, signal.SIGTERM)
+            else:
+                os.kill(value, signal.SIGTERM)
+            break
+        except OSError:
+            continue
+    deadline = time.time() + 2.0
+    while time.time() < deadline and pid_alive(pid):
+        time.sleep(0.05)
+    check = state if state is not None else {"pid": pid}
+    if pid_alive(pid) and producer_matches(check):
+        try:
+            if pgid != os.getpgid(0):
+                os.killpg(pgid, signal.SIGKILL)
+            else:
+                os.kill(pid, signal.SIGKILL)
         except OSError:
             pass
 
@@ -208,20 +300,39 @@ def request_cancel(job_id: str) -> dict:
     cancel_path(job_id).write_text("cancel\n", encoding="utf-8")
     pid = state.get("pid")
     if isinstance(pid, int) and pid > 1:
-        kill_job_tree(pid)
-    state.update({"status": "cancelled", "message": "Cancellation requested"})
+        kill_job_tree(pid, state)
+    started = state.get("started_unix")
+    elapsed = state.get("elapsed_seconds")
+    if elapsed is None and isinstance(started, int):
+        elapsed = round(max(0.0, time.time() - started), 2)
+    state.update({"status": "cancelled", "message": "Cancellation requested", "elapsed_seconds": elapsed})
     save_state(job_id, state)
     return state
 
 
-def pid_alive(pid: object) -> bool:
-    if not isinstance(pid, int) or pid <= 1:
-        return False
+def stop_active_jobs() -> None:
+    if not JOBS_ROOT.exists():
+        return
+    for state_file in JOBS_ROOT.glob("*/state.json"):
+        state = read_json(state_file)
+        if state and state.get("status") in {"queued", "running"}:
+            request_cancel(state_file.parent.name)
+
+
+def acquire_jobs_lock() -> None:
+    global _LOCK_FH
+    JOBS_ROOT.mkdir(parents=True, exist_ok=True)
+    handle = open(JOBS_ROOT / ".server.lock", "a+", encoding="utf-8")
     try:
-        os.kill(pid, 0)
-        return True
-    except OSError:
-        return False
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError as error:
+        handle.close()
+        raise SystemExit("another isolated studio server already owns the job runner") from error
+    handle.seek(0)
+    handle.truncate()
+    handle.write(f"{os.getpid()}\n")
+    handle.flush()
+    _LOCK_FH = handle
 
 
 def recover_stale_jobs() -> None:
@@ -231,8 +342,8 @@ def recover_stale_jobs() -> None:
         if not state or state.get("status") not in {"queued", "running"}:
             continue
         pid = state.get("pid")
-        if pid_alive(pid):
-            kill_job_tree(int(pid))
+        if isinstance(pid, int) and producer_matches(state):
+            kill_job_tree(pid, state)
         state.update({"status": "failed", "message": "Job interrupted by server restart", "error": "interrupted"})
         save_state(state_file.parent.name, state)
 
@@ -258,7 +369,10 @@ def active_disk_job() -> bool:
         return False
     for state_file in JOBS_ROOT.glob("*/state.json"):
         state = read_json(state_file)
-        if state and state.get("status") in {"queued", "running"} and pid_alive(state.get("pid")):
+        if not state or state.get("status") not in {"queued", "running"}:
+            continue
+        # Queued jobs and narration synthesis have no producer pid yet.
+        if not state.get("pid") or producer_matches(state):
             return True
     return False
 
@@ -291,7 +405,7 @@ def run_job(job_id: str, spec: dict) -> dict:
         voice_dir = root / "voice"
         state["message"] = "Synthesizing narration"
         save_state(job_id, state)
-        synthesize_voice(spec["lines"], voice_dir)
+        synthesize_voice(spec["lines"], voice_dir, job_id)
         spec = dict(spec)
         spec["lines"] = fit_line_starts(spec["lines"], voice_dir)
         write_json(order_path, spec)
@@ -307,6 +421,7 @@ def run_job(job_id: str, spec: dict) -> dict:
                 "CRYSTAL30_ORDER_PATH": str(order_path),
                 "CRYSTAL30_ISOLATED": "1",
                 "CRYSTAL30_REPO_DELIVER": str(root / "deliver"),
+                "CRYSTAL30_JOB_ID": job_id,
             }
         )
         process = subprocess.Popen(
@@ -317,7 +432,15 @@ def run_job(job_id: str, spec: dict) -> dict:
             text=True,
             start_new_session=True,
         )
+        identity = None
+        for _ in range(20):
+            identity = producer_identity(process.pid)
+            if identity:
+                break
+            time.sleep(0.05)
         state["pid"] = process.pid
+        if identity and identity.get("pid_starttime") is not None:
+            state["pid_starttime"] = identity["pid_starttime"]
         save_state(job_id, state)
         log_path = root / "deliver" / "produce.log"
         lines: list[str] = []
@@ -325,7 +448,7 @@ def run_job(job_id: str, spec: dict) -> dict:
         for line in process.stdout:
             lines.append(line)
             if cancelled(job_id):
-                kill_job_tree(process.pid)
+                kill_job_tree(process.pid, state)
                 raise JobSpecError("cancelled")
             progress = read_json(root / "deliver" / "production-progress.json")
             if progress:

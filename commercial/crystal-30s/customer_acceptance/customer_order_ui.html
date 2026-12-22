@@ -205,8 +205,16 @@ Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
           lastProgressAt = now;
         }
         const progress = state.progress || {};
-        if (!submittedAt && state.started_unix) submittedAt = Number(state.started_unix) * 1000;
-        const elapsed = submittedAt ? ((now - submittedAt) / 1000).toFixed(1) : (state.elapsed_seconds || progress.elapsed_seconds || 0);
+        const status = state.status || state.job?.status;
+        const terminal = status === "complete" || status === "failed" || status === "cancelled";
+        let elapsed;
+        if (terminal) {
+          const recorded = state.elapsed_seconds ?? progress.elapsed_seconds ?? 0;
+          elapsed = Number(recorded).toFixed(1);
+        } else {
+          if (!submittedAt && state.started_unix) submittedAt = Number(state.started_unix) * 1000;
+          elapsed = submittedAt ? ((now - submittedAt) / 1000).toFixed(1) : Number(state.elapsed_seconds || progress.elapsed_seconds || 0).toFixed(1);
+        }
         progressEl.textContent = JSON.stringify({
           status: state.status || state.job?.status,
           stage: state.stage || progress.stage || state.status,

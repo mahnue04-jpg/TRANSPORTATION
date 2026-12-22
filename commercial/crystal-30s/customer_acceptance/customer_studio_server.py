@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import threading
 import time
@@ -27,6 +28,7 @@ if str(REPO_ROOT) not in sys.path:
 from commercial.studio_jobs.job_spec import CAPABILITIES, JobSpecError, validate_job_spec
 from commercial.studio_jobs.runner import (
     JOBS_ROOT,
+    acquire_jobs_lock,
     capability_report,
     active_disk_job,
     job_dir,
@@ -36,6 +38,7 @@ from commercial.studio_jobs.runner import (
     request_cancel,
     run_job,
     save_state,
+    stop_active_jobs,
 )
 
 ROOT = Path(os.environ.get("CRYSTAL30_ROOT", "/tmp/crystal-30s-customer-acceptance"))
@@ -525,10 +528,29 @@ def _run_general_job(job_id: str, spec: dict) -> None:
 def main() -> None:
     ROOT.mkdir(parents=True, exist_ok=True)
     (ROOT / "deliver").mkdir(parents=True, exist_ok=True)
+    try:
+        server = ThreadingHTTPServer((HOST, PORT), Handler)
+    except OSError as error:
+        raise SystemExit(f"cannot bind {HOST}:{PORT}: {error}") from error
+    try:
+        acquire_jobs_lock()
+    except SystemExit:
+        server.server_close()
+        raise
     recover_stale_jobs()
-    server = ThreadingHTTPServer((HOST, PORT), Handler)
+
+    def _stop(signum: int, frame: object) -> None:
+        stop_active_jobs()
+        threading.Thread(target=server.shutdown, daemon=True).start()
+
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
     print(json.dumps({"listening": f"http://{HOST}:{PORT}", "root": str(ROOT)}, indent=2), flush=True)
-    server.serve_forever()
+    try:
+        server.serve_forever()
+    finally:
+        stop_active_jobs()
+        server.server_close()
 
 
 if __name__ == "__main__":

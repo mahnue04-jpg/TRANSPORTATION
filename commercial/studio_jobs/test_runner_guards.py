@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""Guards for isolated studio job recovery, locking, and cancellation."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+REPO = Path("/agent/repos/TRANSPORTATION")
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
+from commercial.studio_jobs import runner
+
+
+class RunnerGuardTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.previous = runner.JOBS_ROOT
+        runner.JOBS_ROOT = self.root
+        runner._LOCK_FH = None
+        self.children: list[subprocess.Popen] = []
+
+    def tearDown(self) -> None:
+        for child in self.children:
+            if child.poll() is None:
+                child.kill()
+                child.wait(timeout=5)
+        if runner._LOCK_FH is not None:
+            runner._LOCK_FH.close()
+            runner._LOCK_FH = None
+        runner.JOBS_ROOT = self.previous
+        self.temp.cleanup()
+
+    def _write_state(self, job_id: str, payload: dict) -> None:
+        path = self.root / job_id
+        path.mkdir(parents=True, exist_ok=True)
+        (path / "state.json").write_text(json.dumps(payload) + "\n", encoding="utf-8")
+
+    def _spawn_producer(self) -> subprocess.Popen:
+        script = self.root / "produce_commercial.py"
+        script.write_text("import time\ntime.sleep(30)\n", encoding="utf-8")
+        child = subprocess.Popen(
+            [sys.executable, str(script)],
+            start_new_session=True,
+        )
+        self.children.append(child)
+        deadline = time.time() + 2
+        while time.time() < deadline and runner.producer_identity(child.pid) is None:
+            time.sleep(0.05)
+        self.assertIsNotNone(runner.producer_identity(child.pid))
+        return child
+
+    def _spawn_unrelated(self) -> subprocess.Popen:
+        child = subprocess.Popen(["sleep", "30"], start_new_session=True)
+        self.children.append(child)
+        return child
+
+    def test_queued_job_without_pid_counts_as_active(self) -> None:
+        self._write_state("queued1", {"job_id": "queued1", "status": "queued"})
+        self.assertTrue(runner.active_disk_job())
+
+    def test_recovery_does_not_kill_unrelated_reused_pid(self) -> None:
+        unrelated = self._spawn_unrelated()
+        self._write_state(
+            "stale1",
+            {
+                "job_id": "stale1",
+                "status": "running",
+                "pid": unrelated.pid,
+                "pid_starttime": 1,
+            },
+        )
+        runner.recover_stale_jobs()
+        self.assertIsNone(unrelated.poll())
+        state = json.loads((self.root / "stale1" / "state.json").read_text(encoding="utf-8"))
+        self.assertEqual(state["status"], "failed")
+
+    def test_recovery_stops_matching_orphaned_producer(self) -> None:
+        producer = self._spawn_producer()
+        identity = runner.producer_identity(producer.pid)
+        assert identity is not None
+        self._write_state(
+            "orphan1",
+            {
+                "job_id": "orphan1",
+                "status": "running",
+                "pid": producer.pid,
+                "pid_starttime": identity["pid_starttime"],
+            },
+        )
+        runner.recover_stale_jobs()
+        producer.wait(timeout=5)
+        self.assertIsNotNone(producer.poll())
+        state = json.loads((self.root / "orphan1" / "state.json").read_text(encoding="utf-8"))
+        self.assertEqual(state["status"], "failed")
+
+    def test_second_lock_holder_is_rejected(self) -> None:
+        runner.acquire_jobs_lock()
+        probe = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                (
+                    "import sys; sys.path.insert(0, '/agent/repos/TRANSPORTATION'); "
+                    "from commercial.studio_jobs import runner; "
+                    f"runner.JOBS_ROOT = __import__('pathlib').Path({str(self.root)!r}); "
+                    "runner.acquire_jobs_lock()"
+                ),
+            ],
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(probe.returncode, 0)
+        self.assertIn("already owns the job runner", probe.stderr + probe.stdout)
+
+    def test_cancel_records_elapsed_wait(self) -> None:
+        started = int(time.time()) - 4
+        self._write_state(
+            "cancel1",
+            {"job_id": "cancel1", "status": "running", "started_unix": started},
+        )
+        state = runner.request_cancel("cancel1")
+        self.assertEqual(state["status"], "cancelled")
+        self.assertGreaterEqual(state["elapsed_seconds"], 4)
+
+
+if __name__ == "__main__":
+    unittest.main()
