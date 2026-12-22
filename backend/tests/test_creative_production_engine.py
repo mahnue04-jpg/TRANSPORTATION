@@ -231,10 +231,11 @@ def test_presenter_video_follows_the_timeline_and_file_changes(tmp_path, monkeyp
 def test_rotated_presenter_video_keeps_display_orientation(tmp_path, monkeypatch):
     import subprocess
 
-    from commercial.production.stage import _stream_rotation, load_presenter_image
+    from commercial.production.stage import _stream_rotation, close_presenter_videos, load_presenter_image
 
     assert _stream_rotation({"tags": {"rotate": "90"}}) == 90
-    assert _stream_rotation({"side_data_list": [{"rotation": -90}]}) == 270
+    assert _stream_rotation({"side_data_list": [{"rotation": -90}]}) == 90
+    assert _stream_rotation({"side_data_list": [{"rotation": 90}]}) == 270
     presenter_dir = tmp_path / "presenter"
     presenter_dir.mkdir()
     video = presenter_dir / "presenter.mp4"
@@ -246,6 +247,33 @@ def test_rotated_presenter_video_keeps_display_orientation(tmp_path, monkeypatch
     monkeypatch.setenv("AMICOR_REALISTIC_PRESENTER_DIR", str(presenter_dir))
     frame = load_presenter_image("realistic_human", 0.0)
     assert frame.size == (64, 32)
+
+    # Left red, right blue, then a display matrix whose ffprobe rotation is -90.
+    # ffmpeg autorotation puts the red half on top.
+    source = presenter_dir / "source.mp4"
+    subprocess.check_call(
+        [
+            "ffmpeg", "-y",
+            "-f", "lavfi", "-i", "color=c=red:s=32x32:d=0.3:r=24",
+            "-f", "lavfi", "-i", "color=c=blue:s=32x32:d=0.3:r=24",
+            "-filter_complex", "[0:v][1:v]hstack=inputs=2",
+            "-pix_fmt", "yuv420p", str(source),
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    payload = bytearray(source.read_bytes())
+    tkhd = payload.find(b"tkhd")
+    one = 0x00010000
+    matrix = [0, one, 0, -one, 0, 0, 0, 0, 0x40000000]
+    for index, value in enumerate(matrix):
+        payload[tkhd + 44 + index * 4: tkhd + 48 + index * 4] = int(value).to_bytes(4, "big", signed=True)
+    video.write_bytes(payload)
+    close_presenter_videos()
+    rotated_display = load_presenter_image("realistic_human", 0.0).convert("RGB")
+    assert rotated_display.size == (32, 64)
+    assert rotated_display.getpixel((16, 8))[0] > 180
+    assert rotated_display.getpixel((16, 56))[2] > 180
     from commercial.production.stage import PresenterVideo, close_presenter_videos
 
     close_presenter_videos()

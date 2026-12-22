@@ -169,7 +169,9 @@ def _stream_rotation(stream: dict) -> int:
         return int(round(float(tags["rotate"]))) % 360
     for item in stream.get("side_data_list") or []:
         if item.get("rotation") not in (None, ""):
-            return int(round(float(item["rotation"]))) % 360
+            # ffprobe reports display-matrix rotation counter-clockwise.
+            # The legacy rotate tag is clockwise, so the signs are opposite.
+            return (-int(round(float(item["rotation"])))) % 360
     return 0
 
 
