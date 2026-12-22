@@ -13,6 +13,7 @@ from PIL import Image, ImageDraw, ImageFont
 from commercial.production.assets import LOGO, PRODUCT_ORDER, PRODUCTS, load_screen
 from commercial.production.phonemes import dialogue_timeline, viseme_at
 from commercial.production.presenter import PRESENTER_ID, draw_presenter
+from commercial.production.tools import ensure_tool_path
 
 WIDTH = 720
 HEIGHT = 1280
@@ -185,6 +186,7 @@ def mix_narration(lines: list[dict], voice_dir: Path, dest: Path, duration: floa
 
 
 def encode_commercial(frames, audio: Path, dest: Path, fps: int, size: tuple[int, int]) -> None:
+    ensure_tool_path()
     dest.parent.mkdir(parents=True, exist_ok=True)
     width, height = size
     command = [
@@ -235,6 +237,7 @@ def encode_commercial(frames, audio: Path, dest: Path, fps: int, size: tuple[int
 def validate_commercial(path: Path, *, duration: float, products: list[str]) -> dict:
     if not path.is_file() or path.stat().st_size <= 0:
         raise ComposeError("commercial file is missing")
+    ensure_tool_path()
     probe = subprocess.check_output(
         ["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type,codec_name", "-of", "json", str(path)],
         text=True,

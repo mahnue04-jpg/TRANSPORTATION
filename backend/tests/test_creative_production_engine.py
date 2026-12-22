@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -21,7 +22,9 @@ from commercial.production.narration import (
 )
 from commercial.production.phonemes import dialogue_timeline, viseme_at
 from commercial.production.presenter import PRESENTER_ID, draw_presenter
+from commercial.production.narration import piper_command
 from commercial.production.readiness import production_blockers
+from commercial.production.tools import ensure_tool_path
 from PIL import Image
 
 
@@ -111,6 +114,29 @@ def test_worker_refuses_production_until_dependencies_are_verified(tmp_path, mon
     from commercial.production.engine import product_for_line
 
     assert product_for_line("Work & Revenue tracks business opportunities.", 5) == "work"
+
+
+def test_windows_user_piper_is_discovered(tmp_path, monkeypatch):
+    scripts = tmp_path / "AppData" / "Roaming" / "Python" / "Python313" / "Scripts"
+    scripts.mkdir(parents=True)
+    piper = scripts / "piper.exe"
+    piper.write_bytes(b"piper")
+    monkeypatch.delenv("PIPER_BIN", raising=False)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr("commercial.production.narration.shutil.which", lambda _name: None)
+    assert piper_command() == [str(piper)]
+
+
+def test_windows_ffmpeg_directory_is_added_to_path(tmp_path, monkeypatch):
+    bin_dir = tmp_path / "amicor-tools" / "ffmpeg" / "build" / "bin"
+    bin_dir.mkdir(parents=True)
+    (bin_dir / "ffmpeg.exe").write_bytes(b"ffmpeg")
+    (bin_dir / "ffprobe.exe").write_bytes(b"ffprobe")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr("commercial.production.tools.shutil.which", lambda _name: None)
+    monkeypatch.setenv("PATH", "/usr/bin")
+    ensure_tool_path()
+    assert str(bin_dir) in os.environ["PATH"]
     store = JobStore(tmp_path)
     job = {"job_id": "prod1", "payload": {"script": "Meet AMICOR."}, "worker_id": "worker-1", "attempts": 1}
     try:

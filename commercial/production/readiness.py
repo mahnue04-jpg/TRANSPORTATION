@@ -8,9 +8,11 @@ from pathlib import Path
 
 from commercial.production.assets import verify_product_assets
 from commercial.production.narration import narration_blockers
+from commercial.production.tools import ensure_tool_path
 
 
 def production_blockers() -> list[str]:
+    ensure_tool_path()
     blockers: list[str] = []
     for item in narration_blockers("female") + narration_blockers("male"):
         if item not in blockers:

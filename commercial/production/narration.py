@@ -54,6 +54,9 @@ def voice_dir() -> Path:
     configured = os.environ.get("PIPER_VOICE_DIR", "").strip()
     if configured:
         return Path(configured)
+    windows_voices = Path.home() / "amicor-tools" / "piper-voices"
+    if windows_voices.is_dir():
+        return windows_voices
     return Path.home() / ".local" / "share" / "amicor" / "piper-voices"
 
 
@@ -70,6 +73,11 @@ def piper_command() -> list[str] | None:
     local = Path.home() / ".local" / "bin" / "piper"
     if local.is_file() and os.access(local, os.X_OK):
         return [str(local)]
+    scripts = Path.home() / "AppData" / "Roaming" / "Python"
+    if scripts.is_dir():
+        for candidate in sorted(scripts.glob("Python*/Scripts/piper.exe")):
+            if candidate.is_file():
+                return [str(candidate)]
     return None
 
 
@@ -172,6 +180,9 @@ def synthesize_line(
     if not spoken.strip():
         raise NarrationError("narration text is empty")
     rate = normalize_rate(speech_rate)
+    from commercial.production.tools import ensure_tool_path
+
+    ensure_tool_path()
     dest.parent.mkdir(parents=True, exist_ok=True)
     raw = dest.with_suffix(".piper.wav")
     subprocess.run(
