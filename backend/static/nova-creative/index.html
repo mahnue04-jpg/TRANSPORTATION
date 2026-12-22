@@ -9,18 +9,19 @@
   <link rel="stylesheet" href="/static/nova-creative/creative.css" />
 </head>
 <body>
+  <a class="skip-link" href="#studio-main">Skip to Creative Studio content</a>
   <header class="studio-header">
     <div class="amicor-brand-lockup">
       <img class="amicor-logo-full" src="/static/branding/amicor-logo-full.png" alt="AMICOR" />
       <div>
-        <p class="brand-kicker">AMICOR AI</p>
+        <p class="brand-kicker">AMICOR</p>
         <h1>Creative Studio</h1>
       </div>
     </div>
-    <nav class="studio-nav" aria-label="AMICOR AI destinations">
-      <a href="/nova">AMICOR Home</a>
-      <a href="/nova/work">Work</a>
-      <a href="/nova/creative" aria-current="page">Creative</a>
+    <nav class="studio-nav" aria-label="AMICOR destinations">
+      <a href="/nova">Home</a>
+      <a href="/nova/work">Work &amp; Revenue</a>
+      <a href="/nova/creative" aria-current="page">Creative Studio</a>
       <a href="/static/nova-creative/casting-preview.html">Casting &amp; Auditions</a>
       <a href="/static/nova-creative/casting-sandbox.html">Casting sandbox</a>
       <a href="/nova/one-minute-demo">60s Demo</a>
@@ -29,7 +30,7 @@
     </nav>
   </header>
 
-  <main class="studio-main">
+  <main id="studio-main" class="studio-main" tabindex="-1">
     <p class="disclaimer">Creative Studio supports planning, scripts, storyboards, owner-enabled image generation, provider-backed true text-to-video and voice generation, plus a separate local branded image-animation fallback. Cost-bearing media providers remain owner-gated. Generated AMICOR previews use the official brand mark instead of asking the image model to recreate it. External publishing, submission, and financial execution remain OFF.</p>
     <div id="staging-environment-warning" role="status" style="display:none; padding:16px; margin:12px 0; border:2px solid #976b14; border-radius:12px; background:#fff6db; color:#3f3215;">
       <strong>Creative Studio test environment</strong>
@@ -41,7 +42,7 @@
         document.getElementById("staging-environment-warning").style.display = "block";
       }
     </script>
-    <div id="banner" class="banner hidden"></div>
+    <div id="banner" class="banner hidden" role="status" aria-live="polite"></div>
 
     <section class="card" aria-label="Approved 60-second AMICOR AI demo">
       <h2>Approved 60-second full-body AMICOR AI demo</h2>
@@ -73,32 +74,53 @@
 
     <section class="card path-card" aria-label="Second commercial path">
       <p class="path-kicker">Second commercial · 15 / 30 / 60 seconds</p>
-      <h2>Walking commercial</h2>
-      <p class="hint">Full-body Genova presenter plate, natural female narration (free edge-tts), phoneme lip sync, and captions. Free local assemble — no paid Kling/D-ID. Paid photoreal motion stays owner-gated. Customer price for the 30s path <strong>$49</strong>.</p>
+      <h2>Presenter preview commercial</h2>
+      <p class="hint"><strong>AMICOR Creative Studio</strong> free assemble: stable Genova still plate (or illustrated preview) + free edge-tts narration + captions. This is <strong>not</strong> genuine photoreal walking or lip synthesis. Paid Kling/D-ID motion stays owner-gated and off by default. Creative Studio sales remain disabled. TEST checkout scaffolding may still show $49 — LIVE Stripe stays blocked.</p>
       <p id="active-project-label" class="hint path-active" role="status">No project selected yet.</p>
       <ol class="path-steps">
         <li>Select <strong>AMICOR Second Commercial</strong> (or create a 15/30/60s project + storyboard)</li>
         <li>Accept the voice license</li>
-        <li>Build the free walking commercial and open the owner-preview link</li>
-        <li>Start checkout for the receipt (30s path)</li>
+        <li>Build the free presenter preview and open the owner-preview link</li>
+        <li>Do not treat preview MP4s as commercially complete genuine motion</li>
       </ol>
       <div class="actions wrap path-actions">
         <button type="button" id="select-second-commercial" class="secondary">Select Second Commercial</button>
         <button type="button" id="accept-voice-license" class="secondary">Accept voice license</button>
-        <button type="button" id="build-walking-commercial-15s" class="secondary">Build 15s</button>
-        <button type="button" id="build-walking-commercial-30s" class="btn-primary">Build 30s walking commercial</button>
-        <button type="button" id="build-walking-commercial-60s" class="secondary">Build 60s</button>
+        <button type="button" id="build-walking-commercial-15s" class="secondary">Build 15s preview</button>
+        <button type="button" id="build-walking-commercial-30s" class="btn-primary">Build 30s presenter preview</button>
+        <button type="button" id="build-walking-commercial-60s" class="secondary">Build 60s preview</button>
       </div>
       <p id="owner-preview-status" class="hint" role="status" aria-live="polite"></p>
       <details class="studio-details">
         <summary>Optional · 5s preview &amp; montage fallback</summary>
         <p class="hint">PREVIEW_ONLY fallback. Presenter NOT USED. Title cards and local eSpeak narration only. This is not the 30s presenter pipeline and cannot be marked commercially complete. Put a verified first-party link in the TikTok/Instagram profile Website field. Captions are not clickable.</p>
         <div class="actions wrap">
-          <button type="button" id="build-walking-presenter" class="secondary">Build 5s walking preview</button>
+          <button type="button" id="build-walking-presenter" class="secondary">Build 5s static/illustrated preview</button>
           <button type="button" id="build-offline-montage" class="secondary">Offline 30s montage (preview only)</button>
-          <button type="button" id="prepare-nova-links" class="secondary">Prepare AMICOR AI links</button>
+          <button type="button" id="prepare-nova-links" class="secondary">Prepare website CTAs</button>
         </div>
       </details>
+    </section>
+
+    <section class="card" aria-label="Interactive commercial player">
+      <h2>Interactive commercial player</h2>
+      <p class="hint">First-party overlays open HTTPS destinations (default getamicor.com). Burned-in MP4 text is not clickable. No auto-publish and no unauthorized checkout.</p>
+      <div id="interactive-player" class="interactive-player" aria-live="polite">
+        <div class="interactive-player-stage">
+          <video id="interactive-video" controls playsinline preload="metadata"></video>
+          <div id="interactive-overlays" class="interactive-overlays" hidden></div>
+        </div>
+        <div class="interactive-player-side">
+          <label class="consent-row"><input type="checkbox" id="conversion-consent" /> I consent to click and conversion tracking for Growth / Enterprise reporting</label>
+          <div id="interactive-qr" class="interactive-qr hint">Prepare CTAs to show a scannable destination QR.</div>
+          <div id="social-caption-pack" class="hint">Platform captions stay non-clickable; use the profile Website field.</div>
+          <div class="actions wrap">
+            <button type="button" id="load-interactive-player" class="secondary">Load newest video + CTAs</button>
+            <button type="button" id="refresh-conversion-summary" class="secondary">Conversion summary</button>
+          </div>
+          <div id="conversion-summary" class="hint"></div>
+        </div>
+      </div>
     </section>
 
     <section class="card" aria-label="AMICOR Studio checkout">
@@ -121,7 +143,7 @@
 
     <details class="card studio-details readiness-panel" aria-label="Studio readiness">
       <summary>Studio readiness <span class="badge mode-badge">TEST details</span></summary>
-      <p class="hint">Walking commercial and Stripe Checkout are in TEST mode. Live billing, paid Genova providers, and public ad publish stay OFF.</p>
+      <p class="hint">Presenter preview and Stripe Checkout are in TEST mode. Live billing, paid Genova providers, and public ad publish stay OFF. Free assemble is preview-only — not genuine Kling motion.</p>
       <div id="studio-test-readiness" class="hint">Sign in to load readiness.</div>
     </details>
 
@@ -129,6 +151,37 @@
       <h2>Provider status</h2>
       <div id="provider-status" class="hint">Sign in to load provider status.</div>
       <p class="hint">Image generate / edit / restore routes exist. Live OpenAI spend stays OFF until <code>NOVA_CREATIVE_IMAGE_LIVE_ENABLED</code> + owner budget confirm. Free walking assemble does not use paid image/video providers.</p>
+    </section>
+
+    <section class="card" aria-label="Unified visual production">
+      <h2>Unified visual production</h2>
+      <p class="hint">One workflow for photorealistic or cartoon planning, character identity, storyboard scenes, narration, captions, soundtrack mix, 15/30/60 preview export, and authenticated download. Paid original stills and genuine image-to-video stay blocked until owner spend authorization. Preview files are not genuine generation.</p>
+      <form id="visual-production-form" class="grid">
+        <label>Visual style
+          <select id="visual-style">
+            <option value="photorealistic" selected>Photorealistic</option>
+            <option value="cartoon">Cartoon</option>
+          </select>
+        </label>
+        <label>Duration
+          <select id="visual-duration">
+            <option value="15" selected>15</option>
+            <option value="30">30</option>
+            <option value="60">60</option>
+          </select>
+        </label>
+        <label>Character name<input id="visual-character-name" maxlength="40" value="Genova" /></label>
+        <label>Character voice<input id="visual-character-voice" maxlength="30" value="coral" /></label>
+        <label class="wide">Character appearance
+          <textarea id="visual-character-description" rows="3" maxlength="600">Adult professional presenter, late twenties, warm confident expression, contemporary business outfit, consistent face and wardrobe.</textarea>
+        </label>
+        <div class="actions wide wrap">
+          <button type="button" id="run-visual-production">Run unified workflow</button>
+          <button type="button" id="load-visual-status" class="secondary">Load sandbox visual status</button>
+        </div>
+        <p id="visual-production-status" class="hint wide" role="status" aria-live="polite"></p>
+      </form>
+      <div id="enterprise-sandbox-status" class="hint">Enterprise sandbox status loads after sign-in.</div>
     </section>
 
     <section class="card" aria-label="Studio jobs and Central sync">
@@ -314,8 +367,8 @@
     </section>
 
     <section class="card" aria-label="Short drama creator">
-      <h2>Short drama creator</h2>
-      <p class="hint">Create a Short drama project above. Save two characters and dialogue, generate each motion shot, then generate voices and render. Voices and captions are included; lip-sync and character continuity require review.</p>
+      <h2>Short drama creator · two-character internal testing</h2>
+      <p class="hint">Internal movie-production workflow: create a <strong>Short drama · two characters</strong> project above, save cast and dialogue, generate each motion shot, then voices and a captioned preview. Photoreal lip-sync and cross-shot character continuity still need owner review. Paid providers stay off by default — dry-run planning is free. No public publish.</p>
       <button type="button" id="drama-sample" class="secondary">Load “The Envelope” sample</button>
       <label>Setting<textarea id="drama-setting" rows="3" maxlength="1000"></textarea></label>
       <div class="grid">
@@ -367,7 +420,7 @@
 
   <script src="/static/ux/sessionManager.js"></script>
   <script src="/static/nova-creative/auth-session-guard.js"></script>
-  <script src="/static/nova-creative/creative.js?v=studio-final-completion-20261214"></script>
+  <script src="/static/nova-creative/creative.js?v=studio-visual-production-20261219"></script>
 </body>
 </html>
 

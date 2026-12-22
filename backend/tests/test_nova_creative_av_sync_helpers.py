@@ -27,10 +27,38 @@ def test_ensure_complete_spoken_sentences_adds_terminal_period():
     assert _ensure_complete_spoken_sentences("Ready!") == "Ready!"
 
 
+def _ffmpeg_bin() -> str:
+    import shutil
+
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    import imageio_ffmpeg
+
+    return imageio_ffmpeg.get_ffmpeg_exe()
+
+
+def _media_duration_seconds(path: Path) -> float:
+    import re
+    import subprocess
+
+    probe = subprocess.run(
+        [_ffmpeg_bin(), "-i", str(path)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    match = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", probe.stderr or "")
+    assert match, probe.stderr
+    hours, minutes, seconds = match.groups()
+    return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+
+
 def test_mux_preserves_full_audio_when_video_is_shorter(tmp_path: Path):
     import subprocess
 
-    ffmpeg = "ffmpeg"
+    ffmpeg = _ffmpeg_bin()
     video = tmp_path / "short.mp4"
     audio = tmp_path / "long.wav"
     muxed = tmp_path / "muxed.mp4"
@@ -72,20 +100,4 @@ def test_mux_preserves_full_audio_when_video_is_shorter(tmp_path: Path):
         muxed_path=muxed,
     )
     assert muxed.is_file() and muxed.stat().st_size > 1024
-    probe = subprocess.run(
-        [
-            "ffprobe",
-            "-v",
-            "error",
-            "-show_entries",
-            "format=duration",
-            "-of",
-            "default=noprint_wrappers=1:nokey=1",
-            str(muxed),
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    duration = float(probe.stdout.strip())
-    assert duration >= 2.3
+    assert _media_duration_seconds(muxed) >= 2.3

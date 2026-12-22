@@ -30,13 +30,13 @@ services:
       - key: JWT_SECRET
         sync: false
       - key: ALLOWED_ORIGINS
-        value: https://amicor-health-isf-py.onrender.com
+        value: https://amicor-health-isf.onrender.com
       - key: AMICOR_SEED_PASSWORD
         value: Amicor123!
       - key: AMICOR_DEPLOYMENT_SYNC_KEY
         value: Amicor123!
       - key: AMICOR_PUBLIC_URL
-        value: https://amicor-health-isf-py.onrender.com
+        value: https://amicor-health-isf.onrender.com
       - key: HEALTH_ISF_AUTO_DISPATCH_ENABLED
         value: "true"
       - key: PLATFORM_OPS_DOCUMENT_STORAGE
@@ -82,4 +82,16 @@ services:
       - key: TWILIO_FROM_NUMBER
         sync: false
       - key: SENTRY_DSN
+        sync: false
+      - key: MONEYMAKER_WORKER_ENABLED
+        value: "false"
+      - key: MONEYMAKER_STRIPE_LIVE_AUTHORIZED
+        value: "false"
+      - key: MONEYMAKER_STRIPE_LIVE_CHARGES_ENABLED
+        value: "false"
+      - key: MONEYMAKER_STRIPE_TEST_API
+        value: "false"
+      - key: STRIPE_MONEYMAKER_WEBHOOK_SECRET
+        sync: false
+      - key: MONEYMAKER_CRON_SECRET
         sync: false

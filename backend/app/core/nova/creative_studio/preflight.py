@@ -193,7 +193,7 @@ def quote_project_render(
         "purchasing_enabled": False,
         "notes": [
             "Estimates are planning-only and may differ from provider invoices.",
-            "Local Ken Burns / FFmpeg motion fallback does not call paid video providers.",
+            "Local still-hold / FFmpeg preview fallback does not call paid video providers.",
             "No spontaneous top-ups. No purchasing from Nova.",
             "Slideshow-of-stills exports are never commercial-acceptance.",
         ],

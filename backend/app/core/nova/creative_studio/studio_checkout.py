@@ -561,17 +561,13 @@ def fulfill_paid_order(order: dict[str, Any], *, db: Session | None = None) -> d
 
         store = get_store(db)
         assets = store.list_assets(str(order["project_id"]), str(order["owner_id"]))
+        from app.core.nova.creative_studio.export import genuine_motion_certified
+
         for asset in assets:
             meta = getattr(asset, "metadata", None) or {}
             if not isinstance(meta, dict):
                 meta = {}
-            render_mode = str(meta.get("render_mode") or "")
-            milestone = str(meta.get("milestone") or "")
-            if asset.kind == "video" and (
-                render_mode == "local_walking_commercial_30s"
-                or milestone == "30s_walking_commercial"
-                or meta.get("final_promo") is True
-            ):
+            if asset.kind in {"video", "presenter_video"} and genuine_motion_certified(meta):
                 linked_asset_id = asset.id
                 linked_download_url = (
                     f"/api/nova/creative/projects/{order['project_id']}/assets/{asset.id}/file"
@@ -590,13 +586,16 @@ def fulfill_paid_order(order: dict[str, Any], *, db: Session | None = None) -> d
             "approved_60s_commercial_unchanged": True,
             "ready_for_render": linked_asset_id is None,
             "ready_for_download": linked_asset_id is not None,
+            "commercial_complete": False,
+            "preview_download_is_not_fulfillment": True,
             "linked_asset_id": linked_asset_id,
             "download_url": linked_download_url,
             "note": (
-                "Payment confirmed. Existing 30s walking commercial is linked for download."
+                "Payment confirmed. Existing genuine-motion commercial is linked for download."
                 if linked_asset_id
                 else (
-                    "Payment confirmed. Order queued for local 30s walking commercial production. "
+                    "Payment confirmed. Static or legacy preview files are not commercial fulfillment. "
+                    "Order stays queued until a genuine-motion asset is certified. "
                     "No paid Genova/FAL/Kling/D-ID credits purchased."
                 )
             ),

@@ -147,6 +147,14 @@ SKIP_PARTS = {
     "build",
 }
 
+# Compatibility allowlists and legacy lookup tokens must keep pre-rebrand labels.
+SKIP_FILES = {
+    "website/functions/api/leads.js",
+    "website/catalog.py",
+    "backend/app/core/nova/tenants/provision.py",
+    "backend/app/core/nova/creative_studio/generation.py",
+}
+
 # Protect technical tokens before phrase replacement.
 PROTECT_PATTERNS = [
     re.compile(r"/api/nova(?:/[A-Za-z0-9_\-./?]*)?"),
@@ -188,6 +196,9 @@ def iter_files() -> list[Path]:
             if not path.is_file():
                 continue
             if any(part in SKIP_PARTS for part in path.parts):
+                continue
+            rel = path.relative_to(ROOT).as_posix()
+            if rel in SKIP_FILES:
                 continue
             found.add(path)
     return sorted(found)

@@ -1,0 +1,15 @@
+{
+  "classification": "INTERNAL USE ONLY",
+  "service_name": "amicor-health-isf",
+  "service_id": "srv-d8of2kmrnols73d06h50",
+  "service_url": "https://amicor-health-isf.onrender.com",
+  "tracked_branch": "main",
+  "auto_deploy": true,
+  "current_canonical_commit": "20e576375f038d03348e5e2952ccba527f4b8aa6",
+  "rollback_commit": "ec23b5014fb3b55b0d2a11d67d2edb48d375f4ad",
+  "rollback_status": "previous_canonical_production_checkpoint",
+  "recorded_at": "2026-12-18T20:46:00Z",
+  "do_not_deploy_service": "amicor-health-isf-py",
+  "python_origin_commit": "90c75a4251867cc9ca4dd61118e43c04782bd5ca",
+  "note": "Redeploy rollback_commit ec23b5014fb3b55b0d2a11d67d2edb48d375f4ad on amicor-health-isf to return to the previous canonical production checkpoint. Do not create a service and do not deploy the py host."
+}

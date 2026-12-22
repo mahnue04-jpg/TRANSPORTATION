@@ -1,0 +1,82 @@
+{
+  "classification": "INTERNAL USE ONLY",
+  "paid_provider_charges": false,
+  "files": [
+    {
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\creative-studio-internal\\evidence\\creative-studio-samples\\amicor-internal-preview-15s.mp4",
+      "bytes": 2069614,
+      "sha256": "5d21fd3a4a0ec96e28824d2c03471b1a74d53610d7019c02db4a3dbae26906f2"
+    },
+    {
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\creative-studio-internal\\evidence\\creative-studio-samples\\amicor-internal-preview-15s.srt",
+      "bytes": 385,
+      "sha256": "08b4a1496f3c175da3ee65c9a11834e0ad268b2b9441397f5e1603d46315dd5d"
+    },
+    {
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\creative-studio-internal\\evidence\\creative-studio-samples\\amicor-internal-preview-30s.mp4",
+      "bytes": 4051615,
+      "sha256": "71f3819d979c198db30e350b7c48511d33609945c1787cf0f01a0bbbd3635ec1"
+    },
+    {
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\creative-studio-internal\\evidence\\creative-studio-samples\\amicor-internal-preview-30s.srt",
+      "bytes": 714,
+      "sha256": "d5e0cdd1a1cc67cc853e858a84c8f1d483019d5c9fbca6c54e69b0db875ac403"
+    },
+    {
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\creative-studio-internal\\evidence\\creative-studio-samples\\amicor-internal-preview-60s.mp4",
+      "bytes": 8393737,
+      "sha256": "d6ef8d2da7a7ab15690e9bc994b8cb18ee58db7b05208b24245b03d294f46b48"
+    },
+    {
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\creative-studio-internal\\evidence\\creative-studio-samples\\amicor-internal-preview-60s.srt",
+      "bytes": 1664,
+      "sha256": "79db220e01d2c483875f48c9a0f7cb409bbd4795dd0aa59e42b604551fe6256a"
+    },
+    {
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\creative-studio-internal\\evidence\\creative-studio-samples\\amicor-internal-drama-preview.mp4",
+      "bytes": 55665,
+      "sha256": "4ff62708a14aaa860d46ee3e91018a88dee9436df75527f87d4739dd489b43dc"
+    },
+    {
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\creative-studio-internal\\evidence\\creative-studio-samples\\amicor-internal-drama-preview.srt",
+      "bytes": 167,
+      "sha256": "5c08989cc52297eb1a4bfb3424f827df092035c296f5fd656f0526b1cc15509c"
+    },
+    {
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\creative-studio-internal\\evidence\\creative-studio-samples\\amicor-internal-drama-dialogue.mp4",
+      "bytes": 806448,
+      "sha256": "1779c9b115e0fd370020b1f96f5abfcf8bd4142a7fcd0e33b322733273bff341"
+    },
+    {
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\creative-studio-internal\\evidence\\creative-studio-samples\\amicor-internal-drama-dialogue.srt",
+      "bytes": 725,
+      "sha256": "8091c6993bff4bc0e95bcb2503e3e6add76d63f59dec64b89e98db621f5cb374"
+    },
+    {
+      "path": "C:\\Users\\smoni\\OneDrive\\New folder\\New folder\\creative-studio-internal\\evidence\\recovered-presenter\\nova-da25e10f80924d6ca99e62a04c9eb346.mp4",
+      "bytes": 13856891,
+      "sha256": "b037528784065f790bfbfacb769c1b214ac2034c04df2c286f522a2b76532512"
+    }
+  ],
+  "canonical_service": {
+    "name": "amicor-health-isf",
+    "url": "https://amicor-health-isf.onrender.com",
+    "health": "ready",
+    "deploy_commit": "4cadfd890091374fa05bd18d868056922db8dd1d",
+    "deploy_branch": "main",
+    "timeout_note": "A 25 second topology read timed out while the free instance was cold. A 75 second read returned HTTP 200."
+  },
+  "older_py_service": {
+    "url": "https://amicor-health-isf-py.onrender.com",
+    "deploy_commit": "90c75a4251867cc9ca4dd61118e43c04782bd5ca",
+    "deploy_branch": "fix/creative-studio-restore-page-20261031"
+  },
+  "recovered_presenter": {
+    "source_url": "https://amicor-health-isf-py.onrender.com/media/nova-creative/nova-da25e10f80924d6ca99e62a04c9eb346.mp4",
+    "duration_seconds": 5.04,
+    "video": "h264 1764x1176",
+    "audio": false,
+    "modified": false,
+    "note": "Silent clip referenced by the one-minute demo as Genova. No separate approved still was found in the local repositories."
+  }
+}

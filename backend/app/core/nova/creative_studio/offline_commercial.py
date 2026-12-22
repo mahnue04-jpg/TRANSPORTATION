@@ -236,16 +236,16 @@ def render_offline_montage(
             clip = temp / f"clip-{index}.mp4"
             draw_title_card(scene, card, width=width, height=height)
             frames = max(int(seconds * 12), 2)
-            # Slow horizontal pan. Motion, not a still slideshow.
-            pan = (
-                f"scale={width + 80}:{height}:force_original_aspect_ratio=increase,"
-                f"crop={width}:{height}:x='(in_w-out_w)*t/{seconds:.3f}':y='(in_h-out_h)/2',"
+            # Hold the title card still. Horizontal pan shakes the background and is not motion.
+            hold = (
+                f"scale={width}:{height}:force_original_aspect_ratio=increase,"
+                f"crop={width}:{height},"
                 f"fps=12,format=yuv420p"
             )
             _run(
                 [
                     ffmpeg, "-y", "-threads", "1", "-loop", "1", "-i", str(card),
-                    "-vf", pan, "-frames:v", str(frames), "-an",
+                    "-vf", hold, "-frames:v", str(frames), "-an",
                     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
                     str(clip),
                 ]
@@ -293,6 +293,11 @@ def render_offline_montage(
         "subtitle_path": str(output_mp4.with_suffix(".srt")),
         "audio_present": has_audio,
         "lip_sync": False,
+        "lip_sync_method": "none_preview_only",
+        "true_ai_motion_synthesis": False,
+        "full_body_walking": False,
+        "preview_only": True,
+        "background_stable": True,
         "presenter": False,
         "presenter_used": False,
         "quality_state": "PREVIEW_ONLY",
@@ -300,6 +305,7 @@ def render_offline_montage(
         "commercial_complete": False,
         "paid_provider_charges": False,
         "commercial_slideshow": False,
+        "genuine_motion_certified": False,
         "publish_ready": False,
         "owner_review_required": True,
         "license_status": narration["license_status"],

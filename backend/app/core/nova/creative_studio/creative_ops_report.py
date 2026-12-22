@@ -111,26 +111,99 @@ def get_creative_ops_report(organization_id: str | None = None) -> dict[str, Any
     return max(records.values(), key=lambda row: str(row.get("received_at") or ""))
 
 
+def clear_creative_ops_reports_for_tests() -> None:
+    """Test helper: wipe the configured Creative ops-report file."""
+    path = _persist_path()
+    lock_path = path.with_suffix(path.suffix + ".lock")
+    with _STORE_LOCK:
+        for candidate in (path, lock_path):
+            try:
+                if candidate.is_file():
+                    candidate.unlink()
+            except OSError:
+                pass
+
+
 def build_creative_status_strip(*, media: dict[str, Any] | None = None) -> dict[str, Any]:
     from app.core.nova.creative_studio.flags import creative_guardrails
     from app.core.nova.creative_studio.media_durability import media_storage_status
 
     guardrails = creative_guardrails()
     media_status = media or media_storage_status()
+    try:
+        from app.core.nova.creative_studio.conversion_tracking import conversion_summary
+
+        interactive = conversion_summary()
+    except Exception:
+        interactive = {"total_clicks": 0, "by_intent": {}}
     return {
         "product_id": "creative_studio",
         "name": "AMICOR Creative Studio",
         "status": "prepare_only",
         "commercial_sale": "BLOCKED",
         "free_walking_assemble_seconds": [15, 30, 60],
+        "free_walking_assemble_is_preview_only": True,
+        "genuine_motion_available_without_spend": False,
         "paid_photoreal_motion": "owner_approval_required",
         "media_durable": bool(media_status.get("durable")),
         "media_root": media_status.get("media_root"),
         "owner_approval_required": True,
         "publish_ready": False,
         "external_publishing": False,
+        "paid_advertising": False,
+        "interactive_commercial": {
+            "player_overlays": True,
+            "burned_mp4_text_clickable": False,
+            "default_website": "https://getamicor.com/",
+            "conversion_summary": interactive,
+        },
         "capability_labels": guardrails.get("CAPABILITY_LABELS"),
+        "soundtrack_mix_ducking": True,
+        "original_soundtrack_implemented": False,
+        "still_preview_is_not_genuine_motion": True,
         "growth_preserved": True,
         "jobs_channel": "/api/nova/creative/projects/{project_id} (jobs[])",
         "owner_preview": "/api/nova/creative/projects/{project_id}/assets/{asset_id}/owner-preview",
+    }
+
+
+def build_creative_production_cost_report(
+    organization_id: str | None,
+    *,
+    scene_count: int = 6,
+    duration_target: int = 30,
+) -> dict[str, Any]:
+    """Tenant-scoped sandbox production status and planning-only cost report."""
+    from app.core.nova.creative_studio.genuine_motion import estimate_genuine_commercial_usd, genuine_motion_readiness
+    from app.core.nova.creative_studio.preflight import quote_project_render
+
+    org_id = str(organization_id or "").strip() or "AMICOR-DEFAULT"
+    quote = quote_project_render(scene_count=scene_count, duration_target=duration_target)
+    genuine = genuine_motion_readiness()
+    ops = get_creative_ops_report(org_id)
+    return {
+        "organization_id": org_id,
+        "tenant_scoped": True,
+        "sandbox": True,
+        "product_id": "creative_studio",
+        "production_status": "prepare_only",
+        "ops_report_present": bool(ops and isinstance(ops.get("report"), dict)),
+        "planning_quote": {
+            "quote_kind": quote.get("quote_kind"),
+            "estimated_total_usd": quote.get("estimated_total_usd"),
+            "currency": quote.get("currency"),
+            "line_items": quote.get("line_items"),
+            "paid_render_allowed": False,
+            "purchasing_enabled": False,
+            "auto_top_up": False,
+        },
+        "genuine_motion_estimate": genuine.get("estimate"),
+        "genuine_motion_billable_allowed": False,
+        "live_flags_honored_off": True,
+        "stripe_live_authorized": False,
+        "external_publishing_authorized": False,
+        "still_preview_is_not_genuine_motion": True,
+        "visual_styles": ["photorealistic", "cartoon"],
+        "unified_visual_production": True,
+        "cost_source": "existing_sandbox_preflight_and_genuine_motion_planning_rates",
     }

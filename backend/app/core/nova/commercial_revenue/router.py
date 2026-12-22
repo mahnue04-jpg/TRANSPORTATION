@@ -1,0 +1,321 @@
+"""Owner-gated commercial revenue API. No LIVE charges and no automatic outreach."""
+
+from __future__ import annotations
+
+import os
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from app.auth import OPERATOR_ACCOUNT_GRANTS, UserContext, get_current_user_context
+from app.core.nova.commercial_revenue.coordinator import (
+    CommercialRevenueError,
+    run_simulated_conversion,
+    snapshot,
+)
+from app.core.nova.commercial_revenue.agents import agent_board
+from app.core.nova.commercial_revenue.catalog import checkout_readiness, customer_offers
+from app.core.nova.commercial_revenue.government_monitor import (
+    government_monitoring_status,
+    probe_permitted_monitoring,
+)
+from app.core.nova.commercial_revenue.pipeline import (
+    PipelineError,
+    advance_opportunity,
+    complete_follow_up,
+    create_opportunity,
+    list_pipeline,
+    prepare_quote,
+    run_simulated_pipeline,
+    schedule_follow_up,
+)
+from app.core.nova.commercial_revenue.past_performance import (
+    PastPerformanceError,
+    list_past_performance,
+    record_verified_past_performance,
+)
+from app.core.nova.commercial_revenue.reporting import build_enterprise_strip
+from app.core.nova.commercial_revenue.revenue_ledger import revenue_lanes
+from app.core.nova.router import require_nova_access
+from app.db.session import get_db
+
+router = APIRouter(
+    prefix="/api/nova/commercial-revenue",
+    tags=["nova-commercial-revenue"],
+    dependencies=[Depends(require_nova_access)],
+)
+
+
+def _owner_emails() -> set[str]:
+    owners = {
+        str(grant.get("email") or "").strip().lower()
+        for grant in OPERATOR_ACCOUNT_GRANTS
+        if str(grant.get("email") or "").strip()
+    }
+    configured = str(os.getenv("NOVA_V3_OWNER_EMAILS") or "").strip()
+    if configured:
+        owners.update(item.strip().lower() for item in configured.split(",") if item.strip())
+    return owners
+
+
+def _require_owner(user: UserContext) -> None:
+    email = str(getattr(user, "email", "") or "").strip().lower()
+    if email and email in _owner_emails():
+        return
+    raise HTTPException(status_code=403, detail="AMICOR commercial revenue owner access required")
+
+
+def _org(user: UserContext) -> str:
+    return str(getattr(user, "organization_id", "") or "AMICOR-DEFAULT")
+
+
+class OpportunityIn(BaseModel):
+    company_name: str = Field(min_length=1, max_length=240)
+    offer_id: str = Field(min_length=1, max_length=80)
+    buyer_name: str = Field(default="", max_length=240)
+    need_summary: str = Field(default="", max_length=500)
+    source_agent: str = Field(default="growth", max_length=40)
+
+
+class AdvanceIn(BaseModel):
+    inbound_consent: bool = False
+    payment_lane: str = "SIMULATED"
+    owner_verified_reference: bool = False
+
+
+class FollowUpIn(BaseModel):
+    note: str = Field(min_length=1, max_length=500)
+    due_at: str = Field(default="", max_length=64)
+
+
+class PastPerformanceIn(BaseModel):
+    customer_name: str = Field(min_length=1, max_length=240)
+    title: str = Field(min_length=1, max_length=240)
+    evidence_ref: str = Field(min_length=8, max_length=500)
+    source_lane: str = Field(min_length=3, max_length=24)
+    owner_verified: bool
+    sector: str = "private_sector"
+
+
+@router.get("/status")
+def commercial_status(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    return snapshot(db, _org(user))
+
+
+@router.get("/revenue")
+def commercial_revenue(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    return revenue_lanes(db, _org(user))
+
+
+@router.get("/government-monitoring")
+def commercial_government_monitoring(user: UserContext = Depends(get_current_user_context)):
+    _require_owner(user)
+    return government_monitoring_status()
+
+
+@router.post("/government-monitoring/probe")
+def commercial_government_probe(user: UserContext = Depends(get_current_user_context)):
+    _require_owner(user)
+    return probe_permitted_monitoring(fetch_sam_if_configured=True)
+
+
+@router.get("/agents")
+def commercial_agents(
+    user: UserContext = Depends(get_current_user_context),
+):
+    _require_owner(user)
+    return agent_board(_org(user))
+
+
+@router.get("/offers")
+def commercial_offers(user: UserContext = Depends(get_current_user_context)):
+    _require_owner(user)
+    return {"offers": customer_offers(), "checkout": checkout_readiness()}
+
+
+@router.get("/pipeline")
+def commercial_pipeline(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    return list_pipeline(db, _org(user))
+
+
+def _pipeline_http(exc: PipelineError) -> HTTPException:
+    return HTTPException(status_code=exc.http_status, detail={"code": exc.code, "message": exc.message})
+
+
+@router.post("/pipeline/opportunities")
+def commercial_create_opportunity(
+    payload: OpportunityIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    try:
+        return create_opportunity(
+            db,
+            _org(user),
+            company_name=payload.company_name,
+            offer_id=payload.offer_id,
+            buyer_name=payload.buyer_name,
+            need_summary=payload.need_summary,
+            source_agent=payload.source_agent,
+        )
+    except PipelineError as exc:
+        raise _pipeline_http(exc) from exc
+
+
+@router.post("/pipeline/opportunities/{opportunity_id}/advance")
+def commercial_advance_opportunity(
+    opportunity_id: str,
+    payload: AdvanceIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    try:
+        return advance_opportunity(
+            db,
+            _org(user),
+            opportunity_id,
+            inbound_consent=payload.inbound_consent,
+            payment_lane=payload.payment_lane,
+            owner_verified_reference=payload.owner_verified_reference,
+        )
+    except PipelineError as exc:
+        raise _pipeline_http(exc) from exc
+
+
+@router.post("/pipeline/opportunities/{opportunity_id}/quote")
+def commercial_prepare_quote(
+    opportunity_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    try:
+        return prepare_quote(db, _org(user), opportunity_id)
+    except PipelineError as exc:
+        raise _pipeline_http(exc) from exc
+
+
+@router.post("/pipeline/opportunities/{opportunity_id}/follow-up")
+def commercial_schedule_follow_up(
+    opportunity_id: str,
+    payload: FollowUpIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    try:
+        return schedule_follow_up(
+            db,
+            _org(user),
+            opportunity_id,
+            note=payload.note,
+            due_at=payload.due_at,
+        )
+    except PipelineError as exc:
+        raise _pipeline_http(exc) from exc
+
+
+@router.post("/pipeline/follow-ups/{follow_up_id}/complete")
+def commercial_complete_follow_up(
+    follow_up_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    try:
+        return complete_follow_up(db, _org(user), follow_up_id)
+    except PipelineError as exc:
+        raise _pipeline_http(exc) from exc
+
+
+@router.post("/pipeline/simulated")
+def commercial_simulated_pipeline(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    try:
+        return run_simulated_pipeline(db, _org(user))
+    except PipelineError as exc:
+        raise _pipeline_http(exc) from exc
+
+
+@router.get("/past-performance")
+def commercial_past_performance(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    return list_past_performance(db, _org(user))
+
+
+@router.post("/past-performance")
+def commercial_record_past_performance(
+    payload: PastPerformanceIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    try:
+        return record_verified_past_performance(
+            db,
+            _org(user),
+            customer_name=payload.customer_name,
+            title=payload.title,
+            evidence_ref=payload.evidence_ref,
+            source_lane=payload.source_lane,
+            verified_by=str(getattr(user, "email", "") or ""),
+            owner_verified=payload.owner_verified,
+            sector=payload.sector,
+        )
+    except PastPerformanceError as exc:
+        raise HTTPException(status_code=exc.http_status, detail={"code": exc.code, "message": exc.message}) from exc
+
+
+@router.post("/conversions/simulated")
+def commercial_simulated_conversion(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    try:
+        return run_simulated_conversion(db, _org(user))
+    except CommercialRevenueError as exc:
+        raise HTTPException(status_code=exc.http_status, detail={"code": exc.code, "message": exc.message}) from exc
+
+
+@router.post("/outreach/automatic")
+def commercial_refuse_outreach(user: UserContext = Depends(get_current_user_context)):
+    _require_owner(user)
+    raise HTTPException(
+        status_code=403,
+        detail={
+            "automatic_outreach_authorized": False,
+            "sent": False,
+            "reason": "unrestricted_automatic_outreach_stays_off",
+        },
+    )
+
+
+@router.get("/enterprise-status")
+def commercial_enterprise_status(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    return build_enterprise_strip(db, _org(user))
