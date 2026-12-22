@@ -13,7 +13,13 @@ def ensure_tool_path() -> None:
     root = Path.home() / "amicor-tools" / "ffmpeg"
     if not root.is_dir():
         return
-    for ffmpeg in root.glob("**/bin/ffmpeg.exe"):
-        bin_dir = str(ffmpeg.parent)
-        os.environ["PATH"] = bin_dir + os.pathsep + os.environ.get("PATH", "")
+    current = os.environ.get("PATH", "")
+    parts = current.split(os.pathsep) if current else []
+    for ffmpeg in sorted(root.glob("**/bin/ffmpeg.exe")):
+        bin_dir = ffmpeg.parent
+        if not (bin_dir / "ffprobe.exe").is_file():
+            continue
+        resolved = str(bin_dir)
+        if resolved not in parts:
+            os.environ["PATH"] = resolved + os.pathsep + current
         return

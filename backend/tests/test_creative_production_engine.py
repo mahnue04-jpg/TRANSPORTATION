@@ -121,6 +121,14 @@ def test_worker_refuses_production_until_dependencies_are_verified(tmp_path, mon
         raise AssertionError("long script was collapsed")
     except ProductionError as exc:
         assert "8 script lines" in str(exc)
+    store = JobStore(tmp_path)
+    job = {"job_id": "prod1", "payload": {"script": "Meet AMICOR."}, "worker_id": "worker-1", "attempts": 1}
+    try:
+        render_production_job(job, store)
+        raise AssertionError("production render started before authorization")
+    except CommercialRenderError as exc:
+        assert "not ready" in str(exc)
+    assert not store.artifact_path("prod1").exists()
 
 
 def test_windows_user_piper_is_discovered(tmp_path, monkeypatch):
@@ -151,12 +159,9 @@ def test_windows_ffmpeg_directory_is_added_to_path(tmp_path, monkeypatch):
     monkeypatch.setattr("commercial.production.tools.shutil.which", lambda _name: None)
     monkeypatch.setenv("PATH", "/usr/bin")
     ensure_tool_path()
-    assert str(bin_dir) in os.environ["PATH"]
-    store = JobStore(tmp_path)
-    job = {"job_id": "prod1", "payload": {"script": "Meet AMICOR."}, "worker_id": "worker-1", "attempts": 1}
-    try:
-        render_production_job(job, store)
-        raise AssertionError("production render started before authorization")
-    except CommercialRenderError as exc:
-        assert "not ready" in str(exc)
-    assert not store.artifact_path("prod1").exists()
+    once = os.environ["PATH"]
+    assert str(bin_dir) in once
+    ensure_tool_path()
+    ensure_tool_path()
+    assert os.environ["PATH"] == once
+    assert once.count(str(bin_dir)) == 1
