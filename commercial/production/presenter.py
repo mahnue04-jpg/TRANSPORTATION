@@ -106,5 +106,4 @@ def draw_presenter(
     elif viseme == "open":
         draw.ellipse((hip_x - 7 * scale, mouth_y - 3 * scale, hip_x + 7 * scale, mouth_y + 8 * scale), fill=(92, 40, 48))
     else:
-        smile = 8 * scale if expression == "smile" else 5 * scale
-        draw.arc((hip_x - 8 * scale, mouth_y - smile, hip_x + 8 * scale, mouth_y + 4 * scale), 15, 165, fill=(120, 64, 64), width=max(1, int(2 * scale)))
+        draw.ellipse((hip_x - 6 * scale, mouth_y - 2 * scale, hip_x + 6 * scale, mouth_y + 5 * scale), fill=(120, 64, 64))

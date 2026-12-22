@@ -15,6 +15,8 @@ DEFAULT_PRONUNCIATIONS = {
     "getamicor.com": "get AH mih kor dot com",
     "AMICOR": "AH mih kor",
     "VoiceLedger": "Voice Ledger",
+    "Work & Revenue": "Work and Revenue",
+    "Work and Revenue": "Work and Revenue",
 }
 VOICES = {
     "female": {
@@ -49,7 +51,10 @@ class NarrationError(RuntimeError):
 
 
 def voice_dir() -> Path:
-    return Path(os.environ.get("PIPER_VOICE_DIR", "/opt/amicor/piper-voices"))
+    configured = os.environ.get("PIPER_VOICE_DIR", "").strip()
+    if configured:
+        return Path(configured)
+    return Path.home() / ".local" / "share" / "amicor" / "piper-voices"
 
 
 def piper_command() -> list[str] | None:
@@ -62,7 +67,21 @@ def piper_command() -> list[str] | None:
     found = shutil.which("piper")
     if found:
         return [found]
+    local = Path.home() / ".local" / "bin" / "piper"
+    if local.is_file() and os.access(local, os.X_OK):
+        return [str(local)]
     return None
+
+
+def piper_version() -> str:
+    command = piper_command()
+    if command is None:
+        return ""
+    try:
+        output = subprocess.check_output([*command, "--version"], text=True, stderr=subprocess.STDOUT, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return output.strip()
 
 
 def normalize_rate(value: object) -> int:
@@ -112,6 +131,8 @@ def narration_blockers(choice: object = "female") -> list[str]:
     blockers: list[str] = []
     if piper_command() is None:
         blockers.append("Piper 1.9.2 is not installed")
+    elif "1.9.2" not in piper_version():
+        blockers.append("Installed Piper is not version 1.9.2")
     try:
         model, config, card = voice_files(choice)
     except NarrationError as exc:
@@ -160,7 +181,7 @@ def synthesize_line(
             str(model),
             "--config",
             str(config),
-            "--length_scale",
+            "--length-scale",
             str(length_scale(rate)),
             "--output_file",
             str(raw),

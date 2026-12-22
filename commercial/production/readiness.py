@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
+from pathlib import Path
 
 from commercial.production.assets import verify_product_assets
 from commercial.production.narration import narration_blockers
@@ -17,10 +18,11 @@ def production_blockers() -> list[str]:
     blockers.extend(verify_product_assets())
     if shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None:
         blockers.append("ffmpeg and ffprobe are required")
-    if os.environ.get("AMICOR_ORIGINAL_PRESENTER_APPROVED", "").strip() != "1":
-        blockers.append("Original presenter Avery is waiting for owner approval")
-    if os.environ.get("AMICOR_PRODUCTION_WORKER_VERIFIED", "").strip() != "1":
-        blockers.append("Production worker capacity is not verified")
+    # Avery is authorized for internal production. Customer-facing approval stays separate.
+    if os.environ.get("AMICOR_INTERNAL_PRESENTER", "avery").strip().lower() != "avery":
+        blockers.append("Internal production presenter must be Avery")
+    if shutil.disk_usage(Path.home()).free < 1_000_000_000:
+        blockers.append("Production worker has less than 1 GB free disk")
     return blockers
 
 

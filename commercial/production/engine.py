@@ -25,11 +25,11 @@ from commercial.production.presenter import PRESENTER_ID
 from commercial.production.readiness import production_blockers
 
 PRODUCT_PATTERNS = (
-    ("personal", re.compile(r"voiceledger pro personal|personal", re.I)),
-    ("business", re.compile(r"voiceledger pro business|business", re.I)),
-    ("growth", re.compile(r"growth agent|growth", re.I)),
-    ("operations", re.compile(r"operations agent|operations", re.I)),
     ("work", re.compile(r"work\s*(?:&|and)\s*revenue", re.I)),
+    ("personal", re.compile(r"voiceledger pro personal", re.I)),
+    ("business", re.compile(r"voiceledger pro business", re.I)),
+    ("growth", re.compile(r"growth agent", re.I)),
+    ("operations", re.compile(r"operations agent", re.I)),
     ("studio", re.compile(r"creative studio", re.I)),
 )
 DEFAULT_SCRIPT = "\n".join(
@@ -142,20 +142,29 @@ def render_production(
             }
         )
         cursor += duration + 0.12
-    if cursor > duration_seconds + 0.4:
+    last_end = float(lines[-1]["start"]) + float(lines[-1]["duration"])
+    if last_end > duration_seconds:
         raise ProductionError("narration does not fit in the commercial duration")
 
     timelines = build_timelines(lines)
     frame_count = max(1, int(round(duration_seconds * fps)))
-    frames = [
-        render_frame(lines, timelines, index / float(fps), duration_seconds, size)
-        for index in range(frame_count)
-    ]
     mixed = root / "narration-mix.wav"
     mix_narration(lines, voice_dir, mixed, duration_seconds)
     commercial = root / "amicor-commercial-30s.mp4"
-    encode_commercial(frames, mixed, commercial, fps)
-    validation = validate_commercial(commercial, duration=duration_seconds, products=selected)
+    shown: list[str] = []
+
+    def frames():
+        for index in range(frame_count):
+            moment = index / float(fps)
+            from commercial.production.compose import product_for_moment
+
+            product = product_for_moment(lines, moment)
+            if product not in shown:
+                shown.append(product)
+            yield render_frame(lines, timelines, moment, duration_seconds, size)
+
+    encode_commercial(frames(), mixed, commercial, fps, size)
+    validation = validate_commercial(commercial, duration=duration_seconds, products=shown)
     digest = hashlib.sha256(commercial.read_bytes()).hexdigest()
     summary = {
         "commercial": str(commercial),
@@ -166,7 +175,7 @@ def render_production(
         "cta_url": cta_url,
         "clickable_cta": True,
         "lines": lines,
-        "products_seen": selected,
+        "products_seen": shown,
         "product_titles": [PRODUCTS[name]["title"] for name in selected],
         "validation": validation,
         "crystal_footage_used": False,

@@ -1,0 +1,15 @@
+Creative Studio narration attribution
+
+Female voice: en_US-kathleen-medium
+Kathleen dataset: CC0, https://github.com/OHF-Voice/voice-datasets
+Base voice: en_US-hifi_tts_92-medium, Hi-Fi TTS reader 92, Cori Samuel
+Hi-Fi TTS license: CC BY 4.0, https://www.openslr.org/109/
+Credit: Hi-Fi Multi-Speaker English TTS Dataset (Bakhturina, Lavrukhin, Ginsburg, Zhang, 2021).
+
+Male voice: en_US-joe-medium
+Joe dataset: CC0, https://github.com/OHF-Voice/voice-datasets
+Base voice: rdh, CC0
+Mozilla Data Collective record: https://mozilladatacollective.com/datasets/cmid3cyuy00gnnv07mo54373n
+
+Engine: Piper 1.9.2, GPL-3.0, https://github.com/OHF-Voice/piper1-gpl/releases/tag/v1.9.2
+Piper grants no separate license over the voice models. The cards above are the model licenses.

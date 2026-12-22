@@ -50,12 +50,28 @@ def _fit(image: Image.Image, size: tuple[int, int], product: str) -> Image.Image
     target_w, target_h = size
     top = min(image.size[1], READABLE_TOP.get(product, 800))
     source = image.crop((0, 0, image.size[0], top))
-    scale = max(target_w / source.size[0], target_h / source.size[1])
-    resized = source.resize(
-        (max(target_w, int(source.size[0] * scale)), max(target_h, int(source.size[1] * scale))),
-        Image.Resampling.LANCZOS,
-    )
-    return resized.crop((0, 0, target_w, target_h))
+    scale = target_w / source.size[0]
+    resized = source.resize((target_w, max(1, int(source.size[1] * scale))), Image.Resampling.LANCZOS)
+    canvas = Image.new("RGB", size, (8, 16, 28))
+    canvas.paste(resized.crop((0, 0, target_w, min(target_h, resized.size[1]))), (0, 0))
+    return canvas
+
+
+def wrap_caption(text: str, width: int = 28) -> list[str]:
+    words = str(text or "").split()
+    lines: list[str] = []
+    current = ""
+    for word in words:
+        trial = word if not current else f"{current} {word}"
+        if len(trial) <= width:
+            current = trial
+            continue
+        if current:
+            lines.append(current)
+        current = word
+    if current:
+        lines.append(current)
+    return lines[:3] or [""]
 
 
 def active_line(lines: list[dict], moment: float) -> dict:
@@ -108,11 +124,11 @@ def render_frame(lines: list[dict], timelines: dict[str, list], moment: float, d
         scale=1.35 * scale,
     )
 
-    caption = str(line.get("text") or "")
-    draw.rectangle((int(24 * scale), int(height * 0.78), width - int(24 * scale), int(height * 0.88)), fill=(6, 12, 22))
-    draw.text((int(36 * scale), int(height * 0.80)), caption[:42], fill=(255, 255, 255), font=_font(max(14, int(22 * scale))))
-    if len(caption) > 42:
-        draw.text((int(36 * scale), int(height * 0.835)), caption[42:84], fill=(255, 255, 255), font=_font(max(14, int(22 * scale))))
+    caption_lines = wrap_caption(str(line.get("text") or ""))
+    draw.rectangle((int(24 * scale), int(height * 0.78), width - int(24 * scale), int(height * 0.90)), fill=(6, 12, 22))
+    caption_font = _font(max(14, int(22 * scale)))
+    for index, caption_line in enumerate(caption_lines):
+        draw.text((int(36 * scale), int(height * (0.795 + index * 0.032))), caption_line, fill=(255, 255, 255), font=caption_font)
 
     if closing:
         logo = Image.open(LOGO).convert("RGBA")
@@ -151,10 +167,15 @@ def mix_narration(lines: list[dict], voice_dir: Path, dest: Path, duration: floa
                 raise ComposeError(f"{path.name} must be 48 kHz mono")
             samples = np.frombuffer(handle.readframes(handle.getnframes()), dtype=np.int16)
         start = int(float(line["start"]) * sample_rate)
-        end = min(total, start + len(samples))
-        if start >= total:
-            raise ComposeError(f"{line['name']} starts after the commercial ends")
-        mix[start:end] = samples[: end - start]
+        end = start + len(samples)
+        if start >= total or end > total:
+            raise ComposeError(f"{line['name']} narration extends past the commercial")
+        mix[start:end] = samples
+    peak = int(np.max(np.abs(mix))) if mix.size else 0
+    if peak > 0:
+        target = int(0.89 * 32767)
+        if peak > target:
+            mix = (mix.astype(np.int32) * target // peak).astype(np.int16)
     dest.parent.mkdir(parents=True, exist_ok=True)
     with wave.open(str(dest), "wb") as handle:
         handle.setnchannels(1)
@@ -163,9 +184,9 @@ def mix_narration(lines: list[dict], voice_dir: Path, dest: Path, duration: floa
         handle.writeframes(mix.tobytes())
 
 
-def encode_commercial(frames: list[Image.Image], audio: Path, dest: Path, fps: int) -> None:
+def encode_commercial(frames, audio: Path, dest: Path, fps: int, size: tuple[int, int]) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
-    width, height = frames[0].size
+    width, height = size
     command = [
         "ffmpeg",
         "-y",
@@ -195,8 +216,12 @@ def encode_commercial(frames: list[Image.Image], audio: Path, dest: Path, fps: i
     process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     assert process.stdin is not None
     try:
+        wrote = False
         for frame in frames:
+            wrote = True
             process.stdin.write(frame.convert("RGB").tobytes())
+        if not wrote:
+            raise ComposeError("commercial render produced no frames")
         process.stdin.close()
         stderr = process.stderr.read() if process.stderr else b""
         code = process.wait(timeout=180)
