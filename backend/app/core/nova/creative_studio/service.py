@@ -1009,6 +1009,10 @@ class CreativeStudioService(ShortDramaMixin):
                 brief_cta=brief_cta or "",
                 duration_seconds=duration,
                 audience=project.audience or (brief.audience if brief else "general audience"),
+                project_type=str(project.project_type or ""),
+                platform=str(project.platform or ""),
+                style=(brief.style if brief and brief.style else "clean social"),
+                tone=project.tone or (brand.tone if brand else "clear"),
             )
         else:
             assembly = assemble_short_video(
@@ -2709,8 +2713,18 @@ class CreativeStudioService(ShortDramaMixin):
             if selected is None:
                 raise CreativeStudioError("ASSET_NOT_FOUND", "Video asset not found.", http_status=404)
         elif videos:
-            # Newest GENERATED video for playback/CTA verification.
-            selected = videos[-1]
+            commercial = [
+                asset
+                for asset in videos
+                if (asset.metadata or {}).get("render_mode") == "existing_asset_commercial_30s"
+            ]
+            preferred = str((project.metadata or {}).get("commercial_asset_id") or "").strip()
+            selected = next((asset for asset in commercial if asset.id == preferred), None)
+            if selected is None and commercial:
+                selected = commercial[-1]
+            if selected is None:
+                # Newest GENERATED video for playback/CTA verification.
+                selected = videos[-1]
         meta = dict(project.metadata or {})
         pack = meta.get("interactive_commercial")
         if not isinstance(pack, dict) or not pack.get("overlays"):
@@ -3593,25 +3607,40 @@ class CreativeStudioService(ShortDramaMixin):
                 restore_genuine_motion_session_live(session_env)
 
 
-    @serialized_media
-    def _customer_script_text(self, owner_id: str, project_id: str) -> str:
+    def _selected_presenter_script(self, owner_id: str, project_id: str) -> Any:
         assets = self.store.list_assets(project_id, owner_id)
-        presenter = [
+        project = self._project_or_404(owner_id, project_id)
+        presenter_scripts = [
             asset
             for asset in assets
-            if asset.kind == "presenter_script" and str(asset.content or "").strip()
+            if asset.kind == "presenter_script"
+            and str(asset.status or "").upper() == "GENERATED"
+            and str(asset.content or "").strip()
         ]
-        if presenter:
-            return str(presenter[-1].content or "").strip()
-        scripts = [
-            asset
-            for asset in assets
-            if asset.kind == "script" and str(asset.content or "").strip()
-        ]
-        if scripts:
-            return str(scripts[-1].content or "").strip()
-        return ""
+        latest = None
+        approved_id = str((project.metadata or {}).get("approved_presenter_script_asset_id") or "").strip()
+        if approved_id:
+            latest = next((asset for asset in presenter_scripts if asset.id == approved_id), None)
+        if latest is None:
+            selected = [
+                asset
+                for asset in presenter_scripts
+                if (asset.metadata or {}).get("selected_for_production") is True
+                or (asset.metadata or {}).get("owner_approved") is True
+            ]
+            if selected:
+                latest = selected[-1]
+        if latest is None and presenter_scripts:
+            latest = presenter_scripts[-1]
+        return latest
 
+    def _customer_script_text(self, owner_id: str, project_id: str) -> str:
+        latest = self._selected_presenter_script(owner_id, project_id)
+        if latest is None:
+            return ""
+        return str(latest.content or "").strip()
+
+    @serialized_media
     def _resolve_walking_commercial_script(
         self,
         owner_id: str,
@@ -3901,11 +3930,14 @@ class CreativeStudioService(ShortDramaMixin):
             speech_rate or (project.metadata or {}).get("narration_rate") or "natural"
         )
         if seconds == 30 and existing_asset_engine_available():
+            # Keep the customer's line breaks so captions and product screens
+            # follow the same lines as the storyboard.
+            lined_script = self._customer_script_text(owner_id, project_id) or selected_script
             return self._render_existing_asset_commercial(
                 owner_id,
                 project_id,
                 project=project,
-                selected_script=selected_script,
+                selected_script=lined_script,
                 script_selection=script_selection,
                 speech_rate=chosen_rate,
                 organization_id=organization_id,
@@ -4137,63 +4169,73 @@ class CreativeStudioService(ShortDramaMixin):
                 speech_rate=speech_rate,
                 cta_url="https://getamicor.com",
             )
+            valid = bool(produced.get("audio_present")) and 28.0 <= float(produced.get("duration_seconds") or 0) <= 32.0
+            if not valid:
+                raise CreativeStudioError(
+                    "WALKING_COMMERCIAL_VALIDATION_FAILED",
+                    "Rendered file did not pass 30s H.264/AAC validation.",
+                    http_status=422,
+                )
+            token = new_id("promo30").split("_", 1)[-1]
+            output_path = output_dir / f"nova-customer-commercial-30s-{token}.mp4"
+            copy_delivery(produced["commercial"], output_path)
+            public_url = public_prefix + "/" + output_path.name
+            click = interactive_commercial_pack(str(project.platform or "website"))
+            products = list((produced.get("compose_summary") or {}).get("products_seen") or produced.get("products") or [])
+            video_asset = self._save_text_asset(
+                owner_id=owner_id,
+                project_id=project_id,
+                kind="video",
+                title="30s AMICOR customer commercial",
+                content=produced["script"],
+                status="GENERATED",
+                metadata={
+                    "final_promo": True,
+                    "render_mode": "existing_asset_commercial_30s",
+                    "duration_seconds": produced["duration_seconds"],
+                    "commercial_sha256": produced["sha256"],
+                    "elapsed_seconds": produced["elapsed_seconds"],
+                    "products_seen": products,
+                    "narration_rate": produced["narration_rate"],
+                    "script_source": script_selection.get("script_source"),
+                    "click_destination": click,
+                    "cta_url": "https://getamicor.com",
+                    "lip_sync": True,
+                    "body_lipsync": True,
+                    "full_body_walking": True,
+                    "existing_asset_footage": True,
+                    "true_ai_motion_synthesis": False,
+                    "preview_only": False,
+                    "paid_provider_charges": False,
+                    "quality_state": "EXISTING_ASSET_REVIEW",
+                    "audio_present": produced["audio_present"],
+                },
+                url=public_url,
+            )
+            meta = dict(project.metadata or {})
+            meta["narration_rate"] = speech_rate
+            meta["interactive_commercial"] = click
+            meta["commercial_asset_id"] = video_asset.id
+            project.metadata = meta
+            project.updated_at = _now()
+            self.store.save_project(project)
+            owner_preview = self.create_owner_preview_link(owner_id, project_id, video_asset.id)
+            self._finish_job(
+                job,
+                status="GENERATED",
+                message=(
+                    f"30s existing-asset commercial ready in {produced['elapsed_seconds']}s. "
+                    "Crystal walking footage, local lip sync, and authenticated download are available."
+                ),
+                asset_ids=[video_asset.id],
+                provider="existing_asset_commercial",
+            )
+        except CreativeStudioError as exc:
+            self._finish_job(job, status="ERROR", message=str(exc)[:500], asset_ids=[], provider="existing_asset_commercial")
+            raise
         except Exception as exc:
             self._finish_job(job, status="ERROR", message=str(exc)[:500], asset_ids=[], provider="existing_asset_commercial")
             raise CreativeStudioError("EXISTING_ASSET_COMMERCIAL_FAILED", str(exc)[:500], http_status=422) from exc
-
-        token = new_id("promo30").split("_", 1)[-1]
-        output_path = output_dir / f"nova-customer-commercial-30s-{token}.mp4"
-        copy_delivery(produced["commercial"], output_path)
-        public_url = public_prefix + "/" + output_path.name
-        click = interactive_commercial_pack(str(project.platform or "website"))
-        products = list((produced.get("compose_summary") or {}).get("products_seen") or produced.get("products") or [])
-        video_asset = self._save_text_asset(
-            owner_id=owner_id,
-            project_id=project_id,
-            kind="video",
-            title="30s AMICOR customer commercial",
-            content=produced["script"],
-            status="GENERATED",
-            metadata={
-                "final_promo": True,
-                "render_mode": "existing_asset_commercial_30s",
-                "duration_seconds": produced["duration_seconds"],
-                "commercial_sha256": produced["sha256"],
-                "elapsed_seconds": produced["elapsed_seconds"],
-                "products_seen": products,
-                "narration_rate": produced["narration_rate"],
-                "script_source": script_selection.get("script_source"),
-                "click_destination": click,
-                "cta_url": "https://getamicor.com",
-                "lip_sync": True,
-                "body_lipsync": True,
-                "full_body_walking": True,
-                "existing_asset_footage": True,
-                "true_ai_motion_synthesis": False,
-                "preview_only": False,
-                "paid_provider_charges": False,
-                "quality_state": "EXISTING_ASSET_REVIEW",
-                "audio_present": produced["audio_present"],
-            },
-            url=public_url,
-        )
-        meta = dict(project.metadata or {})
-        meta["narration_rate"] = speech_rate
-        meta["interactive_commercial"] = click
-        project.metadata = meta
-        project.updated_at = _now()
-        self.store.save_project(project)
-        self._finish_job(
-            job,
-            status="GENERATED",
-            message=(
-                f"30s existing-asset commercial ready in {produced['elapsed_seconds']}s. "
-                "Crystal walking footage, local lip sync, and authenticated download are available."
-            ),
-            asset_ids=[video_asset.id],
-            provider="existing_asset_commercial",
-        )
-        owner_preview = self.create_owner_preview_link(owner_id, project_id, video_asset.id)
         return {
             "job": job.as_dict(),
             "asset": video_asset.as_dict(),

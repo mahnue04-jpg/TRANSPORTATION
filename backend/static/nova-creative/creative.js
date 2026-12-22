@@ -2,6 +2,7 @@
   var tokenKey = "amicor_nova_creative_token";
   var activeProjectKey = "amicor_nova_creative_active_project";
   var activeProjectId = localStorage.getItem(activeProjectKey) || null;
+  var latestCommercialAssetId = null;
   var activeBrandId = null;
   var projectRowsCache = [];
 
@@ -1689,6 +1690,9 @@
       }
       renderOutput(polled || rendered);
       await refreshAssets();
+      if (rendered && rendered.asset && rendered.render_mode === "existing_asset_commercial_30s") {
+        latestCommercialAssetId = rendered.asset.id;
+      }
       if (body && Number(body.duration_seconds) === 30 && typeof loadInteractivePlayer === "function") {
         try { await loadInteractivePlayer(); } catch (_err) { /* player load is retried from the button */ }
       }
@@ -2628,7 +2632,9 @@
       showBanner("Select a project first.", false);
       return;
     }
-    var config = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/interactive-player");
+    var playerPath = "/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/interactive-player";
+    if (latestCommercialAssetId) playerPath += "?asset_id=" + encodeURIComponent(latestCommercialAssetId);
+    var config = await api(playerPath);
     renderOutput(config);
     renderInteractivePack(config.interactive_commercial || config);
     var video = $("interactive-video");
@@ -2656,7 +2662,9 @@
       }
       downloadCommercialButton.disabled = true;
       try {
-        var config = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/interactive-player");
+        var playerPath = "/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/interactive-player";
+        if (latestCommercialAssetId) playerPath += "?asset_id=" + encodeURIComponent(latestCommercialAssetId);
+        var config = await api(playerPath);
         if (!config.download_url) throw new Error("No commercial is ready to download.");
         await downloadProtectedAsset(config.download_url, "amicor-commercial-30s.mp4");
         showBanner("Commercial download started.", true);

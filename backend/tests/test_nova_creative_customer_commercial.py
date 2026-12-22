@@ -58,6 +58,30 @@ def test_storyboard_uses_customer_script_and_brief():
     assert all("AMICOR Nova" not in line for line in voiceovers)
     scripts = [asset for asset in service.store.list_assets(project["id"], "owner-customer") if asset.kind == "script"]
     assert scripts == []
+    from app.core.nova.creative_studio.customer_commercial import production_lines
+
+    lined = "Meet AMICOR\nVoiceLedger Pro Personal keeps books. It also tracks mileage."
+    rows = production_lines(lined)
+    assert [row["text"] for row in rows] == [
+        "Meet AMICOR",
+        "VoiceLedger Pro Personal keeps books. It also tracks mileage.",
+    ]
+
+
+def test_generated_script_does_not_replace_brief_storyboard():
+    service = CreativeStudioService(CreativeStudioStore())
+    project = service.create_project(
+        "owner-customer",
+        {"title": "Brief only", "project_type": "short_video", "platform": "TikTok", "duration_target": 30},
+    )
+    service.create_brief(
+        "owner-customer",
+        {"project_id": project["id"], "topic": "inventory reconciliation", "cta": "Visit getamicor.com."},
+    )
+    service.generate_script("owner-customer", project["id"])
+    board = service.generate_storyboard("owner-customer", project["id"])
+    assert board["script_source"] == "generated_brief"
+    assert any(asset.kind == "script" for asset in service.store.list_assets(project["id"], "owner-customer"))
 
 
 def test_pronunciation_and_six_products():

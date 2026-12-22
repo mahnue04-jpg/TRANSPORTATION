@@ -341,10 +341,11 @@ ORDER_PRODUCTS: list[str] | None = None
 
 
 def close_start() -> float:
-    for name, start, text in LINES:
-        if name == "close" or "getamicor.com" in str(text).lower():
+    for name, start, _text in LINES:
+        if name == "close":
             return float(start)
-    if LINES:
+    # Customer orders name lines line1..lineN. The closing scene is the last line.
+    if ORDER_PATH is not None and LINES:
         return float(LINES[-1][1])
     return 24.12
 

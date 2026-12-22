@@ -86,6 +86,10 @@ def storyboard_from_customer_script(
     brief_cta: str,
     duration_seconds: int,
     audience: str,
+    project_type: str = "",
+    platform: str = "",
+    style: str = "",
+    tone: str = "",
 ) -> dict[str, Any]:
     lines = split_customer_script(script, limit=8 if duration_seconds <= 30 else 12)
     if not lines:
@@ -94,13 +98,20 @@ def storyboard_from_customer_script(
     scenes = []
     for index, line in enumerate(lines, start=1):
         products = [name for name, pattern in PRODUCT_PATTERNS if pattern.search(line)]
-        visual = (
-            f"Crystal walks and gestures beside the authentic {', '.join(products)} screen."
-            if products
-            else "Crystal walks and gestures on the existing product stage, full body visible."
-        )
-        if index == len(lines):
-            visual = "Closing scene with the official AMICOR logo and getamicor.com."
+        crystal_commercial = str(project_type or "") in {"short_video", "promo_video", "ad_creative", ""}
+        if crystal_commercial:
+            visual = (
+                f"Crystal walks and gestures beside the authentic {', '.join(products)} screen."
+                if products
+                else "Crystal walks and gestures on the existing product stage, full body visible."
+            )
+            if index == len(lines):
+                visual = "Closing scene with the official AMICOR logo and getamicor.com."
+        else:
+            visual = (
+                f"{platform or 'Vertical'} {style or 'clean'} scene, {tone or 'clear'} tone, "
+                f"for {audience or 'the stated audience'}: {line}"
+            )
         scenes.append(
             {
                 "index": index,
