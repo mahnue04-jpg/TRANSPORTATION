@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -18,11 +19,13 @@ from commercial.independent_worker.worker import process_once
 TOKEN = "test-worker-token"
 
 
-def _call(url: str, method: str = "GET", payload: dict | None = None, tenant: str = "tenant-a", idem: str = "") -> tuple[int, dict | bytes]:
+def _call(url: str, method: str = "GET", payload: dict | None = None, tenant: str = "tenant-a", idem: str = "", worker: str = "") -> tuple[int, dict | bytes]:
     data = None if payload is None else json.dumps(payload).encode()
     request = urllib.request.Request(url, data=data, method=method)
     request.add_header("Authorization", f"Bearer {TOKEN}")
     request.add_header("X-Tenant-Id", tenant)
+    if worker:
+        request.add_header("X-Worker-Id", worker)
     if idem:
         request.add_header("Idempotency-Key", idem)
     if data is not None:
@@ -93,7 +96,7 @@ def test_second_claim_waits_while_one_job_runs(tmp_path, monkeypatch):
     claimed = store.claim_next("worker-1")
     assert claimed["job_id"] == first["job_id"]
     assert store.claim_next("worker-2") is None
-    store.finish(first["job_id"], status="complete", artifact_sha256="abc")
+    store.finish(first["job_id"], status="complete", worker_id="worker-1", artifact_sha256="abc")
     claimed_second = store.claim_next("worker-2")
     assert claimed_second["job_id"] == second["job_id"]
 
@@ -102,9 +105,90 @@ def test_failed_job_retries_until_bound(tmp_path):
     store = JobStore(tmp_path)
     job = store.create(tenant_id="tenant-a", kind="synthetic_fixture", payload={}, idempotency_key="retry", max_attempts=2)
     store.claim_next("worker-1")
-    retried = store.finish(job["job_id"], status="failed", error="temporary")
+    retried = store.finish(job["job_id"], status="failed", worker_id="worker-1", error="temporary")
     assert retried["status"] == "queued"
     store.claim_next("worker-1")
-    failed = store.finish(job["job_id"], status="failed", error="still failing")
+    failed = store.finish(job["job_id"], status="failed", worker_id="worker-1", error="still failing")
     assert failed["status"] == "failed"
     assert failed["attempts"] == 2
+
+
+def test_expired_running_job_releases_the_queue(tmp_path):
+    store = JobStore(tmp_path, lease_seconds=0.01)
+    first = store.create(tenant_id="tenant-a", kind="synthetic_fixture", payload={}, idempotency_key="lease-a")
+    second = store.create(tenant_id="tenant-a", kind="synthetic_fixture", payload={}, idempotency_key="lease-b")
+    claimed = store.claim_next("worker-1")
+    assert claimed["job_id"] == first["job_id"]
+    time.sleep(0.03)
+    reclaimed = store.claim_next("worker-2")
+    assert reclaimed is not None
+    assert reclaimed["job_id"] == first["job_id"]
+    store.finish(first["job_id"], status="complete", worker_id="worker-2", artifact_sha256="abc")
+    claimed_second = store.claim_next("worker-2")
+    assert claimed_second["job_id"] == second["job_id"]
+
+
+def test_cancel_running_job_releases_the_queue(tmp_path):
+    store = JobStore(tmp_path)
+    first = store.create(tenant_id="tenant-a", kind="synthetic_fixture", payload={}, idempotency_key="run-a")
+    second = store.create(tenant_id="tenant-a", kind="synthetic_fixture", payload={}, idempotency_key="run-b")
+    store.claim_next("worker-1")
+    cancelled = store.cancel("tenant-a", first["job_id"])
+    assert cancelled["status"] == "cancelled"
+    claimed = store.claim_next("worker-2")
+    assert claimed["job_id"] == second["job_id"]
+
+
+def test_completion_rejects_unclaimed_and_closed_commercial_jobs(tmp_path, monkeypatch):
+    server, base = _start(tmp_path, monkeypatch)
+    try:
+        status, created = _call(base + "/jobs", "POST", {"kind": "synthetic_fixture"}, idem="queued-complete")
+        job_id = created["job"]["job_id"]
+        status, rejected = _call(
+            base + "/worker/complete",
+            "POST",
+            {"job_id": job_id, "status": "complete", "artifact_sha256": "abc"},
+        )
+        assert status == 409
+        _call(base + f"/jobs/{job_id}/cancel", "POST", {})
+        store = JobStore(tmp_path)
+        commercial = store.create(
+            tenant_id="tenant-a",
+            kind="commercial_30s",
+            payload={},
+            idempotency_key="commercial-open",
+        )
+        store.claim_next("worker-1")
+        status, blocked = _call(
+            base + "/worker/complete",
+            "POST",
+            {"job_id": commercial["job_id"], "status": "complete", "artifact_sha256": "abc"},
+            worker="worker-1",
+        )
+        assert status == 409
+        assert "not ready" in blocked["error"]
+    finally:
+        server.shutdown()
+
+
+def test_commercial_idempotent_replay_returns_existing_job(tmp_path, monkeypatch):
+    personal = tmp_path / "personal.png"
+    business = tmp_path / "business.png"
+    personal.write_bytes(b"personal-screen")
+    business.write_bytes(b"business-screen")
+    monkeypatch.setenv("CRYSTAL_WAV2LIP_COMMERCIAL_CLEARED", "1")
+    monkeypatch.setenv("CRYSTAL_NARRATION_COMMERCIAL_CLEARED", "1")
+    monkeypatch.setenv("CRYSTAL_LIPSYNC_COMMERCIAL_CLEARED", "1")
+    monkeypatch.setenv("CRYSTAL_WORKER_READY", "1")
+    monkeypatch.setenv("CRYSTAL_PERSONAL_SCREEN", str(personal))
+    monkeypatch.setenv("CRYSTAL_BUSINESS_SCREEN", str(business))
+    server, base = _start(tmp_path, monkeypatch)
+    try:
+        status, created = _call(base + "/jobs", "POST", {"kind": "commercial_30s"}, idem="commercial-replay")
+        assert status == 200
+        monkeypatch.setenv("CRYSTAL_WORKER_READY", "0")
+        status, replay = _call(base + "/jobs", "POST", {"kind": "commercial_30s"}, idem="commercial-replay")
+        assert status == 200
+        assert replay["job"]["job_id"] == created["job"]["job_id"]
+    finally:
+        server.shutdown()

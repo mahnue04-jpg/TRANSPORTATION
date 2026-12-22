@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from commercial.independent_worker.readiness import commercial_blockers
+from commercial.independent_worker.readiness import commercial_blockers, commercial_ready
 from commercial.independent_worker.store import JobStore, JobStoreError, env_token, require_token, sha256_file
 
 
@@ -98,6 +98,11 @@ def make_handler(controller: Controller):
             parsed = urlparse(self.path)
             if parsed.path == "/jobs":
                 kind = str(payload.get("kind") or "")
+                idempotency_key = self.headers.get("Idempotency-Key") or ""
+                existing = controller.store.find_idempotent(self._tenant(), idempotency_key)
+                if existing is not None:
+                    self._json(200, {"job": existing})
+                    return
                 if kind == "commercial_30s":
                     blockers = commercial_blockers()
                     if blockers:
@@ -108,7 +113,7 @@ def make_handler(controller: Controller):
                         tenant_id=self._tenant(),
                         kind=kind,
                         payload=payload.get("payload") or {},
-                        idempotency_key=self.headers.get("Idempotency-Key") or "",
+                        idempotency_key=idempotency_key,
                     )
                 except JobStoreError as exc:
                     self._json(400, {"error": str(exc)})
@@ -133,11 +138,15 @@ def make_handler(controller: Controller):
                     job = controller.store.finish(
                         job_id,
                         status=status,
+                        worker_id=self.headers.get("X-Worker-Id") or "",
                         artifact_sha256=str(payload.get("artifact_sha256") or ""),
                         error=str(payload.get("error") or ""),
+                        commercial_ready=commercial_ready(),
                     )
                 except JobStoreError as exc:
-                    self._json(404, {"error": str(exc)})
+                    message = str(exc)
+                    code = 404 if message == "job not found" else 409
+                    self._json(code, {"error": message})
                     return
                 self._json(200, {"job": job})
                 return
