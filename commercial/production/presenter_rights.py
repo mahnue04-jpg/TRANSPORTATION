@@ -36,6 +36,21 @@ def presenter_record(style: str) -> dict | None:
     return payload if isinstance(payload, dict) else None
 
 
+def presenter_media_path(style: str) -> Path | None:
+    env_name = STYLE_ENV.get(style)
+    if not env_name:
+        return None
+    root_text = os.environ.get(env_name, "").strip()
+    if not root_text:
+        return None
+    root = Path(root_text)
+    for name in ("presenter.mp4", "presenter.png"):
+        path = root / name
+        if path.is_file():
+            return path
+    return None
+
+
 def cleared_presenter_blockers(style: str) -> list[str]:
     if style == "internal_avery":
         return []
@@ -48,9 +63,7 @@ def cleared_presenter_blockers(style: str) -> list[str]:
     source = str(record.get("source") or "").strip()
     if rights != "commercial-cleared" or not approved or not source:
         return [blocker]
-    root = Path(os.environ.get(STYLE_ENV[style], "").strip())
-    media = [root / "presenter.mp4", root / "presenter.png"]
-    if not any(path.is_file() for path in media):
+    if presenter_media_path(style) is None:
         return [blocker]
     return []
 

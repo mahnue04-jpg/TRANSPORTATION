@@ -128,6 +128,56 @@ def test_realistic_commercial_refuses_uncleared_presenter(tmp_path):
         assert "commercially cleared" in str(exc)
 
 
+def test_platform_glow_stays_below_the_product_display():
+    from commercial.production.stage import draw_platform, studio_background
+
+    frame = studio_background((360, 640))
+    before = frame.crop((0, 0, 360, 300)).tobytes()
+    draw_platform(frame, top=320)
+    assert frame.crop((0, 0, 360, 300)).tobytes() == before
+
+
+def test_cleared_presenter_is_composited_onto_the_stage(tmp_path, monkeypatch):
+    from commercial.production.compose import ComposeError, render_stage_frame
+    from PIL import Image
+
+    presenter_dir = tmp_path / "presenter"
+    presenter_dir.mkdir()
+    Image.new("RGBA", (80, 160), (220, 30, 30, 255)).save(presenter_dir / "presenter.png")
+    (presenter_dir / "presenter.json").write_text(
+        '{"rights":"commercial-cleared","owner_approval":true,"source":"test-fixture"}',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("AMICOR_REALISTIC_PRESENTER_DIR", str(presenter_dir))
+    lines = [{"name": "line1", "text": "Meet AMICOR.", "start": 0.0, "duration": 1.0, "product": "personal"}]
+    frame = render_stage_frame(
+        lines,
+        0.2,
+        4.0,
+        (360, 640),
+        style_label="Realistic human commercial",
+        style="realistic_human",
+        require_presenter=True,
+    )
+    colors = frame.getcolors(maxcolors=500000) or []
+    assert any(color == (220, 30, 30) and count > 200 for count, color in colors)
+
+    (presenter_dir / "presenter.png").unlink()
+    try:
+        render_stage_frame(
+            lines,
+            0.2,
+            4.0,
+            (360, 640),
+            style_label="Realistic human commercial",
+            style="realistic_human",
+            require_presenter=True,
+        )
+        raise AssertionError("stage rendered without presenter media")
+    except ComposeError as exc:
+        assert "presenter" in str(exc).lower()
+
+
 def test_professional_stage_uses_a_large_product_display():
     from commercial.production.compose import render_stage_frame
 

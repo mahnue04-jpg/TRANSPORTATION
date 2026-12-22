@@ -101,6 +101,8 @@ def render_stage_frame(
     size: tuple[int, int],
     *,
     style_label: str,
+    style: str = "realistic_human",
+    require_presenter: bool = False,
 ) -> Image.Image:
     from commercial.production.stage import (
         draw_caption,
@@ -108,6 +110,8 @@ def render_stage_frame(
         draw_display,
         draw_platform,
         fitted_display_height,
+        load_presenter_image,
+        paste_presenter,
         presenter_hold,
         studio_background,
     )
@@ -120,10 +124,16 @@ def render_stage_frame(
     display_top = int(height * 0.055)
     display_bottom = min(int(height * 0.60), display_top + fitted_display_height(product, display_right - display_left))
     display = (display_left, display_top, display_right, display_bottom)
-    draw_display(frame, product, display)
     platform_top = display[3] + int(height * 0.02)
     draw_platform(frame, top=platform_top)
-    presenter_hold(frame, style_label, top=platform_top + int(height * 0.06))
+    draw_display(frame, product, display)
+    if require_presenter:
+        try:
+            paste_presenter(frame, load_presenter_image(style, moment), platform_top)
+        except (OSError, RuntimeError, FileNotFoundError) as exc:
+            raise ComposeError(str(exc)) from exc
+    else:
+        presenter_hold(frame, style_label, top=platform_top + int(height * 0.06))
     line = active_line(lines, moment)
     if moment >= duration - 3.2:
         draw_closing_brand(frame)
@@ -143,7 +153,15 @@ def render_frame(
     if style != "internal_avery":
         from commercial.production.styles import STYLES
 
-        return render_stage_frame(lines, moment, duration, size, style_label=STYLES[style]["label"])
+        return render_stage_frame(
+            lines,
+            moment,
+            duration,
+            size,
+            style_label=STYLES[style]["label"],
+            style=style,
+            require_presenter=True,
+        )
     width, height = size
     scale = width / WIDTH
     frame = Image.new("RGB", size, (10, 22, 38))

@@ -10,7 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFont
 
 from commercial.production.assets import LOGO, PRODUCTS, load_screen
 
@@ -97,11 +97,12 @@ def draw_platform(frame: Image.Image, top: int | None = None) -> None:
         fill=(28, 64, 98, 255),
     )
     draw.line((int(width * 0.08), top, int(width * 0.92), top), fill=(120, 196, 220, 180), width=3)
+    glow_bottom = min(int(height * 0.78), top + int(height * 0.10))
     draw.ellipse(
-        (int(width * 0.22), top - int(height * 0.04), int(width * 0.78), top + int(height * 0.12)),
+        (int(width * 0.22), top + 4, int(width * 0.78), glow_bottom),
         fill=(70, 140, 180, 50),
     )
-    composed = Image.alpha_composite(frame.convert("RGBA"), overlay.filter(ImageFilter.GaussianBlur(0.4)))
+    composed = Image.alpha_composite(frame.convert("RGBA"), overlay)
     frame.paste(composed.convert("RGB"))
 
 
@@ -157,6 +158,51 @@ def draw_closing_brand(frame: Image.Image) -> None:
     bbox = draw.textbbox((0, 0), label, font=label_font)
     text_w = bbox[2] - bbox[0]
     draw.text(((width - text_w) // 2, int(height * 0.915)), label, fill=(186, 236, 245), font=label_font)
+
+
+_VIDEO_CAPTURES: dict[str, object] = {}
+
+
+def load_presenter_image(style: str, moment: float) -> Image.Image:
+    from commercial.production.presenter_rights import presenter_media_path
+
+    path = presenter_media_path(style)
+    if path is None:
+        raise FileNotFoundError("cleared presenter media is missing")
+    if path.suffix.lower() == ".png":
+        with Image.open(path) as image:
+            return image.convert("RGBA")
+    import cv2
+
+    capture = _VIDEO_CAPTURES.get(str(path))
+    if capture is None:
+        capture = cv2.VideoCapture(str(path))
+        _VIDEO_CAPTURES[str(path)] = capture
+    fps = float(capture.get(cv2.CAP_PROP_FPS) or 24.0)
+    frame_count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    index = int(max(0.0, moment) * fps)
+    if frame_count > 0:
+        index = min(index, frame_count - 1)
+    capture.set(cv2.CAP_PROP_POS_FRAMES, index)
+    ok, frame = capture.read()
+    if not ok or frame is None:
+        raise RuntimeError("cleared presenter video could not be read")
+    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+    return Image.fromarray(rgb).convert("RGBA")
+
+
+def paste_presenter(frame: Image.Image, image: Image.Image, platform_top: int) -> None:
+    width, height = frame.size
+    caption_top = int(height * 0.80)
+    max_h = max(40, caption_top - platform_top - 8)
+    max_w = int(width * 0.46)
+    presenter = image.convert("RGBA")
+    presenter.thumbnail((max_w, max_h), Image.Resampling.LANCZOS)
+    x = (width - presenter.size[0]) // 2
+    y = platform_top + 6
+    if y + presenter.size[1] > caption_top:
+        y = max(platform_top, caption_top - presenter.size[1])
+    frame.paste(presenter, (x, y), presenter)
 
 
 def presenter_hold(frame: Image.Image, style_label: str, top: int | None = None) -> None:
