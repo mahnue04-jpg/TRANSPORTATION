@@ -2,7 +2,7 @@
 
 America/Chicago — 2026-12-23 ~2:15 AM CT
 
-Owner instruction: GitHub issue #542 comment `7982919451`. Release STOP remains active. No merge, deploy, live charge, credential rotation, or outreach.
+Owner instruction: GitHub issue #542 comment `7982919451`. Functional commit `724422237de412ec5cfb8df9c2609f20de580d7a`. Release STOP remains active. No merge, deploy, live charge, credential rotation, or outreach.
 
 ## Live purchase-route findings (before this branch is deployed)
 
