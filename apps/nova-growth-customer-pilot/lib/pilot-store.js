@@ -2556,6 +2556,9 @@ export async function createCheckout(identity, { offerId, successUrl, cancelUrl,
   await assertUnderLimit(account.org_id, "pilot_checkouts", LIMITS.checkouts);
   const requestId = id("req");
   const wantLive = Boolean(livemode);
+  if (wantLive && !liveBillingAuthorized()) {
+    throw exposeError("live_stripe_not_authorized", 403);
+  }
 
   // Duplicate-payment protection: block a second open/paid LIVE checkout for same offer while one is unpaid/open or already paid.
   if (wantLive) {
@@ -2572,30 +2575,43 @@ export async function createCheckout(identity, { offerId, successUrl, cancelUrl,
       throw exposeError("Duplicate LIVE payment blocked for this offer", 409);
     }
     if (existing[0] && existing[0].status === "open" && existing[0].payment_status === "unpaid") {
-      let checkoutUrl = null;
+      let liveSession;
       try {
-        const liveSession = await retrieveLiveCheckoutSession(existing[0].session_id, {
+        liveSession = await retrieveLiveCheckoutSession(existing[0].session_id, {
           expandSubscription: false,
         });
-        checkoutUrl = liveSession.url || null;
       } catch {
-        checkoutUrl = null;
+        throw exposeError("stripe_live_retrieve_failed", 502);
       }
-      return {
-        offer_id: offerId,
-        session_id: existing[0].session_id,
-        checkout_url: checkoutUrl,
-        amount_total: OFFER_PRICES[offerId],
-        stripe_mode: "LIVE",
-        livemode: true,
-        simulation_only: false,
-        stripe_api_called: Boolean(checkoutUrl),
-        billing_authorized: true,
-        stripe_live_authorized: true,
-        customer_charged: false,
-        duplicate: true,
-        status: "open",
-      };
+      if (liveSession.payment_status === "paid" || liveSession.status === "complete") {
+        return reconcileCheckout(identity, { sessionId: existing[0].session_id });
+      }
+      if (liveSession.status === "expired") {
+        await sql(
+          `update pilot_checkouts
+           set status='expired', payment_status='unpaid'
+           where org_id=$1 and session_id=$2 and payment_status <> 'paid'`,
+          [account.org_id, existing[0].session_id],
+        );
+      } else if (liveSession.status === "open" && liveSession.url) {
+        return {
+          offer_id: offerId,
+          session_id: existing[0].session_id,
+          checkout_url: liveSession.url,
+          amount_total: OFFER_PRICES[offerId],
+          stripe_mode: "LIVE",
+          livemode: true,
+          simulation_only: false,
+          stripe_api_called: true,
+          billing_authorized: true,
+          stripe_live_authorized: true,
+          customer_charged: false,
+          duplicate: true,
+          status: "open",
+        };
+      } else {
+        throw exposeError("live_checkout_resume_unavailable", 409);
+      }
     }
   }
 

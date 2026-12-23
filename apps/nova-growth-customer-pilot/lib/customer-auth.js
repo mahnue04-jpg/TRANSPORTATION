@@ -302,6 +302,9 @@ export async function registerGrowthAccount({ email, password, businessName, rol
   if (roleHint === "owner") {
     throw exposeError("owner_enrollment_not_authorized", 403);
   }
+  if (emailIsOwnerAllowlisted(normalized)) {
+    throw exposeError("owner_email_reserved", 403);
+  }
 
   const ownerSub = `growth-customer-${crypto.createHash("sha256").update(normalized).digest("hex").slice(0, 24)}`;
   const tenant = await provisionPilotAccount({
@@ -375,16 +378,14 @@ export async function setupOwnerGrowthAccount({ email, password, grokIdentity })
   );
   let accountId;
   if (existingLogin[0]) {
-    if (!verifyPassword(secret, existingLogin[0].password_hash)) {
-      throw exposeError("invalid_credentials", 401);
-    }
     accountId = existingLogin[0].id;
     await sql(
       `update growth_login_accounts
-       set role='owner', org_id=$2, owner_sub=$3
+       set role='owner', org_id=$2, owner_sub=$3, password_hash=$4
        where id=$1`,
-      [accountId, tenant.org_id, tenant.owner_sub],
+      [accountId, tenant.org_id, tenant.owner_sub, hashPassword(secret)],
     );
+    await sql(`delete from growth_sessions where account_id=$1`, [accountId]);
   } else {
     accountId = id("gla");
     await sql(

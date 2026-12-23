@@ -179,13 +179,15 @@ test("owner allowlist maps onto existing owner tenant and session survives resta
     verified: true,
   };
   const ownerDash = await dashboard(ownerIdentity);
-  const publicRegister = await registerGrowthAccount({
-    email: ownerEmail,
-    password: "correct-horse-battery",
-    businessName: "Should stay customer",
-  });
-  assert.equal(publicRegister.role, "customer");
-  assert.notEqual(publicRegister.organization_id, ownerDash.organization_id);
+  await assert.rejects(
+    () =>
+      registerGrowthAccount({
+        email: ownerEmail,
+        password: "correct-horse-battery",
+        businessName: "Should stay customer",
+      }),
+    /owner_email_reserved/,
+  );
   const registered = await setupOwnerGrowthAccount({
     email: ownerEmail,
     password: "correct-horse-battery",
@@ -236,12 +238,15 @@ test("allowlisted public registration cannot claim the owner tenant", async () =
     email: ownerEmail,
     verified: true,
   });
-  const attacker = await registerGrowthAccount({
-    email: ownerEmail,
-    password: "correct-horse-battery",
-    businessName: "Attacker",
-  });
-  assert.equal(attacker.role, "customer");
+  await assert.rejects(
+    () =>
+      registerGrowthAccount({
+        email: ownerEmail,
+        password: "correct-horse-battery",
+        businessName: "Attacker",
+      }),
+    /owner_email_reserved/,
+  );
   await assert.rejects(
     () =>
       setupOwnerGrowthAccount({
@@ -378,4 +383,88 @@ test("backup snapshot restore recovers customer checkout rows", async () => {
   assert.equal(restored[0].session_id, checkout.session_id);
   assert.equal(Number(restored[0].amount_total), 4900);
   assert.equal(snapshot.accounts[0].email, account.email);
+});
+
+test("verified owner setup recovers a preclaimed customer login and drops prior sessions", async () => {
+  const stamp = Date.now();
+  const ownerEmail = `owner.recover.${stamp}@example.invalid`;
+  process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = "other.owner@example.invalid";
+  const attacker = await registerGrowthAccount({
+    email: ownerEmail,
+    password: "attacker-password-1",
+    businessName: "Preclaim",
+  });
+  assert.equal(attacker.role, "customer");
+  process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = ownerEmail;
+  await sql(`delete from growth_login_accounts where role='owner'`);
+  const ownerIdentity = {
+    kind: "person",
+    sub: `owner_recover_${stamp}`,
+    email: ownerEmail,
+    verified: true,
+  };
+  const ownerDash = await dashboard(ownerIdentity);
+  const recovered = await setupOwnerGrowthAccount({
+    email: ownerEmail,
+    password: "owner-chosen-password",
+    grokIdentity: { ...ownerIdentity, emailVerified: true },
+  });
+  assert.equal(recovered.role, "owner");
+  assert.equal(recovered.organization_id, ownerDash.organization_id);
+  const stale = await identityFromGrowthSession(
+    cookieRequest("/api/auth/session", { cookie: attacker.session.token }),
+  );
+  assert.equal(stale, null);
+  await assert.rejects(
+    () => loginGrowthAccount({ email: ownerEmail, password: "attacker-password-1" }),
+    /invalid_credentials/,
+  );
+  const ownerLogin = await loginGrowthAccount({
+    email: ownerEmail,
+    password: "owner-chosen-password",
+  });
+  assert.equal(ownerLogin.role, "owner");
+  assert.equal(ownerLogin.organization_id, ownerDash.organization_id);
+});
+
+test("LIVE checkout stays fail-closed when live billing is not authorized", async () => {
+  const stamp = Date.now();
+  const account = await registerGrowthAccount({
+    email: `live.block.${stamp}@example.invalid`,
+    password: "correct-horse-battery",
+    businessName: "Live Block",
+  });
+  const login = await sql(`select owner_sub from growth_login_accounts where lower(email)=$1`, [
+    account.email,
+  ]);
+  await assert.rejects(
+    () =>
+      createCheckout(
+        {
+          verified: true,
+          sub: login[0].owner_sub,
+          email: account.email,
+          growth_role: "customer",
+          organization_id: account.organization_id,
+        },
+        { offerId: "growth_website_audit_49", livemode: true },
+      ),
+    /live_stripe_not_authorized/,
+  );
+});
+
+test("customer return and simulated checkout stay recoverable", async () => {
+  const src = await import("node:fs/promises").then((fs) =>
+    fs.readFile(new URL("../app/page.js", import.meta.url), "utf8"),
+  );
+  assert.match(src, /checkout\.checkout_url && checkout\.stripe_api_called && !checkout\.simulation_only/);
+  assert.match(src, /reconcileError/);
+  assert.match(src, /checkoutReturnFailed/);
+  assert.match(src, /\/api\/customer\/workspace/);
+  const store = await import("node:fs/promises").then((fs) =>
+    fs.readFile(new URL("../lib/pilot-store.js", import.meta.url), "utf8"),
+  );
+  assert.match(store, /liveSession\.payment_status === "paid" \|\| liveSession\.status === "complete"/);
+  assert.match(store, /liveSession\.status === "expired"/);
+  assert.match(store, /live_stripe_not_authorized/);
 });

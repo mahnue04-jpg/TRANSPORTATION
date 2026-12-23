@@ -74,24 +74,33 @@ export default function PilotPage() {
         }
         if (current.role === "customer") {
           const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+          let checkoutReturnNote = "";
+          let checkoutReturnFailed = false;
           if (params?.get("checkout") === "success") {
             const sessionId = params.get("session_id");
             setBusy(true);
-            const result = sessionId
-              ? await api("/api/checkout/reconcile", {
-                  method: "POST",
-                  body: JSON.stringify({ session_id: sessionId }),
-                })
-              : await api("/api/checkout/reconcile", {
-                  method: "POST",
-                  body: JSON.stringify({}),
-                });
-            if (cancelled) return;
-            setStatus(
-              result.status === "reconciled" || result.status === "duplicate"
-                ? `Payment ${result.status} · ${result.offer_id || "checkout"}`
-                : `Reconcile · ${result.reconciled || 0} updated`,
-            );
+            try {
+              const result = sessionId
+                ? await api("/api/checkout/reconcile", {
+                    method: "POST",
+                    body: JSON.stringify({ session_id: sessionId }),
+                  })
+                : await api("/api/checkout/reconcile", {
+                    method: "POST",
+                    body: JSON.stringify({}),
+                  });
+              if (cancelled) return;
+              checkoutReturnNote =
+                result.status === "reconciled" || result.status === "duplicate"
+                  ? `Payment ${result.status} · ${result.offer_id || "checkout"}`
+                  : `Reconcile · ${result.reconciled || 0} updated`;
+              setErr(false);
+            } catch (reconcileError) {
+              if (cancelled) return;
+              checkoutReturnFailed = true;
+              checkoutReturnNote = reconcileError.message || "Checkout reconcile failed";
+              setErr(true);
+            }
             params.delete("checkout");
             params.delete("session_id");
             const next = `${window.location.pathname}${params.toString() ? `?${params}` : ""}`;
@@ -100,7 +109,10 @@ export default function PilotPage() {
           const workspace = await api("/api/customer/workspace");
           if (cancelled) return;
           setCustomer(workspace);
-          if (params?.get("checkout") !== "success") {
+          if (checkoutReturnNote) {
+            setStatus(checkoutReturnNote);
+            setErr(checkoutReturnFailed);
+          } else {
             setStatus(`Signed in as ${workspace.email} · customer checkout`);
           }
           return;
@@ -257,7 +269,7 @@ export default function PilotPage() {
           stripe_mode: useLive ? "LIVE" : "TEST",
         }),
       });
-      if (checkout.checkout_url) {
+      if (checkout.checkout_url && checkout.stripe_api_called && !checkout.simulation_only) {
         const target = new URL(checkout.checkout_url);
         if (target.protocol !== "https:" || target.hostname !== "checkout.stripe.com" || target.username || target.password || target.port) {
           throw new Error(`Invalid Stripe ${useLive ? "LIVE" : "TEST"} checkout URL`);
