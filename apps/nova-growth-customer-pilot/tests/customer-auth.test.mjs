@@ -509,6 +509,7 @@ test("customer return and simulated checkout stay recoverable", async () => {
   assert.match(src, /reconcileError/);
   assert.match(src, /checkoutReturnFailed/);
   assert.match(src, /Retry payment confirmation/);
+  assert.match(src, /Duplicate LIVE payment was not fulfilled again/);
   assert.match(src, /\/api\/customer\/workspace/);
   assert.match(src, /checkout\.reconciled \|\| checkout\.payment_status === "paid"/);
   const store = await import("node:fs/promises").then((fs) =>
@@ -531,6 +532,9 @@ test("customer return and simulated checkout stay recoverable", async () => {
   assert.match(store, /payment_status='paid'/);
   assert.match(store, /expireSupersededLiveCheckouts/);
   assert.match(store, /parkOtherUnpaidLiveCheckouts/);
+  assert.match(store, /duplicate_live_payment/);
+  assert.match(store, /status not in \('expired', 'superseded', 'duplicate_paid'\)/);
+  assert.match(store, /status='superseded' and payment_status <> 'paid'/);
   const repair = await import("node:fs/promises").then((fs) =>
     fs.readFile(new URL("../migrations/009_live_checkout_paid_guard.sql", import.meta.url), "utf8"),
   );
@@ -565,6 +569,43 @@ test("expired checkout rows do not block a replacement checkout", async () => {
         (id, org_id, offer_id, session_id, status, payment_status, amount_total, simulation_only, stripe_mode, metadata_json)
        values ($1,$2,'growth_website_audit_49',$3,'expired','unpaid',4900,true,'TEST','{}'::jsonb)`,
       [`co_cap_${stamp}_${i}`, account.organization_id, `cs_test_cap_${stamp}_${i}`],
+    );
+  }
+  const checkout = await createCheckout(identity, {
+    offerId: "growth_website_audit_49",
+    livemode: false,
+  });
+  assert.match(checkout.session_id, /^cs_test_/);
+});
+
+test("parked checkout rows do not consume replacement capacity", async () => {
+  const stamp = Date.now();
+  const account = await registerGrowthAccount({
+    email: `park.${stamp}@example.invalid`,
+    password: "correct-horse-battery",
+    businessName: "Park Co",
+  });
+  const login = await sql(`select owner_sub from growth_login_accounts where lower(email)=$1`, [
+    account.email,
+  ]);
+  const identity = {
+    verified: true,
+    sub: login[0].owner_sub,
+    email: account.email,
+    growth_role: "customer",
+    organization_id: account.organization_id,
+  };
+  for (let i = 0; i < 100; i += 1) {
+    await sql(
+      `insert into pilot_checkouts
+        (id, org_id, offer_id, session_id, status, payment_status, amount_total, simulation_only, stripe_mode, metadata_json)
+       values ($1,$2,'growth_website_audit_49',$3,$4,'unpaid',4900,true,'TEST','{}'::jsonb)`,
+      [
+        `co_park_${stamp}_${i}`,
+        account.organization_id,
+        `cs_test_park_${stamp}_${i}`,
+        i % 2 === 0 ? "superseded" : "duplicate_paid",
+      ],
     );
   }
   const checkout = await createCheckout(identity, {

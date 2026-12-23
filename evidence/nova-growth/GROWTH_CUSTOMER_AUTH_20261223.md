@@ -2,7 +2,7 @@
 
 America/Chicago — 2026-12-23 ~2:15 AM CT
 
-Owner instruction: GitHub issue #542 comment `7982919451`. Functional commit `724422237de412ec5cfb8df9c2609f20de580d7a`. Release STOP remains active. No merge, deploy, live charge, credential rotation, or outreach.
+Owner instruction: GitHub issue #542 comment `7982919451`. Functional commit pending the duplicate-return fix that follows `724422237de412ec5cfb8df9c2609f20de580d7a`. Release STOP remains active. No merge, deploy, live charge, credential rotation, or outreach.
 
 ## Live purchase-route findings (before this branch is deployed)
 
@@ -35,7 +35,7 @@ Grok person identity is accepted only for private/team visibility. Public visibi
 
 ## Local verification
 
-- `npm test`: 89/89 pass, including negative auth, cross-tenant isolation, TEST $49/$99 checkout, webhook idempotency, session restart lookup, session-cookie priority over the simulated local viewer, owner-takeover denial, reserved owner-email registration, preclaimed login recovery, simulated/unverified owner-setup denial, customer schedule isolation, LIVE fail-closed checkout, simulated checkout recovery, expired-row checkout capacity, backup snapshot restore, and the LIVE paid-guard migration rehearsal.
+- `npm test`: 90/90 pass, including negative auth, cross-tenant isolation, TEST $49/$99 checkout, webhook idempotency, session restart lookup, session-cookie priority over the simulated local viewer, owner-takeover denial, reserved owner-email registration, preclaimed login recovery, simulated/unverified owner-setup denial, customer schedule isolation, LIVE fail-closed checkout, simulated checkout recovery, expired-row checkout capacity, parked-row checkout capacity, backup snapshot restore, and the LIVE paid-guard migration rehearsal. A duplicate LIVE payment return now finishes as `duplicate_live_payment` and does not retry fulfillment.
 - `npm run build`: pass.
 - Local production server with `CURSOR_APP_ID` set: unauthenticated session returns authenticated false; owner-setup, dashboard, and checkout return 401 `missing_header`. Allowlisted public registration returns 403 `owner_email_reserved`. Customer register 200; customer workspace 200; customer dashboard 403 `owner_workspace_required`; logout returns the prior cookie to 401. TEST checkout records unpaid $49 and $99 sessions with `customer_charged:false` and `simulation_only:true`. LIVE checkout returns 403 `live_stripe_not_authorized`.
 - Browser acceptance on the earlier rebuilt local server: signed-out sign-in form; customer register; simulated $49/$99 checkout stays on the workspace and does not open a payable Stripe session; failed `checkout=success` return still loads the customer workspace, keeps the reconcile error and return URL, and offers Retry payment confirmation; sign-out returns to login mode with owner CRM hidden.
@@ -54,7 +54,8 @@ Read-only check on the approved Windows worker, with no dump, restore, upload, a
 - Current worker public IPv4 was `73.65.127.152`. The rehearsal allowlist was not changed in this run.
 - Drive search found private AMICOR folders, including `AMICOR` and `Amicor Business Vault`, and no rehearsal dump or folder identified as the approved backup vault. Dropbox search found no rehearsal dump.
 - Encrypted files named `rehearsal.dump.enc` exist on the Windows machine under `nova-ops-approval-rehearsal-583`. Those filenames do not identify `nova-operations-approval-rehearsal-db-583-qzr4`, and the contents were not opened.
-- Sherita's separate key custody was not confirmed.
+- Sherita's separate key custody was not confirmed. The Windows check found completion evidence still `prepared_not_sent`, and local key files remain on that machine. Key contents were not opened.
+- Host `psql`/`pg_dump`/`pg_restore` are absent on the Windows worker; Docker `postgres:16` is present. The current worker IPv4 was `73.65.127.152`. The rehearsal allowlist was not changed.
 
 No encrypted `pg_dump`, checksum, isolated restore, or source comparison was executed. Backup/restore remains blocked.
 

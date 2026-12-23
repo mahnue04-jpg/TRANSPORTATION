@@ -91,9 +91,11 @@ export default function PilotPage() {
                   });
               if (cancelled) return;
               checkoutReturnNote =
-                result.status === "reconciled" || result.status === "duplicate"
-                  ? `Payment ${result.status} · ${result.offer_id || "checkout"}`
-                  : `Reconcile · ${result.reconciled || 0} updated`;
+                result.reason === "duplicate_live_payment"
+                  ? `Duplicate LIVE payment was not fulfilled again · ${result.offer_id || "checkout"}`
+                  : result.status === "reconciled" || result.status === "duplicate"
+                    ? `Payment ${result.status} · ${result.offer_id || "checkout"}`
+                    : `Reconcile · ${result.reconciled || 0} updated`;
               setErr(false);
             } catch (reconcileError) {
               if (cancelled) return;
@@ -135,6 +137,16 @@ export default function PilotPage() {
               body: JSON.stringify({}),
             });
         if (cancelled) return;
+        if (result.reason === "duplicate_live_payment") {
+          setStatus(`Duplicate LIVE payment was not fulfilled again · ${result.offer_id || "checkout"}`);
+          setErr(false);
+          await refresh({ keepStatus: true });
+          params.delete("checkout");
+          params.delete("session_id");
+          const next = `${window.location.pathname}${params.toString() ? `?${params}` : ""}`;
+          window.history.replaceState({}, "", next);
+          return;
+        }
         if (
           (result.status === "reconciled" || result.status === "duplicate") &&
           result.offer_id &&

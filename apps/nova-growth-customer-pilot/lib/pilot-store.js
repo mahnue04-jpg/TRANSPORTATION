@@ -55,7 +55,8 @@ async function assertUnderLimit(orgId, table, limit, incoming = 1) {
   const rows =
     table === "pilot_checkouts"
       ? await sql(
-          `select count(*)::int as n from pilot_checkouts where org_id=$1 and status <> 'expired'`,
+          `select count(*)::int as n from pilot_checkouts
+           where org_id=$1 and status not in ('expired', 'superseded', 'duplicate_paid')`,
           [orgId],
         )
       : await sql(`select count(*)::int as n from ${table} where org_id=$1`, [orgId]);
@@ -2636,26 +2637,45 @@ async function resumeOpenLiveCheckout(identity, account, offerId, sessionId) {
   throw exposeError("live_checkout_resume_unavailable", 409);
 }
 
+async function markParkedLiveCheckoutExpired(rowId) {
+  await sql(
+    `update pilot_checkouts
+     set status='expired', payment_status='unpaid'
+     where id=$1 and payment_status <> 'paid'`,
+    [rowId],
+  );
+}
+
+async function settleParkedLiveCheckout(row) {
+  try {
+    await expireLiveCheckoutSession(row.session_id);
+    await markParkedLiveCheckoutExpired(row.id);
+    return;
+  } catch {
+    // A session that is already expired or complete cannot be expired again.
+  }
+  try {
+    const session = await retrieveLiveCheckoutSession(row.session_id, {
+      expandSubscription: false,
+    });
+    if (session.status === "expired") {
+      await markParkedLiveCheckoutExpired(row.id);
+    }
+  } catch {
+    // Keep the superseded row so the next LIVE checkout can retry Stripe expiry.
+  }
+}
+
 async function expireSupersededLiveCheckouts(orgId, offerId) {
   const rows = await sql(
     `select id, session_id from pilot_checkouts
      where org_id=$1 and offer_id=$2 and stripe_mode='LIVE'
-       and status in ('superseded', 'expired') and payment_status <> 'paid'
+       and status='superseded' and payment_status <> 'paid'
        and session_id like 'cs_live_%'`,
     [orgId, offerId],
   );
   for (const row of rows) {
-    try {
-      await expireLiveCheckoutSession(row.session_id);
-      await sql(
-        `update pilot_checkouts
-         set status='expired', payment_status='unpaid'
-         where id=$1 and payment_status <> 'paid'`,
-        [row.id],
-      );
-    } catch {
-      // Keep the local row payable-blocked; the next LIVE checkout retries Stripe expiry.
-    }
+    await settleParkedLiveCheckout(row);
   }
 }
 
@@ -2675,12 +2695,26 @@ async function parkOtherUnpaidLiveCheckouts(orgId, offerId, keepSessionId) {
        where id=$1 and payment_status <> 'paid'`,
       [row.id],
     );
-    try {
-      await expireLiveCheckoutSession(row.session_id);
-    } catch {
-      // Local row is already outside the unique LIVE set.
-    }
+    await settleParkedLiveCheckout(row);
   }
+}
+
+function duplicateLivePaymentResult(account, row, sessionId) {
+  return {
+    status: "duplicate",
+    reason: "duplicate_live_payment",
+    session_id: sessionId,
+    offer_id: row.offer_id,
+    organization_id: account.org_id,
+    payment_status: row.payment_status,
+    checkout_status: row.status,
+    stripe_mode: "LIVE",
+    livemode: true,
+    verified: true,
+    customer_charged: row.payment_status === "paid",
+    billing_authorized: true,
+    stripe_live_authorized: true,
+  };
 }
 
 async function findLiveCheckoutGuard(orgId, offerId) {
@@ -2984,9 +3018,13 @@ export async function reconcileCheckout(identity, { sessionId }) {
     [account.org_id, sid],
   );
   let row = rows[0];
+  if (row && isLiveSession && row.status === "duplicate_paid") {
+    return duplicateLivePaymentResult(account, row, sid);
+  }
   if (
     row &&
     isLiveSession &&
+    row.payment_status === "paid" &&
     ["superseded", "expired"].includes(row.status)
   ) {
     const otherPaid = await sql(
@@ -2997,7 +3035,17 @@ export async function reconcileCheckout(identity, { sessionId }) {
       [account.org_id, row.offer_id, sid],
     );
     if (otherPaid[0]) {
-      throw exposeError("Duplicate LIVE payment blocked for this offer", 409);
+      await sql(
+        `update pilot_checkouts
+         set status='duplicate_paid'
+         where id=$1`,
+        [row.id],
+      );
+      return duplicateLivePaymentResult(
+        account,
+        { ...row, status: "duplicate_paid" },
+        sid,
+      );
     }
   }
 
@@ -3119,7 +3167,17 @@ export async function reconcileCheckout(identity, { sessionId }) {
       [account.org_id, row.offer_id, sid],
     );
     if (otherPaid[0]) {
-      throw exposeError("Duplicate LIVE payment blocked for this offer", 409);
+      await sql(
+        `update pilot_checkouts
+         set status='duplicate_paid', payment_status=$2
+         where id=$1`,
+        [row.id, verified.paymentStatus],
+      );
+      return duplicateLivePaymentResult(
+        account,
+        { ...row, status: "duplicate_paid", payment_status: verified.paymentStatus },
+        sid,
+      );
     }
     await parkOtherUnpaidLiveCheckouts(account.org_id, row.offer_id, sid);
   }
