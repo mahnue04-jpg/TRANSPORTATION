@@ -101,10 +101,12 @@ export default function PilotPage() {
               checkoutReturnNote = reconcileError.message || "Checkout reconcile failed";
               setErr(true);
             }
-            params.delete("checkout");
-            params.delete("session_id");
-            const next = `${window.location.pathname}${params.toString() ? `?${params}` : ""}`;
-            window.history.replaceState({}, "", next);
+            if (!checkoutReturnFailed) {
+              params.delete("checkout");
+              params.delete("session_id");
+              const next = `${window.location.pathname}${params.toString() ? `?${params}` : ""}`;
+              window.history.replaceState({}, "", next);
+            }
           }
           const workspace = await api("/api/customer/workspace");
           if (cancelled) return;
@@ -249,6 +251,13 @@ export default function PilotPage() {
       setAuthMode("login");
       setStatus("Signed out. Sign in to continue.");
       setErr(false);
+      if (typeof window !== "undefined") {
+        const params = new URLSearchParams(window.location.search);
+        params.delete("checkout");
+        params.delete("session_id");
+        const next = `${window.location.pathname}${params.toString() ? `?${params}` : ""}`;
+        window.history.replaceState({}, "", next);
+      }
     } catch (e) {
       setErr(true);
       setStatus(e.message || "Sign-out failed");
@@ -275,6 +284,13 @@ export default function PilotPage() {
           throw new Error(`Invalid Stripe ${useLive ? "LIVE" : "TEST"} checkout URL`);
         }
         window.location.assign(target.href);
+        return;
+      }
+      if (checkout.reconciled || checkout.payment_status === "paid" || checkout.status === "reconciled" || checkout.status === "duplicate") {
+        setStatus(`Payment ${checkout.status || "reconciled"} · ${checkout.offer_id || offerId}`);
+        const workspace = await api("/api/customer/workspace");
+        setCustomer(workspace);
+        setErr(false);
         return;
       }
       if (checkout.duplicate && useLive) {
@@ -460,6 +476,11 @@ export default function PilotPage() {
             <button type="button" className="secondary" disabled={busy} onClick={logout}>
               Sign out
             </button>
+            {err && typeof window !== "undefined" && new URLSearchParams(window.location.search).get("checkout") === "success" ? (
+              <button type="button" className="secondary" disabled={busy} onClick={() => window.location.reload()}>
+                Retry payment confirmation
+              </button>
+            ) : null}
           </div>
           <p className={`status${err ? " err" : ""}`} role="status">
             {status}

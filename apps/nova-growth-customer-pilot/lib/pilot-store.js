@@ -51,7 +51,13 @@ async function assertUnderLimit(orgId, table, limit, incoming = 1) {
   };
   if (!allowed[table]) throw new Error("Invalid limit table");
   const needed = incoming > 0 ? incoming : 1;
-  const rows = await sql(`select count(*)::int as n from ${table} where org_id=$1`, [orgId]);
+  const rows =
+    table === "pilot_checkouts"
+      ? await sql(
+          `select count(*)::int as n from pilot_checkouts where org_id=$1 and status <> 'expired'`,
+          [orgId],
+        )
+      : await sql(`select count(*)::int as n from ${table} where org_id=$1`, [orgId]);
   if ((rows[0]?.n || 0) + needed > limit) {
     throw exposeError(`Tenant limit reached for ${table}`, 429);
   }
@@ -2550,10 +2556,89 @@ export async function storeAcceptance(identity, { offerId, evidenceKey, scorecar
   };
 }
 
+async function resumeOpenLiveCheckout(identity, account, offerId, sessionId) {
+  let liveSession;
+  try {
+    liveSession = await retrieveLiveCheckoutSession(sessionId, {
+      expandSubscription: false,
+    });
+  } catch {
+    throw exposeError("stripe_live_retrieve_failed", 502);
+  }
+  if (
+    liveSession.payment_status === "paid" ||
+    liveSession.payment_status === "no_payment_required"
+  ) {
+    const reconciled = await reconcileCheckout(identity, { sessionId });
+    return {
+      ...reconciled,
+      offer_id: offerId,
+      session_id: sessionId,
+      checkout_url: null,
+      payment_status: "paid",
+      stripe_mode: "LIVE",
+      livemode: true,
+      simulation_only: false,
+      stripe_api_called: false,
+      billing_authorized: true,
+      stripe_live_authorized: true,
+      customer_charged: true,
+      duplicate: true,
+      reconciled: true,
+    };
+  }
+  if (liveSession.status === "complete") {
+    throw exposeError("checkout_payment_pending", 409);
+  }
+  if (liveSession.status === "expired") {
+    const expired = await sql(
+      `update pilot_checkouts
+       set status='expired', payment_status='unpaid'
+       where org_id=$1 and session_id=$2 and status='open' and payment_status <> 'paid'
+       returning session_id`,
+      [account.org_id, sessionId],
+    );
+    if (!expired[0]) {
+      const again = await sql(
+        `select session_id, status, payment_status from pilot_checkouts
+         where org_id=$1 and offer_id=$2 and stripe_mode='LIVE'
+           and status in ('open','complete','reconciled')
+           and payment_status in ('unpaid','paid')
+         order by created_at desc limit 1`,
+        [account.org_id, offerId],
+      );
+      if (again[0]?.payment_status === "paid") {
+        throw exposeError("Duplicate LIVE payment blocked for this offer", 409);
+      }
+      if (again[0]?.status === "open" && again[0].session_id !== sessionId) {
+        return resumeOpenLiveCheckout(identity, account, offerId, again[0].session_id);
+      }
+    }
+    return null;
+  }
+  if (liveSession.status === "open" && liveSession.url) {
+    return {
+      offer_id: offerId,
+      session_id: sessionId,
+      checkout_url: liveSession.url,
+      amount_total: OFFER_PRICES[offerId],
+      stripe_mode: "LIVE",
+      livemode: true,
+      simulation_only: false,
+      stripe_api_called: true,
+      billing_authorized: true,
+      stripe_live_authorized: true,
+      customer_charged: false,
+      duplicate: true,
+      status: "open",
+    };
+  }
+  throw exposeError("live_checkout_resume_unavailable", 409);
+}
+
 export async function createCheckout(identity, { offerId, successUrl, cancelUrl, livemode = false }) {
   const account = await requireLiveAccount(identity);
   if (!isKnownOffer(offerId)) throw exposeError("Unknown offer", 400);
-  await assertUnderLimit(account.org_id, "pilot_checkouts", LIMITS.checkouts);
   const requestId = id("req");
   const wantLive = Boolean(livemode);
   if (wantLive && !liveBillingAuthorized()) {
@@ -2575,45 +2660,17 @@ export async function createCheckout(identity, { offerId, successUrl, cancelUrl,
       throw exposeError("Duplicate LIVE payment blocked for this offer", 409);
     }
     if (existing[0] && existing[0].status === "open" && existing[0].payment_status === "unpaid") {
-      let liveSession;
-      try {
-        liveSession = await retrieveLiveCheckoutSession(existing[0].session_id, {
-          expandSubscription: false,
-        });
-      } catch {
-        throw exposeError("stripe_live_retrieve_failed", 502);
-      }
-      if (liveSession.payment_status === "paid" || liveSession.status === "complete") {
-        return reconcileCheckout(identity, { sessionId: existing[0].session_id });
-      }
-      if (liveSession.status === "expired") {
-        await sql(
-          `update pilot_checkouts
-           set status='expired', payment_status='unpaid'
-           where org_id=$1 and session_id=$2 and payment_status <> 'paid'`,
-          [account.org_id, existing[0].session_id],
-        );
-      } else if (liveSession.status === "open" && liveSession.url) {
-        return {
-          offer_id: offerId,
-          session_id: existing[0].session_id,
-          checkout_url: liveSession.url,
-          amount_total: OFFER_PRICES[offerId],
-          stripe_mode: "LIVE",
-          livemode: true,
-          simulation_only: false,
-          stripe_api_called: true,
-          billing_authorized: true,
-          stripe_live_authorized: true,
-          customer_charged: false,
-          duplicate: true,
-          status: "open",
-        };
-      } else {
-        throw exposeError("live_checkout_resume_unavailable", 409);
-      }
+      const resumed = await resumeOpenLiveCheckout(
+        identity,
+        account,
+        offerId,
+        existing[0].session_id,
+      );
+      if (resumed) return resumed;
     }
   }
+
+  await assertUnderLimit(account.org_id, "pilot_checkouts", LIMITS.checkouts);
 
   const session = wantLive
     ? await createLiveCheckoutSession({
@@ -2637,21 +2694,49 @@ export async function createCheckout(identity, { offerId, successUrl, cancelUrl,
     stripe_mode: stripeMode,
     stripe_live_authorized: wantLive ? "true" : "false",
   };
-  await sql(
-    `insert into pilot_checkouts
-      (id, org_id, offer_id, session_id, status, payment_status, amount_total, simulation_only, stripe_mode, metadata_json)
-     values ($1,$2,$3,$4,'open','unpaid',$5,$6,$7,$8::jsonb)`,
-    [
-      id("co"),
-      account.org_id,
-      offerId,
-      session.id,
-      session.amount_total ?? OFFER_PRICES[offerId],
-      simulationOnly,
-      stripeMode,
-      JSON.stringify(meta),
-    ],
-  );
+  try {
+    await sql(
+      `insert into pilot_checkouts
+        (id, org_id, offer_id, session_id, status, payment_status, amount_total, simulation_only, stripe_mode, metadata_json)
+       values ($1,$2,$3,$4,'open','unpaid',$5,$6,$7,$8::jsonb)`,
+      [
+        id("co"),
+        account.org_id,
+        offerId,
+        session.id,
+        session.amount_total ?? OFFER_PRICES[offerId],
+        simulationOnly,
+        stripeMode,
+        JSON.stringify(meta),
+      ],
+    );
+  } catch (error) {
+    const message = String(error?.message || error?.constraint || "");
+    if (
+      wantLive &&
+      (message.includes("uq_pilot_checkouts_live_open_offer") ||
+        message.includes("duplicate key"))
+    ) {
+      const winner = await sql(
+        `select session_id, status, payment_status from pilot_checkouts
+         where org_id=$1 and offer_id=$2 and stripe_mode='LIVE'
+           and status in ('open','complete','reconciled')
+           and payment_status in ('unpaid','paid')
+         order by created_at desc limit 1`,
+        [account.org_id, offerId],
+      );
+      if (winner[0]?.status === "open" && winner[0].payment_status === "unpaid") {
+        const resumed = await resumeOpenLiveCheckout(
+          identity,
+          account,
+          offerId,
+          winner[0].session_id,
+        );
+        if (resumed) return resumed;
+      }
+    }
+    throw error;
+  }
   await addActivity(account.org_id, "checkout", `${stripeMode} checkout ${offerId}`, {
     session_id: session.id,
     amount_total: session.amount_total,

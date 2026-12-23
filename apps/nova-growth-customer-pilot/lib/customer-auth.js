@@ -218,19 +218,24 @@ async function createSession(accountId) {
   const token = crypto.randomBytes(32).toString("base64url");
   const sessionId = id("ses");
   const expires = new Date(Date.now() + SESSION_TTL_MS).toISOString();
-  await sql(
-    `insert into growth_sessions (id, account_id, token_hash, expires_at)
-     values ($1,$2,$3,$4)`,
-    [sessionId, accountId, hashToken(token), expires],
+  const accounts = await sql(
+    `select credential_version from growth_login_accounts where id=$1 limit 1`,
+    [accountId],
   );
-  return { token, expires_at: expires };
+  const version = Number(accounts[0]?.credential_version || 1);
+  await sql(
+    `insert into growth_sessions (id, account_id, token_hash, expires_at, credential_version)
+     values ($1,$2,$3,$4,$5)`,
+    [sessionId, accountId, hashToken(token), expires, version],
+  );
+  return { token, expires_at: expires, session_id: sessionId };
 }
 
 export async function identityFromGrowthSession(request) {
   const token = readCookie(request, SESSION_COOKIE);
   if (!token) return null;
   const rows = await sql(
-    `select s.id as session_id, s.expires_at, a.*
+    `select s.id as session_id, s.expires_at, s.credential_version as session_credential_version, a.*
      from growth_sessions s
      join growth_login_accounts a on a.id = s.account_id
      where s.token_hash = $1
@@ -240,6 +245,10 @@ export async function identityFromGrowthSession(request) {
   const row = rows[0];
   if (!row) return null;
   if (new Date(row.expires_at).getTime() <= Date.now()) {
+    await sql(`delete from growth_sessions where id=$1`, [row.session_id]);
+    return null;
+  }
+  if (Number(row.session_credential_version || 1) !== Number(row.credential_version || 1)) {
     await sql(`delete from growth_sessions where id=$1`, [row.session_id]);
     return null;
   }
@@ -381,7 +390,8 @@ export async function setupOwnerGrowthAccount({ email, password, grokIdentity })
     accountId = existingLogin[0].id;
     await sql(
       `update growth_login_accounts
-       set role='owner', org_id=$2, owner_sub=$3, password_hash=$4
+       set role='owner', org_id=$2, owner_sub=$3, password_hash=$4,
+           credential_version = coalesce(credential_version, 1) + 1
        where id=$1`,
       [accountId, tenant.org_id, tenant.owner_sub, hashPassword(secret)],
     );
@@ -416,16 +426,42 @@ export async function loginGrowthAccount({ email, password }) {
   const dummy = hashPassword("invalid-password-placeholder");
   const ok = row ? verifyPassword(secret, row.password_hash) : verifyPassword(secret, dummy);
   if (!row || !ok) throw exposeError("invalid_credentials", 401);
-  if (row.role === "owner" && (!ownerAllowlist().length || !emailIsOwnerAllowlisted(normalized))) {
+  const freshRows = await sql(
+    `select * from growth_login_accounts where id=$1 limit 1`,
+    [row.id],
+  );
+  const fresh = freshRows[0];
+  if (
+    !fresh ||
+    !verifyPassword(secret, fresh.password_hash) ||
+    Number(fresh.credential_version || 1) !== Number(row.credential_version || 1)
+  ) {
+    throw exposeError("invalid_credentials", 401);
+  }
+  if (fresh.role === "owner" && (!ownerAllowlist().length || !emailIsOwnerAllowlisted(normalized))) {
     throw exposeError("owner_enrollment_not_authorized", 403);
   }
-  await sql(`delete from growth_sessions where account_id=$1`, [row.id]);
-  const session = await createSession(row.id);
+  await sql(`delete from growth_sessions where account_id=$1`, [fresh.id]);
+  const session = await createSession(fresh.id);
+  const afterRows = await sql(
+    `select role, email, org_id, credential_version, password_hash
+     from growth_login_accounts where id=$1 limit 1`,
+    [fresh.id],
+  );
+  const after = afterRows[0];
+  if (
+    !after ||
+    !verifyPassword(secret, after.password_hash) ||
+    Number(after.credential_version || 1) !== Number(fresh.credential_version || 1)
+  ) {
+    await sql(`delete from growth_sessions where id=$1`, [session.session_id]);
+    throw exposeError("invalid_credentials", 401);
+  }
   return {
     authenticated: true,
-    role: row.role,
-    email: row.email,
-    organization_id: row.org_id,
+    role: after.role,
+    email: after.email,
+    organization_id: after.org_id,
     session,
     stripe_live_authorized: liveBillingAuthorized(),
   };

@@ -460,11 +460,51 @@ test("customer return and simulated checkout stay recoverable", async () => {
   assert.match(src, /checkout\.checkout_url && checkout\.stripe_api_called && !checkout\.simulation_only/);
   assert.match(src, /reconcileError/);
   assert.match(src, /checkoutReturnFailed/);
+  assert.match(src, /Retry payment confirmation/);
   assert.match(src, /\/api\/customer\/workspace/);
+  assert.match(src, /checkout\.reconciled \|\| checkout\.payment_status === "paid"/);
   const store = await import("node:fs/promises").then((fs) =>
     fs.readFile(new URL("../lib/pilot-store.js", import.meta.url), "utf8"),
   );
-  assert.match(store, /liveSession\.payment_status === "paid" \|\| liveSession\.status === "complete"/);
+  assert.match(store, /liveSession\.payment_status === "paid"/);
+  assert.match(store, /checkout_payment_pending/);
   assert.match(store, /liveSession\.status === "expired"/);
   assert.match(store, /live_stripe_not_authorized/);
+  assert.match(store, /uq_pilot_checkouts_live_open_offer/);
+  const auth = await import("node:fs/promises").then((fs) =>
+    fs.readFile(new URL("../lib/customer-auth.js", import.meta.url), "utf8"),
+  );
+  assert.match(auth, /credential_version/);
+});
+
+test("expired checkout rows do not block a replacement checkout", async () => {
+  const stamp = Date.now();
+  const account = await registerGrowthAccount({
+    email: `cap.${stamp}@example.invalid`,
+    password: "correct-horse-battery",
+    businessName: "Cap Co",
+  });
+  const login = await sql(`select owner_sub from growth_login_accounts where lower(email)=$1`, [
+    account.email,
+  ]);
+  const identity = {
+    verified: true,
+    sub: login[0].owner_sub,
+    email: account.email,
+    growth_role: "customer",
+    organization_id: account.organization_id,
+  };
+  for (let i = 0; i < 100; i += 1) {
+    await sql(
+      `insert into pilot_checkouts
+        (id, org_id, offer_id, session_id, status, payment_status, amount_total, simulation_only, stripe_mode, metadata_json)
+       values ($1,$2,'growth_website_audit_49',$3,'expired','unpaid',4900,true,'TEST','{}'::jsonb)`,
+      [`co_cap_${stamp}_${i}`, account.organization_id, `cs_test_cap_${stamp}_${i}`],
+    );
+  }
+  const checkout = await createCheckout(identity, {
+    offerId: "growth_website_audit_49",
+    livemode: false,
+  });
+  assert.match(checkout.session_id, /^cs_test_/);
 });

@@ -33,10 +33,10 @@ Grok person identity is accepted only for private/team visibility. Public visibi
 
 ## Local verification
 
-- `npm test`: 86/86 pass, including negative auth, cross-tenant isolation, TEST $49/$99 checkout, webhook idempotency, session restart lookup, session-cookie priority over the simulated local viewer, owner-takeover denial, reserved owner-email registration, preclaimed login recovery, customer schedule isolation, LIVE fail-closed checkout, simulated checkout recovery, and backup snapshot restore.
+- `npm test`: 87/87 pass, including negative auth, cross-tenant isolation, TEST $49/$99 checkout, webhook idempotency, session restart lookup, session-cookie priority over the simulated local viewer, owner-takeover denial, reserved owner-email registration, preclaimed login recovery, customer schedule isolation, LIVE fail-closed checkout, simulated checkout recovery, expired-row checkout capacity, and backup snapshot restore.
 - `npm run build`: pass.
 - Local production server: signed-out dashboard/checkout stay fail-closed on the published host. Allowlisted public registration returns `owner_email_reserved`. Customer register 200; customer workspace 200; customer dashboard 403; TEST checkout records unpaid $49 and $99 sessions with `customer_charged:false` and `simulation_only:true`. LIVE checkout returns 403 `live_stripe_not_authorized`.
-- Browser acceptance on the rebuilt local server: signed-out sign-in form; customer register; simulated $49/$99 checkout stays on the workspace and does not open `checkout.stripe.com`; failed `checkout=success` return still loads the customer workspace and keeps the reconcile error visible; sign-out returns to login mode with owner CRM hidden.
+- Browser acceptance on the rebuilt local server: signed-out sign-in form; customer register; simulated $49/$99 checkout stays on the workspace and does not open `checkout.stripe.com`; failed `checkout=success` return still loads the customer workspace, keeps the reconcile error and return URL, and offers Retry payment confirmation; sign-out returns to login mode with owner CRM hidden.
 - Stripe TEST readback on Amicor Nova (`livemode:false`): paid $49 session `cs_test_a0yDLBDYMDK1kyzvjRWW2z9CT3bDEvrsOODC6F1tsY0hI1hkZXxl72kOJ6` complete/paid amount 4900; paid $99 session `cs_test_a0PfiDw2Ko9mMiOxaMt10gywsmERTvNfQGxSndB2MxcQgR71KxgjyUa9VZ` complete/paid amount 9900 with subscription `sub_1UksEsBCDlIbm4gmMs8lfWqx` status `active`. Active TEST prices include `price_1UdwuEBCDlIbm4gm4Ggt7nuI` 4900 one-time and `price_1UekvQBCDlIbm4gm9O2BoBIF` 9900/month. Live Growth price IDs `price_1Ukx9cBCDlIbm4gm4mUTrumi` and `price_1UkxAABCDlIbm4gmzA065cYd` are absent from TEST. No new checkout session was created and no payment was completed in this run.
 - Local app checkout on this VM still used FakeStripe because the published TEST secret is not present here. Bound app secret names include `STRIPE_SECRET_KEY`; values were not read or rotated.
 - Production rehearsal DB backup remains incomplete: this VM has no `psql`/`pg_dump`/Docker, no rehearsal connection secret, and Drive/Dropbox search found no encrypted rehearsal dump. Reported expiry remains Dec 23 2026 06:04 CT. No dump, restore, or production contact occurred.
@@ -45,7 +45,7 @@ Grok person identity is accepted only for private/team visibility. Public visibi
 
 1. Release STOP: do not merge or publish until Saye and Sherita review.
 2. Live `nova-growth-pilot` still runs the previous public bundle until an authorized publish.
-3. After publish, migration `006_customer_auth.sql` must apply on the Growth Postgres database.
+3. After publish, migrations `006_customer_auth.sql` and `007_auth_checkout_hardening.sql` must apply on the Growth Postgres database.
 4. Owner password setup still requires a verified Grok owner identity with a verified email matching the allowlist. Public registration of that email is reserved.
 5. Real Stripe TEST Checkout Session creation still needs the bound TEST secret on the published app; this agent did not rotate or read secret values.
 6. Production rehearsal backup/restore is still blocked on this VM.
