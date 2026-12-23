@@ -266,3 +266,95 @@ def test_stripe_sdk_objects_normalize_to_plain_dicts():
     assert _stripe_value_to_dict({"plain": True}) == {"plain": True}
     assert _stripe_attr({"id": "cs_test"}, "id") == "cs_test"
     assert _stripe_attr(type("Obj", (), {"id": "cs_obj"})(), "id") == "cs_obj"
+
+
+def test_complete_unpaid_session_does_not_fulfill():
+    reset_studio_orders_for_tests()
+    set_studio_stripe_override(FakeStudioStripeClient())
+    try:
+        started = create_studio_checkout_order(
+            owner_id="owner-unpaid", project_id="proj-unpaid",
+            success_url="https://example.test/success",
+            cancel_url="https://example.test/cancel",
+            estimated_render_cost_usd=1.0,
+        )
+        order_id = started["order"]["id"]
+        result = process_studio_webhook({
+            "id": "evt_unpaid_regression",
+            "type": "checkout.session.completed",
+            "data": {"object": {
+                "id": started["checkout"]["id"],
+                "status": "complete", "payment_status": "unpaid",
+                "client_reference_id": order_id,
+            }},
+        })
+        assert result["result"] == "awaiting_payment"
+        assert get_studio_order(order_id, owner_id="owner-unpaid")["status"] != "paid"
+    finally:
+        set_studio_stripe_override(None)
+        reset_studio_orders_for_tests()
+
+
+def test_webhook_sdk_failure_is_retryable(monkeypatch):
+    import stripe
+    import pytest
+    from app.core.nova.creative_studio.studio_checkout import StudioCheckoutError
+    set_studio_stripe_override(None)
+    monkeypatch.setenv("STRIPE_NOVA_CREATIVE_WEBHOOK_SECRET", "whsec_fixture")
+    def fail(*args, **kwargs):
+        raise RuntimeError("fixture")
+    monkeypatch.setattr(stripe.Webhook, "construct_event", fail)
+    with pytest.raises(StudioCheckoutError) as exc:
+        verify_studio_webhook(b'{}', "fixture")
+    assert exc.value.status_code == 503
+
+
+def test_live_webhook_requires_matching_independent_payment(monkeypatch):
+    import pytest
+    from app.core.nova.creative_studio import studio_checkout as checkout
+    reset_studio_orders_for_tests()
+    fake = FakeStudioStripeClient()
+    set_studio_stripe_override(fake)
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_" + "live_" + "fixture")
+    monkeypatch.setenv("NOVA_CREATIVE_STRIPE_LIVE_ENABLED", "true")
+    monkeypatch.setattr(checkout, "stripe_runtime_mode", lambda: "live")
+    try:
+        started = create_studio_checkout_order(
+            owner_id="owner-verify", project_id="project-verify",
+            success_url="https://example.test/success",
+            cancel_url="https://example.test/cancel",
+            estimated_render_cost_usd=1.0,
+        )
+        order_id = started["order"]["id"]
+        session_id = started["checkout"]["id"]
+        verified = {
+            "id": session_id, "livemode": True, "payment_status": "paid",
+            "amount_total": 4900, "currency": "usd",
+            "payment_intent": "pi_fixture",
+            "metadata": {"order_id": order_id, "amicor_product": "nova_creative_studio"},
+        }
+        monkeypatch.setattr(fake, "retrieve_checkout_session", lambda _: dict(verified))
+        event = {
+            "id": "evt_live_verification_fixture", "livemode": True,
+            "type": "checkout.session.completed",
+            "data": {"object": {"id": session_id, "payment_status": "paid",
+                "payment_intent": "pi_fixture", "client_reference_id": order_id}},
+        }
+        for field, wrong in [
+            ("amount_total", 1), ("currency", "eur"), ("livemode", False),
+            ("payment_status", "unpaid"), ("payment_intent", "pi_other"),
+            ("id", "cs_other"), ("metadata", {"order_id": "other"}),
+        ]:
+            original = verified[field]
+            verified[field] = wrong
+            with pytest.raises(checkout.StudioCheckoutError) as exc:
+                process_studio_webhook(event)
+            assert exc.value.status_code == 409
+            assert get_studio_order(order_id, owner_id="owner-verify")["status"] != "paid"
+            verified[field] = original
+        result = process_studio_webhook(event)
+        assert result["result"] in {"fulfilled", "queued_for_production"}
+        assert get_studio_order(order_id, owner_id="owner-verify")["status"] == "paid"
+    finally:
+        set_studio_stripe_override(None)
+        reset_studio_orders_for_tests()
