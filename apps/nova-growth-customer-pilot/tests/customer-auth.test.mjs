@@ -519,13 +519,23 @@ test("customer return and simulated checkout stay recoverable", async () => {
   assert.match(store, /liveSession\.status === "expired"/);
   assert.match(store, /live_stripe_not_authorized/);
   assert.match(store, /uq_pilot_checkouts_live_open_offer/);
-  assert.match(store, /existing\[0\]\.payment_status === "unpaid"/);
+  assert.match(store, /existing\.payment_status === "unpaid"/);
   assert.match(store, /live_checkout_conflict_retry/);
   const migration = await import("node:fs/promises").then((fs) =>
     fs.readFile(new URL("../migrations/007_auth_checkout_hardening.sql", import.meta.url), "utf8"),
   );
   assert.match(migration, /row_number\(\)/);
-  assert.match(migration, /status in \('open', 'complete'\)/);
+  assert.match(migration, /status in \('open', 'complete', 'reconciled'\)/);
+  assert.match(migration, /duplicate_paid/);
+  assert.match(store, /findLiveCheckoutGuard/);
+  assert.match(store, /payment_status='paid'/);
+  assert.match(store, /expireSupersededLiveCheckouts/);
+  assert.match(store, /parkOtherUnpaidLiveCheckouts/);
+  const repair = await import("node:fs/promises").then((fs) =>
+    fs.readFile(new URL("../migrations/009_live_checkout_paid_guard.sql", import.meta.url), "utf8"),
+  );
+  assert.match(repair, /status in \('open', 'complete', 'reconciled'\)/);
+  assert.match(repair, /superseded/);
   const auth = await import("node:fs/promises").then((fs) =>
     fs.readFile(new URL("../lib/customer-auth.js", import.meta.url), "utf8"),
   );
@@ -562,4 +572,39 @@ test("expired checkout rows do not block a replacement checkout", async () => {
     livemode: false,
   });
   assert.match(checkout.session_id, /^cs_test_/);
+});
+
+test("LIVE paid guard migration keeps one paid row and parks unpaid duplicates", async () => {
+  const { PGlite } = await import("@electric-sql/pglite");
+  const { readFile } = await import("node:fs/promises");
+  const db = new PGlite();
+  await db.exec(`
+    create table pilot_checkouts (
+      id text primary key, org_id text not null, offer_id text not null, session_id text not null,
+      status text not null, payment_status text not null, stripe_mode text, created_at timestamptz not null default now()
+    );
+    create table growth_login_accounts (id text primary key);
+    create table growth_sessions (id text primary key);
+  `);
+  await db.query(`insert into pilot_checkouts (id, org_id, offer_id, session_id, status, payment_status, stripe_mode, created_at) values
+    ('paid','org1','growth_website_audit_49','cs_live_paid','reconciled','paid','LIVE', now() - interval '2 minutes'),
+    ('newer','org1','growth_website_audit_49','cs_live_newer','open','unpaid','LIVE', now()),
+    ('paid2','org1','growth_website_audit_49','cs_live_paid2','complete','paid','LIVE', now() - interval '1 minutes')`);
+  for (const file of [
+    "migrations/007_auth_checkout_hardening.sql",
+    "migrations/008_live_checkout_index_repair.sql",
+    "migrations/009_live_checkout_paid_guard.sql",
+  ]) {
+    await db.exec(await readFile(new URL(`../${file}`, import.meta.url), "utf8"));
+  }
+  const rows = await db.query(
+    `select id, status, payment_status from pilot_checkouts order by id`,
+  );
+  const byId = Object.fromEntries(rows.rows.map((row) => [row.id, row]));
+  assert.equal(byId.paid2.status, "complete");
+  assert.equal(byId.paid2.payment_status, "paid");
+  assert.equal(byId.paid.status, "duplicate_paid");
+  assert.equal(byId.newer.status, "expired");
+  assert.equal(byId.newer.payment_status, "unpaid");
+  await db.close();
 });

@@ -33,7 +33,7 @@ where checkout.id = ranked.id
   and ranked.rn > 1
   and checkout.payment_status <> 'paid';
 
--- Extra paid duplicates stay paid but leave the unique open set so migration
+-- Extra paid duplicates stay paid but leave the unique set so migration
 -- cannot abort after credential_version columns are added.
 with ranked_paid as (
   select id,
@@ -47,7 +47,7 @@ with ranked_paid as (
     and payment_status = 'paid'
 )
 update pilot_checkouts as checkout
-set status = 'reconciled'
+set status = 'duplicate_paid'
 from ranked_paid
 where checkout.id = ranked_paid.id
   and ranked_paid.rn > 1;
@@ -55,5 +55,5 @@ where checkout.id = ranked_paid.id
 create unique index if not exists uq_pilot_checkouts_live_open_offer
   on pilot_checkouts (org_id, offer_id)
   where stripe_mode = 'LIVE'
-    and status in ('open', 'complete')
+    and status in ('open', 'complete', 'reconciled')
     and payment_status in ('unpaid', 'paid');
