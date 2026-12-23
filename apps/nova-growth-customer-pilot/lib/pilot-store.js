@@ -13,6 +13,7 @@ import {
   isKnownOffer,
   liveBillingAuthorized,
   OFFER_PRICES,
+  retrieveLiveCheckoutSession,
 } from "./stripe.js";
 
 const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
@@ -2359,7 +2360,9 @@ export async function tickSchedulesForOrg(org, { force = false } = {}) {
  */
 export async function tickDueSchedulesAllOrgs({ force = false } = {}) {
   const orgs = await sql(
-    `select org_id from pilot_accounts where killed=false order by created_at asc limit 500`,
+    `select org_id from pilot_accounts
+     where killed=false and coalesce(account_role, 'owner') <> 'customer'
+     order by created_at asc limit 500`,
   );
   const results = [];
   const failures = [];
@@ -2569,15 +2572,24 @@ export async function createCheckout(identity, { offerId, successUrl, cancelUrl,
       throw exposeError("Duplicate LIVE payment blocked for this offer", 409);
     }
     if (existing[0] && existing[0].status === "open" && existing[0].payment_status === "unpaid") {
+      let checkoutUrl = null;
+      try {
+        const liveSession = await retrieveLiveCheckoutSession(existing[0].session_id, {
+          expandSubscription: false,
+        });
+        checkoutUrl = liveSession.url || null;
+      } catch {
+        checkoutUrl = null;
+      }
       return {
         offer_id: offerId,
         session_id: existing[0].session_id,
-        checkout_url: null,
+        checkout_url: checkoutUrl,
         amount_total: OFFER_PRICES[offerId],
         stripe_mode: "LIVE",
         livemode: true,
         simulation_only: false,
-        stripe_api_called: false,
+        stripe_api_called: Boolean(checkoutUrl),
         billing_authorized: true,
         stripe_live_authorized: true,
         customer_charged: false,

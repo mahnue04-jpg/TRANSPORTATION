@@ -8,6 +8,7 @@ import {
   loginGrowthAccount,
   logoutGrowthAccount,
   registerGrowthAccount,
+  setupOwnerGrowthAccount,
   SESSION_COOKIE,
 } from "../lib/customer-auth.js";
 
@@ -170,6 +171,7 @@ test("owner allowlist maps onto existing owner tenant and session survives resta
   const stamp = Date.now();
   const ownerEmail = `owner.growth.${stamp}@example.invalid`;
   process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = ownerEmail;
+  await sql(`delete from growth_login_accounts where role='owner'`);
   const ownerIdentity = {
     kind: "person",
     sub: `owner_map_${stamp}`,
@@ -177,10 +179,17 @@ test("owner allowlist maps onto existing owner tenant and session survives resta
     verified: true,
   };
   const ownerDash = await dashboard(ownerIdentity);
-  const registered = await registerGrowthAccount({
+  const publicRegister = await registerGrowthAccount({
     email: ownerEmail,
     password: "correct-horse-battery",
-    businessName: "AMICOR Owner",
+    businessName: "Should stay customer",
+  });
+  assert.equal(publicRegister.role, "customer");
+  assert.notEqual(publicRegister.organization_id, ownerDash.organization_id);
+  const registered = await setupOwnerGrowthAccount({
+    email: ownerEmail,
+    password: "correct-horse-battery",
+    grokIdentity: ownerIdentity,
   });
   assert.equal(registered.role, "owner");
   assert.equal(registered.organization_id, ownerDash.organization_id);
@@ -197,6 +206,56 @@ test("owner allowlist maps onto existing owner tenant and session survives resta
   await logoutGrowthAccount(request);
   const afterLogout = await identityFromGrowthSession(request);
   assert.equal(afterLogout, null);
+
+  const relogin = await loginGrowthAccount({
+    email: ownerEmail,
+    password: "correct-horse-battery",
+  });
+  process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = "someone.else@example.invalid";
+  const revoked = await identityFromGrowthSession(
+    cookieRequest("/api/auth/session", { cookie: relogin.session.token }),
+  );
+  assert.equal(revoked, null);
+});
+
+test("allowlisted public registration cannot claim the owner tenant", async () => {
+  const stamp = Date.now();
+  const ownerEmail = `owner.takeover.${stamp}@example.invalid`;
+  process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = ownerEmail;
+  await dashboard({
+    kind: "person",
+    sub: `owner_takeover_${stamp}`,
+    email: ownerEmail,
+    verified: true,
+  });
+  const attacker = await registerGrowthAccount({
+    email: ownerEmail,
+    password: "correct-horse-battery",
+    businessName: "Attacker",
+  });
+  assert.equal(attacker.role, "customer");
+  await assert.rejects(
+    () =>
+      setupOwnerGrowthAccount({
+        email: ownerEmail,
+        password: "correct-horse-battery",
+        grokIdentity: { verified: false },
+      }),
+    /owner_identity_required/,
+  );
+});
+
+test("customer signup does not enable autonomous owner schedules", async () => {
+  const stamp = Date.now();
+  const account = await registerGrowthAccount({
+    email: `sched.${stamp}@example.invalid`,
+    password: "correct-horse-battery",
+    businessName: "Sched Buyer",
+  });
+  const schedules = await sql(`select window_kind from pilot_schedules where org_id=$1`, [
+    account.organization_id,
+  ]);
+  assert.equal(schedules.length, 0);
 });
 
 test("growth session cookie overrides simulated local owner viewer", async () => {

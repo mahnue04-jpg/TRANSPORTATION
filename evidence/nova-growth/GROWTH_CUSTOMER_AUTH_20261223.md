@@ -33,7 +33,7 @@ Grok person identity is accepted only for private/team visibility. Public visibi
 
 ## Local verification
 
-- `npm test`: 81/81 pass, including negative auth, cross-tenant isolation, TEST $49/$99 checkout, webhook idempotency, session restart lookup, session-cookie priority over the simulated local viewer, and backup snapshot restore.
+- `npm test`: 83/83 pass, including negative auth, cross-tenant isolation, TEST $49/$99 checkout, webhook idempotency, session restart lookup, session-cookie priority over the simulated local viewer, owner-takeover denial, customer schedule isolation, and backup snapshot restore.
 - `npm run build`: pass.
 - Local production server: signed-out dashboard/checkout 401; customer register 200; customer workspace 200; customer dashboard 403; TEST checkout records unpaid $49 and $99 sessions with `customer_charged:false`.
 - Browser acceptance on the rebuilt local server: signed-out sign-in form, customer register, $99 TEST checkout row, sign-out back to login mode, owner CRM hidden.
