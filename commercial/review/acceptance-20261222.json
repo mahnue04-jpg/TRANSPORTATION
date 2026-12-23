@@ -1,0 +1,35 @@
+{
+  "checkpoint": {
+    "pr": 739,
+    "requested_commit": "51405887",
+    "verified_pr_head": "048ebdf31762c1a86472beb25b93f0666ecad5d0",
+    "base_branch": "cursor/creative-studio-completion-617f"
+  },
+  "paid_generation": false,
+  "release_stop": true,
+  "commercials": {
+    "30s": {
+      "path": "commercial/crystal-30s/deliver/crystal-product-commercial-30s.mp4",
+      "sha256": "727d10f7e884afdb260b29492e352caaa7162a6a3ba0f1e33f0c2250047ff976",
+      "duration_seconds": 30.041667,
+      "lip_sync": "preserved from the approved review master"
+    },
+    "60s": {
+      "path": "commercial/crystal-60s/deliver/crystal-product-commercial-60s.mp4",
+      "sha256": "2f39298c33161e4e61d040727ddb52f35d2015819d3e3bf268c04d64acee6f9f",
+      "duration_seconds": 60.0,
+      "captions": "held until the next line",
+      "lip_sync": "pending; local Wav2Lip checkpoint cannot be loaded by the installed inference runtime, and commercial lip-sync rights remain uncleared",
+      "rebuild_seconds": 250.42
+    }
+  },
+  "interface": {
+    "matching_30s_project": "cproj_1149d032ec3d",
+    "matching_30s_sha256": "727d10f7e884afdb260b29492e352caaa7162a6a3ba0f1e33f0c2250047ff976",
+    "matching_60s_project": "cproj_bc6334c9b1df",
+    "matching_60s_sha256": "2f39298c33161e4e61d040727ddb52f35d2015819d3e3bf268c04d64acee6f9f",
+    "mismatched_script_returns_review_master": false
+  },
+  "review_player": "http://127.0.0.1:8788/owner-review.html",
+  "production_ready": false
+}

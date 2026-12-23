@@ -65,8 +65,9 @@ def test_renderer_imports_backend_from_repo_root():
 
 
 def test_rc3_screens_are_distinct():
-    personal = Path("/cursor/stores/self/artifacts/voiceledger-personal-v3-20261222/voiceledger-personal-overview-rc3.png")
-    business = Path("/cursor/stores/self/artifacts/voiceledger-personal-v3-20261222/voiceledger-business-overview-rc3.png")
+    screens = Path(__file__).resolve().parents[2] / "commercial/production/assets/screens"
+    personal = screens / "voiceledger-personal.png"
+    business = screens / "voiceledger-business.png"
     assert personal.is_file() and business.is_file()
     assert personal.read_bytes() != business.read_bytes()
     assert os.environ.get("CRYSTAL_NARRATION_COMMERCIAL_CLEARED", "") != "1"

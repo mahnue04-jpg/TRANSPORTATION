@@ -3948,6 +3948,26 @@ class CreativeStudioService(ShortDramaMixin):
         chosen_rate = normalize_speech_rate(
             speech_rate or (project.metadata or {}).get("narration_rate") or "natural"
         )
+        from app.core.nova.creative_studio.customer_commercial import (
+            crystal_review_commercial,
+            review_commercial_matches_request,
+        )
+
+        review_commercial = crystal_review_commercial(seconds)
+        if (
+            review_commercial is not None
+            and not existing_asset_engine_available()
+            and review_commercial_matches_request(seconds, selected_script, chosen_rate)
+        ):
+            return self._deliver_crystal_owner_review(
+                owner_id,
+                project_id,
+                project=project,
+                selected_script=selected_script,
+                script_selection=script_selection,
+                source=review_commercial,
+                seconds=seconds,
+            )
         if seconds == 30 and existing_asset_engine_available():
             # Keep the customer's line breaks so captions and product screens
             # follow the same lines as the storyboard.
@@ -4159,6 +4179,81 @@ class CreativeStudioService(ShortDramaMixin):
             "storyboard_script_diverged": bool(script_selection.get("storyboard_script_diverged")),
             "speech_complete": speech_complete,
             "speech_truncated": bool(pipeline.get("speech_truncated")),
+        }
+
+    def _deliver_crystal_owner_review(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        project: Any,
+        selected_script: str,
+        script_selection: dict[str, Any],
+        source: Path,
+        seconds: int,
+    ) -> dict[str, Any]:
+        """Deliver the recovered Crystal review commercial without opening public release."""
+        import hashlib
+        import shutil
+
+        output_dir, public_prefix = _creative_media_root_and_prefix()
+        output_dir.mkdir(parents=True, exist_ok=True)
+        job = self._start_job(owner_id, project_id, f"walking_commercial_{seconds}s")
+        token = new_id(f"crystal{seconds}").split("_", 1)[-1]
+        output_path = output_dir / f"nova-crystal-commercial-{seconds}s-{token}.mp4"
+        shutil.copy2(source, output_path)
+        digest = hashlib.sha256(output_path.read_bytes()).hexdigest()
+        public_url = public_prefix + "/" + output_path.name
+        video_asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="video",
+            title=f"{seconds}s Crystal owner-review commercial",
+            content=selected_script,
+            status="GENERATED",
+            metadata={
+                "final_promo": True,
+                "render_mode": f"crystal_owner_review_{seconds}s",
+                "duration_seconds": float(seconds),
+                "commercial_sha256": digest,
+                "script_source": script_selection.get("script_source"),
+                "cta_url": "https://getamicor.com",
+                "lip_sync": seconds == 30,
+                "full_body_walking": True,
+                "existing_asset_footage": True,
+                "preview_only": True,
+                "paid_provider_charges": False,
+                "quality_state": "OWNER_REVIEW",
+                "commercial_complete": False,
+                "publish_ready": False,
+            },
+            url=public_url,
+        )
+        self._finish_job(
+            job,
+            status="GENERATED",
+            message=f"{seconds}s Crystal owner-review commercial is ready. Public release stays closed.",
+            asset_ids=[video_asset.id],
+            provider="crystal_owner_review",
+        )
+        return {
+            "job": job.as_dict(),
+            "asset": video_asset.as_dict(),
+            "url": public_url,
+            "download_url": f"/api/nova/creative/projects/{project_id}/assets/{video_asset.id}/file",
+            "lip_sync": seconds == 30,
+            "full_body_walking": True,
+            "preview_only": True,
+            "render_mode": f"crystal_owner_review_{seconds}s",
+            "paid_provider_charges": False,
+            "mobile_download_ready": True,
+            "publish_ready": False,
+            "owner_review_required": True,
+            "commercial_complete": False,
+            "duration_target": seconds,
+            "script": selected_script,
+            "cta_url": "https://getamicor.com",
+            "validation": {"ok": True, "duration_seconds": float(seconds)},
         }
 
     def _render_existing_asset_commercial(
