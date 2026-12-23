@@ -540,6 +540,11 @@ test("customer return and simulated checkout stay recoverable", async () => {
   );
   assert.match(repair, /status in \('open', 'complete', 'reconciled'\)/);
   assert.match(repair, /superseded/);
+  const expiryRepair = await import("node:fs/promises").then((fs) =>
+    fs.readFile(new URL("../migrations/010_live_checkout_stripe_expiry.sql", import.meta.url), "utf8"),
+  );
+  assert.match(expiryRepair, /status = 'superseded'/);
+  assert.match(expiryRepair, /status = 'expired'/);
   const auth = await import("node:fs/promises").then((fs) =>
     fs.readFile(new URL("../lib/customer-auth.js", import.meta.url), "utf8"),
   );
@@ -645,7 +650,16 @@ test("LIVE paid guard migration keeps one paid row and parks unpaid duplicates",
   assert.equal(byId.paid2.status, "complete");
   assert.equal(byId.paid2.payment_status, "paid");
   assert.equal(byId.paid.status, "duplicate_paid");
-  assert.equal(byId.newer.status, "expired");
+  assert.equal(byId.newer.status, "superseded");
   assert.equal(byId.newer.payment_status, "unpaid");
+  await db.query(
+    `update pilot_checkouts set status='expired' where id='newer'`,
+  );
+  await db.exec(
+    await readFile(new URL("../migrations/010_live_checkout_stripe_expiry.sql", import.meta.url), "utf8"),
+  );
+  const repaired = await db.query(`select status, payment_status from pilot_checkouts where id='newer'`);
+  assert.equal(repaired.rows[0].status, "superseded");
+  assert.equal(repaired.rows[0].payment_status, "unpaid");
   await db.close();
 });

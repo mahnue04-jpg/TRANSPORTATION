@@ -15,7 +15,7 @@ with ranked as (
     and payment_status in ('unpaid', 'paid')
 )
 update pilot_checkouts as checkout
-set status = 'expired',
+set status = 'superseded',
     payment_status = case
       when checkout.payment_status = 'paid' then checkout.payment_status
       else 'unpaid'

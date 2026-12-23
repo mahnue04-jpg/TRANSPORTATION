@@ -41,7 +41,7 @@ Grok person identity is accepted only for private/team visibility. Public visibi
 - Browser acceptance on the earlier rebuilt local server: signed-out sign-in form; customer register; simulated $49/$99 checkout stays on the workspace and does not open a payable Stripe session; failed `checkout=success` return still loads the customer workspace, keeps the reconcile error and return URL, and offers Retry payment confirmation; sign-out returns to login mode with owner CRM hidden.
 - Stripe TEST readback on Amicor Nova (`livemode:false`): paid $49 session `cs_test_a0yDLBDYMDK1kyzvjRWW2z9CT3bDEvrsOODC6F1tsY0hI1hkZXxl72kOJ6` complete/paid amount 4900; paid $99 session `cs_test_a0PfiDw2Ko9mMiOxaMt10gywsmERTvNfQGxSndB2MxcQgR71KxgjyUa9VZ` complete/paid amount 9900 with subscription `sub_1UksEsBCDlIbm4gmMs8lfWqx` status `active`. No new checkout session was created and no payment was completed in this run.
 - Local app checkout on this VM still used FakeStripe because the published TEST secret is not present here. Bound app secret names include `STRIPE_SECRET_KEY`; values were not read or rotated.
-- LIVE paid-guard rehearsal in PGlite: migrations 007, 008, and 009 kept the newest paid LIVE row, marked the older paid duplicate `duplicate_paid`, and expired the newer unpaid row.
+- LIVE paid-guard rehearsal in PGlite: migrations 007, 008, and 009 kept the newest paid LIVE row, marked the older paid duplicate `duplicate_paid`, and parked the newer unpaid row as `superseded`. Migration 010 re-parks unpaid LIVE rows that an earlier 007/008 apply marked `expired` locally, so the next LIVE checkout can expire those Stripe sessions.
 
 ## Production backup/restore rehearsal
 
@@ -63,7 +63,7 @@ No encrypted `pg_dump`, checksum, isolated restore, or source comparison was exe
 
 1. Release STOP: do not merge or publish until Saye and Sherita review and approve.
 2. Live `nova-growth-pilot` still runs the previous public bundle until an authorized publish.
-3. After publish, migrations `006_customer_auth.sql`, `007_auth_checkout_hardening.sql`, `008_live_checkout_index_repair.sql`, and `009_live_checkout_paid_guard.sql` must apply on the Growth Postgres database.
+3. After publish, migrations `006_customer_auth.sql`, `007_auth_checkout_hardening.sql`, `008_live_checkout_index_repair.sql`, `009_live_checkout_paid_guard.sql`, and `010_live_checkout_stripe_expiry.sql` must apply on the Growth Postgres database.
 4. Owner password setup still requires a verified Grok owner identity with a verified email matching the allowlist. Public registration of that email is reserved. The published host does not yet expose owner setup.
 5. Real Stripe TEST Checkout Session creation still needs the bound TEST secret on the published app; this agent did not rotate or read secret values.
 6. Production rehearsal backup/restore is still blocked: no connection secret, no confirmed approved Drive folder, and no confirmed Sherita key custody.
@@ -85,7 +85,7 @@ No encrypted `pg_dump`, checksum, isolated restore, or source comparison was exe
 3. Confirm exact-head CI on the approved commit, including the Growth test and build checks.
 4. Keep `NOVA_GROWTH_STRIPE_LIVE_AUTHORIZED` off and automatic outreach off. Do not rotate secrets.
 5. Publish the approved Growth commit only.
-6. Confirm build logs show migrations `006`, `007`, `008`, and `009` applied, or `migrate: up to date` after those files are present in `schema_migrations`.
+6. Confirm build logs show migrations `006`, `007`, `008`, `009`, and `010` applied, or `migrate: up to date` after those files are present in `schema_migrations`.
 7. Probe unauthenticated `/api/auth/session`, `/api/dashboard`, `/api/checkout`, and `/api/auth/owner-setup` and confirm fail-closed responses.
 8. Register one customer test account on the published host and confirm owner CRM stays hidden.
 9. Complete owner password setup only with a verified Grok owner identity whose email matches the allowlist.
