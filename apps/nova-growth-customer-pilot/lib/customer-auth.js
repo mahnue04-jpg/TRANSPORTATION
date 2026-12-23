@@ -256,7 +256,12 @@ export async function identityFromGrowthSession(request) {
 
 export async function publicSession(request) {
   const grok = await getIdentity(request);
-  if (grok?.verified && !grok.simulated) {
+  if (
+    grok?.verified &&
+    !grok.simulated &&
+    grok.emailVerified === true &&
+    emailIsOwnerAllowlisted(grok.email)
+  ) {
     return {
       authenticated: true,
       role: "owner",
@@ -328,6 +333,9 @@ export async function setupOwnerGrowthAccount({ email, password, grokIdentity })
   const secret = assertPassword(password);
   if (!grokIdentity?.verified || grokIdentity.simulated) {
     throw exposeError("owner_identity_required", 403);
+  }
+  if (grokIdentity.emailVerified !== true) {
+    throw exposeError("owner_email_unverified", 403);
   }
   const grokEmail = normalizeEmail(grokIdentity.email);
   if (!grokEmail || grokEmail !== normalized || !emailIsOwnerAllowlisted(normalized)) {
@@ -410,6 +418,7 @@ export async function loginGrowthAccount({ email, password }) {
   if (row.role === "owner" && (!ownerAllowlist().length || !emailIsOwnerAllowlisted(normalized))) {
     throw exposeError("owner_enrollment_not_authorized", 403);
   }
+  await sql(`delete from growth_sessions where account_id=$1`, [row.id]);
   const session = await createSession(row.id);
   return {
     authenticated: true,

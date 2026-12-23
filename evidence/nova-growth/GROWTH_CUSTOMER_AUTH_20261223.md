@@ -37,8 +37,9 @@ Grok person identity is accepted only for private/team visibility. Public visibi
 - `npm run build`: pass.
 - Local production server: signed-out dashboard/checkout 401; customer register 200; customer workspace 200; customer dashboard 403; TEST checkout records unpaid $49 and $99 sessions with `customer_charged:false`.
 - Browser acceptance on the rebuilt local server: signed-out sign-in form, customer register, $99 TEST checkout row, sign-out back to login mode, owner CRM hidden.
-- Real Stripe TEST API was not called: this VM has no Stripe TEST secret. Checkout used FakeStripe simulation.
-- Production rehearsal DB backup remains blocked by the earlier allowlist/vault/key-custody constraints. This run did not contact that database.
+- Stripe TEST readback on Amicor Nova (`livemode:false`): paid $49 session `cs_test_a0yDLBDYMDK1kyzvjRWW2z9CT3bDEvrsOODC6F1tsY0hI1hkZXxl72kOJ6` complete/paid amount 4900; paid $99 session `cs_test_a0PfiDw2Ko9mMiOxaMt10gywsmERTvNfQGxSndB2MxcQgR71KxgjyUa9VZ` complete/paid amount 9900 with subscription `sub_1UksEsBCDlIbm4gmMs8lfWqx`. Active TEST prices include 4900 one-time and 9900/month. Live Growth price IDs are absent from TEST, as expected. No new checkout session was created and no payment was completed in this run.
+- Local app checkout on this VM still used FakeStripe because the published TEST secret is not present here.
+- Production rehearsal DB backup remains incomplete: this VM has no `psql`/`pg_dump`, no rehearsal connection secret, and Drive search found no encrypted rehearsal dump. Reported expiry remains Dec 23 2026 06:04 CT. No dump, restore, or production contact occurred.
 
 ## Remaining blockers
 

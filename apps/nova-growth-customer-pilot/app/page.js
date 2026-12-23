@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 async function api(path, options = {}) {
   const res = await fetch(path, {
@@ -34,11 +34,18 @@ export default function PilotPage() {
   const [err, setErr] = useState(false);
   const [busy, setBusy] = useState(false);
   const [offerHint, setOfferHint] = useState("");
+  const authEpoch = useRef(0);
 
   const refresh = useCallback(async ({ keepStatus = false } = {}) => {
+    const epoch = authEpoch.current;
     const data = await api("/api/dashboard");
+    if (epoch !== authEpoch.current) return;
     setDash(data);
-    setSession((current) => current || { authenticated: true, role: "owner" });
+    setSession((current) =>
+      current?.authenticated && current.role === "owner"
+        ? current
+        : { authenticated: true, role: "owner" },
+    );
     setErr(false);
     if (!keepStatus) {
       const storageLabel =
@@ -222,6 +229,7 @@ export default function PilotPage() {
   async function logout() {
     setBusy(true);
     try {
+      authEpoch.current += 1;
       await api("/api/auth/logout", { method: "POST", body: "{}" });
       setSession({ authenticated: false });
       setDash(null);
@@ -413,6 +421,13 @@ export default function PilotPage() {
           <p className={`status${err ? " err" : ""}`} role="status">
             {status}
           </p>
+          {err ? (
+            <div className="actions">
+              <button type="button" disabled={busy} onClick={() => window.location.reload()}>
+                Retry sign-in check
+              </button>
+            </div>
+          ) : null}
         </section>
       ) : null}
 

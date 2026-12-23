@@ -189,7 +189,7 @@ test("owner allowlist maps onto existing owner tenant and session survives resta
   const registered = await setupOwnerGrowthAccount({
     email: ownerEmail,
     password: "correct-horse-battery",
-    grokIdentity: ownerIdentity,
+    grokIdentity: { ...ownerIdentity, emailVerified: true },
   });
   assert.equal(registered.role, "owner");
   assert.equal(registered.organization_id, ownerDash.organization_id);
@@ -207,10 +207,18 @@ test("owner allowlist maps onto existing owner tenant and session survives resta
   const afterLogout = await identityFromGrowthSession(request);
   assert.equal(afterLogout, null);
 
+  const firstLogin = await loginGrowthAccount({
+    email: ownerEmail,
+    password: "correct-horse-battery",
+  });
   const relogin = await loginGrowthAccount({
     email: ownerEmail,
     password: "correct-horse-battery",
   });
+  const stale = await identityFromGrowthSession(
+    cookieRequest("/api/auth/session", { cookie: firstLogin.session.token }),
+  );
+  assert.equal(stale, null);
   process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = "someone.else@example.invalid";
   const revoked = await identityFromGrowthSession(
     cookieRequest("/api/auth/session", { cookie: relogin.session.token }),
