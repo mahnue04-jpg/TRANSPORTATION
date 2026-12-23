@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 async function api(path, options = {}) {
   const res = await fetch(path, {
+    credentials: "include",
     ...options,
     headers: {
       "content-type": "application/json",
@@ -26,9 +27,13 @@ function fmt(ts) {
 
 export default function PilotPage() {
   const [dash, setDash] = useState(null);
-  const [status, setStatus] = useState("Loading durable pilot…");
+  const [session, setSession] = useState(null);
+  const [customer, setCustomer] = useState(null);
+  const [authMode, setAuthMode] = useState("login");
+  const [status, setStatus] = useState("Checking sign-in…");
   const [err, setErr] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [offerHint, setOfferHint] = useState("");
 
   const refresh = useCallback(async ({ keepStatus = false } = {}) => {
     const data = await api("/api/dashboard");
@@ -48,6 +53,24 @@ export default function PilotPage() {
     let cancelled = false;
     (async () => {
       try {
+        if (typeof window !== "undefined") {
+          const params = new URLSearchParams(window.location.search);
+          setOfferHint(params.get("offer") || "");
+        }
+        const current = await api("/api/auth/session");
+        if (cancelled) return;
+        setSession(current);
+        if (!current.authenticated) {
+          setStatus("Sign in to purchase Growth offers or open the owner workspace.");
+          return;
+        }
+        if (current.role === "customer") {
+          const workspace = await api("/api/customer/workspace");
+          if (cancelled) return;
+          setCustomer(workspace);
+          setStatus(`Signed in as ${workspace.email} · customer checkout`);
+          return;
+        }
         await refresh();
         if (cancelled || typeof window === "undefined") return;
         const params = new URLSearchParams(window.location.search);
@@ -137,6 +160,96 @@ export default function PilotPage() {
     }
   }
 
+  async function submitAuth(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fd = new FormData(form);
+    setBusy(true);
+    try {
+      const path = authMode === "register" ? "/api/auth/register" : "/api/auth/login";
+      const result = await api(path, {
+        method: "POST",
+        body: JSON.stringify({
+          email: fd.get("email"),
+          password: fd.get("password"),
+          business_name: fd.get("business_name"),
+        }),
+      });
+      setSession(result);
+      setErr(false);
+      if (result.role === "customer") {
+        const workspace = await api("/api/customer/workspace");
+        setCustomer(workspace);
+        setStatus(`Signed in as ${workspace.email} · customer checkout`);
+      } else {
+        await refresh();
+      }
+    } catch (e) {
+      setErr(true);
+      setStatus(e.message || "Sign-in failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function logout() {
+    setBusy(true);
+    try {
+      await api("/api/auth/logout", { method: "POST", body: "{}" });
+      setSession({ authenticated: false });
+      setDash(null);
+      setCustomer(null);
+      setAuthMode("login");
+      setStatus("Signed out. Sign in to continue.");
+      setErr(false);
+    } catch (e) {
+      setErr(true);
+      setStatus(e.message || "Sign-out failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function customerCheckout(offerId) {
+    setBusy(true);
+    try {
+      const useLive = Boolean(customer?.stripe_live_authorized || session?.stripe_live_authorized);
+      const checkout = await api("/api/checkout", {
+        method: "POST",
+        body: JSON.stringify({
+          offer_id: offerId,
+          livemode: useLive,
+          stripe_mode: useLive ? "LIVE" : "TEST",
+        }),
+      });
+      if (checkout.stripe_api_called && !checkout.simulation_only && checkout.checkout_url) {
+        const target = new URL(checkout.checkout_url);
+        if (target.protocol !== "https:" || target.hostname !== "checkout.stripe.com" || target.username || target.password || target.port) {
+          throw new Error(`Invalid Stripe ${useLive ? "LIVE" : "TEST"} checkout URL`);
+        }
+        window.location.assign(target.href);
+        return;
+      }
+      setStatus(
+        `${offerId} ${useLive ? "LIVE" : "TEST"} checkout recorded · charged=false · ${checkout.session_id}`,
+      );
+      const workspace = await api("/api/customer/workspace");
+      setCustomer(workspace);
+      setErr(false);
+    } catch (e) {
+      setErr(true);
+      setStatus(e.message || "Checkout failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const signedOut = session && !session.authenticated;
+  const customerView = session?.authenticated && session.role === "customer";
+  const liveAuthorized = Boolean(
+    dash?.stripe_live_authorized || customer?.stripe_live_authorized || session?.stripe_live_authorized,
+  );
+
   return (
     <div className="shell">
       <header className="top">
@@ -144,12 +257,17 @@ export default function PilotPage() {
           AMICOR Nova · Growth
         </a>
         <p className="badge" role="status">
-          {dash?.stripe_live_authorized
-            ? "Commercial launch · LIVE checkout authorized · auto-outreach off"
-            : "Supervised customer pilot · TEST mode · no live charges"}
+          {!session
+            ? "Checking sign-in"
+            : signedOut
+              ? "Sign in required · checkout stays locked"
+              : liveAuthorized
+                ? "Commercial launch · LIVE checkout authorized · auto-outreach off"
+                : "Supervised customer pilot · TEST mode · no live charges"}
         </p>
       </header>
 
+      {dash && !customerView ? (
       <section className="hero">
         <h1>Nova Growth</h1>
         <p className="lede">
@@ -195,13 +313,122 @@ export default function PilotPage() {
           >
             Kill switch
           </button>
+          <button type="button" className="secondary" disabled={busy} onClick={logout}>
+            Sign out
+          </button>
         </div>
         <p className={`status${err ? " err" : ""}`} role="status">
           {status}
         </p>
       </section>
+      ) : null}
 
-      {dash ? (
+      {signedOut ? (
+        <section className="hero">
+          <h1>Nova Growth</h1>
+          <p className="lede">
+            Sign in to buy the $49 website audit or $99 monthly marketing offer. Owner CRM,
+            outreach, and Enterprise controls stay closed until an authorized owner session is
+            present. Unauthenticated checkout is rejected.
+          </p>
+          {offerHint ? (
+            <p className="hint">Selected offer after sign-in: {offerHint}</p>
+          ) : null}
+          <form onSubmit={submitAuth}>
+            <label>
+              Email
+              <input name="email" type="email" required maxLength={254} autoComplete="username" />
+            </label>
+            {authMode === "register" ? (
+              <label>
+                Business name
+                <input name="business_name" maxLength={160} placeholder="Your business" />
+              </label>
+            ) : null}
+            <label>
+              Password
+              <input
+                name="password"
+                type="password"
+                required
+                minLength={12}
+                maxLength={128}
+                autoComplete={authMode === "register" ? "new-password" : "current-password"}
+              />
+            </label>
+            <div className="actions">
+              <button type="submit" disabled={busy}>
+                {authMode === "register" ? "Create account" : "Sign in"}
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy}
+                onClick={() => setAuthMode(authMode === "register" ? "login" : "register")}
+              >
+                {authMode === "register" ? "Have an account? Sign in" : "Need an account? Register"}
+              </button>
+            </div>
+          </form>
+          <p className={`status${err ? " err" : ""}`} role="status">
+            {status}
+          </p>
+        </section>
+      ) : null}
+
+      {customerView && customer ? (
+        <section className="hero">
+          <h1>Growth checkout</h1>
+          <p className="lede">
+            Signed in as {customer.email}. Purchase stays on your tenant. Owner CRM and
+            Enterprise records are not available on a customer session.
+          </p>
+          <div className="actions">
+            <button type="button" disabled={busy} onClick={() => customerCheckout("growth_website_audit_49")}>
+              {offerHint === "growth_website_audit_49" ? "Continue $49 audit" : "Buy $49 audit"}
+            </button>
+            <button type="button" disabled={busy} onClick={() => customerCheckout("growth_monthly_marketing_99")}>
+              {offerHint === "growth_monthly_marketing_99" ? "Continue $99 monthly" : "Buy $99 monthly"}
+            </button>
+            <button type="button" className="secondary" disabled={busy} onClick={logout}>
+              Sign out
+            </button>
+          </div>
+          <p className={`status${err ? " err" : ""}`} role="status">
+            {status}
+          </p>
+          <table>
+            <thead>
+              <tr>
+                <th>Offer</th>
+                <th>Payment</th>
+                <th>Fulfillment</th>
+                <th>Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(customer.checkouts || []).length === 0 ? (
+                <tr>
+                  <td colSpan={4}>No checkouts yet.</td>
+                </tr>
+              ) : (
+                customer.checkouts.map((row) => (
+                  <tr key={row.id}>
+                    <td>{row.offer_id}</td>
+                    <td>{row.payment_status}</td>
+                    <td>{row.status}</td>
+                    <td>
+                      {row.amount_total != null ? `$${(Number(row.amount_total) / 100).toFixed(2)}` : "—"}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </section>
+      ) : null}
+
+      {dash && !customerView ? (
         <>
           <section className="metrics" aria-label="Pilot metrics">
             <div className="metric">
@@ -1044,8 +1271,10 @@ export default function PilotPage() {
           production is untouched.
         </p>
         <p className="hint" data-testid="deploy-sha">
-          Deploy {dash?.deploy_sha_short || "…"} · storage {dash?.storage || "…"} ·{" "}
-          {dash?.stripe_live_authorized ? "Stripe LIVE on" : "Stripe LIVE off"} · automatic outreach
+          {session?.authenticated
+            ? `Signed in as ${session.role}`
+            : "Sign in required"}{" "}
+          · {liveAuthorized ? "Stripe LIVE on" : "Stripe LIVE off"} · automatic outreach
           off
         </p>
       </footer>

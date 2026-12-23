@@ -139,7 +139,7 @@ test("reconcile route stays person-gated and rejects API-key identities", async 
   const src = await import("node:fs/promises").then((fs) =>
     fs.readFile(new URL("../app/api/checkout/reconcile/route.js", import.meta.url), "utf8"),
   );
-  assert.match(src, /withIdentity/);
+  assert.match(src, /withBuyerIdentity|withIdentity/);
   assert.match(src, /reconcileCheckout/);
   assert.match(src, /session_ids/);
   assert.doesNotMatch(src, /isPublicMachinePath|public_paths/);

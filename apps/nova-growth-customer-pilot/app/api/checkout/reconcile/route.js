@@ -1,4 +1,4 @@
-import { readJson, withIdentity } from "../../../../lib/http.js";
+import { readJson, withBuyerIdentity } from "../../../../lib/http.js";
 import { reconcileCheckout, reconcilePendingCheckouts } from "../../../../lib/pilot-store.js";
 
 export const dynamic = "force-dynamic";
@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
  * for supervised fulfillment: retrieve session with sk_test_, validate, durably mark paid.
  */
 export async function POST(request) {
-  return withIdentity(request, async (identity) => {
+  return withBuyerIdentity(request, async (identity) => {
     const body = await readJson(request);
     if (body?.session_id) {
       return reconcileCheckout(identity, { sessionId: body.session_id });

@@ -1,0 +1,398 @@
+import crypto from "node:crypto";
+import { sql } from "./db.js";
+import { exposeError } from "./errors.js";
+import { liveBillingAuthorized } from "./stripe.js";
+import { enrollmentAuthorizedForNewTenant } from "./pilot-store.js";
+
+export const SESSION_COOKIE = "nova_growth_session";
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const SCRYPT_N = 16384;
+const SCRYPT_R = 8;
+const SCRYPT_P = 1;
+const SCRYPT_KEYLEN = 32;
+const MIN_PASSWORD_LEN = 12;
+const MAX_PASSWORD_LEN = 128;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const loginBuckets = new Map();
+
+function id(prefix) {
+  return `${prefix}_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+}
+
+function normalizeEmail(value) {
+  return String(value || "")
+    .trim()
+    .toLowerCase();
+}
+
+function ownerAllowlist() {
+  return (
+    process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST ||
+    process.env.NOVA_GROWTH_ALLOWED_OWNER_EMAILS ||
+    ""
+  )
+    .split(/[,;\s]+/)
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+export function emailIsOwnerAllowlisted(email) {
+  const normalized = normalizeEmail(email);
+  return Boolean(normalized) && ownerAllowlist().includes(normalized);
+}
+
+function assertEmail(email) {
+  const normalized = normalizeEmail(email);
+  if (!normalized || normalized.length > 254 || !EMAIL_RE.test(normalized)) {
+    throw exposeError("invalid_email", 400);
+  }
+  return normalized;
+}
+
+function assertPassword(password) {
+  const value = String(password || "");
+  if (value.length < MIN_PASSWORD_LEN) throw exposeError("password_too_short", 400);
+  if (value.length > MAX_PASSWORD_LEN) throw exposeError("password_too_long", 400);
+  return value;
+}
+
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16);
+  const hash = crypto.scryptSync(password, salt, SCRYPT_KEYLEN, {
+    N: SCRYPT_N,
+    r: SCRYPT_R,
+    p: SCRYPT_P,
+  });
+  return `scrypt$${SCRYPT_N}$${SCRYPT_R}$${SCRYPT_P}$${salt.toString("base64url")}$${hash.toString("base64url")}`;
+}
+
+function verifyPassword(password, stored) {
+  const parts = String(stored || "").split("$");
+  if (parts.length !== 6 || parts[0] !== "scrypt") return false;
+  const n = Number(parts[1]);
+  const r = Number(parts[2]);
+  const p = Number(parts[3]);
+  const salt = Buffer.from(parts[4], "base64url");
+  const expected = Buffer.from(parts[5], "base64url");
+  if (!Number.isFinite(n) || !Number.isFinite(r) || !Number.isFinite(p) || expected.length !== SCRYPT_KEYLEN) {
+    return false;
+  }
+  const actual = crypto.scryptSync(password, salt, expected.length, { N: n, r, p });
+  return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+}
+
+function hashToken(token) {
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+function cookieSecure() {
+  // Published HTTPS hosts run as production. Local HTTP verification must be
+  // able to keep the session cookie without the Secure flag.
+  return process.env.NODE_ENV === "production" && process.env.NOVA_GROWTH_COOKIE_SECURE !== "0";
+}
+
+export function sessionCookieHeader(token, { clear = false } = {}) {
+  const parts = [
+    `${SESSION_COOKIE}=${clear ? "" : token}`,
+    "Path=/",
+    "HttpOnly",
+    "SameSite=Lax",
+    clear ? "Max-Age=0" : `Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`,
+  ];
+  if (cookieSecure()) parts.push("Secure");
+  return parts.join("; ");
+}
+
+function readCookie(request, name) {
+  const header = request?.headers?.get?.("cookie") || "";
+  for (const part of header.split(";")) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const eq = trimmed.indexOf("=");
+    if (eq <= 0) continue;
+    if (trimmed.slice(0, eq) === name) return trimmed.slice(eq + 1);
+  }
+  return "";
+}
+
+function clientKey(request) {
+  const xf = String(request.headers.get("x-forwarded-for") || "")
+    .split(",")[0]
+    .trim();
+  return (xf || request.headers.get("x-real-ip") || "unknown").slice(0, 128);
+}
+
+export function enforceAuthRateLimit(request) {
+  const key = clientKey(request);
+  const now = Date.now();
+  let bucket = loginBuckets.get(key);
+  if (!bucket || bucket.resetAt <= now) {
+    bucket = { count: 0, resetAt: now + 15 * 60_000 };
+    loginBuckets.set(key, bucket);
+  }
+  bucket.count += 1;
+  if (bucket.count > 20) {
+    throw exposeError("rate_limited", 429);
+  }
+}
+
+function orgIdFor(sub) {
+  return `pilot-org-${crypto.createHash("sha256").update(sub).digest("hex").slice(0, 16)}`;
+}
+
+async function provisionPilotAccount({ ownerSub, email, role, businessName }) {
+  const org = orgIdFor(ownerSub);
+  const rows = await sql(
+    `insert into pilot_accounts (owner_sub, org_id, business_name, owner_email, account_role)
+     values ($1,$2,$3,$4,$5)
+     on conflict (owner_sub) do update set
+       owner_email = coalesce(pilot_accounts.owner_email, excluded.owner_email),
+       account_role = excluded.account_role
+     returning *`,
+    [ownerSub, org, businessName, email, role],
+  );
+  for (const kind of ["prospecting", "reply"]) {
+    await sql(
+      `insert into pilot_schedules (org_id, window_kind, enabled, next_due_at)
+       values ($1,$2,true,now())
+       on conflict do nothing`,
+      [org, kind],
+    );
+  }
+  return rows[0];
+}
+
+async function resolveOwnerTenant(email) {
+  const byEmail = await sql(
+    `select * from pilot_accounts
+     where lower(coalesce(owner_email, '')) = $1
+     limit 1`,
+    [email],
+  );
+  if (byEmail[0]) return byEmail[0];
+
+  const ranked = await sql(
+    `select a.*,
+            (select count(*)::int from pilot_leads l
+              where l.org_id=a.org_id and coalesce(l.is_synthetic,false)=false) as genuine
+     from pilot_accounts a
+     where coalesce(a.account_role, 'owner') = 'owner'
+     order by genuine desc, a.created_at asc
+     limit 1`,
+  );
+  if (ranked[0]) {
+    await sql(
+      `update pilot_accounts
+       set owner_email = $2
+       where org_id = $1 and (owner_email is null or owner_email = '')`,
+      [ranked[0].org_id, email],
+    );
+    return { ...ranked[0], owner_email: email };
+  }
+  return null;
+}
+
+function identityFromLogin(row) {
+  return {
+    verified: true,
+    simulated: false,
+    kind: "person",
+    sub: row.owner_sub,
+    email: row.email,
+    emailVerified: true,
+    name: row.email,
+    growth_role: row.role,
+    growth_account_id: row.id,
+    organization_id: row.org_id,
+    auth_source: "growth_session",
+    appVisibility: "public",
+  };
+}
+
+async function createSession(accountId) {
+  const token = crypto.randomBytes(32).toString("base64url");
+  const sessionId = id("ses");
+  const expires = new Date(Date.now() + SESSION_TTL_MS).toISOString();
+  await sql(
+    `insert into growth_sessions (id, account_id, token_hash, expires_at)
+     values ($1,$2,$3,$4)`,
+    [sessionId, accountId, hashToken(token), expires],
+  );
+  return { token, expires_at: expires };
+}
+
+export async function identityFromGrowthSession(request) {
+  const token = readCookie(request, SESSION_COOKIE);
+  if (!token) return null;
+  const rows = await sql(
+    `select s.id as session_id, s.expires_at, a.*
+     from growth_sessions s
+     join growth_login_accounts a on a.id = s.account_id
+     where s.token_hash = $1
+     limit 1`,
+    [hashToken(token)],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  if (new Date(row.expires_at).getTime() <= Date.now()) {
+    await sql(`delete from growth_sessions where id=$1`, [row.session_id]);
+    return null;
+  }
+  return identityFromLogin(row);
+}
+
+export async function publicSession(request) {
+  const identity = await identityFromGrowthSession(request);
+  if (!identity) {
+    return {
+      authenticated: false,
+      role: null,
+      email: null,
+      organization_id: null,
+      stripe_live_authorized: liveBillingAuthorized(),
+    };
+  }
+  return {
+    authenticated: true,
+    role: identity.growth_role,
+    email: identity.email,
+    organization_id: identity.organization_id,
+    stripe_live_authorized: liveBillingAuthorized(),
+  };
+}
+
+export async function registerGrowthAccount({ email, password, businessName, roleHint }) {
+  const normalized = assertEmail(email);
+  const secret = assertPassword(password);
+  const existing = await sql(
+    `select id from growth_login_accounts where lower(email)=$1 limit 1`,
+    [normalized],
+  );
+  if (existing[0]) throw exposeError("account_exists", 409);
+
+  const wantsOwner = emailIsOwnerAllowlisted(normalized);
+  if (roleHint === "owner" && !wantsOwner) {
+    throw exposeError("owner_enrollment_not_authorized", 403);
+  }
+
+  let role = wantsOwner ? "owner" : "customer";
+  let tenant;
+  if (role === "owner") {
+    tenant = await resolveOwnerTenant(normalized);
+    if (!tenant) {
+      if (!enrollmentAuthorizedForNewTenant({ email: normalized })) {
+        throw exposeError("enrollment_not_authorized", 403);
+      }
+      const ownerSub = `growth-owner-${crypto.createHash("sha256").update(normalized).digest("hex").slice(0, 24)}`;
+      tenant = await provisionPilotAccount({
+        ownerSub,
+        email: normalized,
+        role: "owner",
+        businessName: String(businessName || "AMICOR Growth Owner").slice(0, 160),
+      });
+    }
+  } else {
+    const ownerSub = `growth-customer-${crypto.createHash("sha256").update(normalized).digest("hex").slice(0, 24)}`;
+    tenant = await provisionPilotAccount({
+      ownerSub,
+      email: normalized,
+      role: "customer",
+      businessName: String(businessName || "Growth customer").slice(0, 160),
+    });
+  }
+
+  const accountId = id("gla");
+  await sql(
+    `insert into growth_login_accounts (id, email, password_hash, role, org_id, owner_sub)
+     values ($1,$2,$3,$4,$5,$6)`,
+    [accountId, normalized, hashPassword(secret), role, tenant.org_id, tenant.owner_sub],
+  );
+  const session = await createSession(accountId);
+  return {
+    authenticated: true,
+    role,
+    email: normalized,
+    organization_id: tenant.org_id,
+    session,
+    stripe_live_authorized: liveBillingAuthorized(),
+  };
+}
+
+export async function loginGrowthAccount({ email, password }) {
+  const normalized = assertEmail(email);
+  const secret = String(password || "");
+  const rows = await sql(
+    `select * from growth_login_accounts where lower(email)=$1 limit 1`,
+    [normalized],
+  );
+  const row = rows[0];
+  const dummy = hashPassword("invalid-password-placeholder");
+  const ok = row ? verifyPassword(secret, row.password_hash) : verifyPassword(secret, dummy);
+  if (!row || !ok) throw exposeError("invalid_credentials", 401);
+  if (row.role === "owner" && ownerAllowlist().length && !emailIsOwnerAllowlisted(normalized)) {
+    throw exposeError("owner_enrollment_not_authorized", 403);
+  }
+  const session = await createSession(row.id);
+  return {
+    authenticated: true,
+    role: row.role,
+    email: row.email,
+    organization_id: row.org_id,
+    session,
+    stripe_live_authorized: liveBillingAuthorized(),
+  };
+}
+
+export async function logoutGrowthAccount(request) {
+  const token = readCookie(request, SESSION_COOKIE);
+  if (token) {
+    await sql(`delete from growth_sessions where token_hash=$1`, [hashToken(token)]);
+  }
+  return { authenticated: false };
+}
+
+export async function customerWorkspace(identity) {
+  if (identity?.growth_role !== "customer" && identity?.growth_role !== "owner") {
+    throw exposeError("unauthorized", 401);
+  }
+  const org = identity.organization_id;
+  if (!org) throw exposeError("unauthorized", 401);
+  const checkouts = await sql(
+    `select id, offer_id, session_id, status, payment_status, amount_total, stripe_mode, created_at
+     from pilot_checkouts where org_id=$1 order by created_at desc limit 50`,
+    [org],
+  );
+  const paid = checkouts.filter((row) => row.payment_status === "paid");
+  return {
+    role: identity.growth_role,
+    email: identity.email,
+    organization_id: org,
+    stripe_live_authorized: liveBillingAuthorized(),
+    offers: [
+      {
+        offer_id: "growth_website_audit_49",
+        label: "Website Audit",
+        amount_cents: 4900,
+        billing: "one_time",
+      },
+      {
+        offer_id: "growth_monthly_marketing_99",
+        label: "Monthly Marketing",
+        amount_cents: 9900,
+        billing: "month",
+      },
+    ],
+    checkouts,
+    fulfillment: paid.map((row) => ({
+      offer_id: row.offer_id,
+      session_id: row.session_id,
+      status: row.status,
+      payment_status: row.payment_status,
+      amount_total: row.amount_total,
+      stripe_mode: row.stripe_mode,
+    })),
+    automatic_outreach_authorized: false,
+    customer_charged: false,
+  };
+}

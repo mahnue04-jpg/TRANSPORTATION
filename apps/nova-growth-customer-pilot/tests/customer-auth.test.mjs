@@ -1,0 +1,314 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { sql } from "../lib/db.js";
+import { applyWebhook, createCheckout, dashboard } from "../lib/pilot-store.js";
+import {
+  customerWorkspace,
+  identityFromGrowthSession,
+  loginGrowthAccount,
+  logoutGrowthAccount,
+  registerGrowthAccount,
+  SESSION_COOKIE,
+} from "../lib/customer-auth.js";
+
+process.env.CURSOR_APP_ID = process.env.CURSOR_APP_ID || "growth-customer-auth-test";
+process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = "owner.growth@example.invalid";
+delete process.env.NOVA_GROWTH_ALLOW_OPEN_ENROLLMENT;
+delete process.env.STRIPE_SECRET_KEY;
+delete process.env.NOVA_GROWTH_STRIPE_LIVE_AUTHORIZED;
+
+function cookieRequest(path, { method = "GET", body, cookie } = {}) {
+  const headers = { "content-type": "application/json" };
+  if (cookie) headers.cookie = `${SESSION_COOKIE}=${cookie}`;
+  return new Request(`http://127.0.0.1:4310${path}`, {
+    method,
+    headers,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+}
+
+function sessionCookieFrom(response) {
+  const raw = response.headers.get("set-cookie") || "";
+  const match = raw.match(new RegExp(`${SESSION_COOKIE}=([^;]+)`));
+  return match ? match[1] : "";
+}
+
+test("unauthenticated dashboard, checkout, and version stay fail-closed", async () => {
+  const { GET: dashboardGet } = await import("../app/api/dashboard/route.js");
+  const { POST: checkoutPost } = await import("../app/api/checkout/route.js");
+  const { GET: versionGet } = await import("../app/api/version/route.js");
+  const dash = await dashboardGet(cookieRequest("/api/dashboard"));
+  assert.equal(dash.status, 401);
+  assert.equal((await dash.json()).error, "unauthorized");
+  const checkout = await checkoutPost(
+    cookieRequest("/api/checkout", {
+      method: "POST",
+      body: { offer_id: "growth_website_audit_49" },
+    }),
+  );
+  assert.equal(checkout.status, 401);
+  const version = await versionGet(cookieRequest("/api/version"));
+  assert.equal(version.status, 401);
+});
+
+test("customer register/login creates isolated tenant and blocks owner CRM", async () => {
+  const stamp = Date.now();
+  const { POST: register } = await import("../app/api/auth/register/route.js");
+  const { GET: dashboardGet } = await import("../app/api/dashboard/route.js");
+  const { GET: workspaceGet } = await import("../app/api/customer/workspace/route.js");
+  const created = await register(
+    cookieRequest("/api/auth/register", {
+      method: "POST",
+      body: {
+        email: `buyer.a.${stamp}@example.invalid`,
+        password: "correct-horse-battery",
+        business_name: "Buyer A",
+      },
+    }),
+  );
+  assert.equal(created.status, 200);
+  const createdBody = await created.json();
+  assert.equal(createdBody.role, "customer");
+  assert.equal(createdBody.authenticated, true);
+  const cookie = sessionCookieFrom(created);
+  assert.ok(cookie);
+
+  const crm = await dashboardGet(cookieRequest("/api/dashboard", { cookie }));
+  assert.equal(crm.status, 403);
+  assert.equal((await crm.json()).error, "owner_workspace_required");
+
+  const workspace = await workspaceGet(cookieRequest("/api/customer/workspace", { cookie }));
+  assert.equal(workspace.status, 200);
+  const workspaceBody = await workspace.json();
+  assert.equal(workspaceBody.role, "customer");
+  assert.equal(workspaceBody.organization_id, createdBody.organization_id);
+  assert.equal(workspaceBody.automatic_outreach_authorized, false);
+});
+
+test("customer checkout TEST is tenant-scoped, idempotent, and fulfillable", async () => {
+  const stamp = Date.now();
+  const a = await registerGrowthAccount({
+    email: `buyer.iso.a.${stamp}@example.invalid`,
+    password: "correct-horse-battery",
+    businessName: "Iso A",
+  });
+  const b = await registerGrowthAccount({
+    email: `buyer.iso.b.${stamp}@example.invalid`,
+    password: "correct-horse-battery",
+    businessName: "Iso B",
+  });
+  assert.notEqual(a.organization_id, b.organization_id);
+
+  const identityA = {
+    verified: true,
+    sub: `growth-customer-${a.email}`,
+    email: a.email,
+    growth_role: "customer",
+    organization_id: a.organization_id,
+  };
+  const loginA = await sql(`select owner_sub from growth_login_accounts where lower(email)=$1`, [
+    a.email,
+  ]);
+  identityA.sub = loginA[0].owner_sub;
+
+  const checkout = await createCheckout(identityA, {
+    offerId: "growth_website_audit_49",
+    successUrl: "http://127.0.0.1:4310/?checkout=success",
+    cancelUrl: "http://127.0.0.1:4310/?checkout=cancel",
+    livemode: false,
+  });
+  assert.equal(checkout.amount_total, 4900);
+  assert.equal(checkout.stripe_mode, "TEST");
+  assert.equal(checkout.customer_charged, false);
+  assert.match(checkout.session_id, /^cs_test_/);
+
+  const monthly = await createCheckout(identityA, {
+    offerId: "growth_monthly_marketing_99",
+    successUrl: "http://127.0.0.1:4310/?checkout=success",
+    cancelUrl: "http://127.0.0.1:4310/?checkout=cancel",
+    livemode: false,
+  });
+  assert.equal(monthly.amount_total, 9900);
+
+  const paid = await applyWebhook(a.organization_id, {
+    sessionId: checkout.session_id,
+    eventId: `evt_${stamp}`,
+    status: "complete",
+    paymentStatus: "paid",
+  });
+  assert.equal(paid.status, "processed");
+  const dup = await applyWebhook(a.organization_id, {
+    sessionId: checkout.session_id,
+    eventId: `evt_${stamp}`,
+    status: "complete",
+    paymentStatus: "paid",
+  });
+  assert.equal(dup.status, "duplicate");
+
+  const workspaceA = await customerWorkspace({
+    ...identityA,
+    growth_role: "customer",
+  });
+  assert.equal(workspaceA.fulfillment.length, 1);
+  assert.equal(workspaceA.fulfillment[0].session_id, checkout.session_id);
+
+  const loginB = await sql(`select owner_sub from growth_login_accounts where lower(email)=$1`, [
+    b.email,
+  ]);
+  const workspaceB = await customerWorkspace({
+    verified: true,
+    sub: loginB[0].owner_sub,
+    email: b.email,
+    growth_role: "customer",
+    organization_id: b.organization_id,
+  });
+  assert.equal(workspaceB.checkouts.length, 0);
+  assert.equal(workspaceB.fulfillment.length, 0);
+});
+
+test("owner allowlist maps onto existing owner tenant and session survives restart lookup", async () => {
+  const stamp = Date.now();
+  const ownerEmail = `owner.growth.${stamp}@example.invalid`;
+  process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = ownerEmail;
+  const ownerIdentity = {
+    kind: "person",
+    sub: `owner_map_${stamp}`,
+    email: ownerEmail,
+    verified: true,
+  };
+  const ownerDash = await dashboard(ownerIdentity);
+  const registered = await registerGrowthAccount({
+    email: ownerEmail,
+    password: "correct-horse-battery",
+    businessName: "AMICOR Owner",
+  });
+  assert.equal(registered.role, "owner");
+  assert.equal(registered.organization_id, ownerDash.organization_id);
+
+  const login = await loginGrowthAccount({
+    email: ownerEmail,
+    password: "correct-horse-battery",
+  });
+  const request = cookieRequest("/api/auth/session", { cookie: login.session.token });
+  const restored = await identityFromGrowthSession(request);
+  assert.equal(restored.growth_role, "owner");
+  assert.equal(restored.organization_id, ownerDash.organization_id);
+
+  await logoutGrowthAccount(request);
+  const afterLogout = await identityFromGrowthSession(request);
+  assert.equal(afterLogout, null);
+});
+
+test("growth session cookie overrides simulated local owner viewer", async () => {
+  const prevApp = process.env.CURSOR_APP_ID;
+  const prevVercel = process.env.VERCEL;
+  delete process.env.CURSOR_APP_ID;
+  delete process.env.VERCEL;
+  try {
+    const stamp = Date.now();
+    const registered = await registerGrowthAccount({
+      email: `cookie.priority.${stamp}@example.invalid`,
+      password: "correct-horse-battery",
+      businessName: "Cookie Priority",
+    });
+    const { GET: workspaceGet } = await import("../app/api/customer/workspace/route.js");
+    const { GET: dashboardGet } = await import("../app/api/dashboard/route.js");
+    const cookie = registered.session.token;
+    const workspace = await workspaceGet(cookieRequest("/api/customer/workspace", { cookie }));
+    assert.equal(workspace.status, 200);
+    const body = await workspace.json();
+    assert.equal(body.email, registered.email);
+    const crm = await dashboardGet(cookieRequest("/api/dashboard", { cookie }));
+    assert.equal(crm.status, 403);
+  } finally {
+    if (prevApp !== undefined) process.env.CURSOR_APP_ID = prevApp;
+    else delete process.env.CURSOR_APP_ID;
+    if (prevVercel !== undefined) process.env.VERCEL = prevVercel;
+    else delete process.env.VERCEL;
+  }
+});
+
+test("wrong password and non-allowlisted owner registration stay denied", async () => {
+  const stamp = Date.now();
+  await registerGrowthAccount({
+    email: `deny.${stamp}@example.invalid`,
+    password: "correct-horse-battery",
+    businessName: "Deny",
+  });
+  await assert.rejects(
+    () =>
+      loginGrowthAccount({
+        email: `deny.${stamp}@example.invalid`,
+        password: "wrong-password-value",
+      }),
+    /invalid_credentials/,
+  );
+  await assert.rejects(
+    () =>
+      registerGrowthAccount({
+        email: `stranger.${stamp}@example.invalid`,
+        password: "correct-horse-battery",
+        roleHint: "owner",
+      }),
+    /owner_enrollment_not_authorized/,
+  );
+});
+
+test("backup snapshot restore recovers customer checkout rows", async () => {
+  const stamp = Date.now();
+  const account = await registerGrowthAccount({
+    email: `backup.${stamp}@example.invalid`,
+    password: "correct-horse-battery",
+    businessName: "Backup Co",
+  });
+  const login = await sql(`select owner_sub from growth_login_accounts where lower(email)=$1`, [
+    account.email,
+  ]);
+  const identity = {
+    verified: true,
+    sub: login[0].owner_sub,
+    email: account.email,
+    growth_role: "customer",
+    organization_id: account.organization_id,
+  };
+  const checkout = await createCheckout(identity, {
+    offerId: "growth_website_audit_49",
+    livemode: false,
+  });
+  const snapshot = {
+    accounts: await sql(`select * from growth_login_accounts where org_id=$1`, [
+      account.organization_id,
+    ]),
+    checkouts: await sql(`select * from pilot_checkouts where org_id=$1`, [account.organization_id]),
+  };
+  await sql(`delete from pilot_checkouts where org_id=$1`, [account.organization_id]);
+  const missing = await sql(`select id from pilot_checkouts where session_id=$1`, [
+    checkout.session_id,
+  ]);
+  assert.equal(missing.length, 0);
+  for (const row of snapshot.checkouts) {
+    await sql(
+      `insert into pilot_checkouts
+        (id, org_id, offer_id, session_id, status, payment_status, amount_total, simulation_only, stripe_mode, metadata_json)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb)`,
+      [
+        row.id,
+        row.org_id,
+        row.offer_id,
+        row.session_id,
+        row.status,
+        row.payment_status,
+        row.amount_total,
+        row.simulation_only,
+        row.stripe_mode || "TEST",
+        JSON.stringify(row.metadata_json || {}),
+      ],
+    );
+  }
+  const restored = await sql(`select session_id, amount_total from pilot_checkouts where org_id=$1`, [
+    account.organization_id,
+  ]);
+  assert.equal(restored[0].session_id, checkout.session_id);
+  assert.equal(Number(restored[0].amount_total), 4900);
+  assert.equal(snapshot.accounts[0].email, account.email);
+});
