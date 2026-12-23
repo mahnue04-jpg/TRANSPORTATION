@@ -6,6 +6,7 @@ Paid generation stays off. Unsupported durations fail closed at the caller.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -60,6 +61,36 @@ def crystal_review_commercial(duration_seconds: int) -> Path | None:
     else:
         return None
     return path if path and path.is_file() else None
+
+
+def review_commercial_script(duration_seconds: int) -> str:
+    """Caption lines baked into the owner-review Crystal commercial."""
+    if duration_seconds == 30:
+        summary = REPO_ROOT / "commercial" / "crystal-30s" / "deliver" / "compose-summary.json"
+    elif duration_seconds == 60:
+        summary = REPO_ROOT / "commercial" / "crystal-60s" / "deliver" / "compose-summary-60s.json"
+    else:
+        return ""
+    if not summary.is_file():
+        return ""
+    payload = json.loads(summary.read_text(encoding="utf-8"))
+    lines = payload.get("lines") or []
+    return "\n".join(str(row.get("text") or "").strip() for row in lines if str(row.get("text") or "").strip())
+
+
+def _review_script_lines(script: str) -> list[str]:
+    return [re.sub(r"\s+", " ", part).strip() for part in split_customer_script(script, limit=12)]
+
+
+def review_commercial_matches_request(duration_seconds: int, script: str, speech_rate: str) -> bool:
+    """A canned review cut may be delivered only when it matches the requested script and rate."""
+    expected = _review_script_lines(review_commercial_script(duration_seconds))
+    requested = _review_script_lines(script)
+    if not expected or requested != expected:
+        return False
+    return normalize_speech_rate(speech_rate) == "+0%"
+
+
 WAV2LIP_CHECKPOINT = Path(os.environ.get("CRYSTAL_WAV2LIP_CHECKPOINT", "/tmp/wav2lip/Wav2Lip/checkpoints/wav2lip_gan.pth"))
 PRODUCT_PATTERNS = (
     ("personal", re.compile(r"voiceledger pro personal", re.I)),

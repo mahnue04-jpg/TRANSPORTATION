@@ -3948,10 +3948,17 @@ class CreativeStudioService(ShortDramaMixin):
         chosen_rate = normalize_speech_rate(
             speech_rate or (project.metadata or {}).get("narration_rate") or "natural"
         )
-        from app.core.nova.creative_studio.customer_commercial import crystal_review_commercial
+        from app.core.nova.creative_studio.customer_commercial import (
+            crystal_review_commercial,
+            review_commercial_matches_request,
+        )
 
         review_commercial = crystal_review_commercial(seconds)
-        if review_commercial is not None and not existing_asset_engine_available():
+        if (
+            review_commercial is not None
+            and not existing_asset_engine_available()
+            and review_commercial_matches_request(seconds, selected_script, chosen_rate)
+        ):
             return self._deliver_crystal_owner_review(
                 owner_id,
                 project_id,

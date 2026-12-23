@@ -347,18 +347,19 @@ def make_logo_card(size: tuple[int, int]) -> Image.Image:
 
 
 ORDER_PRODUCTS: list[str] | None = None
+ORDER_CLOSE = True
 
 
 def close_start() -> float:
     for name, start, _text in LINES:
         if name == "close":
             return float(start)
-    # Customer orders name lines line1..lineN. Close only when the last line is the site CTA.
+    # Customer orders name lines line1..lineN. The closing scene is the last line
+    # unless the order marks itself as a non-final pass.
     if ORDER_PATH is not None and LINES:
-        last_text = str(LINES[-1][2] or "").lower()
-        if "getamicor.com" in last_text:
-            return float(LINES[-1][1])
-        return 10_000.0
+        if not ORDER_CLOSE:
+            return 10_000.0
+        return float(LINES[-1][1])
     return 24.12
 
 
@@ -427,10 +428,11 @@ def product_for_time(t: float) -> dict[str, str]:
 
 def apply_customer_order() -> None:
     """Optional isolated customer order overrides for script lines and products."""
-    global LINES, ORDER_PRODUCTS, COMPOSITE_VERSION, ORDER_SPOKEN
+    global LINES, ORDER_PRODUCTS, COMPOSITE_VERSION, ORDER_SPOKEN, ORDER_CLOSE
     if ORDER_PATH is None or not ORDER_PATH.exists():
         return
     payload = json.loads(ORDER_PATH.read_text(encoding="utf-8"))
+    ORDER_CLOSE = payload.get("close", True) is not False
     products = payload.get("products")
     if isinstance(products, list) and products:
         cleaned = [str(item) for item in products]
@@ -508,6 +510,15 @@ DURATIONS: dict[str, float] | None = None
 
 def caption_for_time(t: float) -> str:
     assert DURATIONS is not None
+    # Customer and review orders hold each caption until the next line so a
+    # longer product beat does not go blank after the spoken line ends.
+    if ORDER_PATH is not None:
+        active = ""
+        for index, (_name, start, text) in enumerate(LINES):
+            next_start = float(LINES[index + 1][1]) if index + 1 < len(LINES) else 10_000.0
+            if float(start) <= t < next_start:
+                return text
+        return active
     for name, start, text in LINES:
         if start <= t <= start + DURATIONS[name]:
             return text

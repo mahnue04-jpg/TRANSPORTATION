@@ -9,6 +9,36 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 
+def parse_byte_range(header: str | None, file_size: int) -> tuple[int, int] | None | str:
+    """Return (start, end), None for a full response, or 'unsatisfiable'."""
+    if not header:
+        return None
+    text = header.strip()
+    if not text.lower().startswith("bytes="):
+        return None
+    spec = text.split("=", 1)[1].strip()
+    if not spec or "," in spec or "-" not in spec:
+        return "unsatisfiable"
+    start_text, end_text = spec.split("-", 1)
+    if start_text == "" and end_text == "":
+        return "unsatisfiable"
+    if start_text == "":
+        if not end_text.isdigit():
+            return "unsatisfiable"
+        suffix = int(end_text)
+        if suffix <= 0 or file_size <= 0:
+            return "unsatisfiable"
+        start = max(0, file_size - suffix)
+        return start, file_size - 1
+    if not start_text.isdigit() or (end_text and not end_text.isdigit()):
+        return "unsatisfiable"
+    start = int(start_text)
+    end = int(end_text) if end_text else file_size - 1
+    if file_size <= 0 or start >= file_size or start > end:
+        return "unsatisfiable"
+    return start, min(end, file_size - 1)
+
+
 class RangeHandler(SimpleHTTPRequestHandler):
     extensions_map = {
         **SimpleHTTPRequestHandler.extensions_map,
@@ -21,16 +51,13 @@ class RangeHandler(SimpleHTTPRequestHandler):
         if os.path.isdir(path) or not os.path.isfile(path):
             return super().send_head()
         file_size = os.path.getsize(path)
-        range_header = self.headers.get("Range")
-        if not range_header or not range_header.startswith("bytes="):
+        parsed = parse_byte_range(self.headers.get("Range"), file_size)
+        if parsed is None:
             return super().send_head()
-        start_text, _, end_text = range_header[6:].partition("-")
-        start = int(start_text or 0)
-        end = int(end_text) if end_text else file_size - 1
-        end = min(end, file_size - 1)
-        if start > end or start >= file_size:
+        if parsed == "unsatisfiable":
             self.send_error(416, "Requested range not satisfiable")
             return None
+        start, end = parsed
         handle = open(path, "rb")
         handle.seek(start)
         self.range = (start, end)

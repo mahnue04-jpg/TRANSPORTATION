@@ -1,7 +1,7 @@
 {
   "output": "/opt/cursor/artifacts/crystal-60s/deliver/crystal-product-commercial-60s.mp4",
   "duration_seconds": 60.0,
-  "sha256": "5e4d7c11f153710afa99936a2be090e34f99df70d2411aed678baeefa1a6328f",
+  "sha256": "2f39298c33161e4e61d040727ddb52f35d2015819d3e3bf268c04d64acee6f9f",
   "source_motion_sha256": "130d0eaad23bcc81df51a3ac6c7566825bfb2152185e79a5a2ac681c40b876e5",
   "approved_30s_sha256": "727d10f7e884afdb260b29492e352caaa7162a6a3ba0f1e33f0c2250047ff976",
   "paid_generation": false,
@@ -57,7 +57,7 @@
       "spoken": "Explore AH-mih-kor at get AH-mih-kor dot com."
     }
   ],
-  "elapsed_seconds": 256.87,
+  "elapsed_seconds": 250.42,
   "products": [
     "personal",
     "business",

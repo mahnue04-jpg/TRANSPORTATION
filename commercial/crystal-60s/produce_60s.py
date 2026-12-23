@@ -90,9 +90,13 @@ def run(command: list[str], timeout: int = 180) -> None:
 
 def asset_root() -> Path:
     for candidate in SOURCE_CANDIDATES:
-        if candidate and (candidate / "recovered" / "motion-raw.mp4").is_file():
+        if (
+            candidate
+            and (candidate / "recovered" / "motion-raw.mp4").is_file()
+            and (candidate / "screens").is_dir()
+        ):
             return candidate
-    raise SystemExit("recovered Crystal motion is missing")
+    raise SystemExit("recovered Crystal motion and product screens are missing")
 
 
 async def synthesize(text: str, dest: Path) -> None:
@@ -119,7 +123,7 @@ def to_wav(src: Path, dest: Path) -> None:
     )
 
 
-def prepare_pass_root(root: Path, source: Path, lines: list[tuple[str, float, str, str]]) -> Path:
+def prepare_pass_root(root: Path, source: Path, lines: list[tuple[str, float, str, str]], *, close: bool) -> Path:
     saved_mattes = None
     if (root / "mattes").is_dir():
         saved_mattes = WORK / f"{root.name}-mattes"
@@ -149,6 +153,7 @@ def prepare_pass_root(root: Path, source: Path, lines: list[tuple[str, float, st
             {
                 "products": ["personal", "business", "growth", "operations", "work", "studio"],
                 "lines": order_lines,
+                "close": close,
             },
             indent=2,
         ),
@@ -165,7 +170,7 @@ def compose_pass(root: Path, order: Path, work: Path) -> Path:
     env["CRYSTAL30_VOICE"] = str(root / "voice-v5")
     env["CRYSTAL_EXPECTED_FRAMES"] = "721"
     env["CRYSTAL_OUTPUT_NAME"] = "pass-silent-unused.mp4"
-    subprocess.run(["python3", str(COMPOSE), "--skip-final"], check=True, env=env, timeout=1200)
+    subprocess.run(["python3", str(COMPOSE), "--skip-final"], check=True, env=env, timeout=2400)
     silent = work / "composited-silent.mp4"
     if not silent.is_file():
         raise SystemExit(f"compose did not write {silent}")
@@ -215,8 +220,8 @@ def main() -> None:
 
     pass1 = WORK / "pass1"
     pass2 = WORK / "pass2"
-    order1 = prepare_pass_root(pass1, source, first)
-    order2 = prepare_pass_root(pass2, source, second)
+    order1 = prepare_pass_root(pass1, source, first, close=False)
+    order2 = prepare_pass_root(pass2, source, second, close=True)
     for name, _start, _text, spoken in LINES:
         mp3 = WORK / f"{name}-full.mp3"
         wav = WORK / "voice60" / f"{name}.wav"
