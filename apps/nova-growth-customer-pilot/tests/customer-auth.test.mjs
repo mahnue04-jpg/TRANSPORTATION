@@ -427,6 +427,54 @@ test("verified owner setup recovers a preclaimed customer login and drops prior 
   assert.equal(ownerLogin.organization_id, ownerDash.organization_id);
 });
 
+test("owner setup rejects simulated or unverified identity", async () => {
+  const stamp = Date.now();
+  const ownerEmail = `owner.auth.${stamp}@example.invalid`;
+  process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = ownerEmail;
+  await assert.rejects(
+    () =>
+      setupOwnerGrowthAccount({
+        email: ownerEmail,
+        password: "correct-horse-battery",
+        grokIdentity: {
+          verified: true,
+          simulated: true,
+          email: ownerEmail,
+          emailVerified: true,
+        },
+      }),
+    /owner_identity_required/,
+  );
+  await assert.rejects(
+    () =>
+      setupOwnerGrowthAccount({
+        email: ownerEmail,
+        password: "correct-horse-battery",
+        grokIdentity: {
+          verified: true,
+          simulated: false,
+          email: ownerEmail,
+          emailVerified: false,
+        },
+      }),
+    /owner_email_unverified/,
+  );
+  await assert.rejects(
+    () =>
+      setupOwnerGrowthAccount({
+        email: ownerEmail,
+        password: "correct-horse-battery",
+        grokIdentity: {
+          verified: true,
+          simulated: false,
+          email: "other@example.invalid",
+          emailVerified: true,
+        },
+      }),
+    /owner_enrollment_not_authorized/,
+  );
+});
+
 test("LIVE checkout stays fail-closed when live billing is not authorized", async () => {
   const stamp = Date.now();
   const account = await registerGrowthAccount({
@@ -471,6 +519,13 @@ test("customer return and simulated checkout stay recoverable", async () => {
   assert.match(store, /liveSession\.status === "expired"/);
   assert.match(store, /live_stripe_not_authorized/);
   assert.match(store, /uq_pilot_checkouts_live_open_offer/);
+  assert.match(store, /existing\[0\]\.payment_status === "unpaid"/);
+  assert.match(store, /live_checkout_conflict_retry/);
+  const migration = await import("node:fs/promises").then((fs) =>
+    fs.readFile(new URL("../migrations/007_auth_checkout_hardening.sql", import.meta.url), "utf8"),
+  );
+  assert.match(migration, /row_number\(\)/);
+  assert.match(migration, /status in \('open', 'complete'\)/);
   const auth = await import("node:fs/promises").then((fs) =>
     fs.readFile(new URL("../lib/customer-auth.js", import.meta.url), "utf8"),
   );

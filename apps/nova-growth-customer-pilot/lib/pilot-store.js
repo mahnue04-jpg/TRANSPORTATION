@@ -10,6 +10,7 @@ import {
 import {
   createLiveCheckoutSession,
   createTestCheckoutSession,
+  expireLiveCheckoutSession,
   isKnownOffer,
   liveBillingAuthorized,
   OFFER_PRICES,
@@ -2594,7 +2595,9 @@ async function resumeOpenLiveCheckout(identity, account, offerId, sessionId) {
     const expired = await sql(
       `update pilot_checkouts
        set status='expired', payment_status='unpaid'
-       where org_id=$1 and session_id=$2 and status='open' and payment_status <> 'paid'
+       where org_id=$1 and session_id=$2
+         and status in ('open','complete','reconciled')
+         and payment_status <> 'paid'
        returning session_id`,
       [account.org_id, sessionId],
     );
@@ -2610,7 +2613,11 @@ async function resumeOpenLiveCheckout(identity, account, offerId, sessionId) {
       if (again[0]?.payment_status === "paid") {
         throw exposeError("Duplicate LIVE payment blocked for this offer", 409);
       }
-      if (again[0]?.status === "open" && again[0].session_id !== sessionId) {
+      if (
+        again[0] &&
+        again[0].session_id !== sessionId &&
+        again[0].payment_status === "unpaid"
+      ) {
         return resumeOpenLiveCheckout(identity, account, offerId, again[0].session_id);
       }
     }
@@ -2659,7 +2666,7 @@ export async function createCheckout(identity, { offerId, successUrl, cancelUrl,
     if (existing[0] && existing[0].payment_status === "paid") {
       throw exposeError("Duplicate LIVE payment blocked for this offer", 409);
     }
-    if (existing[0] && existing[0].status === "open" && existing[0].payment_status === "unpaid") {
+    if (existing[0] && existing[0].payment_status === "unpaid") {
       const resumed = await resumeOpenLiveCheckout(
         identity,
         account,
@@ -2725,7 +2732,15 @@ export async function createCheckout(identity, { offerId, successUrl, cancelUrl,
          order by created_at desc limit 1`,
         [account.org_id, offerId],
       );
-      if (winner[0]?.status === "open" && winner[0].payment_status === "unpaid") {
+      try {
+        await expireLiveCheckoutSession(session.id);
+      } catch {
+        // The unused Stripe session is left to expire; do not store it.
+      }
+      if (winner[0]?.payment_status === "paid") {
+        throw exposeError("Duplicate LIVE payment blocked for this offer", 409);
+      }
+      if (winner[0]?.payment_status === "unpaid") {
         const resumed = await resumeOpenLiveCheckout(
           identity,
           account,
@@ -2734,6 +2749,7 @@ export async function createCheckout(identity, { offerId, successUrl, cancelUrl,
         );
         if (resumed) return resumed;
       }
+      throw exposeError("live_checkout_conflict_retry", 409);
     }
     throw error;
   }

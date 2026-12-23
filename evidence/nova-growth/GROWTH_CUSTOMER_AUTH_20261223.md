@@ -33,7 +33,7 @@ Grok person identity is accepted only for private/team visibility. Public visibi
 
 ## Local verification
 
-- `npm test`: 87/87 pass, including negative auth, cross-tenant isolation, TEST $49/$99 checkout, webhook idempotency, session restart lookup, session-cookie priority over the simulated local viewer, owner-takeover denial, reserved owner-email registration, preclaimed login recovery, customer schedule isolation, LIVE fail-closed checkout, simulated checkout recovery, expired-row checkout capacity, and backup snapshot restore.
+- `npm test`: 88/88 pass, including negative auth, cross-tenant isolation, TEST $49/$99 checkout, webhook idempotency, session restart lookup, session-cookie priority over the simulated local viewer, owner-takeover denial, reserved owner-email registration, preclaimed login recovery, simulated/unverified owner-setup denial, customer schedule isolation, LIVE fail-closed checkout, simulated checkout recovery, expired-row checkout capacity, and backup snapshot restore.
 - `npm run build`: pass.
 - Local production server: signed-out dashboard/checkout stay fail-closed on the published host. Allowlisted public registration returns `owner_email_reserved`. Customer register 200; customer workspace 200; customer dashboard 403; TEST checkout records unpaid $49 and $99 sessions with `customer_charged:false` and `simulation_only:true`. LIVE checkout returns 403 `live_stripe_not_authorized`.
 - Browser acceptance on the rebuilt local server: signed-out sign-in form; customer register; simulated $49/$99 checkout stays on the workspace and does not open `checkout.stripe.com`; failed `checkout=success` return still loads the customer workspace, keeps the reconcile error and return URL, and offers Retry payment confirmation; sign-out returns to login mode with owner CRM hidden.
@@ -45,8 +45,38 @@ Grok person identity is accepted only for private/team visibility. Public visibi
 
 1. Release STOP: do not merge or publish until Saye and Sherita review.
 2. Live `nova-growth-pilot` still runs the previous public bundle until an authorized publish.
-3. After publish, migrations `006_customer_auth.sql` and `007_auth_checkout_hardening.sql` must apply on the Growth Postgres database.
+3. After publish, migrations `006_customer_auth.sql`, `007_auth_checkout_hardening.sql`, and `008_live_checkout_index_repair.sql` must apply on the Growth Postgres database.
 4. Owner password setup still requires a verified Grok owner identity with a verified email matching the allowlist. Public registration of that email is reserved.
 5. Real Stripe TEST Checkout Session creation still needs the bound TEST secret on the published app; this agent did not rotate or read secret values.
 6. Production rehearsal backup/restore is still blocked on this VM.
 7. No live charges. LIVE checkout stays gated. Automatic outreach stays off.
+
+## Owner authentication verification
+
+- Live published host `nova-growth-pilot` still runs the previous bundle: `GET /api/auth/session` and `POST /api/auth/owner-setup` return 404; unauthenticated dashboard/checkout/version return 401 `missing_header`.
+- Local rebuilt host with `CURSOR_APP_ID` set: unauthenticated owner-setup, dashboard, and checkout return 401 `missing_header`.
+- Allowlisted public registration returns 403 `owner_email_reserved`.
+- Owner setup rejects simulated identity, unverified email, and email mismatch. Verified allowlisted Grok identity is required before privileged registration.
+- Customer sessions remain 403 `owner_workspace_required` on owner CRM APIs.
+
+## Deployment procedure (do not execute while Release STOP is active)
+
+1. Obtain written approval from Saye and Sherita.
+2. Confirm production rehearsal backup/restore evidence, or record an explicit owner waiver.
+3. Confirm exact-head CI on the approved commit.
+4. Keep `NOVA_GROWTH_STRIPE_LIVE_AUTHORIZED` off and automatic outreach off.
+5. Publish the approved Growth commit only. Do not rotate secrets.
+6. Confirm build logs show migrations `006`, `007`, and `008` applied, or `migrate: up to date` after those files are present in `schema_migrations`.
+7. Probe unauthenticated `/api/dashboard`, `/api/checkout`, and `/api/auth/owner-setup` and confirm fail-closed responses.
+8. Register one customer test account on the published host and confirm owner CRM stays hidden.
+9. Complete owner password setup only with a verified Grok owner identity whose email matches the allowlist.
+10. Keep LIVE charges off until a separate owner authorization.
+
+## Rollback procedure
+
+1. Stop further publish attempts.
+2. Republish the previously live Growth bundle. Do not drop `growth_login_accounts`, `growth_sessions`, or checkout tables.
+3. Leave additive migrations in place. Application rollback does not reverse schema.
+4. Confirm unauthenticated checkout remains 401 and the previous public purchase page is restored.
+5. Do not enable LIVE charges or outreach during rollback.
+6. Record the rolled-back SHA and the reason.
