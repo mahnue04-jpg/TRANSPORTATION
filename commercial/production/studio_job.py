@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import secrets
+import subprocess
 import time
 import wave
 from pathlib import Path
@@ -238,7 +241,7 @@ def render_studio_job(
     cache_key = _cache_key(spec)
     cached = cache_root() / cache_key / "commercial.mp4"
     commercial = job_dir / "commercial.mp4"
-    if _copy_valid_cache(cached, commercial):
+    if _copy_valid_cache(cached, commercial, float(spec["duration_seconds"])):
         lap("cache_hit")
         summary = {
             "commercial": str(commercial),
@@ -256,7 +259,7 @@ def render_studio_job(
             "wav2lip_used": False,
             "public_release_approved": False,
             "test_fixture": spec["test_fixture"],
-            "validation": _probe(commercial),
+            "validation": _probe(commercial, float(spec["duration_seconds"])),
         }
         (job_dir / "studio-summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
         return summary
@@ -365,7 +368,7 @@ def render_studio_job(
         "wav2lip_used": False,
         "public_release_approved": False,
         "test_fixture": spec["test_fixture"],
-        "validation": _probe(commercial),
+        "validation": _probe(commercial, float(spec["duration_seconds"])),
     }
     (job_dir / "studio-summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     return summary
@@ -373,26 +376,35 @@ def render_studio_job(
 
 def _publish_cache(source: Path, cached: Path) -> None:
     cached.parent.mkdir(parents=True, exist_ok=True)
-    partial = cached.with_name(f".{cached.name}.{source.stat().st_mtime_ns}.partial")
-    partial.write_bytes(source.read_bytes())
+    token = f"{os.getpid()}.{secrets.token_hex(8)}"
+    partial = cached.with_name(f".{cached.name}.{token}.partial")
+    data = source.read_bytes()
+    partial.write_bytes(data)
     partial.replace(cached)
+    sidecar = cached.with_name("commercial.sha256")
+    hash_partial = sidecar.with_name(f".{sidecar.name}.{token}.partial")
+    hash_partial.write_text(hashlib.sha256(data).hexdigest() + "\n", encoding="utf-8")
+    hash_partial.replace(sidecar)
 
 
-def _copy_valid_cache(cached: Path, commercial: Path) -> bool:
-    if not cached.is_file():
+def _copy_valid_cache(cached: Path, commercial: Path, expected_duration: float) -> bool:
+    sidecar = cached.with_name("commercial.sha256")
+    if not cached.is_file() or not sidecar.is_file():
         return False
-    commercial.write_bytes(cached.read_bytes())
+    data = cached.read_bytes()
+    expected_hash = sidecar.read_text(encoding="utf-8").strip()
+    if not expected_hash or hashlib.sha256(data).hexdigest() != expected_hash:
+        return False
+    commercial.write_bytes(data)
     try:
-        _probe(commercial)
+        _probe(commercial, expected_duration)
     except Exception:
         commercial.unlink(missing_ok=True)
         return False
     return True
 
 
-def _probe(path: Path) -> dict[str, Any]:
-    import subprocess
-
+def _probe(path: Path, expected_duration: float | None = None) -> dict[str, Any]:
     probe = subprocess.check_output(
         ["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type,codec_name", "-of", "json", str(path)],
         text=True,
@@ -403,8 +415,19 @@ def _probe(path: Path) -> dict[str, Any]:
     audio = next((stream for stream in streams if stream.get("codec_type") == "audio"), None)
     if not video or video.get("codec_name") != "h264" or not audio or audio.get("codec_name") != "aac":
         raise ProductionError("studio commercial is not H.264/AAC")
+    duration = float((payload.get("format") or {}).get("duration") or 0)
+    if expected_duration is not None and abs(duration - float(expected_duration)) > 0.35:
+        raise ProductionError("studio commercial duration does not match the job")
+    decoded = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(path), "-f", "null", "-"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if decoded.returncode != 0 or decoded.stderr.strip():
+        raise ProductionError("studio commercial did not decode cleanly")
     return {
-        "duration_seconds": float((payload.get("format") or {}).get("duration") or 0),
+        "duration_seconds": duration,
         "video_codec": "h264",
         "audio_codec": "aac",
     }

@@ -300,6 +300,23 @@ def test_corrupt_cache_is_rebuilt_and_same_job_can_render_concurrently(tmp_path,
     cached = cache_root() / studio_job._cache_key(validate_studio_job(payload)) / "commercial.mp4"
     cached.write_bytes(b"partial-mp4")
     rebuilt = render_studio_job(payload, tmp_path / "rebuilt-cache")
+    short = tmp_path / "short.mp4"
+    import hashlib
+    import subprocess
+
+    subprocess.run(
+        ["ffmpeg", "-y", "-i", str(cached), "-t", "0.6", "-c", "copy", str(short)],
+        check=True,
+        capture_output=True,
+    )
+    cached.write_bytes(short.read_bytes())
+    cached.with_name("commercial.sha256").write_text(
+        hashlib.sha256(short.read_bytes()).hexdigest() + "\n",
+        encoding="utf-8",
+    )
+    duration_rebuilt = render_studio_job(payload, tmp_path / "duration-rebuilt")
+    assert duration_rebuilt["cache_hit"] is False
+    assert abs(duration_rebuilt["validation"]["duration_seconds"] - 2) <= 0.35
     assert rebuilt["cache_hit"] is False
     assert rebuilt["validation"]["video_codec"] == "h264"
     assert rebuilt["sha256"] != ""
