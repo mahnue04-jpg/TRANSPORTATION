@@ -163,6 +163,7 @@ def _capability_block(raw: dict[str, Any]) -> str | None:
 def _offer_opportunity(offer: dict[str, Any]) -> dict[str, Any]:
     offer_id = str(offer.get("offer_id") or "")
     price = int(offer.get("price_cents") or 0)
+    custom_quote = str(offer.get("billing") or "") == "custom_quote" or price <= 0
     score = int(FIRST_CUSTOMER_OFFERS.get(offer_id, 50))
     first_customer = offer_id in {"moneymaker_website_inspection", "growth_website_audit_49"}
     return {
@@ -172,8 +173,8 @@ def _offer_opportunity(offer: dict[str, Any]) -> dict[str, Any]:
         "source": "amicor_existing_offer_catalog",
         "source_url": offer.get("customer_path"),
         "availability": "available_owner_gated",
-        "compensation_disclosed": True,
-        "compensation_cents": price,
+        "compensation_disclosed": not custom_quote,
+        "compensation_cents": None if custom_quote else price,
         "currency": offer.get("currency") or "usd",
         "eligibility": "private_sector_buyer_with_inbound_consent",
         "deadline": None,
@@ -354,6 +355,7 @@ def discover_commercial_opportunities(
         key=lambda row: (
             0 if row.get("first_customer_priority") else 1,
             -int(row.get("qualification_score") or 0),
+            1 if row.get("compensation_cents") in (None, "") else 0,
             int(row.get("compensation_cents") or 0),
         )
     )

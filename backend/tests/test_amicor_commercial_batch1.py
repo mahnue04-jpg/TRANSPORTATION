@@ -91,6 +91,13 @@ def test_indexing_readiness_covers_commercial_pages():
     assert report["ready"] is True, report["issues"]
 
 
+def test_indexing_readiness_reports_missing_website_tree(tmp_path, monkeypatch):
+    monkeypatch.setenv("AMICOR_WEBSITE_ROOT", str(tmp_path / "missing-website"))
+    report = indexing_readiness()
+    assert report["ready"] is False
+    assert "website_tree_missing" in report["issues"]
+
+
 def test_proposal_pipeline_and_teaming_reject_fees(db):
     created = create_opportunity(
         db,
@@ -134,3 +141,12 @@ def test_proposal_pipeline_and_teaming_reject_fees(db):
             title="Pay application fee to join",
         )
     assert "application_fee" in str(fee.value) or getattr(fee.value, "code", "") == "application_fee_rejected"
+    with pytest.raises(Exception) as processing:
+        record_teaming(
+            db,
+            "org-sales",
+            role="teaming",
+            partner_name="Fee Partner",
+            title="Pay processing fee to join the team",
+        )
+    assert getattr(processing.value, "code", "") == "application_fee_rejected"

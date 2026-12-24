@@ -11,12 +11,15 @@ import io
 import ipaddress
 import socket
 from typing import Any
-from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+from urllib.parse import urljoin, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 MAX_HTML_BYTES = 200_000
 MAX_CSV_BYTES = 200_000
 FETCH_TIMEOUT_SECONDS = 8
+MAX_REDIRECTS = 3
+_REDIRECT_CODES = {301, 302, 303, 307, 308}
 
 
 class DeliverableError(Exception):
@@ -31,6 +34,10 @@ def _https_url(url: str) -> str:
     parsed = urlsplit(cleaned)
     if parsed.scheme != "https" or not parsed.hostname:
         raise DeliverableError("A public https URL is required.", code="url_required")
+    if parsed.username or parsed.password:
+        raise DeliverableError("Assessment URLs cannot include credentials.", code="url_forbidden")
+    if parsed.port not in {None, 443}:
+        raise DeliverableError("Assessment URLs must use the default HTTPS port.", code="url_forbidden")
     host = parsed.hostname.lower()
     if host in {"localhost", "127.0.0.1", "::1"} or host.endswith(".local"):
         raise DeliverableError("Local addresses cannot be assessed.", code="url_forbidden")
@@ -40,22 +47,51 @@ def _https_url(url: str) -> str:
         raise DeliverableError("The assessment URL could not be resolved.", code="url_unresolved") from exc
     for info in infos:
         address = ipaddress.ip_address(info[4][0])
-        if address.is_private or address.is_loopback or address.is_link_local or address.is_reserved:
+        if (
+            address.is_private
+            or address.is_loopback
+            or address.is_link_local
+            or address.is_reserved
+            or address.is_multicast
+            or address.is_unspecified
+        ):
             raise DeliverableError("Private network addresses cannot be assessed.", code="url_forbidden")
     return cleaned
 
 
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
+        return None
+
+
 def fetch_public_html(url: str) -> str:
-    target = _https_url(url)
-    request = Request(target, headers={"User-Agent": "AMICOR-Operations-Assessment/1.0"})
-    try:
-        with urlopen(request, timeout=FETCH_TIMEOUT_SECONDS) as response:  # noqa: S310 - public https only after SSRF checks
+    current = _https_url(url)
+    opener = build_opener(_NoRedirect)
+    for _ in range(MAX_REDIRECTS + 1):
+        request = Request(current, headers={"User-Agent": "AMICOR-Operations-Assessment/1.0"})
+        try:
+            response = opener.open(request, timeout=FETCH_TIMEOUT_SECONDS)  # noqa: S310 - each hop is revalidated
+        except HTTPError as exc:
+            if exc.code in _REDIRECT_CODES:
+                location = str(exc.headers.get("Location") or "").strip()
+                if not location:
+                    raise DeliverableError("The public website redirect was incomplete.", code="fetch_failed") from exc
+                current = _https_url(urljoin(current, location))
+                continue
+            raise DeliverableError("The public website could not be fetched.", code="fetch_failed") from exc
+        except DeliverableError:
+            raise
+        except Exception as exc:
+            raise DeliverableError("The public website could not be fetched.", code="fetch_failed") from exc
+        with response:
+            final_url = str(response.geturl() or current)
+            if final_url != current:
+                _https_url(final_url)
             raw = response.read(MAX_HTML_BYTES + 1)
-    except Exception as exc:
-        raise DeliverableError("The public website could not be fetched.", code="fetch_failed") from exc
-    if len(raw) > MAX_HTML_BYTES:
-        raise DeliverableError("Fetched HTML exceeds the inspection size limit.", code="html_too_large")
-    return raw.decode("utf-8", errors="replace")
+        if len(raw) > MAX_HTML_BYTES:
+            raise DeliverableError("Fetched HTML exceeds the inspection size limit.", code="html_too_large")
+        return raw.decode("utf-8", errors="replace")
+    raise DeliverableError("The public website redirected too many times.", code="redirect_limit")
 
 
 def build_website_assessment(inputs: dict[str, Any]) -> dict[str, Any]:
@@ -137,26 +173,42 @@ def build_spreadsheet_reconciliation(inputs: dict[str, Any]) -> dict[str, Any]:
     seen: dict[str, int] = {}
     duplicate_keys: list[str] = []
     missing_values: list[str] = []
+    cleaned_rows: list[dict[str, Any]] = []
+    kept_keys: set[str] = set()
     columns = sorted({column for row in rows for column in row})
     for index, row in enumerate(rows, start=1):
         key = str(row.get(key_field, "")).strip()
         if not key:
             missing_values.append(f"row {index}: missing {key_field}")
+            cleaned_rows.append(dict(row))
         else:
             seen[key] = seen.get(key, 0) + 1
             if seen[key] == 2:
                 duplicate_keys.append(key)
+            if key not in kept_keys:
+                kept_keys.add(key)
+                cleaned_rows.append(dict(row))
         for column in columns:
+            if column == key_field:
+                continue
             value = row.get(column)
             if value is None or str(value).strip() == "":
                 missing_values.append(f"row {index}: missing {column}")
     change_log = []
     if duplicate_keys:
+        removed = len(rows) - len(cleaned_rows)
         change_log.append(f"Identified {len(duplicate_keys)} duplicate keys")
+        change_log.append(f"Removed {removed} duplicate rows and kept the first row for each key")
     if missing_values:
         change_log.append(f"Identified {len(missing_values)} missing values")
     if not change_log:
         change_log.append("No duplicates or missing values found")
+        cleaned_rows = [dict(row) for row in rows]
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=columns, extrasaction="ignore")
+    writer.writeheader()
+    for row in cleaned_rows:
+        writer.writerow({column: row.get(column, "") for column in columns})
     return {
         "kind": "spreadsheet_reconciliation",
         "row_count": len(rows),
@@ -165,7 +217,9 @@ def build_spreadsheet_reconciliation(inputs: dict[str, Any]) -> dict[str, Any]:
         "duplicate_keys": duplicate_keys,
         "missing_values": missing_values,
         "change_log": change_log,
-        "cleaned_row_count": len(rows) - len(duplicate_keys),
+        "cleaned_rows": cleaned_rows,
+        "cleaned_csv": buffer.getvalue(),
+        "cleaned_row_count": len(cleaned_rows),
         "unsupported_financial_conclusions": False,
     }
 

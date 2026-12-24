@@ -25,9 +25,11 @@ from app.core.nova.commercial_revenue.batch2 import (
     record_expense,
 )
 from app.core.nova.commercial_revenue.deliverables import (
+    DeliverableError,
     build_spreadsheet_reconciliation,
     build_website_assessment,
     build_workflow_assessment,
+    fetch_public_html,
 )
 from app.core.nova.commercial_revenue.schema_ensure import ensure_nova_commercial_revenue_schema
 from app.core.nova.moneymaker.db_models import NovaMoneyMakerOrder, NovaMoneyMakerPayment
@@ -224,6 +226,14 @@ def test_deliverable_builders_compute_findings_from_evidence():
     assert website["fabricated_rankings"] is False
     assert sheet["duplicate_keys"] == ["a"]
     assert sheet["missing_values"]
+    assert sheet["cleaned_row_count"] == 2
+    assert [row["id"] for row in sheet["cleaned_rows"]] == ["a", "b"]
+    assert "email" in sheet["cleaned_csv"] and "id" in sheet["cleaned_csv"]
+    assert "one@example.com" in sheet["cleaned_csv"]
+    missing_key = build_spreadsheet_reconciliation(
+        {"key_field": "id", "rows": [{"id": "", "email": "one@example.com"}]}
+    )
+    assert missing_key["missing_values"] == ["row 1: missing id"]
     assert "No owner approval step is described" in workflow["gaps"]
     assert workflow["implementation_included"] is False
 
@@ -425,3 +435,125 @@ def test_http_batch2_owner_routes(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert expense.status_code == 200
     assert finance_after.json()["expenses_cents"] == 250
     assert finance_after.json()["net_cents"] == -250
+
+
+def test_actual_refund_is_not_subtracted_twice(db):
+    _paid_order(db, "ord-live", payment_mode="LIVE")
+    before = financial_report(db, "org-b2")
+    payment = db.query(NovaMoneyMakerPayment).filter(NovaMoneyMakerPayment.order_id == "ord-live").one()
+    payment.status = "refunded"
+    payment.refunded_cents = 2900
+    db.commit()
+    after = financial_report(db, "org-b2")
+    assert before["actual_revenue_cents"] == 2900
+    assert before["net_cents"] == 2900
+    assert after["actual_revenue_cents"] == 0
+    assert after["actual_refunded_cents"] == 2900
+    assert after["net_cents"] == 0
+
+
+def test_commercial_and_work_revenue_expenses_are_both_counted(db):
+    from app.core.nova.work_revenue.models import NovaWorkOpportunity
+    from app.core.nova.work_revenue.schema_ensure import ensure_work_revenue_schema
+
+    ensure_work_revenue_schema(db.get_bind())
+    record_expense(
+        db,
+        "org-b2",
+        amount_cents=400,
+        category="research",
+        evidence_ref="receipt-combined",
+    )
+    db.add(
+        NovaWorkOpportunity(
+            opportunity_id="WR-EXP-1",
+            organization_id="org-b2",
+            owner_user_id="owner-1",
+            company_name="Fictional Expense Co",
+            opportunity_title="Owner recorded expense",
+            expenses=2.5,
+        )
+    )
+    db.commit()
+    finance = financial_report(db, "org-b2")
+    assert finance["commercial_expenses_cents"] == 400
+    assert finance["work_revenue_expenses_cents"] == 250
+    assert finance["expenses_cents"] == 650
+    assert finance["net_cents"] == -650
+    assert finance["expense_source"] == "commercial_and_work_revenue_owner_recorded_expenses"
+
+
+def test_failed_recovery_keeps_delivered_status(db):
+    _paid_order(db, "ord-keep")
+    delivered = fulfill_paid_order(
+        db,
+        "org-b2",
+        "ord-keep",
+        offer_id="proposed_website_assessment_29",
+        inputs={"url": "https://example.com", "html": INCOMPLETE_HTML},
+    )
+    accepted = accept_delivery(db, "org-b2", "ord-keep", accepted=True)
+    with pytest.raises(Batch2Error) as failed:
+        fulfill_paid_order(
+            db,
+            "org-b2",
+            "ord-keep",
+            offer_id="proposed_website_assessment_29",
+            inputs={"url": "https://example.com"},
+            recover=True,
+        )
+    from app.core.nova.commercial_revenue.db_models import NovaCommercialDelivery
+
+    row = db.query(NovaCommercialDelivery).filter(NovaCommercialDelivery.order_id == "ord-keep").one()
+    assert delivered["status"] == "delivered"
+    assert accepted["customer_accepted"] is True
+    assert failed.value.code == "html_or_findings_required"
+    assert row.status == "delivered"
+    assert row.customer_accepted is True
+
+
+def test_recovery_retry_limit_applies_without_recover_flag(db):
+    _paid_order(db, "ord-limit")
+    for _ in range(3):
+        with pytest.raises(Batch2Error):
+            fulfill_paid_order(
+                db,
+                "org-b2",
+                "ord-limit",
+                offer_id="proposed_website_assessment_29",
+                inputs={"url": "https://example.com"},
+            )
+    with pytest.raises(Batch2Error) as limited:
+        fulfill_paid_order(
+            db,
+            "org-b2",
+            "ord-limit",
+            offer_id="proposed_website_assessment_29",
+            inputs={"url": "https://example.com", "html": INCOMPLETE_HTML},
+        )
+    assert limited.value.code == "recovery_limit"
+
+
+def test_public_fetch_rejects_private_redirect(monkeypatch: pytest.MonkeyPatch):
+    from email.message import EmailMessage
+    from urllib.error import HTTPError
+
+    class _RedirectingOpener:
+        def open(self, request, timeout=0):
+            headers = EmailMessage()
+            headers["Location"] = "https://127.0.0.1/secret"
+            raise HTTPError(request.full_url, 302, "Found", headers, None)
+
+    monkeypatch.setattr(
+        "app.core.nova.commercial_revenue.deliverables.build_opener",
+        lambda *_args, **_kwargs: _RedirectingOpener(),
+    )
+    monkeypatch.setattr(
+        "app.core.nova.commercial_revenue.deliverables.socket.getaddrinfo",
+        lambda host, port, type=0: [(0, 0, 0, "", ("8.8.8.8", 443))]
+        if host == "example.com"
+        else [(0, 0, 0, "", ("127.0.0.1", 443))],
+    )
+    with pytest.raises(DeliverableError) as blocked:
+        fetch_public_html("https://example.com/start")
+    assert blocked.value.code == "url_forbidden"

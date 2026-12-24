@@ -66,7 +66,13 @@ def test_discovery_lists_required_fields_and_prioritizes_first_customer_offers()
     ):
         assert key in first
     assert result["first_customer_priority"]
-    assert all(row["compensation_cents"] <= 9900 for row in result["accepted"])
+    assert all(
+        row["compensation_cents"] is None or row["compensation_cents"] <= 9900
+        for row in result["accepted"]
+    )
+    custom = next(row for row in result["accepted"] if row["opportunity_id"] == "offer:proposed_custom_quotation")
+    assert custom["compensation_disclosed"] is False
+    assert custom["compensation_cents"] is None
     assert set(DELIVERABLE_CATEGORIES).issubset(set(result["categories"]))
     assert result["accepted"][0]["first_customer_priority"] is True
     assert result["buyer_lead_count"] >= 0

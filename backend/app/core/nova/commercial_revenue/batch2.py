@@ -215,6 +215,13 @@ def validate_deliverable(deliverable: dict[str, Any]) -> dict[str, Any]:
             failures.append("missing_reconciliation_lists")
         if not list(deliverable.get("change_log") or []):
             failures.append("missing_change_log")
+        cleaned_rows = deliverable.get("cleaned_rows")
+        if not isinstance(cleaned_rows, list):
+            failures.append("missing_cleaned_rows")
+        elif int(deliverable.get("cleaned_row_count") or 0) != len(cleaned_rows):
+            failures.append("cleaned_row_count_mismatch")
+        if not str(deliverable.get("cleaned_csv") or "").strip():
+            failures.append("missing_cleaned_csv")
     elif kind == "workflow_assessment":
         if not deliverable.get("steps"):
             failures.append("missing_steps")
@@ -289,6 +296,10 @@ def _persist_recovery(db: Session, existing: NovaCommercialDelivery | None, orga
             updated_at=now,
         )
         db.add(existing)
+    elif existing.status == "delivered":
+        # A failed rebuild must not revoke a completed delivery or its acceptance.
+        existing.recovery_count = int(existing.recovery_count or 0) + 1
+        existing.updated_at = now
     else:
         existing.recovery_count = int(existing.recovery_count or 0) + 1
         existing.status = "recovery_required"
@@ -333,7 +344,8 @@ def fulfill_paid_order(
         payload = _delivery_dict(existing)
         payload["duplicate"] = True
         return payload
-    if recover and existing is not None and int(existing.recovery_count or 0) >= MAX_RECOVERY_ATTEMPTS:
+    retrying = existing is not None and (recover or existing.status != "delivered")
+    if retrying and existing is not None and int(existing.recovery_count or 0) >= MAX_RECOVERY_ATTEMPTS:
         raise Batch2Error("Recovery retry limit reached.", code="recovery_limit")
     kind = DELIVERABLE_BUILDERS.get(offer_id, "research" if offer_id == "research" else "")
     if not kind:
@@ -359,7 +371,7 @@ def fulfill_paid_order(
             assigned_agent="operations",
             quality_json=json.dumps(quality),
             deliverable_json=json.dumps(deliverable),
-            recovery_count=1 if recover else 0,
+            recovery_count=1 if retrying else 0,
             customer_accepted=False,
             created_at=now,
             updated_at=now,
@@ -371,7 +383,7 @@ def fulfill_paid_order(
         existing.assigned_agent = "operations"
         existing.quality_json = json.dumps(quality)
         existing.deliverable_json = json.dumps(deliverable)
-        existing.recovery_count = int(existing.recovery_count or 0) + (1 if recover else 0)
+        existing.recovery_count = int(existing.recovery_count or 0) + (1 if retrying else 0)
         existing.customer_accepted = False
         existing.updated_at = now
     db.commit()
@@ -602,42 +614,52 @@ def past_performance_vault(db: Session, organization_id: str) -> dict[str, Any]:
 def financial_report(db: Session, organization_id: str) -> dict[str, Any]:
     ensure_nova_commercial_revenue_schema(db.get_bind())
     lanes = revenue_lanes(db, organization_id)
-    expenses_cents = 0
-    expense_source = "no_verified_expense_records"
     recorded = (
         db.query(NovaCommercialExpense)
         .filter(NovaCommercialExpense.organization_id == organization_id)
         .all()
     )
-    if recorded:
-        expenses_cents = sum(int(row.amount_cents or 0) for row in recorded)
-        expense_source = "owner_recorded_commercial_expenses"
-    else:
-        try:
-            from app.core.nova.work_revenue.models import NovaWorkOpportunity
+    commercial_expenses_cents = sum(int(row.amount_cents or 0) for row in recorded)
+    work_expenses_cents = 0
+    work_expense_count = 0
+    try:
+        from app.core.nova.work_revenue.models import NovaWorkOpportunity
 
-            rows = (
-                db.query(NovaWorkOpportunity)
-                .filter(NovaWorkOpportunity.organization_id == organization_id)
-                .all()
-            )
-            work_recorded = [row for row in rows if row.expenses]
-            if work_recorded:
-                expenses_cents = sum(int(round(float(row.expenses or 0) * 100)) for row in work_recorded)
-                expense_source = "work_revenue_owner_recorded_expenses"
-        except Exception:
-            expenses_cents = 0
+        rows = (
+            db.query(NovaWorkOpportunity)
+            .filter(NovaWorkOpportunity.organization_id == organization_id)
+            .all()
+        )
+        work_recorded = [row for row in rows if row.expenses]
+        work_expense_count = len(work_recorded)
+        work_expenses_cents = sum(int(round(float(row.expenses or 0) * 100)) for row in work_recorded)
+    except Exception:
+        work_expenses_cents = 0
+        work_expense_count = 0
+    expenses_cents = commercial_expenses_cents + work_expenses_cents
+    if commercial_expenses_cents and work_expenses_cents:
+        expense_source = "commercial_and_work_revenue_owner_recorded_expenses"
+    elif commercial_expenses_cents:
+        expense_source = "owner_recorded_commercial_expenses"
+    elif work_expenses_cents:
+        expense_source = "work_revenue_owner_recorded_expenses"
+    else:
+        expense_source = "no_verified_expense_records"
     actual = int(lanes.get("actual_revenue_cents") or 0)
     refunded = int(lanes.get("actual_refunded_cents") or 0)
-    net = actual - refunded - expenses_cents
+    # actual_revenue_cents already excludes refunded settlements.
+    net = actual - expenses_cents
     return {
         "organization_id": organization_id,
         "fabricated": False,
         "actual_revenue_cents": actual,
         "actual_refunded_cents": refunded,
+        "refunds_excluded_from_actual_revenue": True,
         "expenses_cents": expenses_cents,
+        "commercial_expenses_cents": commercial_expenses_cents,
+        "work_revenue_expenses_cents": work_expenses_cents,
         "expense_source": expense_source,
-        "expense_count": len(recorded),
+        "expense_count": len(recorded) + work_expense_count,
         "net_cents": net,
         "test_revenue_cents": lanes.get("test_revenue_cents", 0),
         "simulated_revenue_cents": lanes.get("simulated_revenue_cents", 0),

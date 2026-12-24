@@ -18,6 +18,7 @@ from app.core.nova.commercial_revenue.db_models import (
     NovaCommercialProposal,
     NovaCommercialTeaming,
 )
+from app.core.nova.commercial_revenue.market_discovery import REJECT_TOKENS
 from app.core.nova.commercial_revenue.pipeline import STAGES, PipelineError, list_pipeline
 from app.core.nova.commercial_revenue.schema_ensure import ensure_nova_commercial_revenue_schema
 from app.core.nova.commercial_revenue.service_catalog import SERVICE_DETAILS
@@ -169,7 +170,7 @@ def record_teaming(
     if cleaned_role not in TEAMING_ROLES:
         raise PipelineError("Teaming role must be prime, subcontractor, or teaming.", code="teaming_role_invalid")
     blob = f"{title} {notes} {partner_name}".lower()
-    if any(token in blob for token in ("application fee", "pay to apply", "upfront fee")):
+    if any(token in blob for token in REJECT_TOKENS):
         raise PipelineError("Application-fee opportunities are rejected.", code="application_fee_rejected")
     row = NovaCommercialTeaming(
         id=_id("ctm"),

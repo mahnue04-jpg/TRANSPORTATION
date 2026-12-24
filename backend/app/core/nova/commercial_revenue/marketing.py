@@ -5,6 +5,7 @@ Does not publish, post, or contact customers.
 
 from __future__ import annotations
 
+import os
 import re
 import uuid
 from datetime import datetime, timezone
@@ -31,7 +32,29 @@ ALLOWED_SOURCES = {
     "referral",
     "direct",
 }
-WEBSITE_ROOT = Path(__file__).resolve().parents[5] / "website"
+def website_root() -> Path:
+    """Find the public website tree in repo, backend-sibling, or packaged layouts."""
+    override = str(os.getenv("AMICOR_WEBSITE_ROOT") or "").strip()
+    if override:
+        return Path(override).resolve()
+    here = Path(__file__).resolve()
+    candidates: list[Path] = []
+    for parent in here.parents:
+        candidates.append(parent / "website")
+    candidates.append(Path.cwd() / "website")
+    candidates.append(Path.cwd().parent / "website")
+    seen: set[Path] = set()
+    for candidate in candidates:
+        resolved = candidate.resolve()
+        if resolved in seen:
+            continue
+        seen.add(resolved)
+        if (resolved / "sitemap.xml").is_file() and (resolved / "robots.txt").is_file():
+            return resolved
+    return here.parents[min(5, len(here.parents) - 1)] / "website"
+
+
+WEBSITE_ROOT = website_root()
 COMMERCIAL_ROUTES = (
     "/commercial-services/",
     "/website-assessment/",
@@ -119,19 +142,22 @@ def marketing_performance(db: Session, organization_id: str) -> dict[str, Any]:
 
 
 def indexing_readiness() -> dict[str, Any]:
-    sitemap_path = WEBSITE_ROOT / "sitemap.xml"
-    robots_path = WEBSITE_ROOT / "robots.txt"
+    site_root = website_root()
+    sitemap_path = site_root / "sitemap.xml"
+    robots_path = site_root / "robots.txt"
     issues: list[str] = []
     pages = []
     sitemap_locs: list[str] = []
+    if not site_root.is_dir() or not sitemap_path.is_file() or not robots_path.is_file():
+        issues.append("website_tree_missing")
     if not sitemap_path.is_file():
         issues.append("sitemap_missing")
     else:
         try:
-            root = ElementTree.parse(sitemap_path).getroot()
+            sitemap_root = ElementTree.parse(sitemap_path).getroot()
             sitemap_locs = [
                 (node.text or "").strip()
-                for node in root.iter()
+                for node in sitemap_root.iter()
                 if str(node.tag).endswith("loc")
             ]
         except ElementTree.ParseError:
@@ -141,7 +167,7 @@ def indexing_readiness() -> dict[str, Any]:
         issues.append("robots_sitemap_missing")
     for route in COMMERCIAL_ROUTES:
         loc = f"https://getamicor.com{route}"
-        page = WEBSITE_ROOT / route.strip("/") / "index.html"
+        page = site_root / route.strip("/") / "index.html"
         html = page.read_text(encoding="utf-8") if page.is_file() else ""
         title = re.search(r"<title>(.*?)</title>", html, re.I | re.S)
         description = re.search(r'<meta name="description" content="([^"]+)"', html)
@@ -170,6 +196,7 @@ def indexing_readiness() -> dict[str, Any]:
         "indexing_submitted": False,
         "robots_ok": "robots_sitemap_missing" not in issues,
         "sitemap_url_count": len(sitemap_locs),
+        "website_root": str(site_root),
         "pages": pages,
         "issues": issues,
         "ready": not issues,
