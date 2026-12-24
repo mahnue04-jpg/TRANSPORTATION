@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import shutil
 import subprocess
 import sys
 import threading
@@ -97,13 +98,18 @@ def _execute_studio_production(
     timeout_seconds: float | None,
 ) -> dict[str, Any]:
     timeout = float(timeout_seconds or os.environ.get("AMICOR_STUDIO_WORKER_TIMEOUT", "900"))
-    root = _worker_root()
+    parent = _worker_root()
+    parent.mkdir(parents=True, exist_ok=True)
+    root = parent / secrets.token_hex(8)
     root.mkdir(parents=True, exist_ok=True)
     token = os.environ.get("INDEPENDENT_WORKER_TOKEN", "").strip() or secrets.token_hex(16)
+    worker_id = "studio-" + secrets.token_hex(4)
     previous_token = os.environ.get("INDEPENDENT_WORKER_TOKEN")
     os.environ["INDEPENDENT_WORKER_TOKEN"] = token
     server = None
     worker: subprocess.Popen[str] | None = None
+    job_id = ""
+    base = ""
     log_path = root / "worker.log"
     try:
         server = serve(root, host="127.0.0.1", port=0)
@@ -115,6 +121,7 @@ def _execute_studio_production(
         env["INDEPENDENT_WORKER_TOKEN"] = token
         env["INDEPENDENT_WORKER_ROOT"] = str(root)
         env["INDEPENDENT_WORKER_URL"] = base
+        env["INDEPENDENT_WORKER_ID"] = worker_id
         env["PYTHONPATH"] = str(repo_root()) + os.pathsep + env.get("PYTHONPATH", "")
         with log_path.open("w", encoding="utf-8") as log_handle:
             worker = subprocess.Popen(
@@ -171,6 +178,13 @@ def _execute_studio_production(
         summary["execution"] = "independent_worker"
         summary["artifact"] = bytes(artifact)
         return summary
+    except Exception:
+        if job_id and base:
+            try:
+                _request(base + f"/jobs/{job_id}/cancel", token, tenant_id, method="POST", payload={})
+            except Exception:
+                pass
+        raise
     finally:
         if worker is not None and worker.poll() is None:
             worker.terminate()
@@ -184,3 +198,4 @@ def _execute_studio_production(
             os.environ.pop("INDEPENDENT_WORKER_TOKEN", None)
         else:
             os.environ["INDEPENDENT_WORKER_TOKEN"] = previous_token
+        shutil.rmtree(root, ignore_errors=True)

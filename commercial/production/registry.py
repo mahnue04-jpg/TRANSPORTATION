@@ -87,10 +87,16 @@ def write_asset(record: dict[str, Any], media: Path) -> dict[str, Any]:
     target = folder / media.name
     target.write_bytes(media.read_bytes())
     companion = media.with_suffix(media.suffix + ".json")
+    registered_companion = folder / companion.name
+    alternate_companion = folder / (target.name + ".json")
     config_sha256 = ""
     if companion.is_file():
-        (folder / companion.name).write_bytes(companion.read_bytes())
-        config_sha256 = sha256_file(folder / companion.name)
+        registered_companion.write_bytes(companion.read_bytes())
+        config_sha256 = sha256_file(registered_companion)
+    else:
+        for stale in (registered_companion, alternate_companion):
+            if stale.is_file() and stale.name != "asset.json":
+                stale.unlink()
     saved = {
         "id": asset_id,
         "tenant_id": tenant_id,
@@ -123,10 +129,16 @@ def load_asset(tenant_id: str, kind: str, asset_id: str) -> dict[str, Any]:
     if sha256_file(media) != record.get("sha256"):
         raise RegistryError(f"{kind} media hash does not match the registry")
     companion = media.with_suffix(media.suffix + ".json")
+    alternate_companion = media.with_name(media.name + ".json")
     expected_config = str(record.get("config_sha256") or "")
+    present_companion = companion if companion.is_file() else alternate_companion if alternate_companion.is_file() else None
     if expected_config:
-        if not companion.is_file() or sha256_file(companion) != expected_config:
+        if present_companion is None or sha256_file(present_companion) != expected_config:
             raise RegistryError(f"{kind} config hash does not match the registry")
+    elif present_companion is not None:
+        raise RegistryError(f"{kind} config is present but was not registered")
+    elif kind == "voice" and media.suffix.lower() == ".onnx":
+        raise RegistryError("voice config is missing")
     record["path"] = str(media)
     return record
 

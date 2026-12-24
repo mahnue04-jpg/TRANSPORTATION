@@ -1766,11 +1766,8 @@
         }
         showBanner("Submitting studio production from registered assets. No paid provider is charged.", true);
         if ($("owner-preview-status")) $("owner-preview-status").textContent = "Submitting studio production from registered assets.";
-        var duration = Number(($("project-duration") && $("project-duration").value) || 0);
-        if ([15, 30, 60].indexOf(duration) < 0) {
-          var activeRow = projectRowsCache.find(function (row) { return row.id === projectId; }) || null;
-          duration = Number(activeRow && activeRow.duration_target);
-        }
+        var detail = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId));
+        var duration = Number(detail && detail.project && detail.project.duration_target);
         if ([15, 30, 60].indexOf(duration) < 0) {
           showBanner("Choose a 15, 30, or 60 second project before studio production.", false);
           if ($("owner-preview-status")) $("owner-preview-status").textContent = "Choose a 15, 30, or 60 second project before studio production.";

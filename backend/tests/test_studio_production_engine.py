@@ -202,6 +202,90 @@ def test_voice_config_changes_the_cache_key_and_wrong_piper_is_rejected(tmp_path
         raise AssertionError("registered voice synthesized with the wrong Piper version")
     except ProductionError as exc:
         assert "1.9.2" in str(exc)
+    config.unlink()
+    write_asset(
+        {
+            "tenant_id": "tenant-a",
+            "kind": "voice",
+            "id": "voice-model",
+            "rights": "test-fixture",
+            "owner_approval": True,
+            "source": "local-test-fixture",
+            "license": "test-only",
+        },
+        model,
+    )
+    assert not registered_config.is_file()
+    try:
+        validate_studio_job(payload)
+        raise AssertionError("voice without a registered config was accepted")
+    except Exception as exc:
+        assert "config is missing" in str(exc)
+
+
+def test_abandoned_worker_job_does_not_block_the_next_dispatch(tmp_path, monkeypatch):
+    from commercial.independent_worker.customer_dispatch import execute_studio_production
+    from commercial.independent_worker.store import JobStore
+    from commercial.production.registry import jobs_root
+
+    _seed(tmp_path, monkeypatch)
+    stale_root = jobs_root() / "worker"
+    stale = JobStore(stale_root)
+    stale.create(
+        tenant_id="tenant-b",
+        kind="studio_production",
+        payload=_job("tenant-b", "presenter-red", "Meet AMICOR.", "ledger-card"),
+        idempotency_key="abandoned",
+    )
+    produced = execute_studio_production(
+        _job("tenant-a", "presenter-blue", "Meet AMICOR.", "ledger-card"),
+        tenant_id="tenant-a",
+        idempotency_key="fresh-dispatch",
+    )
+    assert produced["execution"] == "independent_worker"
+    assert produced["presenter_id"] == "presenter-blue"
+    leftover = stale.find_idempotent("tenant-b", "abandoned")
+    assert leftover is not None and leftover["status"] == "queued"
+
+
+def test_two_processes_can_dispatch_studio_jobs_together(tmp_path, monkeypatch):
+    import multiprocessing
+
+    _seed(tmp_path, monkeypatch)
+    registry = str(tmp_path / "registry")
+    cache = str(tmp_path / "cache")
+    jobs = str(tmp_path / "jobs")
+
+    def _run(presenter: str, key: str, queue) -> None:
+        import os
+
+        os.environ["AMICOR_STUDIO_REGISTRY"] = registry
+        os.environ["AMICOR_STUDIO_CACHE"] = cache
+        os.environ["AMICOR_STUDIO_JOBS"] = jobs
+        from commercial.independent_worker.customer_dispatch import execute_studio_production
+
+        produced = execute_studio_production(
+            _job("tenant-a", presenter, "Meet AMICOR.", "ledger-card"),
+            tenant_id="tenant-a",
+            idempotency_key=key,
+        )
+        queue.put((produced["presenter_id"], produced["execution"], produced["sha256"]))
+
+    queue = multiprocessing.Queue()
+    workers = [
+        multiprocessing.Process(target=_run, args=("presenter-red", "proc-red", queue)),
+        multiprocessing.Process(target=_run, args=("presenter-blue", "proc-blue", queue)),
+    ]
+    for worker in workers:
+        worker.start()
+    results = [queue.get(timeout=60) for _ in workers]
+    for worker in workers:
+        worker.join(timeout=10)
+        assert worker.exitcode == 0
+    presenters = {item[0] for item in results}
+    assert presenters == {"presenter-red", "presenter-blue"}
+    assert all(item[1] == "independent_worker" for item in results)
+    assert results[0][2] != results[1][2]
 
 
 def test_crystal_demo_still_rejects_other_presenters():
