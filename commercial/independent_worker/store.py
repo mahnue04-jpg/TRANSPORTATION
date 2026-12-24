@@ -276,10 +276,6 @@ def _lock_store_file(handle) -> None:
         import msvcrt
 
         handle.seek(0)
-        if handle.read(1) == "":
-            handle.write("0")
-            handle.flush()
-        handle.seek(0)
         msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
         return
     import fcntl
