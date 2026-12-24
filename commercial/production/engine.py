@@ -52,14 +52,14 @@ class ProductionError(RuntimeError):
     pass
 
 
-def split_script(script: str) -> list[str]:
+def split_script(script: str, *, max_lines: int = 8) -> list[str]:
     lines = [part.strip() for part in str(script or "").replace("\r", "\n").split("\n") if part.strip()]
     if len(lines) <= 1:
         lines = [part.strip() for part in re.split(r"(?<=[.!?])\s+", str(script or "").strip()) if part.strip()]
     if not lines:
         raise ProductionError("approved script is required")
-    if len(lines) > 8:
-        raise ProductionError("30-second production supports at most 8 script lines")
+    if len(lines) > max_lines:
+        raise ProductionError(f"production supports at most {max_lines} script lines")
     return lines
 
 

@@ -17,9 +17,13 @@ SUPPORTED_PRODUCTS = {"personal", "business", "growth", "operations", "work", "s
 # Honest capability matrix. Only existing-asset 30s presenter production is
 # enabled in this isolated runner.
 CAPABILITIES = {
+    "studio_production": {
+        "supported": True,
+        "reason": "General production uses registered tenant assets. Uncleared rights fail closed.",
+    },
     "existing_asset_commercial_30s": {
         "supported": True,
-        "reason": "Existing Crystal footage. Commercial narration and lip sync stay closed until rights are cleared.",
+        "reason": "Crystal demo adapter only. Commercial narration and lip sync stay closed until rights are cleared.",
     },
     "commercial_60s": {
         "supported": False,
@@ -95,6 +99,15 @@ def validate_job_spec(payload: dict[str, Any]) -> dict[str, Any]:
         raise JobSpecError(capability["reason"])
     if payload.get("paid_generation") is True:
         raise JobSpecError(CAPABILITIES["paid_generation"]["reason"])
+    if kind == "studio_production":
+        from commercial.production.engine import ProductionError
+        from commercial.production.registry import RegistryError
+        from commercial.production.studio_job import validate_studio_job
+
+        try:
+            return validate_studio_job(payload)
+        except (ProductionError, RegistryError) as exc:
+            raise JobSpecError(str(exc)) from exc
     duration = int(payload.get("duration_seconds", 30))
     if duration != 30:
         raise JobSpecError("only 30-second existing-asset jobs are enabled")

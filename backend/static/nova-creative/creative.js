@@ -654,7 +654,9 @@
   async function api(path, options) {
     options = options || {};
     var isLogin = path === "/api/auth/login";
-    var headers = Object.assign({ "Content-Type": "application/json" }, options.headers || {});
+    var headers = Object.assign({}, options.headers || {});
+    var formBody = typeof FormData !== "undefined" && options.body instanceof FormData;
+    if (!formBody && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
     var res;
     try {
       var shared = (typeof window !== "undefined" && window.AmiCorSession) ? window.AmiCorSession : null;
@@ -1747,10 +1749,88 @@
       return runWalkingRender(
         "/assemble/walking-commercial",
         walkingCommercialButton,
-        "Rendering the 30s commercial from the saved customer script. No paid provider is charged.",
-        "30s commercial is ready to review and download.",
+        "Rendering the 30s presenter preview. No paid provider is charged.",
+        "30s presenter preview is ready for owner review. Preview only.",
         { duration_seconds: 30, speech_rate: (($("narration-speed") && $("narration-speed").value) || "natural") }
       );
+    });
+  }
+  var registerStudioAssetButton = $("register-studio-asset");
+  if (registerStudioAssetButton) {
+    registerStudioAssetButton.addEventListener("click", async function () {
+      registerStudioAssetButton.disabled = true;
+      try {
+        var fileInput = $("studio-asset-file");
+        if (!fileInput || !fileInput.files || !fileInput.files[0]) {
+          throw new Error("Choose an asset file before registering.");
+        }
+        var body = new FormData();
+        body.append("kind", ($("studio-asset-kind") && $("studio-asset-kind").value) || "presenter");
+        body.append("asset_id", ($("studio-asset-id") && $("studio-asset-id").value) || "");
+        body.append("rights", "unknown");
+        body.append("source", ($("studio-asset-source") && $("studio-asset-source").value) || "");
+        body.append("license_name", ($("studio-asset-license") && $("studio-asset-license").value) || "");
+        body.append("owner_approval", ($("studio-asset-approval") && $("studio-asset-approval").checked) ? "true" : "false");
+        body.append("motion_capable", ($("studio-asset-motion") && $("studio-asset-motion").checked) ? "true" : "false");
+        body.append("lip_sync_capable", "false");
+        body.append("file", fileInput.files[0]);
+        var configInput = $("studio-asset-config");
+        if (configInput && configInput.files && configInput.files[0]) body.append("config", configInput.files[0]);
+        var saved = await api("/api/nova/creative/studio-assets", { method: "POST", body: body });
+        var message = "Registered " + (saved.kind || "asset") + " " + (saved.id || "") + ". Rights stay uncleared until owner clearance.";
+        if ($("studio-asset-status")) $("studio-asset-status").textContent = message;
+        showBanner(message, true);
+      } catch (error) {
+        var message = (error && error.message) || "Asset registration failed.";
+        if ($("studio-asset-status")) $("studio-asset-status").textContent = message;
+        showBanner(message, false);
+      } finally {
+        registerStudioAssetButton.disabled = false;
+      }
+    });
+  }
+  var studioProductionButton = $("build-studio-production");
+  if (studioProductionButton) {
+    studioProductionButton.addEventListener("click", async function () {
+      studioProductionButton.disabled = true;
+      try {
+        var projectId = await ensureSecondCommercialSelected();
+        if (!projectId) {
+          showBanner("Select a project before studio production.", false);
+          if ($("owner-preview-status")) $("owner-preview-status").textContent = "Select a project before studio production.";
+          return;
+        }
+        showBanner("Submitting studio production from registered assets. No paid provider is charged.", true);
+        if ($("owner-preview-status")) $("owner-preview-status").textContent = "Submitting studio production from registered assets.";
+        var detail = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId));
+        var duration = Number(detail && detail.project && detail.project.duration_target);
+        if ([15, 30, 60].indexOf(duration) < 0) {
+          showBanner("Choose a 15, 30, or 60 second project before studio production.", false);
+          if ($("owner-preview-status")) $("owner-preview-status").textContent = "Choose a 15, 30, or 60 second project before studio production.";
+          return;
+        }
+        var rendered = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/assemble/studio-production", {
+          method: "POST",
+          body: JSON.stringify({
+            duration_seconds: duration,
+            presenter_id: (($("studio-presenter-id") && $("studio-presenter-id").value) || ""),
+            voice_id: (($("studio-voice-id") && $("studio-voice-id").value) || ""),
+            environment_id: (($("studio-environment-id") && $("studio-environment-id").value) || ""),
+            product_ids: ((($("studio-product-ids") && $("studio-product-ids").value) || "").split(",").map(function (item) { return item.trim(); }).filter(Boolean)),
+            speech_rate: (($("narration-speed") && $("narration-speed").value) || "natural")
+          })
+        });
+        renderOutput(rendered);
+        await refreshAssets();
+        showBanner("Studio production render is ready for owner review. Not a public release.", true);
+        if ($("owner-preview-status")) $("owner-preview-status").textContent = "Studio production render is ready for owner review. Not a public release.";
+      } catch (error) {
+        var message = (error && error.message) || "Studio production is not ready.";
+        showBanner(message, false);
+        if ($("owner-preview-status")) $("owner-preview-status").textContent = message;
+      } finally {
+        studioProductionButton.disabled = false;
+      }
     });
   }
   var walkingCommercial15 = $("build-walking-commercial-15s");
