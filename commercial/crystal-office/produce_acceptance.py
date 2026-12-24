@@ -35,10 +35,12 @@ WAV2LIP = Path("/tmp/wav2lip/Wav2Lip")
 FPS = 24
 WIDTH = 720
 HEIGHT = 1280
-SECONDS = 10.0
+SECONDS = 12.0
 FRAMES = int(round(SECONDS * FPS))
 # Crystal is standing and facing the camera from 18 seconds. Earlier frames
 # still show her walking in from the left and looking aside.
+# She looks up at the display from about 20.0s to 23.0s, so spoken lines
+# stay on the facing windows: intro before 20s, product line after 23.2s.
 MOTION_START = 18.0
 LINE_RATES = {
     "intro": "+16%",
@@ -54,13 +56,13 @@ LINES = [
     ("intro", 0.40, "Meet AMICOR.", "Meet Ahmihcore."),
     (
         "personal",
-        1.70,
+        5.25,
         "VoiceLedger Pro Personal tracks income, expenses, and mileage.",
         "VoiceLedger Pro Personal tracks income, expenses, and mileage.",
     ),
     (
         "close",
-        5.70,
+        8.85,
         "Explore AMICOR at getamicor.com.",
         "Explore Ahmihcore at get Ahmihcore dot com.",
     ),
@@ -126,14 +128,7 @@ def office_plate() -> np.ndarray:
     return cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
 
 
-def load_cards() -> dict[str, dict[str, np.ndarray]]:
-    os.environ["CRYSTAL30_ROOT"] = str(WORK / "compose-root")
-    root = WORK / "compose-root"
-    (root / "screens").mkdir(parents=True, exist_ok=True)
-    for screen in SCREENS.glob("*.png"):
-        target = root / "screens" / screen.name
-        if not target.exists():
-            target.write_bytes(screen.read_bytes())
+def load_compose():
     import importlib.util
 
     spec = importlib.util.spec_from_file_location(
@@ -143,6 +138,19 @@ def load_cards() -> dict[str, dict[str, np.ndarray]]:
     compose = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
     spec.loader.exec_module(compose)
+    if compose.DISPLAYS != DISPLAYS:
+        raise SystemExit("office sample displays drifted from the approved commercial layout")
+    return compose
+
+
+def load_cards() -> dict[str, dict[str, np.ndarray]]:
+    os.environ["CRYSTAL30_ROOT"] = str(WORK / "compose-root")
+    root = WORK / "compose-root"
+    (root / "screens").mkdir(parents=True, exist_ok=True)
+    for screen in SCREENS.glob("*.png"):
+        target = root / "screens" / screen.name
+        target.write_bytes(screen.read_bytes())
+    compose = load_compose()
     cards: dict[str, dict[str, np.ndarray]] = {key: {} for key in DISPLAYS}
     for key, (x0, y0, x1, y1) in DISPLAYS.items():
         size = (x1 - x0, y1 - y0)
@@ -177,9 +185,9 @@ def logo_card(size: tuple[int, int]) -> Image.Image:
 
 
 def products_for_time(t: float) -> dict[str, str]:
-    if t >= 5.55:
+    if t >= 8.70:
         return {"A": "logo", "B": "logo", "C": "logo"}
-    if t >= 1.70:
+    if t >= 2.20:
         return {"A": "personal", "B": "business", "C": "personal"}
     return {"A": "personal", "B": "business", "C": "growth"}
 
@@ -198,23 +206,32 @@ def matte_frame(session, frame_bgr: np.ndarray) -> np.ndarray:
     return alpha
 
 
-def composite(plate: np.ndarray, frame: np.ndarray, alpha: np.ndarray, cards, t: float) -> np.ndarray:
+def composite(
+    compose,
+    plate: np.ndarray,
+    frame: np.ndarray,
+    alpha: np.ndarray,
+    cards,
+    t: float,
+    scale: float,
+    dx: int,
+) -> np.ndarray:
     canvas = plate.copy()
     assignment = products_for_time(t)
     for key in DISPLAYS:
         draw_monitor(canvas, key, cards[key][assignment[key]])
+    placed, shifted = compose.paste_placed(canvas, frame, alpha, scale, dx)
     # Soft contact shadow so Crystal stands on the office floor.
-    ys, xs = np.where(alpha > 40)
+    ys, xs = np.where(shifted > 40)
     if len(xs):
         foot_y = int(ys.max())
         foot_x = int(np.median(xs[ys >= foot_y - 8]))
-        shadow = canvas.copy()
+        shadow = placed.copy()
         cv2.ellipse(shadow, (foot_x, min(HEIGHT - 8, foot_y + 4)), (78, 12), 0, 0, 360, (150, 138, 120), -1)
-        canvas = cv2.addWeighted(shadow, 0.28, canvas, 0.72, 0)
-    weight = cv2.GaussianBlur(alpha, (3, 3), 0).astype(np.float32) / 255.0
-    weight = weight[:, :, None]
-    blended = frame.astype(np.float32) * weight + canvas.astype(np.float32) * (1.0 - weight)
-    return np.clip(blended, 0, 255).astype(np.uint8)
+        placed = cv2.addWeighted(shadow, 0.18, placed, 0.82, 0)
+        # Keep the shadow behind Crystal. Re-paste her over the darkened floor.
+        placed, _shifted = compose.paste_placed(placed, frame, alpha, scale, dx)
+    return placed
 
 
 def read_motion(limit: int) -> list[np.ndarray]:
@@ -315,15 +332,22 @@ def build_narration(path: Path) -> dict:
         "spoken_words": spoken_words,
         "voiced_seconds": round(voiced, 3),
         "spoken_wpm": round(spoken_words / voiced * 60, 1),
-        "pronunciation_source": "Ahmihcore; delivered lines checked by listening against father and apple",
+        "pronunciation_source": "Narration was synthesized as Ahmihcore. Owner listening is still required to confirm AH-mih-kor and getamicor.com.",
     }
 
 
-def caption_for_time(t: float) -> str:
+def caption_for_time(t: float, speech: dict | None = None) -> str:
+    windows = []
+    if speech:
+        for line in speech["lines"]:
+            windows.append((line["start"], line["start"] + line["seconds"] + 0.18, line["caption"]))
+    else:
+        for index, (_name, start, caption, _spoken) in enumerate(LINES):
+            end = LINES[index + 1][1] if index + 1 < len(LINES) else SECONDS
+            windows.append((start, end, caption))
     active = ""
-    for index, (_name, start, caption, _spoken) in enumerate(LINES):
-        next_start = LINES[index + 1][1] if index + 1 < len(LINES) else SECONDS + 1
-        if start <= t < next_start:
+    for start, end, caption in windows:
+        if start <= t < end:
             active = caption
     return active
 
@@ -418,6 +442,9 @@ def lipsync(video: Path, audio: Path, dest: Path) -> None:
         ],
         check=True,
     )
+    # Wav2Lip reuses temp/face_boxes.npz when it exists. A cache from the
+    # 720x1280 commercial would mouth the wrong region on this 1080x1920 clip.
+    (WAV2LIP / "temp" / "face_boxes.npz").unlink(missing_ok=True)
     subprocess.run(
         [
             "python3",
@@ -473,12 +500,20 @@ def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     plate = office_plate()
     cv2.imwrite(str(WORK / "office-plate.png"), plate)
+    os.environ["CRYSTAL30_ROOT"] = str(WORK / "compose-root")
+    compose = load_compose()
     cards = load_cards()
     source = read_motion(FRAMES)
     matte_dir = WORK / "mattes"
     matte_dir.mkdir(parents=True, exist_ok=True)
+    stamp = f"{MOTION_SHA}:{MOTION_START:.3f}:{FRAMES}"
+    stamp_path = matte_dir / "stamp.txt"
+    if not stamp_path.exists() or stamp_path.read_text(encoding="utf-8").strip() != stamp:
+        for stale in matte_dir.glob("frame-*.png"):
+            stale.unlink()
+        stamp_path.write_text(stamp + "\n", encoding="utf-8")
     session = None
-    composed = []
+    mattes = []
     for index, frame in enumerate(source):
         matte_path = matte_dir / f"frame-{index:03d}.png"
         if matte_path.exists():
@@ -490,9 +525,21 @@ def main() -> None:
                 session = new_session("u2net_human_seg")
             alpha = matte_frame(session, frame)
             cv2.imwrite(str(matte_path), alpha)
-        composed.append(composite(plate, frame, alpha, cards, index / FPS))
+        mattes.append(alpha)
         if index % 24 == 0:
-            print(f"composite {index}/{FRAMES}", flush=True)
+            print(f"matte {index}/{FRAMES}", flush=True)
+    # Keep Crystal at her original size and position. Clearing the pointing
+    # hand would shrink her to about 78 percent and lift her off the floor.
+    # The hand passes in front of the lower Personal card; the product title stays readable.
+    placements = [(1.0, 0) for _frame in source]
+    composed = []
+    overlap_frames = 0
+    for index, (frame, alpha, (scale, dx)) in enumerate(zip(source, mattes, placements)):
+        composed.append(composite(compose, plate, frame, alpha, cards, index / FPS, scale, dx))
+        if compose.display_overlap(alpha, 0):
+            overlap_frames += 1
+        if index % 24 == 0:
+            print(f"composite {index}/{FRAMES} scale={scale:.2f} dx={dx}", flush=True)
     silent = WORK / "office-silent.mp4"
     write_video(composed, silent)
     narration = WORK / "narration.wav"
@@ -508,7 +555,7 @@ def main() -> None:
             break
         if frame.shape[1] != WIDTH or frame.shape[0] != HEIGHT:
             frame = cv2.resize(frame, (WIDTH, HEIGHT))
-        finished.append(draw_caption(frame, caption_for_time(index / FPS)))
+        finished.append(draw_caption(frame, caption_for_time(index / FPS, speech)))
         index += 1
     capture.release()
     if not finished:
@@ -557,6 +604,13 @@ def main() -> None:
         "presenter": "Crystal, original appearance and navy professional attire",
         "motion_start_seconds": MOTION_START,
         "logo": "assets/branding/amicor-official-source.png on a light card",
+        "placement": {
+            "shift_min": min(dx for _scale, dx in placements),
+            "shift_max": max(dx for _scale, dx in placements),
+            "scale_min": min(scale for scale, _dx in placements),
+            "display_overlap_frames": overlap_frames,
+            "note": "Crystal stays at original scale. Her pointing hand passes in front of the lower Personal card.",
+        },
     }
     (OUT_DIR / "crystal-office-acceptance.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     repo_deliver = REPO / "commercial/crystal-office/deliver"

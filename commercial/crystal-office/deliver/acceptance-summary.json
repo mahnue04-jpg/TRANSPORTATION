@@ -1,8 +1,8 @@
 {
   "output": "/opt/cursor/artifacts/crystal-office-acceptance.mp4",
-  "sha256": "586db100cbf7785ea412546fbd8131c3489de3e4106fd7dc568110c086caa616",
-  "seconds": 10.0,
-  "frames": 240,
+  "sha256": "8d15fc01dfdffa5b705569f824fb5bd4cf6a0466f983e312a9a755361b1e7ad8",
+  "seconds": 12.0,
+  "frames": 288,
   "paid_generation": false,
   "masters_preserved": true,
   "release_stop": true,
@@ -23,7 +23,7 @@
       },
       {
         "name": "personal",
-        "start": 1.7,
+        "start": 5.25,
         "caption": "VoiceLedger Pro Personal tracks income, expenses, and mileage.",
         "spoken": "VoiceLedger Pro Personal tracks income, expenses, and mileage.",
         "seconds": 3.3,
@@ -31,7 +31,7 @@
       },
       {
         "name": "close",
-        "start": 5.7,
+        "start": 8.85,
         "caption": "Explore AMICOR at getamicor.com.",
         "spoken": "Explore Ahmihcore at get Ahmihcore dot com.",
         "seconds": 2.72,
@@ -41,10 +41,17 @@
     "spoken_words": 17,
     "voiced_seconds": 6.8,
     "spoken_wpm": 150.0,
-    "pronunciation_source": "Ahmihcore; delivered lines checked by listening against father and apple"
+    "pronunciation_source": "Narration was synthesized as Ahmihcore. Owner listening is still required to confirm AH-mih-kor and getamicor.com."
   },
   "setting": "bright modern daylight office",
   "presenter": "Crystal, original appearance and navy professional attire",
   "motion_start_seconds": 18.0,
-  "logo": "assets/branding/amicor-official-source.png on a light card"
+  "logo": "assets/branding/amicor-official-source.png on a light card",
+  "placement": {
+    "shift_min": 0,
+    "shift_max": 0,
+    "scale_min": 1.0,
+    "display_overlap_frames": 95,
+    "note": "Crystal stays at original scale. Her pointing hand passes in front of the lower Personal card."
+  }
 }
