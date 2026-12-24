@@ -112,6 +112,36 @@ def process_once(base_url: str, token: str, store: JobStore, worker_id: str = "w
         )
     if job.get("kind") == "production_30s":
         return _render_and_complete(base_url, token, store, worker_id, job, production=True)
+    if job.get("kind") == "studio_production":
+        from commercial.independent_worker.render import render_studio_production_job
+
+        try:
+            rendered = render_studio_production_job(job, store)
+        except Exception as exc:
+            return _request(
+                base_url.rstrip("/") + "/worker/complete",
+                token,
+                method="POST",
+                payload={
+                    "job_id": job["job_id"],
+                    "status": "failed",
+                    "error": str(exc)[:500],
+                    "attempts": job.get("attempts"),
+                },
+                worker_id=worker_id,
+            )
+        return _request(
+            base_url.rstrip("/") + "/worker/complete",
+            token,
+            method="POST",
+            payload={
+                "job_id": job["job_id"],
+                "status": "complete",
+                "artifact_sha256": rendered["sha256"],
+                "attempts": job.get("attempts"),
+            },
+            worker_id=worker_id,
+        )
     if job.get("kind") == "commercial_30s":
         blockers = commercial_blockers()
         if not blockers:

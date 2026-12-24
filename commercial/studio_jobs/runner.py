@@ -22,10 +22,13 @@ import numpy as np
 
 from commercial.studio_jobs.job_spec import CAPABILITIES, JobSpecError, validate_job_spec
 
-REPO = Path("/agent/repos/TRANSPORTATION")
+REPO = Path(__file__).resolve().parents[2]
 PRODUCE = REPO / "commercial/crystal-30s/produce_commercial.py"
-SOURCE_ASSETS = Path("/opt/cursor/artifacts/crystal-30s-continuous")
-JOBS_ROOT = Path(os.environ.get("STUDIO_JOBS_ROOT", "/tmp/studio-jobs"))
+SOURCE_ASSETS = Path(
+    os.environ.get("CRYSTAL30_SOURCE_ASSETS", "").strip()
+    or (REPO / "commercial" / "crystal-assets")
+)
+JOBS_ROOT = Path(os.environ.get("STUDIO_JOBS_ROOT", "").strip() or (Path.home() / ".amicor" / "studio" / "demo-jobs"))
 APPROVED_COMMERCIAL = REPO / "commercial/crystal-30s/deliver/crystal-product-commercial-30s.mp4"
 APPROVED_SHA256 = "727d10f7e884afdb260b29492e352caaa7162a6a3ba0f1e33f0c2250047ff976"
 PRODUCER_MARKER = "produce_commercial.py"
@@ -491,6 +494,8 @@ def sha256(path: Path) -> str:
 
 
 def run_job(job_id: str, spec: dict) -> dict:
+    if str(spec.get("job_kind") or "") == "studio_production":
+        return _run_studio_job(job_id, spec)
     started = time.perf_counter()
     root = job_dir(job_id)
     state = {
@@ -600,6 +605,52 @@ def run_job(job_id: str, spec: dict) -> dict:
             }
         )
     except Exception as error:  # noqa: BLE001
+        status = "cancelled" if str(error) == "cancelled" or cancelled(job_id) else "failed"
+        state.update(
+            {
+                "status": status,
+                "message": str(error),
+                "error": str(error),
+                "elapsed_seconds": round(time.perf_counter() - started, 2),
+            }
+        )
+    save_state(job_id, state)
+    return state
+
+
+def _run_studio_job(job_id: str, spec: dict) -> dict:
+    from commercial.production.engine import ProductionError
+    from commercial.production.studio_job import render_studio_job
+
+    started = time.perf_counter()
+    root = job_dir(job_id)
+    state = {
+        "job_id": job_id,
+        "status": "running",
+        "message": "Running general studio production",
+        "spec": {key: value for key, value in spec.items() if key != "records"},
+        "started_unix": int(time.time()),
+    }
+    save_state(job_id, state)
+    try:
+        if cancelled(job_id):
+            raise JobSpecError("cancelled")
+        produced = render_studio_job(spec, root / "deliver")
+        state.update(
+            {
+                "status": "complete",
+                "message": "Playable studio commercial ready",
+                "elapsed_seconds": round(time.perf_counter() - started, 2),
+                "commercial": produced["commercial"],
+                "commercial_sha256": produced["sha256"],
+                "video_url": f"/jobs/{job_id}/commercial.mp4",
+                "cache_hit": produced.get("cache_hit"),
+                "timings": produced.get("timings"),
+                "crystal_footage_used": False,
+                "public_release_approved": False,
+            }
+        )
+    except (ProductionError, JobSpecError, Exception) as error:  # noqa: BLE001
         status = "cancelled" if str(error) == "cancelled" or cancelled(job_id) else "failed"
         state.update(
             {

@@ -27,3 +27,12 @@ def commercial_blockers() -> list[str]:
 
 def commercial_ready() -> bool:
     return not commercial_blockers()
+
+
+def studio_blockers(payload: dict | None = None) -> list[str]:
+    """General job readiness. Crystal demo flags are not consulted."""
+    from commercial.production.studio_job import studio_job_blockers
+
+    if not payload:
+        return ["studio production job payload is required"]
+    return studio_job_blockers(payload)

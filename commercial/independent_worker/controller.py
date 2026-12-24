@@ -123,6 +123,13 @@ def make_handler(controller: Controller):
                     if blockers:
                         self._json(409, {"error": "production is not ready", "blockers": blockers})
                         return
+                if kind == "studio_production":
+                    from commercial.independent_worker.readiness import studio_blockers
+
+                    blockers = studio_blockers(payload.get("payload") or {})
+                    if blockers:
+                        self._json(409, {"error": "studio production is not ready", "blockers": blockers})
+                        return
                 try:
                     job = controller.store.create(
                         tenant_id=self._tenant(),

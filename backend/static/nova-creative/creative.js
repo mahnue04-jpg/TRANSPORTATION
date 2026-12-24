@@ -1747,10 +1747,47 @@
       return runWalkingRender(
         "/assemble/walking-commercial",
         walkingCommercialButton,
-        "Rendering the 30s commercial from the saved customer script. No paid provider is charged.",
-        "30s commercial is ready to review and download.",
+        "Rendering the 30s presenter preview. No paid provider is charged.",
+        "30s presenter preview is ready for owner review. Preview only.",
         { duration_seconds: 30, speech_rate: (($("narration-speed") && $("narration-speed").value) || "natural") }
       );
+    });
+  }
+  var studioProductionButton = $("build-studio-production");
+  if (studioProductionButton) {
+    studioProductionButton.addEventListener("click", async function () {
+      studioProductionButton.disabled = true;
+      try {
+        var projectId = await ensureSecondCommercialSelected();
+        if (!projectId) {
+          showBanner("Select a project before studio production.", false);
+          if ($("owner-preview-status")) $("owner-preview-status").textContent = "Select a project before studio production.";
+          return;
+        }
+        showBanner("Submitting studio production from registered assets. No paid provider is charged.", true);
+        if ($("owner-preview-status")) $("owner-preview-status").textContent = "Submitting studio production from registered assets.";
+        var rendered = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/assemble/studio-production", {
+          method: "POST",
+          body: JSON.stringify({
+            duration_seconds: 30,
+            presenter_id: (($("studio-presenter-id") && $("studio-presenter-id").value) || ""),
+            voice_id: (($("studio-voice-id") && $("studio-voice-id").value) || ""),
+            environment_id: (($("studio-environment-id") && $("studio-environment-id").value) || ""),
+            product_ids: ((($("studio-product-ids") && $("studio-product-ids").value) || "").split(",").map(function (item) { return item.trim(); }).filter(Boolean)),
+            speech_rate: (($("narration-speed") && $("narration-speed").value) || "natural")
+          })
+        });
+        renderOutput(rendered);
+        await refreshAssets();
+        showBanner("Studio production render is ready for owner review. Not a public release.", true);
+        if ($("owner-preview-status")) $("owner-preview-status").textContent = "Studio production render is ready for owner review. Not a public release.";
+      } catch (error) {
+        var message = (error && error.message) || "Studio production is not ready.";
+        showBanner(message, false);
+        if ($("owner-preview-status")) $("owner-preview-status").textContent = message;
+      } finally {
+        studioProductionButton.disabled = false;
+      }
     });
   }
   var walkingCommercial15 = $("build-walking-commercial-15s");

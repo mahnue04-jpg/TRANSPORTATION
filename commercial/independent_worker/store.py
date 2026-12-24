@@ -110,7 +110,7 @@ class JobStore:
     ) -> dict[str, Any]:
         if not tenant_id or not idempotency_key:
             raise JobStoreError("tenant and idempotency key are required")
-        if kind not in {"synthetic_fixture", "commercial_30s", "production_30s"}:
+        if kind not in {"synthetic_fixture", "commercial_30s", "production_30s", "studio_production"}:
             raise JobStoreError("unsupported job kind")
         with self._locked():
             for existing in self._read_all():

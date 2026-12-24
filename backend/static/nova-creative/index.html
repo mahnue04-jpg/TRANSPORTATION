@@ -90,7 +90,7 @@
     <section class="card path-card" aria-label="Second commercial path">
       <p class="path-kicker">Second commercial · 15 / 30 / 60 seconds</p>
       <h2>Presenter preview commercial</h2>
-      <p class="hint"><strong>AMICOR Creative Studio</strong> 30-second production uses the existing Crystal walking footage, local narration, local lip sync, and authentic product screens when that asset pack is present. Captions keep the spelling AMICOR. Narration speed is adjustable. 15-second and 60-second jobs, drama, cartoon, film, and paid generation stay unsupported or on hold. Release STOP remains active.</p>
+      <p class="hint"><strong>AMICOR Creative Studio</strong> studio production uses registered presenters, voices, environments, and product assets for this customer. The 15-, 30-, and 60-second buttons remain presenter previews. Crystal footage stays a separate demo adapter and is not used by studio production. Release STOP remains active. A playable preview is not a public release.</p>
       <label>Narration speed
         <select id="narration-speed">
           <option value="slow">Slow</option>
@@ -109,8 +109,15 @@
         <button type="button" id="select-second-commercial" class="secondary">Select Second Commercial</button>
         <button type="button" id="accept-voice-license" class="secondary">Accept voice license</button>
         <button type="button" id="build-walking-commercial-15s" class="secondary">Build 15s preview</button>
-        <button type="button" id="build-walking-commercial-30s" class="btn-primary">Build 30s commercial</button>
+        <button type="button" id="build-walking-commercial-30s" class="secondary">Build 30s preview</button>
+        <button type="button" id="build-studio-production" class="btn-primary">Build studio production</button>
         <button type="button" id="build-walking-commercial-60s" class="secondary">Build 60s preview</button>
+      </div>
+      <div class="actions wrap">
+        <label>Presenter <input id="studio-presenter-id" type="text" autocomplete="off"></label>
+        <label>Voice <input id="studio-voice-id" type="text" autocomplete="off"></label>
+        <label>Environment <input id="studio-environment-id" type="text" autocomplete="off"></label>
+        <label>Products <input id="studio-product-ids" type="text" autocomplete="off" placeholder="product-a, product-b"></label>
       </div>
       <p id="owner-preview-status" class="hint" role="status" aria-live="polite"></p>
       <details class="studio-details">

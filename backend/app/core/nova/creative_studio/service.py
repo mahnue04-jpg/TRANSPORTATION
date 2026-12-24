@@ -4256,6 +4256,106 @@ class CreativeStudioService(ShortDramaMixin):
             "validation": {"ok": True, "duration_seconds": float(seconds)},
         }
 
+    def render_studio_production(
+        self,
+        owner_id: str,
+        project_id: str,
+        payload: dict[str, Any],
+        *,
+        organization_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Render a general studio job from registered tenant assets."""
+        import sys
+        from pathlib import Path
+
+        repo = Path(__file__).resolve().parents[5]
+        if str(repo) not in sys.path:
+            sys.path.insert(0, str(repo))
+        from commercial.production.engine import ProductionError
+        from commercial.production.studio_job import render_studio_job, studio_job_blockers
+
+        project = self._project_or_404(owner_id, project_id)
+        script = str(payload.get("script") or "").strip() or self._customer_script_text(owner_id, project_id)
+        if not script:
+            scenes = self.store.list_scenes(project_id, owner_id)
+            script = "\n".join(str(scene.get("voiceover_text") or "").strip() for scene in scenes if str(scene.get("voiceover_text") or "").strip())
+        job_payload = {
+            "tenant_id": str(organization_id or owner_id),
+            "project_id": project_id,
+            "duration_seconds": int(payload.get("duration_seconds") or 30),
+            "presenter_id": payload.get("presenter_id"),
+            "voice_id": payload.get("voice_id"),
+            "environment_id": payload.get("environment_id"),
+            "product_ids": payload.get("product_ids") or [],
+            "script": script,
+            "speech_rate": payload.get("speech_rate") or "natural",
+            "pronunciations": payload.get("pronunciations") or {},
+            "paid_generation": False,
+        }
+        blockers = studio_job_blockers(job_payload)
+        if blockers:
+            raise CreativeStudioError("STUDIO_PRODUCTION_NOT_READY", "; ".join(blockers), http_status=409)
+        output_dir, public_prefix = _creative_media_root_and_prefix()
+        output_dir.mkdir(parents=True, exist_ok=True)
+        job = self._start_job(owner_id, project_id, "studio_production")
+        try:
+            produced = render_studio_job(job_payload, output_dir / f"studio-{job.id}")
+            token = new_id("studio").split("_", 1)[-1]
+            output_path = output_dir / f"studio-production-{token}.mp4"
+            output_path.write_bytes(Path(produced["commercial"]).read_bytes())
+            public_url = public_prefix + "/" + output_path.name
+            video_asset = self._save_text_asset(
+                owner_id=owner_id,
+                project_id=project_id,
+                kind="video",
+                title="Studio production commercial",
+                content=script,
+                status="GENERATED",
+                metadata={
+                    "render_mode": "studio_production",
+                    "duration_seconds": produced["validation"]["duration_seconds"],
+                    "commercial_sha256": produced["sha256"],
+                    "presenter_id": produced["presenter_id"],
+                    "voice_id": produced["voice_id"],
+                    "environment_id": produced["environment_id"],
+                    "product_ids": produced["product_ids"],
+                    "cache_hit": produced["cache_hit"],
+                    "timings": produced["timings"],
+                    "crystal_footage_used": False,
+                    "preview_only": True,
+                    "commercial_complete": False,
+                    "public_release_approved": False,
+                    "paid_provider_charges": False,
+                },
+                url=public_url,
+            )
+            self._finish_job(
+                job,
+                status="GENERATED",
+                message="Studio production render ready for owner review. Not a public release.",
+                asset_ids=[video_asset.id],
+                provider="studio_production",
+            )
+        except (ProductionError, CreativeStudioError) as exc:
+            self._finish_job(job, status="ERROR", message=str(exc)[:500], asset_ids=[], provider="studio_production")
+            if isinstance(exc, CreativeStudioError):
+                raise
+            raise CreativeStudioError("STUDIO_PRODUCTION_FAILED", str(exc)[:500], http_status=422) from exc
+        return {
+            "job": job.as_dict(),
+            "asset": video_asset.as_dict(),
+            "url": public_url,
+            "download_url": f"/api/nova/creative/projects/{project_id}/assets/{video_asset.id}/file",
+            "render_mode": "studio_production",
+            "crystal_footage_used": False,
+            "preview_only": True,
+            "commercial_complete": False,
+            "paid_provider_charges": False,
+            "cache_hit": produced["cache_hit"],
+            "timings": produced["timings"],
+            "validation": produced["validation"],
+        }
+
     def _render_existing_asset_commercial(
         self,
         owner_id: str,

@@ -1,0 +1,323 @@
+"""General Creative Studio production job.
+
+This path selects registered presenters, voices, environments, and products.
+It does not load Crystal footage, Wav2Lip, or the Crystal demo filenames.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import time
+import wave
+from pathlib import Path
+from typing import Any, Callable
+
+from PIL import Image, ImageDraw, ImageFont
+
+from commercial.production.compose import encode_commercial, mix_narration
+from commercial.production.engine import ProductionError, split_script, write_tone_wav
+from commercial.production.narration import NarrationError, apply_pronunciation, synthesize_line
+from commercial.production.registry import (
+    RegistryError,
+    asset_blockers,
+    cache_root,
+    load_asset,
+)
+from commercial.production.stage import PresenterVideo, font
+
+ALLOWED_DURATIONS = {15, 30, 60}
+LINE_LIMITS = {15: 4, 30: 8, 60: 12}
+Synthesizer = Callable[..., dict]
+
+
+def plan_duration(duration_seconds: object, *, test_fixture: bool) -> int | float:
+    try:
+        duration = float(duration_seconds)
+    except (TypeError, ValueError) as exc:
+        raise ProductionError("duration must be 15, 30, or 60 seconds") from exc
+    if duration in ALLOWED_DURATIONS:
+        return int(duration)
+    if test_fixture and 1.0 <= duration <= 4.0:
+        return duration
+    raise ProductionError("duration must be 15, 30, or 60 seconds")
+
+
+def validate_studio_job(payload: dict[str, Any]) -> dict[str, Any]:
+    if payload.get("paid_generation") is True:
+        raise ProductionError("paid generation stays owner-gated and off")
+    tenant_id = str(payload.get("tenant_id") or "").strip()
+    project_id = str(payload.get("project_id") or "").strip()
+    if not tenant_id or not project_id:
+        raise ProductionError("tenant and project are required")
+    presenter_id = str(payload.get("presenter_id") or "").strip()
+    voice_id = str(payload.get("voice_id") or "").strip()
+    environment_id = str(payload.get("environment_id") or "").strip()
+    products = payload.get("product_ids") or payload.get("products") or []
+    if not presenter_id or not voice_id or not environment_id:
+        raise ProductionError("presenter, voice, and environment are required")
+    if not isinstance(products, list) or not products:
+        raise ProductionError("select at least one product asset")
+    script = str(payload.get("script") or "").strip()
+    if not script:
+        raise ProductionError("approved script is required")
+    if "crystal" in presenter_id.lower() or presenter_id.lower() in {"crystal", "crystal-demo"}:
+        raise ProductionError("Crystal is a demo adapter and is not a general presenter")
+    records = {
+        "presenter": load_asset(tenant_id, "presenter", presenter_id),
+        "voice": load_asset(tenant_id, "voice", voice_id),
+        "environment": load_asset(tenant_id, "environment", environment_id),
+        "products": [load_asset(tenant_id, "product", str(item)) for item in products],
+    }
+    test_fixture = all(
+        record.get("rights") == "test-fixture"
+        for record in [records["presenter"], records["voice"], records["environment"], *records["products"]]
+    )
+    duration = plan_duration(payload.get("duration_seconds", 30), test_fixture=test_fixture)
+    lines = split_script(script)
+    limit = LINE_LIMITS.get(int(duration), 4 if duration <= 4 else 8)
+    if len(lines) > limit:
+        raise ProductionError(f"{duration:g}-second production supports at most {limit} script lines")
+    pronunciations = payload.get("pronunciations") if isinstance(payload.get("pronunciations"), dict) else {}
+    return {
+        "job_kind": "studio_production",
+        "tenant_id": tenant_id,
+        "project_id": project_id,
+        "duration_seconds": duration,
+        "presenter_id": presenter_id,
+        "voice_id": voice_id,
+        "environment_id": environment_id,
+        "product_ids": [str(item) for item in products],
+        "script": script,
+        "lines": lines,
+        "pronunciations": {str(key): str(value) for key, value in pronunciations.items()},
+        "speech_rate": str(payload.get("speech_rate") or "natural"),
+        "paid_generation": False,
+        "test_fixture": test_fixture,
+        "fps": int(payload.get("fps") or (8 if test_fixture else 24)),
+        "size": tuple(payload.get("size") or ((360, 640) if test_fixture else (720, 1280))),
+        "records": records,
+    }
+
+
+def studio_job_blockers(payload: dict[str, Any]) -> list[str]:
+    try:
+        spec = validate_studio_job(payload)
+    except (ProductionError, RegistryError) as exc:
+        return [str(exc)]
+    allow_test = bool(spec["test_fixture"])
+    blockers: list[str] = []
+    for record in [spec["records"]["presenter"], spec["records"]["voice"], spec["records"]["environment"], *spec["records"]["products"]]:
+        blockers.extend(asset_blockers(record, allow_test_fixture=allow_test))
+    return blockers
+
+
+def _cache_key(spec: dict[str, Any]) -> str:
+    material = {
+        "tenant_id": spec["tenant_id"],
+        "duration_seconds": spec["duration_seconds"],
+        "script": spec["script"],
+        "pronunciations": spec["pronunciations"],
+        "speech_rate": spec["speech_rate"],
+        "fps": spec["fps"],
+        "size": list(spec["size"]),
+        "assets": {
+            "presenter": spec["records"]["presenter"]["sha256"],
+            "voice": spec["records"]["voice"]["sha256"],
+            "environment": spec["records"]["environment"]["sha256"],
+            "products": [item["sha256"] for item in spec["records"]["products"]],
+        },
+    }
+    encoded = json.dumps(material, sort_keys=True).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _tone_voice(text: str, dest: Path, **_kwargs: Any) -> dict[str, Any]:
+    write_tone_wav(dest, 0.45)
+    return {"duration_seconds": 0.45, "spoken": text}
+
+
+def _synthesize(spec: dict[str, Any], text: str, dest: Path, synthesizer: Synthesizer | None) -> dict[str, Any]:
+    spoken = apply_pronunciation(text, spec["pronunciations"])
+    if synthesizer is not None:
+        return synthesizer(spoken, dest, voice=spec["voice_id"], speech_rate=spec["speech_rate"])
+    voice = spec["records"]["voice"]
+    if voice.get("rights") == "test-fixture" and Path(voice["path"]).suffix.lower() == ".json":
+        produced = _tone_voice(spoken, dest)
+        produced["spoken"] = spoken
+        return produced
+    try:
+        return synthesize_line(spoken, dest, voice=spec["voice_id"], speech_rate=spec["speech_rate"], pronunciations=spec["pronunciations"])
+    except NarrationError as exc:
+        raise ProductionError(str(exc)) from exc
+
+
+def _presenter_frame(path: Path, moment: float, decoder: PresenterVideo | None) -> tuple[Image.Image, PresenterVideo | None]:
+    if path.suffix.lower() == ".png":
+        with Image.open(path) as image:
+            return image.convert("RGBA"), decoder
+    if decoder is None:
+        decoder = PresenterVideo(path)
+    return decoder.frame_at(moment), decoder
+
+
+def render_studio_job(
+    payload: dict[str, Any],
+    job_dir: Path,
+    *,
+    synthesizer: Synthesizer | None = None,
+) -> dict[str, Any]:
+    started = time.perf_counter()
+    timings: dict[str, float] = {}
+    mark = started
+
+    def lap(name: str) -> None:
+        nonlocal mark
+        now = time.perf_counter()
+        timings[name] = round(now - mark, 3)
+        mark = now
+
+    blockers = studio_job_blockers(payload)
+    if blockers:
+        raise ProductionError("studio production is not ready: " + "; ".join(blockers))
+    spec = validate_studio_job(payload)
+    lap("validate")
+
+    job_dir.mkdir(parents=True, exist_ok=True)
+    cache_key = _cache_key(spec)
+    cached = cache_root() / cache_key / "commercial.mp4"
+    commercial = job_dir / "commercial.mp4"
+    if cached.is_file():
+        commercial.write_bytes(cached.read_bytes())
+        lap("cache_hit")
+        summary = {
+            "commercial": str(commercial),
+            "sha256": hashlib.sha256(commercial.read_bytes()).hexdigest(),
+            "cache_hit": True,
+            "cache_key": cache_key,
+            "timings": timings,
+            "elapsed_seconds": round(time.perf_counter() - started, 3),
+            "presenter_id": spec["presenter_id"],
+            "voice_id": spec["voice_id"],
+            "environment_id": spec["environment_id"],
+            "product_ids": spec["product_ids"],
+            "duration_seconds": spec["duration_seconds"],
+            "crystal_footage_used": False,
+            "wav2lip_used": False,
+            "public_release_approved": False,
+            "test_fixture": spec["test_fixture"],
+        }
+        (job_dir / "studio-summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+        return summary
+
+    voice_dir = job_dir / "voice"
+    voice_dir.mkdir(parents=True, exist_ok=True)
+    lines = []
+    cursor = 0.12
+    for index, text in enumerate(spec["lines"]):
+        name = f"line{index + 1}"
+        wav = voice_dir / f"{name}.wav"
+        produced = _synthesize(spec, text, wav, synthesizer)
+        duration = float(produced.get("duration_seconds") or 0)
+        if duration <= 0:
+            with wave.open(str(wav), "rb") as handle:
+                duration = handle.getnframes() / float(handle.getframerate())
+        product = spec["records"]["products"][index % len(spec["records"]["products"])]
+        lines.append(
+            {
+                "name": name,
+                "text": text,
+                "spoken": str(produced.get("spoken") or text),
+                "start": round(cursor, 3),
+                "duration": round(duration, 3),
+                "product_path": product["path"],
+                "product_id": product["id"],
+            }
+        )
+        cursor += duration + 0.08
+    if lines[-1]["start"] + lines[-1]["duration"] > float(spec["duration_seconds"]):
+        raise ProductionError("narration does not fit in the commercial duration")
+    lap("narration")
+
+    mixed = job_dir / "narration-mix.wav"
+    mix_narration(lines, voice_dir, mixed, float(spec["duration_seconds"]))
+    lap("mix")
+
+    environment = Image.open(spec["records"]["environment"]["path"]).convert("RGB")
+    presenter_path = Path(spec["records"]["presenter"]["path"])
+    decoder: PresenterVideo | None = None
+    width, height = spec["size"]
+    frame_count = max(1, int(round(float(spec["duration_seconds"]) * int(spec["fps"]))))
+    caption_font = font(22)
+
+    def frames():
+        nonlocal decoder
+        for index in range(frame_count):
+            moment = index / float(spec["fps"])
+            frame = environment.resize((width, height), Image.Resampling.LANCZOS)
+            active = lines[0]
+            for line in lines:
+                if line["start"] <= moment:
+                    active = line
+            product = Image.open(active["product_path"]).convert("RGB")
+            product.thumbnail((int(width * 0.86), int(height * 0.28)), Image.Resampling.LANCZOS)
+            frame.paste(product, ((width - product.size[0]) // 2, int(height * 0.04)))
+            presenter, decoder = _presenter_frame(presenter_path, moment, decoder)
+            presenter.thumbnail((int(width * 0.42), int(height * 0.46)), Image.Resampling.LANCZOS)
+            frame.paste(presenter, ((width - presenter.size[0]) // 2, int(height * 0.42)), presenter if presenter.mode == "RGBA" else None)
+            draw = ImageDraw.Draw(frame)
+            draw.rectangle((16, height - 78, width - 16, height - 18), fill=(12, 18, 28))
+            draw.text((28, height - 62), active["text"][:42], fill=(245, 248, 250), font=caption_font)
+            yield frame
+
+    try:
+        encode_commercial(frames(), mixed, commercial, int(spec["fps"]), (width, height))
+    finally:
+        if decoder is not None:
+            decoder.close()
+    lap("compose_encode")
+
+    cached.parent.mkdir(parents=True, exist_ok=True)
+    cached.write_bytes(commercial.read_bytes())
+    digest = hashlib.sha256(commercial.read_bytes()).hexdigest()
+    summary = {
+        "commercial": str(commercial),
+        "sha256": digest,
+        "cache_hit": False,
+        "cache_key": cache_key,
+        "timings": timings,
+        "elapsed_seconds": round(time.perf_counter() - started, 3),
+        "presenter_id": spec["presenter_id"],
+        "voice_id": spec["voice_id"],
+        "environment_id": spec["environment_id"],
+        "product_ids": spec["product_ids"],
+        "lines": [{key: line[key] for key in ("name", "text", "spoken", "start", "duration", "product_id")} for line in lines],
+        "duration_seconds": spec["duration_seconds"],
+        "crystal_footage_used": False,
+        "wav2lip_used": False,
+        "public_release_approved": False,
+        "test_fixture": spec["test_fixture"],
+        "validation": _probe(commercial),
+    }
+    (job_dir / "studio-summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    return summary
+
+
+def _probe(path: Path) -> dict[str, Any]:
+    import subprocess
+
+    probe = subprocess.check_output(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type,codec_name", "-of", "json", str(path)],
+        text=True,
+    )
+    payload = json.loads(probe)
+    streams = payload.get("streams") or []
+    video = next((stream for stream in streams if stream.get("codec_type") == "video"), None)
+    audio = next((stream for stream in streams if stream.get("codec_type") == "audio"), None)
+    if not video or video.get("codec_name") != "h264" or not audio or audio.get("codec_name") != "aac":
+        raise ProductionError("studio commercial is not H.264/AAC")
+    return {
+        "duration_seconds": float((payload.get("format") or {}).get("duration") or 0),
+        "video_codec": "h264",
+        "audio_codec": "aac",
+    }

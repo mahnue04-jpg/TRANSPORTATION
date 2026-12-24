@@ -2251,6 +2251,17 @@ class WalkingCommercialIn(BaseModel):
     speech_rate: str | None = Field(default=None, description="Narration speed: slow, natural, brisk, or a percent rate.")
 
 
+class StudioProductionIn(BaseModel):
+    duration_seconds: int = Field(default=30, description="General production duration: 15, 30, or 60.")
+    presenter_id: str
+    voice_id: str
+    environment_id: str
+    product_ids: list[str]
+    speech_rate: str | None = None
+    pronunciations: dict[str, str] | None = None
+    script: str | None = None
+
+
 @router.post("/projects/{project_id}/assemble/walking-commercial-30s")
 def assemble_walking_commercial_30s(
     project_id: str,
@@ -2264,6 +2275,27 @@ def assemble_walking_commercial_30s(
             user.user_id,
             project_id,
             duration_seconds=30,
+            organization_id=user.organization_id,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/assemble/studio-production")
+def assemble_studio_production(
+    project_id: str,
+    payload: StudioProductionIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """General customer production. Crystal demo assets are rejected."""
+    _require_owner(user)
+    try:
+        return get_service(db).render_studio_production(
+            user.user_id,
+            project_id,
+            payload.model_dump(),
             organization_id=user.organization_id,
         )
     except CreativeStudioError as exc:

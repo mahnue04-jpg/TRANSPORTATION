@@ -1,0 +1,262 @@
+"""General studio production: two presenters, isolation, cache, and honest failures."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from commercial.independent_worker.controller import Controller, make_handler
+from commercial.independent_worker.store import JobStore
+from commercial.independent_worker.worker import process_once
+from commercial.production.engine import ProductionError
+from commercial.production.registry import RegistryError, load_asset, write_asset
+from commercial.production.studio_job import render_studio_job, studio_job_blockers, validate_studio_job
+from commercial.studio_jobs.job_spec import JobSpecError, validate_job_spec
+from http.server import ThreadingHTTPServer
+import threading
+import urllib.request
+
+
+def _png(path: Path, color: tuple[int, int, int, int]) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGBA", (96, 140), color).save(path)
+    return path
+
+
+def _register(tmp_path: Path, tenant: str, kind: str, asset_id: str, color: tuple[int, int, int, int], rights: str = "test-fixture") -> None:
+    media = _png(tmp_path / f"{tenant}-{asset_id}.png", color)
+    if kind == "voice":
+        media = tmp_path / f"{tenant}-{asset_id}.json"
+        media.write_text('{"engine":"test-tone"}\n', encoding="utf-8")
+    write_asset(
+        {
+            "tenant_id": tenant,
+            "kind": kind,
+            "id": asset_id,
+            "rights": rights,
+            "owner_approval": True,
+            "source": "local-test-fixture",
+            "license": "test-only",
+        },
+        media,
+    )
+
+
+def _job(tenant: str, presenter: str, script: str, product: str) -> dict:
+    return {
+        "tenant_id": tenant,
+        "project_id": f"project-{presenter}",
+        "duration_seconds": 2,
+        "presenter_id": presenter,
+        "voice_id": "voice-tone",
+        "environment_id": "office-day",
+        "product_ids": [product],
+        "script": script,
+        "pronunciations": {"AMICOR": "AH mih kor"},
+        "fps": 6,
+        "size": [240, 426],
+    }
+
+
+def _seed(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("AMICOR_STUDIO_REGISTRY", str(tmp_path / "registry"))
+    monkeypatch.setenv("AMICOR_STUDIO_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setenv("AMICOR_STUDIO_JOBS", str(tmp_path / "jobs"))
+    _register(tmp_path, "tenant-a", "presenter", "presenter-red", (220, 30, 30, 255))
+    _register(tmp_path, "tenant-a", "presenter", "presenter-blue", (30, 40, 220, 255))
+    _register(tmp_path, "tenant-a", "voice", "voice-tone", (0, 0, 0, 255))
+    _register(tmp_path, "tenant-a", "environment", "office-day", (230, 236, 240, 255))
+    _register(tmp_path, "tenant-a", "product", "ledger-card", (20, 90, 70, 255))
+    _register(tmp_path, "tenant-a", "product", "growth-card", (90, 40, 20, 255))
+
+
+def test_two_presenters_render_distinct_customer_jobs(tmp_path, monkeypatch):
+    _seed(tmp_path, monkeypatch)
+    first = render_studio_job(_job("tenant-a", "presenter-red", "Meet AMICOR.", "ledger-card"), tmp_path / "job-red")
+    second = render_studio_job(
+        _job("tenant-a", "presenter-blue", "Growth Agent plans marketing.", "growth-card"),
+        tmp_path / "job-blue",
+    )
+    assert first["crystal_footage_used"] is False
+    assert second["crystal_footage_used"] is False
+    assert first["presenter_id"] != second["presenter_id"]
+    assert first["sha256"] != second["sha256"]
+    assert first["validation"]["video_codec"] == "h264"
+    assert "crystal" not in first["commercial"]
+    assert first["lines"][0]["spoken"].startswith("Meet AH mih kor")
+    warm = render_studio_job(_job("tenant-a", "presenter-red", "Meet AMICOR.", "ledger-card"), tmp_path / "job-red-warm")
+    assert warm["cache_hit"] is True
+    assert warm["sha256"] == first["sha256"]
+    assert warm["timings"].get("cache_hit", 0) >= 0
+
+
+def test_duration_and_crystal_leakage_fail_closed(tmp_path, monkeypatch):
+    _seed(tmp_path, monkeypatch)
+    for duration in (15, 30, 60):
+        payload = _job("tenant-a", "presenter-red", "Meet AMICOR.", "ledger-card")
+        payload["duration_seconds"] = duration
+        spec = validate_studio_job(payload)
+        assert spec["duration_seconds"] == duration
+    bad = _job("tenant-a", "presenter-red", "Meet AMICOR.", "ledger-card")
+    bad["duration_seconds"] = 45
+    try:
+        validate_studio_job(bad)
+        raise AssertionError("45-second job was accepted")
+    except ProductionError as exc:
+        assert "15, 30, or 60" in str(exc)
+    crystal = _job("tenant-a", "crystal", "Meet AMICOR.", "ledger-card")
+    blockers = studio_job_blockers(crystal)
+    assert blockers
+    assert any("Crystal" in item or "not registered" in item for item in blockers)
+
+
+def test_uncleared_asset_and_other_tenant_are_rejected(tmp_path, monkeypatch):
+    _seed(tmp_path, monkeypatch)
+    _register(tmp_path, "tenant-a", "presenter", "presenter-uncleared", (10, 10, 10, 255), rights="unknown")
+    payload = _job("tenant-a", "presenter-uncleared", "Meet AMICOR.", "ledger-card")
+    payload["duration_seconds"] = 15
+    blockers = studio_job_blockers(payload)
+    assert any("rights are not cleared" in item for item in blockers)
+    try:
+        load_asset("tenant-b", "presenter", "presenter-red")
+        raise AssertionError("tenant-b loaded tenant-a presenter")
+    except RegistryError:
+        pass
+
+
+def test_crystal_demo_still_rejects_other_presenters():
+    try:
+        validate_job_spec(
+            {
+                "job_kind": "existing_asset_commercial_30s",
+                "character_id": "presenter-red",
+                "lines": [{"name": "intro", "text": "Meet AMICOR."}],
+            }
+        )
+        raise AssertionError("demo adapter accepted a non-Crystal presenter")
+    except JobSpecError as exc:
+        assert "Crystal" in str(exc)
+
+
+def test_customer_worker_path_renders_without_cursor(tmp_path, monkeypatch):
+    _seed(tmp_path, monkeypatch)
+    store = JobStore(tmp_path / "worker-store")
+    token = "studio-test-token"
+    controller = Controller(store, token)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(controller))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        payload = _job("tenant-a", "presenter-blue", "VoiceLedger Pro Personal tracks mileage.", "ledger-card")
+        body = json.dumps({"kind": "studio_production", "payload": payload}).encode()
+        request = urllib.request.Request(base + "/jobs", data=body, method="POST")
+        request.add_header("Authorization", f"Bearer {token}")
+        request.add_header("X-Tenant-Id", "tenant-a")
+        request.add_header("Idempotency-Key", "studio-1")
+        request.add_header("Content-Type", "application/json")
+        with urllib.request.urlopen(request, timeout=10) as response:
+            created = json.loads(response.read().decode())
+        finished = process_once(base, token, store)
+        assert finished["job"]["status"] == "complete"
+        artifact = store.artifact_path(created["job"]["job_id"])
+        assert artifact.is_file() and artifact.stat().st_size > 1000
+        summary = json.loads((store.root / "studio" / created["job"]["job_id"] / "studio-summary.json").read_text())
+        assert summary["presenter_id"] == "presenter-blue"
+        assert summary["crystal_footage_used"] is False
+        assert summary["public_release_approved"] is False
+        cancel_body = json.dumps({"kind": "studio_production", "payload": payload}).encode()
+        cancel_request = urllib.request.Request(base + "/jobs", data=cancel_body, method="POST")
+        cancel_request.add_header("Authorization", f"Bearer {token}")
+        cancel_request.add_header("X-Tenant-Id", "tenant-a")
+        cancel_request.add_header("Idempotency-Key", "studio-cancel")
+        cancel_request.add_header("Content-Type", "application/json")
+        with urllib.request.urlopen(cancel_request, timeout=10) as response:
+            queued = json.loads(response.read().decode())
+        cancel = urllib.request.Request(base + f"/jobs/{queued['job']['job_id']}/cancel", data=b"{}", method="POST")
+        cancel.add_header("Authorization", f"Bearer {token}")
+        cancel.add_header("X-Tenant-Id", "tenant-a")
+        cancel.add_header("Content-Type", "application/json")
+        with urllib.request.urlopen(cancel, timeout=10) as response:
+            cancelled = json.loads(response.read().decode())
+        assert cancelled["job"]["status"] == "cancelled"
+        restarted = JobStore(tmp_path / "worker-store")
+        assert restarted.get_for_tenant("tenant-a", queued["job"]["job_id"])["status"] == "cancelled"
+        assert restarted.get_for_tenant("tenant-b", created["job"]["job_id"]) is None
+    finally:
+        server.shutdown()
+
+
+def test_signed_in_studio_production_api_uses_registered_assets(tmp_path, monkeypatch):
+    import importlib
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.auth import UserContext, get_current_user_context
+    from app.core.nova.creative_studio.router import router
+    from app.core.nova.creative_studio.service import CreativeStudioService
+    from app.core.nova.creative_studio.store import CreativeStudioStore
+    from app.core.nova.router import require_nova_access
+    from app.db.session import get_db
+
+    _seed(tmp_path, monkeypatch)
+    for kind, asset_id, color in (
+        ("presenter", "presenter-blue", (30, 40, 220, 255)),
+        ("environment", "office-day", (230, 236, 240, 255)),
+        ("product", "ledger-card", (20, 90, 70, 255)),
+    ):
+        _register(tmp_path, "org-a", kind, asset_id, color)
+    _register(tmp_path, "org-a", "voice", "voice-tone", (0, 0, 0, 255))
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path / "media"))
+    service = CreativeStudioService(CreativeStudioStore())
+    studio_router = importlib.import_module("app.core.nova.creative_studio.router")
+    monkeypatch.setattr(studio_router, "get_service", lambda db=None: service)
+    app = FastAPI()
+    app.include_router(router)
+    user = UserContext(user_id="owner-studio", email="owner-studio@example.invalid", role="staff", organization_id="org-a")
+    app.dependency_overrides[require_nova_access] = lambda: None
+    app.dependency_overrides[get_current_user_context] = lambda: user
+    app.dependency_overrides[get_db] = lambda: None
+    client = TestClient(app)
+    created = client.post(
+        "/api/nova/creative/projects",
+        json={"title": "Studio customer", "project_type": "short_video", "platform": "TikTok", "duration_target": 30},
+    )
+    assert created.status_code == 200, created.text
+    project_id = created.json()["id"]
+    service.generate_storyboard("owner-studio", project_id)
+    rendered = client.post(
+        f"/api/nova/creative/projects/{project_id}/assemble/studio-production",
+        json={
+            "duration_seconds": 30,
+            "presenter_id": "presenter-blue",
+            "voice_id": "voice-tone",
+            "environment_id": "office-day",
+            "product_ids": ["ledger-card"],
+            "script": "Meet AMICOR.",
+        },
+    )
+    assert rendered.status_code == 200, rendered.text
+    body = rendered.json()
+    assert body["render_mode"] == "studio_production"
+    assert body["crystal_footage_used"] is False
+    assert body["commercial_complete"] is False
+    assert body["paid_provider_charges"] is False
+    blocked = client.post(
+        f"/api/nova/creative/projects/{project_id}/assemble/studio-production",
+        json={
+            "duration_seconds": 30,
+            "presenter_id": "missing-presenter",
+            "voice_id": "voice-tone",
+            "environment_id": "office-day",
+            "product_ids": ["ledger-card"],
+            "script": "Meet AMICOR.",
+        },
+    )
+    assert blocked.status_code == 409
