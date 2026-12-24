@@ -81,11 +81,14 @@ Owner comment `8027059756` (2026-12-24) records an independent read-only retriev
 - Both sessions carry metadata scope `pilot-org-36c940a75276c51c`, `stripe_live_authorized=false`, and `stripe_mode=TEST`.
 - That evidence is Stripe-side payment status. It does not establish current subscription status or application fulfillment.
 
-Cursor recheck on the same date:
+Cursor recheck on 2026-12-24 ~3:00 AM CT:
 - The connected Stripe account remains Amicor Health ISF LLC sandbox `acct_1U5vQ1FhTT9JaEZu`, test mode. Amicor Nova is not connected.
-- Retrieve of both recorded sessions on that sandbox returns `No such checkout.session`.
+- The owner Stripe retrieve was not repeated. Cursor still cannot read those sessions on the connected sandbox.
 - This environment has no `STRIPE_SECRET_KEY` and no Growth database connection, so the isolated reconcile path was not run.
 - `EXECUTED_TEST_CHECKOUT_VERIFIED` and tenant-scoped workspace fulfillment are not proven.
+- Local Growth tests on this branch: 97/97 pass. Those tests use FakeStripe or fixture rows and are not acceptance for the recorded Amicor Nova payments.
+- Published `nova-growth-pilot` still serves the previous bundle: `/api/auth/session` and `/api/customer/workspace` return 404. Unauthenticated reconcile returns 401 `missing_header`. Signed-out homepage still shows TEST mode.
+- Health ISF `https://amicor-health-isf-py.onrender.com/api/enterprise/nova-growth/self-check` returned HTTP 200 at 3:00 AM CT: `connected`, `operations_linked`, and `bidirectional` true; ops report present; deploy SHA `b78a49cff5ed`; genuine prospects 8; automatic outreach false; Growth ops echo `stripe_live_authorized` true. Enterprise does not grant Growth Stripe LIVE.
 - Sandbox $49 sessions that do exist are expired unpaid Creative Studio checkouts. The paid $79 session is supervised intake, not Growth.
 - The published Growth host still runs the previous bundle, so customer reconcile and workspace fulfillment are not on that host.
 - Local checkout without a TEST secret uses FakeStripe (`simulation_only: true`, `stripe_api_called: false`) and is excluded from acceptance.
@@ -96,11 +99,11 @@ Cursor recheck on the same date:
 
 1. Release STOP: do not merge or publish until Saye and Sherita review and approve.
 2. Live `nova-growth-pilot` still runs the previous public bundle until an authorized publish.
-3. After publish, migrations `006_customer_auth.sql`, `007_auth_checkout_hardening.sql`, `008_live_checkout_index_repair.sql`, `009_live_checkout_paid_guard.sql`, and `010_live_checkout_stripe_expiry.sql` must apply on the Growth Postgres database.
+3. After publish, migrations `006` through `012` must apply on the Growth Postgres database.
 4. Owner password setup still requires a verified Grok owner identity with a verified email matching the allowlist. Public registration of that email is reserved. The published host does not yet expose owner setup.
 5. Application reconcile of the existing Amicor Nova TEST sessions still needs Cursor's Stripe connection on `acct_1URBfABCDlIbm4gm` in test mode, plus an isolated Growth database and the bound TEST secret. No new checkout was authorized.
-6. Production rehearsal backup/restore is still blocked: no connection secret, no confirmed approved Drive folder, and no confirmed Sherita key custody.
-7. No live charges. LIVE checkout stays gated. Automatic outreach stays off.
+6. Production rehearsal backup/restore is still blocked: no connection secret on this VM, no Drive folder identified as the approved rehearsal backup vault, and no confirmed Sherita key custody. Backup remains mandatory.
+7. Live Growth ops echo currently reports `stripe_live_authorized: true`. This branch keeps LIVE checkout gated unless that flag is authorized. Automatic outreach remains off. No live charge was made in this run.
 
 ## Owner authentication verification
 
