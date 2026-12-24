@@ -220,17 +220,18 @@ def composite(
     assignment = products_for_time(t)
     for key in DISPLAYS:
         draw_monitor(canvas, key, cards[key][assignment[key]])
-    placed, shifted = compose.paste_placed(canvas, frame, alpha, scale, dx)
-    # Soft contact shadow so Crystal stands on the office floor.
+    # Draw the contact shadow on the office first, then paste Crystal once.
+    # A second paste would blend her feathered edge over pixels that already contain her.
+    _warped, warped_mask = compose.scale_about_feet(frame, alpha, scale)
+    shifted = compose.shift_mask(warped_mask, dx)
     ys, xs = np.where(shifted > 40)
     if len(xs):
         foot_y = int(ys.max())
         foot_x = int(np.median(xs[ys >= foot_y - 8]))
-        shadow = placed.copy()
+        shadow = canvas.copy()
         cv2.ellipse(shadow, (foot_x, min(HEIGHT - 8, foot_y + 4)), (78, 12), 0, 0, 360, (150, 138, 120), -1)
-        placed = cv2.addWeighted(shadow, 0.18, placed, 0.82, 0)
-        # Keep the shadow behind Crystal. Re-paste her over the darkened floor.
-        placed, _shifted = compose.paste_placed(placed, frame, alpha, scale, dx)
+        canvas = cv2.addWeighted(shadow, 0.18, canvas, 0.82, 0)
+    placed, _shifted = compose.paste_placed(canvas, frame, alpha, scale, dx)
     return placed
 
 
