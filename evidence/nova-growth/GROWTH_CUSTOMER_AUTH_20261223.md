@@ -67,6 +67,14 @@ Read-only recheck on 2026-12-24 ~3:05 AM CT, Windows worker DESKTOP-T5MSVS1, wit
 - Sherita key custody is not confirmed. Completion evidence `delivery_status` is `prepared_not_sent`. Local key files remain on the Windows machine. Contents were not opened.
 - Two local files named `rehearsal.dump.enc` exist and were not opened. The filename does not identify `nova-operations-approval-rehearsal-db-583-qzr4`. Sibling evidence JSON does name that database.
 
+Final owner-command recheck after 3:17 AM CT on 2026-12-24, still read-only:
+- Database remains available, plan `0.1c-256mb`, allowlist count 0, `expiresAt` absent.
+- No database connection-secret env name is present on the Windows worker.
+- Public IPv4 remains `73.65.127.152`.
+- Sherita custody remains `prepared_not_sent`.
+- No new note confirms an approved backup destination.
+- Backup and isolated restore were not started.
+
 ## Owner review checkpoint after `7e9fd7b1`
 
 Owner comment `8026034671` kept PR #741 not accepted and asked for the four open Bugbot findings, regression tests, and a separate record of real TEST checkout gaps.
