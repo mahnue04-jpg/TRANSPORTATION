@@ -3639,11 +3639,17 @@ class CreativeStudioService(ShortDramaMixin):
         ]
         if not presenter_scripts:
             return None
-        # The newest saved presenter script is the customer's current copy.
-        # An older selected or approved flag must not override a later save.
-        latest = presenter_scripts[-1]
+        # Talking-presenter preview copy is a separate script. It must not replace
+        # the commercial script the customer saved for production.
+        commercial_scripts = [
+            asset
+            for asset in presenter_scripts
+            if (asset.metadata or {}).get("preview") is not True
+        ]
+        pool = commercial_scripts or presenter_scripts
+        latest = pool[-1]
         approved_id = str((project.metadata or {}).get("approved_presenter_script_asset_id") or "").strip()
-        approved = next((asset for asset in presenter_scripts if asset.id == approved_id), None)
+        approved = next((asset for asset in pool if asset.id == approved_id), None)
         if approved is not None and approved.created_at >= latest.created_at:
             return approved
         return latest

@@ -94,7 +94,7 @@ def test_newly_saved_commercial_script_wins_over_an_older_approved_script():
         status="GENERATED",
         metadata={"preview": True},
     )
-    assert service._customer_script_text("owner-script", project["id"]) == "Growth Agent plans the next campaign."
+    assert service._customer_script_text("owner-script", project["id"]) == "Meet AMICOR. Explore AMICOR at getamicor.com."
 
 
 def test_queued_commercial_finishes_when_local_narration_is_blocked(tmp_path, monkeypatch):

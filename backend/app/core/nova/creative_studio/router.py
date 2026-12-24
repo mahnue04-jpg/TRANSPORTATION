@@ -1383,7 +1383,6 @@ def prepare_talking_presenter_preview(
             "lip_sync": payload.presenter_mode == "head",
             "body_motion_review_required": payload.presenter_mode != "head",
             "preview": True,
-            "selected_for_production": True,
         }
         service._save_text_asset(
             owner_id=user.user_id,
