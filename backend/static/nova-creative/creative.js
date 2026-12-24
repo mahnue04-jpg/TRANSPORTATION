@@ -134,8 +134,10 @@
     if (meta.presenter_used !== true || meta.presenter === false) return false;
     if (meta.lip_sync !== true) return false;
     if (meta.illustrated_fallback === true || meta.commercial_slideshow === true) return false;
+    if (meta.preview_only === true) return false;
     if (meta.render_mode === "offline_montage_not_lipsync") return false;
-    if (meta.true_ai_motion_synthesis !== true && meta.real_motion !== true) return false;
+    if (meta.true_ai_motion_synthesis !== true) return false;
+    if (meta.real_motion === false) return false;
     if (String(meta.visual_mode || "") === "illustrated_fallback" || String(meta.visual_mode || "") === "title_cards") return false;
     var narration = meta.narration || {};
     var engine = String(narration.engine || meta.narration_engine || "").toLowerCase();
@@ -951,7 +953,7 @@
     var checks = [
       { label: "Presenter", ok: presenterReady, note: presenterState, action: "preview-talking-presenter", actionLabel: presenter ? "Regenerate presenter" : "Create presenter" },
       { label: "Presenter captions", ok: presenterCaptionsReady, note: presenterCaptionsReady ? (bodyCaptionedReady ? "Burned in" : "Not required yet") : "Finalize full-body captions", action: "finalize-presenter-captions", actionLabel: "Finalize presenter captions" },
-      { label: "Final video", ok: commercialCandidate, note: !finalVideo || !finalVideo.url ? "Build the 30s presenter pipeline. The offline montage is preview only." : (offlinePreview ? "PREVIEW_ONLY title cards. Presenter NOT USED." : (finalIsSlideshow ? "Blocked: still slideshow" : (!finalIsMp4 ? "Need MP4 export" : (finalCaptionsOk ? "Motion MP4 ready for owner review" : "Need captions / subtitle track")))), action: (offlinePreview || !finalVideo || !finalVideo.url) ? "build-walking-commercial" : "build-final-promo", actionLabel: (offlinePreview || !finalVideo || !finalVideo.url) ? "Build 30s presenter" : "Build Final Promo" },
+      { label: "Final video", ok: commercialCandidate, note: !finalVideo || !finalVideo.url ? "Build the 30s presenter preview. The offline montage is preview only." : (offlinePreview ? "PREVIEW_ONLY title cards. Presenter NOT USED." : (finalIsSlideshow ? "Blocked: still slideshow" : (!finalIsMp4 ? "Need MP4 export" : (finalCaptionsOk ? ((finalVideoMeta.true_ai_motion_synthesis === true || finalVideoMeta.real_motion === true) ? "Genuine motion MP4 ready for owner review" : "Preview MP4 ready for owner review. Not genuine walking or lip sync.") : "Need captions / subtitle track")))), action: (offlinePreview || !finalVideo || !finalVideo.url) ? "build-walking-commercial" : "build-final-promo", actionLabel: (offlinePreview || !finalVideo || !finalVideo.url) ? "Build 30s presenter preview" : "Build Final Promo" },
       { label: "Commercial complete", ok: commerciallyComplete, note: commerciallyComplete ? "Real motion, lip-sync, clean narration, and provider clearance are on file." : "Held until real motion, lip-sync, clean narration, and provider/license clearance.", action: "build-walking-commercial", actionLabel: "Build 30s presenter" },
       { label: "Nova click destination", ok: clickReady, note: clickUrl ? (String(clickUrl) + (clickReady ? " verified" : " not yet verified")) : "Prepare the profile Website link. Captions are not clickable.", action: "prepare-nova-links", actionLabel: "Prepare Nova links" },
       { label: "Thumbnail / artwork", ok: !!(artwork && artwork.url), note: artwork && artwork.url ? "Ready" : "Generate image", action: "generate-image", actionLabel: "Generate image" },
@@ -1160,6 +1162,7 @@
       return "Headshot presenter";
     }
     if (row.kind === "video" && meta.render_mode === "offline_montage_not_lipsync") return "Offline montage, not lip sync";
+    if (row.kind === "video" && meta.preview_only === true && meta.lip_sync !== true) return "Preview video, not lip sync";
     if (row.kind === "video" && meta.final_promo) return "Final demo video";
     if (row.kind === "video") return "Scene video";
     if (row.kind === "audio") return "Voice audio";
@@ -1706,7 +1709,7 @@
         showBanner(
           complete
             ? successMessage
-            : (successMessage + " Commercial complete stays off until real motion, lip-sync, clean narration, and provider/license clearance."),
+            : (successMessage + " Commercial complete stays off until genuine motion, verified lip sync, clean narration, and provider/license clearance."),
           true
         );
       }
@@ -1723,8 +1726,8 @@
       runWalkingRender(
         "/assemble/walking-presenter-proof",
         walkingPresenterButton,
-        "Rendering the 5–6s walking presenter proof. No paid provider is charged.",
-        "Walking presenter proof ready. Download the MP4 from assets."
+        "Rendering the 5–6s static/illustrated preview. No paid provider is charged. This is not walking or lip sync.",
+        "5s presenter preview ready. Download the MP4 from assets. Preview only — not genuine walking or lip sync."
       );
     });
   }
@@ -1735,8 +1738,8 @@
       return runWalkingRender(
         "/assemble/walking-commercial",
         walkingCommercialButton,
-        "Rendering the 30s walking talking commercial. No paid provider is charged.",
-        "30s presenter pipeline is ready for owner review and download. This is separate from the title-card montage.",
+        "Rendering the 30s presenter preview. No paid provider is charged. This is not walking or lip sync.",
+        "30s presenter preview is ready for owner review and download. Preview only — not genuine walking or lip sync.",
         { duration_seconds: 30 }
       );
     });
@@ -1747,8 +1750,8 @@
       return runWalkingRender(
         "/assemble/walking-commercial",
         walkingCommercial15,
-        "Rendering the 15s walking talking commercial. No paid provider is charged.",
-        "15s presenter pipeline is ready for owner review.",
+        "Rendering the 15s presenter preview. No paid provider is charged. This is not walking or lip sync.",
+        "15s presenter preview is ready for owner review. Preview only — not genuine walking or lip sync.",
         { duration_seconds: 15 }
       );
     });
@@ -1759,8 +1762,8 @@
       return runWalkingRender(
         "/assemble/walking-commercial",
         walkingCommercial60,
-        "Rendering the 60s walking talking commercial. No paid provider is charged.",
-        "60s presenter pipeline is ready for owner review.",
+        "Rendering the 60s presenter preview. No paid provider is charged. This is not walking or lip sync.",
+        "60s presenter preview is ready for owner review. Preview only — not genuine walking or lip sync.",
         { duration_seconds: 60 }
       );
     });
@@ -2524,6 +2527,12 @@
         requestBody = { aspect_ratio: $("image-aspect").value || "9:16" };
         var customImagePrompt = $("custom-image-prompt");
         if (customImagePrompt && customImagePrompt.value.trim()) requestBody.prompt = customImagePrompt.value.trim();
+        if ($("visual-style")) requestBody.visual_style = $("visual-style").value || "photorealistic";
+        if ($("visual-character-name") && $("visual-character-description")) {
+          requestBody.character_name = $("visual-character-name").value.trim();
+          requestBody.character_description = $("visual-character-description").value.trim();
+          requestBody.character_voice = ($("visual-character-voice") && $("visual-character-voice").value.trim()) || "";
+        }
       } else if (action === "video") path += "generate/video";
       else if (action === "voice") path += "generate/voice";
       else if (action === "export") {
@@ -2669,6 +2678,67 @@
         showBanner(err.message || "Could not load conversion summary.", false);
       } finally {
         conversionSummaryButton.disabled = false;
+      }
+    });
+  }
+
+  var visualRunButton = $("run-visual-production");
+  if (visualRunButton) {
+    visualRunButton.addEventListener("click", async function () {
+      if (!activeProjectId) {
+        showBanner("Create or select a project first.", false);
+        return;
+      }
+      visualRunButton.disabled = true;
+      var statusNode = $("visual-production-status");
+      if (statusNode) statusNode.textContent = "Running unified visual workflow. Paid stills and genuine motion stay blocked.";
+      try {
+        var body = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/visual-production", {
+          method: "POST",
+          body: JSON.stringify({
+            visual_style: ($("visual-style") && $("visual-style").value) || "photorealistic",
+            character_name: ($("visual-character-name") && $("visual-character-name").value.trim()) || "Genova",
+            character_description: ($("visual-character-description") && $("visual-character-description").value.trim()) || "Adult professional presenter",
+            character_voice: ($("visual-character-voice") && $("visual-character-voice").value.trim()) || "coral",
+            duration_seconds: Number(($("visual-duration") && $("visual-duration").value) || 15),
+            assemble_preview: true
+          })
+        });
+        renderOutput(body);
+        if (statusNode) {
+          statusNode.textContent = body.preview_only
+            ? "Workflow finished as preview-only. Genuine stills and motion were not certified."
+            : "Workflow finished.";
+        }
+        showBanner("Unified visual workflow finished. Preview files are not genuine generation.", true);
+      } catch (err) {
+        if (statusNode) statusNode.textContent = err.message || "Unified visual workflow failed.";
+        showBanner(err.message || "Unified visual workflow failed.", false);
+      } finally {
+        visualRunButton.disabled = false;
+      }
+    });
+  }
+
+  var visualStatusButton = $("load-visual-status");
+  if (visualStatusButton) {
+    visualStatusButton.addEventListener("click", async function () {
+      visualStatusButton.disabled = true;
+      try {
+        var status = await api("/api/nova/creative/visual-production/status");
+        var enterprise = await api("/api/nova/creative/enterprise-status");
+        renderOutput({ visual_production: status, enterprise_status: enterprise });
+        var enterpriseNode = $("enterprise-sandbox-status");
+        if (enterpriseNode) {
+          enterpriseNode.textContent = "Enterprise sandbox · tenant " + (enterprise.organization_id || "unknown") +
+            " · genuine motion without spend: " + String(!!enterprise.genuine_motion_available_without_spend) +
+            " · still preview is not genuine motion.";
+        }
+        showBanner("Sandbox visual and Enterprise status loaded. No paid generation ran.", true);
+      } catch (err) {
+        showBanner(err.message || "Could not load visual production status.", false);
+      } finally {
+        visualStatusButton.disabled = false;
       }
     });
   }

@@ -8,6 +8,46 @@ from typing import Any
 from app.core.nova.creative_studio.click_destinations import classify_destination, replacement_pack
 
 
+STATIC_PREVIEW_RENDER_MODES = {
+    "local_walking_commercial_15s",
+    "local_walking_commercial_30s",
+    "local_walking_commercial_60s",
+    "local_walking_presenter_lipsync",
+    "offline_montage_not_lipsync",
+    "local_motion_not_slideshow",
+    "ffmpeg_compat_stills",
+    "browser_artwork_slideshow",
+    "scene_clip_normalize_then_concat",
+    "scene_clip_concat_copy",
+}
+
+
+def genuine_motion_certified(metadata: dict[str, Any] | None) -> bool:
+    """Fail closed unless metadata explicitly certifies genuine AI motion.
+
+    `commercial_slideshow=False` is not motion proof. Static previews, legacy
+    assets, and conflicting flags never certify.
+    """
+    meta = metadata or {}
+    if meta.get("preview_only") is True:
+        return False
+    if meta.get("commercial_slideshow") is True:
+        return False
+    if meta.get("illustrated_fallback") is True:
+        return False
+    if str(meta.get("quality_state") or "").strip().upper() == "PREVIEW_ONLY":
+        return False
+    if str(meta.get("render_mode") or "") in STATIC_PREVIEW_RENDER_MODES:
+        return False
+    if meta.get("true_ai_motion_synthesis") is not True:
+        return False
+    if meta.get("lip_sync") is False or meta.get("body_lipsync") is False:
+        return False
+    if meta.get("real_motion") is False:
+        return False
+    return True
+
+
 def export_project_package(payload: dict[str, Any], *, fmt: str = "json") -> dict[str, Any]:
     fmt_norm = str(fmt or "json").strip().lower()
     if fmt_norm not in {"json", "markdown", "md", "text"}:
@@ -36,6 +76,7 @@ def export_project_package(payload: dict[str, Any], *, fmt: str = "json") -> dic
         str(final_meta.get("render_mode") or "") in {"ffmpeg_compat_stills", "browser_artwork_slideshow"}
         or final_meta.get("commercial_slideshow") is True
     )
+    motion_blocked = not genuine_motion_certified(final_meta)
     captions_ok = bool(
         final_meta.get("captions_burned_in") is True
         or final_meta.get("subtitle_url")
@@ -44,6 +85,7 @@ def export_project_package(payload: dict[str, Any], *, fmt: str = "json") -> dic
     commercial_ready_candidate = bool(
         final_video_ready
         and not slideshow_blocked
+        and not motion_blocked
         and captions_ok
         and str(final_video.get("url") or "").lower().endswith(".mp4")
     )
@@ -138,6 +180,8 @@ def export_project_package(payload: dict[str, Any], *, fmt: str = "json") -> dic
             ],
             "commercial_ready_candidate": commercial_ready_candidate,
             "slideshow_blocked": slideshow_blocked,
+            "genuine_motion_certified": genuine_motion_certified(final_meta),
+            "motion_blocked": motion_blocked,
             "click_destination": click,
             "click_through_verified": click_verified,
             "readiness": readiness,
@@ -234,7 +278,7 @@ def _montage_readiness(
     captions = "GREEN" if captions_burned else ("AMBER" if captions_ok else "RED")
     if offline_montage or not artifact_ok:
         lip = "RED"
-    elif lip_sync_ok or walking_commercial:
+    elif lip_sync_ok and not walking_commercial:
         lip = "GREEN" if license_status == "GREEN" else "AMBER"
     else:
         lip = "AMBER"
@@ -273,11 +317,13 @@ def commercial_complete_allowed(metadata: dict[str, Any] | None) -> bool:
         and meta.get("presenter_used") is True
         and meta.get("presenter") is True
         and meta.get("lip_sync") is True
-        and meta.get("render_mode") == "local_walking_commercial_30s"
+        and str(meta.get("render_mode") or "") not in STATIC_PREVIEW_RENDER_MODES
         and str(meta.get("quality_state") or "") == "OWNER_REVIEW_READY"
         and meta.get("visual_mode") == "provider_motion"
         and meta.get("illustrated_fallback") is False
         and meta.get("commercial_slideshow") is False
+        and meta.get("preview_only") is not True
+        and genuine_motion_certified(meta)
         and meta.get("true_ai_motion_synthesis") is True
         and str(meta.get("license_status") or "") == "GREEN"
         and meta.get("provider_clearance") is True
@@ -298,6 +344,8 @@ def presenter_publish_ready(metadata: dict[str, Any] | None) -> bool:
     """PREVIEW_ONLY and watermarked provider output are never publish-ready."""
     meta = metadata or {}
     if meta.get("publish_ready") is not True:
+        return False
+    if meta.get("preview_only") is True:
         return False
     if str(meta.get("quality_state") or "").strip().upper() == "PREVIEW_ONLY":
         return False

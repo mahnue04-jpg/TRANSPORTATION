@@ -158,7 +158,52 @@ def build_creative_status_strip(*, media: dict[str, Any] | None = None) -> dict[
             "conversion_summary": interactive,
         },
         "capability_labels": guardrails.get("CAPABILITY_LABELS"),
+        "soundtrack_mix_ducking": True,
+        "original_soundtrack_implemented": False,
+        "still_preview_is_not_genuine_motion": True,
         "growth_preserved": True,
         "jobs_channel": "/api/nova/creative/projects/{project_id} (jobs[])",
         "owner_preview": "/api/nova/creative/projects/{project_id}/assets/{asset_id}/owner-preview",
+    }
+
+
+def build_creative_production_cost_report(
+    organization_id: str | None,
+    *,
+    scene_count: int = 6,
+    duration_target: int = 30,
+) -> dict[str, Any]:
+    """Tenant-scoped sandbox production status and planning-only cost report."""
+    from app.core.nova.creative_studio.genuine_motion import estimate_genuine_commercial_usd, genuine_motion_readiness
+    from app.core.nova.creative_studio.preflight import quote_project_render
+
+    org_id = str(organization_id or "").strip() or "AMICOR-DEFAULT"
+    quote = quote_project_render(scene_count=scene_count, duration_target=duration_target)
+    genuine = genuine_motion_readiness()
+    ops = get_creative_ops_report(org_id)
+    return {
+        "organization_id": org_id,
+        "tenant_scoped": True,
+        "sandbox": True,
+        "product_id": "creative_studio",
+        "production_status": "prepare_only",
+        "ops_report_present": bool(ops and isinstance(ops.get("report"), dict)),
+        "planning_quote": {
+            "quote_kind": quote.get("quote_kind"),
+            "estimated_total_usd": quote.get("estimated_total_usd"),
+            "currency": quote.get("currency"),
+            "line_items": quote.get("line_items"),
+            "paid_render_allowed": False,
+            "purchasing_enabled": False,
+            "auto_top_up": False,
+        },
+        "genuine_motion_estimate": genuine.get("estimate"),
+        "genuine_motion_billable_allowed": False,
+        "live_flags_honored_off": True,
+        "stripe_live_authorized": False,
+        "external_publishing_authorized": False,
+        "still_preview_is_not_genuine_motion": True,
+        "visual_styles": ["photorealistic", "cartoon"],
+        "unified_visual_production": True,
+        "cost_source": "existing_sandbox_preflight_and_genuine_motion_planning_rates",
     }

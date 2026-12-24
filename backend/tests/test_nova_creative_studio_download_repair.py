@@ -70,10 +70,11 @@ def _complete_metadata() -> dict:
         "presenter_used": True,
         "presenter": True,
         "lip_sync": True,
-        "render_mode": "local_walking_commercial_30s",
+        "render_mode": "fal_kling_v3_pro_i2v_plus_lipsync_30s",
         "quality_state": "OWNER_REVIEW_READY",
         "visual_mode": "provider_motion",
         "illustrated_fallback": False,
+        "preview_only": False,
         "commercial_slideshow": False,
         "true_ai_motion_synthesis": True,
         "license_status": "GREEN",
@@ -112,6 +113,12 @@ def test_commercial_complete_requires_motion_lipsync_clean_narration_and_clearan
     gpl = _complete_metadata()
     gpl["narration"] = {"engine": "espeak-ng", "license": "GPL-3.0-or-later"}
     assert commercial_complete_allowed(gpl) is False
+    conflict = _complete_metadata()
+    conflict["preview_only"] = True
+    assert commercial_complete_allowed(conflict) is False
+    legacy_preview = _complete_metadata()
+    legacy_preview["render_mode"] = "local_walking_commercial_30s"
+    assert commercial_complete_allowed(legacy_preview) is False
     assert providers_cleared(provider_statuses()) is False
 
 
