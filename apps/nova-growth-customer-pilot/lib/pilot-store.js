@@ -113,11 +113,49 @@ export function enrollmentAuthorizedForNewTenant(identity) {
 
 export async function ensureAccount(identity) {
   const ownerSub = identity.sub;
-  const existing = await sql(`select * from pilot_accounts where owner_sub = $1`, [ownerSub]);
-  if (existing[0]) {
-    const email = String(identity?.email || "")
+  const email = String(identity?.email || "")
+    .trim()
+    .toLowerCase();
+  if (identity?.growth_role === "owner" && identity?.organization_id) {
+    const orgRows = await sql(`select * from pilot_accounts where org_id=$1 limit 1`, [
+      identity.organization_id,
+    ]);
+    if (!orgRows[0]) throw exposeError("owner_tenant_mismatch", 403);
+    const bySub = ownerSub
+      ? await sql(`select org_id from pilot_accounts where owner_sub=$1 limit 1`, [ownerSub])
+      : [];
+    if (bySub[0] && bySub[0].org_id !== orgRows[0].org_id) {
+      throw exposeError("owner_tenant_mismatch", 403);
+    }
+    const mappedEmail = String(orgRows[0].owner_email || "")
       .trim()
       .toLowerCase();
+    if (email && mappedEmail && mappedEmail !== email) {
+      throw exposeError("owner_tenant_mismatch", 403);
+    }
+    return orgRows[0];
+  }
+  const existing = await sql(`select * from pilot_accounts where owner_sub = $1`, [ownerSub]);
+  if (existing[0]) {
+    const allowlistConfigured = Boolean(
+      (
+        process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST ||
+        process.env.NOVA_GROWTH_ALLOWED_OWNER_EMAILS ||
+        ""
+      ).trim(),
+    );
+    if (email && allowlistConfigured && enrollmentAuthorizedForNewTenant({ email })) {
+      const mapped = await sql(
+        `select org_id from pilot_accounts
+         where lower(coalesce(owner_email, ''))=$1
+           and coalesce(account_role, 'owner')='owner'
+         limit 1`,
+        [email],
+      );
+      if (mapped[0] && mapped[0].org_id !== existing[0].org_id) {
+        throw exposeError("owner_tenant_mismatch", 403);
+      }
+    }
     if (email && !existing[0].owner_email) {
       await sql(
         `update pilot_accounts set owner_email=$2 where owner_sub=$1 and (owner_email is null or owner_email='')`,

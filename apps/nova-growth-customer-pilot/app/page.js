@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { authResultIsCurrent } from "../lib/auth-epoch.js";
 
 async function api(path, options = {}) {
   const res = await fetch(path, {
@@ -208,15 +209,18 @@ export default function PilotPage() {
   );
 
   async function run(action) {
+    const epoch = authEpoch.current;
     setBusy(true);
     try {
       await action();
+      if (!authResultIsCurrent(epoch, authEpoch.current)) return;
       await refresh({ keepStatus: true });
     } catch (e) {
+      if (!authResultIsCurrent(epoch, authEpoch.current)) return;
       setErr(true);
       setStatus(e.message || "Action failed");
     } finally {
-      setBusy(false);
+      if (authResultIsCurrent(epoch, authEpoch.current)) setBusy(false);
     }
   }
 
@@ -279,6 +283,7 @@ export default function PilotPage() {
   }
 
   async function customerCheckout(offerId) {
+    const epoch = authEpoch.current;
     setBusy(true);
     try {
       const useLive = Boolean(customer?.stripe_live_authorized || session?.stripe_live_authorized);
@@ -290,6 +295,7 @@ export default function PilotPage() {
           stripe_mode: useLive ? "LIVE" : "TEST",
         }),
       });
+      if (!authResultIsCurrent(epoch, authEpoch.current)) return;
       if (checkout.checkout_url && checkout.stripe_api_called && !checkout.simulation_only) {
         const target = new URL(checkout.checkout_url);
         if (target.protocol !== "https:" || target.hostname !== "checkout.stripe.com" || target.username || target.password || target.port) {
@@ -301,6 +307,7 @@ export default function PilotPage() {
       if (checkout.reconciled || checkout.payment_status === "paid" || checkout.status === "reconciled" || checkout.status === "duplicate") {
         setStatus(`Payment ${checkout.status || "reconciled"} · ${checkout.offer_id || offerId}`);
         const workspace = await api("/api/customer/workspace");
+        if (!authResultIsCurrent(epoch, authEpoch.current)) return;
         setCustomer(workspace);
         setErr(false);
         return;
@@ -312,13 +319,15 @@ export default function PilotPage() {
         `${offerId} ${useLive ? "LIVE" : "TEST"} checkout recorded · charged=false · ${checkout.session_id}`,
       );
       const workspace = await api("/api/customer/workspace");
+      if (!authResultIsCurrent(epoch, authEpoch.current)) return;
       setCustomer(workspace);
       setErr(false);
     } catch (e) {
+      if (!authResultIsCurrent(epoch, authEpoch.current)) return;
       setErr(true);
       setStatus(e.message || "Checkout failed");
     } finally {
-      setBusy(false);
+      if (authResultIsCurrent(epoch, authEpoch.current)) setBusy(false);
     }
   }
 
@@ -994,6 +1003,7 @@ export default function PilotPage() {
                     onClick={() =>
                       run(async () => {
                         const useLive = Boolean(dash?.stripe_live_authorized);
+                        const epoch = authEpoch.current;
                         const checkout = await api("/api/checkout", {
                           method: "POST",
                           body: JSON.stringify({
@@ -1002,6 +1012,7 @@ export default function PilotPage() {
                             stripe_mode: useLive ? "LIVE" : "TEST",
                           }),
                         });
+                        if (!authResultIsCurrent(epoch, authEpoch.current)) return;
                         if (checkout.stripe_api_called && !checkout.simulation_only && checkout.checkout_url) {
                           const target = new URL(checkout.checkout_url);
                           if (target.protocol !== "https:" || target.hostname !== "checkout.stripe.com" || target.username || target.password || target.port) {

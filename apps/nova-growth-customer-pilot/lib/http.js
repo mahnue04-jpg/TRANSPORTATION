@@ -1,5 +1,5 @@
 import { requireIdentity } from "../cursor/identity.js";
-import { identityFromGrowthSession } from "./customer-auth.js";
+import { bindVerifiedOwnerIdentity, identityFromGrowthSession } from "./customer-auth.js";
 import { toClientError } from "./errors.js";
 
 async function resolveGrowthIdentity(request) {
@@ -12,7 +12,11 @@ async function resolveGrowthIdentity(request) {
   const grok = await requireIdentity(request);
   // A verified Grok Build person/key wins on private or team hosts.
   // Simulated local viewers must not override a real Growth session cookie.
+  // An allowlisted Grok owner is bound to the password-mapped tenant.
+  // A tenant mismatch fails closed instead of opening a second CRM org.
   if (!(grok instanceof Response) && !grok.simulated) {
+    const bound = await bindVerifiedOwnerIdentity(grok, sessionIdentity);
+    if (bound) return bound;
     return {
       ...grok,
       growth_role: grok.growth_role || "owner",
@@ -30,6 +34,18 @@ async function resolveGrowthIdentity(request) {
   return grok;
 }
 
+async function resolveOrReject(request) {
+  try {
+    return await resolveGrowthIdentity(request);
+  } catch (error) {
+    const { status, error: message } = toClientError(error);
+    return Response.json(
+      { error: message },
+      { status, headers: { "cache-control": "private, no-store" } },
+    );
+  }
+}
+
 async function runHandler(handler, identity, request) {
   try {
     const result = await handler(identity, request);
@@ -45,7 +61,7 @@ async function runHandler(handler, identity, request) {
 }
 
 export async function withIdentity(request, handler) {
-  const identity = await resolveGrowthIdentity(request);
+  const identity = await resolveOrReject(request);
   if (identity instanceof Response) return identity;
   // Admit Cursor/Grok Build API keys (x-cursor-app-token). The host gate
   // already checked the key; rejecting kind=key blocked Grok Bot and scripts.
@@ -59,7 +75,7 @@ export async function withIdentity(request, handler) {
 }
 
 export async function withBuyerIdentity(request, handler) {
-  const identity = await resolveGrowthIdentity(request);
+  const identity = await resolveOrReject(request);
   if (identity instanceof Response) return identity;
   if (identity.growth_role !== "owner" && identity.growth_role !== "customer") {
     return Response.json(

@@ -59,6 +59,28 @@ Read-only check on the approved Windows worker, with no dump, restore, upload, a
 
 No encrypted `pg_dump`, checksum, isolated restore, or source comparison was executed. Backup/restore remains blocked.
 
+## Owner review checkpoint after `7e9fd7b1`
+
+Owner comment `8026034671` kept PR #741 not accepted and asked for the four open Bugbot findings, regression tests, and a separate record of real TEST checkout gaps.
+
+Code changes on this branch:
+- A verified allowlisted Grok owner is bound to the password-mapped tenant. If the Grok `sub` tenant, the mapped tenant, or a simultaneous password session disagree, the request fails closed with `owner_tenant_mismatch`.
+- Logout advances the sign-in generation. An in-flight checkout response that returns after logout does not redirect to Stripe and does not restore customer workspace state.
+- A removed owner can be replaced only by a verified, allowlisted Grok identity. The replacement stays on the removed owner's tenant. A still-allowlisted different owner remains blocked.
+- Auth rate limiting uses the proxy-observed hop, the right-most `X-Forwarded-For` address. A client-supplied left-most value does not open a new bucket. A malformed forwarded header, or an `X-Real-IP` that disagrees with that hop, returns `untrusted_forwarded_header`.
+
+## Real $49/$99 TEST reconciliation and fulfillment gaps
+
+These gaps are separate from the auth fixes. FakeStripe results are not acceptance. No new checkout was created.
+
+- The connected Stripe account in this run is Amicor Health ISF LLC sandbox `acct_1U5vQ1FhTT9JaEZu`, test mode. Amicor Nova is not connected.
+- The previously recorded Amicor Nova sessions `cs_test_a0yDLBDYMDK1kyzvjRWW2z9CT3bDEvrsOODC6F1tsY0hI1hkZXxl72kOJ6` ($49) and `cs_test_a0PfiDw2Ko9mMiOxaMt10gywsmERTvNfQGxSndB2MxcQgR71KxgjyUa9VZ` ($99) are not readable on the sandbox.
+- Sandbox $49 sessions that do exist are expired unpaid Creative Studio checkouts. The paid $79 session is supervised intake, not Growth.
+- The published Growth host still runs the previous bundle, so customer reconcile and workspace fulfillment are not on that host.
+- This environment has no `STRIPE_SECRET_KEY`. Local checkout without that secret uses FakeStripe (`simulation_only: true`, `stripe_api_called: false`) and is excluded from acceptance.
+- Service delivery on this app is the customer workspace fulfillment row after Stripe retrieve and reconcile. There is no separate audit-document delivery path. That path has not been verified with a real paid $49 or $99 TEST session on the Amicor Nova account.
+- Rehearsal database `nova-operations-approval-rehearsal-db-583-qzr4` was available on the last read-only check, and backup remains mandatory. Allowlist, visibility, credentials, and publish were not changed.
+
 ## Remaining blockers
 
 1. Release STOP: do not merge or publish until Saye and Sherita review and approve.

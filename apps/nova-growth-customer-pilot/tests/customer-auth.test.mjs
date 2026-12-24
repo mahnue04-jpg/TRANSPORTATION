@@ -3,14 +3,20 @@ import test from "node:test";
 import { sql } from "../lib/db.js";
 import { applyWebhook, createCheckout, dashboard } from "../lib/pilot-store.js";
 import {
+  authClientKey,
+  bindVerifiedOwnerIdentity,
   customerWorkspace,
+  enforceAuthRateLimit,
   identityFromGrowthSession,
   loginGrowthAccount,
   logoutGrowthAccount,
   registerGrowthAccount,
+  resetAuthRateLimitForTests,
   setupOwnerGrowthAccount,
   SESSION_COOKIE,
 } from "../lib/customer-auth.js";
+import { authResultIsCurrent } from "../lib/auth-epoch.js";
+import { ensureAccount } from "../lib/pilot-store.js";
 
 process.env.CURSOR_APP_ID = process.env.CURSOR_APP_ID || "growth-customer-auth-test";
 process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = "owner.growth@example.invalid";
@@ -549,6 +555,265 @@ test("customer return and simulated checkout stay recoverable", async () => {
     fs.readFile(new URL("../lib/customer-auth.js", import.meta.url), "utf8"),
   );
   assert.match(auth, /credential_version/);
+  const page = await import("node:fs/promises").then((fs) =>
+    fs.readFile(new URL("../app/page.js", import.meta.url), "utf8"),
+  );
+  assert.match(page, /authResultIsCurrent\(epoch, authEpoch\.current\)/);
+  assert.match(page, /window\.location\.assign\(target\.href\)/);
+  const checkoutFn = page.slice(page.indexOf("async function customerCheckout"));
+  assert.ok(checkoutFn.indexOf("authResultIsCurrent") < checkoutFn.indexOf("window.location.assign"));
+  assert.equal(authResultIsCurrent(1, 1), true);
+  assert.equal(authResultIsCurrent(1, 2), false);
+});
+
+test("verified Grok owner binds to the password-mapped tenant and fails closed on mismatch", async () => {
+  const stamp = Date.now();
+  const ownerEmail = `owner.bind.${stamp}@example.invalid`;
+  process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = ownerEmail;
+  await sql(`delete from growth_login_accounts where role='owner'`);
+  const mapped = await dashboard({
+    kind: "person",
+    sub: `owner_bind_mapped_${stamp}`,
+    email: ownerEmail,
+    verified: true,
+  });
+  const setup = await setupOwnerGrowthAccount({
+    email: ownerEmail,
+    password: "correct-horse-battery",
+    grokIdentity: {
+      verified: true,
+      simulated: false,
+      kind: "person",
+      sub: `owner_bind_mapped_${stamp}`,
+      email: ownerEmail,
+      emailVerified: true,
+    },
+  });
+  assert.equal(setup.organization_id, mapped.organization_id);
+
+  const bound = await bindVerifiedOwnerIdentity({
+    verified: true,
+    simulated: false,
+    kind: "person",
+    sub: `owner_bind_mapped_${stamp}`,
+    email: ownerEmail,
+    emailVerified: true,
+  });
+  assert.equal(bound.organization_id, mapped.organization_id);
+  assert.equal(bound.growth_role, "owner");
+  const account = await ensureAccount(bound);
+  assert.equal(account.org_id, mapped.organization_id);
+
+  await sql(
+    `insert into pilot_accounts (owner_sub, org_id, business_name, owner_email, account_role)
+     values ($1,$2,'Other bind tenant',$3,'owner')`,
+    [
+      `owner_bind_other_${stamp}`,
+      `pilot-org-bind-other-${stamp}`,
+      `other.bind.${stamp}@example.invalid`,
+    ],
+  );
+  await assert.rejects(
+    () =>
+      bindVerifiedOwnerIdentity({
+        verified: true,
+        simulated: false,
+        kind: "person",
+        sub: `owner_bind_other_${stamp}`,
+        email: ownerEmail,
+        emailVerified: true,
+      }),
+    /owner_tenant_mismatch/,
+  );
+  await assert.rejects(
+    () =>
+      bindVerifiedOwnerIdentity(
+        {
+          verified: true,
+          simulated: false,
+          kind: "person",
+          sub: `owner_bind_mapped_${stamp}`,
+          email: ownerEmail,
+          emailVerified: true,
+        },
+        {
+          growth_role: "customer",
+          email: `buyer.bind.${stamp}@example.invalid`,
+          organization_id: "pilot-org-customer",
+        },
+      ),
+    /owner_tenant_mismatch/,
+  );
+  await assert.rejects(
+    () =>
+      ensureAccount({
+        verified: true,
+        growth_role: "owner",
+        sub: `owner_bind_other_${stamp}`,
+        email: ownerEmail,
+        organization_id: mapped.organization_id,
+      }),
+    /owner_tenant_mismatch/,
+  );
+});
+
+test("removed owner can be replaced only by a verified allowlisted identity", async () => {
+  const stamp = Date.now();
+  const firstEmail = `owner.first.${stamp}@example.invalid`;
+  const nextEmail = `owner.next.${stamp}@example.invalid`;
+  process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = firstEmail;
+  await sql(`delete from growth_login_accounts where role='owner'`);
+  const firstDash = await dashboard({
+    kind: "person",
+    sub: `owner_first_${stamp}`,
+    email: firstEmail,
+    verified: true,
+  });
+  const first = await setupOwnerGrowthAccount({
+    email: firstEmail,
+    password: "correct-horse-battery",
+    grokIdentity: {
+      verified: true,
+      simulated: false,
+      email: firstEmail,
+      emailVerified: true,
+      sub: `owner_first_${stamp}`,
+    },
+  });
+  process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = `${firstEmail},${nextEmail}`;
+  await assert.rejects(
+    () =>
+      setupOwnerGrowthAccount({
+        email: nextEmail,
+        password: "replacement-password",
+        grokIdentity: {
+          verified: true,
+          simulated: false,
+          email: nextEmail,
+          emailVerified: true,
+          sub: `owner_next_${stamp}`,
+        },
+      }),
+    /owner_account_exists/,
+  );
+  process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = nextEmail;
+  const stale = await identityFromGrowthSession(
+    cookieRequest("/api/auth/session", { cookie: first.session.token }),
+  );
+  assert.equal(stale, null);
+  await assert.rejects(
+    () =>
+      setupOwnerGrowthAccount({
+        email: nextEmail,
+        password: "replacement-password",
+        grokIdentity: {
+          verified: true,
+          simulated: true,
+          email: nextEmail,
+          emailVerified: true,
+          sub: `owner_next_${stamp}`,
+        },
+      }),
+    /owner_identity_required/,
+  );
+  const replaced = await setupOwnerGrowthAccount({
+    email: nextEmail,
+    password: "replacement-password",
+    grokIdentity: {
+      verified: true,
+      simulated: false,
+      email: nextEmail,
+      emailVerified: true,
+      sub: `owner_next_${stamp}`,
+    },
+  });
+  assert.equal(replaced.role, "owner");
+  assert.equal(replaced.organization_id, firstDash.organization_id);
+  await assert.rejects(
+    () => loginGrowthAccount({ email: firstEmail, password: "correct-horse-battery" }),
+    /invalid_credentials/,
+  );
+  const nextLogin = await loginGrowthAccount({
+    email: nextEmail,
+    password: "replacement-password",
+  });
+  assert.equal(nextLogin.organization_id, firstDash.organization_id);
+});
+
+test("auth rate limit uses the proxy hop and rejects spoofed forwarded headers", async () => {
+  resetAuthRateLimitForTests();
+  const spoofed = new Request("http://127.0.0.1:4310/api/auth/login", {
+    headers: {
+      "x-forwarded-for": "198.51.100.10, 203.0.113.80",
+      "x-real-ip": "203.0.113.80",
+    },
+  });
+  assert.equal(authClientKey(spoofed), "203.0.113.80");
+  const rotatedLeft = new Request("http://127.0.0.1:4310/api/auth/login", {
+    headers: { "x-forwarded-for": "198.51.100.99, 203.0.113.80" },
+  });
+  assert.equal(authClientKey(rotatedLeft), "203.0.113.80");
+  assert.throws(
+    () =>
+      authClientKey(
+        new Request("http://127.0.0.1:4310/api/auth/login", {
+          headers: { "x-forwarded-for": "not-an-ip" },
+        }),
+      ),
+    /untrusted_forwarded_header/,
+  );
+  assert.throws(
+    () =>
+      authClientKey(
+        new Request("http://127.0.0.1:4310/api/auth/login", {
+          headers: {
+            "x-forwarded-for": "203.0.113.80",
+            "x-real-ip": "198.51.100.10",
+          },
+        }),
+      ),
+    /untrusted_forwarded_header/,
+  );
+
+  const { POST: login } = await import("../app/api/auth/login/route.js");
+  for (let i = 0; i < 20; i += 1) {
+    enforceAuthRateLimit(
+      new Request("http://127.0.0.1:4310/api/auth/login", {
+        headers: { "x-forwarded-for": `198.51.100.${i}, 203.0.113.81` },
+      }),
+    );
+  }
+  const limited = await login(
+    new Request("http://127.0.0.1:4310/api/auth/login", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-forwarded-for": "198.51.100.200, 203.0.113.81",
+      },
+      body: JSON.stringify({
+        email: "rate.limit@example.invalid",
+        password: "correct-horse-battery",
+      }),
+    }),
+  );
+  assert.equal(limited.status, 429);
+  assert.equal((await limited.json()).error, "rate_limited");
+  const spoofRejected = await login(
+    new Request("http://127.0.0.1:4310/api/auth/login", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-forwarded-for": "attacker.example",
+      },
+      body: JSON.stringify({
+        email: "rate.limit@example.invalid",
+        password: "correct-horse-battery",
+      }),
+    }),
+  );
+  assert.equal(spoofRejected.status, 400);
+  assert.equal((await spoofRejected.json()).error, "untrusted_forwarded_header");
+  resetAuthRateLimitForTests();
 });
 
 test("expired checkout rows do not block a replacement checkout", async () => {

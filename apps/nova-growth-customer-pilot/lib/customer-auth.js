@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import net from "node:net";
 import { sql } from "./db.js";
 import { exposeError } from "./errors.js";
 import { liveBillingAuthorized } from "./stripe.js";
@@ -117,15 +118,45 @@ function readCookie(request, name) {
   return "";
 }
 
-function clientKey(request) {
-  const xf = String(request.headers.get("x-forwarded-for") || "")
-    .split(",")[0]
-    .trim();
-  return (xf || request.headers.get("x-real-ip") || "unknown").slice(0, 128);
+function validIp(value) {
+  return net.isIP(String(value || "").trim()) !== 0;
+}
+
+/**
+ * Trust the address a single proxy hop appends. The left-most X-Forwarded-For
+ * value is client-controlled and is never used as the rate-limit key.
+ * A malformed forwarded header, or X-Real-IP that disagrees with that hop, fails closed.
+ */
+export function authClientKey(request) {
+  const forwarded = String(request.headers.get("x-forwarded-for") || "").trim();
+  const real = String(request.headers.get("x-real-ip") || "").trim();
+  if (forwarded) {
+    const hops = forwarded
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (!hops.length || hops.some((hop) => !validIp(hop))) {
+      throw exposeError("untrusted_forwarded_header", 400);
+    }
+    const observed = hops[hops.length - 1];
+    if (real && (!validIp(real) || real !== observed)) {
+      throw exposeError("untrusted_forwarded_header", 400);
+    }
+    return observed.slice(0, 128);
+  }
+  if (real) {
+    if (!validIp(real)) throw exposeError("untrusted_forwarded_header", 400);
+    return real.slice(0, 128);
+  }
+  return "direct";
+}
+
+export function resetAuthRateLimitForTests() {
+  loginBuckets.clear();
 }
 
 export function enforceAuthRateLimit(request) {
-  const key = clientKey(request);
+  const key = authClientKey(request);
   const now = Date.now();
   let bucket = loginBuckets.get(key);
   if (!bucket || bucket.resetAt <= now) {
@@ -263,24 +294,80 @@ export async function identityFromGrowthSession(request) {
   return identityFromLogin(row);
 }
 
+export async function bindVerifiedOwnerIdentity(grok, sessionIdentity = null) {
+  if (!grok?.verified || grok.simulated || grok.kind === "key") return null;
+  if (grok.emailVerified !== true || !emailIsOwnerAllowlisted(grok.email)) return null;
+  const email = normalizeEmail(grok.email);
+  const loginRows = await sql(
+    `select id, email, org_id, owner_sub from growth_login_accounts
+     where lower(email)=$1 and role='owner' limit 1`,
+    [email],
+  );
+  const emailAccounts = await sql(
+    `select org_id, owner_sub, owner_email from pilot_accounts
+     where lower(coalesce(owner_email, ''))=$1
+       and coalesce(account_role, 'owner')='owner'`,
+    [email],
+  );
+  if (emailAccounts.length > 1) throw exposeError("owner_tenant_mismatch", 403);
+  const mappedOrg = loginRows[0]?.org_id || emailAccounts[0]?.org_id || null;
+  const mappedSub = loginRows[0]?.owner_sub || emailAccounts[0]?.owner_sub || null;
+  if (loginRows[0] && emailAccounts[0] && loginRows[0].org_id !== emailAccounts[0].org_id) {
+    throw exposeError("owner_tenant_mismatch", 403);
+  }
+  if (grok.sub) {
+    const bySub = await sql(`select org_id from pilot_accounts where owner_sub=$1 limit 1`, [grok.sub]);
+    if (bySub[0] && mappedOrg && bySub[0].org_id !== mappedOrg) {
+      throw exposeError("owner_tenant_mismatch", 403);
+    }
+  }
+  if (sessionIdentity) {
+    const sessionEmail = normalizeEmail(sessionIdentity.email);
+    if (
+      sessionIdentity.growth_role !== "owner" ||
+      sessionEmail !== email ||
+      (mappedOrg && sessionIdentity.organization_id !== mappedOrg)
+    ) {
+      throw exposeError("owner_tenant_mismatch", 403);
+    }
+  }
+  let organizationId = mappedOrg;
+  if (!organizationId && grok.sub) {
+    const bySub = await sql(`select org_id from pilot_accounts where owner_sub=$1 limit 1`, [grok.sub]);
+    organizationId = bySub[0]?.org_id || null;
+  }
+  return {
+    ...grok,
+    sub: mappedSub || grok.sub,
+    email,
+    emailVerified: true,
+    growth_role: "owner",
+    organization_id: organizationId,
+    auth_source: "grok",
+    grok_sub: grok.sub || null,
+  };
+}
+
 export async function publicSession(request) {
   const grok = await getIdentity(request);
+  const sessionIdentity = await identityFromGrowthSession(request);
   if (
     grok?.verified &&
     !grok.simulated &&
     grok.emailVerified === true &&
     emailIsOwnerAllowlisted(grok.email)
   ) {
+    const bound = await bindVerifiedOwnerIdentity(grok, sessionIdentity);
     return {
       authenticated: true,
       role: "owner",
-      email: grok.email || null,
-      organization_id: null,
+      email: bound?.email || grok.email || null,
+      organization_id: bound?.organization_id || null,
       stripe_live_authorized: liveBillingAuthorized(),
       auth_source: "grok",
     };
   }
-  const identity = await identityFromGrowthSession(request);
+  const identity = sessionIdentity;
   if (!identity) {
     return {
       authenticated: false,
@@ -353,14 +440,29 @@ export async function setupOwnerGrowthAccount({ email, password, grokIdentity })
   if (!grokEmail || grokEmail !== normalized || !emailIsOwnerAllowlisted(normalized)) {
     throw exposeError("owner_enrollment_not_authorized", 403);
   }
-  const existingOwner = await sql(
-    `select id, email from growth_login_accounts where role='owner' limit 1`,
+  const existingOwners = await sql(
+    `select id, email, org_id from growth_login_accounts where role='owner'`,
   );
-  if (existingOwner[0] && normalizeEmail(existingOwner[0].email) !== normalized) {
-    throw exposeError("owner_account_exists", 409);
+  let replacementOrg = null;
+  for (const existingOwner of existingOwners) {
+    if (normalizeEmail(existingOwner.email) === normalized) continue;
+    if (emailIsOwnerAllowlisted(existingOwner.email)) {
+      throw exposeError("owner_account_exists", 409);
+    }
+    if (replacementOrg && replacementOrg !== existingOwner.org_id) {
+      throw exposeError("owner_tenant_mismatch", 403);
+    }
+    replacementOrg = existingOwner.org_id;
   }
 
-  let tenant = await resolveOwnerTenant(normalized);
+  let tenant = null;
+  if (replacementOrg) {
+    const rows = await sql(`select * from pilot_accounts where org_id=$1 limit 1`, [replacementOrg]);
+    if (!rows[0]) throw exposeError("owner_tenant_mismatch", 403);
+    tenant = rows[0];
+  } else {
+    tenant = await resolveOwnerTenant(normalized);
+  }
   if (!tenant) {
     if (!enrollmentAuthorizedForNewTenant({ email: normalized })) {
       throw exposeError("enrollment_not_authorized", 403);
@@ -403,6 +505,12 @@ export async function setupOwnerGrowthAccount({ email, password, grokIdentity })
        values ($1,$2,$3,'owner',$4,$5)`,
       [accountId, normalized, hashPassword(secret), tenant.org_id, tenant.owner_sub],
     );
+  }
+  for (const existingOwner of existingOwners) {
+    if (normalizeEmail(existingOwner.email) === normalized) continue;
+    // Verified replacement is complete only after the new owner login is stored.
+    await sql(`delete from growth_sessions where account_id=$1`, [existingOwner.id]);
+    await sql(`delete from growth_login_accounts where id=$1 and role='owner'`, [existingOwner.id]);
   }
   const session = await createSession(accountId);
   return {
