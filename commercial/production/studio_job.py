@@ -6,6 +6,7 @@ It does not load Crystal footage, Wav2Lip, or the Crystal demo filenames.
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import os
@@ -13,8 +14,9 @@ import secrets
 import subprocess
 import time
 import wave
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -374,28 +376,41 @@ def render_studio_job(
     return summary
 
 
-def _publish_cache(source: Path, cached: Path) -> None:
+@contextmanager
+def _cache_lock(cached: Path) -> Iterator[None]:
     cached.parent.mkdir(parents=True, exist_ok=True)
-    token = f"{os.getpid()}.{secrets.token_hex(8)}"
-    partial = cached.with_name(f".{cached.name}.{token}.partial")
-    data = source.read_bytes()
-    partial.write_bytes(data)
-    partial.replace(cached)
-    sidecar = cached.with_name("commercial.sha256")
-    hash_partial = sidecar.with_name(f".{sidecar.name}.{token}.partial")
-    hash_partial.write_text(hashlib.sha256(data).hexdigest() + "\n", encoding="utf-8")
-    hash_partial.replace(sidecar)
+    lock_path = cached.with_name("commercial.lock")
+    with lock_path.open("a+") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+def _publish_cache(source: Path, cached: Path) -> None:
+    with _cache_lock(cached):
+        token = f"{os.getpid()}.{secrets.token_hex(8)}"
+        partial = cached.with_name(f".{cached.name}.{token}.partial")
+        data = source.read_bytes()
+        partial.write_bytes(data)
+        partial.replace(cached)
+        sidecar = cached.with_name("commercial.sha256")
+        hash_partial = sidecar.with_name(f".{sidecar.name}.{token}.partial")
+        hash_partial.write_text(hashlib.sha256(data).hexdigest() + "\n", encoding="utf-8")
+        hash_partial.replace(sidecar)
 
 
 def _copy_valid_cache(cached: Path, commercial: Path, expected_duration: float) -> bool:
-    sidecar = cached.with_name("commercial.sha256")
-    if not cached.is_file() or not sidecar.is_file():
-        return False
-    data = cached.read_bytes()
-    expected_hash = sidecar.read_text(encoding="utf-8").strip()
-    if not expected_hash or hashlib.sha256(data).hexdigest() != expected_hash:
-        return False
-    commercial.write_bytes(data)
+    with _cache_lock(cached):
+        sidecar = cached.with_name("commercial.sha256")
+        if not cached.is_file() or not sidecar.is_file():
+            return False
+        data = cached.read_bytes()
+        expected_hash = sidecar.read_text(encoding="utf-8").strip()
+        if not expected_hash or hashlib.sha256(data).hexdigest() != expected_hash:
+            return False
+        commercial.write_bytes(data)
     try:
         _probe(commercial, expected_duration)
     except Exception:
