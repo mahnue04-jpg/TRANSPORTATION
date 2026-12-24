@@ -85,10 +85,10 @@ PRODUCTS = [
     _item(
         id="nova-growth-agent",
         name="Nova Growth Agent",
-        status="Commercially Available",
-        table_status="COMMERCIALLY AVAILABLE",
-        summary="Website Audit — $49 one-time. Monthly Marketing — $99/month. Production checkout after sign-in. Owner-approved outreach only; unrestricted automatic outreach stays off.",
-        claim="Commercially available. Website Audit $49 one-time and Monthly Marketing $99/month with live Stripe checkout after sign-in. Customer terms apply. Unrestricted automatic outreach is not enabled.",
+        status="Early Access",
+        table_status="EARLY ACCESS",
+        summary="Website Audit — $49 one-time. Monthly Marketing — $99/month. Paid checkout pending verification. Owner-approved outreach only; unrestricted automatic outreach stays off.",
+        claim="Planned Website Audit $49 one-time and Monthly Marketing $99/month; paid checkout pending verification. Unrestricted automatic outreach is not enabled.",
         href="/nova-growth/",
         art="card-growth-agent.svg",
         alt="Conceptual growth workflow illustration with contact pipeline and appointment calendar. Not actual customer records.",
@@ -98,10 +98,10 @@ PRODUCTS = [
     _item(
         id="nova-operations-agent",
         name="Nova Operations Agent",
-        status="Paid plans available",
-        table_status="PAID PLANS AVAILABLE",
-        summary="Self-service workspace from $9.99/month, plus scoped digital operations, research and managed task support with human review. No free trial.",
-        claim="Free scope check and four paid packages. Sign in to purchase; no free trial.",
+        status="Paid access pending",
+        table_status="PAID ACCESS PENDING",
+        summary="Self-service workspace planned; $9.99 starter plan closed, plus scoped digital operations, research and managed task support with human review. No free trial.",
+        claim="Free scope check; paid access pending verification. No free trial.",
         href="/nova-operations/",
         art="card-operations.jpg",
         alt="Conceptual illustration of a digital operations workspace with people reviewing a workflow. Not a live screenshot.",
@@ -290,9 +290,9 @@ def card_action(product: dict) -> tuple[str, str]:
     if product["id"] == "cfss-budget-copilot":
         return ("Try fictional demo", product["href"])
     if product["id"] == "nova-operations-agent":
-        return ("Compare plans and purchase", product["href"] + "#plans")
+        return ("Compare planned offers", product["href"] + "#plans")
     if product["id"] == "nova-growth-agent":
-        return ("Purchase & sign in", product["href"])
+        return ("Request information", product["href"])
     unfinished = any(token in status for token in ("in development", "future hardware", "coming soon")) or "coming soon" in table
     if unfinished:
         return ("Join waitlist", "/early-access/?product=" + quote(product["lead"]))
@@ -303,8 +303,8 @@ def card_action(product: dict) -> tuple[str, str]:
 
 
 GROWTH_WORKSPACE = "https://nova-growth-pilot.apps.grok.bot/"
-GROWTH_AUDIT_CHECKOUT = GROWTH_WORKSPACE + "?offer=growth_website_audit_49"
-GROWTH_MONTHLY_CHECKOUT = GROWTH_WORKSPACE + "?offer=growth_monthly_marketing_99"
+GROWTH_AUDIT_CHECKOUT = "/early-access/?product=Nova%20Growth%20Agent"
+GROWTH_MONTHLY_CHECKOUT = "/early-access/?product=Nova%20Growth%20Agent"
 
 
 def visual_grid(prefix: str, *, eager: bool = False, grid_id: str = "product-catalog") -> str:
@@ -321,10 +321,10 @@ def visual_grid(prefix: str, *, eager: bool = False, grid_id: str = "product-cat
                 + "</h3><p>Website Audit — <strong>$49 one-time</strong>. Monthly Marketing — <strong>$99/month</strong>. Owner-approved outreach only; unrestricted automatic outreach stays off.</p>"
                 + '<p><a class="card-link" href="'
                 + _esc(GROWTH_AUDIT_CHECKOUT)
-                + '">Purchase website audit</a></p>'
+                + '">Request website audit information</a></p>'
                 + '<p><a class="card-link" href="'
                 + _esc(GROWTH_MONTHLY_CHECKOUT)
-                + '">Purchase monthly marketing</a></p>'
+                + '">Request monthly marketing information</a></p>'
                 + '<p><a class="card-link" href="/signin/">Sign in</a> · <a class="card-link" href="'
                 + _esc(href)
                 + '">Growth offers</a></p>'

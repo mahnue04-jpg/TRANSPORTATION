@@ -211,7 +211,9 @@ def page(
     "name": "AMICOR HEALTH ISF LLC",
     "alternateName": "AMICOR",
     "url": "{ORIGIN}/",
-    "description": "Minnesota technology company building an integrated ecosystem across health, transportation, delivery, AI operations, and future intelligent hardware.",
+    "description": "AMICOR is a Minnesota-based technology company developing AI-assisted software and providing human-reviewed business support. Our solutions focus on financial recordkeeping, business growth, digital operations, opportunity research, and creative production. We help individuals and businesses simplify everyday tasks, improve productivity, and organize their operations through technology.",
+    "logo": "https://getamicor.com/assets/logo.svg",
+    "@id": "https://getamicor.com/#organization",
     "email": "info@getamicor.com",
     "address": {{
       "@type": "PostalAddress",
