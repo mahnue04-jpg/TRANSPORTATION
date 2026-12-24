@@ -36,7 +36,11 @@ def _https_url(url: str) -> str:
         raise DeliverableError("A public https URL is required.", code="url_required")
     if parsed.username or parsed.password:
         raise DeliverableError("Assessment URLs cannot include credentials.", code="url_forbidden")
-    if parsed.port not in {None, 443}:
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise DeliverableError("Assessment URLs must use a valid HTTPS port.", code="url_forbidden") from exc
+    if port not in {None, 443}:
         raise DeliverableError("Assessment URLs must use the default HTTPS port.", code="url_forbidden")
     host = parsed.hostname.lower()
     if host in {"localhost", "127.0.0.1", "::1"} or host.endswith(".local"):

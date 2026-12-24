@@ -534,6 +534,27 @@ def test_recovery_retry_limit_applies_without_recover_flag(db):
     assert limited.value.code == "recovery_limit"
 
 
+def test_invalid_assessment_port_enters_recovery(db):
+    from app.core.nova.commercial_revenue.db_models import NovaCommercialDelivery
+
+    _paid_order(db, "ord-port")
+    with pytest.raises(DeliverableError) as bad_port:
+        fetch_public_html("https://example.com:abc/")
+    with pytest.raises(Batch2Error) as failed:
+        fulfill_paid_order(
+            db,
+            "org-b2",
+            "ord-port",
+            offer_id="proposed_website_assessment_29",
+            inputs={"url": "https://example.com:99999/", "fetch_public_page": True},
+        )
+    row = db.query(NovaCommercialDelivery).filter(NovaCommercialDelivery.order_id == "ord-port").one()
+    assert bad_port.value.code == "url_forbidden"
+    assert failed.value.code == "url_forbidden"
+    assert row.status == "recovery_required"
+    assert row.recovery_count == 1
+
+
 def test_public_fetch_rejects_private_redirect(monkeypatch: pytest.MonkeyPatch):
     from email.message import EmailMessage
     from urllib.error import HTTPError
