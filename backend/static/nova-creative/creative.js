@@ -655,7 +655,8 @@
     options = options || {};
     var isLogin = path === "/api/auth/login";
     var headers = Object.assign({}, options.headers || {});
-    if (!(options.body instanceof FormData) && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
+    var formBody = typeof FormData !== "undefined" && options.body instanceof FormData;
+    if (!formBody && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
     var res;
     try {
       var shared = (typeof window !== "undefined" && window.AmiCorSession) ? window.AmiCorSession : null;
