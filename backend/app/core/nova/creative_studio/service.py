@@ -4256,6 +4256,85 @@ class CreativeStudioService(ShortDramaMixin):
             "validation": {"ok": True, "duration_seconds": float(seconds)},
         }
 
+    def register_studio_asset(
+        self,
+        *,
+        organization_id: str | None,
+        owner_id: str,
+        kind: str,
+        asset_id: str,
+        filename: str,
+        data: bytes,
+        rights: str,
+        source: str,
+        license_name: str,
+        owner_approval: bool,
+        motion_capable: bool = False,
+        lip_sync_capable: bool = False,
+        config_bytes: bytes | None = None,
+    ) -> dict[str, Any]:
+        import sys
+        import tempfile
+        from pathlib import Path
+
+        repo = Path(__file__).resolve().parents[5]
+        if str(repo) not in sys.path:
+            sys.path.insert(0, str(repo))
+        from commercial.production.registry import RegistryError, write_asset
+
+        tenant_id = str(organization_id or owner_id).strip()
+        if not data:
+            raise CreativeStudioError("STUDIO_ASSET_EMPTY", "asset file is empty", http_status=422)
+        suffix = Path(filename or "asset.bin").suffix.lower() or ".bin"
+        with tempfile.TemporaryDirectory() as folder:
+            media = Path(folder) / f"{asset_id}{suffix}"
+            media.write_bytes(data)
+            if config_bytes:
+                media.with_suffix(media.suffix + ".json").write_bytes(config_bytes)
+            try:
+                saved = write_asset(
+                    {
+                        "tenant_id": tenant_id,
+                        "kind": kind,
+                        "id": asset_id,
+                        "rights": rights,
+                        "owner_approval": owner_approval,
+                        "source": source,
+                        "license": license_name,
+                        "motion_capable": motion_capable,
+                        "lip_sync_capable": lip_sync_capable,
+                    },
+                    media,
+                )
+            except RegistryError as exc:
+                raise CreativeStudioError("STUDIO_ASSET_REJECTED", str(exc), http_status=422) from exc
+        saved["preview_only"] = rights != "commercial-cleared"
+        return saved
+
+    def list_studio_assets(self, *, organization_id: str | None, owner_id: str) -> dict[str, Any]:
+        import sys
+        from pathlib import Path
+
+        repo = Path(__file__).resolve().parents[5]
+        if str(repo) not in sys.path:
+            sys.path.insert(0, str(repo))
+        from commercial.production.registry import KINDS, registry_root
+
+        tenant_id = str(organization_id or owner_id).strip()
+        root = registry_root() / tenant_id
+        assets = []
+        for kind in sorted(KINDS):
+            folder = root / kind
+            if not folder.is_dir():
+                continue
+            for record_path in sorted(folder.glob("*/asset.json")):
+                import json
+
+                record = json.loads(record_path.read_text(encoding="utf-8"))
+                if record.get("tenant_id") == tenant_id:
+                    assets.append(record)
+        return {"tenant_id": tenant_id, "assets": assets}
+
     def render_studio_production(
         self,
         owner_id: str,
@@ -4365,6 +4444,11 @@ class CreativeStudioService(ShortDramaMixin):
             "validation": produced["validation"],
             "execution": produced["execution"],
             "worker_job_id": produced["worker_job_id"],
+            "preview_only": produced.get("preview_only", True),
+            "genuine_motion": produced.get("genuine_motion", False),
+            "lip_sync_used": produced.get("lip_sync_used", False),
+            "scenes": produced.get("scenes") or [],
+            "capability": produced.get("capability") or {},
         }
 
     def _render_existing_asset_commercial(

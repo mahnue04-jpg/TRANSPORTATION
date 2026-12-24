@@ -50,19 +50,28 @@
       <div class="actions"><a class="button" href="/nova/one-minute-demo">Open the 60-second full-body demo</a></div>
     </section>
 
-    <section class="card" aria-label="Existing Crystal footage customer order test">
-      <h2>Isolated Creative Studio job interface</h2>
-      <p class="hint">Customer jobs use a general job specification and an independent runner with per-job state. Only existing-asset 30-second production is enabled. The Crystal footage path is not general product readiness. 60-second, drama, cartoon, and film jobs stay gated. Isolated test only: no Cursor/ChatGPT, no paid generation, no merge, no deployment. Release STOP remains active.</p>
-      <ol class="path-steps">
-        <li>Start the isolated customer studio server from <code>commercial/crystal-30s/customer_acceptance/</code></li>
-        <li>Select products, enter a script, and request a 30-second commercial</li>
-        <li>Watch progress updates while production runs independently</li>
-      </ol>
-      <div class="actions wrap path-actions">
-        <a class="button" id="open-crystal30-customer-test" href="http://127.0.0.1:8765/">Open isolated job interface</a>
-        <a class="button secondary" href="/static/nova-creative/crystal30-customer-bridge.html">Bridge instructions</a>
+    <section class="card" aria-label="Creative Studio production assets">
+      <h2>Customer production assets</h2>
+      <p class="hint">Register a presenter, voice, environment, or product for this signed-in tenant. Crystal footage is optional demo data and is not used by this production path. A still image can be stored, but customer production stays closed until an authorized motion presenter and a cleared lip-sync renderer are available. Release STOP remains active.</p>
+      <div class="actions wrap">
+        <label>Kind
+          <select id="studio-asset-kind">
+            <option value="presenter">Presenter</option>
+            <option value="voice">Voice</option>
+            <option value="environment">Environment</option>
+            <option value="product">Product</option>
+          </select>
+        </label>
+        <label>Asset id <input id="studio-asset-id" type="text" autocomplete="off"></label>
+        <label>File <input id="studio-asset-file" type="file"></label>
+        <label>Voice config <input id="studio-asset-config" type="file"></label>
+        <label>Source <input id="studio-asset-source" type="text" autocomplete="off"></label>
+        <label>License <input id="studio-asset-license" type="text" autocomplete="off"></label>
+        <label><input id="studio-asset-approval" type="checkbox"> Owner approval</label>
+        <label><input id="studio-asset-motion" type="checkbox"> Motion cleared</label>
+        <button type="button" id="register-studio-asset" class="secondary">Register asset</button>
       </div>
-      <p class="hint" id="crystal30-customer-status" role="status">Isolated server expected at http://127.0.0.1:8765/</p>
+      <p id="studio-asset-status" class="hint" role="status" aria-live="polite"></p>
     </section>
 
     <section class="card" aria-label="Sign in">

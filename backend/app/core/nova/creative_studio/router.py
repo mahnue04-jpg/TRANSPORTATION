@@ -2282,6 +2282,57 @@ def assemble_walking_commercial_30s(
         raise
 
 
+@router.post("/studio-assets")
+async def register_studio_asset(
+    kind: str = Form(...),
+    asset_id: str = Form(...),
+    rights: str = Form("unknown"),
+    source: str = Form(""),
+    license_name: str = Form(""),
+    owner_approval: bool = Form(False),
+    motion_capable: bool = Form(False),
+    lip_sync_capable: bool = Form(False),
+    file: UploadFile = File(...),
+    config: UploadFile | None = File(None),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Register a tenant presenter, voice, environment, or product asset."""
+    _require_owner(user)
+    try:
+        payload = await file.read(80 * 1024 * 1024 + 1)
+        if len(payload) > 80 * 1024 * 1024:
+            raise CreativeStudioError("STUDIO_ASSET_TOO_LARGE", "asset file is too large", http_status=422)
+        config_bytes = await config.read(2 * 1024 * 1024 + 1) if config is not None else None
+        return get_service(db).register_studio_asset(
+            organization_id=user.organization_id,
+            owner_id=user.user_id,
+            kind=kind,
+            asset_id=asset_id,
+            filename=file.filename or "asset.bin",
+            data=payload,
+            rights=rights,
+            source=source,
+            license_name=license_name,
+            owner_approval=owner_approval,
+            motion_capable=motion_capable,
+            lip_sync_capable=lip_sync_capable,
+            config_bytes=config_bytes,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.get("/studio-assets")
+def list_studio_assets(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    return get_service(db).list_studio_assets(organization_id=user.organization_id, owner_id=user.user_id)
+
+
 @router.post("/projects/{project_id}/assemble/studio-production")
 def assemble_studio_production(
     project_id: str,

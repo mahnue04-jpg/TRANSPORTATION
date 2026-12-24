@@ -83,6 +83,8 @@ def validate_studio_job(payload: dict[str, Any]) -> dict[str, Any]:
     if len(lines) > limit:
         raise ProductionError(f"{duration:g}-second production supports at most {limit} script lines")
     pronunciations = payload.get("pronunciations") if isinstance(payload.get("pronunciations"), dict) else {}
+    from commercial.production.studio_capability import plan_scenes
+
     return {
         "job_kind": "studio_production",
         "tenant_id": tenant_id,
@@ -101,6 +103,7 @@ def validate_studio_job(payload: dict[str, Any]) -> dict[str, Any]:
         "fps": int(payload.get("fps") or (8 if test_fixture else 24)),
         "size": tuple(payload.get("size") or ((360, 640) if test_fixture else (720, 1280))),
         "records": records,
+        "scenes": plan_scenes(lines, float(duration)),
     }
 
 
@@ -113,6 +116,9 @@ def studio_job_blockers(payload: dict[str, Any]) -> list[str]:
     blockers: list[str] = []
     for record in [spec["records"]["presenter"], spec["records"]["voice"], spec["records"]["environment"], *spec["records"]["products"]]:
         blockers.extend(asset_blockers(record, allow_test_fixture=allow_test))
+    from commercial.production.studio_capability import capability_report
+
+    blockers.extend(capability_report(spec)["blockers"])
     return blockers
 
 
@@ -260,6 +266,10 @@ def render_studio_job(
             "wav2lip_used": False,
             "public_release_approved": False,
             "test_fixture": spec["test_fixture"],
+            "preview_only": True,
+            "genuine_motion": False,
+            "lip_sync_used": False,
+            "scenes": spec["scenes"],
             "validation": _probe(commercial, float(spec["duration_seconds"])),
         }
         (job_dir / "studio-summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
@@ -349,6 +359,9 @@ def render_studio_job(
         if decoder is not None:
             decoder.close()
     lap("compose_encode")
+    timings["face_detection"] = 0.0
+    timings["lip_sync"] = 0.0
+    timings["motion"] = 0.0
 
     _publish_cache(commercial, cached)
     digest = hashlib.sha256(commercial.read_bytes()).hexdigest()
@@ -369,6 +382,15 @@ def render_studio_job(
         "wav2lip_used": False,
         "public_release_approved": False,
         "test_fixture": spec["test_fixture"],
+        "preview_only": True,
+        "genuine_motion": False,
+        "lip_sync_used": False,
+        "scenes": spec["scenes"],
+        "capability": {
+            "face_detection": "not run",
+            "motion": "still preview" if still_presenter is not None else "presenter video frames",
+            "lip_sync": "not run; cleared lip-sync renderer is not installed",
+        },
         "validation": _probe(commercial, float(spec["duration_seconds"])),
     }
     (job_dir / "studio-summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")

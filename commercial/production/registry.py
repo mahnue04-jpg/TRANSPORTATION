@@ -110,6 +110,8 @@ def write_asset(record: dict[str, Any], media: Path) -> dict[str, Any]:
         "adapter": str(record.get("adapter") or "").strip(),
         "license": str(record.get("license") or "").strip(),
         "label": str(record.get("label") or asset_id),
+        "motion_capable": record.get("motion_capable") is True,
+        "lip_sync_capable": record.get("lip_sync_capable") is True,
     }
     (folder / "asset.json").write_text(json.dumps(saved, indent=2) + "\n", encoding="utf-8")
     return saved

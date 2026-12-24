@@ -654,7 +654,8 @@
   async function api(path, options) {
     options = options || {};
     var isLogin = path === "/api/auth/login";
-    var headers = Object.assign({ "Content-Type": "application/json" }, options.headers || {});
+    var headers = Object.assign({}, options.headers || {});
+    if (!(options.body instanceof FormData) && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
     var res;
     try {
       var shared = (typeof window !== "undefined" && window.AmiCorSession) ? window.AmiCorSession : null;
@@ -1751,6 +1752,40 @@
         "30s presenter preview is ready for owner review. Preview only.",
         { duration_seconds: 30, speech_rate: (($("narration-speed") && $("narration-speed").value) || "natural") }
       );
+    });
+  }
+  var registerStudioAssetButton = $("register-studio-asset");
+  if (registerStudioAssetButton) {
+    registerStudioAssetButton.addEventListener("click", async function () {
+      registerStudioAssetButton.disabled = true;
+      try {
+        var fileInput = $("studio-asset-file");
+        if (!fileInput || !fileInput.files || !fileInput.files[0]) {
+          throw new Error("Choose an asset file before registering.");
+        }
+        var body = new FormData();
+        body.append("kind", ($("studio-asset-kind") && $("studio-asset-kind").value) || "presenter");
+        body.append("asset_id", ($("studio-asset-id") && $("studio-asset-id").value) || "");
+        body.append("rights", "unknown");
+        body.append("source", ($("studio-asset-source") && $("studio-asset-source").value) || "");
+        body.append("license_name", ($("studio-asset-license") && $("studio-asset-license").value) || "");
+        body.append("owner_approval", ($("studio-asset-approval") && $("studio-asset-approval").checked) ? "true" : "false");
+        body.append("motion_capable", ($("studio-asset-motion") && $("studio-asset-motion").checked) ? "true" : "false");
+        body.append("lip_sync_capable", "false");
+        body.append("file", fileInput.files[0]);
+        var configInput = $("studio-asset-config");
+        if (configInput && configInput.files && configInput.files[0]) body.append("config", configInput.files[0]);
+        var saved = await api("/api/nova/creative/studio-assets", { method: "POST", body: body });
+        var message = "Registered " + (saved.kind || "asset") + " " + (saved.id || "") + ". Rights stay uncleared until owner clearance.";
+        if ($("studio-asset-status")) $("studio-asset-status").textContent = message;
+        showBanner(message, true);
+      } catch (error) {
+        var message = (error && error.message) || "Asset registration failed.";
+        if ($("studio-asset-status")) $("studio-asset-status").textContent = message;
+        showBanner(message, false);
+      } finally {
+        registerStudioAssetButton.disabled = false;
+      }
     });
   }
   var studioProductionButton = $("build-studio-production");

@@ -74,15 +74,16 @@ def _seed(tmp_path: Path, monkeypatch) -> None:
     _register(tmp_path, "tenant-a", "environment", "office-day", (230, 236, 240, 255))
     _register(tmp_path, "tenant-a", "product", "ledger-card", (20, 90, 70, 255))
     _register(tmp_path, "tenant-a", "product", "growth-card", (90, 40, 20, 255))
+    _register(tmp_path, "tenant-a", "environment", "office-night", (20, 24, 40, 255))
 
 
 def test_two_presenters_render_distinct_customer_jobs(tmp_path, monkeypatch):
     _seed(tmp_path, monkeypatch)
     first = render_studio_job(_job("tenant-a", "presenter-red", "Meet AMICOR.", "ledger-card"), tmp_path / "job-red")
-    second = render_studio_job(
-        _job("tenant-a", "presenter-blue", "Growth Agent plans marketing.", "growth-card"),
-        tmp_path / "job-blue",
-    )
+    second_payload = _job("tenant-a", "presenter-blue", "Growth Agent plans marketing.", "growth-card")
+    second_payload["environment_id"] = "office-night"
+    second = render_studio_job(second_payload, tmp_path / "job-blue")
+    assert second["environment_id"] == "office-night"
     assert first["crystal_footage_used"] is False
     assert second["crystal_footage_used"] is False
     assert first["presenter_id"] != second["presenter_id"]
@@ -353,6 +354,34 @@ def test_corrupt_cache_is_rebuilt_and_same_job_can_render_concurrently(tmp_path,
     assert cached.is_file() and cached.stat().st_size > 1000
 
 
+def test_customer_still_presenter_fails_closed_and_plans_scenes(tmp_path, monkeypatch):
+    _seed(tmp_path, monkeypatch)
+    payload = _job("tenant-a", "presenter-red", "Meet AMICOR.", "ledger-card")
+    payload["duration_seconds"] = 15
+    preview = validate_studio_job(payload)
+    assert [scene["index"] for scene in preview["scenes"]] == [1]
+    assert preview["scenes"][0]["end"] == 15
+    for kind, asset_id in (
+        ("presenter", "presenter-red"),
+        ("voice", "voice-tone"),
+        ("environment", "office-day"),
+        ("product", "ledger-card"),
+    ):
+        record_path = tmp_path / "registry" / "tenant-a" / kind / asset_id / "asset.json"
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+        record["rights"] = "commercial-cleared"
+        record["license"] = "owner-cleared-test"
+        record_path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    blockers = studio_job_blockers(payload)
+    assert any("still presenter cannot provide realistic motion" in item for item in blockers)
+    assert any("lip sync" in item for item in blockers)
+    try:
+        render_studio_job(payload, tmp_path / "blocked-still")
+        raise AssertionError("still customer presenter was rendered as production")
+    except ProductionError as exc:
+        assert "still presenter" in str(exc)
+
+
 def test_crystal_demo_still_rejects_other_presenters():
     try:
         validate_job_spec(
@@ -487,6 +516,22 @@ def test_signed_in_studio_production_api_uses_registered_assets(tmp_path, monkey
     assert body["crystal_footage_used"] is False
     assert body["commercial_complete"] is False
     assert body["paid_provider_charges"] is False
+    uploaded = client.post(
+        "/api/nova/creative/studio-assets",
+        data={
+            "kind": "environment",
+            "asset_id": "office-night",
+            "rights": "unknown",
+            "source": "customer-upload",
+            "license_name": "",
+            "owner_approval": "false",
+        },
+        files={"file": ("office-night.png", (tmp_path / "tenant-a-office-day.png").read_bytes(), "image/png")},
+    )
+    assert uploaded.status_code == 200, uploaded.text
+    listed = client.get("/api/nova/creative/studio-assets")
+    assert listed.status_code == 200, listed.text
+    assert any(item["id"] == "office-night" for item in listed.json()["assets"])
     blocked = client.post(
         f"/api/nova/creative/projects/{project_id}/assemble/studio-production",
         json={
