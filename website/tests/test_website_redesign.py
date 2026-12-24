@@ -198,14 +198,17 @@ def test_customer_paths_and_price_consistency() -> None:
         assert "paid customer access are not yet enabled" not in text
         from html import unescape
         from urllib.parse import urlsplit, parse_qs
-        links = re.findall(r'<a\b[^>]*data-operations-package="([^"]+)"[^>]*href="([^"]+)"[^>]*>Sign in to purchase</a>', text)
+        links = re.findall(r'<a\b[^>]*data-operations-package="([^"]+)"[^>]*href="([^"]+)"[^>]*>Request information</a>', text)
         assert sorted(package for package, _ in links) == ["business_299", "launch_99", "starter", "starter_49"]
         for package, href in links:
             target = urlsplit(unescape(href))
-            assert target.scheme == "https"
-            assert target.netloc == "nova-operations-checkout-sandbox.onrender.com"
-            assert target.path == "/nova/operations/customer"
-            assert parse_qs(target.query) == {"signin": ["1"], "operations_package": [package]}
+            assert not target.scheme and not target.netloc
+            assert target.path == "/early-access/"
+            names = {"starter": "Starter Plan", "starter_49": "Starter Task", "launch_99": "Launch Operations", "business_299": "Business Operations"}
+            assert parse_qs(target.query) == {"product": ["Nova Operations Agent"], "plan": [names[package]]}
+        assert "Sign in to purchase" not in text
+        assert "nova-operations-checkout-sandbox.onrender.com" not in text
+        assert "$9.99 starter plan remains closed" in text
     assert "class=\"footer-links\"" in _html(PAGES["/"])
 
 

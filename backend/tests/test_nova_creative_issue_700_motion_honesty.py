@@ -7,6 +7,57 @@ from pathlib import Path
 import pytest
 
 
+def test_illustrated_preview_has_no_artificial_walk_or_background_shake():
+    pytest.importorskip("PIL")
+    from PIL import ImageChops
+
+    from app.core.nova.creative_studio.walking_presenter import _draw_walking_frame
+
+    width, height = 180, 320
+    frame_a = _draw_walking_frame(
+        width=width,
+        height=height,
+        t=0.0,
+        duration=5.0,
+        mouth=0.0,
+        caption_line="",
+        presenter_plate=None,
+    )
+    frame_b = _draw_walking_frame(
+        width=width,
+        height=height,
+        t=0.55,
+        duration=5.0,
+        mouth=1.0,
+        caption_line="",
+        presenter_plate=None,
+    )
+    body_a = frame_a.crop((0, 90, width, height - 40))
+    body_b = frame_b.crop((0, 90, width, height - 40))
+    diff = ImageChops.difference(body_a, body_b)
+    assert diff.getbbox() is None, "Illustrated preview must stay still (no fake walk or background shake)"
+    assert frame_a.info.get("visual_mode") == "illustrated_fallback"
+    frame_a.close()
+    frame_b.close()
+    body_a.close()
+    body_b.close()
+
+
+def test_local_fallbacks_do_not_pan_or_zoom_the_background():
+    from pathlib import Path
+
+    service = (Path(__file__).resolve().parents[1] / "app/core/nova/creative_studio/service.py").read_text(encoding="utf-8")
+    offline = (Path(__file__).resolve().parents[1] / "app/core/nova/creative_studio/offline_commercial.py").read_text(encoding="utf-8")
+    walking = (Path(__file__).resolve().parents[1] / "app/core/nova/creative_studio/walking_presenter.py").read_text(encoding="utf-8")
+    ui = (Path(__file__).resolve().parents[1] / "static/nova-creative/creative.js").read_text(encoding="utf-8")
+    assert "zoompan=" not in service
+    assert "static_still_hold_preview" in service
+    assert "Slow horizontal pan" not in offline
+    assert "illustrated_walk_preview" not in walking
+    assert "walking talking commercial" not in ui
+    assert "Walking presenter proof ready" not in ui
+
+
 def test_static_plate_has_no_walk_offsets_or_mouth_overlay():
     pytest.importorskip("PIL")
     from PIL import Image, ImageChops
@@ -76,6 +127,8 @@ def test_render_metadata_rejects_genuine_motion_claims(tmp_path, monkeypatch):
         rendered["pipeline_verify"]["speech_truncated"]
     )
     assert rendered["preview_only"] is True
+    assert rendered["background_stable"] is True
+    assert rendered["artificial_walk_removed"] is True
     assert rendered["acceptance_gate_genuine_walking"] == "FAIL"
     assert rendered["motion_engine"] in {
         "static_presenter_plate_preview",

@@ -28,9 +28,6 @@
     <loc>https://getamicor.com/workflow-assessment/</loc>
   </url>
   <url>
-    <loc>https://getamicor.com/nova-growth/</loc>
-  </url>
-  <url>
     <loc>https://getamicor.com/</loc>
   </url>
   <url>
@@ -104,5 +101,8 @@
   </url>
   <url>
     <loc>https://getamicor.com/accessibility/</loc>
+  </url>
+  <url>
+    <loc>https://getamicor.com/nova-growth/</loc>
   </url>
 </urlset>
