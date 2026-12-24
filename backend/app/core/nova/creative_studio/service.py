@@ -4280,14 +4280,20 @@ class CreativeStudioService(ShortDramaMixin):
         repo = Path(__file__).resolve().parents[5]
         if str(repo) not in sys.path:
             sys.path.insert(0, str(repo))
-        from commercial.production.registry import RegistryError, write_asset
+        from commercial.production.registry import RegistryError, _safe_id, write_asset
 
-        tenant_id = str(organization_id or owner_id).strip()
+        try:
+            tenant_id = _safe_id(organization_id or owner_id, "tenant")
+            asset_id = _safe_id(asset_id, "asset id")
+        except RegistryError as exc:
+            raise CreativeStudioError("STUDIO_ASSET_REJECTED", str(exc), http_status=422) from exc
         if not data:
             raise CreativeStudioError("STUDIO_ASSET_EMPTY", "asset file is empty", http_status=422)
         suffix = Path(filename or "asset.bin").suffix.lower() or ".bin"
+        if not suffix.startswith(".") or not suffix[1:].isalnum():
+            raise CreativeStudioError("STUDIO_ASSET_REJECTED", "asset file type is not allowed", http_status=422)
         with tempfile.TemporaryDirectory() as folder:
-            media = Path(folder) / f"{asset_id}{suffix}"
+            media = Path(folder) / f"upload{suffix}"
             media.write_bytes(data)
             if config_bytes:
                 media.with_suffix(media.suffix + ".json").write_bytes(config_bytes)

@@ -532,6 +532,19 @@ def test_signed_in_studio_production_api_uses_registered_assets(tmp_path, monkey
     listed = client.get("/api/nova/creative/studio-assets")
     assert listed.status_code == 200, listed.text
     assert any(item["id"] == "office-night" for item in listed.json()["assets"])
+    outside = tmp_path / "escaped-upload.png"
+    rejected = client.post(
+        "/api/nova/creative/studio-assets",
+        data={
+            "kind": "environment",
+            "asset_id": str(outside.with_suffix("")),
+            "rights": "unknown",
+            "source": "customer-upload",
+        },
+        files={"file": ("office-night.png", (tmp_path / "tenant-a-office-day.png").read_bytes(), "image/png")},
+    )
+    assert rejected.status_code == 422
+    assert not outside.exists()
     blocked = client.post(
         f"/api/nova/creative/projects/{project_id}/assemble/studio-production",
         json={
