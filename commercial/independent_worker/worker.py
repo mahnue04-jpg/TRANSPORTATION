@@ -115,6 +115,21 @@ def process_once(base_url: str, token: str, store: JobStore, worker_id: str = "w
     if job.get("kind") == "studio_production":
         from commercial.independent_worker.render import render_studio_production_job
 
+        stop = threading.Event()
+
+        def _renew() -> None:
+            while not stop.wait(10):
+                try:
+                    store.renew(job["job_id"], worker_id, int(job.get("attempts") or 0))
+                except JobStoreError as exc:
+                    message = str(exc)
+                    if "does not match" in message or "not running" in message or "not found" in message:
+                        return
+                except Exception:
+                    continue
+
+        heartbeat = threading.Thread(target=_renew, daemon=True)
+        heartbeat.start()
         try:
             rendered = render_studio_production_job(job, store)
         except Exception as exc:
@@ -130,6 +145,8 @@ def process_once(base_url: str, token: str, store: JobStore, worker_id: str = "w
                 },
                 worker_id=worker_id,
             )
+        finally:
+            stop.set()
         return _request(
             base_url.rstrip("/") + "/worker/complete",
             token,

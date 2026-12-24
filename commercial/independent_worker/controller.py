@@ -126,10 +126,19 @@ def make_handler(controller: Controller):
                 if kind == "studio_production":
                     from commercial.independent_worker.readiness import studio_blockers
 
-                    blockers = studio_blockers(payload.get("payload") or {})
+                    job_payload = dict(payload.get("payload") or {})
+                    tenant_id = self._tenant()
+                    payload_tenant = str(job_payload.get("tenant_id") or "").strip()
+                    if payload_tenant and payload_tenant != tenant_id:
+                        self._json(409, {"error": "studio production tenant does not match the job tenant"})
+                        return
+                    job_payload["tenant_id"] = tenant_id
+                    blockers = studio_blockers(job_payload)
                     if blockers:
                         self._json(409, {"error": "studio production is not ready", "blockers": blockers})
                         return
+                    payload = dict(payload)
+                    payload["payload"] = job_payload
                 try:
                     job = controller.store.create(
                         tenant_id=self._tenant(),

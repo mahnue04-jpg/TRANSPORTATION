@@ -24,10 +24,25 @@ from commercial.studio_jobs.job_spec import CAPABILITIES, JobSpecError, validate
 
 REPO = Path(__file__).resolve().parents[2]
 PRODUCE = REPO / "commercial/crystal-30s/produce_commercial.py"
-SOURCE_ASSETS = Path(
-    os.environ.get("CRYSTAL30_SOURCE_ASSETS", "").strip()
-    or (REPO / "commercial" / "crystal-assets")
-)
+def _crystal_demo_assets() -> Path:
+    configured = os.environ.get("CRYSTAL30_SOURCE_ASSETS", "").strip()
+    candidates = []
+    if configured:
+        candidates.append(Path(configured))
+    candidates.extend(
+        [
+            Path("/opt/cursor/artifacts/crystal-30s-continuous"),
+            REPO / "commercial" / "crystal-assets",
+        ]
+    )
+    required = ("recovered", "screens", "mattes", "voice-v5")
+    for candidate in candidates:
+        if all((candidate / name).exists() for name in required):
+            return candidate
+    return candidates[0]
+
+
+SOURCE_ASSETS = _crystal_demo_assets()
 JOBS_ROOT = Path(os.environ.get("STUDIO_JOBS_ROOT", "").strip() or (Path.home() / ".amicor" / "studio" / "demo-jobs"))
 APPROVED_COMMERCIAL = REPO / "commercial/crystal-30s/deliver/crystal-product-commercial-30s.mp4"
 APPROVED_SHA256 = "727d10f7e884afdb260b29492e352caaa7162a6a3ba0f1e33f0c2250047ff976"
@@ -138,7 +153,10 @@ def link_or_copy(src: Path, dest: Path) -> None:
 def prepare_job_assets(root: Path) -> None:
     root.mkdir(parents=True, exist_ok=True)
     for name in ("recovered", "screens", "mattes", "voice-v5"):
-        link_or_copy(SOURCE_ASSETS / name, root / name)
+        source = SOURCE_ASSETS / name
+        if not source.exists():
+            raise JobSpecError(f"Crystal demo asset pack is missing {name}")
+        link_or_copy(source, root / name)
     for name in ("stage-plate.png", "stage-plate.stamp"):
         src = SOURCE_ASSETS / name
         if src.exists():

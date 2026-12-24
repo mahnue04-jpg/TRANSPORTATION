@@ -74,8 +74,8 @@ def validate_studio_job(payload: dict[str, Any]) -> dict[str, Any]:
         for record in [records["presenter"], records["voice"], records["environment"], *records["products"]]
     )
     duration = plan_duration(payload.get("duration_seconds", 30), test_fixture=test_fixture)
-    lines = split_script(script)
     limit = LINE_LIMITS.get(int(duration), 4 if duration <= 4 else 8)
+    lines = split_script(script, max_lines=limit)
     if len(lines) > limit:
         raise ProductionError(f"{duration:g}-second production supports at most {limit} script lines")
     pronunciations = payload.get("pronunciations") if isinstance(payload.get("pronunciations"), dict) else {}
@@ -137,23 +137,63 @@ def _tone_voice(text: str, dest: Path, **_kwargs: Any) -> dict[str, Any]:
     return {"duration_seconds": 0.45, "spoken": text}
 
 
+def _synthesize_registered_voice(spec: dict[str, Any], spoken: str, dest: Path) -> dict[str, Any]:
+    import subprocess
+
+    from commercial.production.narration import length_scale, normalize_rate, piper_command, wav_duration
+    from commercial.production.tools import ensure_tool_path
+
+    voice_path = Path(spec["records"]["voice"]["path"])
+    if voice_path.suffix.lower() != ".onnx":
+        raise ProductionError("registered voice media must be a Piper .onnx model or a test-fixture tone")
+    config = voice_path.with_suffix(".onnx.json")
+    if not config.is_file():
+        config = voice_path.with_name(voice_path.name + ".json")
+    if not config.is_file():
+        raise ProductionError("registered voice model is missing its config")
+    command = piper_command()
+    if command is None:
+        raise ProductionError("Piper is not installed for the registered voice")
+    ensure_tool_path()
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    raw = dest.with_suffix(".piper.wav")
+    rate = normalize_rate(spec["speech_rate"])
+    subprocess.run(
+        [*command, "--model", str(voice_path), "--config", str(config), "--length-scale", str(length_scale(rate)), "--output_file", str(raw)],
+        input=spoken,
+        text=True,
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(["ffmpeg", "-y", "-i", str(raw), "-ac", "1", "-ar", "48000", str(dest)], check=True, capture_output=True)
+    raw.unlink(missing_ok=True)
+    return {"duration_seconds": wav_duration(dest), "spoken": spoken, "voice": spec["voice_id"]}
+
+
 def _synthesize(spec: dict[str, Any], text: str, dest: Path, synthesizer: Synthesizer | None) -> dict[str, Any]:
     spoken = apply_pronunciation(text, spec["pronunciations"])
     if synthesizer is not None:
-        return synthesizer(spoken, dest, voice=spec["voice_id"], speech_rate=spec["speech_rate"])
+        produced = synthesizer(spoken, dest, voice=spec["voice_id"], speech_rate=spec["speech_rate"])
+        produced["spoken"] = spoken
+        return produced
     voice = spec["records"]["voice"]
     if voice.get("rights") == "test-fixture" and Path(voice["path"]).suffix.lower() == ".json":
         produced = _tone_voice(spoken, dest)
         produced["spoken"] = spoken
         return produced
     try:
-        return synthesize_line(spoken, dest, voice=spec["voice_id"], speech_rate=spec["speech_rate"], pronunciations=spec["pronunciations"])
-    except NarrationError as exc:
+        return _synthesize_registered_voice(spec, spoken, dest)
+    except ProductionError:
+        raise
+    except Exception as exc:
         raise ProductionError(str(exc)) from exc
 
 
+STILL_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
+
+
 def _presenter_frame(path: Path, moment: float, decoder: PresenterVideo | None) -> tuple[Image.Image, PresenterVideo | None]:
-    if path.suffix.lower() == ".png":
+    if path.suffix.lower() in STILL_SUFFIXES:
         with Image.open(path) as image:
             return image.convert("RGBA"), decoder
     if decoder is None:
@@ -206,6 +246,7 @@ def render_studio_job(
             "wav2lip_used": False,
             "public_release_approved": False,
             "test_fixture": spec["test_fixture"],
+            "validation": _probe(commercial),
         }
         (job_dir / "studio-summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
         return summary

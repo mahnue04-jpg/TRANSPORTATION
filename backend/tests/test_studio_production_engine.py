@@ -19,6 +19,7 @@ from commercial.production.studio_job import render_studio_job, studio_job_block
 from commercial.studio_jobs.job_spec import JobSpecError, validate_job_spec
 from http.server import ThreadingHTTPServer
 import threading
+import urllib.error
 import urllib.request
 
 
@@ -92,7 +93,23 @@ def test_two_presenters_render_distinct_customer_jobs(tmp_path, monkeypatch):
     warm = render_studio_job(_job("tenant-a", "presenter-red", "Meet AMICOR.", "ledger-card"), tmp_path / "job-red-warm")
     assert warm["cache_hit"] is True
     assert warm["sha256"] == first["sha256"]
-    assert warm["timings"].get("cache_hit", 0) >= 0
+    assert warm["validation"]["video_codec"] == "h264"
+    jpeg = tmp_path / "tenant-a-presenter-jpeg.jpg"
+    Image.new("RGB", (96, 140), (20, 160, 40)).save(jpeg)
+    write_asset(
+        {
+            "tenant_id": "tenant-a",
+            "kind": "presenter",
+            "id": "presenter-jpeg",
+            "rights": "test-fixture",
+            "owner_approval": True,
+            "source": "local-test-fixture",
+            "license": "test-only",
+        },
+        jpeg,
+    )
+    jpeg_job = render_studio_job(_job("tenant-a", "presenter-jpeg", "Meet AMICOR.", "ledger-card"), tmp_path / "job-jpeg")
+    assert jpeg_job["validation"]["audio_codec"] == "aac"
 
 
 def test_duration_and_crystal_leakage_fail_closed(tmp_path, monkeypatch):
@@ -102,6 +119,9 @@ def test_duration_and_crystal_leakage_fail_closed(tmp_path, monkeypatch):
         payload["duration_seconds"] = duration
         spec = validate_studio_job(payload)
         assert spec["duration_seconds"] == duration
+    nine = _job("tenant-a", "presenter-red", "\n".join(f"Line {index}." for index in range(1, 10)), "ledger-card")
+    nine["duration_seconds"] = 60
+    assert len(validate_studio_job(nine)["lines"]) == 9
     bad = _job("tenant-a", "presenter-red", "Meet AMICOR.", "ledger-card")
     bad["duration_seconds"] = 45
     try:
@@ -162,6 +182,19 @@ def test_customer_worker_path_renders_without_cursor(tmp_path, monkeypatch):
         request.add_header("Content-Type", "application/json")
         with urllib.request.urlopen(request, timeout=10) as response:
             created = json.loads(response.read().decode())
+        mismatched = dict(payload)
+        mismatched["tenant_id"] = "tenant-b"
+        bad = json.dumps({"kind": "studio_production", "payload": mismatched}).encode()
+        bad_request = urllib.request.Request(base + "/jobs", data=bad, method="POST")
+        bad_request.add_header("Authorization", f"Bearer {token}")
+        bad_request.add_header("X-Tenant-Id", "tenant-a")
+        bad_request.add_header("Idempotency-Key", "studio-mismatch")
+        bad_request.add_header("Content-Type", "application/json")
+        try:
+            urllib.request.urlopen(bad_request, timeout=10)
+            raise AssertionError("mismatched tenant payload was accepted")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 409
         finished = process_once(base, token, store)
         assert finished["job"]["status"] == "complete"
         artifact = store.artifact_path(created["job"]["job_id"])

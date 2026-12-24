@@ -4336,7 +4336,7 @@ class CreativeStudioService(ShortDramaMixin):
                 asset_ids=[video_asset.id],
                 provider="studio_production",
             )
-        except (ProductionError, CreativeStudioError) as exc:
+        except Exception as exc:
             self._finish_job(job, status="ERROR", message=str(exc)[:500], asset_ids=[], provider="studio_production")
             if isinstance(exc, CreativeStudioError):
                 raise

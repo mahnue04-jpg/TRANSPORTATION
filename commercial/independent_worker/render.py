@@ -62,7 +62,12 @@ def render_studio_production_job(job: dict, store: JobStore) -> dict:
     from commercial.production.engine import ProductionError
     from commercial.production.studio_job import render_studio_job
 
-    payload = job.get("payload") or {}
+    payload = dict(job.get("payload") or {})
+    tenant_id = str(job.get("tenant_id") or "").strip()
+    payload_tenant = str(payload.get("tenant_id") or "").strip()
+    if not tenant_id or (payload_tenant and payload_tenant != tenant_id):
+        raise CommercialRenderError("studio production tenant does not match the job tenant")
+    payload["tenant_id"] = tenant_id
     job_dir = store.root / "studio" / str(job["job_id"])
     try:
         produced = render_studio_job(payload, job_dir)

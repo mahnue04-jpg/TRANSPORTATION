@@ -86,6 +86,9 @@ def write_asset(record: dict[str, Any], media: Path) -> dict[str, Any]:
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / media.name
     target.write_bytes(media.read_bytes())
+    companion = media.with_suffix(media.suffix + ".json")
+    if companion.is_file():
+        (folder / companion.name).write_bytes(companion.read_bytes())
     saved = {
         "id": asset_id,
         "tenant_id": tenant_id,
