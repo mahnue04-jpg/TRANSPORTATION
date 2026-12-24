@@ -888,6 +888,20 @@ class CreativeStudioService(ShortDramaMixin):
 
 
     def _finish_job(self, job: GenerationJob, *, status: str, message: str, asset_ids: list[str], provider: str | None = None) -> GenerationJob:
+        current = next(
+            (
+                row
+                for row in self.store.list_jobs(job.project_id, job.owner_id)
+                if row.id == job.id
+            ),
+            None,
+        )
+        if current is not None and current.status == "CANCELLED" and status != "CANCELLED":
+            job.status = current.status
+            job.message = current.message
+            job.result_asset_ids = list(current.result_asset_ids or [])
+            job.provider = current.provider
+            return current
         job.status = status
         job.message = message
         job.result_asset_ids = asset_ids
@@ -1049,10 +1063,25 @@ class CreativeStudioService(ShortDramaMixin):
         presenter_script = self._latest_presenter_script(owner_id, project_id)
         if duration == 10 and presenter_script:
             assembly["full_script"] = presenter_script
-            if saved_scenes:
-                saved_scenes[0].voiceover_text = presenter_script
-                saved_scenes[0].subtitle_text = presenter_script
-                self.store.save_scene(saved_scenes[0])
+            self.store.delete_scenes(project_id, owner_id)
+            saved_scenes = [
+                self.store.save_scene(
+                    CreativeScene(
+                        id=new_id("cscene"),
+                        project_id=project_id,
+                        owner_id=owner_id,
+                        index=1,
+                        heading="Presenter script",
+                        description="Exact saved presenter script for the 10 second job.",
+                        visual_prompt="Authorized original Crystal footage in a bright executive office.",
+                        voiceover_text=presenter_script,
+                        subtitle_text=presenter_script,
+                        duration_seconds=10.0,
+                        transition_note="End card hold",
+                        music_mood_note="No added CTA line",
+                    )
+                )
+            ]
         storyboard_text = "\n\n".join(
             f"{s.index}. {s.heading} ({s.duration_seconds}s)\n{s.description}\nVisual: {s.visual_prompt}"
             for s in saved_scenes
@@ -4600,6 +4629,12 @@ class CreativeStudioService(ShortDramaMixin):
         job = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
         if job is None:
             raise CreativeStudioError("NOT_FOUND", "Job not found", http_status=404)
+        if job.kind != "presenter_commercial_10s":
+            raise CreativeStudioError(
+                "CANCEL_UNSUPPORTED",
+                "Only a 10 second presenter job can be cancelled from this control.",
+                http_status=422,
+            )
         if job.status in {"QUEUED", "RUNNING"}:
             self._finish_job(
                 job,
@@ -4647,7 +4682,13 @@ class CreativeStudioService(ShortDramaMixin):
             "paid_provider_charges": paid,
             "preview_only": not lip_sync,
             "genuine_motion_certified": bool(lip_sync),
-            "media_generated": job.status == "GENERATED" and bool(job.result_asset_ids),
+            "media_generated": job.status == "GENERATED"
+            and any(
+                assets.get(asset_id) is not None
+                and assets[asset_id].kind in {"video", "audio"}
+                and bool(assets[asset_id].url)
+                for asset_id in (job.result_asset_ids or [])
+            ),
             "binding": binding,
             "download_asset_id": next(
                 (

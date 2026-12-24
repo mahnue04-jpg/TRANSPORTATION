@@ -63,6 +63,9 @@ def _run_scene_background(owner_id: str, project_id: str, job_id: str) -> None:
         job = next(row for row in service.store.list_jobs(project_id, owner_id) if row.id == job_id)
         deadline = time.monotonic() + 900
         while True:
+            job = next(row for row in service.store.list_jobs(project_id, owner_id) if row.id == job_id)
+            if job.status == "CANCELLED":
+                break
             service._finish_job(job, status="RUNNING", message="Generating scene artwork and video.", asset_ids=job.result_asset_ids)
             result = service.request_video_generation(owner_id, project_id, job=job)
             if result.get("provider", {}).get("status") != "PROCESSING":

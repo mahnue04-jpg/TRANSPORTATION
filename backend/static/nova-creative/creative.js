@@ -1210,7 +1210,7 @@
     if ($("project-type") && project.project_type) $("project-type").value = project.project_type;
     if ($("project-platform") && project.platform) $("project-platform").value = project.platform;
     if ($("project-duration") && project.duration_target) $("project-duration").value = String(project.duration_target);
-    fillPresenterFootageOptions(detail.assets || []);
+    if (typeof fillPresenterFootageOptions === "function") fillPresenterFootageOptions(detail.assets || []);
     if ($("project-audience")) $("project-audience").value = project.audience || "";
     if ($("project-tone")) $("project-tone").value = project.tone || "";
     if ($("project-objective")) $("project-objective").value = project.objective || "";

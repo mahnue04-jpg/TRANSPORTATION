@@ -224,14 +224,16 @@ def export_project_package(payload: dict[str, Any], *, fmt: str = "json") -> dic
 
 
 def _duration_band_ok(duration: Any, duration_target: Any) -> bool:
-    """Accept 15±2, 30±2, or 60±2 second bands from project.duration_target (fallback 30)."""
+    """Accept 10±2, 15±2, 30±2, or 60±2 second bands from project.duration_target (fallback 30)."""
     if not isinstance(duration, (int, float)) or isinstance(duration, bool):
         return False
     try:
         target = int(duration_target) if duration_target is not None else 30
     except (TypeError, ValueError):
         target = 30
-    if target <= 20:
+    if target <= 12:
+        band = 10
+    elif target <= 20:
         band = 15
     elif target <= 45:
         band = 30

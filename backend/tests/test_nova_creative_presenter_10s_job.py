@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from app.core.nova.creative_studio.export import _duration_band_ok
 from app.core.nova.creative_studio.generation import assemble_short_video
 from app.core.nova.creative_studio.models import DURATIONS
 from app.core.nova.creative_studio.service import CreativeStudioService
@@ -46,7 +47,11 @@ def test_ten_second_duration_is_allowed_and_storyboard_uses_saved_script():
     assert storyboard["duration_target"] == 10
     assert storyboard["assembly"]["full_script"] == SCRIPT
     assert storyboard["media_generated"] is False
+    assert len(storyboard["scenes"]) == 1
+    assert storyboard["scenes"][0]["voiceover_text"] == SCRIPT
     assert abs(sum(float(scene["duration_seconds"]) for scene in storyboard["scenes"]) - 10.0) < 0.01
+    polled = svc.get_generation_job("owner-10s", project["id"], storyboard["job"]["id"])
+    assert polled["media_generated"] is False
 
 
 def test_presenter_job_binds_script_and_blocks_without_cleared_crystal_footage():
@@ -95,6 +100,29 @@ def test_presenter_job_binds_script_and_blocks_without_cleared_crystal_footage()
     assert polled["binding"]["script_sha256"] == first["binding"]["script_sha256"]
     assert polled["download_asset_id"] is None
     assert polled["media_generated"] is False
+
+
+def test_ten_second_export_band_does_not_accept_a_fifteen_second_file():
+    assert _duration_band_ok(10.0, 10) is True
+    assert _duration_band_ok(15.0, 10) is False
+    assert _duration_band_ok(15.0, 15) is True
+
+
+def test_cancel_does_not_apply_to_a_scene_job():
+    svc = _service()
+    project = svc.create_project(
+        "owner-10s",
+        {"title": "Presenter", "project_type": "promo_video", "duration_target": 10},
+    )
+    job = svc._start_job("owner-10s", project["id"], "video")
+    try:
+        svc.cancel_generation_job("owner-10s", project["id"], job.id)
+    except Exception as exc:
+        assert "10 second presenter job" in str(exc)
+    else:
+        raise AssertionError("scene jobs must not be cancelled by the presenter control")
+    still = svc.get_generation_job("owner-10s", project["id"], job.id)
+    assert still["job"]["status"] == "RUNNING"
 
 
 def test_presenter_job_rejects_a_non_ten_second_duration():
