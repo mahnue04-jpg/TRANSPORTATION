@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import hashlib
 import json
+import os
 from pathlib import Path
 import tempfile
 import time
@@ -3636,21 +3637,21 @@ class CreativeStudioService(ShortDramaMixin):
             and str(asset.status or "").upper() == "GENERATED"
             and str(asset.content or "").strip()
         ]
-        latest = None
+        if not presenter_scripts:
+            return None
+        # Talking-presenter preview copy is a separate script. It must not replace
+        # the commercial script the customer saved for production.
+        commercial_scripts = [
+            asset
+            for asset in presenter_scripts
+            if (asset.metadata or {}).get("preview") is not True
+        ]
+        pool = commercial_scripts or presenter_scripts
+        latest = pool[-1]
         approved_id = str((project.metadata or {}).get("approved_presenter_script_asset_id") or "").strip()
-        if approved_id:
-            latest = next((asset for asset in presenter_scripts if asset.id == approved_id), None)
-        if latest is None:
-            selected = [
-                asset
-                for asset in presenter_scripts
-                if (asset.metadata or {}).get("selected_for_production") is True
-                or (asset.metadata or {}).get("owner_approved") is True
-            ]
-            if selected:
-                latest = selected[-1]
-        if latest is None and presenter_scripts:
-            latest = presenter_scripts[-1]
+        approved = next((asset for asset in pool if asset.id == approved_id), None)
+        if approved is not None and approved.created_at >= latest.created_at:
+            return approved
         return latest
 
     def _customer_script_text(self, owner_id: str, project_id: str) -> str:
@@ -3677,32 +3678,8 @@ class CreativeStudioService(ShortDramaMixin):
         """
         from app.core.nova.creative_studio.walking_presenter import script_from_scenes
 
-        assets = self.store.list_assets(project_id, owner_id)
-        project = self._project_or_404(owner_id, project_id)
-        presenter_scripts = [
-            asset
-            for asset in assets
-            if asset.kind == "presenter_script"
-            and str(asset.status or "").upper() == "GENERATED"
-            and str(asset.content or "").strip()
-        ]
-        # Prefer explicitly selected/approved script, else latest GENERATED.
-        latest = None
-        approved_id = str((project.metadata or {}).get("approved_presenter_script_asset_id") or "").strip()
-        if approved_id:
-            latest = next((asset for asset in presenter_scripts if asset.id == approved_id), None)
-        if latest is None:
-            selected = [
-                asset
-                for asset in presenter_scripts
-                if (asset.metadata or {}).get("selected_for_production") is True
-                or (asset.metadata or {}).get("owner_approved") is True
-            ]
-            if selected:
-                latest = selected[-1]
-        if latest is None and presenter_scripts:
-            # list_assets is created_at ascending — last entry is the latest saved script.
-            latest = presenter_scripts[-1]
+        # A script the customer just saved for production wins over an older approved copy.
+        latest = self._selected_presenter_script(owner_id, project_id)
         if latest is not None:
             text = _ensure_complete_spoken_sentences(str(latest.content or "").strip())
             storyboard_text = ""
@@ -3902,12 +3879,20 @@ class CreativeStudioService(ShortDramaMixin):
         duration_seconds: int = 30,
         organization_id: str | None = None,
         speech_rate: str | None = None,
+        presenter: str | None = None,
+        voice: str | None = None,
+        background: str | None = None,
+        products: list[str] | None = None,
+        background_asset_id: str | None = None,
+        product_asset_id: str | None = None,
+        presenter_asset_id: str | None = None,
+        presenter_image_rights: bool = False,
+        job: GenerationJob | None = None,
     ) -> dict[str, Any]:
-        """15/30/60s H.264/AAC presenter commercial. No paid provider spend.
+        """15/30/60s H.264/AAC commercial from the saved script. No paid provider spend.
 
-        Supported 30-second jobs use existing Crystal footage, local narration,
-        and local lip sync when that asset pack is present. 15s and 60s remain
-        preview paths.
+        When the local commercial voices are installed, the studio renders a new
+        file. Stored Crystal cuts are not delivered as a new production.
         """
         from app.core.nova.creative_studio.creative_ops_report import (
             build_creative_status_strip,
@@ -3948,45 +3933,37 @@ class CreativeStudioService(ShortDramaMixin):
         chosen_rate = normalize_speech_rate(
             speech_rate or (project.metadata or {}).get("narration_rate") or "natural"
         )
-        from app.core.nova.creative_studio.customer_commercial import (
-            crystal_review_commercial,
-            review_commercial_matches_request,
-        )
+        from commercial.production.narration import narration_blockers
 
-        review_commercial = crystal_review_commercial(seconds)
-        if (
-            review_commercial is not None
-            and not existing_asset_engine_available()
-            and review_commercial_matches_request(seconds, selected_script, chosen_rate)
-        ):
-            return self._deliver_crystal_owner_review(
+        if not narration_blockers(voice or "female"):
+            return self._render_local_studio_commercial(
                 owner_id,
                 project_id,
                 project=project,
-                selected_script=selected_script,
-                script_selection=script_selection,
-                source=review_commercial,
-                seconds=seconds,
-            )
-        if seconds == 30 and existing_asset_engine_available():
-            # Keep the customer's line breaks so captions and product screens
-            # follow the same lines as the storyboard.
-            lined_script = self._customer_script_text(owner_id, project_id) or selected_script
-            return self._render_existing_asset_commercial(
-                owner_id,
-                project_id,
-                project=project,
-                selected_script=lined_script,
+                selected_script=self._customer_script_text(owner_id, project_id) or selected_script,
                 script_selection=script_selection,
                 speech_rate=chosen_rate,
+                seconds=seconds,
+                presenter=presenter or "original-avery",
+                voice=voice or "female",
+                background=background or "studio",
+                products=products,
                 organization_id=organization_id,
+                background_asset_id=background_asset_id,
+                product_asset_id=product_asset_id,
+                presenter_asset_id=presenter_asset_id,
+                presenter_image_rights=presenter_image_rights,
+                job=job,
             )
         output_dir, public_prefix = _creative_media_root_and_prefix()
         output_dir.mkdir(parents=True, exist_ok=True)
         token = new_id(f"promo{seconds}").split("_", 1)[-1]
         output_path = output_dir / f"nova-walk-commercial-{seconds}s-{token}.mp4"
         presenter_image = self._resolve_genova_presenter_image(owner_id, project_id)
-        job = self._start_job(owner_id, project_id, f"walking_commercial_{seconds}s")
+        if job is None:
+            job = self._start_job(owner_id, project_id, f"walking_commercial_{seconds}s")
+        else:
+            self._progress_job(job, progress=0.05, message="Starting the local commercial render.")
         try:
             # Pass explicit script so TTS/captions/metadata share one approved source.
             # Scenes remain for storyboard presence checks only when presenter_script wins.
@@ -4255,6 +4232,339 @@ class CreativeStudioService(ShortDramaMixin):
             "cta_url": "https://getamicor.com",
             "validation": {"ok": True, "duration_seconds": float(seconds)},
         }
+
+    def _render_local_studio_commercial(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        project: Any,
+        selected_script: str,
+        script_selection: dict[str, Any],
+        speech_rate: str,
+        seconds: int,
+        presenter: str,
+        voice: str,
+        background: str,
+        products: list[str] | None,
+        organization_id: str | None,
+        background_asset_id: str | None = None,
+        product_asset_id: str | None = None,
+        presenter_asset_id: str | None = None,
+        presenter_image_rights: bool = False,
+        job: GenerationJob | None = None,
+    ) -> dict[str, Any]:
+        """Render a new commercial from the saved script. Stored Crystal cuts are not reused."""
+        import shutil
+        import sys
+
+        repo = Path(__file__).resolve().parents[5]
+        if str(repo) not in sys.path:
+            sys.path.insert(0, str(repo))
+        from commercial.production.engine import ProductionError, render_production
+        from commercial.production.styles import style_for_presenter
+
+        output_dir, public_prefix = _creative_media_root_and_prefix()
+        output_dir.mkdir(parents=True, exist_ok=True)
+        if job is None:
+            job = self._start_job(owner_id, project_id, f"walking_commercial_{seconds}s")
+        else:
+            self._progress_job(job, progress=0.05, message="Starting the local commercial render.")
+        job_dir = Path(os.environ.get("NOVA_CREATIVE_JOBS_ROOT", "/tmp/nova-creative-jobs")) / job.id
+        try:
+            style = style_for_presenter(presenter)
+            background_image = self._customer_image_path(owner_id, project_id, background_asset_id, "customer_background")
+            product_image = self._customer_image_path(owner_id, project_id, product_asset_id, "customer_product")
+            presenter_image = None
+            if presenter_asset_id:
+                if not presenter_image_rights:
+                    raise CreativeStudioError(
+                        "PRESENTER_RIGHTS_REQUIRED",
+                        "Confirm you have commercial rights to the presenter image before using it.",
+                        http_status=422,
+                    )
+                presenter_image = self._customer_image_path(owner_id, project_id, presenter_asset_id, "customer_presenter")
+            produced = render_production(
+                job_dir=job_dir,
+                script=selected_script,
+                voice=voice,
+                speech_rate=speech_rate,
+                presenter=presenter,
+                style=style,
+                products=products,
+                duration_seconds=float(seconds),
+                background=background,
+                require_ready=False,
+                background_image=background_image,
+                product_image=product_image,
+                presenter_image=presenter_image,
+            )
+            token = new_id(f"studio{seconds}").split("_", 1)[-1]
+            output_path = output_dir / f"nova-studio-commercial-{seconds}s-{token}.mp4"
+            shutil.copy2(produced["commercial"], output_path)
+            self._write_commercial_srt(output_path.with_suffix(".srt"), produced.get("lines") or [])
+            public_url = public_prefix + "/" + output_path.name
+            license_status = self._project_voice_license(owner_id, project_id) or "AMBER"
+            illustrated = presenter_image is None
+            video_asset = self._save_text_asset(
+                owner_id=owner_id,
+                project_id=project_id,
+                kind="video",
+                title=f"{seconds}s AMICOR studio commercial",
+                content=selected_script,
+                status="GENERATED",
+                metadata={
+                    "final_promo": True,
+                    "render_mode": f"local_studio_commercial_{seconds}s",
+                    "duration_seconds": produced["validation"]["duration_seconds"],
+                    "commercial_sha256": produced["sha256"],
+                    "presenter": produced["presenter"],
+                    "voice": produced["voice"],
+                    "background": produced["background"],
+                    "products_seen": produced["products_seen"],
+                    "stage_seconds": produced["stage_seconds"],
+                    "script_source": script_selection.get("script_source"),
+                    "cta_url": "https://getamicor.com",
+                    "crystal_footage_used": False,
+                    "stored_commercial_reused": False,
+                    "lip_sync": False,
+                    "viseme_sync": True,
+                    "body_lipsync": False,
+                    "full_body_walking": False,
+                    "true_ai_motion_synthesis": False,
+                    "genuine_motion_certified": False,
+                    "preview_only": True,
+                    "paid_provider_charges": False,
+                    "quality_state": "OWNER_REVIEW",
+                    "commercial_complete": False,
+                    "publish_ready": False,
+                    "illustrated_presenter": illustrated,
+                    "customer_presenter_image": not illustrated,
+                    "subtitle_url": public_prefix + "/" + output_path.with_suffix(".srt").name,
+                    "captions_burned_in": True,
+                    "license_status": license_status,
+                },
+                url=public_url,
+            )
+            self._finish_job(
+                job,
+                status="GENERATED",
+                message=(
+                    f"{seconds}s studio commercial rendered from the saved script. "
+                    "Public release stays closed."
+                ),
+                asset_ids=[video_asset.id],
+                provider="local_studio_commercial",
+            )
+            try:
+                from app.core.nova.creative_studio.creative_ops_report import (
+                    build_creative_status_strip,
+                    store_creative_ops_report,
+                )
+
+                store_creative_ops_report(
+                    organization_id,
+                    {
+                        **build_creative_status_strip(),
+                        "last_job": job.as_dict(),
+                        "last_asset_id": video_asset.id,
+                        "last_duration_seconds": seconds,
+                    },
+                )
+            except Exception:
+                pass
+            owner_preview = self.create_owner_preview_link(owner_id, project_id, video_asset.id)
+            validation = dict(produced["validation"] or {})
+            validation["ok"] = True
+            return {
+                "job": job.as_dict(),
+                "asset": video_asset.as_dict(),
+                "url": public_url,
+                "download_url": f"/api/nova/creative/projects/{project_id}/assets/{video_asset.id}/file",
+                "owner_preview": owner_preview,
+                "poll_url": f"/api/nova/creative/projects/{project_id}/jobs/{job.id}",
+                "lip_sync": False,
+                "viseme_sync": True,
+                "full_body_walking": False,
+                "genuine_motion_certified": False,
+                "preview_only": True,
+                "render_mode": f"local_studio_commercial_{seconds}s",
+                "milestone": f"{seconds}s_walking_commercial",
+                "true_ai_motion_synthesis": False,
+                "acceptance_gate_genuine_walking": "FAIL",
+                "paid_provider_charges": False,
+                "mobile_download_ready": True,
+                "publish_ready": False,
+                "owner_review_required": True,
+                "commercial_complete": False,
+                "duration_target": seconds,
+                "script": selected_script,
+                "presenter": produced["presenter"],
+                "voice": produced["voice"],
+                "background": produced["background"],
+                "products_seen": produced["products_seen"],
+                "stage_seconds": produced["stage_seconds"],
+                "sha256": produced["sha256"],
+                "crystal_footage_used": False,
+                "stored_commercial_reused": False,
+                "cta_url": "https://getamicor.com",
+                "license_status": license_status,
+                "illustrated_presenter": illustrated,
+                "validation": validation,
+            }
+        except CreativeStudioError as exc:
+            self._finish_job(job, status="ERROR", message=exc.message[:500], asset_ids=[], provider="local_studio_commercial")
+            raise
+        except (ProductionError, ValueError) as exc:
+            self._finish_job(job, status="ERROR", message=str(exc)[:500], asset_ids=[], provider="local_studio_commercial")
+            raise CreativeStudioError("STUDIO_COMMERCIAL_FAILED", str(exc)[:500], http_status=422) from exc
+        except Exception as exc:
+            self._finish_job(job, status="ERROR", message=str(exc)[:500], asset_ids=[], provider="local_studio_commercial")
+            raise CreativeStudioError("STUDIO_COMMERCIAL_FAILED", str(exc)[:500], http_status=422) from exc
+
+    def _customer_image_path(
+        self,
+        owner_id: str,
+        project_id: str,
+        asset_id: str | None,
+        kind: str,
+    ) -> Path | None:
+        if not asset_id:
+            return None
+        from app.core.nova.creative_studio.providers import _resolve_creative_media_url
+
+        asset = next((row for row in self.store.list_assets(project_id, owner_id) if row.id == asset_id), None)
+        if asset is None or asset.kind != kind:
+            raise CreativeStudioError("NOT_FOUND", "Customer image was not found on this project.", http_status=404)
+        path = _resolve_creative_media_url(asset.url)
+        if path is None or not path.is_file():
+            raise CreativeStudioError("NOT_FOUND", "Customer image file is missing.", http_status=404)
+        return path
+
+    def save_customer_image(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        data: bytes,
+        filename: str,
+        kind: str,
+    ) -> dict[str, Any]:
+        """Store a customer background, product, or presenter image for this project only."""
+        from app.core.nova.creative_studio.providers import _creative_media_root_and_prefix
+
+        self._project_or_404(owner_id, project_id)
+        allowed = {"customer_background", "customer_product", "customer_presenter"}
+        if kind not in allowed:
+            raise CreativeStudioError("INVALID_INPUT", "Image kind must be background, product, or presenter.", http_status=422)
+        if not data or len(data) > 8 * 1024 * 1024:
+            raise CreativeStudioError("INVALID_INPUT", "Customer image must be between 1 byte and 8 MB.", http_status=422)
+        suffix = Path(filename or "image.png").suffix.lower()
+        if suffix not in {".png", ".jpg", ".jpeg", ".webp"}:
+            raise CreativeStudioError("INVALID_INPUT", "Customer image must be PNG, JPEG, or WebP.", http_status=422)
+        try:
+            from PIL import Image
+            import io
+
+            with Image.open(io.BytesIO(data)) as image:
+                image.load()
+                if image.size[0] < 32 or image.size[1] < 32:
+                    raise CreativeStudioError("INVALID_INPUT", "Customer image is too small.", http_status=422)
+        except CreativeStudioError:
+            raise
+        except Exception as exc:
+            raise CreativeStudioError("INVALID_INPUT", "Customer image could not be read.", http_status=422) from exc
+        output_dir, public_prefix = _creative_media_root_and_prefix()
+        output_dir.mkdir(parents=True, exist_ok=True)
+        token = new_id("custimg").split("_", 1)[-1]
+        stored = output_dir / f"nova-{kind}-{token}{suffix}"
+        stored.write_bytes(data)
+        asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind=kind,
+            title=f"Customer {kind.replace('customer_', '')} image",
+            content=filename or stored.name,
+            status="GENERATED",
+            metadata={"customer_supplied": True, "commercial_presenter_clearance": False},
+            url=public_prefix + "/" + stored.name,
+        )
+        return {"asset": asset.as_dict(), "url": asset.url}
+
+    def queue_studio_commercial(
+        self,
+        owner_id: str,
+        project_id: str,
+        request: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Persist a commercial request and return immediately. The worker renders later."""
+        self._project_or_404(owner_id, project_id)
+        seconds = int(request.get("duration_seconds") or 30)
+        if seconds not in {15, 30, 60}:
+            raise CreativeStudioError("DURATION_INVALID", "Duration must be 15, 30, or 60.", http_status=422)
+        job = GenerationJob(
+            id=new_id("cjob"),
+            project_id=project_id,
+            owner_id=owner_id,
+            kind=f"walking_commercial_{seconds}s",
+            status="QUEUED",
+            message="Commercial render queued.",
+            provider="local_studio_commercial",
+        )
+        self.store.save_job(job)
+        job_dir = Path(os.environ.get("NOVA_CREATIVE_JOBS_ROOT", "/tmp/nova-creative-jobs")) / job.id
+        job_dir.mkdir(parents=True, exist_ok=True)
+        (job_dir / "request.json").write_text(json.dumps(request), encoding="utf-8")
+        return {
+            "job": job.as_dict(),
+            "ready": False,
+            "poll_url": f"/api/nova/creative/projects/{project_id}/jobs/{job.id}",
+            "preview_only": True,
+            "lip_sync": False,
+            "paid_provider_charges": False,
+        }
+
+    def run_queued_studio_commercial(self, owner_id: str, project_id: str, job_id: str) -> dict[str, Any]:
+        job = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
+        if job is None:
+            raise CreativeStudioError("NOT_FOUND", "Job not found", http_status=404)
+        request_path = Path(os.environ.get("NOVA_CREATIVE_JOBS_ROOT", "/tmp/nova-creative-jobs")) / job.id / "request.json"
+        if not request_path.is_file():
+            self._finish_job(job, status="ERROR", message="Queued commercial request is missing.", asset_ids=[], provider="local_studio_commercial")
+            raise CreativeStudioError("STUDIO_COMMERCIAL_FAILED", "Queued commercial request is missing.", http_status=422)
+        request = json.loads(request_path.read_text(encoding="utf-8"))
+        return self.render_walking_commercial(
+            owner_id,
+            project_id,
+            duration_seconds=int(request.get("duration_seconds") or 30),
+            organization_id=request.get("organization_id"),
+            speech_rate=request.get("speech_rate"),
+            presenter=request.get("presenter"),
+            voice=request.get("voice"),
+            background=request.get("background"),
+            products=request.get("products"),
+            background_asset_id=request.get("background_asset_id"),
+            product_asset_id=request.get("product_asset_id"),
+            presenter_asset_id=request.get("presenter_asset_id"),
+            presenter_image_rights=bool(request.get("presenter_image_rights")),
+            job=job,
+        )
+
+    @staticmethod
+    def _write_commercial_srt(path: Path, lines: list[dict[str, Any]]) -> None:
+        def stamp(seconds: float) -> str:
+            millis = max(0, int(round(float(seconds) * 1000)))
+            hours, rem = divmod(millis, 3_600_000)
+            minutes, rem = divmod(rem, 60_000)
+            secs, milli = divmod(rem, 1000)
+            return f"{hours:02d}:{minutes:02d}:{secs:02d},{milli:03d}"
+
+        blocks = []
+        for index, line in enumerate(lines, start=1):
+            start = float(line.get("start") or 0)
+            end = start + float(line.get("duration") or 0)
+            blocks.append(f"{index}\n{stamp(start)} --> {stamp(end)}\n{str(line.get('text') or '').strip()}\n")
+        path.write_text("\n".join(blocks), encoding="utf-8")
 
     def _render_existing_asset_commercial(
         self,
@@ -4821,9 +5131,18 @@ class CreativeStudioService(ShortDramaMixin):
             "nova_walking_presenter",
             "nova_walking_commercial",
             "nova_ffmpeg_fallback",
+            "local_studio_commercial",
         }:
             lip_sync = False
             paid = False
+        download_url = None
+        asset_payload = None
+        for asset_id in job.result_asset_ids or []:
+            asset = assets.get(asset_id)
+            if asset is not None and asset.kind == "video" and asset.url:
+                asset_payload = asset.as_dict()
+                download_url = f"/api/nova/creative/projects/{project_id}/assets/{asset.id}/file"
+                break
         return {
             "job": job.as_dict(),
             "ready": job.status in {"GENERATED", "ERROR"},
@@ -4831,6 +5150,9 @@ class CreativeStudioService(ShortDramaMixin):
             "paid_provider_charges": paid,
             "preview_only": not lip_sync,
             "genuine_motion_certified": bool(lip_sync),
+            "asset": asset_payload,
+            "download_url": download_url,
+            "url": None if asset_payload is None else asset_payload.get("url"),
         }
 
     def open_asset_file(

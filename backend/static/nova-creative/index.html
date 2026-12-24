@@ -50,19 +50,9 @@
       <div class="actions"><a class="button" href="/nova/one-minute-demo">Open the 60-second full-body demo</a></div>
     </section>
 
-    <section class="card" aria-label="Existing Crystal footage customer order test">
-      <h2>Isolated Creative Studio job interface</h2>
-      <p class="hint">Customer jobs use a general job specification and an independent runner with per-job state. Only existing-asset 30-second production is enabled. The Crystal footage path is not general product readiness. 60-second, drama, cartoon, and film jobs stay gated. Isolated test only: no Cursor/ChatGPT, no paid generation, no merge, no deployment. Release STOP remains active.</p>
-      <ol class="path-steps">
-        <li>Start the isolated customer studio server from <code>commercial/crystal-30s/customer_acceptance/</code></li>
-        <li>Select products, enter a script, and request a 30-second commercial</li>
-        <li>Watch progress updates while production runs independently</li>
-      </ol>
-      <div class="actions wrap path-actions">
-        <a class="button" id="open-crystal30-customer-test" href="http://127.0.0.1:8765/">Open isolated job interface</a>
-        <a class="button secondary" href="/static/nova-creative/crystal30-customer-bridge.html">Bridge instructions</a>
-      </div>
-      <p class="hint" id="crystal30-customer-status" role="status">Isolated server expected at http://127.0.0.1:8765/</p>
+    <section class="card" aria-label="Customer commercial production">
+      <h2>Customer commercial production</h2>
+      <p class="hint">Sign in, save a script, choose a presenter, voice, background, and products, then build a 15-, 30-, or 60-second commercial. The studio queues the job, renders it, and keeps the MP4 available to download. Release STOP remains active.</p>
     </section>
 
     <section class="card" aria-label="Sign in">
@@ -90,7 +80,26 @@
     <section class="card path-card" aria-label="Second commercial path">
       <p class="path-kicker">Second commercial · 15 / 30 / 60 seconds</p>
       <h2>Presenter preview commercial</h2>
-      <p class="hint"><strong>AMICOR Creative Studio</strong> 30-second production uses the existing Crystal walking footage, local narration, local lip sync, and authentic product screens when that asset pack is present. Captions keep the spelling AMICOR. Narration speed is adjustable. 15-second and 60-second jobs, drama, cartoon, film, and paid generation stay unsupported or on hold. Release STOP remains active.</p>
+      <p class="hint"><strong>AMICOR Creative Studio</strong> renders a new 15-, 30-, or 60-second commercial from the saved script, the selected original presenter, background, products, and a local commercial voice. Stored review cuts are not reused as new productions. Captions keep the spelling AMICOR. Illustrated presenters stay owner-review only. Release STOP remains active.</p>
+      <label>Presenter
+        <select id="studio-presenter">
+          <option value="original-avery" selected>Avery</option>
+          <option value="original-jordan">Jordan</option>
+        </select>
+      </label>
+      <label>Voice
+        <select id="studio-voice">
+          <option value="female" selected>Kathleen</option>
+          <option value="male">Joe</option>
+        </select>
+      </label>
+      <label>Background
+        <select id="studio-background">
+          <option value="studio" selected>Studio</option>
+          <option value="office">Office</option>
+          <option value="daylight">Daylight</option>
+        </select>
+      </label>
       <label>Narration speed
         <select id="narration-speed">
           <option value="slow">Slow</option>
@@ -98,6 +107,22 @@
           <option value="brisk">Brisk</option>
         </select>
       </label>
+      <label>Commercial script
+        <textarea id="studio-script" rows="5" maxlength="1600">Meet AMICOR. VoiceLedger Pro Personal tracks income and mileage. Growth Agent plans marketing. Explore AMICOR at getamicor.com.</textarea>
+      </label>
+      <fieldset>
+        <legend>Products</legend>
+        <label><input type="checkbox" class="studio-product" value="personal" checked /> VoiceLedger Pro Personal</label>
+        <label><input type="checkbox" class="studio-product" value="business" checked /> VoiceLedger Pro Business</label>
+        <label><input type="checkbox" class="studio-product" value="growth" checked /> Growth Agent</label>
+        <label><input type="checkbox" class="studio-product" value="operations" checked /> Operations Agent</label>
+        <label><input type="checkbox" class="studio-product" value="work" checked /> Work &amp; Revenue</label>
+        <label><input type="checkbox" class="studio-product" value="studio" checked /> Creative Studio</label>
+      </fieldset>
+      <label>Customer background image<input id="studio-background-image" type="file" accept="image/png,image/jpeg,image/webp" /></label>
+      <label>Customer product image<input id="studio-product-image" type="file" accept="image/png,image/jpeg,image/webp" /></label>
+      <label>Customer presenter image<input id="studio-presenter-image" type="file" accept="image/png,image/jpeg,image/webp" /></label>
+      <label><input id="studio-presenter-rights" type="checkbox" /> I have commercial rights to the presenter image</label>
       <p id="active-project-label" class="hint path-active" role="status">No project selected yet.</p>
       <ol class="path-steps">
         <li>Select <strong>AMICOR Second Commercial</strong> (or create a 15/30/60s project + storyboard)</li>

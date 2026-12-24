@@ -300,12 +300,44 @@ _drama_lock = threading.Lock()
 _drama_workers: set[str] = set()
 
 
-def _recover_walking_preview_jobs(service, owner_id: str, project_id: str) -> None:
-    """Close interrupted free preview encodes. Do not start a new render or a paid provider."""
+_studio_commercial_lock = threading.Lock()
+_studio_commercial_workers: set[str] = set()
+
+
+def _studio_request_path(job_id: str) -> Path:
+    return Path(os.environ.get("NOVA_CREATIVE_JOBS_ROOT", "/tmp/nova-creative-jobs")) / job_id / "request.json"
+
+
+def _run_studio_commercial_background(owner_id: str, project_id: str, job_id: str) -> None:
+    db = None
+    try:
+        db = SessionLocal()
+        service = get_service(db)
+        service.run_queued_studio_commercial(owner_id, project_id, job_id)
+    except Exception:
+        logger.exception("Creative studio commercial failed: job=%s project=%s", job_id, project_id)
+    finally:
+        if db is not None:
+            db.close()
+        with _studio_commercial_lock:
+            _studio_commercial_workers.discard(job_id)
+
+
+def _recover_walking_preview_jobs(service, owner_id: str, project_id: str, tasks: BackgroundTasks | None = None) -> None:
+    """Resume queued local commercials. Close interrupted encodes without buying credits."""
     for job in service.store.list_jobs(project_id, owner_id):
         if not str(job.kind or "").startswith("walking_commercial_"):
             continue
         if job.status not in {"QUEUED", "RUNNING"}:
+            continue
+        if job.id in _studio_commercial_workers:
+            continue
+        if job.status == "QUEUED" and _studio_request_path(job.id).is_file() and tasks is not None:
+            with _studio_commercial_lock:
+                if job.id in _studio_commercial_workers:
+                    continue
+                _studio_commercial_workers.add(job.id)
+            tasks.add_task(_run_studio_commercial_background, owner_id, project_id, job.id)
             continue
         service._finish_job(
             job,
@@ -746,7 +778,7 @@ def get_project(
         service._project_or_404(user.user_id, project_id)
         _recover_scene_jobs(service, user.user_id, project_id, background_tasks)
         _recover_drama_jobs(service, user.user_id, project_id)
-        _recover_walking_preview_jobs(service, user.user_id, project_id)
+        _recover_walking_preview_jobs(service, user.user_id, project_id, background_tasks)
         return service.get_project(user.user_id, project_id)
     except CreativeStudioError as exc:
         _raise(exc)
@@ -1120,7 +1152,11 @@ def save_presenter_script(
             title="Talking presenter script",
             content=payload.script,
             status="GENERATED",
-            metadata={"presenter_style": payload.presenter_style, "talking_presenter": True},
+            metadata={
+                "presenter_style": payload.presenter_style,
+                "talking_presenter": True,
+                "selected_for_production": True,
+            },
             url=None,
         )
         return {"status": "GENERATED", "message": "Presenter script saved for the next demo video.", "asset": asset.as_dict()}
@@ -2249,6 +2285,15 @@ def assemble_walking_presenter_proof(
 class WalkingCommercialIn(BaseModel):
     duration_seconds: int = Field(default=30, description="Free local assemble: 15, 30, or 60.")
     speech_rate: str | None = Field(default=None, description="Narration speed: slow, natural, brisk, or a percent rate.")
+    presenter: str | None = Field(default=None, description="original-avery, original-jordan, or a cleared presenter id.")
+    voice: str | None = Field(default=None, description="female or male commercial voice.")
+    background: str | None = Field(default=None, description="studio, office, or daylight.")
+    products: list[str] | None = Field(default=None, description="AMICOR product ids to show.")
+    background_asset_id: str | None = Field(default=None, max_length=80)
+    product_asset_id: str | None = Field(default=None, max_length=80)
+    presenter_asset_id: str | None = Field(default=None, max_length=80)
+    presenter_image_rights: bool = False
+    wait: bool = Field(default=True, description="False queues the render and returns a poll URL.")
 
 
 @router.post("/projects/{project_id}/assemble/walking-commercial-30s")
@@ -2274,20 +2319,85 @@ def assemble_walking_commercial_30s(
 @router.post("/projects/{project_id}/assemble/walking-commercial")
 def assemble_walking_commercial(
     project_id: str,
+    background_tasks: BackgroundTasks,
     payload: WalkingCommercialIn | None = None,
     user: UserContext = Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Free local 15 / 30 / 60s walking talking commercial. No paid provider charges."""
+    """Free local 15 / 30 / 60s commercial. No paid provider charges."""
     _require_owner(user)
     body = payload or WalkingCommercialIn()
+    service = get_service(db)
     try:
-        return get_service(db).render_walking_commercial(
+        if body.wait is False:
+            queued = service.queue_studio_commercial(
+                user.user_id,
+                project_id,
+                {
+                    "duration_seconds": int(body.duration_seconds or 30),
+                    "organization_id": user.organization_id,
+                    "speech_rate": body.speech_rate,
+                    "presenter": body.presenter,
+                    "voice": body.voice,
+                    "background": body.background,
+                    "products": body.products,
+                    "background_asset_id": body.background_asset_id,
+                    "product_asset_id": body.product_asset_id,
+                    "presenter_asset_id": body.presenter_asset_id,
+                    "presenter_image_rights": body.presenter_image_rights,
+                },
+            )
+            job_id = queued["job"]["id"]
+            with _studio_commercial_lock:
+                _studio_commercial_workers.add(job_id)
+            background_tasks.add_task(_run_studio_commercial_background, user.user_id, project_id, job_id)
+            return queued
+        return service.render_walking_commercial(
             user.user_id,
             project_id,
             duration_seconds=int(body.duration_seconds or 30),
             organization_id=user.organization_id,
             speech_rate=body.speech_rate,
+            presenter=body.presenter,
+            voice=body.voice,
+            background=body.background,
+            products=body.products,
+            background_asset_id=body.background_asset_id,
+            product_asset_id=body.product_asset_id,
+            presenter_asset_id=body.presenter_asset_id,
+            presenter_image_rights=body.presenter_image_rights,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/assets/customer-image")
+async def upload_customer_image(
+    project_id: str,
+    file: UploadFile = File(...),
+    kind: str = Form(...),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Save a customer background, product, or presenter image for this project."""
+    _require_owner(user)
+    kind_map = {
+        "background": "customer_background",
+        "product": "customer_product",
+        "presenter": "customer_presenter",
+        "customer_background": "customer_background",
+        "customer_product": "customer_product",
+        "customer_presenter": "customer_presenter",
+    }
+    try:
+        payload = await file.read(8 * 1024 * 1024 + 1)
+        return get_service(db).save_customer_image(
+            user.user_id,
+            project_id,
+            data=payload,
+            filename=file.filename or "customer-image.png",
+            kind=kind_map.get(kind, kind),
         )
     except CreativeStudioError as exc:
         _raise(exc)

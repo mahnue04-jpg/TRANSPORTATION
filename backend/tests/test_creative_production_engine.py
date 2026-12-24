@@ -110,6 +110,86 @@ def test_engine_renders_playable_short_commercial(tmp_path):
     assert summary["cta_url"] == "https://getamicor.com"
 
 
+def test_storyboard_paragraph_keeps_every_sentence():
+    from commercial.production.engine import split_script
+
+    script = (
+        "Meet AMICOR. Busywork slows the team. Growth Agent plans marketing. "
+        "Operations Agent prepares tasks. Keep ownership. Visit getamicor.com."
+    )
+    lines = split_script(script, duration_seconds=15)
+    assert len(lines) <= 4
+    joined = " ".join(lines)
+    assert "Meet AMICOR." in joined
+    assert "Visit getamicor.com." in joined
+
+
+def test_selected_products_all_appear_when_the_script_names_only_two():
+    from commercial.production.assets import PRODUCT_ORDER
+    from commercial.production.compose import product_for_moment
+
+    lines = [
+        {"name": "line1", "text": "Meet AMICOR.", "start": 0.16, "duration": 1.2, "product": "personal"},
+        {"name": "line2", "text": "VoiceLedger Pro Personal tracks income and mileage.", "start": 1.4, "duration": 3.0, "product": "personal"},
+        {"name": "line3", "text": "Growth Agent plans marketing.", "start": 4.5, "duration": 2.0, "product": "growth"},
+        {"name": "line4", "text": "Explore AMICOR at getamicor.com.", "start": 6.6, "duration": 2.5, "product": "personal"},
+    ]
+    seen = []
+    for index in range(15 * 24):
+        product = product_for_moment(lines, index / 24, list(PRODUCT_ORDER), 15)
+        if product not in seen:
+            seen.append(product)
+    assert seen == list(PRODUCT_ORDER)
+
+
+def test_customer_images_change_the_rendered_frame(tmp_path):
+    from commercial.production.compose import render_frame
+
+    background = tmp_path / "background.png"
+    product = tmp_path / "product.png"
+    Image.new("RGB", (80, 120), (12, 180, 40)).save(background)
+    Image.new("RGB", (80, 80), (200, 30, 30)).save(product)
+    lines = [{"name": "line1", "text": "Meet AMICOR.", "spoken": "Meet AMICOR.", "start": 0.0, "duration": 1.0, "product": "growth"}]
+    plain = render_frame(lines, {"line1": []}, 0.2, 4.0, (360, 640), style="internal_avery", products=["growth"])
+    custom = render_frame(
+        lines,
+        {"line1": []},
+        0.2,
+        4.0,
+        (360, 640),
+        style="internal_avery",
+        products=["growth"],
+        background_image=background,
+        product_image=product,
+    )
+    assert plain.tobytes() != custom.tobytes()
+    assert custom.getpixel((30, 60))[0] > 150
+
+
+def test_second_original_presenter_renders_a_different_script(tmp_path):
+    summary = render_production(
+        job_dir=tmp_path / "jordan",
+        script="Growth Agent plans the next campaign.\nExplore AMICOR at getamicor.com.",
+        duration_seconds=15.0,
+        fps=6,
+        size=(360, 640),
+        synthesizer=_tone_synth,
+        require_ready=False,
+        style="internal_jordan",
+        presenter="original-jordan",
+        products=["growth", "studio"],
+        background="office",
+        voice="male",
+    )
+    assert Path(summary["commercial"]).is_file()
+    assert summary["presenter"] == "original-jordan"
+    assert summary["background"] == "office"
+    assert summary["products_seen"]
+    assert set(summary["products_seen"]) <= {"growth", "studio"}
+    assert summary["stage_seconds"]["total"] > 0
+    assert summary["crystal_footage_used"] is False
+
+
 def test_realistic_commercial_refuses_uncleared_presenter(tmp_path):
     from commercial.production.engine import ProductionError, render_production
     from commercial.production.styles import DEFAULT_STYLE, STYLES
