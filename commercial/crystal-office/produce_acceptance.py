@@ -35,8 +35,11 @@ WAV2LIP = Path("/tmp/wav2lip/Wav2Lip")
 FPS = 24
 WIDTH = 720
 HEIGHT = 1280
-SECONDS = 12.5
+SECONDS = 10.0
 FRAMES = int(round(SECONDS * FPS))
+# Crystal is standing and facing the camera from 18 seconds. Earlier frames
+# still show her walking in from the left and looking aside.
+MOTION_START = 18.0
 LINE_RATES = {
     "intro": "+16%",
     "personal": "+20%",
@@ -48,18 +51,18 @@ DISPLAYS = {
     "C": (225, 90, 496, 239),
 }
 LINES = [
-    ("intro", 0.28, "Meet AMICOR.", "Meet Ah-mick-or."),
+    ("intro", 0.40, "Meet AMICOR.", "Meet Ahmihcore."),
     (
         "personal",
-        1.85,
+        1.70,
         "VoiceLedger Pro Personal tracks income, expenses, and mileage.",
         "VoiceLedger Pro Personal tracks income, expenses, and mileage.",
     ),
     (
         "close",
-        7.15,
+        5.70,
         "Explore AMICOR at getamicor.com.",
-        "Explore Ah-mick-or at get Ah-mick-or dot com.",
+        "Explore Ahmihcore at get Ahmihcore dot com.",
     ),
 ]
 
@@ -109,6 +112,11 @@ def office_plate() -> np.ndarray:
     draw.rectangle((318, 790, 378, 900), fill=(220, 230, 236))
     draw.rectangle((430, 752, 522, 900), fill=(228, 236, 240))
     draw.rectangle((548, 824, 612, 900), fill=(216, 228, 234))
+    # Low office furniture stays behind Crystal and below the displays.
+    draw.rectangle((28, 918, 168, 986), fill=(214, 206, 194))
+    draw.rectangle((40, 900, 156, 922), fill=(196, 188, 176))
+    draw.ellipse((612, 868, 668, 924), fill=(86, 132, 92))
+    draw.rectangle((632, 918, 648, 986), fill=(120, 92, 68))
     for y in range(986, HEIGHT):
         t = (y - 986) / (HEIGHT - 986)
         draw.line((0, y, WIDTH, y), fill=(int(216 - 16 * t), int(198 - 14 * t), int(170 - 10 * t)))
@@ -144,27 +152,34 @@ def load_cards() -> dict[str, dict[str, np.ndarray]]:
     return cards
 
 
+def official_logo() -> Image.Image:
+    logo = Image.open(LOGO).convert("RGBA")
+    alpha = np.array(logo)[:, :, 3]
+    ys, xs = np.where(alpha > 20)
+    if len(xs) == 0:
+        raise SystemExit("official AMICOR logo has no visible pixels")
+    return logo.crop((int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1))
+
+
 def logo_card(size: tuple[int, int]) -> Image.Image:
     width, height = size
-    card = Image.new("RGB", size, (0, 0, 0))
-    logo = Image.open(LOGO).convert("RGBA")
-    logo.thumbnail((width - 12, height - 42), Image.Resampling.LANCZOS)
-    canvas = Image.new("RGBA", logo.size, (0, 0, 0, 255))
-    canvas.alpha_composite(logo)
-    rgb = canvas.convert("RGB")
-    card.paste(rgb, ((width - rgb.size[0]) // 2, max(4, (height - 36 - rgb.size[1]) // 2)))
+    # The official wordmark is navy, so it is placed on a light card.
+    card = Image.new("RGBA", size, (246, 249, 251, 255))
+    logo = official_logo()
+    logo.thumbnail((width - 16, height - 40), Image.Resampling.LANCZOS)
+    card.alpha_composite(logo, ((width - logo.size[0]) // 2, max(6, (height - 32 - logo.size[1]) // 2)))
     draw = ImageDraw.Draw(card)
-    url_font = font(13 if width < 200 else 20)
+    url_font = font(14 if width < 200 else 22)
     text = "getamicor.com"
     text_width = draw.textlength(text, font=url_font)
-    draw.text(((width - text_width) / 2, height - 24), text, fill=(186, 230, 120), font=url_font)
-    return card
+    draw.text(((width - text_width) / 2, height - 28), text, fill=(16, 78, 112), font=url_font)
+    return card.convert("RGB")
 
 
 def products_for_time(t: float) -> dict[str, str]:
-    if t >= 10.15:
+    if t >= 5.55:
         return {"A": "logo", "B": "logo", "C": "logo"}
-    if t >= 1.85:
+    if t >= 1.70:
         return {"A": "personal", "B": "business", "C": "personal"}
     return {"A": "personal", "B": "business", "C": "growth"}
 
@@ -204,6 +219,12 @@ def composite(plate: np.ndarray, frame: np.ndarray, alpha: np.ndarray, cards, t:
 
 def read_motion(limit: int) -> list[np.ndarray]:
     capture = cv2.VideoCapture(str(MOTION))
+    start = int(round(MOTION_START * FPS))
+    for _ in range(start):
+        ok, _frame = capture.read()
+        if not ok:
+            capture.release()
+            raise SystemExit("motion take ended before the facing segment")
     frames = []
     while len(frames) < limit:
         ok, frame = capture.read()
@@ -294,7 +315,7 @@ def build_narration(path: Path) -> dict:
         "spoken_words": spoken_words,
         "voiced_seconds": round(voiced, 3),
         "spoken_wpm": round(spoken_words / voiced * 60, 1),
-        "pronunciation_source": "Ah-mick-or, verified by listening as AH-mih-kor",
+        "pronunciation_source": "Ahmihcore; delivered lines checked by listening against father and apple",
     }
 
 
@@ -374,6 +395,29 @@ def write_video(frames: list[np.ndarray], dest: Path) -> None:
 def lipsync(video: Path, audio: Path, dest: Path) -> None:
     if not (WAV2LIP / "inference.py").is_file():
         raise SystemExit("local Wav2Lip is not installed")
+    # Crystal's face is small in the full-body frame. Upscale before local
+    # Wav2Lip so the mouth region has more pixels, then restore delivery size.
+    upscaled = WORK / "office-silent-up.mp4"
+    synced_up = WORK / "office-synced-up.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-v",
+            "error",
+            "-i",
+            str(video),
+            "-vf",
+            "scale=1080:1920",
+            "-an",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            str(upscaled),
+        ],
+        check=True,
+    )
     subprocess.run(
         [
             "python3",
@@ -381,24 +425,45 @@ def lipsync(video: Path, audio: Path, dest: Path) -> None:
             "--checkpoint_path",
             "checkpoints/wav2lip_gan.pth",
             "--face",
-            str(video),
+            str(upscaled),
             "--audio",
             str(audio),
             "--outfile",
-            str(dest),
+            str(synced_up),
             "--pads",
             "0",
-            "12",
+            "16",
             "0",
             "0",
             "--face_det_batch_size",
-            "4",
+            "2",
             "--wav2lip_batch_size",
-            "8",
+            "4",
         ],
         check=True,
         cwd=WAV2LIP,
-        timeout=600,
+        timeout=1200,
+    )
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-v",
+            "error",
+            "-i",
+            str(synced_up),
+            "-vf",
+            "scale=720:1280",
+            "-an",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+            str(dest),
+        ],
+        check=True,
     )
 
 
@@ -446,6 +511,10 @@ def main() -> None:
         finished.append(draw_caption(frame, caption_for_time(index / FPS)))
         index += 1
     capture.release()
+    if not finished:
+        raise SystemExit("lip sync produced no frames")
+    while len(finished) < FRAMES:
+        finished.append(finished[-1].copy())
     captioned = WORK / "office-captioned.mp4"
     write_video(finished, captioned)
     final = OUT_DIR / "crystal-office-acceptance.mp4"
@@ -486,6 +555,8 @@ def main() -> None:
         "speech": speech,
         "setting": "bright modern daylight office",
         "presenter": "Crystal, original appearance and navy professional attire",
+        "motion_start_seconds": MOTION_START,
+        "logo": "assets/branding/amicor-official-source.png on a light card",
     }
     (OUT_DIR / "crystal-office-acceptance.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     repo_deliver = REPO / "commercial/crystal-office/deliver"

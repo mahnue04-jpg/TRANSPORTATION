@@ -1,8 +1,8 @@
 {
   "output": "/opt/cursor/artifacts/crystal-office-acceptance.mp4",
-  "sha256": "6fd3df1db8e1f336dab553280fcc1a972439925c812305cd1c9aad0acda11153",
-  "seconds": 12.5,
-  "frames": 297,
+  "sha256": "586db100cbf7785ea412546fbd8131c3489de3e4106fd7dc568110c086caa616",
+  "seconds": 10.0,
+  "frames": 240,
   "paid_generation": false,
   "masters_preserved": true,
   "release_stop": true,
@@ -15,15 +15,15 @@
     "lines": [
       {
         "name": "intro",
-        "start": 0.28,
+        "start": 0.4,
         "caption": "Meet AMICOR.",
-        "spoken": "Meet Ah-mick-or.",
-        "seconds": 0.82,
-        "spoken_wpm": 146.3
+        "spoken": "Meet Ahmihcore.",
+        "seconds": 0.78,
+        "spoken_wpm": 153.8
       },
       {
         "name": "personal",
-        "start": 1.85,
+        "start": 1.7,
         "caption": "VoiceLedger Pro Personal tracks income, expenses, and mileage.",
         "spoken": "VoiceLedger Pro Personal tracks income, expenses, and mileage.",
         "seconds": 3.3,
@@ -31,18 +31,20 @@
       },
       {
         "name": "close",
-        "start": 7.15,
+        "start": 5.7,
         "caption": "Explore AMICOR at getamicor.com.",
-        "spoken": "Explore Ah-mick-or at get Ah-mick-or dot com.",
-        "seconds": 2.8,
-        "spoken_wpm": 150.0
+        "spoken": "Explore Ahmihcore at get Ahmihcore dot com.",
+        "seconds": 2.72,
+        "spoken_wpm": 154.4
       }
     ],
     "spoken_words": 17,
-    "voiced_seconds": 6.92,
-    "spoken_wpm": 147.4,
-    "pronunciation_source": "Ah-mick-or, verified by listening as AH-mih-kor"
+    "voiced_seconds": 6.8,
+    "spoken_wpm": 150.0,
+    "pronunciation_source": "Ahmihcore; delivered lines checked by listening against father and apple"
   },
   "setting": "bright modern daylight office",
-  "presenter": "Crystal, original appearance and navy professional attire"
+  "presenter": "Crystal, original appearance and navy professional attire",
+  "motion_start_seconds": 18.0,
+  "logo": "assets/branding/amicor-official-source.png on a light card"
 }
