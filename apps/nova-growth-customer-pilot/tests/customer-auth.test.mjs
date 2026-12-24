@@ -979,6 +979,25 @@ test("retired owner tenants are not rebound or scheduled", async () => {
     emailVerified: true,
   });
   assert.equal(bound.organization_id, null);
+  await assert.rejects(() => ensureAccount(bound), /owner_setup_required/);
+  const retired = await sql(`select owner_email, account_role from pilot_accounts where org_id=$1`, [
+    strayOrg,
+  ]);
+  assert.equal(retired[0].account_role, "retired");
+  assert.equal(retired[0].owner_email, null);
+  const mappedOrg = `pilot-org-retired-mapped-${stamp}`;
+  await sql(
+    `insert into pilot_accounts (owner_sub, org_id, business_name, owner_email, account_role)
+     values ($1,$2,'Mapped owner',$3,'owner')`,
+    [`owner_retired_mapped_${stamp}`, mappedOrg, email],
+  );
+  const rebound = await ensureAccount(bound);
+  assert.equal(rebound.org_id, mappedOrg);
+  const stillRetired = await sql(`select owner_email, account_role from pilot_accounts where org_id=$1`, [
+    strayOrg,
+  ]);
+  assert.equal(stillRetired[0].account_role, "retired");
+  assert.equal(stillRetired[0].owner_email, null);
   await assert.rejects(
     () =>
       ensureAccount({

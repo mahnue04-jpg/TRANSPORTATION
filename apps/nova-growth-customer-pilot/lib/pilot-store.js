@@ -179,6 +179,22 @@ export async function ensureAccount(identity) {
     }
   }
   const existing = await sql(`select * from pilot_accounts where owner_sub = $1`, [ownerSub]);
+  if (existing[0] && String(existing[0].account_role || "owner") === "retired") {
+    if (identity?.growth_role === "customer") {
+      throw exposeError("owner_tenant_mismatch", 403);
+    }
+    const mapped = email
+      ? await sql(
+          `select * from pilot_accounts
+           where lower(coalesce(owner_email, ''))=$1
+             and coalesce(account_role, 'owner')='owner'
+           limit 1`,
+          [email],
+        )
+      : [];
+    if (mapped[0]) return mapped[0];
+    throw exposeError("owner_setup_required", 403);
+  }
   if (existing[0]) {
     if (
       identity?.growth_role !== "customer" &&
