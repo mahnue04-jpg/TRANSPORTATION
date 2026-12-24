@@ -59,6 +59,14 @@ Read-only check on the approved Windows worker, with no dump, restore, upload, a
 
 No encrypted `pg_dump`, checksum, isolated restore, or source comparison was executed. Backup/restore remains blocked.
 
+Read-only recheck on 2026-12-24 ~3:05 AM CT, Windows worker DESKTOP-T5MSVS1, with no dump, restore, upload, allowlist change, or secret printed:
+- Render Postgres `dpg-dc22nojl550s73fuu3n0-a` is available, not suspended, plan `0.1c-256mb`, Virginia, Postgres 16, disk 1 GB, IP allowlist count 0. The live API has no `expiresAt`. Created 2026-11-23 6:04 AM CT. Updated 2026-12-23 12:07 PM CT.
+- `DATABASE_URL` and rehearsal connection names are unset on the Windows worker and on this VM. The Render service `nova-operations-approval-rehearsal-583-qzr4` has env name `DATABASE_URL` present. The value was not read.
+- Docker 29.5.3 and `postgres:16` / `postgres:16-alpine` images are present. Host `psql`, `pg_dump`, and `pg_restore` are absent. Current public IPv4 is `73.65.127.152`.
+- Drive folder `Amicor Business Vault` exists, is unshared, and listed empty. A Dec 19 instruction named it as an owner-only store. Issue #542 comment `7941233951` required a private Drive folder and did not name it. Later notes still ask for owner confirmation. No `rehearsal.dump.enc` was found on Drive.
+- Sherita key custody is not confirmed. Completion evidence `delivery_status` is `prepared_not_sent`. Local key files remain on the Windows machine. Contents were not opened.
+- Two local files named `rehearsal.dump.enc` exist and were not opened. The filename does not identify `nova-operations-approval-rehearsal-db-583-qzr4`. Sibling evidence JSON does name that database.
+
 ## Owner review checkpoint after `7e9fd7b1`
 
 Owner comment `8026034671` kept PR #741 not accepted and asked for the four open Bugbot findings, regression tests, and a separate record of real TEST checkout gaps.
@@ -102,7 +110,7 @@ Cursor recheck on 2026-12-24 ~3:00 AM CT:
 3. After publish, migrations `006` through `012` must apply on the Growth Postgres database.
 4. Owner password setup still requires a verified Grok owner identity with a verified email matching the allowlist. Public registration of that email is reserved. The published host does not yet expose owner setup.
 5. Application reconcile of the existing Amicor Nova TEST sessions still needs Cursor's Stripe connection on `acct_1URBfABCDlIbm4gm` in test mode, plus an isolated Growth database and the bound TEST secret. No new checkout was authorized.
-6. Production rehearsal backup/restore is still blocked: no connection secret on this VM, no Drive folder identified as the approved rehearsal backup vault, and no confirmed Sherita key custody. Backup remains mandatory.
+6. Production rehearsal backup/restore is still blocked. The rehearsal database is available with an empty IP allowlist. No connection secret is available on the Windows worker or this VM, the approved Drive vault is not confirmed, and Sherita key custody is `prepared_not_sent`. Backup remains mandatory.
 7. Live Growth ops echo currently reports `stripe_live_authorized: true`. This branch keeps LIVE checkout gated unless that flag is authorized. Automatic outreach remains off. No live charge was made in this run.
 
 ## Owner authentication verification
