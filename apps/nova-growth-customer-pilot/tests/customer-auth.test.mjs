@@ -238,6 +238,7 @@ test("allowlisted public registration cannot claim the owner tenant", async () =
   const stamp = Date.now();
   const ownerEmail = `owner.takeover.${stamp}@example.invalid`;
   process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = ownerEmail;
+  await sql(`delete from growth_login_accounts where role='owner'`);
   await dashboard({
     kind: "person",
     sub: `owner_takeover_${stamp}`,
@@ -814,6 +815,106 @@ test("auth rate limit uses the proxy hop and rejects spoofed forwarded headers",
   assert.equal(spoofRejected.status, 400);
   assert.equal((await spoofRejected.json()).error, "untrusted_forwarded_header");
   resetAuthRateLimitForTests();
+});
+
+test("replacement owner is not locked out by an earlier workspace tenant", async () => {
+  const stamp = Date.now();
+  const firstEmail = `owner.lock.first.${stamp}@example.invalid`;
+  const nextEmail = `owner.lock.next.${stamp}@example.invalid`;
+  const nextSub = `owner_lock_next_${stamp}`;
+  process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = firstEmail;
+  await sql(`delete from growth_login_accounts where role='owner'`);
+  const firstDash = await dashboard({
+    kind: "person",
+    sub: `owner_lock_first_${stamp}`,
+    email: firstEmail,
+    verified: true,
+  });
+  await setupOwnerGrowthAccount({
+    email: firstEmail,
+    password: "correct-horse-battery",
+    grokIdentity: {
+      verified: true,
+      simulated: false,
+      email: firstEmail,
+      emailVerified: true,
+      sub: `owner_lock_first_${stamp}`,
+    },
+  });
+  process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = nextEmail;
+  await assert.rejects(
+    () =>
+      dashboard({
+        kind: "person",
+        sub: nextSub,
+        email: nextEmail,
+        verified: true,
+        growth_role: "owner",
+      }),
+    /owner_setup_required/,
+  );
+  const stray = await sql(`select org_id from pilot_accounts where owner_sub=$1`, [nextSub]);
+  assert.equal(stray.length, 0);
+  const replaced = await setupOwnerGrowthAccount({
+    email: nextEmail,
+    password: "replacement-password",
+    grokIdentity: {
+      verified: true,
+      simulated: false,
+      email: nextEmail,
+      emailVerified: true,
+      sub: nextSub,
+    },
+  });
+  assert.equal(replaced.organization_id, firstDash.organization_id);
+  const bound = await bindVerifiedOwnerIdentity({
+    verified: true,
+    simulated: false,
+    kind: "person",
+    sub: nextSub,
+    email: nextEmail,
+    emailVerified: true,
+  });
+  assert.equal(bound.organization_id, firstDash.organization_id);
+  const owners = await sql(`select email from growth_login_accounts where role='owner'`);
+  assert.equal(owners.length, 1);
+  assert.equal(owners[0].email, nextEmail);
+});
+
+test("a second owner login cannot be stored beside the current owner", async () => {
+  const stamp = Date.now();
+  const ownerEmail = `owner.unique.${stamp}@example.invalid`;
+  process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = ownerEmail;
+  await sql(`delete from growth_login_accounts where role='owner'`);
+  const ownerDash = await dashboard({
+    kind: "person",
+    sub: `owner_unique_${stamp}`,
+    email: ownerEmail,
+    verified: true,
+  });
+  await setupOwnerGrowthAccount({
+    email: ownerEmail,
+    password: "correct-horse-battery",
+    grokIdentity: {
+      verified: true,
+      simulated: false,
+      email: ownerEmail,
+      emailVerified: true,
+      sub: `owner_unique_${stamp}`,
+    },
+  });
+  await assert.rejects(
+    () =>
+      sql(
+        `insert into growth_login_accounts (id, email, password_hash, role, org_id, owner_sub)
+         values ($1,$2,'x','owner',$3,$4)`,
+        [`gla_dup_${stamp}`, `owner.dup.${stamp}@example.invalid`, ownerDash.organization_id, `dup_${stamp}`],
+      ),
+    /uq_growth_login_accounts_one_owner|duplicate key|unique/i,
+  );
+  const owners = await sql(`select email from growth_login_accounts where role='owner'`);
+  assert.equal(owners.length, 1);
+  assert.equal(owners[0].email, ownerEmail);
 });
 
 test("expired checkout rows do not block a replacement checkout", async () => {

@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import net from "node:net";
-import { sql } from "./db.js";
+import { sql, withTransaction } from "./db.js";
 import { exposeError } from "./errors.js";
 import { liveBillingAuthorized } from "./stripe.js";
 import { enrollmentAuthorizedForNewTenant } from "./pilot-store.js";
@@ -173,9 +173,9 @@ function orgIdFor(sub) {
   return `pilot-org-${crypto.createHash("sha256").update(sub).digest("hex").slice(0, 16)}`;
 }
 
-async function provisionPilotAccount({ ownerSub, email, role, businessName }) {
+async function provisionPilotAccount({ ownerSub, email, role, businessName }, query = sql) {
   const org = orgIdFor(ownerSub);
-  const rows = await sql(
+  const rows = await query(
     `insert into pilot_accounts (owner_sub, org_id, business_name, owner_email, account_role)
      values ($1,$2,$3,$4,$5)
      on conflict (owner_sub) do update set
@@ -186,7 +186,7 @@ async function provisionPilotAccount({ ownerSub, email, role, businessName }) {
   );
   if (role !== "customer") {
     for (const kind of ["prospecting", "reply"]) {
-      await sql(
+      await query(
         `insert into pilot_schedules (org_id, window_kind, enabled, next_due_at)
          values ($1,$2,true,now())
          on conflict do nothing`,
@@ -197,8 +197,8 @@ async function provisionPilotAccount({ ownerSub, email, role, businessName }) {
   return rows[0];
 }
 
-async function resolveOwnerTenant(email) {
-  const byEmail = await sql(
+async function resolveOwnerTenant(email, query = sql) {
+  const byEmail = await query(
     `select * from pilot_accounts
      where lower(coalesce(owner_email, '')) = $1
        and coalesce(account_role, 'owner') = 'owner'
@@ -207,7 +207,7 @@ async function resolveOwnerTenant(email) {
   );
   if (byEmail[0]) return byEmail[0];
 
-  const ranked = await sql(
+  const ranked = await query(
     `select a.*,
             (select count(*)::int from pilot_leads l
               where l.org_id=a.org_id and coalesce(l.is_synthetic,false)=false) as genuine
@@ -217,7 +217,7 @@ async function resolveOwnerTenant(email) {
      limit 1`,
   );
   if (ranked[0]) {
-    await sql(
+    await query(
       `update pilot_accounts
        set owner_email = $2
        where org_id = $1 and (owner_email is null or owner_email = '')`,
@@ -245,16 +245,16 @@ function identityFromLogin(row) {
   };
 }
 
-async function createSession(accountId) {
+async function createSession(accountId, query = sql) {
   const token = crypto.randomBytes(32).toString("base64url");
   const sessionId = id("ses");
   const expires = new Date(Date.now() + SESSION_TTL_MS).toISOString();
-  const accounts = await sql(
+  const accounts = await query(
     `select credential_version from growth_login_accounts where id=$1 limit 1`,
     [accountId],
   );
   const version = Number(accounts[0]?.credential_version || 1);
-  await sql(
+  await query(
     `insert into growth_sessions (id, account_id, token_hash, expires_at, credential_version)
      values ($1,$2,$3,$4,$5)`,
     [sessionId, accountId, hashToken(token), expires, version],
@@ -316,8 +316,12 @@ export async function bindVerifiedOwnerIdentity(grok, sessionIdentity = null) {
     throw exposeError("owner_tenant_mismatch", 403);
   }
   if (grok.sub) {
-    const bySub = await sql(`select org_id from pilot_accounts where owner_sub=$1 limit 1`, [grok.sub]);
-    if (bySub[0] && mappedOrg && bySub[0].org_id !== mappedOrg) {
+    const bySub = await sql(
+      `select org_id, owner_email, account_role from pilot_accounts where owner_sub=$1 limit 1`,
+      [grok.sub],
+    );
+    const subRole = String(bySub[0]?.account_role || "owner");
+    if (bySub[0] && mappedOrg && bySub[0].org_id !== mappedOrg && subRole === "owner") {
       throw exposeError("owner_tenant_mismatch", 403);
     }
   }
@@ -440,87 +444,136 @@ export async function setupOwnerGrowthAccount({ email, password, grokIdentity })
   if (!grokEmail || grokEmail !== normalized || !emailIsOwnerAllowlisted(normalized)) {
     throw exposeError("owner_enrollment_not_authorized", 403);
   }
-  const existingOwners = await sql(
-    `select id, email, org_id from growth_login_accounts where role='owner'`,
-  );
-  let replacementOrg = null;
-  for (const existingOwner of existingOwners) {
-    if (normalizeEmail(existingOwner.email) === normalized) continue;
-    if (emailIsOwnerAllowlisted(existingOwner.email)) {
+  try {
+    return await withTransaction(async (query) => {
+      const existingOwners = await query(
+        `select id, email, org_id from growth_login_accounts where role='owner' for update`,
+      );
+      let replacementOrg = null;
+      for (const existingOwner of existingOwners) {
+        if (normalizeEmail(existingOwner.email) === normalized) continue;
+        if (emailIsOwnerAllowlisted(existingOwner.email)) {
+          throw exposeError("owner_account_exists", 409);
+        }
+        if (replacementOrg && replacementOrg !== existingOwner.org_id) {
+          throw exposeError("owner_tenant_mismatch", 403);
+        }
+        replacementOrg = existingOwner.org_id;
+      }
+
+      let tenant = null;
+      if (replacementOrg) {
+        const rows = await query(`select * from pilot_accounts where org_id=$1 limit 1`, [replacementOrg]);
+        if (!rows[0]) throw exposeError("owner_tenant_mismatch", 403);
+        tenant = rows[0];
+      } else {
+        tenant = await resolveOwnerTenant(normalized, query);
+      }
+      if (!tenant) {
+        if (!enrollmentAuthorizedForNewTenant({ email: normalized })) {
+          throw exposeError("enrollment_not_authorized", 403);
+        }
+        const ownerSub =
+          grokIdentity.sub ||
+          `growth-owner-${crypto.createHash("sha256").update(normalized).digest("hex").slice(0, 24)}`;
+        tenant = await provisionPilotAccount(
+          {
+            ownerSub,
+            email: normalized,
+            role: "owner",
+            businessName: "AMICOR Growth Owner",
+          },
+          query,
+        );
+      } else {
+        await query(
+          `update pilot_accounts
+           set owner_email=$2, account_role='owner'
+           where org_id=$1`,
+          [tenant.org_id, normalized],
+        );
+      }
+
+      if (grokIdentity.sub) {
+        await retireEmptyOwnerTenant(query, {
+          ownerSub: grokIdentity.sub,
+          keepOrgId: tenant.org_id,
+          email: normalized,
+        });
+      }
+
+      for (const existingOwner of existingOwners) {
+        if (normalizeEmail(existingOwner.email) === normalized) continue;
+        await query(`delete from growth_sessions where account_id=$1`, [existingOwner.id]);
+        await query(`delete from growth_login_accounts where id=$1 and role='owner'`, [existingOwner.id]);
+      }
+      const existingLogin = await query(
+        `select * from growth_login_accounts where lower(email)=$1 limit 1`,
+        [normalized],
+      );
+      let accountId;
+      if (existingLogin[0]) {
+        accountId = existingLogin[0].id;
+        await query(
+          `update growth_login_accounts
+           set role='owner', org_id=$2, owner_sub=$3, password_hash=$4,
+               credential_version = coalesce(credential_version, 1) + 1
+           where id=$1`,
+          [accountId, tenant.org_id, tenant.owner_sub, hashPassword(secret)],
+        );
+        await query(`delete from growth_sessions where account_id=$1`, [accountId]);
+      } else {
+        accountId = id("gla");
+        await query(
+          `insert into growth_login_accounts (id, email, password_hash, role, org_id, owner_sub)
+           values ($1,$2,$3,'owner',$4,$5)`,
+          [accountId, normalized, hashPassword(secret), tenant.org_id, tenant.owner_sub],
+        );
+      }
+      const session = await createSession(accountId, query);
+      return {
+        authenticated: true,
+        role: "owner",
+        email: normalized,
+        organization_id: tenant.org_id,
+        session,
+        stripe_live_authorized: liveBillingAuthorized(),
+      };
+    });
+  } catch (error) {
+    if (error?.code === "23505" || /uq_growth_login_accounts_one_owner|duplicate key/i.test(String(error?.message || ""))) {
       throw exposeError("owner_account_exists", 409);
     }
-    if (replacementOrg && replacementOrg !== existingOwner.org_id) {
-      throw exposeError("owner_tenant_mismatch", 403);
-    }
-    replacementOrg = existingOwner.org_id;
+    throw error;
   }
+}
 
-  let tenant = null;
-  if (replacementOrg) {
-    const rows = await sql(`select * from pilot_accounts where org_id=$1 limit 1`, [replacementOrg]);
-    if (!rows[0]) throw exposeError("owner_tenant_mismatch", 403);
-    tenant = rows[0];
-  } else {
-    tenant = await resolveOwnerTenant(normalized);
-  }
-  if (!tenant) {
-    if (!enrollmentAuthorizedForNewTenant({ email: normalized })) {
-      throw exposeError("enrollment_not_authorized", 403);
-    }
-    const ownerSub = grokIdentity.sub || `growth-owner-${crypto.createHash("sha256").update(normalized).digest("hex").slice(0, 24)}`;
-    tenant = await provisionPilotAccount({
-      ownerSub,
-      email: normalized,
-      role: "owner",
-      businessName: "AMICOR Growth Owner",
-    });
-  } else {
-    await sql(
-      `update pilot_accounts
-       set owner_email=$2, account_role='owner'
-       where org_id=$1`,
-      [tenant.org_id, normalized],
-    );
-  }
-
-  const existingLogin = await sql(
-    `select * from growth_login_accounts where lower(email)=$1 limit 1`,
-    [normalized],
+async function retireEmptyOwnerTenant(query, { ownerSub, keepOrgId, email }) {
+  const rows = await query(
+    `select org_id, owner_email, account_role from pilot_accounts where owner_sub=$1 limit 1`,
+    [ownerSub],
   );
-  let accountId;
-  if (existingLogin[0]) {
-    accountId = existingLogin[0].id;
-    await sql(
-      `update growth_login_accounts
-       set role='owner', org_id=$2, owner_sub=$3, password_hash=$4,
-           credential_version = coalesce(credential_version, 1) + 1
-       where id=$1`,
-      [accountId, tenant.org_id, tenant.owner_sub, hashPassword(secret)],
-    );
-    await sql(`delete from growth_sessions where account_id=$1`, [accountId]);
-  } else {
-    accountId = id("gla");
-    await sql(
-      `insert into growth_login_accounts (id, email, password_hash, role, org_id, owner_sub)
-       values ($1,$2,$3,'owner',$4,$5)`,
-      [accountId, normalized, hashPassword(secret), tenant.org_id, tenant.owner_sub],
-    );
+  const stray = rows[0];
+  if (!stray || stray.org_id === keepOrgId) return;
+  const strayEmail = normalizeEmail(stray.owner_email);
+  if (strayEmail && strayEmail !== email) {
+    throw exposeError("owner_tenant_mismatch", 403);
   }
-  for (const existingOwner of existingOwners) {
-    if (normalizeEmail(existingOwner.email) === normalized) continue;
-    // Verified replacement is complete only after the new owner login is stored.
-    await sql(`delete from growth_sessions where account_id=$1`, [existingOwner.id]);
-    await sql(`delete from growth_login_accounts where id=$1 and role='owner'`, [existingOwner.id]);
+  const [usage] = await query(
+    `select
+       (select count(*)::int from pilot_leads where org_id=$1 and coalesce(is_synthetic,false)=false) as genuine,
+       (select count(*)::int from pilot_checkouts where org_id=$1) as checkouts`,
+    [stray.org_id],
+  );
+  if (Number(usage?.genuine || 0) > 0 || Number(usage?.checkouts || 0) > 0) {
+    throw exposeError("owner_tenant_mismatch", 403);
   }
-  const session = await createSession(accountId);
-  return {
-    authenticated: true,
-    role: "owner",
-    email: normalized,
-    organization_id: tenant.org_id,
-    session,
-    stripe_live_authorized: liveBillingAuthorized(),
-  };
+  await query(
+    `update pilot_accounts
+     set owner_email=null, account_role='retired'
+     where org_id=$1`,
+    [stray.org_id],
+  );
 }
 
 export async function loginGrowthAccount({ email, password }) {

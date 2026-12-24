@@ -68,6 +68,7 @@ Code changes on this branch:
 - Logout advances the sign-in generation. An in-flight checkout response that returns after logout does not redirect to Stripe and does not restore customer workspace state.
 - A removed owner can be replaced only by a verified, allowlisted Grok identity. The replacement stays on the removed owner's tenant. A still-allowlisted different owner remains blocked.
 - Auth rate limiting uses the proxy-observed hop, the right-most `X-Forwarded-For` address. A client-supplied left-most value does not open a new bucket. A malformed forwarded header, or an `X-Real-IP` that disagrees with that hop, returns `untrusted_forwarded_header`.
+- Owner replacement runs in one transaction and migration `011` allows only one owner login. A replacement owner cannot open a second tenant before setup, and an empty stray tenant for that Grok `sub` is retired so the mapped workspace stays reachable.
 
 ## Real $49/$99 TEST reconciliation and fulfillment gaps
 

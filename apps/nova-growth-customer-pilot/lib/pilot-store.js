@@ -135,15 +135,39 @@ export async function ensureAccount(identity) {
     }
     return orgRows[0];
   }
+  const allowlistConfigured = Boolean(
+    (
+      process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST ||
+      process.env.NOVA_GROWTH_ALLOWED_OWNER_EMAILS ||
+      ""
+    ).trim(),
+  );
+  if (email && allowlistConfigured && enrollmentAuthorizedForNewTenant({ email })) {
+    const ownerTenants = await sql(
+      `select org_id, owner_sub, owner_email from pilot_accounts
+       where coalesce(account_role, 'owner')='owner'`,
+    );
+    const sameEmail = ownerTenants.filter(
+      (row) => String(row.owner_email || "").trim().toLowerCase() === email,
+    );
+    if (sameEmail.length > 1) throw exposeError("owner_tenant_mismatch", 403);
+    if (sameEmail[0] && sameEmail[0].owner_sub !== ownerSub) {
+      return sameEmail[0].org_id
+        ? (await sql(`select * from pilot_accounts where org_id=$1 limit 1`, [sameEmail[0].org_id]))[0]
+        : sameEmail[0];
+    }
+    const ownerLogins = await sql(
+      `select email from growth_login_accounts where role='owner'`,
+    );
+    const foreignLogin = ownerLogins.some(
+      (row) => String(row.email || "").trim().toLowerCase() !== email,
+    );
+    if (!sameEmail[0] && foreignLogin) {
+      throw exposeError("owner_setup_required", 403);
+    }
+  }
   const existing = await sql(`select * from pilot_accounts where owner_sub = $1`, [ownerSub]);
   if (existing[0]) {
-    const allowlistConfigured = Boolean(
-      (
-        process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST ||
-        process.env.NOVA_GROWTH_ALLOWED_OWNER_EMAILS ||
-        ""
-      ).trim(),
-    );
     if (email && allowlistConfigured && enrollmentAuthorizedForNewTenant({ email })) {
       const mapped = await sql(
         `select org_id from pilot_accounts
