@@ -75,6 +75,8 @@ def test_independent_reference_and_boundaries():
     assert _independent_single_tax_table(25900) == 2863
     assert federal_income_tax(25900, "single")["tax_dollars"] == 2863
     assert federal_income_tax(0, "single")["tax_dollars"] == 0
+    assert federal_income_tax(25, "single")["tax_dollars"] == federal_rate_schedule_tax(37, "single")
+    assert federal_income_tax(49, "single")["tax_dollars"] == federal_rate_schedule_tax(37, "single")
     assert federal_rate_schedule_tax(12400, "single") == 1240
     assert federal_rate_schedule_tax(100000, "single") == 5800 + int((100000 - 50400) * 0.22 + 0.5)
     high = calculate_federal_synthetic(

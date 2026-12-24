@@ -460,7 +460,11 @@ def fulfill_paid_order(
         payload = _delivery_dict(existing)
         payload["duplicate"] = True
         return payload
-    if recover and existing is not None and int(existing.recovery_count or 0) >= MAX_RECOVERY_ATTEMPTS:
+    if (
+        existing is not None
+        and existing.status == "recovery_required"
+        and int(existing.recovery_count or 0) >= MAX_RECOVERY_ATTEMPTS
+    ):
         raise Batch2Error("Recovery retry limit reached.", code="recovery_limit")
     kind = str(resolved["kind"] or "")
     if not kind:
@@ -741,6 +745,14 @@ def record_expense(
         .one_or_none()
     )
     if existing is not None:
+        same_amount = int(existing.amount_cents or 0) == amount
+        same_category = str(existing.category or "") == str(category or "operations")[:80]
+        if not same_amount or not same_category:
+            raise Batch2Error(
+                "Expense evidence reference already exists with a different amount or category.",
+                code="expense_evidence_conflict",
+                http_status=409,
+            )
         payload = _expense_dict(existing)
         payload["duplicate"] = True
         return payload
@@ -764,6 +776,7 @@ def financial_report(db: Session, organization_id: str) -> dict[str, Any]:
     ensure_nova_commercial_revenue_schema(db.get_bind())
     lanes = revenue_lanes(db, organization_id)
     expenses_cents = 0
+    expense_count = 0
     expense_source = "no_verified_expense_records"
     recorded = (
         db.query(NovaCommercialExpense)
@@ -772,6 +785,7 @@ def financial_report(db: Session, organization_id: str) -> dict[str, Any]:
     )
     if recorded:
         expenses_cents = sum(int(row.amount_cents or 0) for row in recorded)
+        expense_count = len(recorded)
         expense_source = "owner_recorded_commercial_expenses"
     else:
         try:
@@ -785,12 +799,15 @@ def financial_report(db: Session, organization_id: str) -> dict[str, Any]:
             work_recorded = [row for row in rows if row.expenses]
             if work_recorded:
                 expenses_cents = sum(int(round(float(row.expenses or 0) * 100)) for row in work_recorded)
+                expense_count = len(work_recorded)
                 expense_source = "work_revenue_owner_recorded_expenses"
         except Exception:
             expenses_cents = 0
+            expense_count = 0
     actual = int(lanes.get("actual_revenue_cents") or 0)
     refunded = int(lanes.get("actual_refunded_cents") or 0)
-    net = actual - refunded - expenses_cents
+    # Refunded actual payments are already removed from actual revenue.
+    net = actual - expenses_cents
     return {
         "organization_id": organization_id,
         "fabricated": False,
@@ -798,7 +815,7 @@ def financial_report(db: Session, organization_id: str) -> dict[str, Any]:
         "actual_refunded_cents": refunded,
         "expenses_cents": expenses_cents,
         "expense_source": expense_source,
-        "expense_count": len(recorded),
+        "expense_count": expense_count,
         "net_cents": net,
         "test_revenue_cents": lanes.get("test_revenue_cents", 0),
         "simulated_revenue_cents": lanes.get("simulated_revenue_cents", 0),

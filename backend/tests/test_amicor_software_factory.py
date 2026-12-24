@@ -167,6 +167,29 @@ def test_cross_mission_emergency_stop_and_retry_limit(db):
     assert exhausted.value.code == "retry_exhausted"
 
 
+def test_active_lease_cannot_be_claimed_twice(db):
+    from datetime import datetime, timedelta, timezone
+
+    from app.core.nova.software_factory.db_models import NovaFactoryWorkOrder
+
+    created = create_work_order(
+        db,
+        "org-factory",
+        mission_id="factory-internal-inventory",
+        idempotency_key="builder-lease",
+        title="Inventory",
+        role="builder",
+    )
+    row = db.query(NovaFactoryWorkOrder).filter(NovaFactoryWorkOrder.id == created["id"]).one()
+    row.status = "running"
+    row.claimed_by = "factory-builder"
+    row.lease_expires_at = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()
+    db.commit()
+    with pytest.raises(FactoryError) as claimed:
+        execute_work_order(db, "org-factory", created["id"])
+    assert claimed.value.code == "already_claimed"
+
+
 def test_internal_demo_holds_release(db):
     demo = run_internal_demo(db, "org-factory")
     assert demo["genuine_internal_task"] is True

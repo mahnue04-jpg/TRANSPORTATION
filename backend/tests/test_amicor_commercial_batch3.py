@@ -271,6 +271,66 @@ def test_expense_reporting_and_actual_vault_admission(db):
     assert finance["actual_revenue_cents"] == 2900
     assert finance["expenses_cents"] == 500
     assert finance["net_cents"] == 2400
+    with pytest.raises(Batch2Error) as conflict:
+        record_expense(
+            db,
+            "org-b3",
+            amount_cents=700,
+            category="ops",
+            evidence_ref="receipt-b3-1",
+        )
+    assert conflict.value.code == "expense_evidence_conflict"
+
+
+def test_refund_is_not_subtracted_twice_and_fallback_expense_count_matches(db):
+    from app.core.nova.work_revenue.models import NovaWorkOpportunity
+    from app.db.session import Base
+
+    Base.metadata.create_all(bind=db.get_bind(), tables=[NovaWorkOpportunity.__table__])
+
+    _paid_order(db, "ord-refund-net", payment_mode="live")
+    payment = db.query(NovaMoneyMakerPayment).filter(NovaMoneyMakerPayment.order_id == "ord-refund-net").one()
+    payment.status = "refunded"
+    payment.refunded_cents = 2900
+    db.add(
+        NovaWorkOpportunity(
+            opportunity_id="opp-b3-expense",
+            organization_id="org-b3",
+            owner_user_id="owner-b3",
+            company_name="Northwind Clinic",
+            opportunity_title="Website assessment",
+            expenses=5.0,
+        )
+    )
+    db.commit()
+    finance = financial_report(db, "org-b3")
+    assert finance["actual_revenue_cents"] == 0
+    assert finance["actual_refunded_cents"] == 2900
+    assert finance["expenses_cents"] == 500
+    assert finance["expense_count"] == 1
+    assert finance["net_cents"] == -500
+
+
+def test_recovery_limit_applies_without_recover_flag(db):
+    _paid_order(db, "ord-recover-limit")
+    for _ in range(3):
+        with pytest.raises(Batch2Error):
+            fulfill_paid_order(
+                db,
+                "org-b3",
+                "ord-recover-limit",
+                offer_id=WEBSITE_OFFER,
+                inputs={},
+            )
+    with pytest.raises(Batch2Error) as limited:
+        fulfill_paid_order(
+            db,
+            "org-b3",
+            "ord-recover-limit",
+            offer_id=WEBSITE_OFFER,
+            inputs={},
+        )
+    assert limited.value.code == "recovery_limit"
 
 
 def test_ops_window_idempotency_recovery_and_emergency_stop(db):

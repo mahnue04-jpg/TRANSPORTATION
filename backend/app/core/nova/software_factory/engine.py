@@ -290,12 +290,18 @@ def execute_work_order(db: Session, organization_id: str, work_order_id: str, *,
     from datetime import timedelta
 
     lease_until = (datetime.now(timezone.utc) + timedelta(seconds=LEASE_SECONDS)).isoformat()
+    claimable = NovaFactoryWorkOrder.status.in_(("queued", "recovery_required", "failed", "completed", "owner_hold"))
+    expired_running = (NovaFactoryWorkOrder.status == "running") & (
+        (NovaFactoryWorkOrder.lease_expires_at == "")
+        | (NovaFactoryWorkOrder.lease_expires_at.is_(None))
+        | (NovaFactoryWorkOrder.lease_expires_at <= _now())
+    )
     claimed = (
         db.query(NovaFactoryWorkOrder)
         .filter(
             NovaFactoryWorkOrder.id == row.id,
             NovaFactoryWorkOrder.organization_id == organization_id,
-            NovaFactoryWorkOrder.status.in_(("queued", "recovery_required", "failed", "running", "completed", "owner_hold")),
+            claimable | expired_running,
         )
         .update(
             {

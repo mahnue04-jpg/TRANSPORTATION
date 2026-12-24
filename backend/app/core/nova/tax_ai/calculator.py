@@ -49,6 +49,9 @@ def federal_tax_table_tax(taxable_dollars: int, filing_status: str) -> int:
     income = max(int(taxable_dollars), 0)
     if income < 25:
         return 0 if income < 5 else federal_rate_schedule_tax(income, filing_status)
+    if income < 50:
+        # IRS tax-table row "at least 25 but less than 50" uses midpoint 37.
+        return federal_rate_schedule_tax(37, filing_status)
     lower = (income // 50) * 50
     midpoint = lower + 25
     return federal_rate_schedule_tax(midpoint, filing_status)
