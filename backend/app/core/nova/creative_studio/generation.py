@@ -450,7 +450,10 @@ def assemble_short_video(
         cta_text = "Visit getamicor.com to explore AMICOR Nova."
     cta = _preserve_brands(cta_text)
 
-    if duration == 15:
+    if duration == 10:
+        weights = [4.0, 6.0]
+        headings = ["Hook", "CTA"]
+    elif duration == 15:
         weights = [3.0, 7.0, 5.0]
         headings = ["Hook", "Value", "CTA"]
     elif duration == 60:

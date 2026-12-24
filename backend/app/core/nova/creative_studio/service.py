@@ -995,7 +995,11 @@ class CreativeStudioService(ShortDramaMixin):
         brand = self._brand_for(owner_id, project)
         duration = int(project.duration_target or 30)
         if duration not in DURATIONS:
-            duration = 30
+            raise CreativeStudioError(
+                "INVALID_INPUT",
+                f"duration_target must be one of {DURATIONS}",
+                http_status=422,
+            )
         job = self._start_job(owner_id, project_id, "storyboard")
         assembly = assemble_short_video(
             topic=(brief.topic if brief else project.title),
@@ -1042,6 +1046,13 @@ class CreativeStudioService(ShortDramaMixin):
             )
             for scene in saved_scenes:
                 self.store.save_scene(scene)
+        presenter_script = self._latest_presenter_script(owner_id, project_id)
+        if duration == 10 and presenter_script:
+            assembly["full_script"] = presenter_script
+            if saved_scenes:
+                saved_scenes[0].voiceover_text = presenter_script
+                saved_scenes[0].subtitle_text = presenter_script
+                self.store.save_scene(saved_scenes[0])
         storyboard_text = "\n\n".join(
             f"{s.index}. {s.heading} ({s.duration_seconds}s)\n{s.description}\nVisual: {s.visual_prompt}"
             for s in saved_scenes
@@ -1052,7 +1063,11 @@ class CreativeStudioService(ShortDramaMixin):
             kind="storyboard",
             title="Storyboard",
             content=storyboard_text,
-            metadata={"full_script": assembly["full_script"], "final_cta": assembly["final_cta"]},
+            metadata={
+                "full_script": assembly["full_script"],
+                "final_cta": assembly["final_cta"],
+                "duration_target": duration,
+            },
         )
         script_asset = self._save_text_asset(
             owner_id=owner_id,
@@ -1073,8 +1088,10 @@ class CreativeStudioService(ShortDramaMixin):
         return {
             "job": job.as_dict(),
             "assembly": assembly,
+            "duration_target": duration,
             "scenes": [s.as_dict() for s in saved_scenes],
             "assets": [asset.as_dict(), script_asset.as_dict()],
+            "media_generated": False,
         }
 
     def generate_image_prompt(
@@ -4461,6 +4478,138 @@ class CreativeStudioService(ShortDramaMixin):
             "readiness_note": "License stays AMBER until the owner accepts the local narration license. Publishing is held.",
         }
 
+    def _latest_presenter_script(self, owner_id: str, project_id: str) -> str:
+        scripts = [
+            asset
+            for asset in self.store.list_assets(project_id, owner_id)
+            if asset.kind == "presenter_script" and str(asset.content or "").strip()
+        ]
+        if not scripts:
+            return ""
+        scripts.sort(key=lambda asset: asset.created_at or "")
+        return str(scripts[-1].content or "").strip()
+
+    def start_presenter_commercial_job(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        script: str,
+        voice: str,
+        duration_seconds: int,
+        footage_asset_id: str | None,
+        background: str,
+    ) -> dict[str, Any]:
+        """Start one 10s presenter job and bind its script, voice, footage, and background.
+
+        Zero-cost local preview assembly is not commercially cleared Crystal motion.
+        This path never calls a paid provider and never writes a stand-in MP4.
+        """
+        import hashlib
+
+        from app.core.nova.creative_studio.walking_presenter import canonical_spoken_script
+
+        project = self._project_or_404(owner_id, project_id)
+        script_text = " ".join(str(script or "").split())
+        if not script_text:
+            raise CreativeStudioError("SCRIPT_REQUIRED", "Save the presenter script before starting a job.", http_status=422)
+        if int(duration_seconds) != 10:
+            raise CreativeStudioError("DURATION_INVALID", "This presenter job requires an explicit 10 second duration.", http_status=422)
+        if voice not in {"coral", "nova", "shimmer"}:
+            raise CreativeStudioError("VOICE_INVALID", "Presenter voice must be coral, nova, or shimmer.", http_status=422)
+        if background != "bright_executive_office":
+            raise CreativeStudioError(
+                "BACKGROUND_INVALID",
+                "This presenter job requires the bright executive office background.",
+                http_status=422,
+            )
+        project.duration_target = 10
+        project.updated_at = _now()
+        self.store.save_project(project)
+
+        footage = None
+        if footage_asset_id:
+            footage = next(
+                (
+                    asset
+                    for asset in self.store.list_assets(project_id, owner_id)
+                    if asset.id == footage_asset_id
+                ),
+                None,
+            )
+        binding = {
+            "script": script_text,
+            "script_sha256": hashlib.sha256(script_text.encode("utf-8")).hexdigest(),
+            "spoken_script": canonical_spoken_script(script_text),
+            "voice": voice,
+            "duration_seconds": 10,
+            "footage_asset_id": footage.id if footage is not None else None,
+            "background": background,
+            "immutable": True,
+        }
+        job = self._start_job(owner_id, project_id, "presenter_commercial_10s")
+        binding_asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="presenter_job_binding",
+            title="10s presenter job binding",
+            content=script_text,
+            status="GENERATED",
+            metadata={**binding, "job_id": job.id},
+        )
+        blockers = []
+        if footage is None or footage.kind != "video" or not footage.url:
+            blockers.append(
+                "CRYSTAL_FOOTAGE_UNAVAILABLE: no authorized original Crystal footage is selected on this project."
+            )
+        else:
+            meta = dict(footage.metadata or {})
+            if meta.get("authorized_crystal_footage") is not True:
+                blockers.append(
+                    "CRYSTAL_FOOTAGE_NOT_AUTHORIZED: the selected video is not marked as authorized original Crystal footage."
+                )
+            footage_script = " ".join(str(meta.get("bound_script") or footage.content or "").split())
+            if footage_script != script_text or meta.get("lip_sync") is not True:
+                blockers.append(
+                    "LIP_SYNC_ZERO_COST_UNAVAILABLE: the saved script is not already lip-synced on the selected Crystal footage. Paid Kling and D-ID stay off, and Nova will not fake a new commercial."
+                )
+        blockers.append(
+            "COMMERCIAL_CLEARANCE_REQUIRED: real motion, lip-sync, clean narration, and provider-license clearance are not on file for a new 10s output."
+        )
+        message = " ".join(blockers)
+        self._finish_job(
+            job,
+            status="BLOCKED",
+            message=message,
+            asset_ids=[binding_asset.id],
+            provider="none",
+        )
+        return {
+            "job": job.as_dict(),
+            "binding": binding,
+            "media_generated": False,
+            "video_provider_status": "CONFIG_REQUIRED",
+            "paid_provider_charges": False,
+            "commercial_complete": False,
+            "blockers": blockers,
+            "message": message,
+        }
+
+    def cancel_generation_job(self, owner_id: str, project_id: str, job_id: str) -> dict[str, Any]:
+        self._project_or_404(owner_id, project_id)
+        job = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
+        if job is None:
+            raise CreativeStudioError("NOT_FOUND", "Job not found", http_status=404)
+        if job.status in {"QUEUED", "RUNNING"}:
+            self._finish_job(
+                job,
+                status="CANCELLED",
+                message="Cancelled by the owner. No new output was kept.",
+                asset_ids=list(job.result_asset_ids or []),
+                provider=job.provider,
+            )
+        return self.get_generation_job(owner_id, project_id, job_id)
+
     def get_generation_job(self, owner_id: str, project_id: str, job_id: str) -> dict[str, Any]:
         """Read one saved job. Polling this route does not start a provider."""
         self._project_or_404(owner_id, project_id)
@@ -4485,13 +4634,29 @@ class CreativeStudioService(ShortDramaMixin):
         }:
             lip_sync = False
             paid = False
+        binding = None
+        for asset_id in job.result_asset_ids or []:
+            asset = assets.get(asset_id)
+            if asset is not None and asset.kind == "presenter_job_binding":
+                binding = dict(asset.metadata or {})
+                break
         return {
             "job": job.as_dict(),
-            "ready": job.status in {"GENERATED", "ERROR"},
+            "ready": job.status in {"GENERATED", "ERROR", "BLOCKED", "CANCELLED"},
             "lip_sync": lip_sync,
             "paid_provider_charges": paid,
             "preview_only": not lip_sync,
             "genuine_motion_certified": bool(lip_sync),
+            "media_generated": job.status == "GENERATED" and bool(job.result_asset_ids),
+            "binding": binding,
+            "download_asset_id": next(
+                (
+                    asset_id
+                    for asset_id in (job.result_asset_ids or [])
+                    if assets.get(asset_id) is not None and assets[asset_id].kind == "video"
+                ),
+                None,
+            ),
         }
 
     def open_asset_file(

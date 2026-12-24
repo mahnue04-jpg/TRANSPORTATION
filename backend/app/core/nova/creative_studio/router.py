@@ -1102,6 +1102,53 @@ def generate_voice(
         raise
 
 
+class PresenterCommercialJobIn(BaseModel):
+    script: str = Field(min_length=1, max_length=1600)
+    voice: str = Field(default="coral", pattern="^(coral|nova|shimmer)$")
+    duration_seconds: int = 10
+    footage_asset_id: str | None = Field(default=None, max_length=80)
+    background: str = Field(default="bright_executive_office", max_length=80)
+
+
+@router.post("/projects/{project_id}/presenter/commercial-jobs")
+def start_presenter_commercial_job(
+    project_id: str,
+    payload: PresenterCommercialJobIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Bind one 10s presenter job. Does not call a paid provider or fake an MP4."""
+    _require_owner(user)
+    try:
+        return get_service(db).start_presenter_commercial_job(
+            user.user_id,
+            project_id,
+            script=payload.script,
+            voice=payload.voice,
+            duration_seconds=payload.duration_seconds,
+            footage_asset_id=payload.footage_asset_id,
+            background=payload.background,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/jobs/{job_id}/cancel")
+def cancel_project_job(
+    project_id: str,
+    job_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        return get_service(db).cancel_generation_job(user.user_id, project_id, job_id)
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
 @router.post("/projects/{project_id}/presenter/script")
 def save_presenter_script(
     project_id: str,

@@ -1174,7 +1174,7 @@
     var last = null;
     for (var attempt = 0; attempt < 45; attempt += 1) {
       last = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/jobs/" + encodeURIComponent(jobId));
-      if (last.ready || (last.job && (last.job.status === "GENERATED" || last.job.status === "ERROR"))) return last;
+      if (last.ready || (last.job && (last.job.status === "GENERATED" || last.job.status === "ERROR" || last.job.status === "BLOCKED" || last.job.status === "CANCELLED"))) return last;
       await new Promise(function (resolve) { setTimeout(resolve, 2000); });
     }
     return last;
@@ -1210,6 +1210,7 @@
     if ($("project-type") && project.project_type) $("project-type").value = project.project_type;
     if ($("project-platform") && project.platform) $("project-platform").value = project.platform;
     if ($("project-duration") && project.duration_target) $("project-duration").value = String(project.duration_target);
+    fillPresenterFootageOptions(detail.assets || []);
     if ($("project-audience")) $("project-audience").value = project.audience || "";
     if ($("project-tone")) $("project-tone").value = project.tone || "";
     if ($("project-objective")) $("project-objective").value = project.objective || "";
@@ -2481,6 +2482,91 @@
   if (presenterMode) presenterMode.addEventListener("change", function () {
     var framing = $("presenter-framing");
     if (framing) framing.value = { head: "close_up", half_body: "waist_up", full_body: "full_frame" }[presenterMode.value];
+  });
+
+  var activePresenterJobId = null;
+  function fillPresenterFootageOptions(assets) {
+    var select = $("presenter-job-footage");
+    if (!select) return;
+    var current = select.value;
+    var videos = (assets || []).filter(function (asset) {
+      return asset && asset.kind === "video" && asset.metadata && asset.metadata.authorized_crystal_footage === true;
+    });
+    select.innerHTML = "<option value=\"\">No authorized Crystal footage selected</option>" + videos.map(function (asset) {
+      return "<option value=\"" + escapeHtml(asset.id) + "\">" + escapeHtml(asset.title || asset.id) + "</option>";
+    }).join("");
+    if (current) select.value = current;
+  }
+  async function startPresenterJob() {
+    if (!activeProjectId) {
+      showBanner("Create or select a project first.", false);
+      return;
+    }
+    var statusEl = $("presenter-job-status");
+    var script = ($("presenter-script").value || "").trim();
+    if (!script) {
+      showBanner("Enter the presenter script first.", false);
+      return;
+    }
+    if (statusEl) statusEl.textContent = "Starting a new 10s presenter job…";
+    try {
+      var started = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/presenter/commercial-jobs", {
+        method: "POST",
+        body: JSON.stringify({
+          script: script,
+          voice: ($("presenter-voice") && $("presenter-voice").value) || "coral",
+          duration_seconds: Number(($("presenter-job-duration") && $("presenter-job-duration").value) || 10),
+          footage_asset_id: ($("presenter-job-footage") && $("presenter-job-footage").value) || null,
+          background: ($("presenter-job-background") && $("presenter-job-background").value) || "bright_executive_office"
+        })
+      });
+      activePresenterJobId = started.job && started.job.id;
+      var polled = activePresenterJobId ? await pollStudioJob(activeProjectId, activePresenterJobId) : started;
+      renderOutput(polled || started);
+      var job = (polled && polled.job) || started.job || {};
+      if (statusEl) {
+        statusEl.textContent = (job.status || "UNKNOWN") + " · " + (job.message || started.message || "") +
+          (started.media_generated ? "" : " · media_generated=false");
+      }
+      showBanner(started.message || job.message || "Presenter job finished without a new commercial.", false);
+      await refreshAssets();
+    } catch (err) {
+      if (statusEl) statusEl.textContent = err.message || "Presenter job failed.";
+      showBanner(err.message || "Presenter job failed.", false);
+    }
+  }
+  var startPresenterJobButton = $("start-presenter-job");
+  if (startPresenterJobButton) startPresenterJobButton.addEventListener("click", startPresenterJob);
+  var cancelPresenterJobButton = $("cancel-presenter-job");
+  if (cancelPresenterJobButton) cancelPresenterJobButton.addEventListener("click", async function () {
+    if (!activeProjectId || !activePresenterJobId) {
+      showBanner("Start a presenter job before cancelling.", false);
+      return;
+    }
+    try {
+      var cancelled = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/jobs/" + encodeURIComponent(activePresenterJobId) + "/cancel", { method: "POST", body: "{}" });
+      var statusEl = $("presenter-job-status");
+      if (statusEl) statusEl.textContent = ((cancelled.job && cancelled.job.status) || "CANCELLED") + " · " + ((cancelled.job && cancelled.job.message) || "");
+    } catch (err) {
+      showBanner(err.message || "Cancel failed.", false);
+    }
+  });
+  var downloadPresenterJobButton = $("download-presenter-job");
+  if (downloadPresenterJobButton) downloadPresenterJobButton.addEventListener("click", async function () {
+    if (!activeProjectId || !activePresenterJobId) {
+      showBanner("Start a presenter job before downloading.", false);
+      return;
+    }
+    try {
+      var polled = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/jobs/" + encodeURIComponent(activePresenterJobId));
+      if (!polled.download_asset_id) {
+        showBanner("This job has no new output to download. Earlier project videos are not this job's result.", false);
+        return;
+      }
+      await downloadProtectedAsset("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/assets/" + encodeURIComponent(polled.download_asset_id) + "/file", "presenter-10s.mp4");
+    } catch (err) {
+      showBanner(err.message || "Download failed.", false);
+    }
   });
 
   ["save-presenter-script", "generate-presenter-voice", "preview-talking-presenter"].forEach(function (id) {

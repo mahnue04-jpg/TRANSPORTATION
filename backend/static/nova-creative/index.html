@@ -165,6 +165,7 @@
         </label>
         <label>Duration
           <select id="visual-duration">
+            <option value="10">10</option>
             <option value="15" selected>15</option>
             <option value="30">30</option>
             <option value="60">60</option>
@@ -264,6 +265,7 @@
         </label>
         <label>Duration
           <select id="project-duration">
+            <option value="10">10</option>
             <option value="15">15</option>
             <option value="30" selected>30</option>
             <option value="60">60</option>
@@ -345,7 +347,31 @@
     <label>Talking presenter script
           <textarea id="presenter-script" rows="6" maxlength="1600">Meet AMICOR Nova, your AI operations workspace for everyday business work. Busywork piles up fast for small business owners, and it steals focus from the work that matters. Nova helps with research, admin follow-ups, workflows, and data cleanup. Nova prepares AI-assisted drafts and next steps, then you review before anything moves forward. Keep ownership, clear the busywork, and make room for real business progress. Visit getamicor.com to explore AMICOR Nova.</textarea>
         </label>
-        <p class="hint">Use this exact text for the presenter voice. AMICOR Nova is written separately so the voice pronounces the brand correctly.</p>
+        <p class="hint">Use this exact text for the presenter voice. AMICOR is spoken as AH-mih-kor, and getamicor.com is spoken as get AH-mih-kor dot com. Captions keep the AMICOR spelling.</p>
+        <div class="presenter-job" aria-label="Ten second presenter job">
+          <label>Job duration
+            <select id="presenter-job-duration">
+              <option value="10" selected>10 seconds</option>
+            </select>
+          </label>
+          <label>Authorized Crystal footage
+            <select id="presenter-job-footage">
+              <option value="">No authorized Crystal footage selected</option>
+            </select>
+          </label>
+          <label>Background
+            <select id="presenter-job-background">
+              <option value="bright_executive_office" selected>Bright executive office</option>
+            </select>
+          </label>
+          <p class="hint">Each start creates a new job bound to this script, voice, footage, and background. A blocked job does not reuse an earlier 30-second MP4.</p>
+          <div class="actions wrap">
+            <button type="button" id="start-presenter-job">Start 10s presenter job</button>
+            <button type="button" id="cancel-presenter-job" class="secondary">Cancel job</button>
+            <button type="button" id="download-presenter-job" class="secondary">Download job output</button>
+          </div>
+          <p id="presenter-job-status" class="hint" role="status" aria-live="polite">No 10s presenter job started.</p>
+        </div>
         <div class="actions wrap">
           <button type="button" id="save-presenter-script">Save Presenter Script</button>
           <button type="button" id="generate-presenter-voice">Generate Presenter Voice</button>
