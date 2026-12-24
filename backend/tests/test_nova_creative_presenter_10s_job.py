@@ -108,6 +108,8 @@ def test_presenter_job_binds_script_and_blocks_without_cleared_crystal_footage()
     assert polled["binding"]["script_sha256"] == first["binding"]["script_sha256"]
     assert polled["download_asset_id"] is None
     assert polled["media_generated"] is False
+    saved = svc.store.get_project(project["id"], "owner-10s")
+    assert saved.duration_target == 30
 
 
 def test_generated_image_job_reports_media():
@@ -238,6 +240,8 @@ def test_authorized_footage_runs_local_renderer_and_isolates_output(monkeypatch,
     assert result["download_asset_id"] != asset.id
     video = next(row for row in svc.store.list_assets(project["id"], "owner-10s") if row.id == result["download_asset_id"])
     assert video.metadata["job_id"] == result["job"]["id"]
+    job_frames = tmp_path / "presenter-jobs"
+    assert not job_frames.exists() or not any(job_frames.rglob("*"))
     other = svc.create_project(
         "owner-other",
         {"title": "Other", "project_type": "promo_video", "duration_target": 10},
@@ -269,3 +273,213 @@ def test_register_crystal_footage_verifies_recovered_hash(monkeypatch, tmp_path)
     assert registered["sha256"] == CRYSTAL_MOTION_SHA256
     assert registered["asset"]["metadata"]["authorized_crystal_footage"] is True
     assert registered["asset"]["metadata"]["finished_commercial"] is False
+
+
+def test_storyboard_coerces_a_previously_stored_unsupported_duration():
+    svc = _service()
+    project = svc.create_project(
+        "owner-10s",
+        {"title": "Presenter", "project_type": "promo_video", "platform": "YouTube", "duration_target": 30},
+    )
+    row = svc.store.get_project(project["id"], "owner-10s")
+    row.duration_target = 12
+    svc.store.save_project(row)
+    storyboard = svc.generate_storyboard("owner-10s", project["id"])
+    assert storyboard["duration_target"] == 30
+
+
+def test_cancelled_presenter_job_cannot_be_rewritten_by_progress():
+    svc = _service()
+    project = svc.create_project(
+        "owner-10s",
+        {"title": "Presenter", "project_type": "promo_video", "duration_target": 10},
+    )
+    job = svc._start_job("owner-10s", project["id"], "presenter_commercial_10s")
+    svc._progress_job(job, progress=0.2, message="Rendering")
+    svc.cancel_generation_job("owner-10s", project["id"], job.id)
+    current = next(row for row in svc.store.list_jobs(project["id"], "owner-10s") if row.id == job.id)
+    svc._progress_job(current, progress=0.9, message="Still rendering")
+    svc._finish_job(current, status="GENERATED", message="done", asset_ids=[], provider="local_presenter_renderer")
+    finished = svc.get_generation_job("owner-10s", project["id"], job.id)
+    assert finished["job"]["status"] == "CANCELLED"
+    assert finished["media_generated"] is False
+
+
+def test_cancel_during_render_does_not_keep_job_output(monkeypatch, tmp_path):
+    from app.core.nova.creative_studio import presenter_job_renderer as renderer
+
+    footage = tmp_path / "authorized.mp4"
+    footage.write_bytes(b"authorized-presenter-footage")
+    commercial = tmp_path / "presenter-10s.mp4"
+    commercial.write_bytes(b"job-owned-mp4")
+    holder = {}
+
+    def fake_render(**kwargs):
+        svc = holder["svc"]
+        project_id = holder["project_id"]
+        job = next(row for row in svc.store.list_jobs(project_id, "owner-10s") if row.kind == "presenter_commercial_10s")
+        svc.cancel_generation_job("owner-10s", project_id, job.id)
+        return {
+            "commercial": str(commercial),
+            "sha256": "abc123",
+            "duration_seconds": 10.0,
+            "elapsed_seconds": 1.0,
+            "timings": {},
+            "lip_sync": False,
+            "lip_sync_engine": {"blockers": []},
+        }
+
+    monkeypatch.setattr(renderer, "render_presenter_job", fake_render)
+    monkeypatch.setattr("app.core.nova.creative_studio.providers._resolve_creative_media_url", lambda url: footage)
+    monkeypatch.setattr(
+        "app.core.nova.creative_studio.providers._creative_media_root_and_prefix",
+        lambda: (tmp_path, "/media/nova-creative"),
+    )
+    svc = _service()
+    holder["svc"] = svc
+    project = svc.create_project(
+        "owner-10s",
+        {"title": "Presenter", "project_type": "promo_video", "duration_target": 10},
+    )
+    holder["project_id"] = project["id"]
+    asset = svc._save_text_asset(
+        owner_id="owner-10s",
+        project_id=project["id"],
+        kind="video",
+        title="Authorized presenter footage",
+        content="",
+        status="GENERATED",
+        url="/media/nova-creative/authorized.mp4",
+        metadata={"authorized_presenter_footage": True, "presenter_id": "customer-a"},
+    )
+    result = svc.start_presenter_commercial_job(
+        "owner-10s",
+        project["id"],
+        script=SCRIPT,
+        voice="coral",
+        duration_seconds=10,
+        footage_asset_id=asset.id,
+        background="bright_executive_office",
+        wait=True,
+    )
+    assert result["job"]["status"] == "CANCELLED"
+    assert result["media_generated"] is False
+    assert result["download_asset_id"] is None
+    assert not (tmp_path / f"{result['job']['id']}-presenter-10s.mp4").exists()
+
+
+def test_customer_footage_upload_is_authorized_and_isolated(monkeypatch, tmp_path):
+    import subprocess
+
+    clip = tmp_path / "customer.mp4"
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=blue:s=320x240:d=3",
+            "-pix_fmt", "yuv420p", str(clip),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    monkeypatch.setattr(
+        "app.core.nova.creative_studio.providers._creative_media_root_and_prefix",
+        lambda: (tmp_path, "/media/nova-creative"),
+    )
+    svc = _service()
+    project = svc.create_project(
+        "owner-10s",
+        {"title": "Presenter", "project_type": "promo_video", "duration_target": 10},
+    )
+    uploaded = svc.upload_presenter_footage(
+        "owner-10s",
+        project["id"],
+        data=clip.read_bytes(),
+        filename="customer.mp4",
+        presenter_id="customer-b",
+    )
+    assert uploaded["asset"]["metadata"]["authorized_presenter_footage"] is True
+    assert uploaded["asset"]["metadata"]["presenter_id"] == "customer-b"
+    other = svc.create_project(
+        "owner-other",
+        {"title": "Other", "project_type": "promo_video", "duration_target": 10},
+    )
+    try:
+        svc.authorize_presenter_footage("owner-other", other["id"], uploaded["asset"]["id"])
+    except Exception as exc:
+        assert "not found" in str(exc).lower() or "NOT_FOUND" in str(exc)
+    else:
+        raise AssertionError("another owner must not authorize this footage")
+
+
+def test_non_crystal_source_time_stays_inside_the_clip():
+    from app.core.nova.creative_studio.presenter_job_renderer import _source_time
+
+    duration = 6.0
+    for index in (0, 48, 96, 180, 239):
+        stamp = _source_time(index, duration, crystal_timeline=False)
+        assert 0 <= stamp <= duration
+
+
+def test_overlong_narration_fails_instead_of_truncating(monkeypatch, tmp_path):
+    from app.core.nova.creative_studio import presenter_job_renderer as renderer
+
+    dest = tmp_path / "narration.wav"
+
+    async def fake_save():
+        dest.with_suffix(".mp3").write_bytes(b"mp3")
+
+    class FakeCommunicate:
+        def __init__(self, *args, **kwargs):
+            assert kwargs.get("rate") == "+0%"
+
+        async def save(self, path):
+            dest.with_suffix(".mp3").write_bytes(b"mp3")
+
+    monkeypatch.setattr(renderer, "_wav_duration", lambda path: 9.4)
+    monkeypatch.setitem(__import__("sys").modules, "edge_tts", type("edge_tts", (), {"Communicate": FakeCommunicate}))
+    monkeypatch.setattr(renderer.subprocess, "run", lambda *args, **kwargs: dest.write_bytes(b"wav"))
+    try:
+        renderer.synthesize_narration(SCRIPT, "coral", dest)
+    except renderer.PresenterRenderError as exc:
+        assert exc.code == "NARRATION_TOO_LONG"
+    else:
+        raise AssertionError("overlong narration must fail closed")
+
+
+def test_second_active_presenter_job_is_rejected():
+    svc = _service()
+    project = svc.create_project(
+        "owner-10s",
+        {"title": "Presenter", "project_type": "promo_video", "duration_target": 10},
+    )
+    job = svc._start_job("owner-10s", project["id"], "presenter_commercial_10s")
+    svc._progress_job(job, progress=0.1, message="Rendering")
+    try:
+        svc.start_presenter_commercial_job(
+            "owner-10s",
+            project["id"],
+            script=SCRIPT,
+            voice="coral",
+            duration_seconds=10,
+            footage_asset_id=None,
+            background="bright_executive_office",
+        )
+    except Exception as exc:
+        assert "already running" in str(exc)
+    else:
+        raise AssertionError("a second presenter job must wait for the active job")
+
+
+def test_interrupted_presenter_job_is_marked_error():
+    from app.core.nova.creative_studio.router import _recover_presenter_jobs
+
+    svc = _service()
+    project = svc.create_project(
+        "owner-10s",
+        {"title": "Presenter", "project_type": "promo_video", "duration_target": 10},
+    )
+    job = svc._start_job("owner-10s", project["id"], "presenter_commercial_10s")
+    svc._progress_job(job, progress=0.4, message="Rendering")
+    _recover_presenter_jobs(svc, "owner-10s", project["id"])
+    recovered = svc.get_generation_job("owner-10s", project["id"], job.id)
+    assert recovered["job"]["status"] == "ERROR"
+    assert recovered["media_generated"] is False

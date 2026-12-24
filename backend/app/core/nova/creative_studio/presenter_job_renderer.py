@@ -152,19 +152,43 @@ def _logo_rgba() -> Image.Image:
     return logo
 
 
-def _source_time(frame_index: int) -> float:
+def probe_footage_duration(path: Path) -> float:
+    raw = subprocess.check_output(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", str(path)],
+        text=True,
+    )
+    duration = float((json.loads(raw).get("format") or {}).get("duration") or 0)
+    if duration <= 0:
+        raise PresenterRenderError("FOOTAGE_INVALID", "Presenter footage duration could not be read.")
+    return duration
+
+
+def _source_time(frame_index: int, footage_duration: float, *, crystal_timeline: bool) -> float:
     moment = frame_index / float(FPS)
+    last = max(0.0, footage_duration - (1.0 / FPS))
+    if crystal_timeline:
+        stamp = moment if moment < WALK_SECONDS else FACE_START_SECONDS + (moment - WALK_SECONDS)
+        return min(stamp, last)
+    if footage_duration < 2.0:
+        raise PresenterRenderError("FOOTAGE_TOO_SHORT", "Presenter footage must be at least 2 seconds.")
+    walk_span = min(WALK_SECONDS, max(0.5, footage_duration * 0.4))
     if moment < WALK_SECONDS:
-        return moment
-    return FACE_START_SECONDS + (moment - WALK_SECONDS)
+        return min((moment / WALK_SECONDS) * walk_span, last)
+    face_start = min(max(walk_span, footage_duration - (DURATION_SECONDS - WALK_SECONDS)), last)
+    face_span = max(0.1, last - face_start)
+    face_moment = moment - WALK_SECONDS
+    face_window = DURATION_SECONDS - WALK_SECONDS
+    return min(face_start + (face_moment / face_window) * face_span, last)
 
 
 def _extract_source_frames(footage: Path, dest_dir: Path) -> list[Path]:
     dest_dir.mkdir(parents=True, exist_ok=True)
+    footage_duration = probe_footage_duration(footage)
+    crystal_timeline = sha256_file(footage) == CRYSTAL_MOTION_SHA256
     frames: list[Path] = []
     for index in range(FRAME_COUNT):
         out = dest_dir / f"src-{index:04d}.png"
-        stamp = _source_time(index)
+        stamp = _source_time(index, footage_duration, crystal_timeline=crystal_timeline)
         subprocess.run(
             [
                 "ffmpeg",
@@ -236,42 +260,33 @@ def synthesize_narration(script: str, voice: str, dest: Path) -> dict[str, Any]:
     except ImportError as exc:
         raise PresenterRenderError("NARRATION_ENGINE_MISSING", "edge-tts is not installed for local narration.") from exc
 
-    async def _save(selected_rate: str) -> None:
-        communicate = edge_tts.Communicate(spoken, edge_voice, rate=selected_rate)
+    async def _save() -> None:
+        communicate = edge_tts.Communicate(spoken, edge_voice, rate=rate)
         await communicate.save(str(mp3))
 
-    last_error = None
-    for selected_rate in ("+0%", "+8%", "+12%"):
-        try:
-            asyncio.run(_save(selected_rate))
-            subprocess.run(
-                ["ffmpeg", "-y", "-i", str(mp3), "-ac", "1", "-ar", "48000", str(dest)],
-                check=True,
-                capture_output=True,
-            )
-            duration = _wav_duration(dest)
-            rate = selected_rate
-            if duration <= 8.0:
-                return {
-                    "spoken": spoken,
-                    "voice": edge_voice,
-                    "rate": rate,
-                    "duration_seconds": duration,
-                    "engine": "edge-tts",
-                    "path": str(dest),
-                }
-        except Exception as exc:  # noqa: BLE001
-            last_error = exc
-    if dest.is_file():
-        return {
-            "spoken": spoken,
-            "voice": edge_voice,
-            "rate": rate,
-            "duration_seconds": _wav_duration(dest),
-            "engine": "edge-tts",
-            "path": str(dest),
-        }
-    raise PresenterRenderError("NARRATION_FAILED", f"Local narration failed: {last_error}")
+    try:
+        asyncio.run(_save())
+        subprocess.run(
+            ["ffmpeg", "-y", "-i", str(mp3), "-ac", "1", "-ar", "48000", str(dest)],
+            check=True,
+            capture_output=True,
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise PresenterRenderError("NARRATION_FAILED", f"Local narration failed: {exc}") from exc
+    duration = _wav_duration(dest)
+    if duration > 8.0:
+        raise PresenterRenderError(
+            "NARRATION_TOO_LONG",
+            "Narration is longer than the 10-second presenter job can hold without cutting the spoken script.",
+        )
+    return {
+        "spoken": spoken,
+        "voice": edge_voice,
+        "rate": rate,
+        "duration_seconds": duration,
+        "engine": "edge-tts",
+        "path": str(dest),
+    }
 
 
 def _mix_timeline(narration: Path, dest: Path) -> None:

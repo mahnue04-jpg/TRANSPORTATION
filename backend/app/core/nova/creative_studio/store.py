@@ -179,6 +179,9 @@ class CreativeStudioStore:
         return row
 
     def save_job(self, row: GenerationJob) -> GenerationJob:
+        current = self.jobs.get(row.id)
+        if current is not None and current.status == "CANCELLED" and row.status != "CANCELLED":
+            return current
         self.jobs[row.id] = row
         return row
 
@@ -440,6 +443,8 @@ class DbCreativeStudioStore:
             self.db.add(orm)
         elif orm.owner_id != row.owner_id:
             raise PermissionError("owner isolation violation on job write")
+        elif orm.status == "CANCELLED" and row.status != "CANCELLED":
+            return self._job_from_orm(orm)
         orm.project_id = row.project_id
         orm.kind = row.kind
         orm.status = row.status

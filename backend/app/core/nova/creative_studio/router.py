@@ -31,6 +31,9 @@ logger = logging.getLogger(__name__)
 _scene_lock = threading.Lock()
 _scene_workers: set[str] = set()
 _scene_capacity = threading.Semaphore(1)
+_presenter_lock = threading.Lock()
+_presenter_workers: set[str] = set()
+_presenter_capacity = threading.Semaphore(1)
 
 
 def _recover_scene_jobs(service, owner_id: str, project_id: str, tasks: BackgroundTasks) -> None:
@@ -750,6 +753,7 @@ def get_project(
         _recover_scene_jobs(service, user.user_id, project_id, background_tasks)
         _recover_drama_jobs(service, user.user_id, project_id)
         _recover_walking_preview_jobs(service, user.user_id, project_id)
+        _recover_presenter_jobs(service, user.user_id, project_id)
         return service.get_project(user.user_id, project_id)
     except CreativeStudioError as exc:
         _raise(exc)
@@ -1113,22 +1117,62 @@ class PresenterCommercialJobIn(BaseModel):
     background: str = Field(default="bright_executive_office", max_length=80)
 
 
+def _recover_presenter_jobs(service, owner_id: str, project_id: str) -> None:
+    """Close interrupted presenter renders. Do not start a new render from a GET."""
+    with _presenter_lock:
+        for job in service.store.list_jobs(project_id, owner_id):
+            if job.kind != "presenter_commercial_10s" or job.status not in {"QUEUED", "RUNNING"}:
+                continue
+            if job.id in _presenter_workers:
+                continue
+            service._finish_job(
+                job,
+                status="ERROR",
+                message="Presenter render was interrupted. Start a new job. No paid provider was called.",
+                asset_ids=list(job.result_asset_ids or []),
+                provider=job.provider or "local_presenter_renderer",
+            )
+
+
 def _run_presenter_job_background(owner_id: str, project_id: str, job_id: str) -> None:
     db = None
+    _presenter_capacity.acquire()
+    with _presenter_lock:
+        _presenter_workers.add(job_id)
     try:
         db = SessionLocal()
         get_service(db).execute_presenter_commercial_job(owner_id, project_id, job_id)
-    except Exception:
+    except Exception as exc:
         logger.exception("Presenter commercial job failed: job=%s project=%s", job_id, project_id)
         if db is not None:
             db.rollback()
+            try:
+                service = get_service(db)
+                job = next(row for row in service.store.list_jobs(project_id, owner_id) if row.id == job_id)
+                if job.status in {"QUEUED", "RUNNING"}:
+                    service._finish_job(
+                        job,
+                        status="ERROR",
+                        message=f"Presenter render failed: {type(exc).__name__}: {exc}",
+                        asset_ids=list(job.result_asset_ids or []),
+                        provider="local_presenter_renderer",
+                    )
+            except Exception:
+                logger.exception("Presenter job error status could not be saved: job=%s", job_id)
     finally:
         if db is not None:
             db.close()
+        with _presenter_lock:
+            _presenter_workers.discard(job_id)
+        _presenter_capacity.release()
 
 
 class PresenterFootageRegisterIn(BaseModel):
     presenter_id: str = Field(default="crystal", max_length=80)
+
+
+class PresenterFootageAuthorizeIn(BaseModel):
+    asset_id: str = Field(min_length=1, max_length=80)
 
 
 @router.post("/projects/{project_id}/presenter/footage/register")
@@ -1144,6 +1188,44 @@ def register_presenter_footage(
             user.user_id,
             project_id,
             presenter_id=payload.presenter_id,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/presenter/footage/authorize")
+def authorize_presenter_footage(
+    project_id: str,
+    payload: PresenterFootageAuthorizeIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        return get_service(db).authorize_presenter_footage(user.user_id, project_id, payload.asset_id)
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/presenter/footage/upload")
+async def upload_presenter_footage(
+    project_id: str,
+    file: UploadFile = File(...),
+    presenter_id: str = Form("customer"),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        payload = await file.read(80 * 1024 * 1024 + 1)
+        return get_service(db).upload_presenter_footage(
+            user.user_id,
+            project_id,
+            data=payload,
+            filename=file.filename or "presenter.mp4",
+            presenter_id=presenter_id,
         )
     except CreativeStudioError as exc:
         _raise(exc)
@@ -1173,6 +1255,8 @@ def start_presenter_commercial_job(
         )
         job = started.get("job") or {}
         if job.get("status") == "RUNNING" and job.get("id"):
+            with _presenter_lock:
+                _presenter_workers.add(str(job["id"]))
             tasks.add_task(_run_presenter_job_background, user.user_id, project_id, job["id"])
         return started
     except CreativeStudioError as exc:
@@ -1917,7 +2001,9 @@ def project_job(
     """Poll a saved job. This does not start a render or a paid provider."""
     _require_owner(user)
     try:
-        return get_service(db).get_generation_job(user.user_id, project_id, job_id)
+        service = get_service(db)
+        _recover_presenter_jobs(service, user.user_id, project_id)
+        return service.get_generation_job(user.user_id, project_id, job_id)
     except CreativeStudioError as exc:
         _raise(exc)
         raise

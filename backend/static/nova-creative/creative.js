@@ -1170,10 +1170,11 @@
     return row.kind || "Asset";
   }
 
-  async function pollStudioJob(projectId, jobId) {
+  async function pollStudioJob(projectId, jobId, onProgress) {
     var last = null;
     for (var attempt = 0; attempt < 180; attempt += 1) {
       last = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/jobs/" + encodeURIComponent(jobId));
+      if (typeof onProgress === "function") onProgress(last);
       if (last.ready || (last.job && (last.job.status === "GENERATED" || last.job.status === "ERROR" || last.job.status === "BLOCKED" || last.job.status === "CANCELLED"))) return last;
       await new Promise(function (resolve) { setTimeout(resolve, 2000); });
     }
@@ -1211,6 +1212,7 @@
     if ($("project-platform") && project.platform) $("project-platform").value = project.platform;
     if ($("project-duration") && project.duration_target) $("project-duration").value = String(project.duration_target);
     if (typeof fillPresenterFootageOptions === "function") fillPresenterFootageOptions(detail.assets || []);
+    if (typeof restorePresenterJob === "function") restorePresenterJob(detail);
     if ($("project-audience")) $("project-audience").value = project.audience || "";
     if ($("project-tone")) $("project-tone").value = project.tone || "";
     if ($("project-objective")) $("project-objective").value = project.objective || "";
@@ -2485,6 +2487,56 @@
   });
 
   var activePresenterJobId = null;
+  function restorePresenterJob(detail) {
+    var jobs = (detail && detail.jobs) || [];
+    var latest = jobs.find(function (job) { return job && job.kind === "presenter_commercial_10s"; });
+    var stored = null;
+    try { stored = sessionStorage.getItem("novaPresenterJob:" + activeProjectId); } catch (err) { stored = null; }
+    if ((!latest || !latest.id) && stored) latest = { id: stored, status: "UNKNOWN", message: "Restored presenter job." };
+    if (!latest || !latest.id) return;
+    activePresenterJobId = latest.id;
+    try { sessionStorage.setItem("novaPresenterJob:" + activeProjectId, latest.id); } catch (err) { /* ignore */ }
+    var statusEl = $("presenter-job-status");
+    if (statusEl) statusEl.textContent = (latest.status || "UNKNOWN") + " · " + (latest.message || "");
+    if (typeof restorePresenterJobMedia === "function") restorePresenterJobMedia(latest);
+  }
+  var presenterRestoreInFlight = false;
+  async function restorePresenterJobMedia(job) {
+    if (!activeProjectId || !job || !job.id || presenterRestoreInFlight) return;
+    presenterRestoreInFlight = true;
+    try {
+      var polled = (job.status === "QUEUED" || job.status === "RUNNING" || job.status === "UNKNOWN")
+        ? await pollStudioJob(activeProjectId, job.id, function (progress) {
+            var statusEl = $("presenter-job-status");
+            var current = (progress && progress.job) || {};
+            if (statusEl) statusEl.textContent = (current.status || "RUNNING") + " · " + (current.message || "Presenter job is running.");
+          })
+        : await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/jobs/" + encodeURIComponent(job.id));
+      var statusEl = $("presenter-job-status");
+      var current = (polled && polled.job) || job;
+      if (statusEl) {
+        statusEl.textContent = (current.status || "UNKNOWN") + " · " + (current.message || "") +
+          (polled && polled.media_generated ? " · media_generated=true" : "");
+      }
+      var preview = $("presenter-job-preview");
+      if (preview && polled && polled.download_asset_id) {
+        var previewUrl = "/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/assets/" + encodeURIComponent(polled.download_asset_id) + "/file";
+        var headers = {};
+        var currentToken = token();
+        if (currentToken) headers.Authorization = "Bearer " + currentToken;
+        var previewRes = await fetch(previewUrl, { method: "GET", headers: headers });
+        if (previewRes.ok) {
+          preview.style.display = "block";
+          preview.src = URL.createObjectURL(await previewRes.blob());
+        }
+      }
+    } catch (err) {
+      var failed = $("presenter-job-status");
+      if (failed) failed.textContent = err.message || "Presenter job could not be restored.";
+    } finally {
+      presenterRestoreInFlight = false;
+    }
+  }
   function fillPresenterFootageOptions(assets) {
     var select = $("presenter-job-footage");
     if (!select) return;
@@ -2495,7 +2547,14 @@
     select.innerHTML = "<option value=\"\">No authorized presenter footage selected</option>" + videos.map(function (asset) {
       return "<option value=\"" + escapeHtml(asset.id) + "\">" + escapeHtml(asset.title || asset.id) + "</option>";
     }).join("");
+    var stored = "";
+    try { stored = sessionStorage.getItem("novaPresenterFootage:" + activeProjectId) || ""; } catch (err) { stored = ""; }
     if (current) select.value = current;
+    else if (stored) select.value = stored;
+    if (!select.value && videos.length === 1) select.value = videos[0].id;
+    if (select.value) {
+      try { sessionStorage.setItem("novaPresenterFootage:" + activeProjectId, select.value); } catch (err) { /* ignore */ }
+    }
   }
   async function startPresenterJob() {
     if (!activeProjectId) {
@@ -2509,6 +2568,7 @@
       return;
     }
     if (statusEl) statusEl.textContent = "Starting a new 10s presenter job…";
+    if (startPresenterJobButton) startPresenterJobButton.disabled = true;
     try {
       var started = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/presenter/commercial-jobs", {
         method: "POST",
@@ -2521,7 +2581,11 @@
         })
       });
       activePresenterJobId = started.job && started.job.id;
-      var polled = activePresenterJobId ? await pollStudioJob(activeProjectId, activePresenterJobId) : started;
+      try { if (activePresenterJobId) sessionStorage.setItem("novaPresenterJob:" + activeProjectId, activePresenterJobId); } catch (err) { /* ignore */ }
+      var polled = activePresenterJobId ? await pollStudioJob(activeProjectId, activePresenterJobId, function (progress) {
+        var current = (progress && progress.job) || {};
+        if (statusEl) statusEl.textContent = (current.status || "RUNNING") + " · " + (current.message || "Presenter job is running.");
+      }) : started;
       renderOutput(polled || started);
       var job = (polled && polled.job) || started.job || {};
       var mediaReady = Boolean((polled && polled.media_generated) || started.media_generated);
@@ -2551,8 +2615,14 @@
     } catch (err) {
       if (statusEl) statusEl.textContent = err.message || "Presenter job failed.";
       showBanner(err.message || "Presenter job failed.", false);
+    } finally {
+      if (startPresenterJobButton) startPresenterJobButton.disabled = false;
     }
   }
+  var presenterFootageSelect = $("presenter-job-footage");
+  if (presenterFootageSelect) presenterFootageSelect.addEventListener("change", function () {
+    try { sessionStorage.setItem("novaPresenterFootage:" + activeProjectId, presenterFootageSelect.value || ""); } catch (err) { /* ignore */ }
+  });
   var startPresenterJobButton = $("start-presenter-job");
   if (startPresenterJobButton) startPresenterJobButton.addEventListener("click", startPresenterJob);
   var registerCrystalFootageButton = $("register-crystal-footage");
@@ -2573,6 +2643,45 @@
       showBanner("Recovered Crystal footage registered for this project.", true);
     } catch (err) {
       showBanner(err.message || "Crystal footage registration failed.", false);
+    }
+  });
+  var uploadPresenterFootageButton = $("upload-presenter-footage");
+  if (uploadPresenterFootageButton) uploadPresenterFootageButton.addEventListener("click", async function () {
+    if (!activeProjectId) {
+      showBanner("Create or select a project first.", false);
+      return;
+    }
+    var fileInput = $("presenter-footage-file");
+    var file = fileInput && fileInput.files && fileInput.files[0];
+    if (!file) {
+      showBanner("Choose a presenter video first.", false);
+      return;
+    }
+    try {
+      var form = new FormData();
+      form.append("file", file);
+      form.append("presenter_id", "customer");
+      var path = "/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/presenter/footage/upload";
+      var shared = (typeof window !== "undefined" && window.AmiCorSession) ? window.AmiCorSession : null;
+      var res;
+      if (shared && typeof shared.ensureReady === "function") await shared.ensureReady();
+      if (shared && typeof shared.authFetch === "function") {
+        res = await shared.authFetch(path, { method: "POST", body: form });
+      } else {
+        var headers = {};
+        if (token()) headers.Authorization = "Bearer " + token();
+        res = await fetch(path, { method: "POST", body: form, headers: headers });
+      }
+      var uploaded = null;
+      try { uploaded = await res.json(); } catch (err) { uploaded = null; }
+      if (!res.ok) throw new Error(detailText(uploaded, "Presenter footage upload failed. (" + res.status + ")"));
+      await refreshAssets();
+      if (uploaded.asset && uploaded.asset.id && $("presenter-job-footage")) {
+        $("presenter-job-footage").value = uploaded.asset.id;
+      }
+      showBanner("Customer presenter footage uploaded and authorized for this project.", true);
+    } catch (err) {
+      showBanner(err.message || "Presenter footage upload failed.", false);
     }
   });
   var cancelPresenterJobButton = $("cancel-presenter-job");
