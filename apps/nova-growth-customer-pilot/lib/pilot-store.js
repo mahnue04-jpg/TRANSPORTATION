@@ -149,6 +149,43 @@ export async function ensureAccount(identity) {
       ""
     ).trim(),
   );
+  const retiredSubject = ownerSub
+    ? await sql(`select account_role from pilot_accounts where owner_sub=$1 limit 1`, [ownerSub])
+    : [];
+  if (retiredSubject[0] && String(retiredSubject[0].account_role || "owner") === "retired") {
+    if (identity?.growth_role === "customer") {
+      throw exposeError("owner_tenant_mismatch", 403);
+    }
+    if (
+      identity?.growth_role !== "owner" ||
+      identity?.emailVerified !== true ||
+      !allowlistConfigured ||
+      !enrollmentAuthorizedForNewTenant({ email })
+    ) {
+      throw exposeError("owner_tenant_mismatch", 403);
+    }
+    const ownerLogin = await sql(
+      `select org_id from growth_login_accounts
+       where lower(email)=$1 and role='owner' limit 1`,
+      [email],
+    );
+    const mapped = email
+      ? await sql(
+          `select * from pilot_accounts
+           where lower(coalesce(owner_email, ''))=$1
+             and coalesce(account_role, 'owner')='owner'
+           limit 1`,
+          [email],
+        )
+      : [];
+    if (ownerLogin[0] && mapped[0] && ownerLogin[0].org_id !== mapped[0].org_id) {
+      throw exposeError("owner_tenant_mismatch", 403);
+    }
+    if (ownerLogin[0] && mapped[0] && mapped[0].org_id === ownerLogin[0].org_id) {
+      return mapped[0];
+    }
+    throw exposeError("owner_setup_required", 403);
+  }
   if (
     identity?.growth_role !== "customer" &&
     email &&
@@ -179,22 +216,6 @@ export async function ensureAccount(identity) {
     }
   }
   const existing = await sql(`select * from pilot_accounts where owner_sub = $1`, [ownerSub]);
-  if (existing[0] && String(existing[0].account_role || "owner") === "retired") {
-    if (identity?.growth_role === "customer") {
-      throw exposeError("owner_tenant_mismatch", 403);
-    }
-    const mapped = email
-      ? await sql(
-          `select * from pilot_accounts
-           where lower(coalesce(owner_email, ''))=$1
-             and coalesce(account_role, 'owner')='owner'
-           limit 1`,
-          [email],
-        )
-      : [];
-    if (mapped[0]) return mapped[0];
-    throw exposeError("owner_setup_required", 403);
-  }
   if (existing[0]) {
     if (
       identity?.growth_role !== "customer" &&

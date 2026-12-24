@@ -991,8 +991,30 @@ test("retired owner tenants are not rebound or scheduled", async () => {
      values ($1,$2,'Mapped owner',$3,'owner')`,
     [`owner_retired_mapped_${stamp}`, mappedOrg, email],
   );
+  await assert.rejects(() => ensureAccount(bound), /owner_setup_required/);
+  await sql(`delete from growth_login_accounts where role='owner'`);
+  await sql(
+    `insert into growth_login_accounts (id, email, password_hash, role, org_id, owner_sub)
+     values ($1,$2,'x','owner',$3,$4)`,
+    [`gla_retired_${stamp}`, email, mappedOrg, `owner_retired_mapped_${stamp}`],
+  );
   const rebound = await ensureAccount(bound);
   assert.equal(rebound.org_id, mappedOrg);
+  await assert.rejects(
+    () =>
+      ensureAccount({
+        verified: true,
+        simulated: false,
+        growth_role: "owner",
+        sub: straySub,
+        email,
+        emailVerified: false,
+      }),
+    /owner_tenant_mismatch/,
+  );
+  process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = "someone.else@example.invalid";
+  await assert.rejects(() => ensureAccount(bound), /owner_tenant_mismatch/);
+  process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = email;
   const stillRetired = await sql(`select owner_email, account_role from pilot_accounts where org_id=$1`, [
     strayOrg,
   ]);
