@@ -337,8 +337,13 @@ export async function bindVerifiedOwnerIdentity(grok, sessionIdentity = null) {
   }
   let organizationId = mappedOrg;
   if (!organizationId && grok.sub) {
-    const bySub = await sql(`select org_id from pilot_accounts where owner_sub=$1 limit 1`, [grok.sub]);
-    organizationId = bySub[0]?.org_id || null;
+    const bySub = await sql(
+      `select org_id, account_role from pilot_accounts where owner_sub=$1 limit 1`,
+      [grok.sub],
+    );
+    if (bySub[0] && String(bySub[0].account_role || "owner") === "owner") {
+      organizationId = bySub[0].org_id;
+    }
   }
   return {
     ...grok,
@@ -574,6 +579,7 @@ async function retireEmptyOwnerTenant(query, { ownerSub, keepOrgId, email }) {
      where org_id=$1`,
     [stray.org_id],
   );
+  await query(`update pilot_schedules set enabled=false where org_id=$1`, [stray.org_id]);
 }
 
 export async function loginGrowthAccount({ email, password }) {

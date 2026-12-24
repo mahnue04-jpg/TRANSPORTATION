@@ -121,10 +121,17 @@ export async function ensureAccount(identity) {
       identity.organization_id,
     ]);
     if (!orgRows[0]) throw exposeError("owner_tenant_mismatch", 403);
+    if (String(orgRows[0].account_role || "owner") !== "owner") {
+      throw exposeError("owner_tenant_mismatch", 403);
+    }
     const bySub = ownerSub
-      ? await sql(`select org_id from pilot_accounts where owner_sub=$1 limit 1`, [ownerSub])
+      ? await sql(`select org_id, account_role from pilot_accounts where owner_sub=$1 limit 1`, [ownerSub])
       : [];
-    if (bySub[0] && bySub[0].org_id !== orgRows[0].org_id) {
+    if (
+      bySub[0] &&
+      bySub[0].org_id !== orgRows[0].org_id &&
+      String(bySub[0].account_role || "owner") === "owner"
+    ) {
       throw exposeError("owner_tenant_mismatch", 403);
     }
     const mappedEmail = String(orgRows[0].owner_email || "")
@@ -142,7 +149,12 @@ export async function ensureAccount(identity) {
       ""
     ).trim(),
   );
-  if (email && allowlistConfigured && enrollmentAuthorizedForNewTenant({ email })) {
+  if (
+    identity?.growth_role !== "customer" &&
+    email &&
+    allowlistConfigured &&
+    enrollmentAuthorizedForNewTenant({ email })
+  ) {
     const ownerTenants = await sql(
       `select org_id, owner_sub, owner_email from pilot_accounts
        where coalesce(account_role, 'owner')='owner'`,
@@ -168,7 +180,12 @@ export async function ensureAccount(identity) {
   }
   const existing = await sql(`select * from pilot_accounts where owner_sub = $1`, [ownerSub]);
   if (existing[0]) {
-    if (email && allowlistConfigured && enrollmentAuthorizedForNewTenant({ email })) {
+    if (
+      identity?.growth_role !== "customer" &&
+      email &&
+      allowlistConfigured &&
+      enrollmentAuthorizedForNewTenant({ email })
+    ) {
       const mapped = await sql(
         `select org_id from pilot_accounts
          where lower(coalesce(owner_email, ''))=$1
@@ -2431,7 +2448,7 @@ export async function tickSchedulesForOrg(org, { force = false } = {}) {
 export async function tickDueSchedulesAllOrgs({ force = false } = {}) {
   const orgs = await sql(
     `select org_id from pilot_accounts
-     where killed=false and coalesce(account_role, 'owner') <> 'customer'
+     where killed=false and coalesce(account_role, 'owner') = 'owner'
      order by created_at asc limit 500`,
   );
   const results = [];

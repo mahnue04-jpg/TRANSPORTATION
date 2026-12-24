@@ -917,6 +917,87 @@ test("a second owner login cannot be stored beside the current owner", async () 
   assert.equal(owners[0].email, ownerEmail);
 });
 
+test("a reserved customer session stays on its own tenant for checkout", async () => {
+  const stamp = Date.now();
+  const reservedEmail = `buyer.reserved.${stamp}@example.invalid`;
+  process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = "other.owner@example.invalid";
+  const customer = await registerGrowthAccount({
+    email: reservedEmail,
+    password: "correct-horse-battery",
+    businessName: "Reserved Buyer",
+  });
+  process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = reservedEmail;
+  await sql(`delete from growth_login_accounts where role='owner'`);
+  const ownerDash = await dashboard({
+    kind: "person",
+    sub: `owner_reserved_${stamp}`,
+    email: reservedEmail,
+    verified: true,
+    growth_role: "owner",
+  });
+  assert.notEqual(ownerDash.organization_id, customer.organization_id);
+  const login = await sql(`select owner_sub from growth_login_accounts where lower(email)=$1`, [
+    reservedEmail,
+  ]);
+  const checkout = await createCheckout(
+    {
+      verified: true,
+      sub: login[0].owner_sub,
+      email: reservedEmail,
+      growth_role: "customer",
+      organization_id: customer.organization_id,
+    },
+    { offerId: "growth_website_audit_49", livemode: false },
+  );
+  const rows = await sql(`select org_id from pilot_checkouts where session_id=$1`, [checkout.session_id]);
+  assert.equal(rows[0].org_id, customer.organization_id);
+  assert.notEqual(rows[0].org_id, ownerDash.organization_id);
+});
+
+test("retired owner tenants are not rebound or scheduled", async () => {
+  const stamp = Date.now();
+  const email = `owner.retired.${stamp}@example.invalid`;
+  const straySub = `owner_retired_${stamp}`;
+  const strayOrg = `pilot-org-retired-${stamp}`;
+  process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST = email;
+  await sql(
+    `insert into pilot_accounts (owner_sub, org_id, business_name, owner_email, account_role)
+     values ($1,$2,'Retired stray',null,'retired')`,
+    [straySub, strayOrg],
+  );
+  await sql(
+    `insert into pilot_schedules (org_id, window_kind, enabled, next_due_at)
+     values ($1,'prospecting',true,now())`,
+    [strayOrg],
+  );
+  const bound = await bindVerifiedOwnerIdentity({
+    verified: true,
+    simulated: false,
+    kind: "person",
+    sub: straySub,
+    email,
+    emailVerified: true,
+  });
+  assert.equal(bound.organization_id, null);
+  await assert.rejects(
+    () =>
+      ensureAccount({
+        verified: true,
+        growth_role: "owner",
+        sub: straySub,
+        email,
+        organization_id: strayOrg,
+      }),
+    /owner_tenant_mismatch/,
+  );
+  const { tickDueSchedulesAllOrgs } = await import("../lib/pilot-store.js");
+  const tick = await tickDueSchedulesAllOrgs({ force: true });
+  const touched = [...(tick.results || []), ...(tick.failures || [])].some(
+    (row) => row.organization_id === strayOrg,
+  );
+  assert.equal(touched, false);
+});
+
 test("expired checkout rows do not block a replacement checkout", async () => {
   const stamp = Date.now();
   const account = await registerGrowthAccount({

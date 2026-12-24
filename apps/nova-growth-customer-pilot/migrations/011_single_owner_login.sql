@@ -1,28 +1,12 @@
--- At most one Growth owner login. Extra owner rows are removed before the
--- unique index so a concurrent replacement cannot keep two owners.
+-- At most one Growth owner login. If more than one owner row exists, fail
+-- closed instead of keeping an arbitrary login.
 
-delete from growth_sessions
-where account_id in (
-  select id from (
-    select id,
-           row_number() over (order by created_at desc, id desc) as rn
-    from growth_login_accounts
-    where role = 'owner'
-  ) ranked
-  where rn > 1
-);
-
-delete from growth_login_accounts
-where role = 'owner'
-  and id not in (
-    select id from (
-      select id,
-             row_number() over (order by created_at desc, id desc) as rn
-      from growth_login_accounts
-      where role = 'owner'
-    ) ranked
-    where rn = 1
-  );
+do $$
+begin
+  if (select count(*) from growth_login_accounts where role = 'owner') > 1 then
+    raise exception 'multiple_owner_logins';
+  end if;
+end $$;
 
 create unique index if not exists uq_growth_login_accounts_one_owner
   on growth_login_accounts (role)
