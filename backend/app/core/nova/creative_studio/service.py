@@ -3637,27 +3637,15 @@ class CreativeStudioService(ShortDramaMixin):
             and str(asset.status or "").upper() == "GENERATED"
             and str(asset.content or "").strip()
         ]
-        latest = None
-        selected = [
-            asset
-            for asset in presenter_scripts
-            if (asset.metadata or {}).get("selected_for_production") is True
-        ]
-        if selected:
-            latest = selected[-1]
+        if not presenter_scripts:
+            return None
+        # The newest saved presenter script is the customer's current copy.
+        # An older selected or approved flag must not override a later save.
+        latest = presenter_scripts[-1]
         approved_id = str((project.metadata or {}).get("approved_presenter_script_asset_id") or "").strip()
-        if latest is None and approved_id:
-            latest = next((asset for asset in presenter_scripts if asset.id == approved_id), None)
-        if latest is None:
-            approved = [
-                asset
-                for asset in presenter_scripts
-                if (asset.metadata or {}).get("owner_approved") is True
-            ]
-            if approved:
-                latest = approved[-1]
-        if latest is None and presenter_scripts:
-            latest = presenter_scripts[-1]
+        approved = next((asset for asset in presenter_scripts if asset.id == approved_id), None)
+        if approved is not None and approved.created_at >= latest.created_at:
+            return approved
         return latest
 
     def _customer_script_text(self, owner_id: str, project_id: str) -> str:
