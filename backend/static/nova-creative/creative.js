@@ -1172,7 +1172,7 @@
 
   async function pollStudioJob(projectId, jobId) {
     var last = null;
-    for (var attempt = 0; attempt < 45; attempt += 1) {
+    for (var attempt = 0; attempt < 180; attempt += 1) {
       last = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/jobs/" + encodeURIComponent(jobId));
       if (last.ready || (last.job && (last.job.status === "GENERATED" || last.job.status === "ERROR" || last.job.status === "BLOCKED" || last.job.status === "CANCELLED"))) return last;
       await new Promise(function (resolve) { setTimeout(resolve, 2000); });
@@ -2490,9 +2490,9 @@
     if (!select) return;
     var current = select.value;
     var videos = (assets || []).filter(function (asset) {
-      return asset && asset.kind === "video" && asset.metadata && asset.metadata.authorized_crystal_footage === true;
+      return asset && asset.kind === "video" && asset.metadata && (asset.metadata.authorized_presenter_footage === true || asset.metadata.authorized_crystal_footage === true);
     });
-    select.innerHTML = "<option value=\"\">No authorized Crystal footage selected</option>" + videos.map(function (asset) {
+    select.innerHTML = "<option value=\"\">No authorized presenter footage selected</option>" + videos.map(function (asset) {
       return "<option value=\"" + escapeHtml(asset.id) + "\">" + escapeHtml(asset.title || asset.id) + "</option>";
     }).join("");
     if (current) select.value = current;
@@ -2524,11 +2524,29 @@
       var polled = activePresenterJobId ? await pollStudioJob(activeProjectId, activePresenterJobId) : started;
       renderOutput(polled || started);
       var job = (polled && polled.job) || started.job || {};
+      var mediaReady = Boolean((polled && polled.media_generated) || started.media_generated);
       if (statusEl) {
         statusEl.textContent = (job.status || "UNKNOWN") + " · " + (job.message || started.message || "") +
-          (started.media_generated ? "" : " · media_generated=false");
+          (mediaReady ? " · media_generated=true" : " · media_generated=false");
       }
-      showBanner(started.message || job.message || "Presenter job finished without a new commercial.", false);
+      var preview = $("presenter-job-preview");
+      if (preview) {
+        if (polled && polled.download_asset_id) {
+          var previewUrl = "/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/assets/" + encodeURIComponent(polled.download_asset_id) + "/file";
+          var headers = {};
+          var currentToken = token();
+          if (currentToken) headers.Authorization = "Bearer " + currentToken;
+          var previewRes = await fetch(previewUrl, { method: "GET", headers: headers });
+          if (previewRes.ok) {
+            preview.style.display = "block";
+            preview.src = URL.createObjectURL(await previewRes.blob());
+          }
+        } else {
+          preview.removeAttribute("src");
+          preview.style.display = "none";
+        }
+      }
+      showBanner(job.message || started.message || "Presenter job finished.", mediaReady);
       await refreshAssets();
     } catch (err) {
       if (statusEl) statusEl.textContent = err.message || "Presenter job failed.";
@@ -2537,6 +2555,26 @@
   }
   var startPresenterJobButton = $("start-presenter-job");
   if (startPresenterJobButton) startPresenterJobButton.addEventListener("click", startPresenterJob);
+  var registerCrystalFootageButton = $("register-crystal-footage");
+  if (registerCrystalFootageButton) registerCrystalFootageButton.addEventListener("click", async function () {
+    if (!activeProjectId) {
+      showBanner("Create or select a project first.", false);
+      return;
+    }
+    try {
+      var registered = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/presenter/footage/register", {
+        method: "POST",
+        body: JSON.stringify({ presenter_id: "crystal" })
+      });
+      await refreshAssets();
+      if (registered.asset && registered.asset.id && $("presenter-job-footage")) {
+        $("presenter-job-footage").value = registered.asset.id;
+      }
+      showBanner("Recovered Crystal footage registered for this project.", true);
+    } catch (err) {
+      showBanner(err.message || "Crystal footage registration failed.", false);
+    }
+  });
   var cancelPresenterJobButton = $("cancel-presenter-job");
   if (cancelPresenterJobButton) cancelPresenterJobButton.addEventListener("click", async function () {
     if (!activeProjectId || !activePresenterJobId) {

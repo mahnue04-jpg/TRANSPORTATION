@@ -4536,6 +4536,66 @@ class CreativeStudioService(ShortDramaMixin):
         scripts.sort(key=lambda asset: asset.created_at or "")
         return str(scripts[-1].content or "").strip()
 
+    def register_authorized_presenter_footage(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        presenter_id: str = "crystal",
+    ) -> dict[str, Any]:
+        """Attach recovered authorized presenter footage to this owner project."""
+        from app.core.nova.creative_studio.presenter_job_renderer import (
+            CRYSTAL_MOTION_SHA256,
+            crystal_motion_path,
+            sha256_file,
+        )
+        from app.core.nova.creative_studio.providers import _creative_media_root_and_prefix
+
+        self._project_or_404(owner_id, project_id)
+        presenter_key = str(presenter_id or "crystal").strip().lower()
+        if presenter_key != "crystal":
+            raise CreativeStudioError(
+                "PRESENTER_UNKNOWN",
+                "Only the recovered Crystal acceptance footage can be registered from this control. Upload other authorized presenter footage as a project video.",
+                http_status=422,
+            )
+        source = crystal_motion_path()
+        if not source.is_file():
+            raise CreativeStudioError(
+                "CRYSTAL_FOOTAGE_UNAVAILABLE",
+                "Recovered Crystal footage is not on this host.",
+                http_status=422,
+            )
+        digest = sha256_file(source)
+        if digest != CRYSTAL_MOTION_SHA256:
+            raise CreativeStudioError(
+                "CRYSTAL_FOOTAGE_HASH_MISMATCH",
+                "Recovered Crystal footage does not match the verified SHA-256.",
+                http_status=422,
+            )
+        root, prefix = _creative_media_root_and_prefix()
+        dest = root / f"{owner_id}-{project_id}-crystal-motion-raw.mp4"
+        dest.write_bytes(source.read_bytes())
+        asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="video",
+            title="Authorized Crystal footage",
+            content="",
+            status="GENERATED",
+            url=f"{prefix}/{dest.name}",
+            metadata={
+                "authorized_crystal_footage": True,
+                "authorized_presenter_footage": True,
+                "presenter_id": "crystal",
+                "sha256": digest,
+                "source": "commercial/crystal-assets/recovered/motion-raw.mp4",
+                "original_footage": True,
+                "finished_commercial": False,
+            },
+        )
+        return {"asset": asset.as_dict(), "sha256": digest, "presenter_id": "crystal"}
+
     def start_presenter_commercial_job(
         self,
         owner_id: str,
@@ -4546,12 +4606,9 @@ class CreativeStudioService(ShortDramaMixin):
         duration_seconds: int,
         footage_asset_id: str | None,
         background: str,
+        wait: bool = True,
     ) -> dict[str, Any]:
-        """Start one 10s presenter job and bind its script, voice, footage, and background.
-
-        Zero-cost local preview assembly is not commercially cleared Crystal motion.
-        This path never calls a paid provider and never writes a stand-in MP4.
-        """
+        """Start one 10s presenter job and bind its script, voice, footage, and background."""
         import hashlib
 
         from app.core.nova.creative_studio.walking_presenter import canonical_spoken_script
@@ -4604,43 +4661,173 @@ class CreativeStudioService(ShortDramaMixin):
             status="GENERATED",
             metadata={**binding, "job_id": job.id},
         )
+        job.result_asset_ids = [binding_asset.id]
+        self.store.save_job(job)
         blockers = []
         if footage is None or footage.kind != "video" or not footage.url:
             blockers.append(
-                "CRYSTAL_FOOTAGE_UNAVAILABLE: no authorized original Crystal footage is selected on this project."
+                "PRESENTER_FOOTAGE_UNAVAILABLE: no authorized presenter footage is selected on this project."
             )
         else:
             meta = dict(footage.metadata or {})
-            if meta.get("authorized_crystal_footage") is not True:
+            authorized = meta.get("authorized_presenter_footage") is True or meta.get("authorized_crystal_footage") is True
+            if not authorized:
                 blockers.append(
-                    "CRYSTAL_FOOTAGE_NOT_AUTHORIZED: the selected video is not marked as authorized original Crystal footage."
+                    "PRESENTER_FOOTAGE_NOT_AUTHORIZED: the selected video is not marked as authorized presenter footage."
                 )
-            footage_script = " ".join(str(meta.get("bound_script") or footage.content or "").split())
-            if footage_script != script_text or meta.get("lip_sync") is not True:
-                blockers.append(
-                    "LIP_SYNC_ZERO_COST_UNAVAILABLE: the saved script is not already lip-synced on the selected Crystal footage. Paid Kling and D-ID stay off, and Nova will not fake a new commercial."
-                )
-        blockers.append(
-            "COMMERCIAL_CLEARANCE_REQUIRED: real motion, lip-sync, clean narration, and provider-license clearance are not on file for a new 10s output."
-        )
-        message = " ".join(blockers)
-        self._finish_job(
-            job,
-            status="BLOCKED",
-            message=message,
-            asset_ids=[binding_asset.id],
-            provider="none",
-        )
+        if blockers:
+            message = " ".join(blockers)
+            self._finish_job(
+                job,
+                status="BLOCKED",
+                message=message,
+                asset_ids=[binding_asset.id],
+                provider="none",
+            )
+            return {
+                "job": job.as_dict(),
+                "binding": binding,
+                "media_generated": False,
+                "video_provider_status": "LOCAL_RENDER",
+                "paid_provider_charges": False,
+                "commercial_complete": False,
+                "blockers": blockers,
+                "message": message,
+            }
+        self._progress_job(job, progress=0.02, message="Presenter job queued for the local renderer.")
+        if wait:
+            return self.execute_presenter_commercial_job(owner_id, project_id, job.id)
         return {
             "job": job.as_dict(),
             "binding": binding,
             "media_generated": False,
-            "video_provider_status": "CONFIG_REQUIRED",
+            "video_provider_status": "LOCAL_RENDER",
             "paid_provider_charges": False,
             "commercial_complete": False,
-            "blockers": blockers,
-            "message": message,
+            "blockers": [],
+            "message": job.message,
         }
+
+    def execute_presenter_commercial_job(self, owner_id: str, project_id: str, job_id: str) -> dict[str, Any]:
+        """Run the local presenter renderer for one bound job."""
+        from app.core.nova.creative_studio.presenter_job_renderer import (
+            PresenterRenderError,
+            render_presenter_job,
+        )
+        from app.core.nova.creative_studio.providers import _creative_media_root_and_prefix, _resolve_creative_media_url
+
+        self._project_or_404(owner_id, project_id)
+        job = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
+        if job is None:
+            raise CreativeStudioError("NOT_FOUND", "Job not found", http_status=404)
+        if job.status == "CANCELLED":
+            return self.get_generation_job(owner_id, project_id, job_id)
+        binding_asset = None
+        assets = {row.id: row for row in self.store.list_assets(project_id, owner_id)}
+        for asset_id in job.result_asset_ids or []:
+            asset = assets.get(asset_id)
+            if asset is not None and asset.kind == "presenter_job_binding":
+                binding_asset = asset
+                break
+        if binding_asset is None:
+            binding_asset = next(
+                (
+                    asset
+                    for asset in self.store.list_assets(project_id, owner_id)
+                    if asset.kind == "presenter_job_binding" and (asset.metadata or {}).get("job_id") == job.id
+                ),
+                None,
+            )
+        if binding_asset is None:
+            self._finish_job(job, status="ERROR", message="Presenter job binding is missing.", asset_ids=list(job.result_asset_ids or []), provider="local_presenter_renderer")
+            return self.get_generation_job(owner_id, project_id, job_id)
+        binding = dict(binding_asset.metadata or {})
+        footage = assets.get(str(binding.get("footage_asset_id") or ""))
+        footage_path = _resolve_creative_media_url(footage.url) if footage is not None else None
+        if footage_path is None or not footage_path.is_file():
+            self._finish_job(job, status="ERROR", message="Authorized presenter footage file is missing.", asset_ids=[binding_asset.id], provider="local_presenter_renderer")
+            return self.get_generation_job(owner_id, project_id, job_id)
+
+        root, prefix = _creative_media_root_and_prefix()
+        job_dir = root / "presenter-jobs" / owner_id / project_id / job.id
+        job_dir.mkdir(parents=True, exist_ok=True)
+
+        def progress(pct: float, message: str) -> None:
+            current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job.id), job)
+            if current.status == "CANCELLED":
+                raise PresenterRenderError("CANCELLED", "Presenter job was cancelled.")
+            self._progress_job(current, progress=pct, message=message)
+
+        def cancelled() -> bool:
+            current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job.id), job)
+            return current.status == "CANCELLED"
+
+        try:
+            summary = render_presenter_job(
+                footage_path=footage_path,
+                script=str(binding.get("script") or binding_asset.content or ""),
+                voice=str(binding.get("voice") or "coral"),
+                job_dir=job_dir,
+                progress=progress,
+                cancelled=cancelled,
+            )
+        except PresenterRenderError as exc:
+            current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job.id), job)
+            if exc.code == "CANCELLED" or current.status == "CANCELLED":
+                self._finish_job(current, status="CANCELLED", message="Cancelled by the owner. No new output was kept.", asset_ids=[binding_asset.id], provider="local_presenter_renderer")
+            else:
+                self._finish_job(current, status="ERROR", message=exc.message, asset_ids=[binding_asset.id], provider="local_presenter_renderer")
+            return self.get_generation_job(owner_id, project_id, job_id)
+        except Exception as exc:  # noqa: BLE001
+            current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job.id), job)
+            if current.status == "CANCELLED":
+                return self.get_generation_job(owner_id, project_id, job_id)
+            self._finish_job(current, status="ERROR", message=f"Presenter render failed: {exc}", asset_ids=[binding_asset.id], provider="local_presenter_renderer")
+            return self.get_generation_job(owner_id, project_id, job_id)
+
+        current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job.id), job)
+        if current.status == "CANCELLED":
+            return self.get_generation_job(owner_id, project_id, job_id)
+        output = Path(str(summary["commercial"]))
+        dest = root / f"{job.id}-presenter-10s.mp4"
+        dest.write_bytes(output.read_bytes())
+        video = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="video",
+            title="10s presenter commercial",
+            content=str(binding.get("script") or ""),
+            status="GENERATED",
+            url=f"{prefix}/{dest.name}",
+            metadata={
+                "job_id": job.id,
+                "sha256": summary["sha256"],
+                "duration_seconds": summary["duration_seconds"],
+                "lip_sync": False,
+                "preview_only": True,
+                "genuine_motion": True,
+                "paid_provider_charges": False,
+                "presenter_id": (footage.metadata or {}).get("presenter_id") if footage is not None else None,
+                "render_mode": "local_presenter_job",
+                "commercial_complete": False,
+                "lipsync_blockers": (summary.get("lip_sync_engine") or {}).get("blockers") or [],
+            },
+        )
+        lipsync_note = " Photoreal lip-sync remains unavailable until a commercially cleared engine is installed."
+        self._finish_job(
+            current,
+            status="GENERATED",
+            message="Local presenter render completed for this job." + lipsync_note,
+            asset_ids=[binding_asset.id, video.id],
+            provider="local_presenter_renderer",
+        )
+        result = self.get_generation_job(owner_id, project_id, job.id)
+        result["binding"] = binding
+        result["media_generated"] = True
+        result["paid_provider_charges"] = False
+        result["commercial_complete"] = False
+        result["render"] = {key: summary[key] for key in ("sha256", "duration_seconds", "elapsed_seconds", "timings", "lip_sync")}
+        return result
 
     def cancel_generation_job(self, owner_id: str, project_id: str, job_id: str) -> dict[str, Any]:
         self._project_or_404(owner_id, project_id)

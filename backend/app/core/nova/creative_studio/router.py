@@ -1113,17 +1113,55 @@ class PresenterCommercialJobIn(BaseModel):
     background: str = Field(default="bright_executive_office", max_length=80)
 
 
+def _run_presenter_job_background(owner_id: str, project_id: str, job_id: str) -> None:
+    db = None
+    try:
+        db = SessionLocal()
+        get_service(db).execute_presenter_commercial_job(owner_id, project_id, job_id)
+    except Exception:
+        logger.exception("Presenter commercial job failed: job=%s project=%s", job_id, project_id)
+        if db is not None:
+            db.rollback()
+    finally:
+        if db is not None:
+            db.close()
+
+
+class PresenterFootageRegisterIn(BaseModel):
+    presenter_id: str = Field(default="crystal", max_length=80)
+
+
+@router.post("/projects/{project_id}/presenter/footage/register")
+def register_presenter_footage(
+    project_id: str,
+    payload: PresenterFootageRegisterIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        return get_service(db).register_authorized_presenter_footage(
+            user.user_id,
+            project_id,
+            presenter_id=payload.presenter_id,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
 @router.post("/projects/{project_id}/presenter/commercial-jobs")
 def start_presenter_commercial_job(
     project_id: str,
     payload: PresenterCommercialJobIn,
+    tasks: BackgroundTasks,
     user: UserContext = Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Bind one 10s presenter job. Does not call a paid provider or fake an MP4."""
+    """Start one 10s presenter job on the local renderer. Paid providers stay off."""
     _require_owner(user)
     try:
-        return get_service(db).start_presenter_commercial_job(
+        started = get_service(db).start_presenter_commercial_job(
             user.user_id,
             project_id,
             script=payload.script,
@@ -1131,7 +1169,12 @@ def start_presenter_commercial_job(
             duration_seconds=payload.duration_seconds,
             footage_asset_id=payload.footage_asset_id,
             background=payload.background,
+            wait=False,
         )
+        job = started.get("job") or {}
+        if job.get("status") == "RUNNING" and job.get("id"):
+            tasks.add_task(_run_presenter_job_background, user.user_id, project_id, job["id"])
+        return started
     except CreativeStudioError as exc:
         _raise(exc)
         raise
