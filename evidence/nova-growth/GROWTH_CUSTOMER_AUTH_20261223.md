@@ -75,11 +75,20 @@ Code changes on this branch:
 
 These gaps are separate from the auth fixes. FakeStripe results are not acceptance. No new checkout was created.
 
-- The connected Stripe account in this run is Amicor Health ISF LLC sandbox `acct_1U5vQ1FhTT9JaEZu`, test mode. Amicor Nova is not connected.
-- The previously recorded Amicor Nova sessions `cs_test_a0yDLBDYMDK1kyzvjRWW2z9CT3bDEvrsOODC6F1tsY0hI1hkZXxl72kOJ6` ($49) and `cs_test_a0PfiDw2Ko9mMiOxaMt10gywsmERTvNfQGxSndB2MxcQgR71KxgjyUa9VZ` ($99) are not readable on the sandbox.
+Owner comment `8027059756` (2026-12-24) records an independent read-only retrieve on Amicor Nova `acct_1URBfABCDlIbm4gm`, `livemode:false`:
+- `$49` session `cs_test_a0yDLBDYMDK1kyzvjRWW2z9CT3bDEvrsOODC6F1tsY0hI1hkZXxl72kOJ6` is `complete` / `paid`, offer `growth_website_audit_49`, payment intent `pi_3UkqSmBCDlIbm4gm1UK6YBvR`.
+- `$99` session `cs_test_a0PfiDw2Ko9mMiOxaMt10gywsmERTvNfQGxSndB2MxcQgR71KxgjyUa9VZ` is `complete` / `paid`, offer `growth_monthly_marketing_99`, subscription `sub_1UksEsBCDlIbm4gmMs8lfWqx`, invoice `in_1UksEsBCDlIbm4gmCkEQsaaS`.
+- Both sessions carry metadata scope `pilot-org-36c940a75276c51c`, `stripe_live_authorized=false`, and `stripe_mode=TEST`.
+- That evidence is Stripe-side payment status. It does not establish current subscription status or application fulfillment.
+
+Cursor recheck on the same date:
+- The connected Stripe account remains Amicor Health ISF LLC sandbox `acct_1U5vQ1FhTT9JaEZu`, test mode. Amicor Nova is not connected.
+- Retrieve of both recorded sessions on that sandbox returns `No such checkout.session`.
+- This environment has no `STRIPE_SECRET_KEY` and no Growth database connection, so the isolated reconcile path was not run.
+- `EXECUTED_TEST_CHECKOUT_VERIFIED` and tenant-scoped workspace fulfillment are not proven.
 - Sandbox $49 sessions that do exist are expired unpaid Creative Studio checkouts. The paid $79 session is supervised intake, not Growth.
 - The published Growth host still runs the previous bundle, so customer reconcile and workspace fulfillment are not on that host.
-- This environment has no `STRIPE_SECRET_KEY`. Local checkout without that secret uses FakeStripe (`simulation_only: true`, `stripe_api_called: false`) and is excluded from acceptance.
+- Local checkout without a TEST secret uses FakeStripe (`simulation_only: true`, `stripe_api_called: false`) and is excluded from acceptance.
 - Service delivery on this app is the customer workspace fulfillment row after Stripe retrieve and reconcile. There is no separate audit-document delivery path. That path has not been verified with a real paid $49 or $99 TEST session on the Amicor Nova account.
 - Rehearsal database `nova-operations-approval-rehearsal-db-583-qzr4` was available on the last read-only check, and backup remains mandatory. Allowlist, visibility, credentials, and publish were not changed.
 
@@ -89,7 +98,7 @@ These gaps are separate from the auth fixes. FakeStripe results are not acceptan
 2. Live `nova-growth-pilot` still runs the previous public bundle until an authorized publish.
 3. After publish, migrations `006_customer_auth.sql`, `007_auth_checkout_hardening.sql`, `008_live_checkout_index_repair.sql`, `009_live_checkout_paid_guard.sql`, and `010_live_checkout_stripe_expiry.sql` must apply on the Growth Postgres database.
 4. Owner password setup still requires a verified Grok owner identity with a verified email matching the allowlist. Public registration of that email is reserved. The published host does not yet expose owner setup.
-5. Real Stripe TEST Checkout Session creation still needs the bound TEST secret on the published app; this agent did not rotate or read secret values.
+5. Application reconcile of the existing Amicor Nova TEST sessions still needs Cursor's Stripe connection on `acct_1URBfABCDlIbm4gm` in test mode, plus an isolated Growth database and the bound TEST secret. No new checkout was authorized.
 6. Production rehearsal backup/restore is still blocked: no connection secret, no confirmed approved Drive folder, and no confirmed Sherita key custody.
 7. No live charges. LIVE checkout stays gated. Automatic outreach stays off.
 
