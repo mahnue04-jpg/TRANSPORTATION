@@ -288,6 +288,54 @@ def test_two_processes_can_dispatch_studio_jobs_together(tmp_path, monkeypatch):
     assert results[0][2] != results[1][2]
 
 
+def test_corrupt_cache_is_rebuilt_and_same_job_can_render_concurrently(tmp_path, monkeypatch):
+    import multiprocessing
+
+    from commercial.production import studio_job
+    from commercial.production.registry import cache_root
+
+    _seed(tmp_path, monkeypatch)
+    payload = _job("tenant-a", "presenter-red", "Meet AMICOR.", "ledger-card")
+    first = render_studio_job(payload, tmp_path / "seed-cache")
+    cached = cache_root() / studio_job._cache_key(validate_studio_job(payload)) / "commercial.mp4"
+    cached.write_bytes(b"partial-mp4")
+    rebuilt = render_studio_job(payload, tmp_path / "rebuilt-cache")
+    assert rebuilt["cache_hit"] is False
+    assert rebuilt["validation"]["video_codec"] == "h264"
+    assert rebuilt["sha256"] != ""
+    assert cached.read_bytes() != b"partial-mp4"
+    assert first["presenter_id"] == rebuilt["presenter_id"]
+
+    registry = str(tmp_path / "registry")
+    cache = str(tmp_path / "cache")
+    jobs = str(tmp_path / "jobs")
+
+    def _run(key: str, queue) -> None:
+        import os
+
+        os.environ["AMICOR_STUDIO_REGISTRY"] = registry
+        os.environ["AMICOR_STUDIO_CACHE"] = cache
+        os.environ["AMICOR_STUDIO_JOBS"] = jobs
+        from commercial.independent_worker.customer_dispatch import execute_studio_production
+
+        produced = execute_studio_production(payload, tenant_id="tenant-a", idempotency_key=key)
+        queue.put((produced["execution"], produced["validation"]["video_codec"], produced["sha256"]))
+
+    queue = multiprocessing.Queue()
+    workers = [
+        multiprocessing.Process(target=_run, args=("same-a", queue)),
+        multiprocessing.Process(target=_run, args=("same-b", queue)),
+    ]
+    for worker in workers:
+        worker.start()
+    results = [queue.get(timeout=60) for _ in workers]
+    for worker in workers:
+        worker.join(timeout=10)
+        assert worker.exitcode == 0
+    assert all(item[0] == "independent_worker" and item[1] == "h264" for item in results)
+    assert cached.is_file() and cached.stat().st_size > 1000
+
+
 def test_crystal_demo_still_rejects_other_presenters():
     try:
         validate_job_spec(

@@ -238,8 +238,7 @@ def render_studio_job(
     cache_key = _cache_key(spec)
     cached = cache_root() / cache_key / "commercial.mp4"
     commercial = job_dir / "commercial.mp4"
-    if cached.is_file():
-        commercial.write_bytes(cached.read_bytes())
+    if _copy_valid_cache(cached, commercial):
         lap("cache_hit")
         summary = {
             "commercial": str(commercial),
@@ -347,8 +346,7 @@ def render_studio_job(
             decoder.close()
     lap("compose_encode")
 
-    cached.parent.mkdir(parents=True, exist_ok=True)
-    cached.write_bytes(commercial.read_bytes())
+    _publish_cache(commercial, cached)
     digest = hashlib.sha256(commercial.read_bytes()).hexdigest()
     summary = {
         "commercial": str(commercial),
@@ -371,6 +369,25 @@ def render_studio_job(
     }
     (job_dir / "studio-summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     return summary
+
+
+def _publish_cache(source: Path, cached: Path) -> None:
+    cached.parent.mkdir(parents=True, exist_ok=True)
+    partial = cached.with_name(f".{cached.name}.{source.stat().st_mtime_ns}.partial")
+    partial.write_bytes(source.read_bytes())
+    partial.replace(cached)
+
+
+def _copy_valid_cache(cached: Path, commercial: Path) -> bool:
+    if not cached.is_file():
+        return False
+    commercial.write_bytes(cached.read_bytes())
+    try:
+        _probe(commercial)
+    except Exception:
+        commercial.unlink(missing_ok=True)
+        return False
+    return True
 
 
 def _probe(path: Path) -> dict[str, Any]:
