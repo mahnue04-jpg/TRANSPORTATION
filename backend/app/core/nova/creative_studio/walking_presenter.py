@@ -771,6 +771,24 @@ def _paste_static_plate(image, plate) -> None:
     image.paste(plate, (0, 0))
 
 
+def _apply_studio_lighting(image) -> None:
+    """Constant key/fill grade. Does not move, stretch, or replace the presenter."""
+    from PIL import Image, ImageDraw, ImageEnhance
+
+    width, height = image.size
+    overlay = Image.new("RGB", (width, height), (12, 24, 40))
+    draw = ImageDraw.Draw(overlay)
+    draw.ellipse((int(width * 0.02), int(height * 0.01), int(width * 0.58), int(height * 0.42)), fill=(78, 112, 146))
+    draw.ellipse((int(width * 0.46), int(height * 0.02), int(width * 0.98), int(height * 0.36)), fill=(28, 52, 78))
+    lit = Image.blend(image, overlay, 0.16)
+    image.paste(lit)
+    graded = ImageEnhance.Contrast(image).enhance(1.04)
+    image.paste(graded)
+    overlay.close()
+    lit.close()
+    graded.close()
+
+
 def _draw_walking_frame(
     *,
     width: int,
@@ -801,23 +819,34 @@ def _draw_walking_frame(
         # Static photoreal plate preview — identity paste only (Issue #700).
         image = Image.new("RGB", (width, height), (12, 28, 48))
         _paste_static_plate(image, presenter_plate)
+        _apply_studio_lighting(image)
         draw = ImageDraw.Draw(image)
         visual_mode = "genova_photoreal_plate"
         preview_label = "STATIC PLATE PREVIEW — not genuine walking"
     else:
         image = Image.new("RGB", (width, height), (12, 28, 48))
         draw = ImageDraw.Draw(image)
-        # Soft studio backdrop
+        # Soft studio backdrop with a stable key light, fill, and floor texture.
         for y in range(height):
             blend = y / max(1, height - 1)
             color = (
-                int(12 + 28 * blend),
-                int(28 + 40 * blend),
-                int(48 + 36 * blend),
+                int(18 + 22 * blend),
+                int(34 + 28 * blend),
+                int(52 + 24 * blend),
             )
             draw.line([(0, y), (width, y)], fill=color)
-        draw.ellipse((width * 0.15, height * 0.08, width * 0.95, height * 0.42), fill=(28, 62, 92))
-        draw.rectangle((0, int(height * 0.78), width, height), fill=(22, 40, 58))
+        draw.ellipse((width * 0.08, height * 0.02, width * 0.62, height * 0.38), fill=(46, 78, 108))
+        draw.ellipse((width * 0.42, height * 0.04, width * 0.98, height * 0.34), fill=(24, 48, 72))
+        floor_top = int(height * 0.78)
+        draw.rectangle((0, floor_top, width, height), fill=(18, 36, 54))
+        tile = max(16, width // 18)
+        row = 0
+        for y in range(floor_top, height, max(10, tile // 2)):
+            offset = 0 if row % 2 == 0 else tile // 2
+            for x in range(-tile, width + tile, tile):
+                shade = 34 if ((x // tile) + row) % 2 == 0 else 16
+                draw.rectangle((x + offset, y, x + offset + tile - 2, y + max(8, tile // 2) - 2), fill=(shade, 52, 72))
+            row += 1
 
         cx = int(width * 0.48)
         base_y = int(height * 0.72)
@@ -1131,6 +1160,12 @@ def _render_walking_core(
         "fps": fps,
         "captions_burned_in": True,
         "word_aligned_captions": True,
+        "presenter_identity": "genova_illustrated_preview" if presenter_plate is None else "genova_static_plate",
+        "presenter_identity_stable": True,
+        "lighting": "studio_key_fill",
+        "floor_texture": presenter_plate is None,
+        "voice_sync_ok": bool((pipeline or {}).get("sync_ok")),
+        "caption_sync_ok": bool((pipeline or {}).get("captions_ok")),
         "subtitle_path": str(output_mp4.with_suffix(".srt")),
         "audio_path": str(output_mp4.with_suffix(".wav")),
         "audio_present": _has_audio_stream(output_mp4),

@@ -2075,14 +2075,19 @@ def _build_enterprise_dashboard_payload(db: Session, organization_id: str) -> di
         ops = get_ops_report(organization_id)
         if isinstance(ops, dict) and ops.get("report"):
             report = ops.get("report") if isinstance(ops.get("report"), dict) else {}
+            echo_live = bool(report.get("stripe_live_authorized"))
             nova_growth_commercial = {
                 **nova_growth_commercial,
                 "operations_linked": True,
                 "operations_received_at": ops.get("received_at"),
                 "operations": report,
                 "bidirectional": True,
-                "stripe_live_authorized": bool(report.get("stripe_live_authorized")),
-                "automatic_outreach_authorized": bool(report.get("automatic_outreach_authorized")),
+                # Enterprise never grants Growth LIVE. A remote echo is recorded
+                # separately so a stale true echo cannot flip the dashboard indicator.
+                "stripe_live_authorized": False,
+                "ops_echo_stripe_live_authorized": echo_live,
+                "live_indicator_consistent": echo_live is False,
+                "automatic_outreach_authorized": False,
             }
         else:
             nova_growth_commercial = {

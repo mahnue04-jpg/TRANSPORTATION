@@ -136,11 +136,25 @@ def payment_readiness() -> dict[str, Any]:
         "genuine_consent_required_for_live_checkout": True,
         "simulated_consent_cannot_authorize_live": True,
         "live_charges_enabled": bool(live_charges_enabled()),
+        "test_api_enabled": mode == "TEST",
+        "test_verification_ready": mode == "TEST" and secret_configured and not live_charges_enabled(),
+        "test_fulfillment_requires_purchased_offer": True,
+        "customer_fulfillment_path": "fulfill_paid_order",
+        "customer_fulfillment_live_charge": False,
         "live_webhook_blocked_without_authorization": True,
         "duplicate_event_prevention": True,
         "refunds_idempotent": True,
         "commercial_webhook_ingest_path": "/api/nova/commercial-revenue/webhooks/ingest",
         "ready_for_owner_test_webhook": secret_configured and mode in {"TEST", "SIMULATED", "LIVE_BLOCKED"},
+        "test_verification_blockers": [
+            blocker
+            for blocker, blocked in (
+                ("stripe_test_key_and_MONEYMAKER_STRIPE_TEST_API_required", mode != "TEST"),
+                ("STRIPE_MONEYMAKER_WEBHOOK_SECRET is not configured", not secret_configured),
+                ("live_charges_must_stay_off", bool(live_charges_enabled())),
+            )
+            if blocked
+        ],
         "blocker": None if secret_configured else "STRIPE_MONEYMAKER_WEBHOOK_SECRET is not configured",
     }
 
