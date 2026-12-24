@@ -397,7 +397,13 @@ def render_presenter_job(
     if not footage_path.is_file():
         raise PresenterRenderError("FOOTAGE_MISSING", "Authorized presenter footage file is missing.")
     job_dir.mkdir(parents=True, exist_ok=True)
-    report(0.05, "Preparing the bright executive office and presenter footage.")
+    report(0.04, "Checking that the narration fits the 10-second job.")
+    narration = job_dir / "narration.wav"
+    lap = time.perf_counter()
+    voice_meta = synthesize_narration(script, voice, narration)
+    lap = mark("narration", lap)
+
+    report(0.08, "Preparing the bright executive office and presenter footage.")
     office_path = build_bright_office_plate(job_dir / "office-plate.png")
     office = Image.open(office_path).convert("RGB")
     logo = _logo_rgba()
@@ -427,12 +433,10 @@ def render_presenter_job(
         composed.save(out_dir / f"out-{index:04d}.png")
     lap = mark("composite", lap)
 
-    report(0.74, "Synthesizing local narration.")
-    narration = job_dir / "narration.wav"
-    voice_meta = synthesize_narration(script, voice, narration)
+    report(0.74, "Mixing the narration into the 10-second timeline.")
     mixed = job_dir / "mix.wav"
     _mix_timeline(narration, mixed)
-    lap = mark("narration", lap)
+    lap = mark("mix", lap)
 
     lipsync = lipsync_engine_status()
     report(0.84, "Lip-sync engine check complete.")

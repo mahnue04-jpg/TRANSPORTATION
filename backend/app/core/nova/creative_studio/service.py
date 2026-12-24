@@ -7,8 +7,11 @@ import hashlib
 import json
 from pathlib import Path
 import tempfile
+import threading
 import time
 from typing import Any
+
+_PRESENTER_START_LOCK = threading.Lock()
 
 from app.core.nova.creative_studio.export import export_project_package, presenter_publish_ready
 from app.core.nova.creative_studio.drama import ShortDramaMixin
@@ -4705,20 +4708,6 @@ class CreativeStudioService(ShortDramaMixin):
         from app.core.nova.creative_studio.walking_presenter import canonical_spoken_script
 
         project = self._project_or_404(owner_id, project_id)
-        active = next(
-            (
-                row
-                for row in self.store.list_jobs(project_id, owner_id)
-                if row.kind == "presenter_commercial_10s" and row.status in {"QUEUED", "RUNNING"}
-            ),
-            None,
-        )
-        if active is not None:
-            raise CreativeStudioError(
-                "PRESENTER_JOB_ACTIVE",
-                "A presenter job is already running on this project. Cancel it or wait for it to finish.",
-                http_status=409,
-            )
         script_text = " ".join(str(script or "").split())
         if not script_text:
             raise CreativeStudioError("SCRIPT_REQUIRED", "Save the presenter script before starting a job.", http_status=422)
@@ -4752,7 +4741,41 @@ class CreativeStudioService(ShortDramaMixin):
             "background": background,
             "immutable": True,
         }
-        job = self._start_job(owner_id, project_id, "presenter_commercial_10s")
+        with _PRESENTER_START_LOCK:
+            active = next(
+                (
+                    row
+                    for row in self.store.list_jobs(project_id, owner_id)
+                    if row.kind == "presenter_commercial_10s" and row.status in {"QUEUED", "RUNNING"}
+                ),
+                None,
+            )
+            if active is not None:
+                raise CreativeStudioError(
+                    "PRESENTER_JOB_ACTIVE",
+                    "A presenter job is already running on this project. Cancel it or wait for it to finish.",
+                    http_status=409,
+                )
+            job = self._start_job(owner_id, project_id, "presenter_commercial_10s")
+            winners = [
+                row
+                for row in self.store.list_jobs(project_id, owner_id)
+                if row.kind == "presenter_commercial_10s" and row.status in {"QUEUED", "RUNNING"}
+            ]
+            winners.sort(key=lambda row: (row.created_at or "", row.id))
+            if winners and winners[0].id != job.id:
+                self._finish_job(
+                    job,
+                    status="ERROR",
+                    message="A presenter job is already running on this project. Cancel it or wait for it to finish.",
+                    asset_ids=[],
+                    provider="none",
+                )
+                raise CreativeStudioError(
+                    "PRESENTER_JOB_ACTIVE",
+                    "A presenter job is already running on this project. Cancel it or wait for it to finish.",
+                    http_status=409,
+                )
         binding_asset = self._save_text_asset(
             owner_id=owner_id,
             project_id=project_id,

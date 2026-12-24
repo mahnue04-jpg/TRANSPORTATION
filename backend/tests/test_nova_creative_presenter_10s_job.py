@@ -483,3 +483,102 @@ def test_interrupted_presenter_job_is_marked_error():
     recovered = svc.get_generation_job("owner-10s", project["id"], job.id)
     assert recovered["job"]["status"] == "ERROR"
     assert recovered["media_generated"] is False
+
+
+def test_ten_second_job_script_is_separate_from_the_long_default():
+    from pathlib import Path
+
+    html = (Path(__file__).resolve().parents[1] / "static/nova-creative/index.html").read_text(encoding="utf-8")
+    js = (Path(__file__).resolve().parents[1] / "static/nova-creative/creative.js").read_text(encoding="utf-8")
+    assert 'id="presenter-job-script"' in html
+    assert SCRIPT in html
+    assert 'presenter-job-script' in js
+    assert "Meet AMICOR Nova, your AI operations workspace" in html
+
+
+def test_concurrent_presenter_starts_keep_one_active_job(monkeypatch, tmp_path):
+    import threading
+
+    footage = tmp_path / "authorized.mp4"
+    footage.write_bytes(b"authorized-presenter-footage")
+    monkeypatch.setattr("app.core.nova.creative_studio.providers._resolve_creative_media_url", lambda url: footage)
+    svc = _service()
+    project = svc.create_project(
+        "owner-10s",
+        {"title": "Presenter", "project_type": "promo_video", "duration_target": 10},
+    )
+    asset = svc._save_text_asset(
+        owner_id="owner-10s",
+        project_id=project["id"],
+        kind="video",
+        title="Authorized presenter footage",
+        content="",
+        status="GENERATED",
+        url="/media/nova-creative/authorized.mp4",
+        metadata={"authorized_presenter_footage": True, "presenter_id": "customer-a"},
+    )
+    results = []
+    errors = []
+
+    def start():
+        try:
+            results.append(
+                svc.start_presenter_commercial_job(
+                    "owner-10s",
+                    project["id"],
+                    script=SCRIPT,
+                    voice="coral",
+                    duration_seconds=10,
+                    footage_asset_id=asset.id,
+                    background="bright_executive_office",
+                    wait=False,
+                )
+            )
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=start) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    active = [
+        row
+        for row in svc.store.list_jobs(project["id"], "owner-10s")
+        if row.kind == "presenter_commercial_10s" and row.status in {"QUEUED", "RUNNING"}
+    ]
+    assert len(results) == 1
+    assert len(errors) == 1
+    assert "already running" in str(errors[0])
+    assert len(active) == 1
+
+
+def test_database_cancel_survives_a_stale_worker_session():
+    from app.core.nova.creative_studio.schema_ensure import ensure_nova_creative_schema
+    from app.core.nova.creative_studio.store import DbCreativeStudioStore
+    from app.db.session import SessionLocal, engine
+
+    ensure_nova_creative_schema(engine)
+    worker_db = SessionLocal()
+    cancel_db = SessionLocal()
+    try:
+        worker = CreativeStudioService(DbCreativeStudioStore(worker_db))
+        canceller = CreativeStudioService(DbCreativeStudioStore(cancel_db))
+        project = worker.create_project(
+            "owner-stale",
+            {"title": "Presenter", "project_type": "promo_video", "duration_target": 10},
+        )
+        job = worker._start_job("owner-stale", project["id"], "presenter_commercial_10s")
+        worker._progress_job(job, progress=0.2, message="Rendering")
+        # Load the worker session cache before the other request cancels the job.
+        worker.store.list_jobs(project["id"], "owner-stale")
+        canceller.cancel_generation_job("owner-stale", project["id"], job.id)
+        stale = next(row for row in worker.store.list_jobs(project["id"], "owner-stale") if row.id == job.id)
+        worker._progress_job(stale, progress=0.9, message="Still rendering")
+        worker._finish_job(stale, status="GENERATED", message="done", asset_ids=[], provider="local_presenter_renderer")
+        finished = canceller.get_generation_job("owner-stale", project["id"], job.id)
+        assert finished["job"]["status"] == "CANCELLED"
+        assert finished["media_generated"] is False
+    finally:
+        worker_db.close()
+        cancel_db.close()

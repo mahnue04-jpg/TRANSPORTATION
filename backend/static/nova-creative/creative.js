@@ -2547,14 +2547,12 @@
     select.innerHTML = "<option value=\"\">No authorized presenter footage selected</option>" + videos.map(function (asset) {
       return "<option value=\"" + escapeHtml(asset.id) + "\">" + escapeHtml(asset.title || asset.id) + "</option>";
     }).join("");
-    var stored = "";
-    try { stored = sessionStorage.getItem("novaPresenterFootage:" + activeProjectId) || ""; } catch (err) { stored = ""; }
+    var stored = null;
+    try { stored = sessionStorage.getItem("novaPresenterFootage:" + activeProjectId); } catch (err) { stored = null; }
     if (current) select.value = current;
     else if (stored) select.value = stored;
-    if (!select.value && videos.length === 1) select.value = videos[0].id;
-    if (select.value) {
-      try { sessionStorage.setItem("novaPresenterFootage:" + activeProjectId, select.value); } catch (err) { /* ignore */ }
-    }
+    else if (stored === null && videos.length === 1) select.value = videos[0].id;
+    try { sessionStorage.setItem("novaPresenterFootage:" + activeProjectId, select.value || ""); } catch (err) { /* ignore */ }
   }
   async function startPresenterJob() {
     if (!activeProjectId) {
@@ -2562,9 +2560,9 @@
       return;
     }
     var statusEl = $("presenter-job-status");
-    var script = ($("presenter-script").value || "").trim();
+    var script = (($("presenter-job-script") && $("presenter-job-script").value) || "").trim();
     if (!script) {
-      showBanner("Enter the presenter script first.", false);
+      showBanner("Enter the 10-second presenter script first.", false);
       return;
     }
     if (statusEl) statusEl.textContent = "Starting a new 10s presenter job…";
