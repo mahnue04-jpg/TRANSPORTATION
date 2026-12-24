@@ -10,6 +10,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from functools import lru_cache
+
 from commercial.production.assets import LOGO, PRODUCT_ORDER, PRODUCTS, load_screen
 from commercial.production.phonemes import dialogue_timeline, viseme_at
 from commercial.production.presenter import PRESENTER_ID, draw_presenter
@@ -47,14 +49,20 @@ READABLE_TOP = {
 }
 
 
+@lru_cache(maxsize=24)
+def _fitted_screen(product: str, width: int, height: int) -> Image.Image:
+    return _fit(load_screen(product), (width, height), product)
+
+
 def _fit(image: Image.Image, size: tuple[int, int], product: str) -> Image.Image:
     target_w, target_h = size
     top = min(image.size[1], READABLE_TOP.get(product, 800))
     source = image.crop((0, 0, image.size[0], top))
     scale = target_w / source.size[0]
     resized = source.resize((target_w, max(1, int(source.size[1] * scale))), Image.Resampling.LANCZOS)
-    canvas = Image.new("RGB", size, (8, 16, 28))
-    canvas.paste(resized.crop((0, 0, target_w, min(target_h, resized.size[1]))), (0, 0))
+    fitted_h = min(target_h, max(1, resized.size[1]))
+    canvas = Image.new("RGB", (target_w, fitted_h), (8, 16, 28))
+    canvas.paste(resized.crop((0, 0, target_w, fitted_h)), (0, 0))
     return canvas
 
 
@@ -85,13 +93,12 @@ def active_line(lines: list[dict], moment: float) -> dict:
     return current
 
 
-def product_for_moment(lines: list[dict], moment: float) -> str:
-    line = active_line(lines, moment)
-    product = str(line.get("product") or "")
-    if product in PRODUCTS:
-        return product
-    index = min(len(PRODUCT_ORDER) - 1, int(moment / 30.0 * len(PRODUCT_ORDER)))
-    return PRODUCT_ORDER[index]
+def product_for_moment(lines: list[dict], moment: float, products: list[str] | None = None, duration: float = 30.0) -> str:
+    del lines
+    selected = [name for name in (products or PRODUCT_ORDER) if name in PRODUCTS] or list(PRODUCT_ORDER)
+    # Rotate every selected product across the commercial so a short script still shows each one.
+    span = max(0.4, float(duration) / len(selected))
+    return selected[min(len(selected) - 1, int(max(0.0, moment) / span))]
 
 
 def render_stage_frame(
@@ -118,7 +125,7 @@ def render_stage_frame(
 
     width, height = size
     frame = studio_background(size)
-    product = product_for_moment(lines, moment)
+    product = product_for_moment(lines, moment, duration=duration)
     display_left = int(width * 0.05)
     display_right = int(width * 0.95)
     display_top = int(height * 0.055)
@@ -142,6 +149,47 @@ def render_stage_frame(
     return frame
 
 
+def _cover(image: Image.Image, size: tuple[int, int]) -> Image.Image:
+    target_w, target_h = size
+    scale = max(target_w / image.size[0], target_h / image.size[1])
+    resized = image.resize(
+        (max(1, int(image.size[0] * scale)), max(1, int(image.size[1] * scale))),
+        Image.Resampling.BILINEAR,
+    )
+    left = max(0, (resized.size[0] - target_w) // 2)
+    top = max(0, (resized.size[1] - target_h) // 2)
+    return resized.crop((left, top, left + target_w, top + target_h)).convert("RGB")
+
+
+def _drawn_background(size: tuple[int, int], background: str) -> Image.Image:
+    width, height = size
+    palettes = {
+        "studio": ((8, 16, 30), (22, 48, 72), (18, 34, 48), (120, 196, 220)),
+        "office": ((46, 58, 50), (92, 108, 90), (62, 74, 64), (196, 168, 112)),
+        "daylight": ((186, 214, 228), (236, 242, 236), (168, 188, 176), (36, 84, 104)),
+    }
+    top, mid, floor, _accent = palettes.get(background, palettes["studio"])
+    yy = np.linspace(0.0, 1.0, height, dtype=np.float32)[:, None]
+    xx = np.linspace(0.0, 1.0, width, dtype=np.float32)[None, :]
+    blend = np.clip(yy * 0.72 + (1.0 - np.abs(xx - 0.35)) * 0.18, 0.0, 1.0)
+    channels = []
+    for index in range(3):
+        upper = top[index] + (mid[index] - top[index]) * blend
+        lower = floor[index]
+        channels.append(np.where(yy < 0.72, upper, lower).astype(np.uint8))
+    frame = Image.fromarray(np.dstack(channels), "RGB")
+    draw = ImageDraw.Draw(frame)
+    if background == "office":
+        draw.rectangle((int(width * 0.06), int(height * 0.05), int(width * 0.28), int(height * 0.30)), fill=(214, 226, 214))
+        draw.rectangle((int(width * 0.08), int(height * 0.07), int(width * 0.26), int(height * 0.28)), fill=(168, 198, 206))
+        draw.line((int(width * 0.17), int(height * 0.07), int(width * 0.17), int(height * 0.28)), fill=(92, 112, 108), width=3)
+    elif background == "daylight":
+        draw.ellipse((int(width * 0.62), int(height * 0.03), int(width * 0.92), int(height * 0.18)), fill=(255, 246, 214))
+    else:
+        draw.ellipse((int(width * 0.08), int(height * 0.02), int(width * 0.55), int(height * 0.28)), fill=(28, 58, 84))
+    return frame
+
+
 def render_frame(
     lines: list[dict],
     timelines: dict[str, list],
@@ -149,8 +197,14 @@ def render_frame(
     duration: float,
     size: tuple[int, int],
     style: str = "internal_avery",
+    presenter_id: str = "original-avery",
+    background: str = "studio",
+    products: list[str] | None = None,
+    background_image: Path | None = None,
+    product_image: Path | None = None,
+    presenter_image: Path | None = None,
 ) -> Image.Image:
-    if style != "internal_avery":
+    if style not in {"internal_avery", "internal_jordan"}:
         from commercial.production.styles import STYLES
 
         return render_stage_frame(
@@ -164,16 +218,28 @@ def render_frame(
         )
     width, height = size
     scale = width / WIDTH
-    frame = Image.new("RGB", size, (10, 22, 38))
+    accents = {"studio": (120, 196, 220), "office": (196, 168, 112), "daylight": (36, 84, 104)}
+    accent = accents.get(background, accents["studio"])
+    if background_image and Path(background_image).is_file():
+        with Image.open(background_image) as source:
+            frame = _cover(source.convert("RGB"), size)
+    else:
+        frame = _drawn_background(size, background)
     draw = ImageDraw.Draw(frame)
-    draw.rectangle((0, int(height * 0.72), width, height), fill=(16, 32, 48))
-    product = product_for_moment(lines, moment)
-    screen = _fit(load_screen(product), (int(340 * scale), int(560 * scale)), product)
+    product = product_for_moment(lines, moment, products, duration)
+    screen_w, screen_h = int(340 * scale), int(560 * scale)
+    screen = _fitted_screen(product, screen_w, screen_h)
+    title = PRODUCTS[product]["title"]
     panel_x = int(width * 0.48)
     panel_y = int(height * 0.08)
     frame.paste(screen, (panel_x, panel_y))
-    draw.rectangle((panel_x - 4, panel_y - 28, panel_x + screen.size[0] + 4, panel_y + screen.size[1] + 4), outline=(120, 196, 220), width=3)
-    draw.text((panel_x, panel_y - 26), PRODUCTS[product]["title"], fill=(232, 244, 250), font=_font(max(12, int(18 * scale))))
+    if product_image and Path(product_image).is_file():
+        with Image.open(product_image) as source:
+            customer_card = _cover(source.convert("RGB"), (int(150 * scale), int(150 * scale)))
+        frame.paste(customer_card, (int(width * 0.06), int(height * 0.08)))
+    title_fill = (24, 36, 42) if background == "daylight" and not background_image else (232, 244, 250)
+    draw.rectangle((panel_x - 4, panel_y - 28, panel_x + screen.size[0] + 4, panel_y + screen.size[1] + 4), outline=accent, width=3)
+    draw.text((panel_x, panel_y - 26), title, fill=title_fill, font=_font(max(12, int(18 * scale))))
 
     line = active_line(lines, moment)
     speaking = float(line["start"]) <= moment <= float(line["start"]) + float(line["duration"])
@@ -181,16 +247,23 @@ def render_frame(
     closing = moment >= duration - 3.2
     gesture = "wave" if moment < 1.6 or closing else "present"
     expression = "smile" if closing or moment < 1.6 else "emphasis"
-    walk_x = int(width * 0.24 + math_walk(moment) * 16 * scale)
-    draw_presenter(
-        frame,
-        moment=moment,
-        origin=(walk_x, int(height * 0.58)),
-        viseme=viseme,
-        expression=expression,
-        gesture=gesture,
-        scale=1.35 * scale,
-    )
+    walk_x = int(width * 0.22 + math_walk(moment) * 10 * scale)
+    if presenter_image and Path(presenter_image).is_file():
+        with Image.open(presenter_image) as source:
+            plate = source.convert("RGBA")
+        plate.thumbnail((int(width * 0.42), int(height * 0.46)), Image.Resampling.LANCZOS)
+        frame.paste(plate, (int(width * 0.04), int(height * 0.34)), plate if plate.mode == "RGBA" else None)
+    else:
+        draw_presenter(
+            frame,
+            moment=moment,
+            origin=(walk_x, int(height * 0.62)),
+            viseme=viseme,
+            expression=expression,
+            gesture=gesture,
+            scale=1.28 * scale,
+            presenter_id=presenter_id,
+        )
 
     caption_lines = wrap_caption(str(line.get("text") or ""))
     draw.rectangle((int(24 * scale), int(height * 0.78), width - int(24 * scale), int(height * 0.90)), fill=(6, 12, 22))
@@ -209,19 +282,19 @@ def render_frame(
 def math_walk(moment: float) -> float:
     import math
 
-    return math.sin(moment * 0.7)
+    return math.sin(moment * 0.45)
 
 
 def apply_camera(frame: Image.Image, moment: float, duration: float) -> Image.Image:
     width, height = frame.size
     progress = 0.0 if duration <= 0 else min(1.0, moment / duration)
-    zoom = 1.0 + 0.05 * progress
+    zoom = 1.0 + 0.03 * progress
     crop_w = max(2, int(width / zoom))
     crop_h = max(2, int(height / zoom))
     left = int((width - crop_w) * (0.35 + 0.3 * progress))
     top = int((height - crop_h) * 0.45)
     cropped = frame.crop((left, top, left + crop_w, top + crop_h))
-    return cropped.resize((width, height), Image.Resampling.LANCZOS)
+    return cropped.resize((width, height), Image.Resampling.BILINEAR)
 
 
 def mix_narration(lines: list[dict], voice_dir: Path, dest: Path, duration: float) -> None:
@@ -273,6 +346,10 @@ def encode_commercial(frames, audio: Path, dest: Path, fps: int, size: tuple[int
         str(audio),
         "-c:v",
         "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "20",
         "-pix_fmt",
         "yuv420p",
         "-c:a",
@@ -293,7 +370,7 @@ def encode_commercial(frames, audio: Path, dest: Path, fps: int, size: tuple[int
             raise ComposeError("commercial render produced no frames")
         process.stdin.close()
         stderr = process.stderr.read() if process.stderr else b""
-        code = process.wait(timeout=180)
+        code = process.wait(timeout=max(180, int(size[1] and 900)))
     except Exception:
         process.kill()
         raise
@@ -301,7 +378,7 @@ def encode_commercial(frames, audio: Path, dest: Path, fps: int, size: tuple[int
         raise ComposeError(stderr.decode("utf-8", "replace")[-800:])
 
 
-def validate_commercial(path: Path, *, duration: float, products: list[str]) -> dict:
+def validate_commercial(path: Path, *, duration: float, products: list[str], required_products: list[str] | None = None) -> dict:
     if not path.is_file() or path.stat().st_size <= 0:
         raise ComposeError("commercial file is missing")
     ensure_tool_path()
@@ -320,8 +397,10 @@ def validate_commercial(path: Path, *, duration: float, products: list[str]) -> 
         raise ComposeError("commercial audio is not AAC")
     if abs(measured - duration) > 1.25:
         raise ComposeError(f"commercial duration {measured:.2f}s is outside the target")
-    if sorted(products) != sorted(PRODUCT_ORDER):
-        raise ComposeError("commercial did not include all six products")
+    expected = list(required_products or PRODUCT_ORDER)
+    missing = [name for name in expected if name not in products]
+    if missing:
+        raise ComposeError("commercial did not include the requested products: " + ", ".join(missing))
     return {"duration_seconds": measured, "video_codec": "h264", "audio_codec": "aac", "products": products}
 
 

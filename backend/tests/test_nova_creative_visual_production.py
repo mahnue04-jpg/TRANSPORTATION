@@ -205,6 +205,14 @@ def test_job_poll_does_not_claim_lipsync_for_preview_assemble(monkeypatch, tmp_p
         {"title": "Preview poll", "project_type": "short_video", "platform": "TikTok", "duration_target": 15},
     )
     service.generate_storyboard("owner-visual", project["id"])
+    service._save_text_asset(
+        owner_id="owner-visual",
+        project_id=project["id"],
+        kind="presenter_script",
+        title="Short commercial script",
+        content="Meet AMICOR. Growth Agent plans marketing. Explore AMICOR at getamicor.com.",
+        status="GENERATED",
+    )
     rendered = service.render_walking_commercial("owner-visual", project["id"], duration_seconds=15)
     job_id = rendered["job"]["id"]
     polled = service.get_generation_job("owner-visual", project["id"], job_id)

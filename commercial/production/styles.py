@@ -34,6 +34,12 @@ STYLES = {
         "customer_default": False,
         "requires_cleared_presenter": False,
     },
+    "internal_jordan": {
+        "label": "Internal Jordan preview",
+        "presenter": "original-jordan",
+        "customer_default": False,
+        "requires_cleared_presenter": False,
+    },
 }
 
 
@@ -53,10 +59,12 @@ def normalize_style(value: object) -> str:
         "childrens_cartoon": "children_cartoon",
         "avery": "internal_avery",
         "original_avery": "internal_avery",
+        "jordan": "internal_jordan",
+        "original_jordan": "internal_jordan",
     }
     style = aliases.get(text, text)
     if style not in STYLES:
-        raise StyleError("production style must be realistic_human, professional_3d, children_cartoon, or internal_avery")
+        raise StyleError("production style must be realistic_human, professional_3d, children_cartoon, internal_avery, or internal_jordan")
     return style
 
 
@@ -66,6 +74,8 @@ def style_for_presenter(presenter: object) -> str:
         return "realistic_human"
     if text in {"original-avery", "avery", "internal-avery"}:
         return "internal_avery"
+    if text in {"original-jordan", "jordan", "internal-jordan"}:
+        return "internal_jordan"
     if text in {"professional-3d", "professional_3d"}:
         return "professional_3d"
     if text in {"children-cartoon", "children_cartoon"}:

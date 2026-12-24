@@ -1173,9 +1173,10 @@
     return row.kind || "Asset";
   }
 
-  async function pollStudioJob(projectId, jobId) {
+  async function pollStudioJob(projectId, jobId, attempts) {
     var last = null;
-    for (var attempt = 0; attempt < 45; attempt += 1) {
+    var limit = attempts || 45;
+    for (var attempt = 0; attempt < limit; attempt += 1) {
       last = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/jobs/" + encodeURIComponent(jobId));
       if (last.ready || (last.job && (last.job.status === "GENERATED" || last.job.status === "ERROR"))) return last;
       await new Promise(function (resolve) { setTimeout(resolve, 2000); });
@@ -1682,15 +1683,21 @@
         return;
       }
       showBanner(startMessage + " Active: " + projectId, true);
+      if (body && body.script) {
+        await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/presenter/script", {
+          method: "POST",
+          body: JSON.stringify({ script: body.script })
+        });
+      }
       var rendered = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + endpoint, {
         method: "POST",
         body: JSON.stringify(body || {})
       });
       var polled = rendered;
       if (rendered.job && rendered.job.id) {
-        polled = await pollStudioJob(projectId, rendered.job.id);
+        polled = await pollStudioJob(projectId, rendered.job.id, body && body.wait === false ? 240 : 45);
       }
-      renderOutput(polled || rendered);
+      renderOutput(Object.assign({}, rendered, polled || {}));
       await refreshAssets();
       if (rendered && rendered.asset && rendered.render_mode === "existing_asset_commercial_30s") {
         latestCommercialAssetId = rendered.asset.id;
@@ -1708,6 +1715,10 @@
             " · <code>" + escapeHtml(abs) + "</code>";
         } else {
           previewEl.textContent = "";
+        }
+        var downloadUrl = (polled && polled.download_url) || (rendered && rendered.download_url);
+        if (downloadUrl) {
+          previewEl.innerHTML += " <a class=\"button\" href=\"" + escapeHtml(downloadUrl) + "\">Download commercial MP4</a>";
         }
       }
       var status = polled && polled.job && polled.job.status;
@@ -1741,40 +1752,105 @@
     });
   }
 
+  function selectedStudioProducts() {
+    return Array.prototype.map.call(document.querySelectorAll(".studio-product:checked"), function (input) {
+      return input.value;
+    });
+  }
+
+  async function uploadStudioImage(projectId, inputId, kind) {
+    var input = $(inputId);
+    if (!input || !input.files || !input.files[0]) return null;
+    var form = new FormData();
+    form.append("file", input.files[0]);
+    form.append("kind", kind);
+    var headers = {};
+    if (typeof token === "function" && token()) headers.Authorization = "Bearer " + token();
+    var shared = (typeof window !== "undefined" && window.AmiCorSession) ? window.AmiCorSession : null;
+    var res;
+    if (shared && typeof shared.authFetch === "function") {
+      res = await shared.authFetch("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/assets/customer-image", {
+        method: "POST",
+        body: form
+      });
+    } else {
+      res = await fetch("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/assets/customer-image", {
+        method: "POST",
+        headers: headers,
+        body: form
+      });
+    }
+    var payload = await res.json();
+    if (!res.ok) throw new Error((payload && (payload.detail || payload.message)) || "Customer image upload failed.");
+    return payload.asset && payload.asset.id;
+  }
+
+  async function studioCommercialRequest(seconds) {
+    var projectId = await ensureSecondCommercialSelected();
+    var products = selectedStudioProducts();
+    if (!products.length) throw new Error("Select at least one product.");
+    return {
+      duration_seconds: seconds,
+      speech_rate: (($("narration-speed") && $("narration-speed").value) || "natural"),
+      presenter: (($("studio-presenter") && $("studio-presenter").value) || "original-avery"),
+      voice: (($("studio-voice") && $("studio-voice").value) || "female"),
+      background: (($("studio-background") && $("studio-background").value) || "studio"),
+      products: products,
+      script: (($("studio-script") && $("studio-script").value) || "").trim(),
+      background_asset_id: await uploadStudioImage(projectId, "studio-background-image", "background"),
+      product_asset_id: await uploadStudioImage(projectId, "studio-product-image", "product"),
+      presenter_asset_id: await uploadStudioImage(projectId, "studio-presenter-image", "presenter"),
+      presenter_image_rights: Boolean($("studio-presenter-rights") && $("studio-presenter-rights").checked),
+      wait: false
+    };
+  }
+
   var walkingCommercialButton = $("build-walking-commercial-30s");
   if (walkingCommercialButton) {
-    walkingCommercialButton.addEventListener("click", function () {
-      return runWalkingRender(
-        "/assemble/walking-commercial",
-        walkingCommercialButton,
-        "Rendering the 30s commercial from the saved customer script. No paid provider is charged.",
-        "30s commercial is ready to review and download.",
-        { duration_seconds: 30, speech_rate: (($("narration-speed") && $("narration-speed").value) || "natural") }
-      );
+    walkingCommercialButton.addEventListener("click", async function () {
+      try {
+        return await runWalkingRender(
+          "/assemble/walking-commercial",
+          walkingCommercialButton,
+          "Rendering the 30s commercial from the saved customer script. No paid provider is charged.",
+          "30s commercial is ready to review and download.",
+          await studioCommercialRequest(30)
+        );
+      } catch (err) {
+        showBanner(err.message || "Walking render failed.", false);
+      }
     });
   }
   var walkingCommercial15 = $("build-walking-commercial-15s");
   if (walkingCommercial15) {
-    walkingCommercial15.addEventListener("click", function () {
-      return runWalkingRender(
-        "/assemble/walking-commercial",
-        walkingCommercial15,
-        "Rendering the 15s presenter preview. No paid provider is charged. This is not walking or lip sync.",
-        "15s presenter preview is ready for owner review. Preview only — not genuine walking or lip sync.",
-        { duration_seconds: 15 }
-      );
+    walkingCommercial15.addEventListener("click", async function () {
+      try {
+        return await runWalkingRender(
+          "/assemble/walking-commercial",
+          walkingCommercial15,
+          "Rendering the 15s presenter preview. No paid provider is charged. This is not walking or lip sync.",
+          "15s presenter preview is ready for owner review. Preview only — not genuine walking or lip sync.",
+          await studioCommercialRequest(15)
+        );
+      } catch (err) {
+        showBanner(err.message || "Walking render failed.", false);
+      }
     });
   }
   var walkingCommercial60 = $("build-walking-commercial-60s");
   if (walkingCommercial60) {
-    walkingCommercial60.addEventListener("click", function () {
-      return runWalkingRender(
-        "/assemble/walking-commercial",
-        walkingCommercial60,
-        "Rendering the 60s presenter preview. No paid provider is charged. This is not walking or lip sync.",
-        "60s presenter preview is ready for owner review. Preview only — not genuine walking or lip sync.",
-        { duration_seconds: 60 }
-      );
+    walkingCommercial60.addEventListener("click", async function () {
+      try {
+        return await runWalkingRender(
+          "/assemble/walking-commercial",
+          walkingCommercial60,
+          "Rendering the 60s presenter preview. No paid provider is charged. This is not walking or lip sync.",
+          "60s presenter preview is ready for owner review. Preview only — not genuine walking or lip sync.",
+          await studioCommercialRequest(60)
+        );
+      } catch (err) {
+        showBanner(err.message || "Walking render failed.", false);
+      }
     });
   }
 

@@ -52,22 +52,49 @@ class ProductionError(RuntimeError):
     pass
 
 
-def split_script(script: str) -> list[str]:
-    lines = [part.strip() for part in str(script or "").replace("\r", "\n").split("\n") if part.strip()]
-    if len(lines) <= 1:
-        lines = [part.strip() for part in re.split(r"(?<=[.!?])\s+", str(script or "").strip()) if part.strip()]
+def line_limit(duration_seconds: float) -> int:
+    seconds = int(round(float(duration_seconds)))
+    if seconds == 15:
+        return 4
+    if seconds == 60:
+        return 12
+    return 8
+
+
+def _pack_sentences(sentences: list[str], limit: int) -> list[str]:
+    """Keep every sentence. Pack overflow into the caption line budget."""
+    if len(sentences) <= limit:
+        return sentences
+    packed: list[str] = []
+    count = len(sentences)
+    for index in range(limit):
+        start = round(index * count / limit)
+        end = round((index + 1) * count / limit)
+        text = " ".join(sentences[start:end]).strip()
+        if text:
+            packed.append(text)
+    return packed or sentences[:limit]
+
+
+def split_script(script: str, *, duration_seconds: float = 30.0) -> list[str]:
+    explicit = [part.strip() for part in str(script or "").replace("\r", "\n").split("\n") if part.strip()]
+    limit = line_limit(duration_seconds)
+    if len(explicit) > 1:
+        if len(explicit) > limit:
+            raise ProductionError(f"{int(duration_seconds)}-second production supports at most {limit} script lines")
+        return explicit
+    lines = [part.strip() for part in re.split(r"(?<=[.!?])\s+", str(script or "").strip()) if part.strip()]
     if not lines:
         raise ProductionError("approved script is required")
-    if len(lines) > 8:
-        raise ProductionError("30-second production supports at most 8 script lines")
-    return lines
+    return _pack_sentences(lines, limit)
 
 
-def product_for_line(text: str, index: int) -> str:
+def product_for_line(text: str, index: int, products: list[str] | None = None) -> str:
+    selected = list(products or PRODUCT_ORDER)
     for name, pattern in PRODUCT_PATTERNS:
-        if pattern.search(text):
+        if name in selected and pattern.search(text):
             return name
-    return PRODUCT_ORDER[min(index, len(PRODUCT_ORDER) - 1)]
+    return selected[min(index, len(selected) - 1)]
 
 
 def _safe_dir(path: Path) -> Path:
@@ -94,6 +121,10 @@ def render_production(
     size: tuple[int, int] = (WIDTH, HEIGHT),
     synthesizer: Synthesizer | None = None,
     require_ready: bool = True,
+    background: str = "studio",
+    background_image: Path | None = None,
+    product_image: Path | None = None,
+    presenter_image: Path | None = None,
 ) -> dict:
     from commercial.production.presenter_rights import cleared_presenter_blockers
     from commercial.production.styles import STYLES, StyleError, normalize_style, style_for_presenter
@@ -108,13 +139,21 @@ def render_production(
     rights_blockers = cleared_presenter_blockers(selected_style)
     if rights_blockers:
         raise ProductionError("; ".join(rights_blockers))
-    if selected_style == "internal_avery" and presenter not in {PRESENTER_ID, "original-avery", "avery", "internal-avery", ""}:
-        raise ProductionError("internal preview presenter must be Avery")
+    drawn = {
+        "internal_avery": {PRESENTER_ID, "original-avery", "avery", "internal-avery", ""},
+        "internal_jordan": {"original-jordan", "jordan", "internal-jordan"},
+    }
+    if selected_style in drawn and presenter not in drawn[selected_style]:
+        raise ProductionError("internal preview presenter does not match the selected style")
+    if background not in {"studio", "office", "daylight"}:
+        raise ProductionError("background must be studio, office, or daylight")
+    if float(duration_seconds) not in {15.0, 30.0, 60.0} and require_ready:
+        raise ProductionError("commercial duration must be 15, 30, or 60 seconds")
     if cta_url != "https://getamicor.com":
         raise ProductionError("CTA must be https://getamicor.com")
     selected = list(products or PRODUCT_ORDER)
-    if sorted(selected) != sorted(PRODUCT_ORDER):
-        raise ProductionError("production requires all six AMICOR products")
+    if not selected or any(name not in PRODUCT_ORDER for name in selected):
+        raise ProductionError("production requires at least one known AMICOR product")
     asset_blockers = verify_product_assets()
     if asset_blockers:
         raise ProductionError("; ".join(asset_blockers))
@@ -123,11 +162,146 @@ def render_production(
         if blockers:
             raise ProductionError("production is not ready: " + "; ".join(blockers))
 
+    import time
+
+    started = time.perf_counter()
     root = _safe_dir(job_dir)
     voice_dir = root / "voice"
     voice_dir.mkdir(parents=True, exist_ok=True)
     synth = synthesizer or synthesize_line
-    texts = split_script(script)
+    texts = split_script(script, duration_seconds=duration_seconds)
+    narration_started = time.perf_counter()
+    chosen_rate = speech_rate
+    gap = 0.12
+    lines, last_end = _synthesize_lines(
+        texts,
+        voice_dir,
+        synth,
+        voice=voice,
+        speech_rate=chosen_rate,
+        pronunciations=pronunciations,
+        selected=selected,
+        gap=gap,
+    )
+    if last_end > duration_seconds:
+        # Keep every spoken word. Tighten pauses, then speed up within the natural range.
+        gap = 0.04
+        lines, last_end = _reschedule_lines(lines, gap=gap)
+    if last_end > duration_seconds:
+        from commercial.production.narration import normalize_rate
+
+        current = normalize_rate(speech_rate)
+        for faster in (8, 12, 20):
+            if faster <= current:
+                continue
+            chosen_rate = f"+{faster}%"
+            lines, last_end = _synthesize_lines(
+                texts,
+                voice_dir,
+                synth,
+                voice=voice,
+                speech_rate=chosen_rate,
+                pronunciations=pronunciations,
+                selected=selected,
+                gap=gap,
+            )
+            if last_end <= duration_seconds:
+                break
+        if last_end > duration_seconds:
+            raise ProductionError(
+                f"narration is {last_end:.1f}s and does not fit in the {int(duration_seconds)}-second commercial"
+            )
+    narration_seconds = round(time.perf_counter() - narration_started, 3)
+
+    timelines = build_timelines(lines)
+    frame_count = max(1, int(round(duration_seconds * fps)))
+    mixed = root / "narration-mix.wav"
+    mix_narration(lines, voice_dir, mixed, duration_seconds)
+    commercial = root / f"amicor-commercial-{int(duration_seconds)}s.mp4"
+    drawn_presenter = "original-jordan" if selected_style == "internal_jordan" else PRESENTER_ID
+    compose_started = time.perf_counter()
+    shown: list[str] = []
+
+    def frames():
+        for index in range(frame_count):
+            moment = index / float(fps)
+            from commercial.production.compose import product_for_moment
+
+            product = product_for_moment(lines, moment, selected, duration_seconds)
+            if product not in shown:
+                shown.append(product)
+            yield render_frame(
+                lines,
+                timelines,
+                moment,
+                duration_seconds,
+                size,
+                style=selected_style,
+                presenter_id=drawn_presenter,
+                background=background,
+                products=selected,
+                background_image=background_image,
+                product_image=product_image,
+                presenter_image=presenter_image,
+            )
+
+    from commercial.production.stage import close_presenter_videos
+
+    try:
+        encode_commercial(frames(), mixed, commercial, fps, size)
+    finally:
+        close_presenter_videos()
+    validation = validate_commercial(
+        commercial,
+        duration=duration_seconds,
+        products=shown,
+        required_products=selected,
+    )
+    compose_seconds = round(time.perf_counter() - compose_started, 3)
+    digest = hashlib.sha256(commercial.read_bytes()).hexdigest()
+    summary = {
+        "commercial": str(commercial),
+        "sha256": digest,
+        "presenter": STYLES[selected_style]["presenter"],
+        "style": selected_style,
+        "public_release_approved": False,
+        "voice": voice,
+        "speech_rate": chosen_rate,
+        "cta_url": cta_url,
+        "clickable_cta": True,
+        "lines": lines,
+        "products_seen": shown,
+        "product_titles": [PRODUCTS[name]["title"] for name in selected],
+        "validation": validation,
+        "crystal_footage_used": False,
+        "wav2lip_used": False,
+        "edge_tts_used": False,
+        "background": background,
+        "customer_background": bool(background_image),
+        "customer_product_image": bool(product_image),
+        "customer_presenter_image": bool(presenter_image),
+        "duration_seconds": duration_seconds,
+        "stage_seconds": {
+            "narration": narration_seconds,
+            "compose_and_encode": compose_seconds,
+            "total": round(time.perf_counter() - started, 3),
+        },
+    }
+    (root / "production-summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    return summary
+
+
+def _synthesize_lines(
+    texts: list[str],
+    voice_dir: Path,
+    synth: Synthesizer,
+    *,
+    voice: str,
+    speech_rate: str,
+    pronunciations: dict[str, str] | None,
+    selected: list[str],
+    gap: float,
+) -> tuple[list[dict], float]:
     lines = []
     cursor = 0.16
     for index, text in enumerate(texts):
@@ -152,59 +326,24 @@ def render_production(
                 "spoken": spoken,
                 "start": round(cursor, 3),
                 "duration": round(duration, 3),
-                "product": product_for_line(text, index),
+                "product": product_for_line(text, index, selected),
             }
         )
-        cursor += duration + 0.12
+        cursor += duration + gap
     last_end = float(lines[-1]["start"]) + float(lines[-1]["duration"])
-    if last_end > duration_seconds:
-        raise ProductionError("narration does not fit in the commercial duration")
+    return lines, last_end
 
-    timelines = build_timelines(lines)
-    frame_count = max(1, int(round(duration_seconds * fps)))
-    mixed = root / "narration-mix.wav"
-    mix_narration(lines, voice_dir, mixed, duration_seconds)
-    commercial = root / "amicor-commercial-30s.mp4"
-    shown: list[str] = []
 
-    def frames():
-        for index in range(frame_count):
-            moment = index / float(fps)
-            from commercial.production.compose import product_for_moment
-
-            product = product_for_moment(lines, moment)
-            if product not in shown:
-                shown.append(product)
-            yield render_frame(lines, timelines, moment, duration_seconds, size, style=selected_style)
-
-    from commercial.production.stage import close_presenter_videos
-
-    try:
-        encode_commercial(frames(), mixed, commercial, fps, size)
-    finally:
-        close_presenter_videos()
-    validation = validate_commercial(commercial, duration=duration_seconds, products=shown)
-    digest = hashlib.sha256(commercial.read_bytes()).hexdigest()
-    summary = {
-        "commercial": str(commercial),
-        "sha256": digest,
-        "presenter": STYLES[selected_style]["presenter"],
-        "style": selected_style,
-        "public_release_approved": False,
-        "voice": voice,
-        "speech_rate": speech_rate,
-        "cta_url": cta_url,
-        "clickable_cta": True,
-        "lines": lines,
-        "products_seen": shown,
-        "product_titles": [PRODUCTS[name]["title"] for name in selected],
-        "validation": validation,
-        "crystal_footage_used": False,
-        "wav2lip_used": False,
-        "edge_tts_used": False,
-    }
-    (root / "production-summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-    return summary
+def _reschedule_lines(lines: list[dict], *, gap: float) -> tuple[list[dict], float]:
+    cursor = 0.16
+    rescheduled = []
+    for line in lines:
+        updated = dict(line)
+        updated["start"] = round(cursor, 3)
+        rescheduled.append(updated)
+        cursor += float(line["duration"]) + gap
+    last_end = float(rescheduled[-1]["start"]) + float(rescheduled[-1]["duration"])
+    return rescheduled, last_end
 
 
 def write_tone_wav(path: Path, seconds: float, sample_rate: int = 48000) -> None:

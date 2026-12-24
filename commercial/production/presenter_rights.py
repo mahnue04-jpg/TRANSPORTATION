@@ -52,7 +52,7 @@ def presenter_media_path(style: str) -> Path | None:
 
 
 def cleared_presenter_blockers(style: str) -> list[str]:
-    if style == "internal_avery":
+    if style in {"internal_avery", "internal_jordan"}:
         return []
     blocker = STYLE_BLOCKER.get(style, "Presenter is not commercially cleared")
     record = presenter_record(style)
