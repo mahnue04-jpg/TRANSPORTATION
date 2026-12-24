@@ -52,6 +52,14 @@ def test_ten_second_duration_is_allowed_and_storyboard_uses_saved_script():
     assert abs(sum(float(scene["duration_seconds"]) for scene in storyboard["scenes"]) - 10.0) < 0.01
     polled = svc.get_generation_job("owner-10s", project["id"], storyboard["job"]["id"])
     assert polled["media_generated"] is False
+    locked = svc.generate_storyboard(
+        "owner-10s",
+        project["id"],
+        visual_style="photorealistic",
+        character={"name": "Crystal", "identity_key": "crystal-office"},
+    )
+    assert "crystal-office" in locked["scenes"][0]["visual_prompt"]
+    assert locked["scenes"][0]["voiceover_text"] == SCRIPT
 
 
 def test_presenter_job_binds_script_and_blocks_without_cleared_crystal_footage():
@@ -100,6 +108,27 @@ def test_presenter_job_binds_script_and_blocks_without_cleared_crystal_footage()
     assert polled["binding"]["script_sha256"] == first["binding"]["script_sha256"]
     assert polled["download_asset_id"] is None
     assert polled["media_generated"] is False
+
+
+def test_generated_image_job_reports_media():
+    svc = _service()
+    project = svc.create_project(
+        "owner-10s",
+        {"title": "Presenter", "project_type": "promo_video", "duration_target": 10},
+    )
+    image = svc._save_text_asset(
+        owner_id="owner-10s",
+        project_id=project["id"],
+        kind="image",
+        title="Presenter still",
+        content="still",
+        status="GENERATED",
+        url="/media/nova-creative/still.png",
+    )
+    job = svc._start_job("owner-10s", project["id"], "image")
+    svc._finish_job(job, status="GENERATED", message="Image saved.", asset_ids=[image.id], provider="local")
+    polled = svc.get_generation_job("owner-10s", project["id"], job.id)
+    assert polled["media_generated"] is True
 
 
 def test_ten_second_export_band_does_not_accept_a_fifteen_second_file():

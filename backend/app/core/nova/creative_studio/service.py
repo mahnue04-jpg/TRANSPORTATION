@@ -1082,6 +1082,24 @@ class CreativeStudioService(ShortDramaMixin):
                     )
                 )
             ]
+            if visual_style or character:
+                from app.core.nova.creative_studio.visual_production import (
+                    lock_storyboard_scenes,
+                    normalize_visual_style,
+                )
+
+                try:
+                    locked_style = normalize_visual_style(
+                        visual_style or (brief.style if brief and brief.style else "photorealistic")
+                    )
+                except ValueError:
+                    locked_style = "photorealistic"
+                lock_storyboard_scenes(
+                    saved_scenes,
+                    visual_style=locked_style,
+                    character=character,
+                )
+                self.store.save_scene(saved_scenes[0])
         storyboard_text = "\n\n".join(
             f"{s.index}. {s.heading} ({s.duration_seconds}s)\n{s.description}\nVisual: {s.visual_prompt}"
             for s in saved_scenes
@@ -4685,7 +4703,7 @@ class CreativeStudioService(ShortDramaMixin):
             "media_generated": job.status == "GENERATED"
             and any(
                 assets.get(asset_id) is not None
-                and assets[asset_id].kind in {"video", "audio"}
+                and assets[asset_id].kind in {"video", "audio", "image"}
                 and bool(assets[asset_id].url)
                 for asset_id in (job.result_asset_ids or [])
             ),
