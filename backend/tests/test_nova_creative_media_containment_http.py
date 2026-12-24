@@ -188,7 +188,7 @@ def test_concurrent_mix_outputs_do_not_collide(studio_media):
 
 
 def test_export_validate_rejects_forged_client_metadata_and_foreign_assets(studio_media, monkeypatch):
-    pytest.importorskip("edge_tts")
+    pytest.importorskip("PIL")
     service = studio_media["service"]
     project_id = studio_media["project"]["id"]
     client = studio_media["client"]

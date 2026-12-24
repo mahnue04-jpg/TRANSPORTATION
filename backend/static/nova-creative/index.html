@@ -184,6 +184,122 @@
       <div id="enterprise-sandbox-status" class="hint">Enterprise sandbox status loads after sign-in.</div>
     </section>
 
+    <section class="card" aria-label="Shared production platform">
+      <h2>Shared production platform</h2>
+      <p class="hint">Commercial, drama, cartoon, kids movie, movie, music, music video, soundtrack, voice, and editing share one internal workspace. Paid generation, genuine singing, public sale, and LIVE payments stay off. Spoken text-to-speech is not singing.</p>
+      <button type="button" id="load-production-platform" class="secondary">Load production platform status</button>
+      <div id="production-platform-status" class="hint">Sign in to load the shared production platform.</div>
+      <form id="production-platform-form" class="grid">
+        <label>Division
+          <select id="platform-division">
+            <option value="commercial">Commercial</option>
+            <option value="drama">Drama</option>
+            <option value="cartoon">Cartoon</option>
+            <option value="kids_movie">Kids movie</option>
+            <option value="movie">Movie</option>
+            <option value="music">Music</option>
+            <option value="music_video">Music video</option>
+            <option value="soundtrack">Soundtrack</option>
+            <option value="voice" selected>Voice</option>
+            <option value="editing">Editing</option>
+          </select>
+        </label>
+        <label>Format
+          <select id="platform-format">
+            <option value="9:16">Vertical 9:16</option>
+            <option value="16:9">Landscape 16:9</option>
+            <option value="1:1">Square 1:1</option>
+          </select>
+        </label>
+        <label class="wide">Project title<input id="platform-title" maxlength="120" value="Internal AMICOR workspace" /></label>
+        <label class="wide">Script or story
+          <textarea id="platform-script" rows="3" maxlength="1200">Welcome to AMICOR. Business work stays clear.</textarea>
+        </label>
+        <label>Genre
+          <select id="platform-genre">
+            <option value="gospel">Gospel</option>
+            <option value="afrobeats">Afrobeats</option>
+            <option value="rnb">R&amp;B</option>
+            <option value="hip-hop">Hip-hop</option>
+            <option value="reggae">Reggae</option>
+            <option value="jazz">Jazz</option>
+            <option value="pop">Pop</option>
+          </select>
+        </label>
+        <label>Key
+          <select id="platform-key">
+            <option>C</option><option>D</option><option>E</option><option>F</option><option>G</option><option>A</option><option>B</option>
+          </select>
+        </label>
+        <label>Tempo<input id="platform-tempo" type="number" min="60" max="180" value="96" /></label>
+        <label>Rhythm
+          <select id="platform-rhythm">
+            <option value="straight">Straight</option>
+            <option value="swing">Swing</option>
+            <option value="clave">Clave</option>
+          </select>
+        </label>
+        <label class="wide platform-check"><input id="platform-parental-review" type="checkbox" /> Parental review completed for kids movie work</label>
+        <label class="wide platform-check"><input id="platform-recording-consent" type="checkbox" /> I consent to store this human recording for this AMICOR project</label>
+        <label class="wide">Human recording<input id="platform-recording" type="file" accept="audio/*" /></label>
+        <div class="actions wide wrap">
+          <button type="submit" id="run-production-platform">Create project and run offline production</button>
+        </div>
+        <p id="production-platform-result" class="hint wide" role="status" aria-live="polite"></p>
+      </form>
+    </section>
+
+    <section class="card" aria-label="Natural human performance">
+      <h2>Natural human performance</h2>
+      <p class="hint">Sequence: script, narration, character reference, storyboard, motion, lip synchronization, audio mixing, captions, quality verification, owner approval. A five-second walking-and-talking test must pass before any 30-second commercial. Paid generation stays off.</p>
+      <p id="natural-performance-status" class="hint">Sign in to load the acceptance hold.</p>
+      <form id="local-voice-form" class="grid">
+        <label>Voice
+          <select id="local-voice-id">
+            <option value="en_US-ljspeech-medium">Female · LJ Speech</option>
+            <option value="en_US-norman-medium">Male · Norman</option>
+          </select>
+        </label>
+        <label>Language
+          <select id="local-voice-language"><option value="en-US" selected>English (US)</option></select>
+        </label>
+        <label>Speech speed
+          <input id="local-voice-speed" type="number" min="0.8" max="1.25" step="0.01" value="1.12" />
+        </label>
+        <div class="actions wide wrap">
+          <button type="button" id="preview-local-voice">Preview selected voice</button>
+        </div>
+        <audio id="local-voice-player" class="wide" controls preload="none"></audio>
+        <p class="hint wide">Local voices use public-domain LJ Speech and Norman models with the archived MIT Piper engine. Human recording and consent stay available below. Paid video generation stays blocked.</p>
+      </form>
+      <form id="owner-narration-form" class="grid">
+        <label class="wide">Narration script
+          <textarea id="owner-narration-script" rows="3" maxlength="1600">Welcome to AMICOR. Business work stays clear.</textarea>
+        </label>
+        <label class="wide">Narration recording
+          <input id="owner-narration-file" type="file" accept="audio/wav,audio/mpeg,audio/mp4,audio/webm,audio/ogg" />
+        </label>
+        <label class="consent-row wide"><input type="checkbox" id="owner-narration-consent" /> I recorded this narration and consent to its commercial use for this AMICOR project.</label>
+        <div class="actions wide wrap">
+          <button type="button" id="record-owner-narration">Record narration</button>
+          <button type="button" id="save-owner-narration" class="secondary">Save consented recording</button>
+          <button type="button" id="load-natural-performance" class="secondary">Load acceptance status</button>
+        </div>
+      </form>
+      <form id="full-body-reference-form" class="grid">
+        <label class="wide">Full-body reference still
+          <input id="full-body-reference-file" type="file" accept="image/png,image/jpeg,image/webp" />
+        </label>
+        <label class="consent-row wide"><input type="checkbox" id="full-body-feet" /> Both feet are visible.</label>
+        <label class="consent-row wide"><input type="checkbox" id="full-body-visible" /> The entire body is visible.</label>
+        <label class="consent-row wide"><input type="checkbox" id="full-body-identity" /> Face, hair, complexion, and proportions match the approved presenter.</label>
+        <div class="actions wide wrap">
+          <button type="button" id="save-full-body-reference">Save full-body reference</button>
+        </div>
+      </form>
+      <p class="hint">The approved still on file is chest-up and cannot be used for walking. A new head-to-toe still is not generated until the owner separately approves that cost.</p>
+    </section>
+
     <section class="card" aria-label="Studio jobs and Central sync">
       <h2>Studio jobs · Central sync</h2>
       <p class="hint">Prepare-only Growth / Central Intelligence assignment import. Does not start paid jobs or authorize LIVE Stripe / outreach.</p>

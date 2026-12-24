@@ -108,9 +108,13 @@ async def studio_stripe_webhook(
     return {"ok": True, **result}
 
 
-@webhook_router.get("/owner-preview/{token}")
-def serve_owner_preview(token: str, db: Session = Depends(get_db)) -> FileResponse:
-    """Read-only secure preview via HMAC token. Not a publish action."""
+@webhook_router.api_route("/owner-preview/{token}", methods=["GET", "HEAD"])
+def serve_owner_preview(token: str, request: Request, db: Session = Depends(get_db)) -> FileResponse:
+    """Read-only secure preview via HMAC token. Not a publish action.
+
+    Safari and iPhone playback need an inline video response with byte ranges.
+    `?download=1` returns the same authorized file as an attachment.
+    """
     from app.core.nova.creative_studio.owner_preview import verify_owner_preview_token
 
     try:
@@ -127,10 +131,60 @@ def serve_owner_preview(token: str, db: Session = Depends(get_db)) -> FileRespon
         )
     except CreativeStudioError as exc:
         raise HTTPException(status_code=exc.http_status or 404, detail=exc.message) from exc
-    response = FileResponse(path, media_type=media_type, filename=filename)
+    download = str(request.query_params.get("download") or "").strip() == "1"
+    suffix = Path(str(path)).suffix.lower()
+    if suffix == ".mp4":
+        media_type = "video/mp4"
+    response = FileResponse(
+        path,
+        media_type=media_type or "application/octet-stream",
+        filename=filename if download else None,
+        content_disposition_type="attachment" if download else "inline",
+    )
+    if not download:
+        response.headers["Content-Disposition"] = "inline"
     response.headers["Cache-Control"] = "private, no-store"
+    response.headers["Accept-Ranges"] = "bytes"
     response.headers["X-Amicor-Preview"] = "owner-only"
     response.headers["X-Amicor-Publish-Ready"] = "false"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+@webhook_router.api_route("/owner-review/{token}", methods=["GET", "HEAD"])
+def serve_owner_review(token: str, request: Request) -> FileResponse:
+    """Signed owner review of the preserved 15-second commercial. Not a publish action."""
+    from app.core.nova.creative_studio.owner_preview import verify_owner_review_token
+    from app.core.nova.creative_studio.production_platform import (
+        FIFTEEN_SECOND_REVIEW_CHECKSUM,
+        fifteen_second_review_file,
+    )
+
+    try:
+        claims = verify_owner_review_token(token)
+        path = fifteen_second_review_file()
+    except ValueError as exc:
+        code = str(exc)
+        status = 410 if code == "PREVIEW_TOKEN_EXPIRED" else 403
+        raise HTTPException(status_code=status, detail=code) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if str(claims.get("checksum") or "") != FIFTEEN_SECOND_REVIEW_CHECKSUM:
+        raise HTTPException(status_code=403, detail="INVALID_PREVIEW_TOKEN")
+    download = str(request.query_params.get("download") or "").strip() == "1"
+    response = FileResponse(
+        path,
+        media_type="video/mp4",
+        filename=path.name if download else None,
+        content_disposition_type="attachment" if download else "inline",
+    )
+    if not download:
+        response.headers["Content-Disposition"] = "inline"
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["Accept-Ranges"] = "bytes"
+    response.headers["X-Amicor-Preview"] = "owner-only"
+    response.headers["X-Amicor-Publish-Ready"] = "false"
+    response.headers["X-Content-Type-Options"] = "nosniff"
     return response
 
 _final_promo_lock = threading.Lock()
@@ -181,6 +235,12 @@ def _owner_emails() -> set[str]:
             "driver@amicor.local",
         })
     return owners
+
+
+def _natural_performance_record() -> dict[str, Any]:
+    from app.core.nova.creative_studio.natural_performance import current_acceptance_record
+
+    return current_acceptance_record()
 
 
 def _require_owner(user: UserContext) -> None:
@@ -490,6 +550,24 @@ def provider_acceptance_endpoint(
     return provider_acceptance_report(probe_live=True)
 
 
+@router.post("/projects/{project_id}/provider-acceptance/stills")
+def provider_acceptance_stills_endpoint(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Attempt acceptance stills only after verified prepaid balance. 403 means STOP."""
+    _require_owner(user)
+    try:
+        get_service(db)._project_or_404(user.user_id, project_id)
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+    from app.core.nova.creative_studio.provider_acceptance import execute_still_acceptance
+
+    return execute_still_acceptance(owner_id=user.user_id, project_id=project_id)
+
+
 @router.get("/visual-production/status")
 def visual_production_status_endpoint(
     user: UserContext = Depends(get_current_user_context),
@@ -574,9 +652,246 @@ def creative_enterprise_status_endpoint(
         "sandbox": True,
         "production_cost_report": cost,
         "visual_production": get_service(db).visual_production_status(),
+        "natural_performance_acceptance": _natural_performance_record(),
+        "production_platform": _production_platform_snapshot(_workspace_owner(user)),
         "stripe_live_authorized": False,
         "external_publishing_authorized": False,
     }
+
+
+def _production_platform_snapshot(owner_id: str | None = None) -> dict[str, Any]:
+    from app.core.nova.creative_studio.production_platform import enterprise_production_snapshot
+
+    return enterprise_production_snapshot(owner_id)
+
+
+@router.get("/production-platform/status")
+def production_platform_status_endpoint(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.production_platform import production_platform_status
+
+    return production_platform_status()
+
+
+class WorkspaceProjectIn(BaseModel):
+    division: str = Field(min_length=1, max_length=40)
+    title: str = Field(default="", max_length=120)
+    output_format: str = Field(default="9:16", pattern="^(9:16|16:9|1:1)$")
+
+
+class WorkspaceJobIn(BaseModel):
+    kind: str = Field(default="plan", max_length=40)
+    idempotency_key: str = Field(min_length=1, max_length=80)
+    payload: dict[str, Any] = Field(default_factory=dict)
+    spend_ceiling_usd: float = 0.0
+
+
+def _workspace_owner(user: UserContext) -> str:
+    return f"{user.organization_id}:{user.user_id}"
+
+
+@router.get("/production-platform/projects")
+def list_production_projects(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.production_platform import list_workspace_projects
+
+    return {"projects": list_workspace_projects(_workspace_owner(user)), "tenant_scoped": True}
+
+
+@router.post("/production-platform/projects")
+def create_production_project(
+    payload: WorkspaceProjectIn,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.production_platform import create_workspace_project
+
+    try:
+        return create_workspace_project(
+            _workspace_owner(user),
+            division=payload.division,
+            title=payload.title,
+            output_format=payload.output_format,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/production-platform/projects/{project_id}")
+def get_production_project(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.production_platform import get_workspace_project
+
+    try:
+        return get_workspace_project(_workspace_owner(user), project_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Project not found.") from exc
+
+
+@router.post("/production-platform/projects/{project_id}/jobs")
+def submit_production_job(
+    project_id: str,
+    payload: WorkspaceJobIn,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.production_platform import submit_workspace_job
+
+    try:
+        return submit_workspace_job(
+            _workspace_owner(user),
+            project_id,
+            kind=payload.kind,
+            payload=payload.payload,
+            idempotency_key=payload.idempotency_key,
+            spend_ceiling_usd=payload.spend_ceiling_usd,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Project not found.") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/production-platform/jobs/{job_id}/cancel")
+def cancel_production_job(
+    job_id: str,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.production_platform import cancel_workspace_job
+
+    try:
+        return cancel_workspace_job(_workspace_owner(user), job_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Job not found.") from exc
+
+
+@router.get("/production-platform/projects/{project_id}/assets/{asset_id}")
+def download_production_asset(
+    project_id: str,
+    asset_id: str,
+    user: UserContext = Depends(get_current_user_context),
+) -> FileResponse:
+    _require_owner(user)
+    from app.core.nova.creative_studio.production_platform import resolve_project_asset
+
+    try:
+        path = resolve_project_asset(_workspace_owner(user), project_id, asset_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Asset not found.") from exc
+    media = "video/mp4" if path.suffix.lower() == ".mp4" else "application/octet-stream"
+    if path.suffix.lower() == ".wav":
+        media = "audio/wav"
+    elif path.suffix.lower() == ".mp3":
+        media = "audio/mpeg"
+    response = FileResponse(path, media_type=media, filename=path.name, content_disposition_type="inline")
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["X-Amicor-Publish-Ready"] = "false"
+    return response
+
+
+class RecordingUploadIn(BaseModel):
+    filename: str = Field(default="recording.webm", max_length=80)
+    audio_base64: str = Field(min_length=1, max_length=12_000_000)
+    owner_consent: bool = False
+    rights_attestation: bool = False
+    impersonate: bool = False
+
+
+@router.post("/production-platform/projects/{project_id}/recordings")
+def upload_production_recording(
+    project_id: str,
+    payload: RecordingUploadIn,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    import base64
+
+    from app.core.nova.creative_studio.production_platform import store_human_recording
+
+    try:
+        audio = base64.b64decode(payload.audio_base64, validate=True)
+        return store_human_recording(
+            _workspace_owner(user),
+            project_id,
+            audio_bytes=audio,
+            filename=payload.filename,
+            owner_consent=payload.owner_consent,
+            rights_attestation=payload.rights_attestation,
+            impersonate=payload.impersonate,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Project not found.") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/production-platform/backup")
+def backup_production_workspace(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.production_platform import backup_workspace
+
+    return backup_workspace()
+
+
+@router.post("/production-platform/restore")
+def restore_production_workspace(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.production_platform import restore_workspace
+
+    try:
+        return restore_workspace()
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/production-platform/owner-review/fifteen-second")
+def mint_fifteen_second_review_link(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.owner_preview import mint_owner_review_token
+    from app.core.nova.creative_studio.production_platform import (
+        FIFTEEN_SECOND_REVIEW_CHECKSUM,
+        fifteen_second_review_file,
+    )
+
+    try:
+        path = fifteen_second_review_file()
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    minted = mint_owner_review_token(checksum=FIFTEEN_SECOND_REVIEW_CHECKSUM, filename=path.name)
+    minted["checksum_sha256"] = FIFTEEN_SECOND_REVIEW_CHECKSUM
+    minted["owner_accepted"] = False
+    minted["regenerated"] = False
+    return minted
+
+
+@router.post("/production-platform/jobs/{job_id}/recover")
+def recover_production_job(
+    job_id: str,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.production_platform import recover_workspace_job
+
+    try:
+        return recover_workspace_job(_workspace_owner(user), job_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Job not found.") from exc
 
 
 class SoundtrackMixIn(BaseModel):
@@ -2362,6 +2677,168 @@ def assemble_final_promo(
         "queued_at": queued_at,
         "already_running": already_running,
     }
+
+
+@router.get("/local-voices")
+def local_voice_catalog(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    from app.core.nova.creative_studio.local_voice import dialogue_voice_pair, voice_catalog
+
+    catalog = voice_catalog()
+    catalog["dialogue_pair"] = dialogue_voice_pair()
+    return catalog
+
+
+class LocalVoicePreviewIn(BaseModel):
+    script: str = Field(min_length=1, max_length=1600)
+    voice_id: str = Field(min_length=1, max_length=80)
+    language: str = Field(default="en-US", max_length=16)
+    speed: float = Field(default=1.0, ge=0.8, le=1.25)
+
+
+@router.post("/projects/{project_id}/local-voices/preview")
+def preview_local_voice(
+    project_id: str,
+    payload: LocalVoicePreviewIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        return get_service(db).preview_local_voice(
+            user.user_id,
+            project_id,
+            script=payload.script,
+            voice_id=payload.voice_id,
+            language=payload.language,
+            speed=payload.speed,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.get("/natural-performance/status")
+def natural_performance_status(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    """Offline production sequence and acceptance holds. No generation."""
+    _require_owner(user)
+    from app.core.nova.creative_studio.natural_performance import current_acceptance_record, five_second_acceptance_quote
+
+    record = current_acceptance_record()
+    record["five_second_quote"] = five_second_acceptance_quote()
+    from app.core.nova.creative_studio.natural_performance import prepare_five_second_acceptance
+
+    from app.core.nova.creative_studio.natural_performance import five_second_billable_gate
+
+    record["five_second_acceptance"] = prepare_five_second_acceptance()
+    record["five_second_acceptance"]["gate"] = five_second_billable_gate(
+        narration_metadata=None,
+        owner_spending_authorized=False,
+        quote=record["five_second_quote"],
+    )
+    from app.core.nova.creative_studio.creative_ops_report import store_creative_ops_report
+
+    store_creative_ops_report(user.organization_id, record)
+    return record
+
+
+class DialoguePlanIn(BaseModel):
+    characters: list[dict[str, Any]] = Field(default_factory=list)
+    timeline: list[dict[str, Any]] = Field(default_factory=list)
+
+
+@router.post("/natural-performance/dialogue-plan")
+def natural_performance_dialogue_plan(
+    payload: DialoguePlanIn,
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    """Check a two-character conversation plan. Does not generate voices or video."""
+    _require_owner(user)
+    from app.core.nova.creative_studio.natural_performance import dialogue_turn_plan
+
+    return dialogue_turn_plan(payload.model_dump())
+
+
+@router.post("/projects/{project_id}/natural-performance/narration")
+async def upload_owner_narration(
+    project_id: str,
+    file: UploadFile = File(...),
+    script: str = Form(...),
+    consent: str = Form("false"),
+    speaker_role: str = Form("owner"),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        payload = await file.read(20 * 1024 * 1024 + 1)
+        return get_service(db).save_owner_narration(
+            user.user_id,
+            project_id,
+            data=payload,
+            filename=file.filename or "narration.webm",
+            content_type=file.content_type or "application/octet-stream",
+            script=script,
+            consent=str(consent).strip().lower() in {"1", "true", "yes", "on"},
+            speaker_role=speaker_role,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/natural-performance/full-body-reference")
+async def upload_full_body_reference(
+    project_id: str,
+    file: UploadFile = File(...),
+    feet_visible: str = Form("false"),
+    full_body_visible: str = Form("false"),
+    identity_matches: str = Form("false"),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    truthy = {"1", "true", "yes", "on"}
+    try:
+        payload = await file.read(15 * 1024 * 1024 + 1)
+        return get_service(db).save_full_body_reference(
+            user.user_id,
+            project_id,
+            data=payload,
+            filename=file.filename or "full-body.png",
+            feet_visible=str(feet_visible).strip().lower() in truthy,
+            full_body_visible=str(full_body_visible).strip().lower() in truthy,
+            identity_matches=str(identity_matches).strip().lower() in truthy,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+class PerformanceVerifyIn(BaseModel):
+    asset_id: str = Field(min_length=1, max_length=80)
+    script: str | None = Field(default=None, max_length=4000)
+
+
+@router.post("/projects/{project_id}/natural-performance/verify")
+def verify_natural_performance(
+    project_id: str,
+    payload: PerformanceVerifyIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        return get_service(db).verify_natural_performance(
+            user.user_id, project_id, payload.asset_id, script=payload.script
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
 
 
 @router.post("/projects/{project_id}/export")

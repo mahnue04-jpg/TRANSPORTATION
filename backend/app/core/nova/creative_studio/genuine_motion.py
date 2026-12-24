@@ -15,8 +15,9 @@ from typing import Any
 # Published fal Kling v3 Pro rates (audio off / on). Planning estimates only.
 KLING_V3_PRO_USD_PER_SEC_AUDIO_OFF = 0.112
 KLING_V3_PRO_USD_PER_SEC_AUDIO_ON = 0.168
-# Conservative planning estimate for Kling lipsync (fal partner; not an invoice).
-KLING_LIPSYNC_USD_PER_CLIP = 0.12
+# Observed fal Kling lipsync billing is $0.014 per input video second.
+KLING_LIPSYNC_USD_PER_SECOND = 0.014
+KLING_LIPSYNC_SECONDS_PER_CLIP = 5
 
 I2V_MODEL = "fal-ai/kling-video/v3/pro/image-to-video"
 LIPSYNC_MODEL = "fal-ai/kling-video/lipsync/audio-to-video"
@@ -145,8 +146,9 @@ def estimate_kling_v3_i2v_usd(*, duration_seconds: int, generate_audio: bool = F
     return round(seconds * rate, 4)
 
 
-def estimate_lipsync_usd(*, clip_count: int = 1) -> float:
-    return round(max(0, int(clip_count)) * KLING_LIPSYNC_USD_PER_CLIP, 4)
+def estimate_lipsync_usd(*, clip_count: int = 1, seconds_per_clip: int = KLING_LIPSYNC_SECONDS_PER_CLIP) -> float:
+    seconds = max(0, int(clip_count)) * max(1, int(seconds_per_clip))
+    return round(seconds * KLING_LIPSYNC_USD_PER_SECOND, 4)
 
 
 def estimate_genuine_commercial_usd(*, proof_seconds: int = 5, commercial_seconds: int = 30) -> dict[str, Any]:

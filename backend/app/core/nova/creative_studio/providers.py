@@ -63,10 +63,6 @@ def _creative_media_root_and_prefix() -> tuple[Path, str]:
     root = resolve_creative_media_root()
     status = media_storage_status()
     prefix = str(status.get("public_prefix") or "/media/nova-creative").rstrip("/")
-    # Local/dev fallback keeps the historic static prefix when not on durable disk.
-    if not status.get("durable") and not str(os.getenv("NOVA_CREATIVE_MEDIA_DIR") or "").strip():
-        if "static/generated/nova-creative" in str(root).replace("\\", "/"):
-            prefix = "/static/generated/nova-creative"
     return root, prefix
 
 
@@ -75,12 +71,16 @@ def _resolve_creative_media_url(value: str | None) -> Path | None:
     if not raw:
         return None
     root, prefix = _creative_media_root_and_prefix()
+    if ".." in raw or "\\" in raw:
+        return None
+    name = ""
     if raw.startswith(prefix + "/"):
-        return root / raw.rsplit("/", 1)[-1]
-    if raw.startswith("/static/generated/nova-creative/"):
-        backend_root = Path(__file__).resolve().parents[4]
-        return backend_root / raw.lstrip("/")
-    return None
+        name = raw[len(prefix) + 1 :]
+    elif raw.startswith("/static/generated/nova-creative/"):
+        name = raw[len("/static/generated/nova-creative/") :]
+    if not name or name in {".", ".."} or "/" in name:
+        return None
+    return root / name
 
 AVAILABLE = "AVAILABLE"
 CONFIG_REQUIRED = "CONFIG_REQUIRED"

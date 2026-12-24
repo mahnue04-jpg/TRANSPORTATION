@@ -458,6 +458,25 @@ app.add_middleware(ErrorBoundaryMiddleware)
 
 
 @app.middleware("http")
+async def block_public_creative_media(request: Request, call_next: Any) -> Response:
+    """Generated Creative Studio media is never served from a public static URL."""
+    path = request.url.path or ""
+    blocked = (
+        path == "/media/nova-creative"
+        or path.startswith("/media/nova-creative/")
+        or path.startswith("/static/generated/")
+        or path.startswith("/assets/generated/")
+    )
+    if blocked:
+        return JSONResponse(
+            status_code=404,
+            content={"detail": "Creative media requires authenticated delivery."},
+            headers={"Cache-Control": "private, no-store"},
+        )
+    return await call_next(request)
+
+
+@app.middleware("http")
 async def disable_dev_static_cache(
     request: Request,
     call_next: Any,
@@ -3017,9 +3036,14 @@ if os.path.isdir(_static_dir):
 # Creative Studio media uses the Render persistent disk when available so
 # generated images/audio/video survive deploys and restarts.
 try:
-    from app.core.nova.creative_studio.media_durability import ensure_durable_marker, resolve_creative_media_root
+    from app.core.nova.creative_studio.media_durability import (
+        ensure_durable_marker,
+        relocate_legacy_public_media,
+        resolve_creative_media_root,
+    )
     _nova_media_dir = str(resolve_creative_media_root())
     ensure_durable_marker()
+    relocate_legacy_public_media()
 except Exception:
     _nova_media_configured = str(os.getenv("NOVA_CREATIVE_MEDIA_DIR") or "").strip()
     if _nova_media_configured:
@@ -3027,16 +3051,10 @@ except Exception:
     elif os.path.isdir("/data/onboarding_docs"):
         _nova_media_dir = "/data/onboarding_docs/nova_creative_media"
     else:
-        _nova_media_dir = os.path.join(_static_dir, "generated", "nova-creative")
-try:
+        _nova_media_dir = os.path.join(os.path.dirname(__file__), "..", "data", "nova-creative-media")
     os.makedirs(_nova_media_dir, exist_ok=True)
-    app.mount(
-        "/media/nova-creative",
-        StaticFiles(directory=_nova_media_dir),
-        name="nova-creative-media",
-    )
-except OSError:
-    logger.warning("Nova Creative Studio media directory unavailable: %s", _nova_media_dir)
+# Private generated media is delivered only through authenticated asset routes
+# and expiring owner-preview tokens. Do not mount this directory publicly.
 
 
 @app.get("/favicon.ico", include_in_schema=False)

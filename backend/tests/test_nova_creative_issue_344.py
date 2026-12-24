@@ -172,6 +172,14 @@ def test_export_caption_copy_alone_is_not_commercial_ready():
         "http_status": 200,
         "verified": True,
     }
+    payload["assets"][3]["metadata"]["narration"] = {"engine": "nova-neural", "license": "commercial-cleared"}
+    payload["assets"][3]["metadata"]["soundtrack_source"] = "amicor_original"
+    payload["assets"][3]["metadata"]["soundtrack_provenance"] = "amicor-original-instrumental"
+    payload["assets"][3]["metadata"]["soundtrack_commercial_use"] = True
+    payload["assets"][3]["metadata"]["owner_visual_review"] = "approved"
+    payload["assets"][3]["metadata"]["full_body_walking"] = True
+    payload["assets"][3]["metadata"]["stationary_talking_head"] = False
+    payload["assets"][3]["metadata"]["audible_narration"] = True
     ready = export_project_package(payload, fmt="json")["package"]["social_media_package"]
     assert ready["production_ready"] is True
     assert ready["readiness"]["overall"] == "GREEN"

@@ -17,9 +17,12 @@ def test_estimate_line_items_and_rates():
     from app.core.nova.creative_studio.genuine_motion import (
         estimate_genuine_commercial_usd,
         estimate_kling_v3_i2v_usd,
+        estimate_lipsync_usd,
     )
 
     assert estimate_kling_v3_i2v_usd(duration_seconds=5, generate_audio=False) == pytest.approx(0.56)
+    assert estimate_lipsync_usd(clip_count=1) == pytest.approx(0.07)
+    assert estimate_lipsync_usd(clip_count=6) == pytest.approx(0.42)
     estimate = estimate_genuine_commercial_usd()
     assert estimate["estimated_total_usd"] > 0.56
     assert estimate["billable_without_ceiling"] is False
@@ -147,8 +150,8 @@ def test_assemble_genuine_30s_dry_run_and_budget(tmp_path, monkeypatch):
             "duration_target": 30,
         },
     )
-    # $5 ceiling is below ~$4.08 commercial-only? Commercial alone is 6*0.56+6*0.12=4.08
-    # but default ceiling 5.00 should allow dry_run estimate path.
+    # Commercial planning quote is 6*0.56 motion plus 30*0.014 lip sync = 3.78.
+    # A $5 ceiling still allows the dry-run estimate path.
     result = svc.assemble_genuine_walking_commercial_30s(
         "owner-genuine-30",
         project["id"],
@@ -160,7 +163,7 @@ def test_assemble_genuine_30s_dry_run_and_budget(tmp_path, monkeypatch):
     assert result["segments_planned"] == 6
     assert result["true_ai_motion_synthesis"] is False
     assert result["purchases_credits"] is False
-    assert result["estimated_usd"] == pytest.approx(4.08)
+    assert result["estimated_usd"] == pytest.approx(3.78)
 
     with pytest.raises(CreativeStudioError) as blocked:
         svc.assemble_genuine_walking_commercial_30s(

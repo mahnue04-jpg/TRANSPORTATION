@@ -817,6 +817,30 @@ def mark_order_job_status(
     return _save_order_durable(order, db=db)
 
 
+def refund_test_order(order_id: str, *, owner_id: str, db: Session | None = None) -> dict[str, Any]:
+    """Record a TEST refund. Never creates a LIVE refund or a new charge."""
+    order = get_studio_order(order_id, owner_id=owner_id, db=db)
+    if order is None:
+        raise KeyError("order_not_found")
+    mode = str(order.get("payment_mode") or stripe_runtime_mode())
+    if mode not in {"test", "test_fake"}:
+        raise ValueError("TEST refunds are only available in Stripe TEST mode.")
+    if str(order.get("status") or "") == "refunded":
+        return {**order, "duplicate": True}
+    if str(order.get("payment_status") or "") != "paid" and str(order.get("status") or "") != "paid":
+        raise ValueError("Only a paid TEST order can be refunded.")
+    order["status"] = "refunded"
+    order["payment_status"] = "refunded"
+    order["refund"] = {
+        "mode": mode,
+        "live_refund": False,
+        "actual_revenue": False,
+        "amount_usd": CUSTOMER_PRICE_USD,
+    }
+    order["updated_at"] = _now()
+    return _save_order_durable(order, db=db)
+
+
 def complete_test_checkout(order_id: str, *, owner_id: str, db: Session | None = None) -> dict[str, Any]:
     """Mark a TEST/fake checkout paid so receipts and job status can be verified without a card.
 

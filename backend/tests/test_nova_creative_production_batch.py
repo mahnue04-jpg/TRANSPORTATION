@@ -94,7 +94,7 @@ def test_drama_identity_continuity_records_stable_keys_and_rejects_voice_drift()
 
 @pytest.mark.parametrize("band", [15, 30, 60])
 def test_duration_export_validation_requires_playable_captioned_audio(band, tmp_path, monkeypatch):
-    pytest.importorskip("edge_tts")
+    pytest.importorskip("PIL")
     monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
     output = tmp_path / f"preview-{band}.mp4"
     script = {

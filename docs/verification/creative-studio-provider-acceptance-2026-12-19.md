@@ -40,7 +40,11 @@ OpenAI `gpt-image-2` documented portrait rate: `$0.005` low / `$0.041` medium at
 
 Each step has a cost ceiling, stop conditions, provenance fields, and owner visual review. Local illustrated previews are not acceptance artifacts.
 
-Quoted sequence total using authenticated fal rates and `1024x1536` stills billed as 2 megapixels: **$5.722**. Still acceptance was not executed.
+FLUX Schnell acceptance stills use `portrait_16_9` (`576x1024`), billed as 1 megapixel at `$0.003` each.
+
+Requoted sequence total: **$5.710**.
+
+Owner authorization allows up to `$6` cumulative from verified prepaid credits only. On 2026-12-19 the authenticated billing read again returned HTTP 403, so still acceptance stopped with **$0** charged.
 
 ## Repro
 

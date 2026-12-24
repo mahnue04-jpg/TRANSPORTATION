@@ -794,6 +794,8 @@ def test_image_generation_saves_provider_url_and_ui_renders_media(monkeypatch):
     js = (ROOT / "static" / "nova-creative" / "creative.js").read_text(encoding="utf-8")
     css = (ROOT / "static" / "nova-creative" / "creative.css").read_text(encoding="utf-8")
     assert 'row.kind === "image" && row.url' in js
+    assert "mediaPlaybackUrl(row)" in js
+    assert "escapeHtml(playUrl)" in js
     assert "generated-media" in js
     assert "Generating image..." in js
     assert ".generated-media img" in css
@@ -1083,6 +1085,14 @@ def test_export_includes_social_media_production_package() -> None:
                 "audio_present": True,
                 "duration_seconds": 30,
                 "license_status": "GREEN",
+                "narration": {"engine": "nova-neural", "license": "commercial-cleared"},
+                "soundtrack_source": "amicor_original",
+                "soundtrack_provenance": "amicor-original-instrumental",
+                "soundtrack_commercial_use": True,
+                "owner_visual_review": "approved",
+                "full_body_walking": True,
+                "stationary_talking_head": False,
+                "audible_narration": True,
                 "click_destination": {
                     "website_field_url": "https://getamicor.com/nova-today/?utm_source=youtube&utm_medium=profile_website&utm_campaign=nova_30s_commercial",
                     "http_status": 200,

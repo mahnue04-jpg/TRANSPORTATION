@@ -161,6 +161,24 @@ def build_creative_status_strip(*, media: dict[str, Any] | None = None) -> dict[
         "soundtrack_mix_ducking": True,
         "original_soundtrack_implemented": False,
         "still_preview_is_not_genuine_motion": True,
+        "owner_visual_review": "failed",
+        "commercial_approved": False,
+        "five_second_walking_talking_accepted": True,
+        "five_second_checksum_sha256": "f3ad41b6c86ce3c1e6a0676459617dd5dc5296943f0159148b629974ddf50192",
+        "full_length_commercial_accepted": False,
+        "thirty_second_commercial_blocked": True,
+        "production_sequence": [
+            "script",
+            "narration",
+            "character_reference",
+            "storyboard",
+            "motion",
+            "lip_synchronization",
+            "audio_mixing",
+            "captions",
+            "quality_verification",
+            "owner_approval",
+        ],
         "growth_preserved": True,
         "jobs_channel": "/api/nova/creative/projects/{project_id} (jobs[])",
         "owner_preview": "/api/nova/creative/projects/{project_id}/assets/{asset_id}/owner-preview",
@@ -174,6 +192,7 @@ def build_creative_production_cost_report(
     duration_target: int = 30,
 ) -> dict[str, Any]:
     """Tenant-scoped sandbox production status and planning-only cost report."""
+    from app.core.nova.creative_studio.commercial_rights import commercial_release_cost_quote
     from app.core.nova.creative_studio.genuine_motion import estimate_genuine_commercial_usd, genuine_motion_readiness
     from app.core.nova.creative_studio.preflight import quote_project_render
 
@@ -206,4 +225,8 @@ def build_creative_production_cost_report(
         "visual_styles": ["photorealistic", "cartoon"],
         "unified_visual_production": True,
         "cost_source": "existing_sandbox_preflight_and_genuine_motion_planning_rates",
+        "commercial_release_cost": commercial_release_cost_quote(),
+        "revenue_classification": "synthetic_test_not_actual_revenue",
+        "actual_revenue_usd": 0.0,
+        "licensing_gate": "customer_delivery_blocked_until_narration_and_soundtrack_rights_are_verified",
     }

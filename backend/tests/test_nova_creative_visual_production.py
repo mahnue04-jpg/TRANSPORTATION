@@ -96,7 +96,7 @@ def test_visual_status_reports_blockers_without_paid_generation(monkeypatch):
 
 
 def test_unified_workflow_plans_preview_and_rejects_foreign_delivery(monkeypatch, tmp_path):
-    pytest.importorskip("edge_tts")
+    pytest.importorskip("PIL")
     monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
     monkeypatch.setenv("NOVA_CREATIVE_MEDIA_PUBLIC_PREFIX", "/media/nova-creative")
     monkeypatch.delenv("NOVA_CREATIVE_IMAGE_LIVE_ENABLED", raising=False)
@@ -196,7 +196,7 @@ def test_unified_workflow_plans_preview_and_rejects_foreign_delivery(monkeypatch
 
 
 def test_job_poll_does_not_claim_lipsync_for_preview_assemble(monkeypatch, tmp_path):
-    pytest.importorskip("edge_tts")
+    pytest.importorskip("PIL")
     monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
     monkeypatch.setenv("NOVA_CREATIVE_MEDIA_PUBLIC_PREFIX", "/media/nova-creative")
     service = CreativeStudioService(CreativeStudioStore())

@@ -90,6 +90,18 @@
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
   }
+  function privateMediaPath(url) {
+    var value = String(url || "");
+    return value.indexOf("/media/nova-creative/") === 0
+      || value.indexOf("/static/generated/") === 0
+      || value.indexOf("/assets/generated/") === 0;
+  }
+  function mediaPlaybackUrl(row) {
+    if (row && row.playback_url) return String(row.playback_url);
+    var url = String((row && row.url) || "");
+    if (!url || privateMediaPath(url)) return "";
+    return url;
+  }
   function loadImage(src) {
     return new Promise(function (resolve, reject) {
       var img = new Image();
@@ -415,12 +427,12 @@
 
     var assets = detail.assets || [];
     var clips = assets.filter(function (row) {
-      return row.kind === "video" && row.url && String(row.status || "").toUpperCase() === "GENERATED";
+      return row.kind === "video" && mediaPlaybackUrl(row) && String(row.status || "").toUpperCase() === "GENERATED";
     }).sort(function (a, b) {
       return sceneIndexFromAsset(a) - sceneIndexFromAsset(b);
     });
     var artwork = assets.filter(function (row) {
-      return row.kind === "image" && row.url && String(row.status || "").toUpperCase() === "GENERATED";
+      return row.kind === "image" && mediaPlaybackUrl(row) && String(row.status || "").toUpperCase() === "GENERATED";
     });
 
     if (!clips.length && !artwork.length) {
@@ -428,12 +440,12 @@
     }
 
     var audioAssets = assets.filter(function (row) {
-      return row.kind === "audio" && row.url && String(row.status || "").toUpperCase() === "GENERATED";
+      return row.kind === "audio" && mediaPlaybackUrl(row) && String(row.status || "").toUpperCase() === "GENERATED";
     });
     var voiceAsset = audioAssets.length ? audioAssets[audioAssets.length - 1] : null;
 
-    var firstVideo = clips.length ? await loadVideo(clips[0].url) : null;
-    var firstImage = !clips.length ? await loadImage(artwork[0].url) : null;
+    var firstVideo = clips.length ? await loadVideo(mediaPlaybackUrl(clips[0])) : null;
+    var firstImage = !clips.length ? await loadImage(mediaPlaybackUrl(artwork[0])) : null;
     var logo = await loadImage("/static/branding/amicor-logo-full.png");
     var canvas = document.createElement("canvas");
     canvas.width = firstVideo ? (firstVideo.videoWidth || 1280) : (firstImage.naturalWidth || firstImage.width || 1280);
@@ -448,7 +460,7 @@
     var outputTracks = canvasStream.getVideoTracks().slice();
 
     if (voiceAsset) {
-      audioElement = await loadAudio(voiceAsset.url);
+      audioElement = await loadAudio(mediaPlaybackUrl(voiceAsset));
       var AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (AudioCtx) {
         audioContext = new AudioCtx();
@@ -503,7 +515,7 @@
     }
 
     async function playClip(row, existingVideo) {
-      var video = existingVideo || await loadVideo(row.url);
+      var video = existingVideo || await loadVideo(mediaPlaybackUrl(row));
       video.currentTime = 0;
       video.muted = true;
       await video.play();
@@ -521,7 +533,7 @@
     }
 
     async function playArtwork(row, existingImage, durationMs) {
-      var image = existingImage || await loadImage(row.url);
+      var image = existingImage || await loadImage(mediaPlaybackUrl(row));
       var started = performance.now();
       await new Promise(function (resolve) {
         function draw(now) {
@@ -1225,16 +1237,17 @@
     $("asset-list").innerHTML = (detail.assets || []).map(function (row) {
       var media = "";
       var mediaAvailable = row.media_available !== false;
+      var playUrl = mediaPlaybackUrl(row);
       if (row.kind === "image" && row.url && mediaAvailable) {
         var isAmicor = String(row.content || "").toUpperCase().indexOf("AMICOR") >= 0;
-        media = "<figure class=\"generated-media\"><img src=\"" + escapeHtml(row.url) + "\" alt=\"" +
+        media = (playUrl ? ("<figure class=\"generated-media\"><img src=\"" + escapeHtml(playUrl) + "\" alt=\"" +
           escapeHtml(row.title || "Nova generated image") + "\" loading=\"lazy\" />" +
           (isAmicor ? "<img class=\"official-brand-overlay\" src=\"/static/branding/amicor-logo-full.png\" alt=\"AMICOR official logo\" />" : "") +
-          "</figure>" +
-          (isAmicor ? "<button type=\"button\" class=\"secondary branded-download\" data-image-url=\"" +
-            escapeHtml(row.url) + "\" data-file-stem=\"" + escapeHtml((row.title || "amicor-nova").replace(/[^A-Za-z0-9_-]+/g, "-")) +
+          "</figure>") : "") +
+          (isAmicor && playUrl ? "<button type=\"button\" class=\"secondary branded-download\" data-image-url=\"" +
+            escapeHtml(playUrl) + "\" data-file-stem=\"" + escapeHtml((row.title || "amicor-nova").replace(/[^A-Za-z0-9_-]+/g, "-")) +
             "\">Download branded PNG</button> <button type=\"button\" class=\"secondary promo-video\" data-image-url=\"" +
-            escapeHtml(row.url) + "\" data-file-stem=\"" + escapeHtml((row.title || "amicor-nova").replace(/[^A-Za-z0-9_-]+/g, "-")) +
+            escapeHtml(playUrl) + "\" data-file-stem=\"" + escapeHtml((row.title || "amicor-nova").replace(/[^A-Za-z0-9_-]+/g, "-")) +
             "\">Create 8s branded video</button>" : "") +
           (row.id && mediaAvailable && String(row.url || "").indexOf("/api/") !== 0 && String(row.url || "").indexOf("http") !== 0
             ? " <button type=\"button\" class=\"secondary image-restore\" data-asset-id=\"" +
@@ -1263,11 +1276,15 @@
         var downloadControl = filePath
           ? ("<button type=\"button\" class=\"secondary asset-auth-download\" data-download-url=\"" +
             escapeHtml(filePath) + "\" data-download-name=\"" + fallbackVideoName + "\">" + videoLabel + "</button>")
-          : (String(row.url).indexOf("/api/") === 0 ? "" : ("<a class=\"button secondary\" href=\"" +
-            escapeHtml(row.url) + "\" download>" + videoLabel + "</a>"));
+          : (String(playUrl).indexOf("/api/") === 0 ? "" : ("<a class=\"button secondary\" href=\"" +
+            escapeHtml(playUrl) + "\" download>" + videoLabel + "</a>"));
+        if (row.download_url) {
+          downloadControl += " <a class=\"button secondary\" href=\"" + escapeHtml(row.download_url) +
+            "\" download=\"" + escapeHtml(fallbackVideoName) + "\">Download preview file</a>";
+        }
         var presenterCaptionText = isPresenterVideo && !(row.metadata && row.metadata.captions_burned_in) ? String(row.content || "").trim() : "";
         var subtitleUrl = row.metadata && row.metadata.subtitle_url ? String(row.metadata.subtitle_url) : "";
-        var subtitleTrack = subtitleUrl && String(subtitleUrl).indexOf("/api/") !== 0
+        var subtitleTrack = subtitleUrl && String(subtitleUrl).indexOf("/api/") !== 0 && !privateMediaPath(subtitleUrl)
           ? ("<track kind=\"subtitles\" srclang=\"en\" label=\"English\" src=\"" + escapeHtml(subtitleUrl) + "\" default>")
           : "";
         var captionControl = filePath && (subtitleUrl || offlineMontage)
@@ -1282,12 +1299,12 @@
           licenseNote = "<p class=\"hint\">PREVIEW_ONLY. Presenter NOT USED. Lip-sync presenter: no. Commercial-use clearance: " +
             escapeHtml(license) + ". " + escapeHtml(String(clearance)) + "</p>";
         }
-        media = "<figure class=\"generated-media" + (isPresenterVideo ? " presenter-media" : "") + "\"><video controls playsinline preload=\"metadata\" src=\"" +
-          escapeHtml(row.url) + "\"" +
+        media = (playUrl ? ("<figure class=\"generated-media" + (isPresenterVideo ? " presenter-media" : "") + "\"><video controls playsinline webkit-playsinline preload=\"metadata\" src=\"" +
+          escapeHtml(playUrl) + "\"" +
           (isPresenterVideo ? " class=\"presenter-caption-video\" data-caption-text=\"" + escapeHtml(presenterCaptionText) + "\"" : "") +
           ">" + subtitleTrack + "</video>" +
           (isPresenterVideo ? "<div class=\"presenter-live-caption\" aria-live=\"polite\"></div>" : "") +
-          "</figure>" + licenseNote + downloadControl + captionControl;
+          "</figure>") : "") + licenseNote + downloadControl + captionControl;
       } else if (row.kind === "audio" && row.url && mediaAvailable) {
         var audioPath = row.id
           ? ("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/assets/" + encodeURIComponent(row.id) + "/file")
@@ -1295,9 +1312,9 @@
         var audioControl = audioPath
           ? ("<button type=\"button\" class=\"secondary asset-auth-download\" data-download-url=\"" +
             escapeHtml(audioPath) + "\" data-download-name=\"nova-voice.wav\">Download voice</button>")
-          : ("<a class=\"button secondary\" href=\"" + escapeHtml(row.url) + "\" download>Download voice</a>");
-        media = "<div class=\"generated-media\"><audio controls preload=\"metadata\" src=\"" +
-          escapeHtml(row.url) + "\"></audio></div>" + audioControl;
+          : ("<a class=\"button secondary\" href=\"" + escapeHtml(playUrl) + "\" download>Download voice</a>");
+        media = (playUrl ? ("<div class=\"generated-media\"><audio controls preload=\"metadata\" src=\"" +
+          escapeHtml(playUrl) + "\"></audio></div>") : "") + audioControl;
       }
       return "<div class=\"item\"><strong>" + escapeHtml(row.title) + "</strong>" +
         "<span class=\"badge\">" + escapeHtml(row.status) + "</span>" +
@@ -2739,6 +2756,291 @@
         showBanner(err.message || "Could not load visual production status.", false);
       } finally {
         visualStatusButton.disabled = false;
+      }
+    });
+  }
+
+  async function uploadStudioForm(path, form) {
+    var shared = (typeof window !== "undefined" && window.AmiCorSession) ? window.AmiCorSession : null;
+    var res;
+    if (shared && typeof shared.ensureReady === "function") await shared.ensureReady();
+    if (shared && typeof shared.authFetch === "function") {
+      res = await shared.authFetch(path, { method: "POST", body: form });
+    } else {
+      var headers = {};
+      if (token()) headers.Authorization = "Bearer " + token();
+      res = await fetch(path, { method: "POST", body: form, headers: headers });
+    }
+    var body = null;
+    try { body = await res.json(); } catch (err) { body = null; }
+    if (!res.ok) throw new Error(detailText(body, "Upload failed. (" + res.status + ")"));
+    return body;
+  }
+
+  var previewVoiceButton = $("preview-local-voice");
+  if (previewVoiceButton) {
+    previewVoiceButton.addEventListener("click", async function () {
+      if (!activeProjectId) {
+        showBanner("Select a project before previewing a voice.", false);
+        return;
+      }
+      previewVoiceButton.disabled = true;
+      try {
+        var preview = await api(
+          "/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/local-voices/preview",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              script: ($("owner-narration-script") && $("owner-narration-script").value) || "",
+              voice_id: ($("local-voice-id") && $("local-voice-id").value) || "en_US-ljspeech-medium",
+              language: ($("local-voice-language") && $("local-voice-language").value) || "en-US",
+              speed: Number(($("local-voice-speed") && $("local-voice-speed").value) || 1)
+            })
+          }
+        );
+        var player = $("local-voice-player");
+        if (player && preview.playback_url) {
+          player.src = preview.playback_url;
+          player.play().catch(function () {});
+        }
+        showBanner("Voice preview ready. Paid video generation stays blocked.", true);
+      } catch (err) {
+        showBanner(err.message || "Could not preview the local voice.", false);
+      } finally {
+        previewVoiceButton.disabled = false;
+      }
+    });
+  }
+
+  var recordedNarrationBlob = null;
+  var recordNarrationButton = $("record-owner-narration");
+  if (recordNarrationButton) {
+    recordNarrationButton.addEventListener("click", async function () {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showBanner("This browser cannot record. Upload an audio file instead.", false);
+        return;
+      }
+      recordNarrationButton.disabled = true;
+      try {
+        var stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        var recorder = new MediaRecorder(stream);
+        var chunks = [];
+        recorder.ondataavailable = function (event) { if (event.data && event.data.size) chunks.push(event.data); };
+        var stopped = new Promise(function (resolve) { recorder.onstop = resolve; });
+        recorder.start();
+        showBanner("Recording narration. Speak the script, then wait for the recording to stop.", true);
+        await new Promise(function (resolve) { setTimeout(resolve, 8000); });
+        recorder.stop();
+        await stopped;
+        stream.getTracks().forEach(function (track) { track.stop(); });
+        recordedNarrationBlob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+        showBanner("Narration recorded. Check the consent box, then save the recording.", true);
+      } catch (err) {
+        showBanner("Microphone access was not granted. Upload an audio file instead.", false);
+      } finally {
+        recordNarrationButton.disabled = false;
+      }
+    });
+  }
+
+  var saveNarrationButton = $("save-owner-narration");
+  if (saveNarrationButton) {
+    saveNarrationButton.addEventListener("click", async function () {
+      if (!activeProjectId) {
+        showBanner("Select a project before saving narration.", false);
+        return;
+      }
+      var consent = $("owner-narration-consent");
+      if (!consent || !consent.checked) {
+        showBanner("Consent is required before a recording can be saved.", false);
+        return;
+      }
+      var fileInput = $("owner-narration-file");
+      var file = recordedNarrationBlob || (fileInput && fileInput.files && fileInput.files[0]);
+      if (!file) {
+        showBanner("Record narration or choose an audio file.", false);
+        return;
+      }
+      var form = new FormData();
+      form.append("file", file, file.name || "owner-narration.webm");
+      form.append("script", ($("owner-narration-script") && $("owner-narration-script").value) || "");
+      form.append("consent", "true");
+      form.append("speaker_role", "owner");
+      saveNarrationButton.disabled = true;
+      try {
+        var saved = await uploadStudioForm(
+          "/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/natural-performance/narration",
+          form
+        );
+        renderOutput(saved);
+        showBanner("Consented narration saved privately. Commercial approval stays off.", true);
+      } catch (err) {
+        showBanner(err.message || "Could not save narration.", false);
+      } finally {
+        saveNarrationButton.disabled = false;
+      }
+    });
+  }
+
+  var saveReferenceButton = $("save-full-body-reference");
+  if (saveReferenceButton) {
+    saveReferenceButton.addEventListener("click", async function () {
+      if (!activeProjectId) {
+        showBanner("Select a project before saving a full-body reference.", false);
+        return;
+      }
+      var fileInput = $("full-body-reference-file");
+      var file = fileInput && fileInput.files && fileInput.files[0];
+      if (!file) {
+        showBanner("Choose a full-body still.", false);
+        return;
+      }
+      var form = new FormData();
+      form.append("file", file, file.name || "full-body.png");
+      form.append("feet_visible", ($("full-body-feet") && $("full-body-feet").checked) ? "true" : "false");
+      form.append("full_body_visible", ($("full-body-visible") && $("full-body-visible").checked) ? "true" : "false");
+      form.append("identity_matches", ($("full-body-identity") && $("full-body-identity").checked) ? "true" : "false");
+      saveReferenceButton.disabled = true;
+      try {
+        var saved = await uploadStudioForm(
+          "/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/natural-performance/full-body-reference",
+          form
+        );
+        renderOutput(saved);
+        showBanner("Full-body reference saved for review. Paid motion was not started.", true);
+      } catch (err) {
+        showBanner(err.message || "Could not save the full-body reference.", false);
+      } finally {
+        saveReferenceButton.disabled = false;
+      }
+    });
+  }
+
+  var loadPerformanceButton = $("load-natural-performance");
+  if (loadPerformanceButton) {
+    loadPerformanceButton.addEventListener("click", async function () {
+      loadPerformanceButton.disabled = true;
+      try {
+        var status = await api("/api/nova/creative/natural-performance/status");
+        var node = $("natural-performance-status");
+        if (node) {
+          var quote = status.five_second_quote || {};
+          var accepted = status.five_second_walking_talking_accepted === true ? "yes" : "no";
+          node.textContent = "Commercial remains rejected. Five-second walking-and-talking test accepted: " + accepted +
+            ". Full-length commercial accepted: no. Quoted test cost: $" +
+            String(quote.total_usd || "unavailable") + ". Confirmed balance: $" + String(quote.balance_usd || "unverified") + ".";
+        }
+        renderOutput(status);
+      } catch (err) {
+        showBanner(err.message || "Could not load acceptance status.", false);
+      } finally {
+        loadPerformanceButton.disabled = false;
+      }
+    });
+  }
+
+  var loadPlatformButton = $("load-production-platform");
+  if (loadPlatformButton) {
+    loadPlatformButton.addEventListener("click", async function () {
+      loadPlatformButton.disabled = true;
+      try {
+        var status = await api("/api/nova/creative/production-platform/status");
+        var node = $("production-platform-status");
+        if (node) {
+          var names = (status.divisions || []).map(function (row) {
+            return row.name + " (" + row.status + ")";
+          }).join("; ");
+          node.textContent = "Internal workspace only. Public sales: no. Actual revenue: $0. " + names;
+        }
+        renderOutput(status);
+      } catch (err) {
+        showBanner(err.message || "Could not load the production platform.", false);
+      } finally {
+        loadPlatformButton.disabled = false;
+      }
+    });
+  }
+
+  var platformForm = $("production-platform-form");
+  if (platformForm) {
+    platformForm.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      var runButton = $("run-production-platform");
+      var resultNode = $("production-platform-result");
+      if (runButton) runButton.disabled = true;
+      try {
+        var division = ($("platform-division") && $("platform-division").value) || "voice";
+        var project = await api("/api/nova/creative/production-platform/projects", {
+          method: "POST",
+          body: JSON.stringify({
+            division: division,
+            title: ($("platform-title") && $("platform-title").value) || division,
+            output_format: ($("platform-format") && $("platform-format").value) || "9:16"
+          })
+        });
+        var script = ($("platform-script") && $("platform-script").value) || "";
+        var scenes = script.split(/\n+/).map(function (line) { return line.trim(); }).filter(Boolean);
+        if (scenes.length < 2) {
+          scenes = script.split(/(?<=[.!?])\s+/).map(function (line) { return line.trim(); }).filter(Boolean);
+        }
+        var payload = {
+          script: script,
+          story: script,
+          lyrics: script,
+          parental_review: Boolean($("platform-parental-review") && $("platform-parental-review").checked),
+          collects_child_data: false,
+          age_band: "6-8",
+          genre: ($("platform-genre") && $("platform-genre").value) || "gospel",
+          musical_key: ($("platform-key") && $("platform-key").value) || "C",
+          tempo_bpm: Number(($("platform-tempo") && $("platform-tempo").value) || 96),
+          rhythm: ($("platform-rhythm") && $("platform-rhythm").value) || "straight",
+          instruments: ["keys", "bass", "drums"]
+        };
+        if (division === "drama" && script.indexOf(":") !== -1) payload.dialogue = script;
+        if (scenes.length >= 2) payload.scenes = scenes;
+        var job = await api("/api/nova/creative/production-platform/projects/" + project.id + "/jobs", {
+          method: "POST",
+          body: JSON.stringify({
+            kind: "produce",
+            idempotency_key: "ui-" + project.id,
+            payload: payload,
+            spend_ceiling_usd: 0
+          })
+        });
+        var recordingInput = $("platform-recording");
+        if (recordingInput && recordingInput.files && recordingInput.files[0]) {
+          if (!($("platform-recording-consent") && $("platform-recording-consent").checked)) {
+            throw new Error("Human recording requires owner consent.");
+          }
+          var file = recordingInput.files[0];
+          var buffer = await file.arrayBuffer();
+          var bytes = new Uint8Array(buffer);
+          var binary = "";
+          for (var i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+          await api("/api/nova/creative/production-platform/projects/" + project.id + "/recordings", {
+            method: "POST",
+            body: JSON.stringify({
+              filename: file.name || "recording.webm",
+              audio_base64: btoa(binary),
+              owner_consent: true,
+              rights_attestation: true,
+              impersonate: false
+            })
+          });
+        }
+        var previewAsset = job.result && (job.result.preview_asset || job.result.lyric_video_asset || job.result.asset || job.result.audio_asset || job.result.master_asset || job.result.instrumental_asset);
+        if (resultNode) {
+          resultNode.textContent = "Offline " + division + " job " + job.status +
+            ". Paid generation: no. Singing generated: " +
+            String((job.result && job.result.singing_generated) || false) +
+            (previewAsset ? ". Private asset ready for owner download." : ".");
+        }
+        renderOutput(job);
+      } catch (err) {
+        if (resultNode) resultNode.textContent = err.message || "Offline production did not complete.";
+        showBanner(err.message || "Offline production did not complete.", false);
+      } finally {
+        if (runButton) runButton.disabled = false;
       }
     });
   }
