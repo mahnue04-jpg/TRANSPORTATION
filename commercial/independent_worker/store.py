@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import json
 import os
@@ -33,11 +32,11 @@ class JobStore:
     def _locked(self) -> Iterator[None]:
         self.lock_path.touch(exist_ok=True)
         with self.lock_path.open("a+") as handle:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            _lock_store_file(handle)
             try:
                 yield
             finally:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                _unlock_store_file(handle)
 
     def _job_path(self, job_id: str) -> Path:
         if not job_id or any(part in job_id for part in ("/", "\\", "..")):
@@ -270,3 +269,31 @@ def require_token(expected: str, provided: str) -> bool:
 
 def env_token() -> str:
     return os.environ.get("INDEPENDENT_WORKER_TOKEN", "")
+
+
+def _lock_store_file(handle) -> None:
+    if os.name == "nt":
+        import msvcrt
+
+        handle.seek(0)
+        if handle.read(1) == "":
+            handle.write("0")
+            handle.flush()
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+        return
+    import fcntl
+
+    fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+
+
+def _unlock_store_file(handle) -> None:
+    if os.name == "nt":
+        import msvcrt
+
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        return
+    import fcntl
+
+    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)

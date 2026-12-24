@@ -6,7 +6,6 @@ It does not load Crystal footage, Wav2Lip, or the Crystal demo filenames.
 
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import json
 import os
@@ -376,16 +375,44 @@ def render_studio_job(
     return summary
 
 
+def _lock_cache_file(handle) -> None:
+    if os.name == "nt":
+        import msvcrt
+
+        handle.seek(0)
+        if handle.read(1) == "":
+            handle.write("0")
+            handle.flush()
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+        return
+    import fcntl
+
+    fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+
+
+def _unlock_cache_file(handle) -> None:
+    if os.name == "nt":
+        import msvcrt
+
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        return
+    import fcntl
+
+    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
 @contextmanager
 def _cache_lock(cached: Path) -> Iterator[None]:
     cached.parent.mkdir(parents=True, exist_ok=True)
     lock_path = cached.with_name("commercial.lock")
     with lock_path.open("a+") as handle:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        _lock_cache_file(handle)
         try:
             yield
         finally:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            _unlock_cache_file(handle)
 
 
 def _publish_cache(source: Path, cached: Path) -> None:
