@@ -149,6 +149,61 @@ def test_uncleared_asset_and_other_tenant_are_rejected(tmp_path, monkeypatch):
         pass
 
 
+def test_voice_config_changes_the_cache_key_and_wrong_piper_is_rejected(tmp_path, monkeypatch):
+    from commercial.production import studio_job
+
+    _seed(tmp_path, monkeypatch)
+    model = tmp_path / "voice-model.onnx"
+    model.write_bytes(b"onnx-bytes")
+    config = tmp_path / "voice-model.onnx.json"
+    config.write_text('{"audio":{"sample_rate":22050}}\n', encoding="utf-8")
+    write_asset(
+        {
+            "tenant_id": "tenant-a",
+            "kind": "voice",
+            "id": "voice-model",
+            "rights": "test-fixture",
+            "owner_approval": True,
+            "source": "local-test-fixture",
+            "license": "test-only",
+        },
+        model,
+    )
+    payload = _job("tenant-a", "presenter-red", "Meet AMICOR.", "ledger-card")
+    payload["voice_id"] = "voice-model"
+    first = validate_studio_job(payload)
+    first_key = studio_job._cache_key(first)
+    registered_config = Path(first["records"]["voice"]["path"]).with_suffix(".onnx.json")
+    registered_config.write_text('{"audio":{"sample_rate":16000}}\n', encoding="utf-8")
+    try:
+        validate_studio_job(payload)
+        raise AssertionError("changed voice config was accepted without re-registration")
+    except Exception as exc:
+        assert "config hash" in str(exc)
+    config.write_text('{"audio":{"sample_rate":16000}}\n', encoding="utf-8")
+    write_asset(
+        {
+            "tenant_id": "tenant-a",
+            "kind": "voice",
+            "id": "voice-model",
+            "rights": "test-fixture",
+            "owner_approval": True,
+            "source": "local-test-fixture",
+            "license": "test-only",
+        },
+        model,
+    )
+    second = validate_studio_job(payload)
+    assert studio_job._cache_key(second) != first_key
+    monkeypatch.setattr("commercial.production.narration.piper_command", lambda: ["piper"])
+    monkeypatch.setattr("commercial.production.narration.piper_version", lambda: "piper 1.8.0")
+    try:
+        studio_job._synthesize_registered_voice(second, "Meet AMICOR.", tmp_path / "out.wav")
+        raise AssertionError("registered voice synthesized with the wrong Piper version")
+    except ProductionError as exc:
+        assert "1.9.2" in str(exc)
+
+
 def test_crystal_demo_still_rejects_other_presenters():
     try:
         validate_job_spec(
@@ -278,6 +333,8 @@ def test_signed_in_studio_production_api_uses_registered_assets(tmp_path, monkey
     assert rendered.status_code == 200, rendered.text
     body = rendered.json()
     assert body["render_mode"] == "studio_production"
+    assert body["execution"] == "independent_worker"
+    assert body["worker_job_id"]
     assert body["crystal_footage_used"] is False
     assert body["commercial_complete"] is False
     assert body["paid_provider_charges"] is False

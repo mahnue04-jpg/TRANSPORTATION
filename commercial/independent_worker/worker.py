@@ -1,10 +1,12 @@
-"""Outbound worker. Polls the localhost controller and writes synthetic fixtures only."""
+"""Outbound worker. Polls the localhost controller and renders claimed jobs."""
 
 from __future__ import annotations
 
 import hashlib
 import json
+import os
 import threading
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -244,3 +246,32 @@ def process_once(base_url: str, token: str, store: JobStore, worker_id: str = "w
         payload={"job_id": job["job_id"], "status": "complete", "artifact_sha256": digest, "attempts": job.get("attempts")},
         worker_id=worker_id,
     )
+
+
+def run_loop(
+    base_url: str,
+    token: str,
+    store: JobStore,
+    worker_id: str = "worker-1",
+    *,
+    idle_exit_seconds: float | None = None,
+) -> None:
+    idle_started: float | None = None
+    while True:
+        finished = process_once(base_url, token, store, worker_id)
+        if finished is None:
+            if idle_exit_seconds is not None:
+                if idle_started is None:
+                    idle_started = time.monotonic()
+                elif time.monotonic() - idle_started >= idle_exit_seconds:
+                    return
+            time.sleep(0.2)
+            continue
+        idle_started = None
+
+
+if __name__ == "__main__":
+    from commercial.independent_worker.store import env_token
+
+    root = Path(os.environ["INDEPENDENT_WORKER_ROOT"])
+    run_loop(os.environ["INDEPENDENT_WORKER_URL"], env_token(), JobStore(root), os.environ.get("INDEPENDENT_WORKER_ID", "worker-1"))

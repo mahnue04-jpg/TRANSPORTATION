@@ -4271,8 +4271,9 @@ class CreativeStudioService(ShortDramaMixin):
         repo = Path(__file__).resolve().parents[5]
         if str(repo) not in sys.path:
             sys.path.insert(0, str(repo))
+        from commercial.independent_worker.customer_dispatch import DispatchError, execute_studio_production
         from commercial.production.engine import ProductionError
-        from commercial.production.studio_job import render_studio_job, studio_job_blockers
+        from commercial.production.studio_job import studio_job_blockers
 
         project = self._project_or_404(owner_id, project_id)
         script = str(payload.get("script") or "").strip() or self._customer_script_text(owner_id, project_id)
@@ -4282,7 +4283,7 @@ class CreativeStudioService(ShortDramaMixin):
         job_payload = {
             "tenant_id": str(organization_id or owner_id),
             "project_id": project_id,
-            "duration_seconds": int(payload.get("duration_seconds") or 30),
+            "duration_seconds": int(payload.get("duration_seconds") or getattr(project, "duration_target", 30) or 30),
             "presenter_id": payload.get("presenter_id"),
             "voice_id": payload.get("voice_id"),
             "environment_id": payload.get("environment_id"),
@@ -4299,10 +4300,14 @@ class CreativeStudioService(ShortDramaMixin):
         output_dir.mkdir(parents=True, exist_ok=True)
         job = self._start_job(owner_id, project_id, "studio_production")
         try:
-            produced = render_studio_job(job_payload, output_dir / f"studio-{job.id}")
+            produced = execute_studio_production(
+                job_payload,
+                tenant_id=str(job_payload["tenant_id"]),
+                idempotency_key=str(job.id),
+            )
             token = new_id("studio").split("_", 1)[-1]
             output_path = output_dir / f"studio-production-{token}.mp4"
-            output_path.write_bytes(Path(produced["commercial"]).read_bytes())
+            output_path.write_bytes(produced["artifact"])
             public_url = public_prefix + "/" + output_path.name
             video_asset = self._save_text_asset(
                 owner_id=owner_id,
@@ -4321,6 +4326,8 @@ class CreativeStudioService(ShortDramaMixin):
                     "product_ids": produced["product_ids"],
                     "cache_hit": produced["cache_hit"],
                     "timings": produced["timings"],
+                    "execution": produced["execution"],
+                    "worker_job_id": produced["worker_job_id"],
                     "crystal_footage_used": False,
                     "preview_only": True,
                     "commercial_complete": False,
@@ -4340,6 +4347,8 @@ class CreativeStudioService(ShortDramaMixin):
             self._finish_job(job, status="ERROR", message=str(exc)[:500], asset_ids=[], provider="studio_production")
             if isinstance(exc, CreativeStudioError):
                 raise
+            if isinstance(exc, (DispatchError, ProductionError)):
+                raise CreativeStudioError("STUDIO_PRODUCTION_FAILED", str(exc)[:500], http_status=422) from exc
             raise CreativeStudioError("STUDIO_PRODUCTION_FAILED", str(exc)[:500], http_status=422) from exc
         return {
             "job": job.as_dict(),
@@ -4354,6 +4363,8 @@ class CreativeStudioService(ShortDramaMixin):
             "cache_hit": produced["cache_hit"],
             "timings": produced["timings"],
             "validation": produced["validation"],
+            "execution": produced["execution"],
+            "worker_job_id": produced["worker_job_id"],
         }
 
     def _render_existing_asset_commercial(

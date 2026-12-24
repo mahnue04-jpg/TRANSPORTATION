@@ -87,14 +87,17 @@ def write_asset(record: dict[str, Any], media: Path) -> dict[str, Any]:
     target = folder / media.name
     target.write_bytes(media.read_bytes())
     companion = media.with_suffix(media.suffix + ".json")
+    config_sha256 = ""
     if companion.is_file():
         (folder / companion.name).write_bytes(companion.read_bytes())
+        config_sha256 = sha256_file(folder / companion.name)
     saved = {
         "id": asset_id,
         "tenant_id": tenant_id,
         "kind": kind,
         "media": target.name,
         "sha256": sha256_file(target),
+        "config_sha256": config_sha256,
         "rights": str(record.get("rights") or "").strip(),
         "owner_approval": record.get("owner_approval") is True,
         "source": str(record.get("source") or "").strip(),
@@ -119,6 +122,11 @@ def load_asset(tenant_id: str, kind: str, asset_id: str) -> dict[str, Any]:
         raise RegistryError(f"{kind} media is missing")
     if sha256_file(media) != record.get("sha256"):
         raise RegistryError(f"{kind} media hash does not match the registry")
+    companion = media.with_suffix(media.suffix + ".json")
+    expected_config = str(record.get("config_sha256") or "")
+    if expected_config:
+        if not companion.is_file() or sha256_file(companion) != expected_config:
+            raise RegistryError(f"{kind} config hash does not match the registry")
     record["path"] = str(media)
     return record
 

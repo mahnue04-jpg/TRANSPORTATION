@@ -124,6 +124,7 @@ def _cache_key(spec: dict[str, Any]) -> str:
         "assets": {
             "presenter": spec["records"]["presenter"]["sha256"],
             "voice": spec["records"]["voice"]["sha256"],
+            "voice_config": str(spec["records"]["voice"].get("config_sha256") or "") or _voice_config_hash(spec["records"]["voice"]),
             "environment": spec["records"]["environment"]["sha256"],
             "products": [item["sha256"] for item in spec["records"]["products"]],
         },
@@ -137,10 +138,18 @@ def _tone_voice(text: str, dest: Path, **_kwargs: Any) -> dict[str, Any]:
     return {"duration_seconds": 0.45, "spoken": text}
 
 
+def _voice_config_hash(record: dict[str, Any]) -> str:
+    voice_path = Path(record["path"])
+    for config in (voice_path.with_suffix(".onnx.json"), voice_path.with_name(voice_path.name + ".json")):
+        if config.is_file():
+            return hashlib.sha256(config.read_bytes()).hexdigest()
+    return ""
+
+
 def _synthesize_registered_voice(spec: dict[str, Any], spoken: str, dest: Path) -> dict[str, Any]:
     import subprocess
 
-    from commercial.production.narration import length_scale, normalize_rate, piper_command, wav_duration
+    from commercial.production.narration import length_scale, normalize_rate, piper_command, piper_version, wav_duration
     from commercial.production.tools import ensure_tool_path
 
     voice_path = Path(spec["records"]["voice"]["path"])
@@ -154,6 +163,8 @@ def _synthesize_registered_voice(spec: dict[str, Any], spoken: str, dest: Path) 
     command = piper_command()
     if command is None:
         raise ProductionError("Piper is not installed for the registered voice")
+    if "1.9.2" not in piper_version():
+        raise ProductionError("Installed Piper is not version 1.9.2")
     ensure_tool_path()
     dest.parent.mkdir(parents=True, exist_ok=True)
     raw = dest.with_suffix(".piper.wav")
@@ -284,27 +295,45 @@ def render_studio_job(
     mix_narration(lines, voice_dir, mixed, float(spec["duration_seconds"]))
     lap("mix")
 
-    environment = Image.open(spec["records"]["environment"]["path"]).convert("RGB")
-    presenter_path = Path(spec["records"]["presenter"]["path"])
-    decoder: PresenterVideo | None = None
     width, height = spec["size"]
+    with Image.open(spec["records"]["environment"]["path"]) as environment_source:
+        environment = environment_source.convert("RGB").resize((width, height), Image.Resampling.LANCZOS)
+    presenter_path = Path(spec["records"]["presenter"]["path"])
+    still_presenter = None
+    if presenter_path.suffix.lower() in STILL_SUFFIXES:
+        with Image.open(presenter_path) as presenter_source:
+            still_presenter = presenter_source.convert("RGBA")
+            still_presenter.thumbnail((int(width * 0.42), int(height * 0.46)), Image.Resampling.LANCZOS)
+    product_cache: dict[str, Image.Image] = {}
+    decoder: PresenterVideo | None = None
     frame_count = max(1, int(round(float(spec["duration_seconds"]) * int(spec["fps"]))))
     caption_font = font(22)
+
+    def product_image(path: str) -> Image.Image:
+        cached = product_cache.get(path)
+        if cached is None:
+            with Image.open(path) as product_source:
+                cached = product_source.convert("RGB")
+                cached.thumbnail((int(width * 0.86), int(height * 0.28)), Image.Resampling.LANCZOS)
+            product_cache[path] = cached
+        return cached
 
     def frames():
         nonlocal decoder
         for index in range(frame_count):
             moment = index / float(spec["fps"])
-            frame = environment.resize((width, height), Image.Resampling.LANCZOS)
+            frame = environment.copy()
             active = lines[0]
             for line in lines:
                 if line["start"] <= moment:
                     active = line
-            product = Image.open(active["product_path"]).convert("RGB")
-            product.thumbnail((int(width * 0.86), int(height * 0.28)), Image.Resampling.LANCZOS)
+            product = product_image(active["product_path"])
             frame.paste(product, ((width - product.size[0]) // 2, int(height * 0.04)))
-            presenter, decoder = _presenter_frame(presenter_path, moment, decoder)
-            presenter.thumbnail((int(width * 0.42), int(height * 0.46)), Image.Resampling.LANCZOS)
+            if still_presenter is not None:
+                presenter = still_presenter
+            else:
+                presenter, decoder = _presenter_frame(presenter_path, moment, decoder)
+                presenter.thumbnail((int(width * 0.42), int(height * 0.46)), Image.Resampling.LANCZOS)
             frame.paste(presenter, ((width - presenter.size[0]) // 2, int(height * 0.42)), presenter if presenter.mode == "RGBA" else None)
             draw = ImageDraw.Draw(frame)
             draw.rectangle((16, height - 78, width - 16, height - 18), fill=(12, 18, 28))
