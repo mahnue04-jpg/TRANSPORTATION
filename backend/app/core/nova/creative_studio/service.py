@@ -3638,18 +3638,24 @@ class CreativeStudioService(ShortDramaMixin):
             and str(asset.content or "").strip()
         ]
         latest = None
+        selected = [
+            asset
+            for asset in presenter_scripts
+            if (asset.metadata or {}).get("selected_for_production") is True
+        ]
+        if selected:
+            latest = selected[-1]
         approved_id = str((project.metadata or {}).get("approved_presenter_script_asset_id") or "").strip()
-        if approved_id:
+        if latest is None and approved_id:
             latest = next((asset for asset in presenter_scripts if asset.id == approved_id), None)
         if latest is None:
-            selected = [
+            approved = [
                 asset
                 for asset in presenter_scripts
-                if (asset.metadata or {}).get("selected_for_production") is True
-                or (asset.metadata or {}).get("owner_approved") is True
+                if (asset.metadata or {}).get("owner_approved") is True
             ]
-            if selected:
-                latest = selected[-1]
+            if approved:
+                latest = approved[-1]
         if latest is None and presenter_scripts:
             latest = presenter_scripts[-1]
         return latest
@@ -3678,32 +3684,8 @@ class CreativeStudioService(ShortDramaMixin):
         """
         from app.core.nova.creative_studio.walking_presenter import script_from_scenes
 
-        assets = self.store.list_assets(project_id, owner_id)
-        project = self._project_or_404(owner_id, project_id)
-        presenter_scripts = [
-            asset
-            for asset in assets
-            if asset.kind == "presenter_script"
-            and str(asset.status or "").upper() == "GENERATED"
-            and str(asset.content or "").strip()
-        ]
-        # Prefer explicitly selected/approved script, else latest GENERATED.
-        latest = None
-        approved_id = str((project.metadata or {}).get("approved_presenter_script_asset_id") or "").strip()
-        if approved_id:
-            latest = next((asset for asset in presenter_scripts if asset.id == approved_id), None)
-        if latest is None:
-            selected = [
-                asset
-                for asset in presenter_scripts
-                if (asset.metadata or {}).get("selected_for_production") is True
-                or (asset.metadata or {}).get("owner_approved") is True
-            ]
-            if selected:
-                latest = selected[-1]
-        if latest is None and presenter_scripts:
-            # list_assets is created_at ascending — last entry is the latest saved script.
-            latest = presenter_scripts[-1]
+        # A script the customer just saved for production wins over an older approved copy.
+        latest = self._selected_presenter_script(owner_id, project_id)
         if latest is not None:
             text = _ensure_complete_spoken_sentences(str(latest.content or "").strip())
             storyboard_text = ""
@@ -3984,7 +3966,10 @@ class CreativeStudioService(ShortDramaMixin):
         token = new_id(f"promo{seconds}").split("_", 1)[-1]
         output_path = output_dir / f"nova-walk-commercial-{seconds}s-{token}.mp4"
         presenter_image = self._resolve_genova_presenter_image(owner_id, project_id)
-        job = self._start_job(owner_id, project_id, f"walking_commercial_{seconds}s")
+        if job is None:
+            job = self._start_job(owner_id, project_id, f"walking_commercial_{seconds}s")
+        else:
+            self._progress_job(job, progress=0.05, message="Starting the local commercial render.")
         try:
             # Pass explicit script so TTS/captions/metadata share one approved source.
             # Scenes remain for storyboard presence checks only when presenter_script wins.

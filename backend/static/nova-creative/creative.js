@@ -1717,13 +1717,30 @@
           previewEl.textContent = "";
         }
         var downloadUrl = (polled && polled.download_url) || (rendered && rendered.download_url);
-        if (downloadUrl) {
-          previewEl.innerHTML += " <a class=\"button\" href=\"" + escapeHtml(downloadUrl) + "\">Download commercial MP4</a>";
+        var finished = polled && polled.job && polled.job.status === "GENERATED";
+        if (downloadUrl && finished) {
+          previewEl.innerHTML += " <button type=\"button\" class=\"secondary\" id=\"studio-commercial-download\">Download commercial MP4</button>";
+          var downloadButton = $("studio-commercial-download");
+          if (downloadButton) {
+            downloadButton.addEventListener("click", async function () {
+              downloadButton.disabled = true;
+              try {
+                var saved = await downloadProtectedAsset(downloadUrl, "amicor-studio-commercial.mp4");
+                showBanner("Downloaded " + saved.fileName + " (" + saved.mime + ").", true);
+              } catch (err) {
+                showBanner(err.message || "Download failed.", false);
+              } finally {
+                downloadButton.disabled = false;
+              }
+            });
+          }
         }
       }
       var status = polled && polled.job && polled.job.status;
       if (status === "ERROR") {
         showBanner("Render failed: " + (polled.job.message || "Unknown error."), false);
+      } else if (status !== "GENERATED") {
+        showBanner("The commercial is still rendering. The job is " + (status || "unfinished") + ". Check the project again shortly.", false);
       } else {
         var complete = rendered && rendered.commercial_complete === true;
         showBanner(

@@ -1152,7 +1152,11 @@ def save_presenter_script(
             title="Talking presenter script",
             content=payload.script,
             status="GENERATED",
-            metadata={"presenter_style": payload.presenter_style, "talking_presenter": True},
+            metadata={
+                "presenter_style": payload.presenter_style,
+                "talking_presenter": True,
+                "selected_for_production": True,
+            },
             url=None,
         )
         return {"status": "GENERATED", "message": "Presenter script saved for the next demo video.", "asset": asset.as_dict()}
