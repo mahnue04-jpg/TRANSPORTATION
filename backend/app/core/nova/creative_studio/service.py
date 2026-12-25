@@ -5214,9 +5214,11 @@ class CreativeStudioService(ShortDramaMixin):
                 vocal_mode = str(meta.get("vocal_mode") or "none")
                 lyrics = " ".join(str(meta.get("lyrics") or "").split())
                 mix_source = score_wav
+                isolated_vocal = None
                 if vocal_mode == "synthesis" and lyrics:
                     lyric_mp3 = root / f"{owner_id}-{project_id}-{job_id}-lyrics.mp3"
                     narration = synthesize_cartoon_narration(lyrics[:400], lyric_mp3, voice="en-US-JennyNeural")
+                    isolated_vocal = Path(narration["wav_path"])
                     mixed = root / f"{owner_id}-{project_id}-{job_id}-vocal-mix.wav"
                     mix_narration_with_ducked_bed(
                         narration_wav=Path(narration["wav_path"]),
@@ -5236,9 +5238,11 @@ class CreativeStudioService(ShortDramaMixin):
                         expect_suffixes={".wav", ".mp3", ".m4a"},
                         max_bytes=12 * 1024 * 1024,
                     )
+                    isolated_vocal = root / f"{owner_id}-{project_id}-{job_id}-isolated-vocal.wav"
+                    pad_wav_to_seconds(vocal_path, isolated_vocal, float(duration))
                     mixed = root / f"{owner_id}-{project_id}-{job_id}-vocal-mix.wav"
                     mix_narration_with_ducked_bed(
-                        narration_wav=vocal_path,
+                        narration_wav=isolated_vocal,
                         output_wav=mixed,
                         bed_wav=score_wav,
                         bed_source="user_supplied",
@@ -5323,6 +5327,8 @@ class CreativeStudioService(ShortDramaMixin):
                 narration_wav = score_wav
 
             if mode == "music_video":
+                if narration_wav != score_wav and isolated_vocal is None:
+                    isolated_vocal = narration_wav
                 if narration_wav != score_wav and narration_wav.is_file():
                     mixed = root / f"{owner_id}-{project_id}-{job_id}-music-mix.wav"
                     mix_narration_with_ducked_bed(
@@ -5359,6 +5365,7 @@ class CreativeStudioService(ShortDramaMixin):
                 characters=characters,
                 title=titles.get(mode, ""),
                 generation_class=classes.get(mode, "talking_cartoon_2d"),
+                vocal_wav=isolated_vocal if mode == "music_video" else None,
             )
         except (TalkingCartoonError, SoundtrackError) as exc:
             output.unlink(missing_ok=True)
