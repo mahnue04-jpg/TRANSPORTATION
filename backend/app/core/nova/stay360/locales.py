@@ -90,6 +90,16 @@ _EN: dict[str, str] = {
     "parking.assigned": "Assigned",
     "parking.occupied": "Occupied",
     "parking.released": "Released",
+    "priority.title": "Housekeeping room-ready priority",
+    "priority.notice": "Delayed arrivals are ranked ahead of other rooms that are not ready. This board does not change housekeeping by itself.",
+    "priority.empty": "No room is waiting on housekeeping priority.",
+    "priority.reason.delayed_arrival": "Delayed arrival",
+    "priority.reason.arrival_eta": "Arrival time",
+    "priority.reason.room_blocked": "Room blocked",
+    "preview.unavailable": "Assignment unavailable",
+    "table.rank": "Rank",
+    "table.eta": "ETA",
+    "table.reason": "Reason",
 }
 
 _ES: dict[str, str] = {
@@ -154,6 +164,16 @@ _ES: dict[str, str] = {
     "parking.assigned": "Asignado",
     "parking.occupied": "Ocupado",
     "parking.released": "Liberado",
+    "priority.title": "Prioridad de habitación lista",
+    "priority.notice": "Las llegadas retrasadas se ordenan antes que otras habitaciones que no están listas. Este tablero no cambia la limpieza por sí solo.",
+    "priority.empty": "Ninguna habitación espera prioridad de limpieza.",
+    "priority.reason.delayed_arrival": "Llegada retrasada",
+    "priority.reason.arrival_eta": "Hora de llegada",
+    "priority.reason.room_blocked": "Habitación bloqueada",
+    "preview.unavailable": "Asignación no disponible",
+    "table.rank": "Rango",
+    "table.eta": "ETA",
+    "table.reason": "Motivo",
 }
 
 _FR: dict[str, str] = {
@@ -218,6 +238,16 @@ _FR: dict[str, str] = {
     "parking.assigned": "Affectée",
     "parking.occupied": "Occupée",
     "parking.released": "Libérée",
+    "priority.title": "Priorité de chambre prête",
+    "priority.notice": "Les arrivées retardées passent avant les autres chambres qui ne sont pas prêtes. Ce tableau ne modifie pas le housekeeping à lui seul.",
+    "priority.empty": "Aucune chambre n'attend une priorité de housekeeping.",
+    "priority.reason.delayed_arrival": "Arrivée retardée",
+    "priority.reason.arrival_eta": "Heure d'arrivée",
+    "priority.reason.room_blocked": "Chambre bloquée",
+    "preview.unavailable": "Affectation indisponible",
+    "table.rank": "Rang",
+    "table.eta": "ETA",
+    "table.reason": "Motif",
 }
 
 CATALOGS: dict[str, dict[str, str]] = {"en": _EN, "es": _ES, "fr": _FR}

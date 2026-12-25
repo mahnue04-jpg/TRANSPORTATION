@@ -21,10 +21,12 @@ from .constants import (
     DOCUMENT_TITLE,
     FIXTURE_DATE,
     FIXTURE_TIMEZONE,
+    ARRIVAL_PRIORITY_FLAG,
     NOT_IMPLEMENTED,
     PRODUCT_NAME,
     SLICE_ID,
     SUPPORTED_LOCALES,
+    arrival_priority_enabled,
 )
 from .errors import Stay360Error
 from .locales import catalog, locale_keys
@@ -138,6 +140,8 @@ def stay360_meta(response: Response) -> MetaResponse:
         supported_locales=list(SUPPORTED_LOCALES),
         not_implemented=list(NOT_IMPLEMENTED),
         blueprint_note=BLUEPRINT_NOTE,
+        arrival_priority_enabled=arrival_priority_enabled(),
+        arrival_priority_flag=ARRIVAL_PRIORITY_FLAG,
     )
     return _call(lambda: payload, response)
 

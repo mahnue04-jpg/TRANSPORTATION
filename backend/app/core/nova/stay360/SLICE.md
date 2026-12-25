@@ -2,7 +2,7 @@
 
 Descriptor: Intelligent Hospitality Operations.
 
-Slice id: `guest-prearrival-room-readiness`.
+Slice id: `arrival-priority-room-parking-preview`.
 
 This package is an isolated synthetic slice. It does not rename other products, call paid providers, capture payment, or issue door access.
 
@@ -37,9 +37,19 @@ This package is an isolated synthetic slice. It does not rename other products, 
 
 ## Blueprint gap
 
-The product title is AMICOR Nova Stay360. The source document title is Hospitality & Travel Master Blueprint version 1.1 (26 sections) and that document is not in the repo. Those titles are different. The parking stall assignment is included. Sections not implemented: concierge, guest services, inventory safeguards, family/events, marketing, itinerary.
+The product title is AMICOR Nova Stay360. The source document title is Hospitality & Travel Master Blueprint version 1.1 (26 sections) and that document is not in the repo. Those titles are different. The parking stall assignment is included. Sections not implemented: concierge, guest services, inventory safeguards, family/events, marketing, itinerary. Arrival-delay housekeeping priority and the assigned-room and parking preview stay behind STAY360_ARRIVAL_PRIORITY, which defaults off.
 
 Section-by-section coverage is in `BLUEPRINT_COVERAGE.md`. The page title is `AMICOR Nova Stay360 — Intelligent Hospitality Operations`. The blueprint title is a separate citation and is not the product title.
+
+## Arrival priority and assignment preview
+
+`STAY360_ARRIVAL_PRIORITY` defaults off. While it is off, the earlier guest, room, housekeeping, check-in, and parking contracts stay in place, and the dashboard returns an empty priority list.
+
+When the flag is on:
+
+- A mock arrival refresh can move a fixture from scheduled or en route to delayed, and the staff dashboard ranks rooms that are not ready. Delayed arrivals come before other not-ready rooms, then earlier ETA.
+- An eligible guest mobile check-in returns the assigned room and stall preview. The preview never includes a plate number, gate code, barrier command, or payment.
+- A released, missing, duplicated, or unknown stall assignment fails closed. An unknown room status fails closed. A cross-hotel reference still looks like an unknown reference.
 
 ## Fixture clock
 

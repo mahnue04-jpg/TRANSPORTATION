@@ -96,6 +96,9 @@ function boot(fetchImpl) {
     "parking-form",
     "stall-code",
     "parking-status",
+    "priority-panel",
+    "priority",
+    "priority-empty",
   ].forEach((id) => {
     nodes[id] = createNode(id);
   });
@@ -271,4 +274,36 @@ test("a failed dashboard load removes the previous hotel from the screen", async
   assert.equal(ui.nodes["hotel-name"].textContent, "\u2014");
   assert.equal(ui.nodes["session-status"].textContent, "This role cannot open that Stay360 action.");
   assert.equal(ui.requests.filter((call) => call.url === "/api/nova/stay360/dashboard").at(-1).options.headers.Authorization, "Bearer cedar-token");
+});
+
+test("priority board stays hidden until the dashboard flag is on", async () => {
+  const ui = boot((url) => {
+    if (String(url).includes("/locales/")) {
+      return localeResponse();
+    }
+    if (String(url).includes("/dashboard")) {
+      return jsonResponse(200, Object.assign({}, harborBoard, {
+        arrival_priority_enabled: true,
+        housekeeping_priority: [{
+          rank: 1,
+          room_number: "214",
+          reservation_reference: "STAY-HLI-1001",
+          guest_label: "A. Lane",
+          arrival_status: "delayed",
+          eta_local: "16:50",
+          room_readiness: "not_ready",
+          priority_reason: "delayed_arrival",
+        }],
+      }));
+    }
+    return jsonResponse(200, { stalls: [] });
+  });
+  await flush();
+  assert.equal(ui.nodes["priority-panel"].hidden, true);
+  ui.nodes.token.value = "harbor-token";
+  ui.nodes["load-dashboard"].listeners.click();
+  await flush();
+  assert.equal(ui.nodes["priority-panel"].hidden, false);
+  assert.ok(texts(ui.nodes.priority).includes("A. Lane"));
+  assert.ok(texts(ui.nodes.priority).includes("delayed · 16:50"));
 });

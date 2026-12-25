@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+import os
+
 PRODUCT_NAME = "AMICOR Nova Stay360"
 DESCRIPTOR = "Intelligent Hospitality Operations"
 DOCUMENT_TITLE = f"{PRODUCT_NAME} — {DESCRIPTOR}"
-SLICE_ID = "guest-prearrival-room-readiness"
+SLICE_ID = "arrival-priority-room-parking-preview"
+
+# New arrival-priority and assignment-preview behavior stays off unless
+# STAY360_ARRIVAL_PRIORITY is explicitly enabled. Existing guest, room,
+# housekeeping, check-in, and parking routes keep their prior contracts.
+ARRIVAL_PRIORITY_FLAG = "STAY360_ARRIVAL_PRIORITY"
 
 FIXTURE_DATE = "2026-10-26"
 FIXTURE_TIMEZONE = "America/Chicago"
@@ -24,7 +31,9 @@ BLUEPRINT_NOTE = (
     "Those titles are different. The parking stall assignment is included. "
     "Sections not implemented: "
     "concierge, guest services, inventory safeguards, "
-    "family/events, marketing, itinerary."
+    "family/events, marketing, itinerary. "
+    "Arrival-delay housekeeping priority and the assigned-room and parking "
+    "preview stay behind STAY360_ARRIVAL_PRIORITY, which defaults off."
 )
 
 PARKING_STATUSES = ("assigned", "occupied", "released")
@@ -74,6 +83,12 @@ FORBIDDEN_PUBLIC_KEYS = frozenset(
 )
 
 ALLOWED_LIST_QUERY = frozenset({"reservation_reference"})
+
+def arrival_priority_enabled() -> bool:
+    """Return True only when the arrival-priority flag is explicitly enabled."""
+    raw = os.environ.get(ARRIVAL_PRIORITY_FLAG, "").strip().lower()
+    return raw in {"1", "true", "yes", "on"}
+
 
 HOUSEKEEPING_STATUSES = ("dirty", "in_progress", "inspected", "out_of_order")
 STAFF_TRANSITIONS = {

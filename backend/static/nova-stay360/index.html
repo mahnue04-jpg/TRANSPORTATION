@@ -88,6 +88,28 @@
       <dl id="lookup-result" class="result"></dl>
     </section>
 
+    <section class="panel" id="priority-panel" aria-labelledby="priority-title" hidden>
+      <h2 id="priority-title" data-i18n="priority.title">Housekeeping room-ready priority</h2>
+      <p class="notice" data-i18n="priority.notice">Delayed arrivals are ranked ahead of other rooms that are not ready. This board does not change housekeeping by itself.</p>
+      <p id="priority-empty" class="status" data-i18n="priority.empty">No room is waiting on housekeeping priority.</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th data-i18n="table.rank">Rank</th>
+              <th data-i18n="table.room">Room</th>
+              <th data-i18n="table.reference">Reference</th>
+              <th data-i18n="table.guest">Guest label</th>
+              <th data-i18n="table.eta">ETA</th>
+              <th data-i18n="table.readiness">Readiness</th>
+              <th data-i18n="table.reason">Reason</th>
+            </tr>
+          </thead>
+          <tbody id="priority"></tbody>
+        </table>
+      </div>
+    </section>
+
     <section class="panel" aria-labelledby="rooms-title">
       <h2 id="rooms-title" data-i18n="rooms.title">Housekeeping and room readiness</h2>
       <div class="table-wrap">

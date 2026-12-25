@@ -42,6 +42,38 @@ class RoomView(_Strict):
     guest_label: str
 
 
+class AssignmentPreview(_Strict):
+    reservation_reference: str
+    room_number: str | None
+    room_readiness: Readiness | None
+    room_assignment: Literal["assigned", "unavailable"]
+    stall_code: str | None
+    stall_status: Literal["assigned", "occupied", "released"] | None
+    stall_assignment: Literal[
+        "assigned",
+        "occupied",
+        "released",
+        "unassigned",
+        "ambiguous",
+        "unavailable",
+    ]
+    vehicle_label: str | None
+    gate_access: Literal["not_issued"]
+    payment_captured: Literal[False]
+
+
+class HousekeepingPriorityRow(_Strict):
+    rank: int
+    reservation_reference: str
+    guest_label: str
+    room_number: str
+    arrival_status: str
+    eta_local: str
+    housekeeping_status: HousekeepingStatus
+    room_readiness: Readiness
+    priority_reason: Literal["delayed_arrival", "arrival_eta", "room_blocked"]
+
+
 class DashboardCounts(_Strict):
     reservations: int
     arrivals_today: int
@@ -61,6 +93,9 @@ class DashboardResponse(_Strict):
     counts: DashboardCounts
     arrivals: list[ReservationView]
     rooms: list[RoomView]
+    arrival_priority_enabled: bool = False
+    housekeeping_priority: list[HousekeepingPriorityRow] = []
+    assignment_previews: list[AssignmentPreview] = []
 
 
 class ReservationListResponse(_Strict):
@@ -96,6 +131,7 @@ class MobileCheckInResult(_Strict):
     physical_access_control: Literal[False]
     payment_captured: Literal[False]
     confirmation_code: str
+    assignment_preview: AssignmentPreview | None = None
 
 
 class CheckInDenied(_Strict):
@@ -115,6 +151,7 @@ class GuestPrearrivalResponse(_Strict):
     physical_access_control: Literal[False]
     payment_captured: Literal[False]
     reservation: ReservationView
+    assignment_preview: AssignmentPreview | None = None
 
 
 class MetaResponse(_Strict):
@@ -136,6 +173,8 @@ class MetaResponse(_Strict):
     supported_locales: list[str]
     not_implemented: list[str]
     blueprint_note: str
+    arrival_priority_enabled: bool = False
+    arrival_priority_flag: str = "STAY360_ARRIVAL_PRIORITY"
 
 
 class ParkingAssignment(_Strict):

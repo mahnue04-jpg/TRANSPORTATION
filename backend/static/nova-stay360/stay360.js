@@ -47,8 +47,11 @@
     clearNode(document.getElementById("lookup-result"));
     clearNode(document.getElementById("checkin-result"));
     clearNode(document.getElementById("parking"));
+    clearNode(document.getElementById("priority"));
     document.getElementById("arrivals-empty").hidden = false;
     document.getElementById("parking-empty").hidden = false;
+    document.getElementById("priority-panel").hidden = true;
+    document.getElementById("priority-empty").hidden = false;
   }
 
   function setStatus(message) {
@@ -165,6 +168,46 @@
     });
   }
 
+  function renderPriority(dashboard) {
+    var panel = document.getElementById("priority-panel");
+    var body = document.getElementById("priority");
+    var empty = document.getElementById("priority-empty");
+    clearNode(body);
+    if (!dashboard.arrival_priority_enabled) {
+      panel.hidden = true;
+      empty.hidden = false;
+      return;
+    }
+    panel.hidden = false;
+    var rows = dashboard.housekeeping_priority || [];
+    empty.hidden = rows.length > 0;
+    rows.forEach(function (row) {
+      var tr = document.createElement("tr");
+      cell(tr, row.rank);
+      cell(tr, row.room_number);
+      cell(tr, row.reservation_reference);
+      cell(tr, row.guest_label);
+      cell(tr, row.arrival_status + " · " + row.eta_local);
+      cell(tr, row.room_readiness);
+      cell(tr, text("priority.reason." + row.priority_reason));
+      body.appendChild(tr);
+    });
+  }
+
+  function previewPairs(preview) {
+    if (!preview) {
+      return [];
+    }
+    return [
+      [text("table.room"), preview.room_assignment === "assigned" ? preview.room_number : text("preview.unavailable")],
+      [text("table.readiness"), preview.room_readiness || text("preview.unavailable")],
+      [text("table.stall"), preview.stall_code || text("preview.unavailable")],
+      [text("parking.title"), preview.stall_assignment],
+      [text("parking.no_gate"), preview.gate_access],
+      [text("checkin.no_payment"), String(preview.payment_captured)],
+    ];
+  }
+
   function renderParking(rows) {
     var body = document.getElementById("parking");
     clearNode(body);
@@ -191,6 +234,7 @@
     return request("/api/nova/stay360/dashboard").then(function (dashboard) {
       renderCounts(dashboard);
       renderArrivals(dashboard.arrivals || []);
+      renderPriority(dashboard);
       renderRooms(dashboard.rooms || []);
       setStatus(text("nav.dashboard"));
       return loadParking().catch(function (error) {
@@ -213,6 +257,7 @@
     });
   }
 
+  document.getElementById("priority-panel").hidden = true;
   var savedToken = window.sessionStorage.getItem("stay360.token") || "";
   if (savedToken) {
     document.getElementById("token").value = savedToken;
@@ -298,7 +343,7 @@
         [text("nav.checkin"), result.check_in_status],
         [text("checkin.no_door_access"), result.door_access],
         [text("checkin.no_payment"), String(result.payment_captured)],
-      ]);
+      ].concat(previewPairs(result.assignment_preview)));
       return loadDashboard();
     }).catch(function (error) {
       var denied = error.payload && error.payload.detail && error.payload.detail.result;
