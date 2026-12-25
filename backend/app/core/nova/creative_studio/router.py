@@ -1329,9 +1329,21 @@ def animate_presenter_still(
 
 def _run_still_image_video_background(owner_id: str, project_id: str, job_id: str) -> None:
     db = SessionLocal()
+    failed = False
     try:
         get_service(db).run_still_image_video(owner_id, project_id, job_id)
     except Exception:
+        failed = True
+        try:
+            db.rollback()
+        except Exception:
+            logger.exception("Still-image job rollback failed: job=%s", job_id)
+    finally:
+        db.close()
+    if not failed:
+        return
+    db = SessionLocal()
+    try:
         service = get_service(db)
         job = next((row for row in service.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
         if job is not None and job.status in {"QUEUED", "RUNNING"}:
@@ -1341,6 +1353,8 @@ def _run_still_image_video_background(owner_id: str, project_id: str, job_id: st
                 message="Still-image video failed before it finished.",
                 asset_ids=list(job.result_asset_ids or []),
             )
+    except Exception:
+        logger.exception("Still-image job could not be marked failed: job=%s", job_id)
     finally:
         db.close()
 

@@ -21,6 +21,9 @@
       }
       activeStillAssetId = null;
       activeStillJobId = null;
+      stillUiEpoch += 1;
+      stillPollToken += 1;
+      stillPollInFlight = false;
       var stillStatus = $("presenter-still-status");
       if (stillStatus) stillStatus.textContent = "No still image uploaded.";
       var stillPreview = $("presenter-still-preview");
@@ -1236,6 +1239,7 @@
     }
     var projectId = activeProjectId;
     var generation = typeof presenterUiGeneration === "undefined" ? 0 : presenterUiGeneration;
+    var stillEpoch = typeof stillUiEpoch === "undefined" ? 0 : stillUiEpoch;
     var detail = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId));
     if (activeProjectId !== projectId) return;
     if (typeof presenterUiGeneration !== "undefined" && generation !== presenterUiGeneration) return;
@@ -1247,7 +1251,7 @@
     if ($("project-duration") && project.duration_target) $("project-duration").value = String(project.duration_target);
     if (typeof fillPresenterFootageOptions === "function") fillPresenterFootageOptions(detail.assets || []);
     if (typeof restorePresenterJob === "function") restorePresenterJob(detail);
-    if (typeof restoreStillState === "function") restoreStillState(detail);
+    if (typeof restoreStillState === "function" && stillEpoch === stillUiEpoch) restoreStillState(detail);
     if ($("project-audience")) $("project-audience").value = project.audience || "";
     if ($("project-tone")) $("project-tone").value = project.tone || "";
     if ($("project-objective")) $("project-objective").value = project.objective || "";
@@ -2811,6 +2815,8 @@
   var activeStillAssetId = null;
   var activeStillJobId = null;
   var stillPollInFlight = false;
+  var stillPollToken = 0;
+  var stillUiEpoch = 0;
   var stillRestoreGeneration = 0;
 
   function clearStillPlayer() {
@@ -2837,17 +2843,13 @@
       return job && job.kind === "still_image_animation" && job.id;
     });
     var latestJob = null;
-    if (latestStill) {
-      for (var jobIndex = 0; jobIndex < jobs.length; jobIndex += 1) {
-        var candidate = jobs[jobIndex];
-        var binding = assets.find(function (row) {
-          return row && row.kind === "presenter_job_binding" && row.metadata && row.metadata.job_id === candidate.id;
-        });
-        if (binding && binding.metadata.still_asset_id === latestStill.id) {
-          latestJob = candidate;
-          break;
-        }
-      }
+    var runningJob = jobs.find(function (job) {
+      return job.status === "QUEUED" || job.status === "RUNNING";
+    }) || null;
+    if (runningJob) {
+      latestJob = runningJob;
+    } else if (jobs.length) {
+      latestJob = jobs[0];
     }
     activeStillAssetId = latestStill ? latestStill.id : null;
     activeStillJobId = latestJob ? latestJob.id : null;
@@ -2876,7 +2878,7 @@
       return;
     }
     if (latestJob.status === "QUEUED" || latestJob.status === "RUNNING") {
-      if (!stillPollInFlight) pollStillJob(projectId, latestJob.id);
+      pollStillJob(projectId, latestJob.id);
       return;
     }
     if (latestJob.status !== "GENERATED") {
@@ -2893,13 +2895,14 @@
   }
 
   async function pollStillJob(projectId, jobId) {
+    var token = ++stillPollToken;
     stillPollInFlight = true;
     var status = $("presenter-still-status");
     try {
       for (var attempt = 0; attempt < 90; attempt += 1) {
-        if (activeProjectId !== projectId || activeStillJobId !== jobId) return;
+        if (token !== stillPollToken || activeProjectId !== projectId || activeStillJobId !== jobId) return;
         var polled = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/jobs/" + encodeURIComponent(jobId));
-        if (activeProjectId !== projectId || activeStillJobId !== jobId) return;
+        if (token !== stillPollToken || activeProjectId !== projectId || activeStillJobId !== jobId) return;
         var current = (polled && polled.job) || {};
         if (status) status.textContent = (current.status || "RUNNING") + " · " + (current.message || "");
         if (current.status && current.status !== "QUEUED" && current.status !== "RUNNING") {
@@ -2908,7 +2911,7 @@
           } else {
             clearStillPlayer();
           }
-          if (activeProjectId !== projectId || activeStillJobId !== jobId) return;
+          if (token !== stillPollToken || activeProjectId !== projectId || activeStillJobId !== jobId) return;
           await refreshAssets();
           if (activeProjectId === projectId) showBanner(current.message || "Still-image video finished.", current.status === "GENERATED");
           return;
@@ -2921,7 +2924,7 @@
     } catch (err) {
       if (activeProjectId === projectId) showBanner(err.message || "Still-image video failed.", false);
     } finally {
-      stillPollInFlight = false;
+      if (token === stillPollToken) stillPollInFlight = false;
     }
   }
 
@@ -2980,6 +2983,7 @@
       try { uploaded = await res.json(); } catch (err) { uploaded = null; }
       if (!res.ok) throw new Error(detailText(uploaded, "Still upload failed. (" + res.status + ")"));
       if (activeProjectId !== projectId) return;
+      stillUiEpoch += 1;
       activeStillAssetId = uploaded.asset && uploaded.asset.id;
       var status = $("presenter-still-status");
       if (status) status.textContent = "Still authorized for this project. Still-image video has not been made.";
@@ -3010,6 +3014,7 @@
       });
       var jobId = started.job && started.job.id;
       if (activeProjectId !== projectId) return;
+      stillUiEpoch += 1;
       activeStillJobId = jobId;
       await pollStillJob(projectId, jobId);
     } catch (err) {

@@ -1247,6 +1247,48 @@ def test_second_still_job_is_rejected_while_one_is_running(monkeypatch, tmp_path
     assert first["job"]["status"] in {"QUEUED", "RUNNING"}
 
 
+def test_still_start_drops_the_job_that_loses_the_store_race(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        "app.core.nova.creative_studio.providers._creative_media_root_and_prefix",
+        lambda: (tmp_path, "/media/nova-creative"),
+    )
+    svc = _service()
+    project = svc.create_project(
+        "owner-still-race",
+        {"title": "Still race", "project_type": "promo_video", "platform": "YouTube", "duration_target": 15},
+    )
+    uploaded = svc.upload_presenter_still(
+        "owner-still-race",
+        project["id"],
+        data=_still_png(),
+        filename="owner-still.png",
+        authorized=True,
+    )
+    original = svc.store.list_jobs
+    calls = {"n": 0}
+
+    def list_jobs(project_id, owner_id):
+        rows = original(project_id, owner_id)
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return rows
+        winner = type("Winner", (), {})()
+        winner.id = "cjob_earlier_winner"
+        winner.kind = "still_image_animation"
+        winner.status = "RUNNING"
+        winner.created_at = "2026-01-01T00:00:00+00:00"
+        return [winner, *rows]
+
+    svc.store.list_jobs = list_jobs
+    try:
+        svc.start_still_image_video("owner-still-race", project["id"], still_asset_id=uploaded["asset"]["id"])
+    except Exception as exc:
+        assert "already running" in str(exc).lower() or "STILL_JOB_ACTIVE" in str(exc)
+    else:
+        raise AssertionError("the later still job must lose the store race")
+    assert not any(row.kind == "still_image_animation" for row in original(project["id"], "owner-still-race"))
+
+
 def test_late_still_cancel_removes_the_saved_video(monkeypatch, tmp_path):
     monkeypatch.setattr(
         "app.core.nova.creative_studio.providers._creative_media_root_and_prefix",

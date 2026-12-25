@@ -4789,6 +4789,19 @@ class CreativeStudioService(ShortDramaMixin):
                     http_status=409,
                 )
             job = self._start_job(owner_id, project_id, "still_image_animation")
+            winners = [
+                row
+                for row in self.store.list_jobs(project_id, owner_id)
+                if row.kind == "still_image_animation" and row.status in {"QUEUED", "RUNNING"}
+            ]
+            winners.sort(key=lambda row: (row.created_at or "", row.id))
+            if winners and winners[0].id != job.id:
+                self.store.delete_job(job.id, owner_id)
+                raise CreativeStudioError(
+                    "STILL_JOB_ACTIVE",
+                    "A still-image video is already running on this project. Cancel it or wait for it to finish.",
+                    http_status=409,
+                )
         binding = self._save_text_asset(
             owner_id=owner_id,
             project_id=project_id,
