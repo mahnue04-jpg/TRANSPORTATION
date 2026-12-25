@@ -4786,12 +4786,32 @@ class CreativeStudioService(ShortDramaMixin):
         job.result_asset_ids = [binding_asset.id]
         self.store.save_job(job, create=False)
         current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job.id), None)
-        if current is None or current.status not in {"QUEUED", "RUNNING"}:
-            raise CreativeStudioError(
-                "PRESENTER_JOB_ACTIVE",
-                "A presenter job is already running on this project. Cancel it or wait for it to finish.",
-                http_status=409,
+        if current is None:
+            other_active = next(
+                (
+                    row
+                    for row in self.store.list_jobs(project_id, owner_id)
+                    if row.kind == "presenter_commercial_10s" and row.status in {"QUEUED", "RUNNING"}
+                ),
+                None,
             )
+            if other_active is not None:
+                raise CreativeStudioError(
+                    "PRESENTER_JOB_ACTIVE",
+                    "A presenter job is already running on this project. Cancel it or wait for it to finish.",
+                    http_status=409,
+                )
+            raise CreativeStudioError(
+                "PRESENTER_JOB_MISSING",
+                "Presenter job is no longer available.",
+                http_status=404,
+            )
+        if current.status not in {"QUEUED", "RUNNING"}:
+            result = self.get_generation_job(owner_id, project_id, job.id)
+            result["binding"] = binding
+            result["message"] = current.message
+            return result
+        job = current
         blockers = []
         if footage is None or footage.kind != "video" or not footage.url:
             blockers.append(

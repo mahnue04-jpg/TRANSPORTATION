@@ -1117,13 +1117,24 @@ class PresenterCommercialJobIn(BaseModel):
     background: str = Field(default="bright_executive_office", max_length=80)
 
 
+def _presenter_job_is_recent(job) -> bool:
+    raw = str(getattr(job, "updated_at", "") or "")
+    try:
+        stamp = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    return (datetime.now(timezone.utc) - stamp).total_seconds() < 30
+
+
 def _recover_presenter_jobs(service, owner_id: str, project_id: str) -> None:
     """Close interrupted presenter renders. Do not start a new render from a GET."""
     with _presenter_lock:
         for job in service.store.list_jobs(project_id, owner_id):
             if job.kind != "presenter_commercial_10s" or job.status not in {"QUEUED", "RUNNING"}:
                 continue
-            if job.id in _presenter_workers:
+            if job.id in _presenter_workers or _presenter_job_is_recent(job):
                 continue
             current = next((row for row in service.store.list_jobs(project_id, owner_id) if row.id == job.id), None)
             if current is None or current.status not in {"QUEUED", "RUNNING"}:

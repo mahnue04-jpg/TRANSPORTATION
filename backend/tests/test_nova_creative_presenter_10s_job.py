@@ -479,10 +479,28 @@ def test_interrupted_presenter_job_is_marked_error():
     )
     job = svc._start_job("owner-10s", project["id"], "presenter_commercial_10s")
     svc._progress_job(job, progress=0.4, message="Rendering")
+    stale = next(row for row in svc.store.list_jobs(project["id"], "owner-10s") if row.id == job.id)
+    stale.updated_at = "2026-12-24T00:00:00+00:00"
+    svc.store.save_job(stale, create=False)
     _recover_presenter_jobs(svc, "owner-10s", project["id"])
     recovered = svc.get_generation_job("owner-10s", project["id"], job.id)
     assert recovered["job"]["status"] == "ERROR"
     assert recovered["media_generated"] is False
+
+
+def test_recent_presenter_job_is_not_marked_interrupted():
+    from app.core.nova.creative_studio.router import _recover_presenter_jobs
+
+    svc = _service()
+    project = svc.create_project(
+        "owner-10s",
+        {"title": "Presenter", "project_type": "promo_video", "duration_target": 10},
+    )
+    job = svc._start_job("owner-10s", project["id"], "presenter_commercial_10s")
+    svc._progress_job(job, progress=0.2, message="Rendering")
+    _recover_presenter_jobs(svc, "owner-10s", project["id"])
+    current = svc.get_generation_job("owner-10s", project["id"], job.id)
+    assert current["job"]["status"] == "RUNNING"
 
 
 def test_ten_second_job_script_is_separate_from_the_long_default():

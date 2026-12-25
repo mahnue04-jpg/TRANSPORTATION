@@ -2508,15 +2508,19 @@
   var presenterRestoreInFlight = false;
   async function restorePresenterJobMedia(job) {
     if (!activeProjectId || !job || !job.id || presenterRestoreInFlight) return;
+    var projectId = activeProjectId;
+    var jobId = job.id;
     presenterRestoreInFlight = true;
     try {
       var polled = (job.status === "QUEUED" || job.status === "RUNNING" || job.status === "UNKNOWN")
-        ? await pollStudioJob(activeProjectId, job.id, function (progress) {
+        ? await pollStudioJob(projectId, jobId, function (progress) {
+            if (activeProjectId !== projectId || activePresenterJobId !== jobId) return;
             var statusEl = $("presenter-job-status");
             var current = (progress && progress.job) || {};
             if (statusEl) statusEl.textContent = (current.status || "RUNNING") + " · " + (current.message || "Presenter job is running.");
           })
-        : await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/jobs/" + encodeURIComponent(job.id));
+        : await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/jobs/" + encodeURIComponent(jobId));
+      if (activeProjectId !== projectId || activePresenterJobId !== jobId) return;
       var statusEl = $("presenter-job-status");
       var current = (polled && polled.job) || job;
       if (statusEl) {
@@ -2525,7 +2529,7 @@
       }
       var preview = $("presenter-job-preview");
       if (preview && polled && polled.download_asset_id) {
-        var previewUrl = "/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/assets/" + encodeURIComponent(polled.download_asset_id) + "/file";
+        var previewUrl = "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/assets/" + encodeURIComponent(polled.download_asset_id) + "/file";
         var headers = {};
         var currentToken = token();
         if (currentToken) headers.Authorization = "Bearer " + currentToken;
@@ -2536,15 +2540,21 @@
         }
       }
     } catch (err) {
-      if (String(err.message || "").indexOf("404") !== -1 || String(err.message || "").toLowerCase().indexOf("not found") !== -1) {
+      var missing = String(err.message || "").indexOf("404") !== -1 || String(err.message || "").toLowerCase().indexOf("not found") !== -1;
+      if (missing && activeProjectId === projectId && activePresenterJobId === jobId) {
         activePresenterJobId = null;
-        try { sessionStorage.removeItem("novaPresenterJob:" + activeProjectId); } catch (ignore) { /* ignore */ }
-        if (typeof refreshAssets === "function") {
+        try { sessionStorage.removeItem("novaPresenterJob:" + projectId); } catch (ignore) { /* ignore */ }
+        try {
+          var detail = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId));
           presenterRestoreInFlight = false;
-          await refreshAssets();
-          return;
+          if (activeProjectId === projectId && typeof restorePresenterJob === "function") restorePresenterJob(detail);
+        } catch (reloadErr) {
+          var failedReload = $("presenter-job-status");
+          if (failedReload) failedReload.textContent = reloadErr.message || "Presenter job could not be restored.";
         }
+        return;
       }
+      if (activeProjectId !== projectId || (activePresenterJobId && activePresenterJobId !== jobId)) return;
       var failed = $("presenter-job-status");
       if (failed) failed.textContent = err.message || "Presenter job could not be restored.";
     } finally {
