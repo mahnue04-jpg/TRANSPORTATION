@@ -164,15 +164,79 @@ def probe_footage_duration(path: Path) -> float:
     return duration
 
 
-def probe_frame_timestamps(path: Path) -> list[float]:
-    """Return each video frame time. Do not infer timing from r_frame_rate."""
+def primary_video_stream_index(path: Path) -> int:
+    """Return the presenter video stream, skipping cover art when it is stored first."""
+    raw = subprocess.check_output(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=index,codec_type,nb_frames,width,height:stream_disposition=attached_pic",
+            "-of",
+            "json",
+            str(path),
+        ],
+        text=True,
+    )
+    candidates: list[tuple[int, int, int]] = []
+    for stream in json.loads(raw).get("streams") or []:
+        if stream.get("codec_type") != "video":
+            continue
+        disposition = stream.get("disposition") or {}
+        if disposition.get("attached_pic") in (1, "1", True):
+            continue
+        frames = int(stream.get("nb_frames") or 0)
+        area = int(stream.get("width") or 0) * int(stream.get("height") or 0)
+        candidates.append((frames, area, int(stream["index"])))
+    if not candidates:
+        raise PresenterRenderError("FOOTAGE_INVALID", "Presenter footage has no usable video stream.")
+    # Cover art can be the first video stream even when the attached-picture flag is missing.
+    candidates.sort(reverse=True)
+    chosen = candidates[0][2]
+    if candidates[0][0] <= 1 and len(candidates) > 1:
+        frames = _count_stream_frames(path, chosen)
+        if frames <= 1:
+            for _frames, _area, index in candidates[1:]:
+                if _count_stream_frames(path, index) > frames:
+                    chosen = index
+                    break
+    return chosen
+
+
+def _count_stream_frames(path: Path, stream_index: int) -> int:
     raw = subprocess.check_output(
         [
             "ffprobe",
             "-v",
             "error",
             "-select_streams",
-            "v:0",
+            str(stream_index),
+            "-count_frames",
+            "-show_entries",
+            "stream=nb_read_frames",
+            "-of",
+            "csv=p=0",
+            str(path),
+        ],
+        text=True,
+    )
+    try:
+        return int((raw.strip().splitlines() or ["0"])[0] or 0)
+    except ValueError:
+        return 0
+
+
+def probe_frame_timestamps(path: Path) -> list[float]:
+    """Return presenter frame times relative to the first frame. Do not use r_frame_rate."""
+    stream_index = primary_video_stream_index(path)
+    raw = subprocess.check_output(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-select_streams",
+            str(stream_index),
             "-show_entries",
             "frame=best_effort_timestamp_time",
             "-of",
@@ -189,7 +253,8 @@ def probe_frame_timestamps(path: Path) -> list[float]:
         stamps.append(float(value))
     if not stamps:
         raise PresenterRenderError("FOOTAGE_INVALID", "Presenter footage frame times could not be read.")
-    return stamps
+    origin = stamps[0]
+    return [stamp - origin for stamp in stamps]
 
 
 def nearest_frame_index(timestamps: list[float], stamp: float) -> int:
@@ -248,33 +313,41 @@ def _extract_source_frames(
     decoded_dir = dest_dir / "decoded"
     decoded_dir.mkdir(parents=True, exist_ok=True)
     select = "+".join(f"eq(n\\,{frame_index})" for frame_index in unique)
+    stream_index = primary_video_stream_index(footage)
     log_path = decoded_dir / "ffmpeg-select.log"
-    with log_path.open("wb") as log_handle:
-        process = subprocess.Popen(
-            [
-                "ffmpeg",
-                "-y",
-                "-i",
-                str(footage),
-                "-vf",
-                f"select='{select}'",
-                "-vsync",
-                "0",
-                str(decoded_dir / "sel-%04d.png"),
-            ],
-            stdout=subprocess.DEVNULL,
-            stderr=log_handle,
-        )
-        while process.poll() is None:
-            if cancelled and cancelled():
-                process.terminate()
-                try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                raise PresenterRenderError("CANCELLED", "Presenter job was cancelled.")
-            time.sleep(0.2)
-    if process.returncode != 0:
+    process: subprocess.Popen[bytes] | None = None
+    try:
+        with log_path.open("wb") as log_handle:
+            process = subprocess.Popen(
+                [
+                    "ffmpeg",
+                    "-y",
+                    "-i",
+                    str(footage),
+                    "-map",
+                    f"0:{stream_index}",
+                    "-vf",
+                    f"select='{select}'",
+                    "-vsync",
+                    "0",
+                    str(decoded_dir / "sel-%04d.png"),
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=log_handle,
+            )
+            while process.poll() is None:
+                if cancelled and cancelled():
+                    raise PresenterRenderError("CANCELLED", "Presenter job was cancelled.")
+                time.sleep(0.2)
+    finally:
+        if process is not None and process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+    if process is None or process.returncode != 0:
         detail = log_path.read_text(encoding="utf-8", errors="replace")[-400:]
         raise PresenterRenderError("FOOTAGE_INVALID", f"Presenter footage frames could not be decoded. {detail}".strip())
     decoded = sorted(decoded_dir.glob("sel-*.png"), key=lambda path: int(path.stem.split("-")[1]))

@@ -801,6 +801,123 @@ def test_selected_presenter_frames_stay_bounded(tmp_path):
     assert 1 <= len(written) <= FRAME_COUNT
 
 
+def test_frame_times_are_relative_to_a_nonzero_start(tmp_path):
+    import subprocess
+
+    from app.core.nova.creative_studio.presenter_job_renderer import (
+        nearest_frame_index,
+        probe_frame_timestamps,
+    )
+
+    clip = tmp_path / "offset.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=320x240:rate=10:duration=2",
+            "-vf",
+            "setpts=PTS+5/TB",
+            "-pix_fmt",
+            "yuv420p",
+            str(clip),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    timestamps = probe_frame_timestamps(clip)
+    assert timestamps[0] == 0
+    assert nearest_frame_index(timestamps, 0.0) == 0
+    assert abs(timestamps[nearest_frame_index(timestamps, 1.0)] - 1.0) <= 0.06
+
+
+def test_cover_art_first_webm_uses_the_presenter_stream(tmp_path):
+    import subprocess
+
+    from PIL import Image
+
+    from app.core.nova.creative_studio.presenter_job_renderer import (
+        primary_video_stream_index,
+        probe_frame_timestamps,
+    )
+
+    base = tmp_path / "base.mp4"
+    cover = tmp_path / "cover.jpg"
+    clip = tmp_path / "cover-first.webm"
+    subprocess.run(
+        ["ffmpeg", "-y", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=10:duration=2", "-pix_fmt", "yuv420p", str(base)],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=red:s=64x64:d=1", "-frames:v", "1", str(cover)],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-i",
+            str(cover),
+            "-i",
+            str(base),
+            "-map",
+            "0",
+            "-map",
+            "1",
+            "-c:v",
+            "libvpx",
+            "-disposition:v:0",
+            "attached_pic",
+            str(clip),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    assert primary_video_stream_index(clip) == 1
+    assert len(probe_frame_timestamps(clip)) > 1
+    extracted = tmp_path / "presenter.png"
+    subprocess.run(
+        ["ffmpeg", "-y", "-i", str(clip), "-map", f"0:{primary_video_stream_index(clip)}", "-frames:v", "1", str(extracted)],
+        check=True,
+        capture_output=True,
+    )
+    assert Image.open(extracted).size == (320, 240)
+
+
+def test_decode_stops_when_the_cancel_check_raises(tmp_path, monkeypatch):
+    import subprocess
+
+    from app.core.nova.creative_studio import presenter_job_renderer as renderer
+
+    started: list[subprocess.Popen] = []
+    real_popen = subprocess.Popen
+
+    def tracking_popen(*args, **kwargs):
+        process = real_popen(*args, **kwargs)
+        started.append(process)
+        return process
+
+    monkeypatch.setattr(renderer.subprocess, "Popen", tracking_popen)
+
+    def boom() -> bool:
+        if started:
+            raise RuntimeError("cancel check failed")
+        return False
+
+    try:
+        renderer._extract_source_frames(renderer.crystal_motion_path(), tmp_path / "source", cancelled=boom)
+    except RuntimeError as exc:
+        assert "cancel check failed" in str(exc)
+    else:
+        raise AssertionError("a failed cancel check must surface")
+    assert started
+    assert started[0].poll() is not None
+
+
 def test_unset_musetalk_root_is_not_reported_as_installed(monkeypatch):
     from app.core.nova.creative_studio.presenter_job_renderer import lipsync_engine_status
 
