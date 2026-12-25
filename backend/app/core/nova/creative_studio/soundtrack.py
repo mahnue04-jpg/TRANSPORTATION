@@ -213,7 +213,10 @@ def write_original_score(
     if chosen_genre not in GENRES:
         raise SoundtrackError("GENRE_INVALID", "Soundtrack genre must be hiphop, rnb, gospel, instrumental, or cinematic.")
     spec = GENRES[chosen_genre]
-    bpm = int(spec["tempo"] if tempo is None else tempo)
+    try:
+        bpm = int(spec["tempo"] if tempo is None else tempo)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise SoundtrackError("TEMPO_INVALID", "Soundtrack tempo must be a finite integer between 60 and 140.") from exc
     if bpm < 60 or bpm > 140:
         raise SoundtrackError("TEMPO_INVALID", "Soundtrack tempo must be between 60 and 140.")
     enabled = {"drums": True, "bass": True, "keys": True, "melody": True}
