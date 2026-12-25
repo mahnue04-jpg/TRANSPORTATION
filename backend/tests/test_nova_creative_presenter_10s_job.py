@@ -1433,6 +1433,131 @@ def test_talking_cartoon_renders_distinct_scenes_and_stays_isolated(monkeypatch,
     assert cancelled["job"]["status"] == "CANCELLED"
 
 
+def test_cartoon_scenes_follow_spoken_duration_and_custom_cast(tmp_path):
+    from app.core.nova.creative_studio.talking_cartoon import (
+        build_production_scenes,
+        render_talking_cartoon,
+        resolve_character,
+        time_scenes_to_narration,
+    )
+
+    scenes = build_production_scenes(
+        15,
+        mode="cartoon",
+        background="park",
+        custom_scenes=[
+            {"script": "Nova opens the park scene.", "background": "park", "gesture": "wave", "speaker": "primary"},
+            {"script": "River answers with a second voice.", "background": "night", "gesture": "point", "speaker": "second"},
+        ],
+        second_character=True,
+    )
+    timed = time_scenes_to_narration(scenes, [1.2, 2.4], 15)
+    assert timed[0]["speech_end"] == 1.2
+    assert timed[1]["start"] == 1.2
+    assert timed[1]["end"] == 15
+    wav = tmp_path / "tone.wav"
+    _tone_wav(wav, 3.6)
+    output = tmp_path / "cast.mp4"
+    rendered = render_talking_cartoon(
+        output=output,
+        duration_seconds=15,
+        narration_wav=wav,
+        scenes=timed,
+        characters=[resolve_character("nova"), resolve_character("river")],
+        width=720,
+        height=1280,
+    )
+    assert rendered["character_count"] == 2
+    assert rendered["scene_count"] == 2
+    assert output.is_file()
+
+
+def test_original_soundtrack_and_music_video_stay_local(monkeypatch, tmp_path):
+    from app.core.nova.creative_studio.soundtrack import write_original_score
+    from app.core.nova.creative_studio.talking_cartoon import narration_alternatives
+
+    score = tmp_path / "score.wav"
+    meta = write_original_score(score, seconds=2.0, mood="warm")
+    assert meta["original_music_generated"] is True
+    assert meta["paid_provider_charges"] is False
+    assert score.stat().st_size > 1000
+    report = narration_alternatives()
+    assert report["cleared_alternative_selected"] is False
+    assert report["current_status"] == "AMBER"
+
+    monkeypatch.setattr(
+        "app.core.nova.creative_studio.providers._creative_media_root_and_prefix",
+        lambda: (tmp_path / "media", "/media/nova-creative"),
+    )
+    (tmp_path / "media").mkdir()
+    svc = _service()
+    project = svc.create_project(
+        "owner-score",
+        {"title": "Score", "project_type": "music_video", "platform": "YouTube", "duration_target": 15},
+    )
+    started = svc.start_studio_production_job("owner-score", project["id"], mode="soundtrack", options={"mood": "night"})
+    finished = svc.run_studio_production_job("owner-score", project["id"], started["job"]["id"])
+    assert finished["job"]["status"] == "GENERATED"
+    assert finished["download_asset_id"]
+    audio = next(row for row in svc.store.list_assets(project["id"], "owner-score") if row.id == finished["download_asset_id"])
+    assert audio.kind == "audio"
+    assert audio.metadata["original_music_generated"] is True
+
+    movie = svc.create_project(
+        "owner-movie",
+        {"title": "Movie", "project_type": "animated_movie", "platform": "TikTok", "duration_target": 15},
+    )
+    started_movie = svc.start_studio_production_job(
+        "owner-movie",
+        movie["id"],
+        mode="movie",
+        options={"second_character": "river", "background": "auto"},
+    )
+    binding = next(row for row in svc.store.list_assets(movie["id"], "owner-movie") if row.kind == "presenter_job_binding")
+    assert binding.metadata["second_character"]["voice"] == "guy"
+    assert started_movie["job"]["kind"] == "animated_movie"
+    svc.cancel_generation_job("owner-movie", movie["id"], started_movie["job"]["id"])
+
+
+def test_interrupted_cartoon_job_is_recovered(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        "app.core.nova.creative_studio.providers._creative_media_root_and_prefix",
+        lambda: (tmp_path / "media", "/media/nova-creative"),
+    )
+    (tmp_path / "media").mkdir()
+    svc = _service()
+    project = svc.create_project(
+        "owner-stale-cartoon",
+        {"title": "Stale", "project_type": "promo_video", "platform": "YouTube", "duration_target": 15},
+    )
+    started = svc.start_talking_cartoon_job("owner-stale-cartoon", project["id"])
+    job = next(row for row in svc.store.list_jobs(project["id"], "owner-stale-cartoon") if row.id == started["job"]["id"])
+    job.updated_at = "2020-01-01T00:00:00+00:00"
+    svc.store.save_job(job, create=False)
+    svc.recover_interrupted_studio_jobs("owner-stale-cartoon", project["id"])
+    recovered = svc.get_generation_job("owner-stale-cartoon", project["id"], started["job"]["id"])
+    assert recovered["job"]["status"] == "ERROR"
+    restarted = svc.start_talking_cartoon_job("owner-stale-cartoon", project["id"])
+    assert restarted["job"]["id"] != started["job"]["id"]
+    svc.cancel_generation_job("owner-stale-cartoon", project["id"], restarted["job"]["id"])
+
+
+def test_cartoon_ui_restores_jobs_and_separates_preview_failure():
+    from pathlib import Path
+
+    js = (Path(__file__).resolve().parents[1] / "static/nova-creative/creative.js").read_text(encoding="utf-8")
+    html = (Path(__file__).resolve().parents[1] / "static/nova-creative/index.html").read_text(encoding="utf-8")
+    assert "async function restoreCartoonState(detail)" in js
+    assert "clearCartoonPlayer();" in js
+    assert "Studio output finished, but the preview could not be loaded." in js
+    assert "id=\"cartoon-character\"" in html
+    assert "id=\"cartoon-scene-1-background\"" in html
+    assert "id=\"start-animated-movie\"" in html
+    assert "id=\"start-original-soundtrack\"" in html
+    assert "id=\"start-music-video\"" in html
+    assert "Make talking cartoon" in html
+
+
 def test_unset_musetalk_root_is_not_reported_as_installed(monkeypatch):
     from app.core.nova.creative_studio.presenter_job_renderer import lipsync_engine_status
 

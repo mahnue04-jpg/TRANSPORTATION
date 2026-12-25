@@ -4938,64 +4938,162 @@ class CreativeStudioService(ShortDramaMixin):
             rendered.kill()
             rendered.wait(timeout=5)
 
-    def start_talking_cartoon_job(self, owner_id: str, project_id: str) -> dict[str, Any]:
+    _STUDIO_MEDIA_KINDS = {
+        "talking_cartoon",
+        "animated_movie",
+        "music_video",
+        "original_soundtrack",
+    }
+
+    def _studio_job_is_stale(self, job: Any) -> bool:
+        raw = str(getattr(job, "updated_at", "") or "")
+        try:
+            stamp = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError:
+            return True
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        return (datetime.now(timezone.utc) - stamp).total_seconds() >= 90
+
+    def recover_interrupted_studio_jobs(self, owner_id: str, project_id: str) -> None:
+        """Close cartoon, movie, music, and soundtrack jobs whose worker stopped heartbeating."""
+        for job in self.store.list_jobs(project_id, owner_id):
+            if job.kind not in self._STUDIO_MEDIA_KINDS or job.status not in {"QUEUED", "RUNNING"}:
+                continue
+            if not self._studio_job_is_stale(job):
+                continue
+            self._finish_job(
+                job,
+                status="ERROR",
+                message="Studio render was interrupted. Start a new job. No paid provider was called.",
+                asset_ids=list(job.result_asset_ids or []),
+                provider=job.provider,
+            )
+
+    def start_talking_cartoon_job(
+        self,
+        owner_id: str,
+        project_id: str,
+        options: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         """Queue a 2D talking cartoon. This is not photoreal image-to-video."""
+        return self.start_studio_production_job(owner_id, project_id, mode="cartoon", options=options)
+
+    def start_studio_production_job(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        mode: str,
+        options: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        from app.core.nova.creative_studio.talking_cartoon import (
+            TalkingCartoonError,
+            build_production_scenes,
+            resolve_character,
+        )
+
+        chosen = str(mode or "cartoon").strip().lower()
+        kinds = {
+            "cartoon": ("talking_cartoon", "talking_cartoon_2d", "Talking cartoon"),
+            "movie": ("animated_movie", "animated_movie_2d", "Animated movie"),
+            "music_video": ("music_video", "music_video_2d", "Music video"),
+            "soundtrack": ("original_soundtrack", "original_soundtrack", "Original soundtrack"),
+        }
+        if chosen not in kinds:
+            raise CreativeStudioError("MODE_INVALID", "Studio production mode is not supported.", http_status=422)
+        kind, generation_class, label = kinds[chosen]
         project = self._project_or_404(owner_id, project_id)
         duration = int(project.duration_target or 0)
         if duration not in {15, 30, 60}:
             raise CreativeStudioError(
                 "DURATION_INVALID",
-                "A talking cartoon requires a 15, 30, or 60 second project.",
+                f"A {label.lower()} requires a 15, 30, or 60 second project.",
                 http_status=422,
             )
+        payload = dict(options or {})
+        try:
+            primary = resolve_character(payload.get("character") or payload.get("primary_character") or "nova")
+            second = None
+            if payload.get("second_character"):
+                second = resolve_character(payload.get("second_character"), fallback="river")
+            scenes = []
+            if chosen != "soundtrack":
+                scenes = build_production_scenes(
+                    duration,
+                    mode=chosen,
+                    background=str(payload.get("background") or "auto"),
+                    custom_scenes=payload.get("scenes") or None,
+                    second_character=second is not None,
+                )
+        except TalkingCartoonError as exc:
+            raise CreativeStudioError(exc.code, exc.message, http_status=422) from exc
+        self.recover_interrupted_studio_jobs(owner_id, project_id)
         with _PRESENTER_START_LOCK:
             active = next(
                 (
                     row
                     for row in self.store.list_jobs(project_id, owner_id)
-                    if row.kind == "talking_cartoon" and row.status in {"QUEUED", "RUNNING"}
+                    if row.kind in self._STUDIO_MEDIA_KINDS and row.status in {"QUEUED", "RUNNING"}
                 ),
                 None,
             )
             if active is not None:
                 raise CreativeStudioError(
                     "CARTOON_JOB_ACTIVE",
-                    "A talking cartoon is already running on this project. Cancel it or wait for it to finish.",
+                    "A studio cartoon, movie, music, or soundtrack job is already running on this project. Cancel it or wait for it to finish.",
                     http_status=409,
                 )
-            job = self._start_job(owner_id, project_id, "talking_cartoon")
+            job = self._start_job(owner_id, project_id, kind)
         binding = self._save_text_asset(
             owner_id=owner_id,
             project_id=project_id,
             kind="presenter_job_binding",
-            title="Talking cartoon binding",
+            title=f"{label} binding",
             content="",
             status="GENERATED",
             metadata={
                 "job_id": job.id,
                 "duration_seconds": duration,
-                "generation_class": "talking_cartoon_2d",
+                "generation_class": generation_class,
                 "photoreal_image_to_video": False,
+                "mode": chosen,
+                "character": primary,
+                "second_character": second,
+                "background": str(payload.get("background") or "auto"),
+                "mood": str(payload.get("mood") or "bright"),
+                "scenes": scenes,
             },
         )
         job.result_asset_ids = [binding.id]
         self.store.save_job(job)
-        self._progress_job(job, progress=0.05, message="Talking cartoon queued. This is 2D cartoon animation, not photoreal image-to-video.")
-        return {"job": job.as_dict(), "duration_seconds": duration}
+        self._progress_job(
+            job,
+            progress=0.05,
+            message=f"{label} queued. This is local 2D or original audio production, not photoreal image-to-video.",
+        )
+        return {"job": job.as_dict(), "duration_seconds": duration, "mode": chosen}
 
     def run_talking_cartoon_job(self, owner_id: str, project_id: str, job_id: str) -> dict[str, Any]:
+        return self.run_studio_production_job(owner_id, project_id, job_id)
+
+    def run_studio_production_job(self, owner_id: str, project_id: str, job_id: str) -> dict[str, Any]:
         from app.core.nova.creative_studio.providers import _creative_media_root_and_prefix
+        from app.core.nova.creative_studio.soundtrack import SoundtrackError, mix_narration_with_ducked_bed, write_original_score
         from app.core.nova.creative_studio.talking_cartoon import (
             TalkingCartoonError,
+            VOICES,
+            concat_scene_wavs,
             render_talking_cartoon,
-            scene_plan,
             synthesize_cartoon_narration,
+            time_scenes_evenly,
+            time_scenes_to_narration,
         )
         from app.core.nova.creative_studio.walking_presenter import probe_duration_seconds
 
         job = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
-        if job is None or job.kind != "talking_cartoon":
-            raise CreativeStudioError("NOT_FOUND", "Talking cartoon job not found", http_status=404)
+        if job is None or job.kind not in self._STUDIO_MEDIA_KINDS:
+            raise CreativeStudioError("NOT_FOUND", "Studio production job not found", http_status=404)
         if job.status not in {"QUEUED", "RUNNING"}:
             return self.get_generation_job(owner_id, project_id, job_id)
         binding = next(
@@ -5007,82 +5105,195 @@ class CreativeStudioService(ShortDramaMixin):
             None,
         )
         if binding is None:
-            self._finish_job(job, status="ERROR", message="Talking cartoon binding is missing.", asset_ids=[])
+            self._finish_job(job, status="ERROR", message="Studio production binding is missing.", asset_ids=[])
             return self.get_generation_job(owner_id, project_id, job_id)
-        duration = int((binding.metadata or {}).get("duration_seconds") or 15)
+        meta = dict(binding.metadata or {})
+        duration = int(meta.get("duration_seconds") or 15)
+        mode = str(meta.get("mode") or "cartoon")
+        scenes = list(meta.get("scenes") or [])
+        if not scenes and mode != "soundtrack":
+            from app.core.nova.creative_studio.talking_cartoon import build_production_scenes
+
+            scenes = build_production_scenes(duration, mode=mode)
+        primary = dict(meta.get("character") or {})
+        second = meta.get("second_character")
+        characters = [primary] if primary else None
+        if second:
+            characters = [primary, dict(second)]
+        root, prefix = _creative_media_root_and_prefix()
+        root.mkdir(parents=True, exist_ok=True)
+        script = " ".join(str(scene.get("script") or "") for scene in scenes).strip()
+        narration_wav = root / f"{owner_id}-{project_id}-{job_id}-cartoon.wav"
+        score_wav = root / f"{owner_id}-{project_id}-{job_id}-score.wav"
+        output = root / f"{owner_id}-{project_id}-{job_id}-cartoon.mp4"
         project = self._project_or_404(owner_id, project_id)
         vertical = str(project.platform or "").strip().lower() in {"tiktok", "instagram", "youtube shorts"}
         width, height = (720, 1280) if vertical else (1280, 720)
-        root, prefix = _creative_media_root_and_prefix()
-        root.mkdir(parents=True, exist_ok=True)
-        script = " ".join(scene["script"] for scene in scene_plan(duration))
-        narration_mp3 = root / f"{owner_id}-{project_id}-{job_id}-cartoon.mp3"
-        output = root / f"{owner_id}-{project_id}-{job_id}-cartoon.mp4"
+        narration = None
+        score_meta = None
+
+        def cancelled() -> bool:
+            current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
+            if current is None or current.status not in {"QUEUED", "RUNNING"}:
+                return True
+            self.store.touch_job_heartbeat(job_id, owner_id, _now())
+            return False
+
         try:
-            progressed = self._progress_job(job, progress=0.15, message="Synthesizing cartoon narration. No paid provider is used.")
-            if progressed.status not in {"QUEUED", "RUNNING"}:
-                return self.get_generation_job(owner_id, project_id, job_id)
-            narration = synthesize_cartoon_narration(script, narration_mp3)
-            spoken = probe_duration_seconds(Path(narration["wav_path"]))
-            if spoken > duration + 0.35:
-                raise TalkingCartoonError("NARRATION_TOO_LONG", "Cartoon narration is longer than the project duration.")
-            progressed = self._progress_job(job, progress=0.35, message="Drawing layered cartoon scenes and timed mouth shapes.")
-            if progressed.status not in {"QUEUED", "RUNNING"}:
+            if mode == "soundtrack" or mode == "music_video":
+                self._progress_job(job, progress=0.2, message="Generating an original soundtrack. No paid music provider is used.")
+                if cancelled():
+                    raise TalkingCartoonError("CANCELLED", "Studio production cancelled.")
+                score_meta = write_original_score(score_wav, seconds=float(duration), mood=str(meta.get("mood") or "bright"))
+            if mode == "soundtrack":
+                asset = self._save_text_asset(
+                    owner_id=owner_id,
+                    project_id=project_id,
+                    kind="audio",
+                    title="Original soundtrack",
+                    content="Original in-process score. No sample library. Not commercial approval.",
+                    status="GENERATED",
+                    url=f"{prefix}/{score_wav.name}",
+                    metadata={
+                        "job_id": job_id,
+                        "duration_seconds": duration,
+                        "generation_class": "original_soundtrack",
+                        "original_music_generated": True,
+                        "paid_provider_charges": False,
+                        "preview_only": True,
+                        "mood": score_meta["mood"] if score_meta else "bright",
+                    },
+                )
+                finished = self._finish_job(
+                    job,
+                    status="GENERATED",
+                    message="Original soundtrack ready. In-process score with no paid music provider.",
+                    asset_ids=[binding.id, asset.id],
+                    provider="nova_original_soundtrack",
+                )
+                if finished.status == "CANCELLED":
+                    self.store.delete_assets_by_ids(project_id, owner_id, {asset.id})
+                    score_wav.unlink(missing_ok=True)
                 return self.get_generation_job(owner_id, project_id, job_id)
 
-            def cancelled() -> bool:
-                current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
-                return current is not None and current.status not in {"QUEUED", "RUNNING"}
+            spoken_durations = []
+            scene_wavs = []
+            if any(str(scene.get("script") or "").strip() for scene in scenes):
+                self._progress_job(job, progress=0.3, message="Synthesizing scene narration. No paid provider is used.")
+                for scene in scenes:
+                    if cancelled():
+                        raise TalkingCartoonError("CANCELLED", "Studio production cancelled.")
+                    line = str(scene.get("script") or "").strip()
+                    speaker = str(scene.get("speaker") or "primary")
+                    voice_key = (second or {}).get("voice") if speaker == "second" and second else (primary or {}).get("voice") or "jenny"
+                    voice = VOICES.get(str(voice_key), VOICES["jenny"])
+                    if not line:
+                        silent = root / f"{owner_id}-{project_id}-{job_id}-cartoon-scene-{scene['index']}.wav"
+                        from app.core.nova.creative_studio.soundtrack import write_synthetic_tone_wav
 
+                        write_synthetic_tone_wav(silent, seconds=0.4, frequency=1.0, amplitude=0.0)
+                        scene_wavs.append(silent)
+                        spoken_durations.append(0.4)
+                        continue
+                    scene_mp3 = root / f"{owner_id}-{project_id}-{job_id}-cartoon-scene-{scene['index']}.mp3"
+                    narration = synthesize_cartoon_narration(line, scene_mp3, voice=voice)
+                    scene_wav = Path(narration["wav_path"])
+                    scene_wavs.append(scene_wav)
+                    spoken_durations.append(probe_duration_seconds(scene_wav))
+                concat_scene_wavs(scene_wavs, narration_wav)
+                spoken = sum(spoken_durations)
+                if spoken > duration + 0.35:
+                    raise TalkingCartoonError("NARRATION_TOO_LONG", "Cartoon narration is longer than the project duration.")
+                timed_scenes = time_scenes_to_narration(scenes, spoken_durations, duration)
+            else:
+                timed_scenes = time_scenes_evenly(scenes, duration)
+                narration_wav = score_wav
+
+            if mode == "music_video":
+                if narration_wav != score_wav and narration_wav.is_file():
+                    mixed = root / f"{owner_id}-{project_id}-{job_id}-music-mix.wav"
+                    mix_narration_with_ducked_bed(
+                        narration_wav=narration_wav,
+                        output_wav=mixed,
+                        bed_wav=score_wav,
+                        bed_source="user_supplied",
+                    )
+                    narration_wav = mixed
+                else:
+                    narration_wav = score_wav
+
+            self._progress_job(job, progress=0.45, message="Drawing layered cartoon scenes and timed mouth shapes.")
+            titles = {"movie": "Animated movie", "music_video": "Music video"}
+            classes = {
+                "cartoon": "talking_cartoon_2d",
+                "movie": "animated_movie_2d",
+                "music_video": "music_video_2d",
+            }
             rendered = render_talking_cartoon(
                 output=output,
                 duration_seconds=duration,
-                narration_wav=Path(narration["wav_path"]),
+                narration_wav=narration_wav,
                 width=width,
                 height=height,
                 cancel_check=cancelled,
+                scenes=timed_scenes,
+                characters=characters,
+                title=titles.get(mode, ""),
+                generation_class=classes.get(mode, "talking_cartoon_2d"),
             )
-        except TalkingCartoonError as exc:
+        except (TalkingCartoonError, SoundtrackError) as exc:
             output.unlink(missing_ok=True)
             current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
+            code = getattr(exc, "code", "")
+            message = getattr(exc, "message", str(exc))
             if current is not None and current.status not in {"QUEUED", "RUNNING"}:
                 return self.get_generation_job(owner_id, project_id, job_id)
-            if exc.code == "CANCELLED":
+            if code == "CANCELLED":
                 return self.get_generation_job(owner_id, project_id, job_id)
-            self._finish_job(job, status="ERROR", message=exc.message, asset_ids=[binding.id])
+            self._finish_job(job, status="ERROR", message=message, asset_ids=[binding.id])
             return self.get_generation_job(owner_id, project_id, job_id)
         current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
         if current is not None and current.status not in {"QUEUED", "RUNNING"}:
             output.unlink(missing_ok=True)
             return self.get_generation_job(owner_id, project_id, job_id)
+        labels = {
+            "cartoon": ("Talking cartoon", "Talking cartoon ready. Layered 2D animation with timed mouth shapes. Not photoreal image-to-video.", "nova_talking_cartoon"),
+            "movie": ("Animated movie", "Animated movie ready. Multi-scene layered 2D animation. Not photoreal image-to-video.", "nova_animated_movie"),
+            "music_video": ("Music video", "Music video ready. Original score with layered 2D scenes. Not photoreal image-to-video.", "nova_music_video"),
+        }
+        title, message, provider = labels.get(mode, labels["cartoon"])
         asset = self._save_text_asset(
             owner_id=owner_id,
             project_id=project_id,
             kind="video",
-            title="Talking cartoon",
-            content=script,
+            title=title,
+            content=script or title,
             status="GENERATED",
             url=f"{prefix}/{output.name}",
             metadata={
                 "job_id": job_id,
                 "duration_seconds": duration,
-                "generation_class": "talking_cartoon_2d",
+                "generation_class": rendered["generation_class"],
                 "photoreal_image_to_video": False,
                 "photoreal_lip_sync": False,
-                "cartoon_viseme_animation": True,
+                "cartoon_viseme_animation": mode != "music_video" or bool(script),
                 "scene_count": rendered["scene_count"],
                 "visemes_used": rendered["visemes_used"],
+                "character_count": rendered["character_count"],
+                "width": width,
+                "height": height,
                 "preview_only": True,
                 "paid_provider_charges": False,
                 "narration": narration,
+                "original_music_generated": mode == "music_video",
             },
         )
         finished = self._finish_job(
             job,
             status="GENERATED",
-            message="Talking cartoon ready. Layered 2D animation with timed mouth shapes. Not photoreal image-to-video.",
+            message=message,
             asset_ids=[binding.id, asset.id],
-            provider="nova_talking_cartoon",
+            provider=provider,
         )
         if finished.status != "GENERATED":
             self.store.delete_assets_by_ids(project_id, owner_id, {asset.id})
@@ -5416,7 +5627,7 @@ class CreativeStudioService(ShortDramaMixin):
         job = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
         if job is None:
             raise CreativeStudioError("NOT_FOUND", "Job not found", http_status=404)
-        if job.kind not in {"presenter_commercial_10s", "still_image_animation", "talking_cartoon"}:
+        if job.kind not in {"presenter_commercial_10s", "still_image_animation", "talking_cartoon", "animated_movie", "music_video", "original_soundtrack"}:
             raise CreativeStudioError(
                 "CANCEL_UNSUPPORTED",
                 "Only a 10 second presenter job, a still-image video job, or a talking cartoon job can be cancelled from this control.",
@@ -5455,6 +5666,9 @@ class CreativeStudioService(ShortDramaMixin):
             "nova_ffmpeg_fallback",
             "nova_still_hold",
             "nova_talking_cartoon",
+            "nova_animated_movie",
+            "nova_music_video",
+            "nova_original_soundtrack",
         }:
             lip_sync = False
             paid = False
@@ -5485,7 +5699,14 @@ class CreativeStudioService(ShortDramaMixin):
                     for asset_id in (job.result_asset_ids or [])
                     if assets.get(asset_id) is not None and assets[asset_id].kind == "video"
                 ),
-                None,
+                next(
+                    (
+                        asset_id
+                        for asset_id in (job.result_asset_ids or [])
+                        if assets.get(asset_id) is not None and assets[asset_id].kind == "audio"
+                    ),
+                    None,
+                ),
             ),
         }
 

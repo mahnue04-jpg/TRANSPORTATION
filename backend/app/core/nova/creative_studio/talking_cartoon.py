@@ -12,10 +12,36 @@ import wave
 from pathlib import Path
 from typing import Any
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 FPS = 12
 VISEMES = ("rest", "closed", "narrow", "open", "round", "wide")
+BACKGROUNDS = ("office", "street", "studio", "stage", "park", "night")
+GESTURES = ("present", "point", "explain", "close", "wave", "listen")
+VOICES = {
+    "jenny": "en-US-JennyNeural",
+    "guy": "en-US-GuyNeural",
+}
+SKIN = {
+    "warm": (232, 188, 142),
+    "deep": (140, 90, 62),
+    "light": (245, 214, 186),
+}
+SHIRT = {
+    "blue": (46, 92, 140),
+    "green": (46, 120, 90),
+    "gold": (180, 130, 50),
+    "rose": (150, 60, 80),
+}
+HAIR = {
+    "dark": (48, 36, 32),
+    "black": (20, 18, 18),
+    "auburn": (110, 52, 36),
+}
+PRESET_CHARACTERS = {
+    "nova": {"id": "nova", "name": "Nova", "voice": "jenny", "skin": "warm", "shirt": "blue", "hair": "dark"},
+    "river": {"id": "river", "name": "River", "voice": "guy", "skin": "deep", "shirt": "green", "hair": "black"},
+}
 
 SCENE_SCRIPTS = {
     15: [
@@ -33,6 +59,27 @@ SCENE_SCRIPTS = {
         "Scene two moves to the street. The character gestures while the narration continues across the new background.",
         "Scene three returns indoors for the explanation. The mouth closes between phrases and opens on the spoken words.",
         "Scene four ends on the stage. This export is a talking cartoon, not photoreal image to video.",
+    ],
+}
+
+MOVIE_SCRIPTS = {
+    15: [
+        {"script": "The movie opens in the office.", "background": "office", "gesture": "present", "speaker": "primary"},
+        {"script": "A second character answers on the street.", "background": "street", "gesture": "explain", "speaker": "second"},
+        {"script": "They close the story on the stage.", "background": "stage", "gesture": "close", "speaker": "primary"},
+    ],
+    30: [
+        {"script": "The animated movie starts indoors.", "background": "office", "gesture": "present", "speaker": "primary"},
+        {"script": "The second character walks into the park.", "background": "park", "gesture": "wave", "speaker": "second"},
+        {"script": "They trade a short explanation.", "background": "studio", "gesture": "explain", "speaker": "primary"},
+        {"script": "The last scene ends under the stage lights.", "background": "stage", "gesture": "close", "speaker": "second"},
+    ],
+    60: [
+        {"script": "Scene one opens the movie in a bright office.", "background": "office", "gesture": "present", "speaker": "primary"},
+        {"script": "Scene two moves the conversation to the street.", "background": "street", "gesture": "point", "speaker": "second"},
+        {"script": "Scene three continues in the park.", "background": "park", "gesture": "explain", "speaker": "primary"},
+        {"script": "Scene four returns to the studio.", "background": "studio", "gesture": "wave", "speaker": "second"},
+        {"script": "Scene five closes the movie on the stage.", "background": "stage", "gesture": "close", "speaker": "primary"},
     ],
 }
 
@@ -96,8 +143,109 @@ def scene_plan(duration_seconds: int, spoken_seconds: float | None = None) -> li
                 "script": line,
                 "background": ("office", "street", "studio", "stage")[index % 4],
                 "gesture": ("present", "point", "explain", "close")[index % 4],
+                "speaker": "primary",
             }
         )
+    return scenes
+
+
+def resolve_character(spec: dict[str, Any] | str | None, *, fallback: str = "nova") -> dict[str, Any]:
+    if isinstance(spec, str) and spec in PRESET_CHARACTERS:
+        return dict(PRESET_CHARACTERS[spec])
+    raw = spec if isinstance(spec, dict) else {}
+    preset = str(raw.get("preset") or raw.get("id") or fallback).strip().lower()
+    base = dict(PRESET_CHARACTERS.get(preset) or PRESET_CHARACTERS[fallback])
+    name = " ".join(str(raw.get("name") or base["name"]).split())[:40] or base["name"]
+    voice = str(raw.get("voice") or base["voice"]).strip().lower()
+    if voice not in VOICES:
+        raise TalkingCartoonError("VOICE_INVALID", "Cartoon voice must be jenny or guy.")
+    skin = str(raw.get("skin") or base["skin"]).strip().lower()
+    shirt = str(raw.get("shirt") or base["shirt"]).strip().lower()
+    hair = str(raw.get("hair") or base["hair"]).strip().lower()
+    if skin not in SKIN or shirt not in SHIRT or hair not in HAIR:
+        raise TalkingCartoonError("CHARACTER_INVALID", "Cartoon character colors must use the studio palette.")
+    return {"id": preset if preset in PRESET_CHARACTERS else "custom", "name": name, "voice": voice, "skin": skin, "shirt": shirt, "hair": hair}
+
+
+def build_production_scenes(
+    duration_seconds: int,
+    *,
+    mode: str = "cartoon",
+    background: str = "auto",
+    custom_scenes: list[dict[str, Any]] | None = None,
+    second_character: bool = False,
+) -> list[dict[str, Any]]:
+    if duration_seconds not in {15, 30, 60}:
+        raise TalkingCartoonError("DURATION_INVALID", "This production requires a 15, 30, or 60 second project.")
+    chosen_background = str(background or "auto").strip().lower()
+    if chosen_background not in {"auto", *BACKGROUNDS}:
+        raise TalkingCartoonError("BACKGROUND_INVALID", "Choose a studio cartoon background.")
+    if custom_scenes:
+        if not 1 <= len(custom_scenes) <= 8:
+            raise TalkingCartoonError("SCENE_INVALID", "Use between 1 and 8 cartoon scenes.")
+        scenes = []
+        for index, raw in enumerate(custom_scenes):
+            script = " ".join(str(raw.get("script") or "").split())
+            if mode != "music_video" and not script:
+                raise TalkingCartoonError("SCENE_INVALID", "Each cartoon scene needs a spoken line.")
+            if len(script) > 220:
+                raise TalkingCartoonError("SCENE_INVALID", "Each cartoon scene line must stay under 220 characters.")
+            scene_background = str(raw.get("background") or chosen_background or "office").strip().lower()
+            if scene_background == "auto":
+                scene_background = BACKGROUNDS[index % len(BACKGROUNDS)]
+            if scene_background not in BACKGROUNDS:
+                raise TalkingCartoonError("BACKGROUND_INVALID", "Choose a studio cartoon background.")
+            gesture = str(raw.get("gesture") or GESTURES[index % 4]).strip().lower()
+            if gesture not in GESTURES:
+                raise TalkingCartoonError("GESTURE_INVALID", "Choose a studio cartoon gesture.")
+            speaker = str(raw.get("speaker") or "primary").strip().lower()
+            if speaker not in {"primary", "second"}:
+                raise TalkingCartoonError("SPEAKER_INVALID", "A scene speaker must be primary or second.")
+            if speaker == "second" and not second_character:
+                raise TalkingCartoonError("SPEAKER_INVALID", "Add a second character before assigning that speaker.")
+            scenes.append(
+                {
+                    "index": index + 1,
+                    "script": script,
+                    "background": scene_background,
+                    "gesture": gesture,
+                    "speaker": speaker,
+                }
+            )
+        return scenes
+    if mode == "movie":
+        rows = MOVIE_SCRIPTS[duration_seconds]
+        scenes = []
+        for index, row in enumerate(rows):
+            speaker = row["speaker"] if second_character else "primary"
+            scenes.append(
+                {
+                    "index": index + 1,
+                    "script": row["script"],
+                    "background": chosen_background if chosen_background != "auto" else row["background"],
+                    "gesture": row["gesture"],
+                    "speaker": speaker,
+                }
+            )
+        return scenes
+    if mode == "music_video":
+        count = 3 if duration_seconds == 15 else 4
+        scenes = []
+        for index in range(count):
+            scenes.append(
+                {
+                    "index": index + 1,
+                    "script": "",
+                    "background": chosen_background if chosen_background != "auto" else BACKGROUNDS[index % len(BACKGROUNDS)],
+                    "gesture": ("wave", "point", "explain", "present")[index % 4],
+                    "speaker": "second" if second_character and index % 2 else "primary",
+                }
+            )
+        return scenes
+    scenes = scene_plan(duration_seconds)
+    if chosen_background != "auto":
+        for scene in scenes:
+            scene["background"] = chosen_background
     return scenes
 
 
@@ -115,6 +263,15 @@ def _draw_background(draw: ImageDraw.ImageDraw, name: str, width: int, height: i
         draw.rectangle((0, 0, width, height), fill=(62, 28, 48))
         draw.polygon([(0, height), (width * 0.2, height * 0.55), (width * 0.8, height * 0.55), (width, height)], fill=(120, 48, 72))
         draw.rectangle((0, int(height * 0.78), width, height), fill=(84, 36, 54))
+    elif name == "park":
+        draw.rectangle((0, 0, width, height), fill=(142, 198, 230))
+        draw.rectangle((0, int(height * 0.64), width, height), fill=(78, 140, 72))
+        draw.ellipse((60, int(height * 0.28), 180, int(height * 0.58)), fill=(46, 110, 58))
+        draw.rectangle((108, int(height * 0.5), 128, int(height * 0.68)), fill=(96, 64, 36))
+    elif name == "night":
+        draw.rectangle((0, 0, width, height), fill=(18, 24, 48))
+        draw.ellipse((width - 180, 40, width - 80, 140), fill=(236, 228, 180))
+        draw.rectangle((0, int(height * 0.72), width, height), fill=(28, 32, 44))
     else:
         draw.rectangle((0, 0, width, height), fill=(232, 214, 186))
         draw.rectangle((0, int(height * 0.68), width, height), fill=(166, 124, 84))
@@ -137,22 +294,23 @@ def _mouth(draw: ImageDraw.ImageDraw, cx: int, cy: int, viseme: str) -> None:
         draw.arc((cx - 16, cy - 8, cx + 16, cy + 10), 20, 160, fill=(92, 36, 42), width=3)
 
 
-def render_cartoon_frame(
+def _draw_character(
+    draw: ImageDraw.ImageDraw,
     *,
-    width: int,
-    height: int,
-    background: str,
+    cx: int,
+    base: int,
+    character: dict[str, Any],
     gesture: str,
     viseme: str,
     blink: bool,
-) -> Image.Image:
-    image = Image.new("RGB", (width, height), (20, 24, 32))
-    draw = ImageDraw.Draw(image)
-    _draw_background(draw, background, width, height)
-    cx = width // 2
-    base = int(height * 0.78)
-    draw.ellipse((cx - 70, base - 210, cx + 70, base - 70), fill=(232, 188, 142))
-    draw.pieslice((cx - 78, base - 230, cx + 78, base - 120), 180, 360, fill=(48, 36, 32))
+    sway: int,
+) -> None:
+    skin = SKIN[character["skin"]]
+    shirt = SHIRT[character["shirt"]]
+    hair = HAIR[character["hair"]]
+    cx += sway
+    draw.ellipse((cx - 70, base - 210, cx + 70, base - 70), fill=skin)
+    draw.pieslice((cx - 78, base - 230, cx + 78, base - 120), 180, 360, fill=hair)
     eye_y = base - 150
     if blink:
         draw.line((cx - 28, eye_y, cx - 10, eye_y), fill=(32, 28, 28), width=3)
@@ -161,20 +319,70 @@ def render_cartoon_frame(
         draw.ellipse((cx - 30, eye_y - 8, cx - 12, eye_y + 8), fill=(32, 28, 28))
         draw.ellipse((cx + 12, eye_y - 8, cx + 30, eye_y + 8), fill=(32, 28, 28))
     _mouth(draw, cx, base - 112, viseme)
-    draw.rectangle((cx - 46, base - 78, cx + 46, base + 40), fill=(46, 92, 140))
+    draw.rectangle((cx - 46, base - 78, cx + 46, base + 40), fill=shirt)
     arm_y = base - 40
     if gesture == "point":
-        draw.line((cx + 40, arm_y, cx + 120, arm_y - 50), fill=(232, 188, 142), width=16)
+        draw.line((cx + 40, arm_y, cx + 120, arm_y - 50), fill=skin, width=16)
     elif gesture == "explain":
-        draw.line((cx - 40, arm_y, cx - 110, arm_y - 20), fill=(232, 188, 142), width=16)
-        draw.line((cx + 40, arm_y, cx + 110, arm_y - 20), fill=(232, 188, 142), width=16)
+        draw.line((cx - 40, arm_y, cx - 110, arm_y - 20), fill=skin, width=16)
+        draw.line((cx + 40, arm_y, cx + 110, arm_y - 20), fill=skin, width=16)
     elif gesture == "close":
-        draw.line((cx - 36, arm_y, cx - 70, arm_y + 50), fill=(232, 188, 142), width=16)
-        draw.line((cx + 36, arm_y, cx + 70, arm_y + 50), fill=(232, 188, 142), width=16)
+        draw.line((cx - 36, arm_y, cx - 70, arm_y + 50), fill=skin, width=16)
+        draw.line((cx + 36, arm_y, cx + 70, arm_y + 50), fill=skin, width=16)
+    elif gesture == "wave":
+        draw.line((cx + 40, arm_y, cx + 100, arm_y - 70), fill=skin, width=16)
+    elif gesture == "listen":
+        draw.line((cx - 40, arm_y, cx - 70, arm_y + 20), fill=skin, width=16)
+        draw.line((cx + 40, arm_y, cx + 78, arm_y + 8), fill=skin, width=16)
     else:
-        draw.line((cx + 40, arm_y, cx + 108, arm_y + 10), fill=(232, 188, 142), width=16)
+        draw.line((cx + 40, arm_y, cx + 108, arm_y + 10), fill=skin, width=16)
     draw.rectangle((cx - 28, base + 40, cx - 8, base + 120), fill=(36, 42, 54))
     draw.rectangle((cx + 8, base + 40, cx + 28, base + 120), fill=(36, 42, 54))
+
+
+def render_cartoon_frame(
+    *,
+    width: int,
+    height: int,
+    background: str,
+    gesture: str,
+    viseme: str,
+    blink: bool,
+    characters: list[dict[str, Any]] | None = None,
+    speaker: str = "primary",
+    frame_index: int = 0,
+    title: str = "",
+) -> Image.Image:
+    image = Image.new("RGB", (width, height), (20, 24, 32))
+    draw = ImageDraw.Draw(image)
+    _draw_background(draw, background, width, height)
+    cast = characters or [dict(PRESET_CHARACTERS["nova"])]
+    base = int(height * 0.78)
+    sway = int(3 * math.sin(frame_index / 5.0))
+    if len(cast) == 1:
+        positions = [width // 2]
+    else:
+        positions = [int(width * 0.32), int(width * 0.68)]
+    for index, character in enumerate(cast):
+        role = "primary" if index == 0 else "second"
+        speaking = role == speaker
+        _draw_character(
+            draw,
+            cx=positions[index],
+            base=base,
+            character=character,
+            gesture=gesture if speaking else "listen",
+            viseme=viseme if speaking else "rest",
+            blink=blink if index == 0 else (frame_index + 11) % 28 == 0,
+            sway=sway if speaking else -sway,
+        )
+    if title:
+        try:
+            font = ImageFont.load_default()
+        except OSError:
+            font = None
+        draw.rectangle((24, 24, min(width - 24, 24 + 12 * len(title)), 64), fill=(20, 24, 32))
+        draw.text((36, 36), title[:48], fill=(244, 240, 230), font=font)
     return image
 
 
@@ -216,26 +424,75 @@ def viseme_timeline(
     for index in range(frame_count):
         t = index / FPS
         energy = rms[index] if index < len(rms) else 0.0
-        if energy < 0.05 or not words or spoken <= 0 or t >= spoken:
+        scene = next((row for row in scenes if float(row["start"]) <= t < float(row["end"])), scenes[-1] if scenes else None)
+        scene_words = str((scene or {}).get("script") or "").split()
+        speech_end = float((scene or {}).get("speech_end") or (scene or {}).get("end") or spoken or 0.0)
+        if energy < 0.05 or not scene_words or t > speech_end:
             timeline.append("rest")
             continue
-        word = words[min(len(words) - 1, int((t / spoken) * len(words)))]
+        span = max(0.05, speech_end - float((scene or {}).get("start") or 0.0))
+        local = (t - float((scene or {}).get("start") or 0.0)) / span
+        word = scene_words[min(len(scene_words) - 1, int(local * len(scene_words)))]
         timeline.append(viseme_for_token(word))
     return timeline
 
 
-def synthesize_cartoon_narration(script: str, dest: Path) -> dict[str, Any]:
+def time_scenes_to_narration(scenes: list[dict[str, Any]], spoken_durations: list[float], total_seconds: float) -> list[dict[str, Any]]:
+    if len(scenes) != len(spoken_durations):
+        raise TalkingCartoonError("SCENE_TIMING", "Each cartoon scene needs its own narration duration.")
+    cursor = 0.0
+    timed = []
+    for scene, spoken in zip(scenes, spoken_durations):
+        start = cursor
+        speech_end = start + max(0.05, float(spoken))
+        cursor = speech_end
+        timed.append({**scene, "start": round(start, 3), "speech_end": round(speech_end, 3), "end": round(speech_end, 3)})
+    if timed:
+        timed[-1]["end"] = round(max(float(total_seconds), timed[-1]["speech_end"]), 3)
+    return timed
+
+
+def time_scenes_evenly(scenes: list[dict[str, Any]], total_seconds: float) -> list[dict[str, Any]]:
+    if not scenes:
+        raise TalkingCartoonError("SCENE_INVALID", "A production needs at least one scene.")
+    span = float(total_seconds) / len(scenes)
+    timed = []
+    for index, scene in enumerate(scenes):
+        start = index * span
+        end = (index + 1) * span
+        timed.append({**scene, "start": round(start, 3), "speech_end": round(end, 3), "end": round(end, 3)})
+    return timed
+
+
+def concat_scene_wavs(wavs: list[Path], dest: Path) -> Path:
+    if not wavs:
+        raise TalkingCartoonError("NARRATION_FAILED", "Cartoon narration produced no scene audio.")
+    listing = dest.with_suffix(".txt")
+    listing.write_text("".join(f"file '{path}'\n" for path in wavs), encoding="utf-8")
+    joined = subprocess.run(
+        ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(listing), "-c", "copy", str(dest)],
+        capture_output=True,
+        text=True,
+    )
+    listing.unlink(missing_ok=True)
+    if joined.returncode != 0 or not dest.is_file():
+        raise TalkingCartoonError("NARRATION_FAILED", "Cartoon scene narration could not be joined.")
+    return dest
+
+
+def synthesize_cartoon_narration(script: str, dest: Path, *, voice: str = "en-US-JennyNeural") -> dict[str, Any]:
     """Free edge-tts narration. Commercial voice clearance stays AMBER."""
     import asyncio
 
     dest.parent.mkdir(parents=True, exist_ok=True)
+    chosen = voice if voice in VOICES.values() else VOICES.get(voice, "en-US-JennyNeural")
 
     async def _synthesize() -> None:
         try:
             import edge_tts
         except ImportError as exc:
             raise TalkingCartoonError("NARRATION_ENGINE_MISSING", "edge-tts is not installed.") from exc
-        communicate = edge_tts.Communicate(script, "en-US-JennyNeural", rate="+0%")
+        communicate = edge_tts.Communicate(script, chosen, rate="+0%")
         await communicate.save(str(dest))
 
     try:
@@ -254,11 +511,51 @@ def synthesize_cartoon_narration(script: str, dest: Path) -> dict[str, Any]:
         raise TalkingCartoonError("NARRATION_FAILED", "Cartoon narration could not be converted.")
     return {
         "engine": "edge-tts",
-        "voice": "en-US-JennyNeural",
+        "voice": chosen,
         "wav_path": str(wav),
         "paid_provider_charges": False,
         "license_status": "AMBER",
         "commercial_use": "edge-tts package license is LGPL-3.0-only AND MIT. Microsoft neural voice commercial redistribution stays AMBER.",
+    }
+
+
+def narration_alternatives() -> dict[str, Any]:
+    """Report local narration options. This does not install or purchase a voice."""
+    import importlib.util
+    import shutil
+
+    return {
+        "current_engine": "edge-tts",
+        "current_status": "AMBER",
+        "cleared_alternative_selected": False,
+        "paid_provider_charges": False,
+        "options": [
+            {
+                "engine": "edge-tts 7.4.2",
+                "installed": importlib.util.find_spec("edge_tts") is not None,
+                "license": "LGPL-3.0-only AND MIT for the package. Microsoft neural voice commercial redistribution remains AMBER.",
+                "usable_now": True,
+            },
+            {
+                "engine": "espeak-ng 1.51",
+                "installed": bool(shutil.which("espeak-ng")),
+                "license": "GPL-3.0-or-later. Not selected for commercial narration redistribution.",
+                "usable_now": False,
+            },
+            {
+                "engine": "piper",
+                "installed": importlib.util.find_spec("piper") is not None or bool(shutil.which("piper")),
+                "license": "Engine is commonly MIT, but no Piper voice model is installed and voice-model commercial terms were not cleared.",
+                "usable_now": False,
+            },
+            {
+                "engine": "festival / flite / pico",
+                "installed": any(shutil.which(name) for name in ("festival", "flite", "pico2wave")),
+                "license": "Not installed on this host.",
+                "usable_now": False,
+            },
+        ],
+        "conclusion": "No commercially cleared local narration engine is ready to replace edge-tts without a new license review or a purchase. The talking cartoon keeps Jenny and Guy neural voices, still labeled AMBER.",
     }
 
 
@@ -270,9 +567,13 @@ def render_talking_cartoon(
     width: int = 1280,
     height: int = 720,
     cancel_check: Any = None,
+    scenes: list[dict[str, Any]] | None = None,
+    characters: list[dict[str, Any]] | None = None,
+    title: str = "",
+    generation_class: str = "talking_cartoon_2d",
 ) -> dict[str, Any]:
     spoken = _wav_duration_seconds(narration_wav)
-    scenes = scene_plan(duration_seconds, spoken_seconds=spoken)
+    scenes = scenes or scene_plan(duration_seconds, spoken_seconds=spoken)
     frame_count = duration_seconds * FPS
     rms = _wav_rms(narration_wav, frame_count)
     visemes = viseme_timeline(scenes, frame_count=frame_count, rms=rms, spoken_seconds=spoken)
@@ -291,6 +592,10 @@ def render_talking_cartoon(
                 gesture=str(scene["gesture"]),
                 viseme=visemes[index],
                 blink=index % 28 == 0,
+                characters=characters,
+                speaker=str(scene.get("speaker") or "primary"),
+                frame_index=index,
+                title=title if t < 1.5 else "",
             )
             frame.save(frame_dir / f"frame-{index:04d}.png")
         cmd = [
@@ -324,10 +629,11 @@ def render_talking_cartoon(
         "scene_count": len(scenes),
         "scenes": scenes,
         "visemes_used": used,
-        "generation_class": "talking_cartoon_2d",
+        "generation_class": generation_class,
         "photoreal_image_to_video": False,
         "photoreal_lip_sync": False,
         "cartoon_viseme_animation": True,
         "genuine_animation": True,
         "paid_provider_charges": False,
+        "character_count": len(characters or [PRESET_CHARACTERS["nova"]]),
     }

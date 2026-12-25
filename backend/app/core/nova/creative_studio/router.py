@@ -1155,7 +1155,7 @@ def _recover_cartoon_jobs(service, owner_id: str, project_id: str) -> None:
     """Close interrupted talking-cartoon renders. Do not start a new render from a GET."""
     with _cartoon_lock:
         for job in service.store.list_jobs(project_id, owner_id):
-            if job.kind != "talking_cartoon" or job.status not in {"QUEUED", "RUNNING"}:
+            if job.kind not in {"talking_cartoon", "animated_movie", "music_video", "original_soundtrack"} or job.status not in {"QUEUED", "RUNNING"}:
                 continue
             if job.id in _cartoon_workers or _presenter_job_is_recent(job):
                 continue
@@ -1382,17 +1382,48 @@ def _run_still_image_video_background(owner_id: str, project_id: str, job_id: st
         db.close()
 
 
-@router.post("/projects/{project_id}/talking-cartoon")
-def start_talking_cartoon(
-    project_id: str,
-    tasks: BackgroundTasks,
-    user: UserContext = Depends(get_current_user_context),
-    db: Session = Depends(get_db),
-) -> dict[str, Any]:
-    """Start a 2D talking cartoon. This is not photoreal image-to-video."""
+class CartoonSceneIn(BaseModel):
+    script: str = Field(default="", max_length=220)
+    background: str = Field(default="auto", max_length=40)
+    gesture: str = Field(default="present", max_length=40)
+    speaker: str = Field(default="primary", max_length=20)
+
+
+class CartoonCharacterIn(BaseModel):
+    preset: str | None = Field(default=None, max_length=40)
+    name: str | None = Field(default=None, max_length=40)
+    voice: str | None = Field(default=None, max_length=20)
+    skin: str | None = Field(default=None, max_length=20)
+    shirt: str | None = Field(default=None, max_length=20)
+    hair: str | None = Field(default=None, max_length=20)
+
+
+class TalkingCartoonIn(BaseModel):
+    character: CartoonCharacterIn | str | None = None
+    second_character: CartoonCharacterIn | str | None = None
+    background: str = Field(default="auto", max_length=40)
+    mood: str = Field(default="bright", max_length=20)
+    scenes: list[CartoonSceneIn] | None = None
+
+
+def _studio_options(payload: TalkingCartoonIn | None) -> dict[str, Any]:
+    if payload is None:
+        return {}
+    data = payload.model_dump()
+    if data.get("scenes"):
+        data["scenes"] = [dict(row) for row in data["scenes"]]
+    return data
+
+
+def _start_studio_production(project_id: str, mode: str, payload: TalkingCartoonIn | None, tasks: BackgroundTasks, user: UserContext, db: Session) -> dict[str, Any]:
     _require_owner(user)
     try:
-        started = get_service(db).start_talking_cartoon_job(user.user_id, project_id)
+        started = get_service(db).start_studio_production_job(
+            user.user_id,
+            project_id,
+            mode=mode,
+            options=_studio_options(payload),
+        )
         job = started.get("job") or {}
         if job.get("id"):
             with _cartoon_lock:
@@ -1402,6 +1433,65 @@ def start_talking_cartoon(
     except CreativeStudioError as exc:
         _raise(exc)
         raise
+
+
+@router.post("/projects/{project_id}/talking-cartoon")
+def start_talking_cartoon(
+    project_id: str,
+    tasks: BackgroundTasks,
+    payload: TalkingCartoonIn | None = None,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Start a 2D talking cartoon. This is not photoreal image-to-video."""
+    return _start_studio_production(project_id, "cartoon", payload, tasks, user, db)
+
+
+@router.post("/projects/{project_id}/animated-movie")
+def start_animated_movie(
+    project_id: str,
+    tasks: BackgroundTasks,
+    payload: TalkingCartoonIn | None = None,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Start a multi-scene 2D animated movie. This is not photoreal production."""
+    return _start_studio_production(project_id, "movie", payload, tasks, user, db)
+
+
+@router.post("/projects/{project_id}/music-video")
+def start_music_video(
+    project_id: str,
+    tasks: BackgroundTasks,
+    payload: TalkingCartoonIn | None = None,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Start a 2D music video with an original score. No paid music provider."""
+    return _start_studio_production(project_id, "music_video", payload, tasks, user, db)
+
+
+@router.post("/projects/{project_id}/soundtrack/generate")
+def generate_original_soundtrack(
+    project_id: str,
+    tasks: BackgroundTasks,
+    payload: TalkingCartoonIn | None = None,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Generate an original soundtrack. No paid music provider is called."""
+    return _start_studio_production(project_id, "soundtrack", payload, tasks, user, db)
+
+
+@router.get("/narration-alternatives")
+def narration_alternatives(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    """Report local narration options. Does not install or purchase a voice."""
+    _require_owner(user)
+    from app.core.nova.creative_studio.talking_cartoon import narration_alternatives as report
+
+    return report()
 
 
 def _run_talking_cartoon_background(owner_id: str, project_id: str, job_id: str) -> None:

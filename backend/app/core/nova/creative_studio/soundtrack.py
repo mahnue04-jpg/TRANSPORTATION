@@ -1,7 +1,8 @@
-"""Offline soundtrack mix with narration ducking. No paid providers or credit purchase.
+"""Offline soundtrack mix and original score generation. No paid providers.
 
-Accepts owner-supplied or synthetic test beds only. Original music, hip-hop,
-vocals, and mastering remain unimplemented.
+The mix path accepts owner-supplied or synthetic test beds. Original scores are
+generated in process from sine, bass, and percussion voices. No sample library
+is loaded. Hip-hop vocal production and mastering remain separate.
 """
 
 from __future__ import annotations
@@ -168,4 +169,56 @@ def mix_narration_with_ducked_bed(
         "preview_only": True,
         "genuine_motion_certified": False,
         "commercial_approval": False,
+    }
+
+
+def write_original_score(path: Path, *, seconds: float, mood: str = "bright") -> dict[str, Any]:
+    """Write an original mono score. No third-party samples or paid music provider."""
+    duration = float(seconds)
+    if duration != duration or duration <= 0 or duration > MAX_BED_SECONDS:
+        raise SoundtrackError("BED_DURATION_INVALID", "Original soundtrack duration must be between 0 and 60 seconds.")
+    chosen = str(mood or "bright").strip().lower()
+    palettes = {
+        "bright": (261.63, 329.63, 392.00, 523.25),
+        "warm": (220.00, 261.63, 329.63, 392.00),
+        "night": (196.00, 233.08, 293.66, 349.23),
+    }
+    if chosen not in palettes:
+        raise SoundtrackError("MOOD_INVALID", "Soundtrack mood must be bright, warm, or night.")
+    notes = palettes[chosen]
+    rate = 24000
+    frames = max(1, int(duration * rate))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    beat = rate // 2
+    with wave.open(str(path), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(rate)
+        payload = bytearray()
+        for index in range(frames):
+            t = index / rate
+            step = int(t * 2) % len(notes)
+            melody = notes[step]
+            bass = notes[0] / 2
+            env = 0.55 + 0.45 * math.sin(2 * math.pi * t)
+            sample = 0.16 * env * math.sin(2 * math.pi * melody * t)
+            sample += 0.10 * math.sin(2 * math.pi * bass * t)
+            sample += 0.05 * math.sin(2 * math.pi * notes[(step + 2) % len(notes)] * t)
+            if index % beat < int(0.03 * rate):
+                sample += 0.22 * math.sin(2 * math.pi * 70 * t)
+            if index % (beat // 2) < int(0.012 * rate):
+                sample += 0.08 * (1 if (index // 32) % 2 == 0 else -1)
+            payload.extend(struct.pack("<h", max(-32767, min(32767, int(sample * 32767)))))
+        handle.writeframes(bytes(payload))
+    return {
+        "ok": True,
+        "output_wav": str(path),
+        "duration_seconds": duration,
+        "mood": chosen,
+        "original_music_generated": True,
+        "sample_library_used": False,
+        "paid_provider_charges": False,
+        "preview_only": True,
+        "commercial_approval": False,
+        "mastering": False,
     }

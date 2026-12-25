@@ -168,12 +168,13 @@ def creative_guardrails() -> dict[str, bool | str | dict]:
                 "note": "Preview commercials use free edge-tts; OpenAI voice is spend-gated.",
             },
             "music_soundtrack_hiphop_sfx_mix": {
-                "functional_without_spend": False,
+                "functional_without_spend": True,
                 "spend_gated": False,
-                "implemented": False,
-                "status": "placeholder",
+                "implemented": "partial",
+                "status": "original_score",
                 "note": (
-                    "Original music, hip-hop, instrumental, vocal, SFX, and mastering remain unimplemented. "
+                    "Original in-process scores and 2D music videos are available. "
+                    "Hip-hop vocal production and mastering remain unimplemented. "
                     "Offline soundtrack mix with narration ducking is available for synthetic, user-supplied, or licensed beds."
                 ),
             },

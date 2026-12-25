@@ -35,6 +35,13 @@
         cartoonVideo.load();
         cartoonVideo.style.display = "none";
       }
+      var soundtrackAudio = $("original-soundtrack-audio");
+      if (soundtrackAudio) {
+        soundtrackAudio.pause();
+        soundtrackAudio.removeAttribute("src");
+        soundtrackAudio.load();
+        soundtrackAudio.style.display = "none";
+      }
       stillUiEpoch += 1;
       stillPollToken += 1;
       stillPollInFlight = false;
@@ -3150,24 +3157,140 @@
   var cartoonUiEpoch = 0;
   var cartoonPollInFlight = false;
   var cartoonPollActiveId = null;
+  var STUDIO_MEDIA_KINDS = { talking_cartoon: 1, animated_movie: 1, music_video: 1, original_soundtrack: 1 };
 
   function clearCartoonPlayer() {
-    var cartoonVideo = $("talking-cartoon-video");
-    if (!cartoonVideo) return;
-    cartoonVideo.pause();
-    cartoonVideo.removeAttribute("src");
-    cartoonVideo.load();
-    cartoonVideo.style.display = "none";
+    var video = $("talking-cartoon-video");
+    if (video) {
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+      video.style.display = "none";
+    }
+    var audio = $("original-soundtrack-audio");
+    if (audio) {
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
+      audio.style.display = "none";
+    }
+  }
+
+  function cartoonCharacterPayload() {
+    var preset = ($("cartoon-character") && $("cartoon-character").value) || "nova";
+    var character = preset;
+    if (preset === "custom") {
+      character = {
+        preset: "custom",
+        name: ($("cartoon-custom-name") && $("cartoon-custom-name").value) || "Custom",
+        voice: ($("cartoon-custom-voice") && $("cartoon-custom-voice").value) || "jenny",
+        shirt: ($("cartoon-custom-shirt") && $("cartoon-custom-shirt").value) || "blue",
+        hair: ($("cartoon-custom-hair") && $("cartoon-custom-hair").value) || "dark",
+        skin: ($("cartoon-custom-skin") && $("cartoon-custom-skin").value) || "warm"
+      };
+    }
+    var second = null;
+    if ($("cartoon-second-character") && $("cartoon-second-character").checked) {
+      second = ($("cartoon-second-preset") && $("cartoon-second-preset").value) || "river";
+    }
+    var scenes = [];
+    var anyLine = false;
+    for (var index = 1; index <= 4; index += 1) {
+      var line = (($("cartoon-scene-" + index) && $("cartoon-scene-" + index).value) || "").trim();
+      if (line) anyLine = true;
+      scenes.push({
+        script: line,
+        background: ($("cartoon-scene-" + index + "-background") && $("cartoon-scene-" + index + "-background").value !== "auto" && $("cartoon-scene-" + index + "-background").value) || (($("cartoon-background") && $("cartoon-background").value) || "auto"),
+        gesture: ["present", "point", "explain", "close"][index - 1],
+        speaker: second ? (($("cartoon-scene-" + index + "-speaker") && $("cartoon-scene-" + index + "-speaker").value) || "primary") : "primary"
+      });
+    }
+    return {
+      character: character,
+      second_character: second,
+      background: ($("cartoon-background") && $("cartoon-background").value) || "auto",
+      mood: ($("cartoon-mood") && $("cartoon-mood").value) || "bright",
+      scenes: anyLine ? scenes.filter(function (row) { return row.script; }) : null
+    };
+  }
+
+  async function showStudioOutput(projectId, jobId, polled) {
+    var job = (polled && polled.job) || {};
+    if (!polled || !polled.download_asset_id) return false;
+    var url = "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/assets/" + encodeURIComponent(polled.download_asset_id) + "/file";
+    if (job.kind === "original_soundtrack") {
+      return showProtectedMedia($("original-soundtrack-audio"), url, function () {
+        return activeProjectId === projectId && activeCartoonJobId === jobId;
+      });
+    }
+    return showProtectedMedia($("talking-cartoon-video"), url, function () {
+      return activeProjectId === projectId && activeCartoonJobId === jobId;
+    });
+  }
+
+  async function pollCartoonJob(projectId, jobId) {
+    if (cartoonPollInFlight && cartoonPollActiveId === jobId) return;
+    var token = ++cartoonPollToken;
+    cartoonPollInFlight = true;
+    cartoonPollActiveId = jobId;
+    var status = $("talking-cartoon-status");
+    try {
+      for (var attempt = 0; attempt < 240; attempt += 1) {
+        if (token !== cartoonPollToken || activeProjectId !== projectId || activeCartoonJobId !== jobId) return;
+        var polled = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/jobs/" + encodeURIComponent(jobId));
+        if (token !== cartoonPollToken || activeProjectId !== projectId || activeCartoonJobId !== jobId) return;
+        var current = (polled && polled.job) || {};
+        if (status) status.textContent = (current.status || "RUNNING") + " · " + (current.message || "");
+        if (current.status && current.status !== "QUEUED" && current.status !== "RUNNING") {
+          if (token !== cartoonPollToken || activeProjectId !== projectId || activeCartoonJobId !== jobId) return;
+          var previewFailed = false;
+          if (current.status === "GENERATED" && polled.download_asset_id) {
+            try {
+              await showStudioOutput(projectId, jobId, polled);
+            } catch (previewErr) {
+              previewFailed = true;
+            }
+          } else {
+            clearCartoonPlayer();
+          }
+          if (token !== cartoonPollToken || activeProjectId !== projectId || activeCartoonJobId !== jobId) return;
+          try {
+            await refreshAssets();
+          } catch (refreshErr) {
+            if (activeProjectId === projectId) {
+              showBanner(current.status === "GENERATED" ? "Studio output finished, but the project could not be refreshed." : (current.message || "Studio job ended."), current.status === "GENERATED");
+            }
+            return;
+          }
+          if (activeProjectId === projectId) {
+            if (previewFailed) showBanner("Studio output finished, but the preview could not be loaded.", false);
+            else showBanner(current.message || "Studio job finished.", current.status === "GENERATED");
+          }
+          return;
+        }
+        await new Promise(function (resolve) { setTimeout(resolve, 1000); });
+      }
+      if (activeProjectId === projectId && activeCartoonJobId === jobId) {
+        showBanner("Studio job is still running. Refresh the project to check it.", false);
+      }
+    } catch (err) {
+      if (activeProjectId === projectId) showBanner(err.message || "Studio job failed.", false);
+    } finally {
+      if (token === cartoonPollToken) {
+        cartoonPollInFlight = false;
+        cartoonPollActiveId = null;
+      }
+    }
   }
 
   async function restoreCartoonState(detail) {
     var detailProjectId = detail && detail.project && detail.project.id;
     if (detailProjectId && detailProjectId !== activeProjectId) return;
     var projectId = activeProjectId;
-    if (!projectId) return;
+    if (!projectId || !detail) return;
     var generation = ++cartoonRestoreGeneration;
     var jobs = ((detail && detail.jobs) || []).filter(function (job) {
-      return job && job.kind === "talking_cartoon" && job.id;
+      return job && STUDIO_MEDIA_KINDS[job.kind] && job.id;
     });
     var runningJob = jobs.find(function (job) {
       return job.status === "QUEUED" || job.status === "RUNNING";
@@ -3193,85 +3316,24 @@
     }
     try {
       var polled = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/jobs/" + encodeURIComponent(latestJob.id));
-      if (activeProjectId !== projectId || generation !== cartoonRestoreGeneration) return;
-      if (polled && polled.download_asset_id) {
-        await showProtectedMedia($("talking-cartoon-video"), "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/assets/" + encodeURIComponent(polled.download_asset_id) + "/file", function () {
-          return activeProjectId === projectId && generation === cartoonRestoreGeneration && activeCartoonJobId === latestJob.id;
-        });
-      }
+      if (activeProjectId !== projectId || generation !== cartoonRestoreGeneration || activeCartoonJobId !== latestJob.id) return;
+      await showStudioOutput(projectId, latestJob.id, polled);
     } catch (err) { /* download stays available from the restored job id */ }
   }
 
-  async function pollCartoonJob(projectId, jobId) {
-    if (cartoonPollInFlight && cartoonPollActiveId === jobId) return;
-    var token = ++cartoonPollToken;
-    cartoonPollInFlight = true;
-    cartoonPollActiveId = jobId;
-    var status = $("talking-cartoon-status");
-    try {
-      for (var attempt = 0; attempt < 180; attempt += 1) {
-        if (token !== cartoonPollToken || activeProjectId !== projectId || activeCartoonJobId !== jobId) return;
-        var polled = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/jobs/" + encodeURIComponent(jobId));
-        if (token !== cartoonPollToken || activeProjectId !== projectId || activeCartoonJobId !== jobId) return;
-        var current = (polled && polled.job) || {};
-        if (status) status.textContent = (current.status || "RUNNING") + " · " + (current.message || "");
-        if (current.status && current.status !== "QUEUED" && current.status !== "RUNNING") {
-          if (token !== cartoonPollToken || activeProjectId !== projectId || activeCartoonJobId !== jobId) return;
-          var previewFailed = false;
-          if (current.status === "GENERATED" && polled.download_asset_id) {
-            try {
-              await showProtectedMedia($("talking-cartoon-video"), "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/assets/" + encodeURIComponent(polled.download_asset_id) + "/file", function () {
-                return token === cartoonPollToken && activeProjectId === projectId && activeCartoonJobId === jobId;
-              });
-            } catch (previewErr) {
-              previewFailed = true;
-            }
-          } else {
-            clearCartoonPlayer();
-          }
-          if (token !== cartoonPollToken || activeProjectId !== projectId || activeCartoonJobId !== jobId) return;
-          try {
-            await refreshAssets();
-          } catch (refreshErr) {
-            if (activeProjectId === projectId) {
-              showBanner("Talking cartoon finished, but the project could not be refreshed.", current.status === "GENERATED");
-            }
-            return;
-          }
-          if (activeProjectId === projectId) {
-            if (previewFailed) {
-              showBanner("Talking cartoon finished, but the preview could not be loaded.", false);
-            } else {
-              showBanner(current.message || "Talking cartoon finished.", current.status === "GENERATED");
-            }
-          }
-          return;
-        }
-        await new Promise(function (resolve) { setTimeout(resolve, 1000); });
-      }
-      if (activeProjectId === projectId && activeCartoonJobId === jobId) {
-        showBanner("Talking cartoon is still running. Refresh the project to check it.", false);
-      }
-    } catch (err) {
-      if (activeProjectId === projectId) showBanner(err.message || "Talking cartoon failed.", false);
-    } finally {
-      if (token === cartoonPollToken) {
-        cartoonPollInFlight = false;
-        cartoonPollActiveId = null;
-      }
-    }
-  }
-
-  var startCartoonButton = $("start-talking-cartoon");
-  if (startCartoonButton) startCartoonButton.addEventListener("click", async function () {
+  async function startStudioProduction(path, button, emptyMessage) {
     if (!activeProjectId) {
       showBanner("Create or select a project first.", false);
       return;
     }
     var projectId = activeProjectId;
-    startCartoonButton.disabled = true;
+    if (button) button.disabled = true;
+    clearCartoonPlayer();
     try {
-      var started = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/talking-cartoon", { method: "POST" });
+      var started = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + path, {
+        method: "POST",
+        body: JSON.stringify(cartoonCharacterPayload())
+      });
       var jobId = started.job && started.job.id;
       if (activeProjectId !== projectId) return;
       cartoonUiEpoch += 1;
@@ -3279,10 +3341,27 @@
       clearCartoonPlayer();
       await pollCartoonJob(projectId, jobId);
     } catch (err) {
-      if (activeProjectId === projectId) showBanner(err.message || "Talking cartoon failed.", false);
+      if (activeProjectId === projectId) showBanner(err.message || emptyMessage, false);
     } finally {
-      startCartoonButton.disabled = false;
+      if (button) button.disabled = false;
     }
+  }
+
+  var startCartoonButton = $("start-talking-cartoon");
+  if (startCartoonButton) startCartoonButton.addEventListener("click", function () {
+    startStudioProduction("/talking-cartoon", startCartoonButton, "Talking cartoon failed.");
+  });
+  var startMovieButton = $("start-animated-movie");
+  if (startMovieButton) startMovieButton.addEventListener("click", function () {
+    startStudioProduction("/animated-movie", startMovieButton, "Animated movie failed.");
+  });
+  var startScoreButton = $("start-original-soundtrack");
+  if (startScoreButton) startScoreButton.addEventListener("click", function () {
+    startStudioProduction("/soundtrack/generate", startScoreButton, "Original soundtrack failed.");
+  });
+  var startMusicButton = $("start-music-video");
+  if (startMusicButton) startMusicButton.addEventListener("click", function () {
+    startStudioProduction("/music-video", startMusicButton, "Music video failed.");
   });
 
   var cancelCartoonButton = $("cancel-talking-cartoon");
@@ -3314,7 +3393,27 @@
         showBanner("This talking cartoon has no output to download.", false);
         return;
       }
-      await downloadProtectedAsset("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/assets/" + encodeURIComponent(polled.download_asset_id) + "/file", "talking-cartoon.mp4");
+      var kind = (polled.job && polled.job.kind) || "talking_cartoon";
+      var filename = kind === "original_soundtrack" ? "original-soundtrack.wav" : (kind === "animated_movie" ? "animated-movie.mp4" : (kind === "music_video" ? "music-video.mp4" : "talking-cartoon.mp4"));
+      await downloadProtectedAsset("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/assets/" + encodeURIComponent(polled.download_asset_id) + "/file", filename);
+    } catch (err) {
+      showBanner(err.message || "Download failed.", false);
+    }
+  });
+
+  var downloadScoreButton = $("download-original-soundtrack");
+  if (downloadScoreButton) downloadScoreButton.addEventListener("click", async function () {
+    if (!activeProjectId || !activeCartoonJobId) {
+      showBanner("Make an original soundtrack before downloading.", false);
+      return;
+    }
+    try {
+      var polled = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/jobs/" + encodeURIComponent(activeCartoonJobId));
+      if (!polled.download_asset_id || !polled.job || polled.job.kind !== "original_soundtrack") {
+        showBanner("This job has no soundtrack to download.", false);
+        return;
+      }
+      await downloadProtectedAsset("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/assets/" + encodeURIComponent(polled.download_asset_id) + "/file", "original-soundtrack.wav");
     } catch (err) {
       showBanner(err.message || "Download failed.", false);
     }

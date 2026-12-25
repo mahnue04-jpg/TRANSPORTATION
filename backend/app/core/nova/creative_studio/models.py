@@ -16,6 +16,8 @@ PROJECT_TYPES = (
     "promo_video",
     "explainer",
     "presentation_asset",
+    "animated_movie",
+    "music_video",
 )
 
 PLATFORMS = (

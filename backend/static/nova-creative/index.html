@@ -241,6 +241,8 @@
             <option value="promo_video">promo_video</option>
             <option value="explainer">explainer</option>
             <option value="presentation_asset">presentation_asset</option>
+            <option value="animated_movie">animated movie · 2D</option>
+            <option value="music_video">music video · original score</option>
           </select>
         </label>
         <label>Production preset
@@ -381,14 +383,108 @@
           <p id="presenter-still-status" class="hint" role="status" aria-live="polite">No still image uploaded.</p>
           <img id="presenter-still-preview" alt="Uploaded still preview" style="width:100%;max-width:360px;display:none;margin-top:8px;" />
           <video id="presenter-still-video" controls playsinline style="width:100%;max-width:360px;display:none;margin-top:8px;"></video>
+          <label>Primary cartoon character
+            <select id="cartoon-character">
+              <option value="nova" selected>Nova · Jenny voice</option>
+              <option value="river">River · Guy voice</option>
+              <option value="custom">Custom character</option>
+            </select>
+          </label>
+          <label>Custom character name<input id="cartoon-custom-name" maxlength="40" placeholder="Optional custom name" /></label>
+          <label>Custom voice
+            <select id="cartoon-custom-voice">
+              <option value="jenny">Jenny</option>
+              <option value="guy">Guy</option>
+            </select>
+          </label>
+          <label>Custom shirt
+            <select id="cartoon-custom-shirt">
+              <option value="blue">Blue</option>
+              <option value="green">Green</option>
+              <option value="gold">Gold</option>
+              <option value="rose">Rose</option>
+            </select>
+          </label>
+          <label>Custom hair
+            <select id="cartoon-custom-hair">
+              <option value="dark">Dark</option>
+              <option value="black">Black</option>
+              <option value="auburn">Auburn</option>
+            </select>
+          </label>
+          <label>Custom skin
+            <select id="cartoon-custom-skin">
+              <option value="warm">Warm</option>
+              <option value="deep">Deep</option>
+              <option value="light">Light</option>
+            </select>
+          </label>
+          <label class="consent-row"><input type="checkbox" id="cartoon-second-character" /> Add a second character with its own voice</label>
+          <label>Second character
+            <select id="cartoon-second-preset">
+              <option value="river" selected>River · Guy voice</option>
+              <option value="nova">Nova · Jenny voice</option>
+            </select>
+          </label>
+          <label>Cartoon background
+            <select id="cartoon-background">
+              <option value="auto" selected>Automatic scene backgrounds</option>
+              <option value="office">Office</option>
+              <option value="street">Street</option>
+              <option value="studio">Studio</option>
+              <option value="stage">Stage</option>
+              <option value="park">Park</option>
+              <option value="night">Night</option>
+            </select>
+          </label>
+          <label>Scene 1 line<input id="cartoon-scene-1" maxlength="220" placeholder="Leave blank to use the default talking-cartoon script" /></label>
+          <label>Scene 1 background
+            <select id="cartoon-scene-1-background"><option value="auto" selected>Use cartoon background</option><option value="office">Office</option><option value="street">Street</option><option value="studio">Studio</option><option value="stage">Stage</option><option value="park">Park</option><option value="night">Night</option></select>
+          </label>
+          <label>Scene 1 speaker
+            <select id="cartoon-scene-1-speaker"><option value="primary">Primary</option><option value="second">Second</option></select>
+          </label>
+          <label>Scene 2 line<input id="cartoon-scene-2" maxlength="220" /></label>
+          <label>Scene 2 background
+            <select id="cartoon-scene-2-background"><option value="auto" selected>Use cartoon background</option><option value="office">Office</option><option value="street">Street</option><option value="studio">Studio</option><option value="stage">Stage</option><option value="park">Park</option><option value="night">Night</option></select>
+          </label>
+          <label>Scene 2 speaker
+            <select id="cartoon-scene-2-speaker"><option value="primary">Primary</option><option value="second" selected>Second</option></select>
+          </label>
+          <label>Scene 3 line<input id="cartoon-scene-3" maxlength="220" /></label>
+          <label>Scene 3 background
+            <select id="cartoon-scene-3-background"><option value="auto" selected>Use cartoon background</option><option value="office">Office</option><option value="street">Street</option><option value="studio">Studio</option><option value="stage">Stage</option><option value="park">Park</option><option value="night">Night</option></select>
+          </label>
+          <label>Scene 3 speaker
+            <select id="cartoon-scene-3-speaker"><option value="primary" selected>Primary</option><option value="second">Second</option></select>
+          </label>
+          <label>Scene 4 line<input id="cartoon-scene-4" maxlength="220" /></label>
+          <label>Scene 4 background
+            <select id="cartoon-scene-4-background"><option value="auto" selected>Use cartoon background</option><option value="office">Office</option><option value="street">Street</option><option value="studio">Studio</option><option value="stage">Stage</option><option value="park">Park</option><option value="night">Night</option></select>
+          </label>
+          <label>Scene 4 speaker
+            <select id="cartoon-scene-4-speaker"><option value="primary">Primary</option><option value="second" selected>Second</option></select>
+          </label>
+          <label>Soundtrack mood
+            <select id="cartoon-mood">
+              <option value="bright" selected>Bright</option>
+              <option value="warm">Warm</option>
+              <option value="night">Night</option>
+            </select>
+          </label>
           <div class="actions wrap">
             <button type="button" id="start-talking-cartoon">Make talking cartoon</button>
+            <button type="button" id="start-animated-movie" class="secondary">Make animated movie</button>
+            <button type="button" id="start-original-soundtrack" class="secondary">Make original soundtrack</button>
+            <button type="button" id="start-music-video" class="secondary">Make music video</button>
             <button type="button" id="cancel-talking-cartoon" class="secondary">Cancel talking cartoon</button>
             <button type="button" id="download-talking-cartoon" class="secondary">Download talking cartoon</button>
+            <button type="button" id="download-original-soundtrack" class="secondary">Download soundtrack</button>
           </div>
-          <p class="hint">A talking cartoon uses original layered 2D art, timed mouth shapes, gestures, scene changes, and narration. It is not photoreal image-to-video and not photoreal lip sync. Use a 15, 30, or 60 second project.</p>
+          <p class="hint">A talking cartoon uses original layered 2D art, timed mouth shapes, gestures, scene changes, and narration. Custom characters, backgrounds, and scene lines are optional. Leave the scene lines blank to keep the successful 15, 30, and 60 second default workflow. Movies, original scores, and music videos use the same local engine. None of these are photoreal image-to-video or photoreal lip sync. Use a 15, 30, or 60 second project. Narration voices stay commercially AMBER.</p>
           <p id="talking-cartoon-status" class="hint" role="status" aria-live="polite">No talking cartoon started.</p>
           <video id="talking-cartoon-video" controls playsinline style="width:100%;max-width:360px;display:none;margin-top:8px;"></video>
+          <audio id="original-soundtrack-audio" controls style="width:100%;max-width:360px;display:none;margin-top:8px;"></audio>
           <video id="presenter-job-preview" controls playsinline style="width:100%;max-width:360px;display:none;margin-top:8px;"></video>
           <label>Background
             <select id="presenter-job-background">
@@ -477,7 +573,7 @@
 
   <script src="/static/ux/sessionManager.js"></script>
   <script src="/static/nova-creative/auth-session-guard.js"></script>
-  <script src="/static/nova-creative/creative.js?v=studio-talking-cartoon-20261225"></script>
+  <script src="/static/nova-creative/creative.js?v=studio-scene-background-20261225"></script>
 </body>
 </html>
 
