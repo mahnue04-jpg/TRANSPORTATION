@@ -307,3 +307,90 @@ test("priority board stays hidden until the dashboard flag is on", async () => {
   assert.ok(texts(ui.nodes.priority).includes("A. Lane"));
   assert.ok(texts(ui.nodes.priority).includes("delayed · 16:50"));
 });
+
+test("a guest check-in keeps the confirmation when the dashboard is refused", async () => {
+  const ui = boot((url) => {
+    if (String(url).includes("/locales/")) {
+      return localeResponse();
+    }
+    if (String(url).includes("mobile-check-in")) {
+      return jsonResponse(200, {
+        reservation_reference: "STAY-HLI-1008",
+        check_in_status: "simulated_checked_in",
+        confirmation_code: "SIM-STAY-HLI-1008",
+        door_access: "not_issued",
+        payment_captured: false,
+      });
+    }
+    if (String(url).includes("/dashboard")) {
+      return jsonResponse(403, { detail: { code: "role_not_permitted" } });
+    }
+    return jsonResponse(200, { stalls: [] });
+  });
+  await flush();
+  ui.nodes.token.value = "guest-token";
+  ui.nodes["checkin-reference"].value = "STAY-HLI-1008";
+  ui.nodes["checkin-form"].listeners.submit({ preventDefault() {} });
+  await flush();
+  assert.ok(texts(ui.nodes["checkin-result"]).includes("SIM-STAY-HLI-1008"));
+});
+
+test("a failed parking reload clears the previous stall rows", async () => {
+  let parkingCalls = 0;
+  const ui = boot((url) => {
+    if (String(url).includes("/locales/")) {
+      return localeResponse();
+    }
+    if (String(url).includes("/dashboard")) {
+      return jsonResponse(200, harborBoard);
+    }
+    if (String(url).includes("/parking")) {
+      parkingCalls += 1;
+      if (parkingCalls === 1) {
+        return jsonResponse(200, {
+          stalls: [{
+            stall_code: "P12",
+            reservation_reference: "STAY-HLI-1001",
+            guest_label: "A. Lane",
+            vehicle_label: "Blue sedan",
+            status: "assigned",
+          }],
+        });
+      }
+      return jsonResponse(409, { detail: { code: "stall_assignment_unavailable" } });
+    }
+    return jsonResponse(200, harborBoard);
+  });
+  await flush();
+  ui.nodes.token.value = "harbor-token";
+  ui.nodes["load-dashboard"].listeners.click();
+  await flush();
+  assert.ok(texts(ui.nodes.parking).includes("Blue sedan"));
+
+  ui.nodes.token.value = "cedar-token";
+  ui.nodes["load-dashboard"].listeners.click();
+  await flush();
+  assert.equal(texts(ui.nodes.parking).includes("Blue sedan"), false);
+});
+
+test("a stall update reloads the dashboard eligibility board", async () => {
+  const ui = boot((url) => {
+    if (String(url).includes("/locales/")) {
+      return localeResponse();
+    }
+    if (String(url).includes("/parking/") && String(url).includes("/status")) {
+      return jsonResponse(200, { stall_code: "P04", status: "released" });
+    }
+    if (String(url).includes("/dashboard")) {
+      return jsonResponse(200, harborBoard);
+    }
+    return jsonResponse(200, { stalls: [] });
+  });
+  await flush();
+  ui.nodes.token.value = "harbor-token";
+  ui.nodes["stall-code"].value = "P04";
+  ui.nodes["parking-status"].value = "released";
+  ui.nodes["parking-form"].listeners.submit({ preventDefault() {} });
+  await flush();
+  assert.ok(ui.requests.some((call) => call.url === "/api/nova/stay360/dashboard"));
+});

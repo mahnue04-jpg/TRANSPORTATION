@@ -238,6 +238,8 @@
       renderRooms(dashboard.rooms || []);
       setStatus(text("nav.dashboard"));
       return loadParking().catch(function (error) {
+        clearNode(document.getElementById("parking"));
+        document.getElementById("parking-empty").hidden = false;
         setStatus(error.message);
       });
     }).catch(function (error) {
@@ -324,7 +326,7 @@
       method: "POST",
       body: { status: status },
     }).then(function () {
-      return loadParking();
+      return loadDashboard();
     }).catch(function (error) {
       setStatus(error.message);
     });
@@ -344,7 +346,15 @@
         [text("checkin.no_door_access"), result.door_access],
         [text("checkin.no_payment"), String(result.payment_captured)],
       ].concat(previewPairs(result.assignment_preview)));
-      return loadDashboard();
+      return loadDashboard().then(function () {
+        fillDefinition(document.getElementById("checkin-result"), [
+          [text("table.reference"), result.reservation_reference],
+          [text("checkin.confirmation"), result.confirmation_code],
+          [text("nav.checkin"), result.check_in_status],
+          [text("checkin.no_door_access"), result.door_access],
+          [text("checkin.no_payment"), String(result.payment_captured)],
+        ].concat(previewPairs(result.assignment_preview)));
+      });
     }).catch(function (error) {
       var denied = error.payload && error.payload.detail && error.payload.detail.result;
       fillDefinition(document.getElementById("checkin-result"), [

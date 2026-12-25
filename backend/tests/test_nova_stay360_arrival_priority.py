@@ -195,6 +195,21 @@ def test_unknown_room_or_stall_state_fails_closed(monkeypatch):
         "/api/nova/stay360/reservations/STAY-HLI-1001"
     )
     assert foreign.status_code == 404
+    guest = client_for(user("guest-avery", "rider", HARBOR_TENANT))
+    prearrival = guest.get("/api/nova/stay360/prearrival")
+    assert prearrival.status_code == 409
+    assert prearrival.json()["detail"]["code"] == "room_assignment_unavailable"
+    assert "Avery Quinn Lane" not in prearrival.text
+    before = STORE.read(
+        lambda tenants: tenants[HARBOR_TENANT]["reservations"][0]["arrival"]["index"]
+    )
+    refresh = staff.post("/api/nova/stay360/arrivals/refresh", json={})
+    assert refresh.status_code == 409
+    assert refresh.json()["detail"]["code"] == "room_assignment_unavailable"
+    after = STORE.read(
+        lambda tenants: tenants[HARBOR_TENANT]["reservations"][0]["arrival"]["index"]
+    )
+    assert after == before
     reset_stay360_store()
 
     def break_stall(tenants):

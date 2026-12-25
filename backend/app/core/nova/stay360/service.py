@@ -379,7 +379,13 @@ class Stay360Service:
                 )
             reservation = matches[0]
             guest = tenant["guests"][reservation["guest_user_id"]]
-            room = tenant["rooms"].get(reservation["room_number"]) or {"housekeeping_status": ""}
+            room = _room_record(tenant, reservation)
+            if room is None:
+                raise Stay360Error(
+                    409,
+                    "room_assignment_unavailable",
+                    "That room assignment is unavailable.",
+                )
             preview = None
             if arrival_priority_enabled():
                 preview = AssignmentPreview(**_assignment_preview(tenant, reservation))
@@ -402,6 +408,7 @@ class Stay360Service:
 
         def write(tenants: dict) -> ArrivalRefreshResult:
             tenant = tenants[actor.tenant_id]
+            _require_resolved_rooms(tenant)
             for reservation in tenant["reservations"]:
                 arrival = reservation["arrival"]
                 last = len(arrival["steps"]) - 1
