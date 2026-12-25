@@ -164,7 +164,8 @@ def probe_footage_duration(path: Path) -> float:
     return duration
 
 
-def probe_footage_fps(path: Path) -> float:
+def probe_frame_timestamps(path: Path) -> list[float]:
+    """Return each video frame time. Do not infer timing from r_frame_rate."""
     raw = subprocess.check_output(
         [
             "ffprobe",
@@ -173,19 +174,35 @@ def probe_footage_fps(path: Path) -> float:
             "-select_streams",
             "v:0",
             "-show_entries",
-            "stream=r_frame_rate",
+            "frame=best_effort_timestamp_time",
             "-of",
-            "json",
+            "csv=p=0",
             str(path),
         ],
         text=True,
     )
-    rate = str(((json.loads(raw).get("streams") or [{}])[0].get("r_frame_rate") or "0/1"))
-    numerator, _, denominator = rate.partition("/")
-    fps = float(numerator or 0) / float(denominator or 1)
-    if fps <= 0:
-        raise PresenterRenderError("FOOTAGE_INVALID", "Presenter footage frame rate could not be read.")
-    return fps
+    stamps: list[float] = []
+    for line in raw.splitlines():
+        value = line.strip().rstrip(",")
+        if not value or value.upper() == "N/A":
+            continue
+        stamps.append(float(value))
+    if not stamps:
+        raise PresenterRenderError("FOOTAGE_INVALID", "Presenter footage frame times could not be read.")
+    return stamps
+
+
+def nearest_frame_index(timestamps: list[float], stamp: float) -> int:
+    if not timestamps:
+        raise PresenterRenderError("FOOTAGE_INVALID", "Presenter footage frame times could not be read.")
+    best = 0
+    best_delta = abs(timestamps[0] - stamp)
+    for index, moment in enumerate(timestamps[1:], start=1):
+        delta = abs(moment - stamp)
+        if delta < best_delta:
+            best = index
+            best_delta = delta
+    return best
 
 
 def _source_time(frame_index: int, footage_duration: float, *, crystal_timeline: bool) -> float:
@@ -215,42 +232,56 @@ def _extract_source_frames(
 ) -> list[Path]:
     dest_dir.mkdir(parents=True, exist_ok=True)
     footage_duration = probe_footage_duration(footage)
-    source_fps = probe_footage_fps(footage)
     crystal_timeline = sha256_file(footage) == CRYSTAL_MOTION_SHA256
     if cancelled and cancelled():
         raise PresenterRenderError("CANCELLED", "Presenter job was cancelled.")
     if progress:
-        progress(0.12, "Decoding presenter footage once.")
+        progress(0.12, "Reading presenter frame times.")
+    timestamps = probe_frame_timestamps(footage)
+    needed: list[int] = []
+    for index in range(FRAME_COUNT):
+        stamp = _source_time(index, footage_duration, crystal_timeline=crystal_timeline)
+        needed.append(nearest_frame_index(timestamps, stamp))
+    unique = sorted(set(needed))
+    if progress:
+        progress(0.12, "Decoding the presenter frames this job uses.")
     decoded_dir = dest_dir / "decoded"
     decoded_dir.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        [
-            "ffmpeg",
-            "-y",
-            "-i",
-            str(footage),
-            "-vsync",
-            "0",
-            str(decoded_dir / "dec-%04d.png"),
-        ],
-        check=True,
-        capture_output=True,
-    )
-    if cancelled and cancelled():
-        raise PresenterRenderError("CANCELLED", "Presenter job was cancelled.")
-    decoded = sorted(decoded_dir.glob("dec-*.png"))
-    if not decoded:
+    select = "+".join(f"eq(n\\,{frame_index})" for frame_index in unique)
+    log_path = decoded_dir / "ffmpeg-select.log"
+    with log_path.open("wb") as log_handle:
+        process = subprocess.Popen(
+            [
+                "ffmpeg",
+                "-y",
+                "-i",
+                str(footage),
+                "-vf",
+                f"select='{select}'",
+                "-vsync",
+                "0",
+                str(decoded_dir / "sel-%04d.png"),
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=log_handle,
+        )
+        while process.poll() is None:
+            if cancelled and cancelled():
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                raise PresenterRenderError("CANCELLED", "Presenter job was cancelled.")
+            time.sleep(0.2)
+    if process.returncode != 0:
+        detail = log_path.read_text(encoding="utf-8", errors="replace")[-400:]
+        raise PresenterRenderError("FOOTAGE_INVALID", f"Presenter footage frames could not be decoded. {detail}".strip())
+    decoded = sorted(decoded_dir.glob("sel-*.png"), key=lambda path: int(path.stem.split("-")[1]))
+    if len(decoded) != len(unique):
         raise PresenterRenderError("FOOTAGE_INVALID", "Presenter footage frames could not be decoded.")
-    frames: list[Path] = []
-    for index in range(FRAME_COUNT):
-        if cancelled and cancelled():
-            raise PresenterRenderError("CANCELLED", "Presenter job was cancelled.")
-        if progress and index % 12 == 0:
-            progress(0.12 + 0.03 * (index / FRAME_COUNT), f"Selecting presenter frame {index + 1} of {FRAME_COUNT}.")
-        stamp = _source_time(index, footage_duration, crystal_timeline=crystal_timeline)
-        frame_index = min(len(decoded) - 1, max(0, int(round(stamp * source_fps))))
-        frames.append(decoded[frame_index])
-    return frames
+    by_source = dict(zip(unique, decoded))
+    return [by_source[frame_index] for frame_index in needed]
 
 
 def _key_presenter(frame_path: Path, session: Any) -> Image.Image:

@@ -748,6 +748,59 @@ def test_decoded_crystal_frames_match_the_previous_seek_frames(tmp_path):
         assert hashlib.sha256(frames[index].read_bytes()).digest() == hashlib.sha256(seek.read_bytes()).digest()
 
 
+def test_variable_rate_footage_uses_frame_times_not_reported_fps(tmp_path):
+    import subprocess
+
+    from app.core.nova.creative_studio.presenter_job_renderer import (
+        nearest_frame_index,
+        probe_frame_timestamps,
+    )
+
+    clip = tmp_path / "vfr.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=320x240:rate=10:duration=1",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=320x240:rate=30:duration=1",
+            "-filter_complex",
+            "[0:v][1:v]concat=n=2:v=1:a=0",
+            "-vsync",
+            "vfr",
+            "-pix_fmt",
+            "yuv420p",
+            str(clip),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    timestamps = probe_frame_timestamps(clip)
+    assert len(timestamps) < 50
+    chosen = nearest_frame_index(timestamps, 1.0)
+    assert abs(timestamps[chosen] - 1.0) <= 0.06
+    wrong = min(len(timestamps) - 1, int(round(1.0 * 30)))
+    assert wrong != chosen
+
+
+def test_selected_presenter_frames_stay_bounded(tmp_path):
+    from app.core.nova.creative_studio.presenter_job_renderer import (
+        FRAME_COUNT,
+        _extract_source_frames,
+        crystal_motion_path,
+    )
+
+    frames = _extract_source_frames(crystal_motion_path(), tmp_path / "source")
+    written = list((tmp_path / "source" / "decoded").glob("sel-*.png"))
+    assert len(frames) == FRAME_COUNT
+    assert 1 <= len(written) <= FRAME_COUNT
+
+
 def test_unset_musetalk_root_is_not_reported_as_installed(monkeypatch):
     from app.core.nova.creative_studio.presenter_job_renderer import lipsync_engine_status
 
