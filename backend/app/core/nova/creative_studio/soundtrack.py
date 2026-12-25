@@ -127,7 +127,8 @@ def mix_narration_with_ducked_bed(
         str(work_bed),
         "-filter_complex",
         "[1:a]aformat=sample_fmts=fltp:channel_layouts=mono,volume=0.35[bed];"
-        "[0:a]aformat=sample_fmts=fltp:channel_layouts=mono,asplit=2[narr][side];"
+        "[0:a]aformat=sample_fmts=fltp:channel_layouts=mono,asplit=2[narr][side0];"
+        "[side0]apad[side];"
         "[bed][side]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=280:makeup=1[ducked];"
         "[narr][ducked]amix=inputs=2:duration=longest:dropout_transition=0,alimiter=limit=0.95[mix]",
         "-map",
