@@ -5335,6 +5335,12 @@ class CreativeStudioService(ShortDramaMixin):
                 else:
                     narration_wav = score_wav
 
+            if mode == "music_video" and score_meta and score_meta.get("tempo"):
+                timed_scenes = [
+                    {**scene, "music_tempo": float(score_meta["tempo"])}
+                    for scene in timed_scenes
+                ]
+
             self._progress_job(job, progress=0.45, message="Drawing layered cartoon scenes and timed mouth shapes.")
             titles = {"movie": "Animated movie", "music_video": "Music video"}
             classes = {
