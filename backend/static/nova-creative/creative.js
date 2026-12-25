@@ -1219,9 +1219,10 @@
       return;
     }
     var projectId = activeProjectId;
-    var generation = presenterUiGeneration;
+    var generation = typeof presenterUiGeneration === "undefined" ? 0 : presenterUiGeneration;
     var detail = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId));
-    if (activeProjectId !== projectId || generation !== presenterUiGeneration) return;
+    if (activeProjectId !== projectId) return;
+    if (typeof presenterUiGeneration !== "undefined" && generation !== presenterUiGeneration) return;
     var project = detail.project || {};
     var production = (project.metadata && project.metadata.production_settings) || {};
     if ($("project-title")) $("project-title").value = project.title || "";
@@ -2632,8 +2633,9 @@
     }
     if (statusEl) statusEl.textContent = "Starting a new 10s presenter job…";
     if (startPresenterJobButton) startPresenterJobButton.disabled = true;
+    var projectId = activeProjectId;
     try {
-      var started = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/presenter/commercial-jobs", {
+      var started = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/presenter/commercial-jobs", {
         method: "POST",
         body: JSON.stringify({
           script: script,
@@ -2643,13 +2645,16 @@
           background: ($("presenter-job-background") && $("presenter-job-background").value) || "bright_executive_office"
         })
       });
+      if (activeProjectId !== projectId) return;
       activePresenterJobId = started.job && started.job.id;
       if (activePresenterJobId) presenterUiGeneration += 1;
-      try { if (activePresenterJobId) sessionStorage.setItem("novaPresenterJob:" + activeProjectId, activePresenterJobId); } catch (err) { /* ignore */ }
-      var polled = activePresenterJobId ? await pollStudioJob(activeProjectId, activePresenterJobId, function (progress) {
+      try { if (activePresenterJobId) sessionStorage.setItem("novaPresenterJob:" + projectId, activePresenterJobId); } catch (err) { /* ignore */ }
+      var polled = activePresenterJobId ? await pollStudioJob(projectId, activePresenterJobId, function (progress) {
+        if (activeProjectId !== projectId) return;
         var current = (progress && progress.job) || {};
         if (statusEl) statusEl.textContent = (current.status || "RUNNING") + " · " + (current.message || "Presenter job is running.");
       }) : started;
+      if (activeProjectId !== projectId) return;
       renderOutput(polled || started);
       var job = (polled && polled.job) || started.job || {};
       var mediaReady = Boolean((polled && polled.media_generated) || started.media_generated);
@@ -2660,7 +2665,7 @@
       var preview = $("presenter-job-preview");
       if (preview) {
         if (polled && polled.download_asset_id) {
-          var previewUrl = "/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/assets/" + encodeURIComponent(polled.download_asset_id) + "/file";
+          var previewUrl = "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/assets/" + encodeURIComponent(polled.download_asset_id) + "/file";
           var headers = {};
           var currentToken = token();
           if (currentToken) headers.Authorization = "Bearer " + currentToken;
@@ -2677,6 +2682,7 @@
       showBanner(job.message || started.message || "Presenter job finished.", mediaReady);
       await refreshAssets();
     } catch (err) {
+      if (activeProjectId !== projectId) return;
       if (statusEl) statusEl.textContent = err.message || "Presenter job failed.";
       showBanner(err.message || "Presenter job failed.", false);
     } finally {
