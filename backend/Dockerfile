@@ -18,8 +18,11 @@ RUN apt-get update \
     && test -s /tmp/studio-voice-smoke.wav \
     && rm /tmp/studio-voice-smoke.wav
 
-COPY requirements.txt ./requirements.txt
+COPY backend/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
-COPY . .
+COPY backend/ /app/
+COPY moneymaker/ /moneymaker/
+COPY apps/nova-growth-customer-pilot/lib/prospect-policy.js /apps/nova-growth-customer-pilot/lib/prospect-policy.js
+RUN PYTHONPATH=/:/app python -c 'from moneymaker.decision_engine import qualify; from moneymaker.website_inspection import inspect_html'
 
 CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-10000}"]
