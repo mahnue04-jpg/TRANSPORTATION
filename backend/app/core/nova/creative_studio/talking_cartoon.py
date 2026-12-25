@@ -635,6 +635,20 @@ def render_talking_cartoon(
                         frame_index=index,
                     )
                     frame = Image.blend(earlier, frame, min(1.0, into_scene / 0.5))
+            # Captions follow the scene's actual narration interval.
+            # Music lyrics require separate alignment; do not invent timings.
+            caption = str(scene.get("script") or "").strip()
+            if generation_class != "music_video_2d" and caption and t < float(scene.get("speech_end", scene["end"])):
+                import textwrap
+                overlay = ImageDraw.Draw(frame)
+                font = ImageFont.load_default(size=max(14, height // 32))
+                lines = textwrap.wrap(caption, width=max(20, width // max(8, height // 55)))
+                line_height = max(18, height // 25)
+                top = height - 16 - line_height * len(lines)
+                overlay.rounded_rectangle((16, top - 8, width - 16, height - 8), radius=8, fill=(20, 24, 32))
+                for line_index, line in enumerate(lines):
+                    overlay.text((width // 2, top + line_index * line_height), line,
+                                 font=font, anchor="mt", fill=(255, 255, 255))
             frame.save(frame_dir / f"frame-{index:04d}.png")
         cmd = [
             "ffmpeg", "-y",
