@@ -1534,9 +1534,13 @@ def test_interrupted_cartoon_job_is_recovered(monkeypatch, tmp_path):
     job = next(row for row in svc.store.list_jobs(project["id"], "owner-stale-cartoon") if row.id == started["job"]["id"])
     job.updated_at = "2020-01-01T00:00:00+00:00"
     svc.store.save_job(job, create=False)
-    svc.recover_interrupted_studio_jobs("owner-stale-cartoon", project["id"])
+    from app.core.nova.creative_studio.router import _cartoon_workers, _recover_cartoon_jobs
+
+    _cartoon_workers.add(started["job"]["id"])
+    _recover_cartoon_jobs(svc, "owner-stale-cartoon", project["id"])
     recovered = svc.get_generation_job("owner-stale-cartoon", project["id"], started["job"]["id"])
     assert recovered["job"]["status"] == "ERROR"
+    assert started["job"]["id"] not in _cartoon_workers
     restarted = svc.start_talking_cartoon_job("owner-stale-cartoon", project["id"])
     assert restarted["job"]["id"] != started["job"]["id"]
     svc.cancel_generation_job("owner-stale-cartoon", project["id"], restarted["job"]["id"])
@@ -1556,6 +1560,29 @@ def test_cartoon_ui_restores_jobs_and_separates_preview_failure():
     assert "id=\"start-original-soundtrack\"" in html
     assert "id=\"start-music-video\"" in html
     assert "Make talking cartoon" in html
+    assert "cartoonPollInFlight = false;" in js
+    assert "cartoonEpoch === cartoonUiEpoch" in js
+    assert "cartoonPollInFlight && cartoonPollActiveId === latestJob.id" in js
+
+
+def test_error_cartoon_job_cannot_be_rewritten_as_running_or_generated():
+    svc = _service()
+    project = svc.create_project(
+        "owner-error-lock",
+        {"title": "Error lock", "project_type": "promo_video", "platform": "YouTube", "duration_target": 15},
+    )
+    started = svc.start_talking_cartoon_job("owner-error-lock", project["id"])
+    job = next(row for row in svc.store.list_jobs(project["id"], "owner-error-lock") if row.id == started["job"]["id"])
+    svc._finish_job(job, status="ERROR", message="Studio render was interrupted.", asset_ids=list(job.result_asset_ids or []))
+    stale = next(row for row in svc.store.list_jobs(project["id"], "owner-error-lock") if row.id == job.id)
+    late = type(stale)(**{**stale.as_dict(), "status": "RUNNING", "message": "late worker"})
+    svc.store.save_job(late, create=False)
+    current = svc.get_generation_job("owner-error-lock", project["id"], job.id)
+    assert current["job"]["status"] == "ERROR"
+    progressed = svc._progress_job(stale, progress=0.8, message="late progress")
+    assert progressed.status == "ERROR"
+    finished = svc.run_talking_cartoon_job("owner-error-lock", project["id"], job.id)
+    assert finished["job"]["status"] == "ERROR"
 
 
 def test_unset_musetalk_root_is_not_reported_as_installed(monkeypatch):

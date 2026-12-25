@@ -184,6 +184,8 @@ class CreativeStudioStore:
             return row
         if current is not None and current.status == "CANCELLED" and row.status != "CANCELLED":
             return current
+        if current is not None and current.status == "ERROR" and row.status != "ERROR":
+            return current
         self.jobs[row.id] = row
         return row
 
@@ -475,6 +477,8 @@ class DbCreativeStudioStore:
         self.db.refresh(orm)
         if orm.status == "CANCELLED" and row.status != "CANCELLED":
             return self._job_from_orm(orm)
+        if orm.status == "ERROR" and row.status != "ERROR":
+            return self._job_from_orm(orm)
         values = {
             "project_id": row.project_id,
             "kind": row.kind,
@@ -491,6 +495,8 @@ class DbCreativeStudioStore:
         )
         if row.status != "CANCELLED":
             query = query.filter(NovaCreativeJob.status != "CANCELLED")
+        if row.status != "ERROR":
+            query = query.filter(NovaCreativeJob.status != "ERROR")
         updated = query.update(values, synchronize_session=False)
         self.db.commit()
         fresh = (
@@ -501,7 +507,7 @@ class DbCreativeStudioStore:
         )
         if fresh is None:
             return row
-        if updated == 0 and fresh.status == "CANCELLED" and row.status != "CANCELLED":
+        if updated == 0 and fresh.status in {"CANCELLED", "ERROR"} and row.status != fresh.status:
             return self._job_from_orm(fresh)
         return self._job_from_orm(fresh)
 

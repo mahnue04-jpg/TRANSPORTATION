@@ -1157,7 +1157,11 @@ def _recover_cartoon_jobs(service, owner_id: str, project_id: str) -> None:
         for job in service.store.list_jobs(project_id, owner_id):
             if job.kind not in {"talking_cartoon", "animated_movie", "music_video", "original_soundtrack"} or job.status not in {"QUEUED", "RUNNING"}:
                 continue
-            if job.id in _cartoon_workers or _presenter_job_is_recent(job):
+            if job.id in _cartoon_workers and _presenter_job_is_recent(job):
+                continue
+            if job.id in _cartoon_workers:
+                _cartoon_workers.discard(job.id)
+            elif _presenter_job_is_recent(job):
                 continue
             current = next((row for row in service.store.list_jobs(project_id, owner_id) if row.id == job.id), None)
             if current is None or current.status not in {"QUEUED", "RUNNING"}:
@@ -1495,7 +1499,7 @@ def narration_alternatives(
 
 
 def _run_talking_cartoon_background(owner_id: str, project_id: str, job_id: str) -> None:
-    db = SessionLocal()
+    db = None
     failed = False
     stop = threading.Event()
     with _cartoon_lock:
@@ -1507,16 +1511,19 @@ def _run_talking_cartoon_background(owner_id: str, project_id: str, job_id: str)
     )
     heartbeat.start()
     try:
+        db = SessionLocal()
         get_service(db).run_talking_cartoon_job(owner_id, project_id, job_id)
     except Exception:
         failed = True
-        try:
-            db.rollback()
-        except Exception:
-            logger.exception("Talking cartoon rollback failed: job=%s", job_id)
+        if db is not None:
+            try:
+                db.rollback()
+            except Exception:
+                logger.exception("Talking cartoon rollback failed: job=%s", job_id)
     finally:
         stop.set()
-        db.close()
+        if db is not None:
+            db.close()
         with _cartoon_lock:
             _cartoon_workers.discard(job_id)
     if not failed:

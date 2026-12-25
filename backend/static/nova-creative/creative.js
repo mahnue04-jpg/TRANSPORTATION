@@ -24,6 +24,8 @@
       activeStillJobAssetId = null;
       activeCartoonJobId = null;
       cartoonPollToken += 1;
+      cartoonPollInFlight = false;
+      cartoonPollActiveId = null;
       cartoonRestoreGeneration += 1;
       cartoonUiEpoch += 1;
       var cartoonStatus = $("talking-cartoon-status");
