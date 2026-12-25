@@ -6,7 +6,19 @@
   var projectRowsCache = [];
 
   function setActiveProjectId(value) {
-    activeProjectId = value || null;
+    var next = value || null;
+    if (next !== activeProjectId) {
+      activePresenterJobId = null;
+      presenterRestoreQueued = null;
+      var statusEl = $("presenter-job-status");
+      if (statusEl) statusEl.textContent = "No 10s presenter job started.";
+      var preview = $("presenter-job-preview");
+      if (preview) {
+        preview.removeAttribute("src");
+        preview.style.display = "none";
+      }
+    }
+    activeProjectId = next;
     if (activeProjectId) localStorage.setItem(activeProjectKey, activeProjectId);
     else localStorage.removeItem(activeProjectKey);
     updateActiveProjectLabel();
@@ -2498,7 +2510,18 @@
     if ((!latest || !latest.id) && stored && presenterJobs.some(function (job) { return job.id === stored; })) {
       latest = presenterJobs.find(function (job) { return job.id === stored; });
     }
-    if (!latest || !latest.id) return;
+    if (!latest || !latest.id) {
+      presenterRestoreQueued = null;
+      activePresenterJobId = null;
+      var emptyStatus = $("presenter-job-status");
+      if (emptyStatus) emptyStatus.textContent = "No 10s presenter job started.";
+      var emptyPreview = $("presenter-job-preview");
+      if (emptyPreview) {
+        emptyPreview.removeAttribute("src");
+        emptyPreview.style.display = "none";
+      }
+      return;
+    }
     activePresenterJobId = latest.id;
     try { sessionStorage.setItem("novaPresenterJob:" + activeProjectId, latest.id); } catch (err) { /* ignore */ }
     var statusEl = $("presenter-job-status");
@@ -2509,6 +2532,7 @@
   var presenterRestoreQueued = null;
   async function restorePresenterJobMedia(job) {
     if (!activeProjectId || !job || !job.id) return;
+    if (job.project_id && job.project_id !== activeProjectId) return;
     if (presenterRestoreInFlight) {
       presenterRestoreQueued = job;
       return;

@@ -187,6 +187,14 @@ class CreativeStudioStore:
         self.jobs[row.id] = row
         return row
 
+    def touch_job_heartbeat(self, job_id: str, owner_id: str, updated_at: str) -> None:
+        current = self.jobs.get(job_id)
+        if current is None or current.owner_id != owner_id:
+            return
+        if current.status not in {"QUEUED", "RUNNING"}:
+            return
+        current.updated_at = updated_at
+
     def list_jobs(self, project_id: str, owner_id: str) -> list[GenerationJob]:
         return sorted(
             [
@@ -496,6 +504,14 @@ class DbCreativeStudioStore:
         if updated == 0 and fresh.status == "CANCELLED" and row.status != "CANCELLED":
             return self._job_from_orm(fresh)
         return self._job_from_orm(fresh)
+
+    def touch_job_heartbeat(self, job_id: str, owner_id: str, updated_at: str) -> None:
+        self.db.query(NovaCreativeJob).filter(
+            NovaCreativeJob.id == job_id,
+            NovaCreativeJob.owner_id == owner_id,
+            NovaCreativeJob.status.in_(("QUEUED", "RUNNING")),
+        ).update({"updated_at": updated_at}, synchronize_session=False)
+        self.db.commit()
 
     def delete_job(self, job_id: str, owner_id: str) -> None:
         orm = self.db.get(NovaCreativeJob, job_id)

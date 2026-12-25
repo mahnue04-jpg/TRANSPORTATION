@@ -1154,11 +1154,11 @@ def _heartbeat_presenter_job(owner_id: str, project_id: str, job_id: str, stop: 
         try:
             db = SessionLocal()
             service = get_service(db)
-            job = next((row for row in service.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
-            if job is None or job.status not in {"QUEUED", "RUNNING"}:
-                return
-            job.updated_at = datetime.now(timezone.utc).isoformat()
-            service.store.save_job(job, create=False)
+            service.store.touch_job_heartbeat(
+                job_id,
+                owner_id,
+                datetime.now(timezone.utc).isoformat(),
+            )
         except Exception:
             logger.exception("Presenter job heartbeat failed: job=%s", job_id)
         finally:

@@ -507,6 +507,43 @@ def test_presenter_job_updated_within_extraction_window_is_not_interrupted():
     assert still["job"]["status"] == "RUNNING"
 
 
+def test_heartbeat_does_not_reopen_a_finished_presenter_job():
+    svc = _service()
+    project = svc.create_project(
+        "owner-10s",
+        {"title": "Presenter", "project_type": "promo_video", "duration_target": 10},
+    )
+    job = svc._start_job("owner-10s", project["id"], "presenter_commercial_10s")
+    svc._finish_job(job, status="GENERATED", message="done", asset_ids=["casset_keep"], provider="local_presenter_renderer")
+    svc.store.touch_job_heartbeat(job.id, "owner-10s", "2026-12-24T23:59:00+00:00")
+    finished = next(row for row in svc.store.list_jobs(project["id"], "owner-10s") if row.id == job.id)
+    assert finished.status == "GENERATED"
+    assert finished.result_asset_ids == ["casset_keep"]
+
+    from app.core.nova.creative_studio.schema_ensure import ensure_nova_creative_schema
+    from app.core.nova.creative_studio.store import DbCreativeStudioStore
+    from app.db.session import SessionLocal, engine
+
+    ensure_nova_creative_schema(engine)
+    db = SessionLocal()
+    heartbeat_db = SessionLocal()
+    try:
+        worker = CreativeStudioService(DbCreativeStudioStore(db))
+        project = worker.create_project(
+            "owner-heartbeat",
+            {"title": "Presenter", "project_type": "promo_video", "duration_target": 10},
+        )
+        db_job = worker._start_job("owner-heartbeat", project["id"], "presenter_commercial_10s")
+        worker._finish_job(db_job, status="GENERATED", message="done", asset_ids=["casset_db"], provider="local_presenter_renderer")
+        DbCreativeStudioStore(heartbeat_db).touch_job_heartbeat(db_job.id, "owner-heartbeat", "2026-12-24T23:59:00+00:00")
+        saved = next(row for row in worker.store.list_jobs(project["id"], "owner-heartbeat") if row.id == db_job.id)
+        assert saved.status == "GENERATED"
+        assert saved.result_asset_ids == ["casset_db"]
+    finally:
+        db.close()
+        heartbeat_db.close()
+
+
 def test_recent_presenter_job_is_not_marked_interrupted():
     from app.core.nova.creative_studio.router import _recover_presenter_jobs
 
