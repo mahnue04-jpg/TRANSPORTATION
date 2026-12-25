@@ -1,9 +1,9 @@
 import { resolveCheckoutReturnUrl } from "../../../lib/checkout-urls.js";
-import { readJson, withIdentity } from "../../../lib/http.js";
+import { readJson, withBuyerIdentity } from "../../../lib/http.js";
 import { createCheckout } from "../../../lib/pilot-store.js";
 
 export async function POST(request) {
-  return withIdentity(request, async (identity) => {
+  return withBuyerIdentity(request, async (identity) => {
     const body = await readJson(request);
     const livemode =
       body?.livemode === true ||
