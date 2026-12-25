@@ -394,3 +394,39 @@ test("a stall update reloads the dashboard eligibility board", async () => {
   await flush();
   assert.ok(ui.requests.some((call) => call.url === "/api/nova/stay360/dashboard"));
 });
+
+test("clearing the token does not restore a late check-in confirmation", async () => {
+  let releaseDashboard;
+  const ui = boot((url) => {
+    if (String(url).includes("/locales/")) {
+      return localeResponse();
+    }
+    if (String(url).includes("mobile-check-in")) {
+      return jsonResponse(200, {
+        reservation_reference: "STAY-HLI-1008",
+        check_in_status: "simulated_checked_in",
+        confirmation_code: "SIM-STAY-HLI-1008",
+        door_access: "not_issued",
+        payment_captured: false,
+      });
+    }
+    if (String(url).includes("/dashboard")) {
+      return new Promise((resolve) => {
+        releaseDashboard = () => resolve(jsonResponse(403, { detail: { code: "role_not_permitted" } }));
+      });
+    }
+    return jsonResponse(200, { stalls: [] });
+  });
+  await flush();
+  ui.nodes.token.value = "guest-token";
+  ui.nodes["checkin-reference"].value = "STAY-HLI-1008";
+  ui.nodes["checkin-form"].listeners.submit({ preventDefault() {} });
+  await flush();
+  assert.ok(texts(ui.nodes["checkin-result"]).includes("SIM-STAY-HLI-1008"));
+
+  ui.nodes["clear-token"].listeners.click();
+  assert.equal(texts(ui.nodes["checkin-result"]).includes("SIM-STAY-HLI-1008"), false);
+  releaseDashboard();
+  await flush();
+  assert.equal(texts(ui.nodes["checkin-result"]).includes("SIM-STAY-HLI-1008"), false);
+});

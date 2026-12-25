@@ -3,6 +3,7 @@
 
   var strings = {};
   var locale = window.localStorage.getItem("stay360.locale") || "en";
+  var viewGeneration = 0;
 
   function text(key) {
     return strings[key] || key;
@@ -225,24 +226,38 @@
   }
 
   function loadParking() {
+    var started = viewGeneration;
     return request("/api/nova/stay360/parking").then(function (payload) {
+      if (started !== viewGeneration || !token()) {
+        return;
+      }
       renderParking(payload.stalls || []);
     });
   }
 
   function loadDashboard() {
+    var started = viewGeneration;
     return request("/api/nova/stay360/dashboard").then(function (dashboard) {
+      if (started !== viewGeneration || !token()) {
+        return;
+      }
       renderCounts(dashboard);
       renderArrivals(dashboard.arrivals || []);
       renderPriority(dashboard);
       renderRooms(dashboard.rooms || []);
       setStatus(text("nav.dashboard"));
       return loadParking().catch(function (error) {
+        if (started !== viewGeneration) {
+          return;
+        }
         clearNode(document.getElementById("parking"));
         document.getElementById("parking-empty").hidden = false;
         setStatus(error.message);
       });
     }).catch(function (error) {
+      if (started !== viewGeneration) {
+        return;
+      }
       clearOperationalView();
       setStatus(error.message);
     });
@@ -273,6 +288,7 @@
     loadDashboard();
   });
   document.getElementById("clear-token").addEventListener("click", function () {
+    viewGeneration += 1;
     window.sessionStorage.removeItem("stay360.token");
     document.getElementById("token").value = "";
     clearOperationalView();
@@ -339,14 +355,11 @@
       method: "POST",
       body: {},
     }).then(function (result) {
-      fillDefinition(document.getElementById("checkin-result"), [
-        [text("table.reference"), result.reservation_reference],
-        [text("checkin.confirmation"), result.confirmation_code],
-        [text("nav.checkin"), result.check_in_status],
-        [text("checkin.no_door_access"), result.door_access],
-        [text("checkin.no_payment"), String(result.payment_captured)],
-      ].concat(previewPairs(result.assignment_preview)));
-      return loadDashboard().then(function () {
+      var started = viewGeneration;
+      function showResult() {
+        if (started !== viewGeneration || !token()) {
+          return;
+        }
         fillDefinition(document.getElementById("checkin-result"), [
           [text("table.reference"), result.reservation_reference],
           [text("checkin.confirmation"), result.confirmation_code],
@@ -354,7 +367,9 @@
           [text("checkin.no_door_access"), result.door_access],
           [text("checkin.no_payment"), String(result.payment_captured)],
         ].concat(previewPairs(result.assignment_preview)));
-      });
+      }
+      showResult();
+      return loadDashboard().then(showResult);
     }).catch(function (error) {
       var denied = error.payload && error.payload.detail && error.payload.detail.result;
       fillDefinition(document.getElementById("checkin-result"), [
