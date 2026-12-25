@@ -178,9 +178,24 @@ class CreativeStudioStore:
             return None
         return row
 
-    def save_job(self, row: GenerationJob) -> GenerationJob:
+    def save_job(self, row: GenerationJob, *, create: bool = True) -> GenerationJob:
+        current = self.jobs.get(row.id)
+        if current is None and not create:
+            return row
+        if current is not None and current.status == "CANCELLED" and row.status != "CANCELLED":
+            return current
+        if current is not None and current.status == "ERROR" and row.status != "ERROR":
+            return current
         self.jobs[row.id] = row
         return row
+
+    def touch_job_heartbeat(self, job_id: str, owner_id: str, updated_at: str) -> None:
+        current = self.jobs.get(job_id)
+        if current is None or current.owner_id != owner_id:
+            return
+        if current.status not in {"QUEUED", "RUNNING"}:
+            return
+        current.updated_at = updated_at
 
     def list_jobs(self, project_id: str, owner_id: str) -> list[GenerationJob]:
         return sorted(
@@ -192,6 +207,12 @@ class CreativeStudioStore:
             key=lambda j: j.created_at,
             reverse=True,
         )
+
+    def delete_job(self, job_id: str, owner_id: str) -> None:
+        current = self.jobs.get(job_id)
+        if current is None or current.owner_id != owner_id:
+            return
+        del self.jobs[job_id]
 
     def snapshot(self, owner_id: str) -> dict[str, Any]:
         return {
@@ -433,28 +454,82 @@ class DbCreativeStudioStore:
         )
         return self._brief_from_orm(orm) if orm else None
 
-    def save_job(self, row: GenerationJob) -> GenerationJob:
+    def save_job(self, row: GenerationJob, *, create: bool = True) -> GenerationJob:
         orm = self.db.get(NovaCreativeJob, row.id)
+        if orm is None and not create:
+            return row
         if orm is None:
             orm = NovaCreativeJob(id=row.id, owner_id=row.owner_id, project_id=row.project_id)
             self.db.add(orm)
-        elif orm.owner_id != row.owner_id:
+            orm.project_id = row.project_id
+            orm.kind = row.kind
+            orm.status = row.status
+            orm.message = row.message or ""
+            orm.result_asset_ids_json = _dumps_list(row.result_asset_ids)
+            orm.provider = row.provider
+            orm.created_at = row.created_at
+            orm.updated_at = row.updated_at
+            self.db.commit()
+            self.db.refresh(orm)
+            return self._job_from_orm(orm)
+        if orm.owner_id != row.owner_id:
             raise PermissionError("owner isolation violation on job write")
-        orm.project_id = row.project_id
-        orm.kind = row.kind
-        orm.status = row.status
-        orm.message = row.message or ""
-        orm.result_asset_ids_json = _dumps_list(row.result_asset_ids)
-        orm.provider = row.provider
-        orm.created_at = row.created_at
-        orm.updated_at = row.updated_at
-        self.db.commit()
         self.db.refresh(orm)
-        return self._job_from_orm(orm)
+        if orm.status == "CANCELLED" and row.status != "CANCELLED":
+            return self._job_from_orm(orm)
+        if orm.status == "ERROR" and row.status != "ERROR":
+            return self._job_from_orm(orm)
+        values = {
+            "project_id": row.project_id,
+            "kind": row.kind,
+            "status": row.status,
+            "message": row.message or "",
+            "result_asset_ids_json": _dumps_list(row.result_asset_ids),
+            "provider": row.provider,
+            "created_at": row.created_at,
+            "updated_at": row.updated_at,
+        }
+        query = self.db.query(NovaCreativeJob).filter(
+            NovaCreativeJob.id == row.id,
+            NovaCreativeJob.owner_id == row.owner_id,
+        )
+        if row.status != "CANCELLED":
+            query = query.filter(NovaCreativeJob.status != "CANCELLED")
+        if row.status != "ERROR":
+            query = query.filter(NovaCreativeJob.status != "ERROR")
+        updated = query.update(values, synchronize_session=False)
+        self.db.commit()
+        fresh = (
+            self.db.query(NovaCreativeJob)
+            .execution_options(populate_existing=True)
+            .filter(NovaCreativeJob.id == row.id)
+            .one_or_none()
+        )
+        if fresh is None:
+            return row
+        if updated == 0 and fresh.status in {"CANCELLED", "ERROR"} and row.status != fresh.status:
+            return self._job_from_orm(fresh)
+        return self._job_from_orm(fresh)
+
+    def touch_job_heartbeat(self, job_id: str, owner_id: str, updated_at: str) -> None:
+        self.db.query(NovaCreativeJob).filter(
+            NovaCreativeJob.id == job_id,
+            NovaCreativeJob.owner_id == owner_id,
+            NovaCreativeJob.status.in_(("QUEUED", "RUNNING")),
+        ).update({"updated_at": updated_at}, synchronize_session=False)
+        self.db.commit()
+
+    def delete_job(self, job_id: str, owner_id: str) -> None:
+        orm = self.db.get(NovaCreativeJob, job_id)
+        if orm is None or orm.owner_id != owner_id:
+            return
+        self.db.delete(orm)
+        self.db.commit()
 
     def list_jobs(self, project_id: str, owner_id: str) -> list[GenerationJob]:
         rows = (
             self.db.query(NovaCreativeJob)
+            .execution_options(populate_existing=True)
             .filter(NovaCreativeJob.project_id == project_id, NovaCreativeJob.owner_id == owner_id)
             .order_by(NovaCreativeJob.created_at.desc())
             .all()

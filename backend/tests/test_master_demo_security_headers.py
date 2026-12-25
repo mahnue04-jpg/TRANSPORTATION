@@ -59,7 +59,7 @@ async def test_non_demo_routes_keep_deny_framing():
     assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
 
 
-@pytest.mark.parametrize('path', ['/nova/workspace', '/nova/workspace/'])
+@pytest.mark.parametrize('path', ['/nova/workspace', '/nova/workspace/', '/nova/creative', '/nova/creative/'])
 @pytest.mark.asyncio
 async def test_workspace_generated_audio_allowed_without_remote_media_or_script_sources(path):
     middleware = SecurityHeadersMiddleware(app=lambda scope, receive, send: None)

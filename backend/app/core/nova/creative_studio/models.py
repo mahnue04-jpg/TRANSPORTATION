@@ -16,6 +16,8 @@ PROJECT_TYPES = (
     "promo_video",
     "explainer",
     "presentation_asset",
+    "animated_movie",
+    "music_video",
 )
 
 PLATFORMS = (
@@ -29,7 +31,7 @@ PLATFORMS = (
     "generic",
 )
 
-DURATIONS = (15, 30, 60)
+DURATIONS = (10, 15, 30, 60)
 
 ASSET_KINDS = (
     "script",

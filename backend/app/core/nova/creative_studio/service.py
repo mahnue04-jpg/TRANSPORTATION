@@ -6,9 +6,13 @@ from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
+import subprocess
 import tempfile
+import threading
 import time
 from typing import Any
+
+_PRESENTER_START_LOCK = threading.Lock()
 
 from app.core.nova.creative_studio.export import export_project_package, presenter_publish_ready
 from app.core.nova.creative_studio.drama import ShortDramaMixin
@@ -880,20 +884,58 @@ class CreativeStudioService(ShortDramaMixin):
 
     def _progress_job(self, job: GenerationJob, *, progress: float, message: str) -> GenerationJob:
         """Persist accurate progress text while a durable generation job is running."""
+        current = next(
+            (
+                row
+                for row in self.store.list_jobs(job.project_id, job.owner_id)
+                if row.id == job.id
+            ),
+            None,
+        )
+        if current is None:
+            return job
+        if current.status in {"CANCELLED", "ERROR"}:
+            job.status = current.status
+            job.message = current.message
+            job.result_asset_ids = list(current.result_asset_ids or [])
+            job.provider = current.provider
+            return current
         pct = max(0, min(100, int(round(float(progress) * 100))))
         job.status = "RUNNING"
         job.message = f"[{pct}%] {message}"
         job.updated_at = _now()
-        return self.store.save_job(job)
+        return self.store.save_job(job, create=False)
 
 
     def _finish_job(self, job: GenerationJob, *, status: str, message: str, asset_ids: list[str], provider: str | None = None) -> GenerationJob:
+        current = next(
+            (
+                row
+                for row in self.store.list_jobs(job.project_id, job.owner_id)
+                if row.id == job.id
+            ),
+            None,
+        )
+        if current is None:
+            return job
+        if current.status == "CANCELLED" and status != "CANCELLED":
+            job.status = current.status
+            job.message = current.message
+            job.result_asset_ids = list(current.result_asset_ids or [])
+            job.provider = current.provider
+            return current
+        if current.status == "ERROR" and status != "ERROR":
+            job.status = current.status
+            job.message = current.message
+            job.result_asset_ids = list(current.result_asset_ids or [])
+            job.provider = current.provider
+            return current
         job.status = status
         job.message = message
         job.result_asset_ids = asset_ids
         job.provider = provider
         job.updated_at = _now()
-        return self.store.save_job(job)
+        return self.store.save_job(job, create=False)
 
     def _save_text_asset(
         self,
@@ -1042,6 +1084,46 @@ class CreativeStudioService(ShortDramaMixin):
             )
             for scene in saved_scenes:
                 self.store.save_scene(scene)
+        presenter_script = self._latest_presenter_script(owner_id, project_id)
+        if duration == 10 and presenter_script:
+            assembly["full_script"] = presenter_script
+            self.store.delete_scenes(project_id, owner_id)
+            saved_scenes = [
+                self.store.save_scene(
+                    CreativeScene(
+                        id=new_id("cscene"),
+                        project_id=project_id,
+                        owner_id=owner_id,
+                        index=1,
+                        heading="Presenter script",
+                        description="Exact saved presenter script for the 10 second job.",
+                        visual_prompt="Authorized original Crystal footage in a bright executive office.",
+                        voiceover_text=presenter_script,
+                        subtitle_text=presenter_script,
+                        duration_seconds=10.0,
+                        transition_note="End card hold",
+                        music_mood_note="No added CTA line",
+                    )
+                )
+            ]
+            if visual_style or character:
+                from app.core.nova.creative_studio.visual_production import (
+                    lock_storyboard_scenes,
+                    normalize_visual_style,
+                )
+
+                try:
+                    locked_style = normalize_visual_style(
+                        visual_style or (brief.style if brief and brief.style else "photorealistic")
+                    )
+                except ValueError:
+                    locked_style = "photorealistic"
+                lock_storyboard_scenes(
+                    saved_scenes,
+                    visual_style=locked_style,
+                    character=character,
+                )
+                self.store.save_scene(saved_scenes[0])
         storyboard_text = "\n\n".join(
             f"{s.index}. {s.heading} ({s.duration_seconds}s)\n{s.description}\nVisual: {s.visual_prompt}"
             for s in saved_scenes
@@ -1052,7 +1134,11 @@ class CreativeStudioService(ShortDramaMixin):
             kind="storyboard",
             title="Storyboard",
             content=storyboard_text,
-            metadata={"full_script": assembly["full_script"], "final_cta": assembly["final_cta"]},
+            metadata={
+                "full_script": assembly["full_script"],
+                "final_cta": assembly["final_cta"],
+                "duration_target": duration,
+            },
         )
         script_asset = self._save_text_asset(
             owner_id=owner_id,
@@ -1073,8 +1159,10 @@ class CreativeStudioService(ShortDramaMixin):
         return {
             "job": job.as_dict(),
             "assembly": assembly,
+            "duration_target": duration,
             "scenes": [s.as_dict() for s in saved_scenes],
             "assets": [asset.as_dict(), script_asset.as_dict()],
+            "media_generated": False,
         }
 
     def generate_image_prompt(
@@ -4461,6 +4549,1213 @@ class CreativeStudioService(ShortDramaMixin):
             "readiness_note": "License stays AMBER until the owner accepts the local narration license. Publishing is held.",
         }
 
+    def _latest_presenter_script(self, owner_id: str, project_id: str) -> str:
+        scripts = [
+            asset
+            for asset in self.store.list_assets(project_id, owner_id)
+            if asset.kind == "presenter_script" and str(asset.content or "").strip()
+        ]
+        if not scripts:
+            return ""
+        scripts.sort(key=lambda asset: asset.created_at or "")
+        return str(scripts[-1].content or "").strip()
+
+    def register_authorized_presenter_footage(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        presenter_id: str = "crystal",
+    ) -> dict[str, Any]:
+        """Attach recovered authorized presenter footage to this owner project."""
+        from app.core.nova.creative_studio.presenter_job_renderer import (
+            CRYSTAL_MOTION_SHA256,
+            crystal_motion_path,
+            sha256_file,
+        )
+        from app.core.nova.creative_studio.providers import _creative_media_root_and_prefix
+
+        self._project_or_404(owner_id, project_id)
+        presenter_key = str(presenter_id or "crystal").strip().lower()
+        if presenter_key != "crystal":
+            raise CreativeStudioError(
+                "PRESENTER_UNKNOWN",
+                "Only the recovered Crystal acceptance footage can be registered from this control. Upload other authorized presenter footage as a project video.",
+                http_status=422,
+            )
+        source = crystal_motion_path()
+        if not source.is_file():
+            raise CreativeStudioError(
+                "CRYSTAL_FOOTAGE_UNAVAILABLE",
+                "Recovered Crystal footage is not on this host.",
+                http_status=422,
+            )
+        digest = sha256_file(source)
+        if digest != CRYSTAL_MOTION_SHA256:
+            raise CreativeStudioError(
+                "CRYSTAL_FOOTAGE_HASH_MISMATCH",
+                "Recovered Crystal footage does not match the verified SHA-256.",
+                http_status=422,
+            )
+        root, prefix = _creative_media_root_and_prefix()
+        dest = root / f"{owner_id}-{project_id}-crystal-motion-raw.mp4"
+        dest.write_bytes(source.read_bytes())
+        asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="video",
+            title="Authorized Crystal footage",
+            content="",
+            status="GENERATED",
+            url=f"{prefix}/{dest.name}",
+            metadata={
+                "authorized_crystal_footage": True,
+                "authorized_presenter_footage": True,
+                "presenter_id": "crystal",
+                "sha256": digest,
+                "source": "commercial/crystal-assets/recovered/motion-raw.mp4",
+                "original_footage": True,
+                "finished_commercial": False,
+            },
+        )
+        return {"asset": asset.as_dict(), "sha256": digest, "presenter_id": "crystal"}
+
+    def authorize_presenter_footage(self, owner_id: str, project_id: str, asset_id: str) -> dict[str, Any]:
+        """Mark one owner project video as authorized presenter footage."""
+        from app.core.nova.creative_studio.providers import _resolve_creative_media_url
+
+        self._project_or_404(owner_id, project_id)
+        asset = next((row for row in self.store.list_assets(project_id, owner_id) if row.id == asset_id), None)
+        if asset is None or asset.kind != "video" or not asset.url:
+            raise CreativeStudioError("NOT_FOUND", "Presenter footage video was not found on this project.", http_status=404)
+        path = _resolve_creative_media_url(asset.url)
+        if path is None or not path.is_file():
+            raise CreativeStudioError("FOOTAGE_MISSING", "Presenter footage file is missing.", http_status=422)
+        self._require_readable_presenter_footage(path)
+        metadata = dict(asset.metadata or {})
+        metadata["authorized_presenter_footage"] = True
+        metadata["presenter_id"] = str(metadata.get("presenter_id") or "customer")
+        metadata["finished_commercial"] = False
+        asset.metadata = metadata
+        self.store.save_asset(asset)
+        return {"asset": asset.as_dict()}
+
+    def upload_presenter_footage(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        data: bytes,
+        filename: str,
+        presenter_id: str = "customer",
+    ) -> dict[str, Any]:
+        """Store an owner-uploaded presenter clip and mark it authorized for this project."""
+        from app.core.nova.creative_studio.providers import _creative_media_root_and_prefix
+
+        self._project_or_404(owner_id, project_id)
+        if not data or len(data) > 80 * 1024 * 1024:
+            raise CreativeStudioError("INVALID_INPUT", "Presenter footage must be a video under 80 MB.", http_status=422)
+        suffix = Path(filename or "presenter.mp4").suffix.lower()
+        if suffix not in {".mp4", ".mov", ".webm"}:
+            raise CreativeStudioError("INVALID_INPUT", "Presenter footage must be mp4, mov, or webm.", http_status=422)
+        root, prefix = _creative_media_root_and_prefix()
+        dest = root / f"{owner_id}-{project_id}-presenter-{new_id('clip')}{suffix}"
+        dest.write_bytes(data)
+        try:
+            self._require_readable_presenter_footage(dest)
+        except CreativeStudioError:
+            dest.unlink(missing_ok=True)
+            raise
+        asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="video",
+            title="Authorized presenter footage",
+            content="",
+            status="GENERATED",
+            url=f"{prefix}/{dest.name}",
+            metadata={
+                "authorized_presenter_footage": True,
+                "presenter_id": str(presenter_id or "customer").strip() or "customer",
+                "original_footage": True,
+                "finished_commercial": False,
+            },
+        )
+        return {"asset": asset.as_dict()}
+
+    def _require_readable_presenter_footage(self, path: Path) -> None:
+        from app.core.nova.creative_studio.presenter_job_renderer import PresenterRenderError, probe_footage_duration
+
+        try:
+            duration = probe_footage_duration(path)
+        except Exception as exc:
+            raise CreativeStudioError(
+                "FOOTAGE_INVALID",
+                "Presenter footage could not be read as a video.",
+                http_status=422,
+            ) from exc
+        if duration < 2.0:
+            raise CreativeStudioError(
+                "FOOTAGE_TOO_SHORT",
+                "Presenter footage must be at least 2 seconds.",
+                http_status=422,
+            )
+
+    def upload_presenter_still(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        data: bytes,
+        filename: str,
+        authorized: bool,
+    ) -> dict[str, Any]:
+        """Store an owner-authorized still. This does not create genuine animation."""
+        from io import BytesIO
+
+        from PIL import Image
+
+        from app.core.nova.creative_studio.providers import _creative_media_root_and_prefix
+
+        self._project_or_404(owner_id, project_id)
+        if not authorized:
+            raise CreativeStudioError(
+                "STILL_NOT_AUTHORIZED",
+                "Authorize the still image before uploading it.",
+                http_status=422,
+            )
+        if not data or len(data) > 15 * 1024 * 1024:
+            raise CreativeStudioError("INVALID_INPUT", "Still image must be under 15 MB.", http_status=422)
+        suffix = Path(filename or "still.png").suffix.lower()
+        if suffix not in {".png", ".jpg", ".jpeg", ".webp"}:
+            raise CreativeStudioError("INVALID_INPUT", "Still image must be png, jpg, jpeg, or webp.", http_status=422)
+        try:
+            with Image.open(BytesIO(data)) as image:
+                image.verify()
+            with Image.open(BytesIO(data)) as image:
+                width, height = image.size
+        except Exception as exc:
+            raise CreativeStudioError("INVALID_INPUT", "Still image could not be read.", http_status=422) from exc
+        if width < 64 or height < 64:
+            raise CreativeStudioError("INVALID_INPUT", "Still image must be at least 64 by 64 pixels.", http_status=422)
+        root, prefix = _creative_media_root_and_prefix()
+        root.mkdir(parents=True, exist_ok=True)
+        dest = root / f"{owner_id}-{project_id}-still-{new_id('img')}{suffix}"
+        dest.write_bytes(data)
+        asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="image",
+            title="Authorized presenter still",
+            content="",
+            status="GENERATED",
+            url=f"{prefix}/{dest.name}",
+            metadata={
+                "authorized_presenter_still": True,
+                "original_still": True,
+                "width": width,
+                "height": height,
+                "genuine_animation": False,
+                "genuine_motion": False,
+                "lip_sync": False,
+            },
+        )
+        return {"asset": asset.as_dict()}
+
+    def start_still_image_video(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        still_asset_id: str,
+    ) -> dict[str, Any]:
+        """Queue a labeled still-hold video. This is not genuine animation or lip sync."""
+        project = self._project_or_404(owner_id, project_id)
+        still = next((row for row in self.store.list_assets(project_id, owner_id) if row.id == still_asset_id), None)
+        if still is None or still.kind != "image" or not still.url:
+            raise CreativeStudioError("NOT_FOUND", "Authorized still image was not found on this project.", http_status=404)
+        if (still.metadata or {}).get("authorized_presenter_still") is not True:
+            raise CreativeStudioError("STILL_NOT_AUTHORIZED", "The selected image is not an authorized still.", http_status=422)
+        duration = int(project.duration_target or 15)
+        if duration not in {10, 15, 30, 60}:
+            duration = 15
+        with _PRESENTER_START_LOCK:
+            active = next(
+                (
+                    row
+                    for row in self.store.list_jobs(project_id, owner_id)
+                    if row.kind == "still_image_animation" and row.status in {"QUEUED", "RUNNING"}
+                ),
+                None,
+            )
+            if active is not None:
+                raise CreativeStudioError(
+                    "STILL_JOB_ACTIVE",
+                    "A still-image video is already running on this project. Cancel it or wait for it to finish.",
+                    http_status=409,
+                )
+            job = self._start_job(owner_id, project_id, "still_image_animation")
+            winners = [
+                row
+                for row in self.store.list_jobs(project_id, owner_id)
+                if row.kind == "still_image_animation" and row.status in {"QUEUED", "RUNNING"}
+            ]
+            winners.sort(key=lambda row: (row.created_at or "", row.id))
+            if winners and winners[0].id != job.id:
+                self.store.delete_job(job.id, owner_id)
+                raise CreativeStudioError(
+                    "STILL_JOB_ACTIVE",
+                    "A still-image video is already running on this project. Cancel it or wait for it to finish.",
+                    http_status=409,
+                )
+        binding = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="presenter_job_binding",
+            title="Still image video binding",
+            content="",
+            status="GENERATED",
+            metadata={
+                "job_id": job.id,
+                "still_asset_id": still.id,
+                "duration_seconds": duration,
+                "generation_class": "still_image_hold",
+            },
+        )
+        job.result_asset_ids = [binding.id]
+        self.store.save_job(job)
+        self._progress_job(job, progress=0.05, message="Still-image video queued. This is not genuine animation.")
+        return {"job": job.as_dict(), "still_asset_id": still.id, "duration_seconds": duration}
+
+    def run_still_image_video(self, owner_id: str, project_id: str, job_id: str) -> dict[str, Any]:
+        from app.core.nova.creative_studio.providers import _creative_media_root_and_prefix, _resolve_creative_media_url
+
+        job = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
+        if job is None or job.kind != "still_image_animation":
+            raise CreativeStudioError("NOT_FOUND", "Still-image job not found", http_status=404)
+        if job.status == "CANCELLED":
+            return self.get_generation_job(owner_id, project_id, job_id)
+        binding = next(
+            (
+                row
+                for row in self.store.list_assets(project_id, owner_id)
+                if row.kind == "presenter_job_binding" and (row.metadata or {}).get("job_id") == job_id
+            ),
+            None,
+        )
+        if binding is None:
+            self._finish_job(job, status="ERROR", message="Still-image job binding is missing.", asset_ids=[])
+            return self.get_generation_job(owner_id, project_id, job_id)
+        still_id = str((binding.metadata or {}).get("still_asset_id") or "")
+        duration = int((binding.metadata or {}).get("duration_seconds") or 15)
+        still = next((row for row in self.store.list_assets(project_id, owner_id) if row.id == still_id), None)
+        source = _resolve_creative_media_url(still.url) if still is not None and still.url else None
+        if source is None or not source.is_file():
+            self._finish_job(job, status="ERROR", message="Authorized still image file is missing.", asset_ids=[binding.id])
+            return self.get_generation_job(owner_id, project_id, job_id)
+        self._progress_job(job, progress=0.2, message="Holding the uploaded still. This is not genuine animation or lip sync.")
+        root, prefix = _creative_media_root_and_prefix()
+        root.mkdir(parents=True, exist_ok=True)
+        output = root / f"{owner_id}-{project_id}-{job_id}-still.mp4"
+        project = self._project_or_404(owner_id, project_id)
+        vertical = str(project.platform or "").strip().lower() in {"tiktok", "instagram", "youtube shorts"}
+        width, height = (720, 1280) if vertical else (1280, 720)
+        cmd = [
+            "ffmpeg", "-y", "-loop", "1", "-i", str(source),
+            "-vf", f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,fps=24,format=yuv420p",
+            "-t", str(duration), "-an", "-c:v", "libx264", "-preset", "veryfast", "-movflags", "+faststart", str(output),
+        ]
+        rendered = None
+        asset = None
+        try:
+            rendered = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            while rendered.poll() is None:
+                current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
+                if current is not None and current.status == "CANCELLED":
+                    self._stop_still_encoder(rendered)
+                    output.unlink(missing_ok=True)
+                    return self.get_generation_job(owner_id, project_id, job_id)
+                time.sleep(0.2)
+            current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
+            if current is not None and current.status == "CANCELLED":
+                output.unlink(missing_ok=True)
+                return self.get_generation_job(owner_id, project_id, job_id)
+            if rendered.returncode != 0 or not output.is_file():
+                self._finish_job(job, status="ERROR", message="Still-image video could not be encoded.", asset_ids=[binding.id])
+                return self.get_generation_job(owner_id, project_id, job_id)
+            asset = self._save_text_asset(
+                owner_id=owner_id,
+                project_id=project_id,
+                kind="video",
+                title="Still-image video",
+                content="",
+                status="GENERATED",
+                url=f"{prefix}/{output.name}",
+                metadata={
+                    "job_id": job_id,
+                    "still_asset_id": still_id,
+                    "duration_seconds": duration,
+                    "generation_class": "still_image_hold",
+                    "genuine_animation": False,
+                    "genuine_motion": False,
+                    "lip_sync": False,
+                    "preview_only": True,
+                    "paid_provider_charges": False,
+                },
+            )
+            finished = self._finish_job(
+                job,
+                status="GENERATED",
+                message="Still-image video ready. Held still only. Not genuine animation, real motion, or synchronized speech.",
+                asset_ids=[binding.id, asset.id],
+                provider="nova_still_hold",
+            )
+            if finished.status == "CANCELLED":
+                self.store.delete_assets_by_ids(project_id, owner_id, {asset.id})
+                output.unlink(missing_ok=True)
+            return self.get_generation_job(owner_id, project_id, job_id)
+        except Exception:
+            if rendered is not None and rendered.poll() is None:
+                self._stop_still_encoder(rendered)
+            if asset is not None:
+                self.store.delete_assets_by_ids(project_id, owner_id, {asset.id})
+            output.unlink(missing_ok=True)
+            current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
+            if current is not None and current.status in {"QUEUED", "RUNNING"}:
+                self._finish_job(
+                    current,
+                    status="ERROR",
+                    message="Still-image video failed before it finished.",
+                    asset_ids=[binding.id],
+                )
+            return self.get_generation_job(owner_id, project_id, job_id)
+
+    def _stop_still_encoder(self, rendered: subprocess.Popen) -> None:
+        rendered.terminate()
+        try:
+            rendered.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            rendered.kill()
+            rendered.wait(timeout=5)
+
+    _STUDIO_MEDIA_KINDS = {
+        "talking_cartoon",
+        "animated_movie",
+        "music_video",
+        "original_soundtrack",
+    }
+
+    def _studio_job_is_stale(self, job: Any) -> bool:
+        raw = str(getattr(job, "updated_at", "") or "")
+        try:
+            stamp = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError:
+            return True
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        return (datetime.now(timezone.utc) - stamp).total_seconds() >= 90
+
+    def recover_interrupted_studio_jobs(self, owner_id: str, project_id: str) -> None:
+        """Close cartoon, movie, music, and soundtrack jobs whose worker stopped heartbeating."""
+        for job in self.store.list_jobs(project_id, owner_id):
+            if job.kind not in self._STUDIO_MEDIA_KINDS or job.status not in {"QUEUED", "RUNNING"}:
+                continue
+            if not self._studio_job_is_stale(job):
+                continue
+            self._finish_job(
+                job,
+                status="ERROR",
+                message="Studio render was interrupted. Start a new job. No paid provider was called.",
+                asset_ids=list(job.result_asset_ids or []),
+                provider=job.provider,
+            )
+
+    def save_studio_draft(self, owner_id: str, project_id: str, options: dict[str, Any]) -> dict[str, Any]:
+        project = self._project_or_404(owner_id, project_id)
+        metadata = dict(project.metadata or {})
+        metadata["studio_draft"] = dict(options or {})
+        project.metadata = metadata
+        project.updated_at = _now()
+        saved = self.store.save_project(project)
+        return {"status": "SAVED", "project": saved.as_dict(), "studio_draft": metadata["studio_draft"]}
+
+    def upload_studio_vocal(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        data: bytes,
+        filename: str,
+        authorized: bool,
+    ) -> dict[str, Any]:
+        from app.core.nova.creative_studio.providers import _creative_media_root_and_prefix
+
+        self._project_or_404(owner_id, project_id)
+        if not authorized:
+            raise CreativeStudioError("VOCAL_NOT_AUTHORIZED", "Authorize the vocal recording before upload.", http_status=422)
+        if not data or len(data) > 12 * 1024 * 1024:
+            raise CreativeStudioError("VOCAL_INVALID", "Upload a vocal recording up to 12 MB.", http_status=422)
+        suffix = Path(filename or "vocal.wav").suffix.lower()
+        if suffix not in {".wav", ".mp3", ".m4a"}:
+            raise CreativeStudioError("VOCAL_INVALID", "Vocal recordings must be WAV, MP3, or M4A.", http_status=422)
+        root, prefix = _creative_media_root_and_prefix()
+        root.mkdir(parents=True, exist_ok=True)
+        dest = root / f"{owner_id}-{project_id}-vocal{suffix}"
+        dest.write_bytes(data)
+        asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="audio",
+            title="Authorized vocal recording",
+            content="Owner-authorized vocal recording. Live microphone capture was not used.",
+            status="GENERATED",
+            url=f"{prefix}/{dest.name}",
+            metadata={"vocal_authorized": True, "live_microphone": False, "paid_provider_charges": False},
+        )
+        return {"asset": asset.as_dict(), "vocal_asset_id": asset.id}
+
+    def start_talking_cartoon_job(
+        self,
+        owner_id: str,
+        project_id: str,
+        options: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Queue a 2D talking cartoon. This is not photoreal image-to-video."""
+        return self.start_studio_production_job(owner_id, project_id, mode="cartoon", options=options)
+
+    def start_studio_production_job(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        mode: str,
+        options: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        from app.core.nova.creative_studio.talking_cartoon import (
+            TalkingCartoonError,
+            build_production_scenes,
+            resolve_character,
+        )
+
+        chosen = str(mode or "cartoon").strip().lower()
+        kinds = {
+            "cartoon": ("talking_cartoon", "talking_cartoon_2d", "Talking cartoon"),
+            "movie": ("animated_movie", "animated_movie_2d", "Animated movie"),
+            "music_video": ("music_video", "music_video_2d", "Music video"),
+            "soundtrack": ("original_soundtrack", "original_soundtrack", "Original soundtrack"),
+        }
+        if chosen not in kinds:
+            raise CreativeStudioError("MODE_INVALID", "Studio production mode is not supported.", http_status=422)
+        kind, generation_class, label = kinds[chosen]
+        project = self._project_or_404(owner_id, project_id)
+        duration = int(project.duration_target or 0)
+        allowed = {15, 30, 60} if chosen == "cartoon" else {15, 30, 60, 90, 120}
+        if duration not in allowed:
+            raise CreativeStudioError(
+                "DURATION_INVALID",
+                f"A {label.lower()} requires a supported project duration.",
+                http_status=422,
+            )
+        payload = dict(options or {})
+        try:
+            primary = resolve_character(payload.get("character") or payload.get("primary_character") or "nova")
+            second = None
+            if payload.get("second_character"):
+                second = resolve_character(payload.get("second_character"), fallback="river")
+            scenes = []
+            if chosen != "soundtrack":
+                scenes = build_production_scenes(
+                    duration,
+                    mode=chosen,
+                    background=str(payload.get("background") or "auto"),
+                    custom_scenes=payload.get("scenes") or None,
+                    second_character=second is not None,
+                )
+        except TalkingCartoonError as exc:
+            raise CreativeStudioError(exc.code, exc.message, http_status=422) from exc
+        self.recover_interrupted_studio_jobs(owner_id, project_id)
+        with _PRESENTER_START_LOCK:
+            active = next(
+                (
+                    row
+                    for row in self.store.list_jobs(project_id, owner_id)
+                    if row.kind in self._STUDIO_MEDIA_KINDS and row.status in {"QUEUED", "RUNNING"}
+                ),
+                None,
+            )
+            if active is not None:
+                raise CreativeStudioError(
+                    "CARTOON_JOB_ACTIVE",
+                    "A studio cartoon, movie, music, or soundtrack job is already running on this project. Cancel it or wait for it to finish.",
+                    http_status=409,
+                )
+            job = self._start_job(owner_id, project_id, kind)
+        binding = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="presenter_job_binding",
+            title=f"{label} binding",
+            content="",
+            status="GENERATED",
+            metadata={
+                "job_id": job.id,
+                "duration_seconds": duration,
+                "generation_class": generation_class,
+                "photoreal_image_to_video": False,
+                "mode": chosen,
+                "character": primary,
+                "second_character": second,
+                "background": str(payload.get("background") or "auto"),
+                "mood": str(payload.get("mood") or "bright"),
+                "genre": str(payload.get("genre") or ""),
+                "tempo": payload.get("tempo"),
+                "instruments": payload.get("instruments") or {},
+                "lyrics": str(payload.get("lyrics") or ""),
+                "vocal_mode": str(payload.get("vocal_mode") or "none"),
+                "vocal_asset_id": str(payload.get("vocal_asset_id") or ""),
+                "scenes": scenes,
+            },
+        )
+        job.result_asset_ids = [binding.id]
+        self.store.save_job(job)
+        self._progress_job(
+            job,
+            progress=0.05,
+            message=f"{label} queued. This is local 2D or original audio production, not photoreal image-to-video.",
+        )
+        return {"job": job.as_dict(), "duration_seconds": duration, "mode": chosen}
+
+    def run_talking_cartoon_job(self, owner_id: str, project_id: str, job_id: str) -> dict[str, Any]:
+        return self.run_studio_production_job(owner_id, project_id, job_id)
+
+    def run_studio_production_job(self, owner_id: str, project_id: str, job_id: str) -> dict[str, Any]:
+        from app.core.nova.creative_studio.providers import _creative_media_root_and_prefix
+        from app.core.nova.creative_studio.soundtrack import (
+            SoundtrackError,
+            master_soundtrack,
+            mix_narration_with_ducked_bed,
+            pad_wav_to_seconds,
+            write_original_score,
+        )
+        from app.core.nova.creative_studio.talking_cartoon import (
+            TalkingCartoonError,
+            VOICES,
+            concat_scene_wavs,
+            render_talking_cartoon,
+            synthesize_cartoon_narration,
+            time_scenes_evenly,
+            time_scenes_to_narration,
+        )
+        from app.core.nova.creative_studio.walking_presenter import probe_duration_seconds
+
+        job = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
+        if job is None or job.kind not in self._STUDIO_MEDIA_KINDS:
+            raise CreativeStudioError("NOT_FOUND", "Studio production job not found", http_status=404)
+        if job.status not in {"QUEUED", "RUNNING"}:
+            return self.get_generation_job(owner_id, project_id, job_id)
+        binding = next(
+            (
+                row
+                for row in self.store.list_assets(project_id, owner_id)
+                if row.kind == "presenter_job_binding" and (row.metadata or {}).get("job_id") == job_id
+            ),
+            None,
+        )
+        if binding is None:
+            self._finish_job(job, status="ERROR", message="Studio production binding is missing.", asset_ids=[])
+            return self.get_generation_job(owner_id, project_id, job_id)
+        meta = dict(binding.metadata or {})
+        duration = int(meta.get("duration_seconds") or 15)
+        mode = str(meta.get("mode") or "cartoon")
+        scenes = list(meta.get("scenes") or [])
+        if not scenes and mode != "soundtrack":
+            from app.core.nova.creative_studio.talking_cartoon import build_production_scenes
+
+            scenes = build_production_scenes(duration, mode=mode)
+        primary = dict(meta.get("character") or {})
+        second = meta.get("second_character")
+        characters = [primary] if primary else None
+        if second:
+            characters = [primary, dict(second)]
+        root, prefix = _creative_media_root_and_prefix()
+        root.mkdir(parents=True, exist_ok=True)
+        script = " ".join(str(scene.get("script") or "") for scene in scenes).strip()
+        narration_wav = root / f"{owner_id}-{project_id}-{job_id}-cartoon.wav"
+        score_wav = root / f"{owner_id}-{project_id}-{job_id}-score.wav"
+        output = root / f"{owner_id}-{project_id}-{job_id}-cartoon.mp4"
+        project = self._project_or_404(owner_id, project_id)
+        vertical = str(project.platform or "").strip().lower() in {"tiktok", "instagram", "youtube shorts"}
+        width, height = (720, 1280) if vertical else (1280, 720)
+        narration = None
+        score_meta = None
+
+        def cancelled() -> bool:
+            current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
+            if current is None or current.status not in {"QUEUED", "RUNNING"}:
+                return True
+            self.store.touch_job_heartbeat(job_id, owner_id, _now())
+            return False
+
+        try:
+            if mode == "soundtrack" or mode == "music_video":
+                self._progress_job(job, progress=0.2, message="Generating an original soundtrack. No paid music provider is used.")
+                if cancelled():
+                    raise TalkingCartoonError("CANCELLED", "Studio production cancelled.")
+                instruments = meta.get("instruments") if isinstance(meta.get("instruments"), dict) else None
+                tempo = meta.get("tempo")
+                score_meta = write_original_score(
+                    score_wav,
+                    seconds=float(duration),
+                    mood=str(meta.get("mood") or "bright"),
+                    genre=str(meta.get("genre") or "") or None,
+                    tempo=int(tempo) if str(tempo or "").isdigit() else None,
+                    instruments=instruments,
+                )
+                vocal_mode = str(meta.get("vocal_mode") or "none")
+                lyrics = " ".join(str(meta.get("lyrics") or "").split())
+                mix_source = score_wav
+                if vocal_mode == "synthesis" and lyrics:
+                    lyric_mp3 = root / f"{owner_id}-{project_id}-{job_id}-lyrics.mp3"
+                    narration = synthesize_cartoon_narration(lyrics[:400], lyric_mp3, voice="en-US-JennyNeural")
+                    mixed = root / f"{owner_id}-{project_id}-{job_id}-vocal-mix.wav"
+                    mix_narration_with_ducked_bed(
+                        narration_wav=Path(narration["wav_path"]),
+                        output_wav=mixed,
+                        bed_wav=score_wav,
+                        bed_source="user_supplied",
+                    )
+                    mix_source = mixed
+                elif vocal_mode == "upload" and meta.get("vocal_asset_id"):
+                    vocal_asset = next((row for row in self.store.list_assets(project_id, owner_id) if row.id == str(meta.get("vocal_asset_id"))), None)
+                    if vocal_asset is None:
+                        raise TalkingCartoonError("VOCAL_MISSING", "Upload an authorized vocal recording on this project before using it.")
+                    _vocal_asset, vocal_path = self._owned_contained_media(
+                        owner_id,
+                        project_id,
+                        str(meta.get("vocal_asset_id")),
+                        expect_suffixes={".wav", ".mp3", ".m4a"},
+                        max_bytes=12 * 1024 * 1024,
+                    )
+                    mixed = root / f"{owner_id}-{project_id}-{job_id}-vocal-mix.wav"
+                    mix_narration_with_ducked_bed(
+                        narration_wav=vocal_path,
+                        output_wav=mixed,
+                        bed_wav=score_wav,
+                        bed_source="user_supplied",
+                    )
+                    mix_source = mixed
+                if mix_source != score_wav:
+                    padded = root / f"{owner_id}-{project_id}-{job_id}-padded.wav"
+                    mix_source = pad_wav_to_seconds(mix_source, padded, float(duration))
+                mastered = root / f"{owner_id}-{project_id}-{job_id}-master.wav"
+                master_meta = master_soundtrack(mix_source, mastered)
+                score_wav = mastered
+            if mode == "soundtrack":
+                asset = self._save_text_asset(
+                    owner_id=owner_id,
+                    project_id=project_id,
+                    kind="audio",
+                    title="Original soundtrack",
+                    content=str(meta.get("lyrics") or "Original in-process score. No sample library. Not commercial approval."),
+                    status="GENERATED",
+                    url=f"{prefix}/{score_wav.name}",
+                    metadata={
+                        "job_id": job_id,
+                        "duration_seconds": duration,
+                        "generation_class": "original_soundtrack",
+                        "original_music_generated": True,
+                        "paid_provider_charges": False,
+                        "preview_only": True,
+                        "mood": score_meta["mood"] if score_meta else "bright",
+                        "genre": (score_meta or {}).get("genre"),
+                        "tempo": (score_meta or {}).get("tempo"),
+                        "instruments": (score_meta or {}).get("instruments"),
+                        "mastering": True,
+                        "commercial_master_certified": False,
+                        "vocal_mode": meta.get("vocal_mode") or "none",
+                        "vocal_license_status": "AMBER" if meta.get("vocal_mode") == "synthesis" else "owner_supplied_or_none",
+                        "mp3_available": bool((master_meta or {}).get("output_mp3")),
+                    },
+                )
+                finished = self._finish_job(
+                    job,
+                    status="GENERATED",
+                    message="Original soundtrack ready. In-process score with no paid music provider.",
+                    asset_ids=[binding.id, asset.id],
+                    provider="nova_original_soundtrack",
+                )
+                if finished.status == "CANCELLED":
+                    self.store.delete_assets_by_ids(project_id, owner_id, {asset.id})
+                    score_wav.unlink(missing_ok=True)
+                return self.get_generation_job(owner_id, project_id, job_id)
+
+            spoken_durations = []
+            scene_wavs = []
+            if any(str(scene.get("script") or "").strip() for scene in scenes):
+                self._progress_job(job, progress=0.3, message="Synthesizing scene narration. No paid provider is used.")
+                for scene in scenes:
+                    if cancelled():
+                        raise TalkingCartoonError("CANCELLED", "Studio production cancelled.")
+                    line = str(scene.get("script") or "").strip()
+                    speaker = str(scene.get("speaker") or "primary")
+                    voice_key = (second or {}).get("voice") if speaker == "second" and second else (primary or {}).get("voice") or "jenny"
+                    voice = VOICES.get(str(voice_key), VOICES["jenny"])
+                    if not line:
+                        silent = root / f"{owner_id}-{project_id}-{job_id}-cartoon-scene-{scene['index']}.wav"
+                        from app.core.nova.creative_studio.soundtrack import write_synthetic_tone_wav
+
+                        write_synthetic_tone_wav(silent, seconds=0.4, frequency=1.0, amplitude=0.0)
+                        scene_wavs.append(silent)
+                        spoken_durations.append(0.4)
+                        continue
+                    scene_mp3 = root / f"{owner_id}-{project_id}-{job_id}-cartoon-scene-{scene['index']}.mp3"
+                    narration = synthesize_cartoon_narration(line, scene_mp3, voice=voice)
+                    scene_wav = Path(narration["wav_path"])
+                    scene_wavs.append(scene_wav)
+                    spoken_durations.append(probe_duration_seconds(scene_wav))
+                concat_scene_wavs(scene_wavs, narration_wav)
+                spoken = sum(spoken_durations)
+                if spoken > duration + 0.35:
+                    raise TalkingCartoonError("NARRATION_TOO_LONG", "Cartoon narration is longer than the project duration.")
+                timed_scenes = time_scenes_to_narration(scenes, spoken_durations, duration)
+            else:
+                timed_scenes = time_scenes_evenly(scenes, duration)
+                narration_wav = score_wav
+
+            if mode == "music_video":
+                if narration_wav != score_wav and narration_wav.is_file():
+                    mixed = root / f"{owner_id}-{project_id}-{job_id}-music-mix.wav"
+                    mix_narration_with_ducked_bed(
+                        narration_wav=narration_wav,
+                        output_wav=mixed,
+                        bed_wav=score_wav,
+                        bed_source="user_supplied",
+                    )
+                    narration_wav = mixed
+                else:
+                    narration_wav = score_wav
+
+            self._progress_job(job, progress=0.45, message="Drawing layered cartoon scenes and timed mouth shapes.")
+            titles = {"movie": "Animated movie", "music_video": "Music video"}
+            classes = {
+                "cartoon": "talking_cartoon_2d",
+                "movie": "animated_movie_2d",
+                "music_video": "music_video_2d",
+            }
+            rendered = render_talking_cartoon(
+                output=output,
+                duration_seconds=duration,
+                narration_wav=narration_wav,
+                width=width,
+                height=height,
+                cancel_check=cancelled,
+                scenes=timed_scenes,
+                characters=characters,
+                title=titles.get(mode, ""),
+                generation_class=classes.get(mode, "talking_cartoon_2d"),
+            )
+        except (TalkingCartoonError, SoundtrackError) as exc:
+            output.unlink(missing_ok=True)
+            current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
+            code = getattr(exc, "code", "")
+            message = getattr(exc, "message", str(exc))
+            if current is not None and current.status not in {"QUEUED", "RUNNING"}:
+                return self.get_generation_job(owner_id, project_id, job_id)
+            if code == "CANCELLED":
+                return self.get_generation_job(owner_id, project_id, job_id)
+            self._finish_job(job, status="ERROR", message=message, asset_ids=[binding.id])
+            return self.get_generation_job(owner_id, project_id, job_id)
+        current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
+        if current is not None and current.status not in {"QUEUED", "RUNNING"}:
+            output.unlink(missing_ok=True)
+            return self.get_generation_job(owner_id, project_id, job_id)
+        labels = {
+            "cartoon": ("Talking cartoon", "Talking cartoon ready. Layered 2D animation with timed mouth shapes. Not photoreal image-to-video.", "nova_talking_cartoon"),
+            "movie": ("Animated movie", "Animated movie ready. Multi-scene layered 2D animation. Not photoreal image-to-video.", "nova_animated_movie"),
+            "music_video": ("Music video", "Music video ready. Original score with layered 2D scenes. Not photoreal image-to-video.", "nova_music_video"),
+        }
+        title, message, provider = labels.get(mode, labels["cartoon"])
+        asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="video",
+            title=title,
+            content=script or title,
+            status="GENERATED",
+            url=f"{prefix}/{output.name}",
+            metadata={
+                "job_id": job_id,
+                "duration_seconds": duration,
+                "generation_class": rendered["generation_class"],
+                "photoreal_image_to_video": False,
+                "photoreal_lip_sync": False,
+                "cartoon_viseme_animation": mode != "music_video" or bool(script),
+                "scene_count": rendered["scene_count"],
+                "visemes_used": rendered["visemes_used"],
+                "character_count": rendered["character_count"],
+                "width": width,
+                "height": height,
+                "preview_only": True,
+                "paid_provider_charges": False,
+                "narration": narration,
+                "original_music_generated": mode == "music_video",
+            },
+        )
+        finished = self._finish_job(
+            job,
+            status="GENERATED",
+            message=message,
+            asset_ids=[binding.id, asset.id],
+            provider=provider,
+        )
+        if finished.status != "GENERATED":
+            self.store.delete_assets_by_ids(project_id, owner_id, {asset.id})
+            output.unlink(missing_ok=True)
+        return self.get_generation_job(owner_id, project_id, job_id)
+
+    def start_presenter_commercial_job(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        script: str,
+        voice: str,
+        duration_seconds: int,
+        footage_asset_id: str | None,
+        background: str,
+        wait: bool = True,
+    ) -> dict[str, Any]:
+        """Start one 10s presenter job and bind its script, voice, footage, and background."""
+        import hashlib
+
+        from app.core.nova.creative_studio.walking_presenter import canonical_spoken_script
+
+        project = self._project_or_404(owner_id, project_id)
+        script_text = " ".join(str(script or "").split())
+        if not script_text:
+            raise CreativeStudioError("SCRIPT_REQUIRED", "Save the presenter script before starting a job.", http_status=422)
+        if int(duration_seconds) != 10:
+            raise CreativeStudioError("DURATION_INVALID", "This presenter job requires an explicit 10 second duration.", http_status=422)
+        if voice not in {"coral", "nova", "shimmer"}:
+            raise CreativeStudioError("VOICE_INVALID", "Presenter voice must be coral, nova, or shimmer.", http_status=422)
+        if background != "bright_executive_office":
+            raise CreativeStudioError(
+                "BACKGROUND_INVALID",
+                "This presenter job requires the bright executive office background.",
+                http_status=422,
+            )
+        footage = None
+        if footage_asset_id:
+            footage = next(
+                (
+                    asset
+                    for asset in self.store.list_assets(project_id, owner_id)
+                    if asset.id == footage_asset_id
+                ),
+                None,
+            )
+        binding = {
+            "script": script_text,
+            "script_sha256": hashlib.sha256(script_text.encode("utf-8")).hexdigest(),
+            "spoken_script": canonical_spoken_script(script_text),
+            "voice": voice,
+            "duration_seconds": 10,
+            "footage_asset_id": footage.id if footage is not None else None,
+            "background": background,
+            "immutable": True,
+        }
+        with _PRESENTER_START_LOCK:
+            active = next(
+                (
+                    row
+                    for row in self.store.list_jobs(project_id, owner_id)
+                    if row.kind == "presenter_commercial_10s" and row.status in {"QUEUED", "RUNNING"}
+                ),
+                None,
+            )
+            if active is not None:
+                raise CreativeStudioError(
+                    "PRESENTER_JOB_ACTIVE",
+                    "A presenter job is already running on this project. Cancel it or wait for it to finish.",
+                    http_status=409,
+                )
+            job = self._start_job(owner_id, project_id, "presenter_commercial_10s")
+            winners = [
+                row
+                for row in self.store.list_jobs(project_id, owner_id)
+                if row.kind == "presenter_commercial_10s" and row.status in {"QUEUED", "RUNNING"}
+            ]
+            winners.sort(key=lambda row: (row.created_at or "", row.id))
+            if winners and winners[0].id != job.id:
+                self.store.delete_job(job.id, owner_id)
+                raise CreativeStudioError(
+                    "PRESENTER_JOB_ACTIVE",
+                    "A presenter job is already running on this project. Cancel it or wait for it to finish.",
+                    http_status=409,
+                )
+        binding_asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="presenter_job_binding",
+            title="10s presenter job binding",
+            content=script_text,
+            status="GENERATED",
+            metadata={**binding, "job_id": job.id},
+        )
+        job.result_asset_ids = [binding_asset.id]
+        self.store.save_job(job, create=False)
+        current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job.id), None)
+        if current is None:
+            other_active = next(
+                (
+                    row
+                    for row in self.store.list_jobs(project_id, owner_id)
+                    if row.kind == "presenter_commercial_10s" and row.status in {"QUEUED", "RUNNING"}
+                ),
+                None,
+            )
+            if other_active is not None:
+                raise CreativeStudioError(
+                    "PRESENTER_JOB_ACTIVE",
+                    "A presenter job is already running on this project. Cancel it or wait for it to finish.",
+                    http_status=409,
+                )
+            raise CreativeStudioError(
+                "PRESENTER_JOB_MISSING",
+                "Presenter job is no longer available.",
+                http_status=404,
+            )
+        if current.status not in {"QUEUED", "RUNNING"}:
+            result = self.get_generation_job(owner_id, project_id, job.id)
+            result["binding"] = binding
+            result["message"] = current.message
+            return result
+        job = current
+        blockers = []
+        if footage is None or footage.kind != "video" or not footage.url:
+            blockers.append(
+                "PRESENTER_FOOTAGE_UNAVAILABLE: no authorized presenter footage is selected on this project."
+            )
+        else:
+            meta = dict(footage.metadata or {})
+            authorized = meta.get("authorized_presenter_footage") is True or meta.get("authorized_crystal_footage") is True
+            if not authorized:
+                blockers.append(
+                    "PRESENTER_FOOTAGE_NOT_AUTHORIZED: the selected video is not marked as authorized presenter footage."
+                )
+        if blockers:
+            message = " ".join(blockers)
+            self._finish_job(
+                job,
+                status="BLOCKED",
+                message=message,
+                asset_ids=[binding_asset.id],
+                provider="none",
+            )
+            return {
+                "job": job.as_dict(),
+                "binding": binding,
+                "media_generated": False,
+                "video_provider_status": "LOCAL_RENDER",
+                "paid_provider_charges": False,
+                "commercial_complete": False,
+                "blockers": blockers,
+                "message": message,
+            }
+        project.duration_target = 10
+        project.updated_at = _now()
+        self.store.save_project(project)
+        self._progress_job(job, progress=0.02, message="Presenter job queued for the local renderer.")
+        if wait:
+            return self.execute_presenter_commercial_job(owner_id, project_id, job.id)
+        return {
+            "job": job.as_dict(),
+            "binding": binding,
+            "media_generated": False,
+            "video_provider_status": "LOCAL_RENDER",
+            "paid_provider_charges": False,
+            "commercial_complete": False,
+            "blockers": [],
+            "message": job.message,
+        }
+
+    def execute_presenter_commercial_job(self, owner_id: str, project_id: str, job_id: str) -> dict[str, Any]:
+        """Run the local presenter renderer for one bound job."""
+        from app.core.nova.creative_studio.presenter_job_renderer import (
+            PresenterRenderError,
+            render_presenter_job,
+        )
+        from app.core.nova.creative_studio.providers import _creative_media_root_and_prefix, _resolve_creative_media_url
+
+        self._project_or_404(owner_id, project_id)
+        job = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
+        if job is None:
+            raise CreativeStudioError("NOT_FOUND", "Job not found", http_status=404)
+        if job.status not in {"QUEUED", "RUNNING"}:
+            return self.get_generation_job(owner_id, project_id, job_id)
+        binding_asset = None
+        assets = {row.id: row for row in self.store.list_assets(project_id, owner_id)}
+        for asset_id in job.result_asset_ids or []:
+            asset = assets.get(asset_id)
+            if asset is not None and asset.kind == "presenter_job_binding":
+                binding_asset = asset
+                break
+        if binding_asset is None:
+            binding_asset = next(
+                (
+                    asset
+                    for asset in self.store.list_assets(project_id, owner_id)
+                    if asset.kind == "presenter_job_binding" and (asset.metadata or {}).get("job_id") == job.id
+                ),
+                None,
+            )
+        if binding_asset is None:
+            self._finish_job(job, status="ERROR", message="Presenter job binding is missing.", asset_ids=list(job.result_asset_ids or []), provider="local_presenter_renderer")
+            return self.get_generation_job(owner_id, project_id, job_id)
+        binding = dict(binding_asset.metadata or {})
+        footage = assets.get(str(binding.get("footage_asset_id") or ""))
+        footage_path = _resolve_creative_media_url(footage.url) if footage is not None else None
+        if footage_path is None or not footage_path.is_file():
+            self._finish_job(job, status="ERROR", message="Authorized presenter footage file is missing.", asset_ids=[binding_asset.id], provider="local_presenter_renderer")
+            return self.get_generation_job(owner_id, project_id, job_id)
+
+        import shutil
+
+        root, prefix = _creative_media_root_and_prefix()
+        job_dir = root / "presenter-jobs" / owner_id / project_id / job.id
+        job_dir.mkdir(parents=True, exist_ok=True)
+        dest = root / f"{job.id}-presenter-10s.mp4"
+
+        def progress(pct: float, message: str) -> None:
+            current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job.id), job)
+            if current.status == "CANCELLED":
+                raise PresenterRenderError("CANCELLED", "Presenter job was cancelled.")
+            saved = self._progress_job(current, progress=pct, message=message)
+            if saved.status == "CANCELLED":
+                raise PresenterRenderError("CANCELLED", "Presenter job was cancelled.")
+
+        def cancelled() -> bool:
+            current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job.id), job)
+            return current.status not in {"QUEUED", "RUNNING"}
+
+        try:
+            summary = render_presenter_job(
+                footage_path=footage_path,
+                script=str(binding.get("script") or binding_asset.content or ""),
+                voice=str(binding.get("voice") or "coral"),
+                job_dir=job_dir,
+                progress=progress,
+                cancelled=cancelled,
+            )
+            current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job.id), job)
+            if current.status == "CANCELLED":
+                dest.unlink(missing_ok=True)
+                self._finish_job(current, status="CANCELLED", message="Cancelled by the owner. No new output was kept.", asset_ids=[binding_asset.id], provider="local_presenter_renderer")
+                return self.get_generation_job(owner_id, project_id, job_id)
+            output = Path(str(summary["commercial"]))
+            dest.write_bytes(output.read_bytes())
+            current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job.id), job)
+            if current.status == "CANCELLED":
+                dest.unlink(missing_ok=True)
+                self._finish_job(current, status="CANCELLED", message="Cancelled by the owner. No new output was kept.", asset_ids=[binding_asset.id], provider="local_presenter_renderer")
+                return self.get_generation_job(owner_id, project_id, job_id)
+            video = self._save_text_asset(
+                owner_id=owner_id,
+                project_id=project_id,
+                kind="video",
+                title="10s presenter commercial",
+                content=str(binding.get("script") or ""),
+                status="GENERATED",
+                url=f"{prefix}/{dest.name}",
+                metadata={
+                    "job_id": job.id,
+                    "sha256": summary["sha256"],
+                    "duration_seconds": summary["duration_seconds"],
+                    "lip_sync": False,
+                    "preview_only": True,
+                    "genuine_motion": True,
+                    "paid_provider_charges": False,
+                    "presenter_id": (footage.metadata or {}).get("presenter_id") if footage is not None else None,
+                    "render_mode": "local_presenter_job",
+                    "commercial_complete": False,
+                    "lipsync_blockers": (summary.get("lip_sync_engine") or {}).get("blockers") or [],
+                },
+            )
+            current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job.id), job)
+            if current.status == "CANCELLED":
+                dest.unlink(missing_ok=True)
+                video.status = "FAILED"
+                video.url = None
+                self.store.save_asset(video)
+                self._finish_job(current, status="CANCELLED", message="Cancelled by the owner. No new output was kept.", asset_ids=[binding_asset.id], provider="local_presenter_renderer")
+                return self.get_generation_job(owner_id, project_id, job_id)
+            lipsync_note = " Photoreal lip-sync remains unavailable until a commercially cleared engine is installed."
+            finished = self._finish_job(
+                current,
+                status="GENERATED",
+                message="Local presenter render completed for this job." + lipsync_note,
+                asset_ids=[binding_asset.id, video.id],
+                provider="local_presenter_renderer",
+            )
+            if finished.status == "CANCELLED":
+                dest.unlink(missing_ok=True)
+                video.status = "FAILED"
+                video.url = None
+                self.store.save_asset(video)
+                return self.get_generation_job(owner_id, project_id, job_id)
+            result = self.get_generation_job(owner_id, project_id, job.id)
+            result["binding"] = binding
+            result["media_generated"] = True
+            result["paid_provider_charges"] = False
+            result["commercial_complete"] = False
+            result["render"] = {key: summary[key] for key in ("sha256", "duration_seconds", "elapsed_seconds", "timings", "lip_sync")}
+            return result
+        except PresenterRenderError as exc:
+            current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job.id), job)
+            dest.unlink(missing_ok=True)
+            if exc.code == "CANCELLED" or current.status == "CANCELLED":
+                self._finish_job(current, status="CANCELLED", message="Cancelled by the owner. No new output was kept.", asset_ids=[binding_asset.id], provider="local_presenter_renderer")
+            else:
+                self._finish_job(current, status="ERROR", message=exc.message, asset_ids=[binding_asset.id], provider="local_presenter_renderer")
+            return self.get_generation_job(owner_id, project_id, job_id)
+        except Exception as exc:  # noqa: BLE001
+            current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job.id), job)
+            dest.unlink(missing_ok=True)
+            if current.status == "CANCELLED":
+                return self.get_generation_job(owner_id, project_id, job_id)
+            self._finish_job(current, status="ERROR", message=f"Presenter render failed: {exc}", asset_ids=[binding_asset.id], provider="local_presenter_renderer")
+            return self.get_generation_job(owner_id, project_id, job_id)
+        finally:
+            shutil.rmtree(job_dir, ignore_errors=True)
+            parent = job_dir.parent
+            for _ in range(3):
+                try:
+                    parent.rmdir()
+                except OSError:
+                    break
+                parent = parent.parent
+
+    def cancel_generation_job(self, owner_id: str, project_id: str, job_id: str) -> dict[str, Any]:
+        self._project_or_404(owner_id, project_id)
+        job = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
+        if job is None:
+            raise CreativeStudioError("NOT_FOUND", "Job not found", http_status=404)
+        if job.kind not in {"presenter_commercial_10s", "still_image_animation", "talking_cartoon", "animated_movie", "music_video", "original_soundtrack"}:
+            raise CreativeStudioError(
+                "CANCEL_UNSUPPORTED",
+                "Only a 10 second presenter job, a still-image video job, or a talking cartoon job can be cancelled from this control.",
+                http_status=422,
+            )
+        if job.status in {"QUEUED", "RUNNING"}:
+            self._finish_job(
+                job,
+                status="CANCELLED",
+                message="Cancelled by the owner. No new output was kept.",
+                asset_ids=list(job.result_asset_ids or []),
+                provider=job.provider,
+            )
+        return self.get_generation_job(owner_id, project_id, job_id)
+
     def get_generation_job(self, owner_id: str, project_id: str, job_id: str) -> dict[str, Any]:
         """Read one saved job. Polling this route does not start a provider."""
         self._project_or_404(owner_id, project_id)
@@ -4482,16 +5777,50 @@ class CreativeStudioService(ShortDramaMixin):
             "nova_walking_presenter",
             "nova_walking_commercial",
             "nova_ffmpeg_fallback",
+            "nova_still_hold",
+            "nova_talking_cartoon",
+            "nova_animated_movie",
+            "nova_music_video",
+            "nova_original_soundtrack",
         }:
             lip_sync = False
             paid = False
+        binding = None
+        for asset_id in job.result_asset_ids or []:
+            asset = assets.get(asset_id)
+            if asset is not None and asset.kind == "presenter_job_binding":
+                binding = dict(asset.metadata or {})
+                break
         return {
             "job": job.as_dict(),
-            "ready": job.status in {"GENERATED", "ERROR"},
+            "ready": job.status in {"GENERATED", "ERROR", "BLOCKED", "CANCELLED"},
             "lip_sync": lip_sync,
             "paid_provider_charges": paid,
             "preview_only": not lip_sync,
             "genuine_motion_certified": bool(lip_sync),
+            "media_generated": job.status == "GENERATED"
+            and any(
+                assets.get(asset_id) is not None
+                and assets[asset_id].kind in {"video", "audio", "image"}
+                and bool(assets[asset_id].url)
+                for asset_id in (job.result_asset_ids or [])
+            ),
+            "binding": binding,
+            "download_asset_id": next(
+                (
+                    asset_id
+                    for asset_id in (job.result_asset_ids or [])
+                    if assets.get(asset_id) is not None and assets[asset_id].kind == "video"
+                ),
+                next(
+                    (
+                        asset_id
+                        for asset_id in (job.result_asset_ids or [])
+                        if assets.get(asset_id) is not None and assets[asset_id].kind == "audio"
+                    ),
+                    None,
+                ),
+            ),
         }
 
     def open_asset_file(
@@ -4551,6 +5880,7 @@ class CreativeStudioService(ShortDramaMixin):
             ".png": "image/png",
             ".jpg": "image/jpeg",
             ".jpeg": "image/jpeg",
+            ".webp": "image/webp",
             ".srt": "application/x-subrip",
         }
         media_type = media_types.get(resolved.suffix.lower(), "application/octet-stream")

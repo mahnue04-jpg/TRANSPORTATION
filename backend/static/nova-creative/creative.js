@@ -4,9 +4,66 @@
   var activeProjectId = localStorage.getItem(activeProjectKey) || null;
   var activeBrandId = null;
   var projectRowsCache = [];
+  var presenterUiGeneration = 0;
 
   function setActiveProjectId(value) {
-    activeProjectId = value || null;
+    var next = value || null;
+    if (next !== activeProjectId) {
+      presenterUiGeneration += 1;
+      activePresenterJobId = null;
+      presenterRestoreQueued = null;
+      var statusEl = $("presenter-job-status");
+      if (statusEl) statusEl.textContent = "No 10s presenter job started.";
+      var preview = $("presenter-job-preview");
+      if (preview) {
+        preview.removeAttribute("src");
+        preview.style.display = "none";
+      }
+      activeStillAssetId = null;
+      activeStillJobId = null;
+      activeStillJobAssetId = null;
+      activeCartoonJobId = null;
+      window.studioVocalAssetId = "";
+      cartoonPollToken += 1;
+      cartoonPollInFlight = false;
+      cartoonPollActiveId = null;
+      cartoonRestoreGeneration += 1;
+      cartoonUiEpoch += 1;
+      var cartoonStatus = $("talking-cartoon-status");
+      if (cartoonStatus) cartoonStatus.textContent = "No talking cartoon started.";
+      var cartoonVideo = $("talking-cartoon-video");
+      if (cartoonVideo) {
+        cartoonVideo.pause();
+        cartoonVideo.removeAttribute("src");
+        cartoonVideo.load();
+        cartoonVideo.style.display = "none";
+      }
+      var soundtrackAudio = $("original-soundtrack-audio");
+      if (soundtrackAudio) {
+        soundtrackAudio.pause();
+        soundtrackAudio.removeAttribute("src");
+        soundtrackAudio.load();
+        soundtrackAudio.style.display = "none";
+      }
+      stillUiEpoch += 1;
+      stillPollToken += 1;
+      stillPollInFlight = false;
+      var stillStatus = $("presenter-still-status");
+      if (stillStatus) stillStatus.textContent = "No still image uploaded.";
+      var stillPreview = $("presenter-still-preview");
+      if (stillPreview) {
+        stillPreview.removeAttribute("src");
+        stillPreview.style.display = "none";
+      }
+      var stillVideo = $("presenter-still-video");
+      if (stillVideo) {
+        stillVideo.pause();
+        stillVideo.removeAttribute("src");
+        stillVideo.load();
+        stillVideo.style.display = "none";
+      }
+    }
+    activeProjectId = next;
     if (activeProjectId) localStorage.setItem(activeProjectKey, activeProjectId);
     else localStorage.removeItem(activeProjectKey);
     updateActiveProjectLabel();
@@ -1170,11 +1227,12 @@
     return row.kind || "Asset";
   }
 
-  async function pollStudioJob(projectId, jobId) {
+  async function pollStudioJob(projectId, jobId, onProgress) {
     var last = null;
-    for (var attempt = 0; attempt < 45; attempt += 1) {
+    for (var attempt = 0; attempt < 180; attempt += 1) {
       last = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/jobs/" + encodeURIComponent(jobId));
-      if (last.ready || (last.job && (last.job.status === "GENERATED" || last.job.status === "ERROR"))) return last;
+      if (typeof onProgress === "function") onProgress(last);
+      if (last.ready || (last.job && (last.job.status === "GENERATED" || last.job.status === "ERROR" || last.job.status === "BLOCKED" || last.job.status === "CANCELLED"))) return last;
       await new Promise(function (resolve) { setTimeout(resolve, 2000); });
     }
     return last;
@@ -1203,13 +1261,25 @@
       renderJobStrip(null);
       return;
     }
-    var detail = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId));
+    var projectId = activeProjectId;
+    var generation = typeof presenterUiGeneration === "undefined" ? 0 : presenterUiGeneration;
+    var stillEpoch = typeof stillUiEpoch === "undefined" ? 0 : stillUiEpoch;
+    var cartoonEpoch = typeof cartoonUiEpoch === "undefined" ? 0 : cartoonUiEpoch;
+    var detail = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId));
+    if (activeProjectId !== projectId) return;
+    if (typeof presenterUiGeneration !== "undefined" && generation !== presenterUiGeneration) return;
     var project = detail.project || {};
     var production = (project.metadata && project.metadata.production_settings) || {};
     if ($("project-title")) $("project-title").value = project.title || "";
     if ($("project-type") && project.project_type) $("project-type").value = project.project_type;
     if ($("project-platform") && project.platform) $("project-platform").value = project.platform;
     if ($("project-duration") && project.duration_target) $("project-duration").value = String(project.duration_target);
+    var draft = (project.metadata && project.metadata.studio_draft) || null;
+    if (draft && typeof restoreStudioDraft === "function") restoreStudioDraft(draft);
+    if (typeof fillPresenterFootageOptions === "function") fillPresenterFootageOptions(detail.assets || []);
+    if (typeof restorePresenterJob === "function") restorePresenterJob(detail);
+    if (typeof restoreStillState === "function" && stillEpoch === stillUiEpoch) restoreStillState(detail);
+    if (typeof restoreCartoonState === "function" && cartoonEpoch === cartoonUiEpoch) restoreCartoonState(detail);
     if ($("project-audience")) $("project-audience").value = project.audience || "";
     if ($("project-tone")) $("project-tone").value = project.tone || "";
     if ($("project-objective")) $("project-objective").value = project.objective || "";
@@ -1253,8 +1323,15 @@
           row.metadata.pipeline === "offline_title_card_fallback"
         );
         var importedVideo = row.metadata && row.metadata.source === "owner_import";
+        var stillHold = row.metadata && (
+          row.metadata.generation_class === "still_image_hold" ||
+          row.metadata.generation_class === "static_still_hold_preview"
+        );
+        var talkingCartoon = row.metadata && row.metadata.generation_class === "talking_cartoon_2d";
         var videoLabel = importedVideo ? "Download imported MP4" : offlineMontage
           ? "Download offline montage"
+          : stillHold ? "Download still-image video"
+          : talkingCartoon ? "Download talking cartoon"
           : (isBodyMotion ? "Download body motion preview" : (isPresenterVideo ? "Download talking presenter video" : "Download AI video"));
         var filePath = row.id
           ? ("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/assets/" + encodeURIComponent(row.id) + "/file")
@@ -2481,6 +2558,950 @@
   if (presenterMode) presenterMode.addEventListener("change", function () {
     var framing = $("presenter-framing");
     if (framing) framing.value = { head: "close_up", half_body: "waist_up", full_body: "full_frame" }[presenterMode.value];
+  });
+
+  var activePresenterJobId = null;
+  function restorePresenterJob(detail) {
+    var detailProjectId = detail && detail.project && detail.project.id;
+    if (detailProjectId && detailProjectId !== activeProjectId) return;
+    var jobs = (detail && detail.jobs) || [];
+    var presenterJobs = jobs.filter(function (job) { return job && job.kind === "presenter_commercial_10s"; });
+    var activeJobs = presenterJobs.filter(function (job) { return job.status === "QUEUED" || job.status === "RUNNING"; });
+    activeJobs.sort(function (left, right) { return String(left.created_at || "").localeCompare(String(right.created_at || "")) || String(left.id || "").localeCompare(String(right.id || "")); });
+    var latest = activeJobs[0] || presenterJobs[0];
+    var stored = null;
+    try { stored = sessionStorage.getItem("novaPresenterJob:" + activeProjectId); } catch (err) { stored = null; }
+    if ((!latest || !latest.id) && stored && presenterJobs.some(function (job) { return job.id === stored; })) {
+      latest = presenterJobs.find(function (job) { return job.id === stored; });
+    }
+    if (!latest || !latest.id) {
+      presenterRestoreQueued = null;
+      activePresenterJobId = null;
+      var emptyStatus = $("presenter-job-status");
+      if (emptyStatus) emptyStatus.textContent = "No 10s presenter job started.";
+      var emptyPreview = $("presenter-job-preview");
+      if (emptyPreview) {
+        emptyPreview.removeAttribute("src");
+        emptyPreview.style.display = "none";
+      }
+      return;
+    }
+    activePresenterJobId = latest.id;
+    try { sessionStorage.setItem("novaPresenterJob:" + activeProjectId, latest.id); } catch (err) { /* ignore */ }
+    var statusEl = $("presenter-job-status");
+    if (statusEl) statusEl.textContent = (latest.status || "UNKNOWN") + " · " + (latest.message || "");
+    if (typeof restorePresenterJobMedia === "function") restorePresenterJobMedia(latest);
+  }
+  var presenterRestoreInFlight = false;
+  var presenterRestoreQueued = null;
+  async function restorePresenterJobMedia(job) {
+    if (!activeProjectId || !job || !job.id) return;
+    if (job.project_id && job.project_id !== activeProjectId) return;
+    if (presenterRestoreInFlight) {
+      presenterRestoreQueued = job;
+      return;
+    }
+    var projectId = activeProjectId;
+    var jobId = job.id;
+    presenterRestoreInFlight = true;
+    try {
+      var polled = (job.status === "QUEUED" || job.status === "RUNNING" || job.status === "UNKNOWN")
+        ? await pollStudioJob(projectId, jobId, function (progress) {
+            if (activeProjectId !== projectId || activePresenterJobId !== jobId) return;
+            var statusEl = $("presenter-job-status");
+            var current = (progress && progress.job) || {};
+            if (statusEl) statusEl.textContent = (current.status || "RUNNING") + " · " + (current.message || "Presenter job is running.");
+          })
+        : await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/jobs/" + encodeURIComponent(jobId));
+      if (activeProjectId !== projectId || activePresenterJobId !== jobId) return;
+      var statusEl = $("presenter-job-status");
+      var current = (polled && polled.job) || job;
+      if (statusEl) {
+        statusEl.textContent = (current.status || "UNKNOWN") + " · " + (current.message || "") +
+          (polled && polled.media_generated ? " · media_generated=true" : "");
+      }
+      var preview = $("presenter-job-preview");
+      if (preview && polled && polled.download_asset_id) {
+        var previewUrl = "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/assets/" + encodeURIComponent(polled.download_asset_id) + "/file";
+        var headers = {};
+        var currentToken = token();
+        if (currentToken) headers.Authorization = "Bearer " + currentToken;
+        var previewRes = await fetch(previewUrl, { method: "GET", headers: headers });
+        if (previewRes.ok) {
+          var previewBlob = await previewRes.blob();
+          if (activeProjectId !== projectId || activePresenterJobId !== jobId) return;
+          preview.style.display = "block";
+          preview.src = URL.createObjectURL(previewBlob);
+        }
+      }
+    } catch (err) {
+      var missing = String(err.message || "").indexOf("404") !== -1 || String(err.message || "").toLowerCase().indexOf("not found") !== -1;
+      if (missing && activeProjectId === projectId && activePresenterJobId === jobId) {
+        activePresenterJobId = null;
+        try { sessionStorage.removeItem("novaPresenterJob:" + projectId); } catch (ignore) { /* ignore */ }
+        try {
+          var detail = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId));
+          if (activeProjectId === projectId) presenterRestoreQueued = detail;
+        } catch (reloadErr) {
+          var failedReload = $("presenter-job-status");
+          if (failedReload) failedReload.textContent = reloadErr.message || "Presenter job could not be restored.";
+        }
+        return;
+      }
+      if (activeProjectId !== projectId || (activePresenterJobId && activePresenterJobId !== jobId)) return;
+      var failed = $("presenter-job-status");
+      if (failed) failed.textContent = err.message || "Presenter job could not be restored.";
+    } finally {
+      presenterRestoreInFlight = false;
+      var queued = presenterRestoreQueued;
+      presenterRestoreQueued = null;
+      if (queued && queued.jobs && typeof restorePresenterJob === "function") restorePresenterJob(queued);
+      else if (queued && queued.id) restorePresenterJobMedia(queued);
+    }
+  }
+  function fillPresenterFootageOptions(assets) {
+    var select = $("presenter-job-footage");
+    if (!select) return;
+    var current = select.value;
+    var videos = (assets || []).filter(function (asset) {
+      return asset && asset.kind === "video" && asset.metadata && (asset.metadata.authorized_presenter_footage === true || asset.metadata.authorized_crystal_footage === true);
+    });
+    select.innerHTML = "<option value=\"\">No authorized presenter footage selected</option>" + videos.map(function (asset) {
+      return "<option value=\"" + escapeHtml(asset.id) + "\">" + escapeHtml(asset.title || asset.id) + "</option>";
+    }).join("");
+    var stored = null;
+    try { stored = sessionStorage.getItem("novaPresenterFootage:" + activeProjectId); } catch (err) { stored = null; }
+    if (current) select.value = current;
+    else if (stored) select.value = stored;
+    else if (stored === null && videos.length === 1) select.value = videos[0].id;
+    try { sessionStorage.setItem("novaPresenterFootage:" + activeProjectId, select.value || ""); } catch (err) { /* ignore */ }
+  }
+  async function startPresenterJob() {
+    if (!activeProjectId) {
+      showBanner("Create or select a project first.", false);
+      return;
+    }
+    var statusEl = $("presenter-job-status");
+    var script = (($("presenter-job-script") && $("presenter-job-script").value) || "").trim();
+    if (!script) {
+      showBanner("Enter the 10-second presenter script first.", false);
+      return;
+    }
+    if (statusEl) statusEl.textContent = "Starting a new 10s presenter job…";
+    if (startPresenterJobButton) startPresenterJobButton.disabled = true;
+    var projectId = activeProjectId;
+    try {
+      var started = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/presenter/commercial-jobs", {
+        method: "POST",
+        body: JSON.stringify({
+          script: script,
+          voice: ($("presenter-voice") && $("presenter-voice").value) || "coral",
+          duration_seconds: Number(($("presenter-job-duration") && $("presenter-job-duration").value) || 10),
+          footage_asset_id: ($("presenter-job-footage") && $("presenter-job-footage").value) || null,
+          background: ($("presenter-job-background") && $("presenter-job-background").value) || "bright_executive_office"
+        })
+      });
+      if (activeProjectId !== projectId) return;
+      activePresenterJobId = started.job && started.job.id;
+      if (activePresenterJobId) presenterUiGeneration += 1;
+      try { if (activePresenterJobId) sessionStorage.setItem("novaPresenterJob:" + projectId, activePresenterJobId); } catch (err) { /* ignore */ }
+      var polled = activePresenterJobId ? await pollStudioJob(projectId, activePresenterJobId, function (progress) {
+        if (activeProjectId !== projectId) return;
+        var current = (progress && progress.job) || {};
+        if (statusEl) statusEl.textContent = (current.status || "RUNNING") + " · " + (current.message || "Presenter job is running.");
+      }) : started;
+      if (activeProjectId !== projectId) return;
+      renderOutput(polled || started);
+      var job = (polled && polled.job) || started.job || {};
+      var mediaReady = Boolean((polled && polled.media_generated) || started.media_generated);
+      if (statusEl) {
+        statusEl.textContent = (job.status || "UNKNOWN") + " · " + (job.message || started.message || "") +
+          (mediaReady ? " · media_generated=true" : " · media_generated=false");
+      }
+      var preview = $("presenter-job-preview");
+      if (preview) {
+        if (polled && polled.download_asset_id) {
+          var previewUrl = "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/assets/" + encodeURIComponent(polled.download_asset_id) + "/file";
+          var headers = {};
+          var currentToken = token();
+          if (currentToken) headers.Authorization = "Bearer " + currentToken;
+          var previewRes = await fetch(previewUrl, { method: "GET", headers: headers });
+          if (previewRes.ok) {
+            preview.style.display = "block";
+            preview.src = URL.createObjectURL(await previewRes.blob());
+          }
+        } else {
+          preview.removeAttribute("src");
+          preview.style.display = "none";
+        }
+      }
+      showBanner(job.message || started.message || "Presenter job finished.", mediaReady);
+      await refreshAssets();
+    } catch (err) {
+      if (activeProjectId !== projectId) return;
+      if (statusEl) statusEl.textContent = err.message || "Presenter job failed.";
+      showBanner(err.message || "Presenter job failed.", false);
+    } finally {
+      if (startPresenterJobButton) startPresenterJobButton.disabled = false;
+    }
+  }
+  var presenterFootageSelect = $("presenter-job-footage");
+  if (presenterFootageSelect) presenterFootageSelect.addEventListener("change", function () {
+    try { sessionStorage.setItem("novaPresenterFootage:" + activeProjectId, presenterFootageSelect.value || ""); } catch (err) { /* ignore */ }
+  });
+  var startPresenterJobButton = $("start-presenter-job");
+  if (startPresenterJobButton) startPresenterJobButton.addEventListener("click", startPresenterJob);
+  var registerCrystalFootageButton = $("register-crystal-footage");
+  if (registerCrystalFootageButton) registerCrystalFootageButton.addEventListener("click", async function () {
+    if (!activeProjectId) {
+      showBanner("Create or select a project first.", false);
+      return;
+    }
+    try {
+      var registered = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/presenter/footage/register", {
+        method: "POST",
+        body: JSON.stringify({ presenter_id: "crystal" })
+      });
+      await refreshAssets();
+      if (registered.asset && registered.asset.id && $("presenter-job-footage")) {
+        $("presenter-job-footage").value = registered.asset.id;
+      }
+      showBanner("Recovered Crystal footage registered for this project.", true);
+    } catch (err) {
+      showBanner(err.message || "Crystal footage registration failed.", false);
+    }
+  });
+  var uploadPresenterFootageButton = $("upload-presenter-footage");
+  if (uploadPresenterFootageButton) uploadPresenterFootageButton.addEventListener("click", async function () {
+    if (!activeProjectId) {
+      showBanner("Create or select a project first.", false);
+      return;
+    }
+    var fileInput = $("presenter-footage-file");
+    var file = fileInput && fileInput.files && fileInput.files[0];
+    if (!file) {
+      showBanner("Choose a presenter video first.", false);
+      return;
+    }
+    try {
+      var form = new FormData();
+      form.append("file", file);
+      form.append("presenter_id", "customer");
+      var path = "/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/presenter/footage/upload";
+      var shared = (typeof window !== "undefined" && window.AmiCorSession) ? window.AmiCorSession : null;
+      var res;
+      if (shared && typeof shared.ensureReady === "function") await shared.ensureReady();
+      if (shared && typeof shared.authFetch === "function") {
+        res = await shared.authFetch(path, { method: "POST", body: form });
+      } else {
+        var headers = {};
+        if (token()) headers.Authorization = "Bearer " + token();
+        res = await fetch(path, { method: "POST", body: form, headers: headers });
+      }
+      var uploaded = null;
+      try { uploaded = await res.json(); } catch (err) { uploaded = null; }
+      if (!res.ok) throw new Error(detailText(uploaded, "Presenter footage upload failed. (" + res.status + ")"));
+      await refreshAssets();
+      if (uploaded.asset && uploaded.asset.id && $("presenter-job-footage")) {
+        $("presenter-job-footage").value = uploaded.asset.id;
+      }
+      showBanner("Customer presenter footage uploaded and authorized for this project.", true);
+    } catch (err) {
+      showBanner(err.message || "Presenter footage upload failed.", false);
+    }
+  });
+  var cancelPresenterJobButton = $("cancel-presenter-job");
+  if (cancelPresenterJobButton) cancelPresenterJobButton.addEventListener("click", async function () {
+    if (!activeProjectId || !activePresenterJobId) {
+      showBanner("Start a presenter job before cancelling.", false);
+      return;
+    }
+    try {
+      var cancelled = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/jobs/" + encodeURIComponent(activePresenterJobId) + "/cancel", { method: "POST", body: "{}" });
+      var statusEl = $("presenter-job-status");
+      if (statusEl) statusEl.textContent = ((cancelled.job && cancelled.job.status) || "CANCELLED") + " · " + ((cancelled.job && cancelled.job.message) || "");
+    } catch (err) {
+      showBanner(err.message || "Cancel failed.", false);
+    }
+  });
+  var downloadPresenterJobButton = $("download-presenter-job");
+  if (downloadPresenterJobButton) downloadPresenterJobButton.addEventListener("click", async function () {
+    if (!activeProjectId || !activePresenterJobId) {
+      showBanner("Start a presenter job before downloading.", false);
+      return;
+    }
+    try {
+      var polled = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/jobs/" + encodeURIComponent(activePresenterJobId));
+      if (!polled.download_asset_id) {
+        showBanner("This job has no new output to download. Earlier project videos are not this job's result.", false);
+        return;
+      }
+      await downloadProtectedAsset("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/assets/" + encodeURIComponent(polled.download_asset_id) + "/file", "presenter-10s.mp4");
+    } catch (err) {
+      showBanner(err.message || "Download failed.", false);
+    }
+  });
+
+  var activeStillAssetId = null;
+  var activeStillJobId = null;
+  var activeStillJobAssetId = null;
+  var stillPollInFlight = false;
+  var stillPollToken = 0;
+  var stillUiEpoch = 0;
+  var stillRestoreGeneration = 0;
+
+  function clearStillPlayer() {
+    var stillVideo = $("presenter-still-video");
+    if (!stillVideo) return;
+    stillVideo.pause();
+    stillVideo.removeAttribute("src");
+    stillVideo.load();
+    stillVideo.style.display = "none";
+  }
+
+  async function restoreStillState(detail) {
+    var detailProjectId = detail && detail.project && detail.project.id;
+    if (detailProjectId && detailProjectId !== activeProjectId) return;
+    var projectId = activeProjectId;
+    if (!projectId) return;
+    var generation = ++stillRestoreGeneration;
+    var assets = (detail && detail.assets) || [];
+    var stills = assets.filter(function (row) {
+      return row && row.kind === "image" && row.metadata && row.metadata.authorized_presenter_still === true && row.id;
+    });
+    var latestStill = stills.length ? stills[stills.length - 1] : null;
+    var jobs = ((detail && detail.jobs) || []).filter(function (job) {
+      return job && job.kind === "still_image_animation" && job.id;
+    });
+    function jobStillId(job) {
+      var binding = assets.find(function (row) {
+        return row && row.kind === "presenter_job_binding" && row.metadata && row.metadata.job_id === job.id;
+      });
+      return binding && binding.metadata ? binding.metadata.still_asset_id : null;
+    }
+    var runningJob = jobs.find(function (job) {
+      return job.status === "QUEUED" || job.status === "RUNNING";
+    }) || null;
+    var boundJob = latestStill ? jobs.find(function (job) {
+      return jobStillId(job) === latestStill.id;
+    }) || null : null;
+    var latestJob = runningJob || boundJob;
+    activeStillAssetId = latestStill ? latestStill.id : null;
+    activeStillJobId = latestJob ? latestJob.id : null;
+    activeStillJobAssetId = latestJob ? jobStillId(latestJob) : null;
+    var status = $("presenter-still-status");
+    var stillPreview = $("presenter-still-preview");
+    if (!latestStill) {
+      if (status) status.textContent = "No still image uploaded.";
+      if (stillPreview) {
+        stillPreview.removeAttribute("src");
+        stillPreview.style.display = "none";
+      }
+      clearStillPlayer();
+      return;
+    }
+    if (status) {
+      var runningStillId = runningJob ? jobStillId(runningJob) : null;
+      if (runningJob && latestStill && runningStillId && runningStillId !== latestStill.id) {
+        status.textContent = (runningJob.status || "RUNNING") + " · " + (runningJob.message || "") +
+          " This running job belongs to the earlier still. Cancel it before making a video from the new still.";
+      } else if (boundJob) {
+        status.textContent = (boundJob.status || "UNKNOWN") + " · " + (boundJob.message || "");
+      } else {
+        status.textContent = "Still authorized for this project. Still-image video has not been made.";
+      }
+    }
+    try {
+      await showProtectedMedia(stillPreview, "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/assets/" + encodeURIComponent(latestStill.id) + "/file", function () {
+        return activeProjectId === projectId && generation === stillRestoreGeneration;
+      });
+    } catch (err) { /* the status text still names the restored still */ }
+    if (activeProjectId !== projectId || generation !== stillRestoreGeneration) return;
+    if (!latestJob) {
+      clearStillPlayer();
+      return;
+    }
+    if (latestJob.status === "QUEUED" || latestJob.status === "RUNNING") {
+      pollStillJob(projectId, latestJob.id);
+      return;
+    }
+    if (!boundJob || boundJob.status !== "GENERATED" || (runningJob && runningJob.id !== boundJob.id)) {
+      clearStillPlayer();
+      return;
+    }
+    try {
+      var polled = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/jobs/" + encodeURIComponent(boundJob.id));
+      if (activeProjectId !== projectId || generation !== stillRestoreGeneration) return;
+      if (polled && polled.download_asset_id) {
+        await showProtectedMedia($("presenter-still-video"), "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/assets/" + encodeURIComponent(polled.download_asset_id) + "/file", function () {
+          return activeProjectId === projectId && generation === stillRestoreGeneration && activeStillAssetId === latestStill.id;
+        });
+      }
+    } catch (err) { /* download stays available from the restored job id */ }
+  }
+
+  async function pollStillJob(projectId, jobId) {
+    var token = ++stillPollToken;
+    stillPollInFlight = true;
+    var status = $("presenter-still-status");
+    try {
+      for (var attempt = 0; attempt < 90; attempt += 1) {
+        if (token !== stillPollToken || activeProjectId !== projectId || activeStillJobId !== jobId) return;
+        var polled = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/jobs/" + encodeURIComponent(jobId));
+        if (token !== stillPollToken || activeProjectId !== projectId || activeStillJobId !== jobId) return;
+        var current = (polled && polled.job) || {};
+        if (status) {
+          var earlierStill = activeStillAssetId && activeStillJobAssetId && activeStillAssetId !== activeStillJobAssetId;
+          status.textContent = (current.status || "RUNNING") + " · " + (current.message || "") +
+            (earlierStill ? " This running job belongs to the earlier still. Cancel it before making a video from the new still." : "");
+        }
+        if (current.status && current.status !== "QUEUED" && current.status !== "RUNNING") {
+          if (token !== stillPollToken || activeProjectId !== projectId || activeStillJobId !== jobId) return;
+          var boundStill = polled && polled.binding && polled.binding.still_asset_id;
+          var ownsCurrentStill = !boundStill || !activeStillAssetId || boundStill === activeStillAssetId;
+          var previewFailed = false;
+          if (current.status === "GENERATED" && polled.download_asset_id && ownsCurrentStill) {
+            try {
+              await showProtectedMedia($("presenter-still-video"), "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/assets/" + encodeURIComponent(polled.download_asset_id) + "/file", function () {
+                return token === stillPollToken && activeProjectId === projectId && activeStillJobId === jobId && ownsCurrentStill;
+              });
+            } catch (previewErr) {
+              previewFailed = true;
+            }
+          } else {
+            clearStillPlayer();
+          }
+          if (token !== stillPollToken || activeProjectId !== projectId || activeStillJobId !== jobId) return;
+          try {
+            await refreshAssets();
+          } catch (refreshErr) {
+            if (activeProjectId === projectId) {
+              showBanner("Still-image video finished, but the project could not be refreshed.", current.status === "GENERATED" && ownsCurrentStill);
+            }
+            return;
+          }
+          if (activeProjectId === projectId) {
+            if (!ownsCurrentStill) {
+              var earlierOutcome = current.status === "CANCELLED"
+                ? "The earlier still job was cancelled."
+                : (current.status === "GENERATED" ? "The earlier still job finished." : "The earlier still job ended with " + current.status + ".");
+              showBanner(earlierOutcome + " This still has no video of its own yet.", false);
+            } else if (previewFailed) {
+              showBanner("Still-image video finished, but the preview could not be loaded.", false);
+            } else {
+              showBanner(current.message || "Still-image video finished.", current.status === "GENERATED");
+            }
+          }
+          return;
+        }
+        await new Promise(function (resolve) { setTimeout(resolve, 1000); });
+      }
+      if (activeProjectId === projectId && activeStillJobId === jobId) {
+        showBanner("Still-image video is still running. Refresh the project to check it.", false);
+      }
+    } catch (err) {
+      if (activeProjectId === projectId) showBanner(err.message || "Still-image video failed.", false);
+    } finally {
+      if (token === stillPollToken) stillPollInFlight = false;
+    }
+  }
+
+  async function authFormFetch(path, form) {
+    var shared = (typeof window !== "undefined" && window.AmiCorSession) ? window.AmiCorSession : null;
+    if (shared && typeof shared.ensureReady === "function") await shared.ensureReady();
+    if (shared && typeof shared.authFetch === "function") return shared.authFetch(path, { method: "POST", body: form });
+    var headers = {};
+    if (token()) headers.Authorization = "Bearer " + token();
+    return fetch(path, { method: "POST", body: form, headers: headers });
+  }
+
+  async function showProtectedMedia(element, assetUrl, stillCurrent) {
+    var headers = {};
+    if (token()) headers.Authorization = "Bearer " + token();
+    var res = await fetch(assetUrl, { method: "GET", headers: headers });
+    if (!res.ok) throw new Error("Preview failed. (" + res.status + ")");
+    var blob = await res.blob();
+    if (stillCurrent && !stillCurrent()) return false;
+    element.style.display = "block";
+    if (element.tagName === "IMG") {
+      var dataUrl = await new Promise(function (resolve, reject) {
+        var reader = new FileReader();
+        reader.onload = function () { resolve(String(reader.result || "")); };
+        reader.onerror = function () { reject(new Error("Still preview could not be read.")); };
+        reader.readAsDataURL(blob);
+      });
+      if (stillCurrent && !stillCurrent()) return false;
+      element.src = dataUrl;
+      return true;
+    }
+    var objectUrl = URL.createObjectURL(blob);
+    if (stillCurrent && !stillCurrent()) {
+      URL.revokeObjectURL(objectUrl);
+      return false;
+    }
+    element.src = objectUrl;
+    return true;
+  }
+
+  var uploadStillButton = $("upload-presenter-still");
+  if (uploadStillButton) uploadStillButton.addEventListener("click", async function () {
+    if (!activeProjectId) {
+      showBanner("Create or select a project first.", false);
+      return;
+    }
+    var fileInput = $("presenter-still-file");
+    var file = fileInput && fileInput.files && fileInput.files[0];
+    var authorized = $("presenter-still-authorized");
+    if (!file) {
+      showBanner("Choose a still image first.", false);
+      return;
+    }
+    if (!authorized || !authorized.checked) {
+      showBanner("Authorize the still image before uploading it.", false);
+      return;
+    }
+    var projectId = activeProjectId;
+    try {
+      var form = new FormData();
+      form.append("file", file);
+      form.append("authorized", "true");
+      var res = await authFormFetch("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/presenter/still/upload", form);
+      var uploaded = null;
+      try { uploaded = await res.json(); } catch (err) { uploaded = null; }
+      if (!res.ok) throw new Error(detailText(uploaded, "Still upload failed. (" + res.status + ")"));
+      if (activeProjectId !== projectId) return;
+      stillUiEpoch += 1;
+      activeStillAssetId = uploaded.asset && uploaded.asset.id;
+      var status = $("presenter-still-status");
+      if (status) status.textContent = "Still authorized for this project. Still-image video has not been made.";
+      if (activeStillAssetId) {
+        await showProtectedMedia($("presenter-still-preview"), "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/assets/" + encodeURIComponent(activeStillAssetId) + "/file");
+      }
+      if (activeProjectId !== projectId) return;
+      await refreshAssets();
+      if (activeProjectId === projectId) showBanner("Still image uploaded and authorized. This is not genuine animation.", true);
+    } catch (err) {
+      if (activeProjectId === projectId) showBanner(err.message || "Still upload failed.", false);
+    }
+  });
+
+  var animateStillButton = $("animate-presenter-still");
+  if (animateStillButton) animateStillButton.addEventListener("click", async function () {
+    if (!activeProjectId || !activeStillAssetId) {
+      showBanner("Upload and authorize a still image first.", false);
+      return;
+    }
+    var projectId = activeProjectId;
+    var stillAssetId = activeStillAssetId;
+    animateStillButton.disabled = true;
+    try {
+      var started = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/presenter/still/animate", {
+        method: "POST",
+        body: JSON.stringify({ still_asset_id: stillAssetId })
+      });
+      var jobId = started.job && started.job.id;
+      if (activeProjectId !== projectId) return;
+      stillUiEpoch += 1;
+      activeStillJobId = jobId;
+      activeStillJobAssetId = stillAssetId;
+      await pollStillJob(projectId, jobId);
+    } catch (err) {
+      if (activeProjectId === projectId) showBanner(err.message || "Still-image video failed.", false);
+    } finally {
+      animateStillButton.disabled = false;
+    }
+  });
+
+  var cancelStillButton = $("cancel-presenter-still");
+  if (cancelStillButton) cancelStillButton.addEventListener("click", async function () {
+    if (!activeProjectId || !activeStillJobId) {
+      showBanner("Start a still-image video before cancelling.", false);
+      return;
+    }
+    var projectId = activeProjectId;
+    var jobId = activeStillJobId;
+    try {
+      var cancelled = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/jobs/" + encodeURIComponent(jobId) + "/cancel", { method: "POST" });
+      if (activeProjectId !== projectId || activeStillJobId !== jobId) return;
+      var jobStatus = (cancelled.job && cancelled.job.status) || "";
+      var status = $("presenter-still-status");
+      if (status) status.textContent = (jobStatus || "UNKNOWN") + " · " + ((cancelled.job && cancelled.job.message) || "");
+      if (jobStatus === "CANCELLED") {
+        clearStillPlayer();
+        showBanner("Still-image video cancelled.", true);
+        return;
+      }
+      showBanner("This still-image video is already " + (jobStatus || "finished") + ". Cancel did not change it.", false);
+    } catch (err) {
+      if (activeProjectId === projectId) showBanner(err.message || "Cancel failed.", false);
+    }
+  });
+
+  var downloadStillButton = $("download-presenter-still");
+  if (downloadStillButton) downloadStillButton.addEventListener("click", async function () {
+    if (!activeProjectId || !activeStillJobId) {
+      showBanner("Make a still-image video before downloading.", false);
+      return;
+    }
+    try {
+      var polled = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/jobs/" + encodeURIComponent(activeStillJobId));
+      var boundStill = polled && polled.binding && polled.binding.still_asset_id;
+      if (!polled.download_asset_id || (activeStillAssetId && boundStill && boundStill !== activeStillAssetId)) {
+        showBanner("This still-image job has no output to download.", false);
+        return;
+      }
+      await downloadProtectedAsset("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/assets/" + encodeURIComponent(polled.download_asset_id) + "/file", "still-image-video.mp4");
+    } catch (err) {
+      showBanner(err.message || "Download failed.", false);
+    }
+  });
+
+  var activeCartoonJobId = null;
+  var cartoonPollToken = 0;
+  var cartoonRestoreGeneration = 0;
+  var cartoonUiEpoch = 0;
+  var cartoonPollInFlight = false;
+  var cartoonPollActiveId = null;
+  var STUDIO_MEDIA_KINDS = { talking_cartoon: 1, animated_movie: 1, music_video: 1, original_soundtrack: 1 };
+
+  function clearCartoonPlayer() {
+    var video = $("talking-cartoon-video");
+    if (video) {
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+      video.style.display = "none";
+    }
+    var audio = $("original-soundtrack-audio");
+    if (audio) {
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
+      audio.style.display = "none";
+    }
+  }
+
+  function cartoonCharacterPayload() {
+    var preset = ($("cartoon-character") && $("cartoon-character").value) || "nova";
+    var character = preset;
+    if (preset === "custom") {
+      character = {
+        preset: "custom",
+        name: ($("cartoon-custom-name") && $("cartoon-custom-name").value) || "Custom",
+        voice: ($("cartoon-custom-voice") && $("cartoon-custom-voice").value) || "jenny",
+        shirt: ($("cartoon-custom-shirt") && $("cartoon-custom-shirt").value) || "blue",
+        hair: ($("cartoon-custom-hair") && $("cartoon-custom-hair").value) || "dark",
+        skin: ($("cartoon-custom-skin") && $("cartoon-custom-skin").value) || "warm"
+      };
+    }
+    var second = null;
+    if ($("cartoon-second-character") && $("cartoon-second-character").checked) {
+      second = ($("cartoon-second-preset") && $("cartoon-second-preset").value) || "river";
+    }
+    var scenes = [];
+    var anyLine = false;
+    for (var index = 1; index <= 4; index += 1) {
+      var line = (($("cartoon-scene-" + index) && $("cartoon-scene-" + index).value) || "").trim();
+      if (line) anyLine = true;
+      scenes.push({
+        script: line,
+        background: ($("cartoon-scene-" + index + "-background") && $("cartoon-scene-" + index + "-background").value !== "auto" && $("cartoon-scene-" + index + "-background").value) || (($("cartoon-background") && $("cartoon-background").value) || "auto"),
+        gesture: ["present", "point", "explain", "close"][index - 1],
+        speaker: second ? (($("cartoon-scene-" + index + "-speaker") && $("cartoon-scene-" + index + "-speaker").value) || "primary") : "primary",
+        transition: ($("cartoon-transition") && $("cartoon-transition").value) || "cut"
+      });
+    }
+    return {
+      character: character,
+      second_character: second,
+      background: ($("cartoon-background") && $("cartoon-background").value) || "auto",
+      mood: ($("cartoon-mood") && $("cartoon-mood").value) || "bright",
+      genre: ($("music-genre") && $("music-genre").value) || "instrumental",
+      tempo: Number(($("music-tempo") && $("music-tempo").value) || 100),
+      instruments: {
+        drums: !($("music-drums") && !$("music-drums").checked),
+        bass: !($("music-bass") && !$("music-bass").checked),
+        keys: !($("music-keys") && !$("music-keys").checked),
+        melody: !($("music-melody") && !$("music-melody").checked)
+      },
+      lyrics: ($("music-lyrics") && $("music-lyrics").value) || "",
+      vocal_mode: ($("music-vocal-mode") && $("music-vocal-mode").value) || "none",
+      vocal_asset_id: window.studioVocalAssetId || "",
+      scenes: anyLine ? scenes.filter(function (row) { return row.script; }) : null
+    };
+  }
+
+  async function showStudioOutput(projectId, jobId, polled) {
+    var job = (polled && polled.job) || {};
+    if (!polled || !polled.download_asset_id) return false;
+    var url = "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/assets/" + encodeURIComponent(polled.download_asset_id) + "/file";
+    if (job.kind === "original_soundtrack") {
+      return showProtectedMedia($("original-soundtrack-audio"), url, function () {
+        return activeProjectId === projectId && activeCartoonJobId === jobId;
+      });
+    }
+    return showProtectedMedia($("talking-cartoon-video"), url, function () {
+      return activeProjectId === projectId && activeCartoonJobId === jobId;
+    });
+  }
+
+  async function pollCartoonJob(projectId, jobId) {
+    if (cartoonPollInFlight && cartoonPollActiveId === jobId) return;
+    var token = ++cartoonPollToken;
+    cartoonPollInFlight = true;
+    cartoonPollActiveId = jobId;
+    var status = $("talking-cartoon-status");
+    try {
+      for (var attempt = 0; attempt < 240; attempt += 1) {
+        if (token !== cartoonPollToken || activeProjectId !== projectId || activeCartoonJobId !== jobId) return;
+        var polled = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/jobs/" + encodeURIComponent(jobId));
+        if (token !== cartoonPollToken || activeProjectId !== projectId || activeCartoonJobId !== jobId) return;
+        var current = (polled && polled.job) || {};
+        if (status) status.textContent = (current.status || "RUNNING") + " · " + (current.message || "");
+        if (current.status && current.status !== "QUEUED" && current.status !== "RUNNING") {
+          if (token !== cartoonPollToken || activeProjectId !== projectId || activeCartoonJobId !== jobId) return;
+          var previewFailed = false;
+          if (current.status === "GENERATED" && polled.download_asset_id) {
+            try {
+              await showStudioOutput(projectId, jobId, polled);
+            } catch (previewErr) {
+              previewFailed = true;
+            }
+          } else {
+            clearCartoonPlayer();
+          }
+          if (token !== cartoonPollToken || activeProjectId !== projectId || activeCartoonJobId !== jobId) return;
+          try {
+            await refreshAssets();
+          } catch (refreshErr) {
+            if (activeProjectId === projectId) {
+              showBanner(current.status === "GENERATED" ? "Studio output finished, but the project could not be refreshed." : (current.message || "Studio job ended."), current.status === "GENERATED");
+            }
+            return;
+          }
+          if (activeProjectId === projectId) {
+            if (previewFailed) showBanner("Studio output finished, but the preview could not be loaded.", false);
+            else showBanner(current.message || "Studio job finished.", current.status === "GENERATED");
+          }
+          return;
+        }
+        await new Promise(function (resolve) { setTimeout(resolve, 1000); });
+      }
+      if (activeProjectId === projectId && activeCartoonJobId === jobId) {
+        showBanner("Studio job is still running. Refresh the project to check it.", false);
+      }
+    } catch (err) {
+      if (activeProjectId === projectId) showBanner(err.message || "Studio job failed.", false);
+    } finally {
+      if (token === cartoonPollToken) {
+        cartoonPollInFlight = false;
+        cartoonPollActiveId = null;
+      }
+    }
+  }
+
+  async function restoreCartoonState(detail) {
+    var detailProjectId = detail && detail.project && detail.project.id;
+    if (detailProjectId && detailProjectId !== activeProjectId) return;
+    var projectId = activeProjectId;
+    if (!projectId || !detail) return;
+    var generation = ++cartoonRestoreGeneration;
+    var jobs = ((detail && detail.jobs) || []).filter(function (job) {
+      return job && STUDIO_MEDIA_KINDS[job.kind] && job.id;
+    });
+    var runningJob = jobs.find(function (job) {
+      return job.status === "QUEUED" || job.status === "RUNNING";
+    }) || null;
+    var latestJob = runningJob || (jobs.length ? jobs[0] : null);
+    activeCartoonJobId = latestJob ? latestJob.id : null;
+    var status = $("talking-cartoon-status");
+    if (!latestJob) {
+      if (status) status.textContent = "No talking cartoon started.";
+      clearCartoonPlayer();
+      return;
+    }
+    if (status) status.textContent = (latestJob.status || "UNKNOWN") + " · " + (latestJob.message || "");
+    if (latestJob.status === "QUEUED" || latestJob.status === "RUNNING") {
+      if (!(cartoonPollInFlight && cartoonPollActiveId === latestJob.id)) {
+        pollCartoonJob(projectId, latestJob.id);
+      }
+      return;
+    }
+    if (latestJob.status !== "GENERATED") {
+      clearCartoonPlayer();
+      return;
+    }
+    try {
+      var polled = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/jobs/" + encodeURIComponent(latestJob.id));
+      if (activeProjectId !== projectId || generation !== cartoonRestoreGeneration || activeCartoonJobId !== latestJob.id) return;
+      await showStudioOutput(projectId, latestJob.id, polled);
+    } catch (err) { /* download stays available from the restored job id */ }
+  }
+
+  async function startStudioProduction(path, button, emptyMessage) {
+    if (!activeProjectId) {
+      showBanner("Create or select a project first.", false);
+      return;
+    }
+    var projectId = activeProjectId;
+    if (button) button.disabled = true;
+    clearCartoonPlayer();
+    try {
+      var started = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + path, {
+        method: "POST",
+        body: JSON.stringify(cartoonCharacterPayload())
+      });
+      var jobId = started.job && started.job.id;
+      if (activeProjectId !== projectId) return;
+      cartoonUiEpoch += 1;
+      activeCartoonJobId = jobId;
+      clearCartoonPlayer();
+      await pollCartoonJob(projectId, jobId);
+    } catch (err) {
+      if (activeProjectId === projectId) showBanner(err.message || emptyMessage, false);
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
+
+  function restoreStudioDraft(draft) {
+    if (!draft) return;
+    if ($("cartoon-background") && draft.background) $("cartoon-background").value = draft.background;
+    if ($("cartoon-mood") && draft.mood) $("cartoon-mood").value = draft.mood;
+    if ($("music-genre") && draft.genre) $("music-genre").value = draft.genre;
+    if ($("music-tempo") && draft.tempo) $("music-tempo").value = String(draft.tempo);
+    var instruments = draft.instruments || {};
+    ["drums", "bass", "keys", "melody"].forEach(function (name) {
+      if ($("music-" + name) && Object.prototype.hasOwnProperty.call(instruments, name)) $("music-" + name).checked = !!instruments[name];
+    });
+    if ($("music-lyrics") && typeof draft.lyrics === "string") $("music-lyrics").value = draft.lyrics;
+    if ($("music-vocal-mode") && draft.vocal_mode) $("music-vocal-mode").value = draft.vocal_mode;
+    if (draft.vocal_asset_id) window.studioVocalAssetId = draft.vocal_asset_id;
+    if (draft.character && typeof draft.character === "string" && $("cartoon-character")) $("cartoon-character").value = draft.character;
+    if (draft.second_character && $("cartoon-second-character")) $("cartoon-second-character").checked = true;
+    (draft.scenes || []).forEach(function (scene, index) {
+      var slot = index + 1;
+      if ($("cartoon-scene-" + slot) && scene.script) $("cartoon-scene-" + slot).value = scene.script;
+      if ($("cartoon-scene-" + slot + "-background") && scene.background) $("cartoon-scene-" + slot + "-background").value = scene.background;
+      if ($("cartoon-scene-" + slot + "-speaker") && scene.speaker) $("cartoon-scene-" + slot + "-speaker").value = scene.speaker;
+      if ($("cartoon-transition") && scene.transition) $("cartoon-transition").value = scene.transition;
+    });
+  }
+
+  var generateLyricsButton = $("generate-music-lyrics");
+  if (generateLyricsButton) generateLyricsButton.addEventListener("click", async function () {
+    if (!activeProjectId) { showBanner("Create or select a project first.", false); return; }
+    try {
+      var lyrics = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/lyrics/generate", {
+        method: "POST",
+        body: JSON.stringify({ genre: ($("music-genre") && $("music-genre").value) || "instrumental", lyrics: "the studio" })
+      });
+      if ($("music-lyrics")) $("music-lyrics").value = lyrics.lyrics || "";
+      showBanner("Original lyrics written locally. No paid lyric model was used.", true);
+    } catch (err) { showBanner(err.message || "Lyrics could not be written.", false); }
+  });
+
+  var uploadVocalButton = $("upload-music-vocal");
+  if (uploadVocalButton) uploadVocalButton.addEventListener("click", async function () {
+    if (!activeProjectId) { showBanner("Create or select a project first.", false); return; }
+    var fileInput = $("music-vocal-file");
+    if (!fileInput || !fileInput.files || !fileInput.files[0]) { showBanner("Choose a vocal recording first.", false); return; }
+    if (!$("music-vocal-authorized") || !$("music-vocal-authorized").checked) { showBanner("Authorize the vocal recording before upload.", false); return; }
+    var form = new FormData();
+    form.append("file", fileInput.files[0]);
+    form.append("authorized", "true");
+    try {
+      var res = await authFormFetch("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/vocals/upload", form);
+      var body = await res.json();
+      if (!res.ok) throw new Error((body && (body.detail || body.message)) || "Vocal upload failed.");
+      window.studioVocalAssetId = body.vocal_asset_id || "";
+      if ($("music-vocal-mode")) $("music-vocal-mode").value = "upload";
+      showBanner("Authorized vocal recording saved. Live microphone capture was not used.", true);
+    } catch (err) { showBanner(err.message || "Vocal upload failed.", false); }
+  });
+
+  var saveDraftButton = $("save-studio-draft");
+  if (saveDraftButton) saveDraftButton.addEventListener("click", async function () {
+    if (!activeProjectId) { showBanner("Create or select a project first.", false); return; }
+    try {
+      await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/studio-draft", {
+        method: "POST",
+        body: JSON.stringify(cartoonCharacterPayload())
+      });
+      showBanner("Studio draft saved on this project.", true);
+    } catch (err) { showBanner(err.message || "Studio draft could not be saved.", false); }
+  });
+
+  var startCartoonButton = $("start-talking-cartoon");
+  if (startCartoonButton) startCartoonButton.addEventListener("click", function () {
+    startStudioProduction("/talking-cartoon", startCartoonButton, "Talking cartoon failed.");
+  });
+  var startMovieButton = $("start-animated-movie");
+  if (startMovieButton) startMovieButton.addEventListener("click", function () {
+    startStudioProduction("/animated-movie", startMovieButton, "Animated movie failed.");
+  });
+  var startScoreButton = $("start-original-soundtrack");
+  if (startScoreButton) startScoreButton.addEventListener("click", function () {
+    startStudioProduction("/soundtrack/generate", startScoreButton, "Original soundtrack failed.");
+  });
+  var startMusicButton = $("start-music-video");
+  if (startMusicButton) startMusicButton.addEventListener("click", function () {
+    startStudioProduction("/music-video", startMusicButton, "Music video failed.");
+  });
+
+  var cancelCartoonButton = $("cancel-talking-cartoon");
+  if (cancelCartoonButton) cancelCartoonButton.addEventListener("click", async function () {
+    if (!activeProjectId || !activeCartoonJobId) {
+      showBanner("Start a talking cartoon before cancelling.", false);
+      return;
+    }
+    try {
+      var cancelled = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/jobs/" + encodeURIComponent(activeCartoonJobId) + "/cancel", { method: "POST" });
+      var status = $("talking-cartoon-status");
+      if (status) status.textContent = ((cancelled.job && cancelled.job.status) || "UNKNOWN") + " · " + ((cancelled.job && cancelled.job.message) || "");
+      if ((cancelled.job && cancelled.job.status) === "CANCELLED") clearCartoonPlayer();
+      showBanner((cancelled.job && cancelled.job.status) === "CANCELLED" ? "Talking cartoon cancelled." : "This talking cartoon was not cancelled.", (cancelled.job && cancelled.job.status) === "CANCELLED");
+    } catch (err) {
+      showBanner(err.message || "Cancel failed.", false);
+    }
+  });
+
+  var downloadCartoonButton = $("download-talking-cartoon");
+  if (downloadCartoonButton) downloadCartoonButton.addEventListener("click", async function () {
+    if (!activeProjectId || !activeCartoonJobId) {
+      showBanner("Make a talking cartoon before downloading.", false);
+      return;
+    }
+    try {
+      var polled = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/jobs/" + encodeURIComponent(activeCartoonJobId));
+      if (!polled.download_asset_id) {
+        showBanner("This talking cartoon has no output to download.", false);
+        return;
+      }
+      var kind = (polled.job && polled.job.kind) || "talking_cartoon";
+      var filename = kind === "original_soundtrack" ? "original-soundtrack.wav" : (kind === "animated_movie" ? "animated-movie.mp4" : (kind === "music_video" ? "music-video.mp4" : "talking-cartoon.mp4"));
+      await downloadProtectedAsset("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/assets/" + encodeURIComponent(polled.download_asset_id) + "/file", filename);
+    } catch (err) {
+      showBanner(err.message || "Download failed.", false);
+    }
+  });
+
+  var downloadScoreButton = $("download-original-soundtrack");
+  if (downloadScoreButton) downloadScoreButton.addEventListener("click", async function () {
+    if (!activeProjectId || !activeCartoonJobId) {
+      showBanner("Make an original soundtrack before downloading.", false);
+      return;
+    }
+    try {
+      var polled = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/jobs/" + encodeURIComponent(activeCartoonJobId));
+      if (!polled.download_asset_id || !polled.job || polled.job.kind !== "original_soundtrack") {
+        showBanner("This job has no soundtrack to download.", false);
+        return;
+      }
+      await downloadProtectedAsset("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/assets/" + encodeURIComponent(polled.download_asset_id) + "/file", "original-soundtrack.wav");
+    } catch (err) {
+      showBanner(err.message || "Download failed.", false);
+    }
   });
 
   ["save-presenter-script", "generate-presenter-voice", "preview-talking-presenter"].forEach(function (id) {

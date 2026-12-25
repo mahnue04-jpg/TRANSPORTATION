@@ -183,5 +183,5 @@ def test_guardrails_declare_preview_only_and_sales_blocked():
     assert g["CREATIVE_STUDIO_SALES_ENABLED"] is False
     labels = g["CAPABILITY_LABELS"]
     assert labels["local_walking_assemble_15_30_60"]["genuine_photoreal_motion"] is False
-    assert labels["music_soundtrack_hiphop_sfx_mix"]["implemented"] is False
+    assert labels["music_soundtrack_hiphop_sfx_mix"]["implemented"] is True
     assert labels["paid_photoreal_motion_kling_did"]["required_for_genuine_walking_acceptance"] is True

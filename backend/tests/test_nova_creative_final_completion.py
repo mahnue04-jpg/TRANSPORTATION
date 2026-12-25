@@ -51,7 +51,7 @@ def test_creative_guardrails_capability_labels():
     assert labels["local_walking_assemble_15_30_60"]["genuine_photoreal_motion"] is False
     assert labels["image_generate_edit_restore"]["spend_gated"] is True
     assert labels["paid_photoreal_motion_kling_did"]["owner_approval_dependency"] is True
-    assert labels["music_soundtrack_hiphop_sfx_mix"]["implemented"] is False
+    assert labels["music_soundtrack_hiphop_sfx_mix"]["implemented"] is True
 
 
 def test_bhm_2027_template_is_internal_only():
@@ -62,7 +62,7 @@ def test_bhm_2027_template_is_internal_only():
     assert template["publish"] is False
     assert template["owner_approval_required_before_publish"] is True
     assert "01_script" in template["folder_structure"]
-    assert template["audio_plan"]["original_soundtrack"].startswith("NOT_IMPLEMENTED")
+    assert "Original local genre scores" in template["audio_plan"]["original_soundtrack"]
 
 
 def test_creative_studio_product_block_in_commercial_report():

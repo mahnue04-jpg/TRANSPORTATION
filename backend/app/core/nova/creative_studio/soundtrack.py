@@ -1,7 +1,8 @@
-"""Offline soundtrack mix with narration ducking. No paid providers or credit purchase.
+"""Offline soundtrack mix and original score generation. No paid providers.
 
-Accepts owner-supplied or synthetic test beds only. Original music, hip-hop,
-vocals, and mastering remain unimplemented.
+The mix path accepts owner-supplied or synthetic test beds. Original scores are
+generated in process from sine, bass, and percussion voices. No sample library
+is loaded. Hip-hop vocal production and mastering remain separate.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 ALLOWED_BED_SOURCES = {"synthetic_test", "user_supplied", "licensed"}
-MAX_BED_SECONDS = 60.0
+MAX_BED_SECONDS = 120.0
 MAX_AUDIO_BYTES = 12 * 1024 * 1024
 
 
@@ -168,4 +169,196 @@ def mix_narration_with_ducked_bed(
         "preview_only": True,
         "genuine_motion_certified": False,
         "commercial_approval": False,
+    }
+
+
+GENRES = {
+    "hiphop": {"tempo": 90, "scale": (110.00, 130.81, 146.83, 164.81), "swing": 0.08},
+    "rnb": {"tempo": 78, "scale": (146.83, 174.61, 196.00, 220.00), "swing": 0.04},
+    "gospel": {"tempo": 72, "scale": (130.81, 164.81, 196.00, 261.63), "swing": 0.0},
+    "instrumental": {"tempo": 100, "scale": (196.00, 246.94, 293.66, 329.63), "swing": 0.0},
+    "cinematic": {"tempo": 66, "scale": (98.00, 116.54, 146.83, 174.61), "swing": 0.0},
+}
+MOOD_GENRE = {"bright": "instrumental", "warm": "rnb", "night": "cinematic"}
+
+
+def write_original_score(
+    path: Path,
+    *,
+    seconds: float,
+    mood: str = "bright",
+    genre: str | None = None,
+    tempo: int | None = None,
+    instruments: dict[str, bool] | None = None,
+) -> dict[str, Any]:
+    """Write an original mono score. No third-party samples or paid music provider."""
+    duration = float(seconds)
+    if duration != duration or duration <= 0 or duration > MAX_BED_SECONDS:
+        raise SoundtrackError("BED_DURATION_INVALID", "Original soundtrack duration must be between 0 and 120 seconds.")
+    chosen_mood = str(mood or "bright").strip().lower()
+    chosen_genre = str(genre or MOOD_GENRE.get(chosen_mood) or "").strip().lower()
+    if chosen_genre not in GENRES:
+        raise SoundtrackError("GENRE_INVALID", "Soundtrack genre must be hiphop, rnb, gospel, instrumental, or cinematic.")
+    spec = GENRES[chosen_genre]
+    bpm = int(tempo or spec["tempo"])
+    if bpm < 60 or bpm > 140:
+        raise SoundtrackError("TEMPO_INVALID", "Soundtrack tempo must be between 60 and 140.")
+    enabled = {"drums": True, "bass": True, "keys": True, "melody": True}
+    if instruments:
+        for key in enabled:
+            if key in instruments:
+                enabled[key] = bool(instruments[key])
+    if not any(enabled.values()):
+        raise SoundtrackError("INSTRUMENT_REQUIRED", "Enable at least one instrument.")
+    notes = spec["scale"]
+    rate = 24000
+    frames = max(1, int(duration * rate))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    beat = max(1, int(rate * 60 / bpm))
+    with wave.open(str(path), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(rate)
+        payload = bytearray()
+        for index in range(frames):
+            t = index / rate
+            step = int(t * bpm / 60) % len(notes)
+            sample = 0.0
+            if enabled["melody"]:
+                sample += 0.14 * math.sin(2 * math.pi * notes[step] * 2 * t)
+            if enabled["bass"]:
+                sample += 0.12 * math.sin(2 * math.pi * (notes[0] / 2) * t)
+            if enabled["keys"]:
+                sample += 0.06 * math.sin(2 * math.pi * notes[(step + 2) % len(notes)] * t)
+                if chosen_genre == "gospel":
+                    sample += 0.04 * math.sin(2 * math.pi * notes[(step + 1) % len(notes)] * t)
+            if enabled["drums"]:
+                pos = index % beat
+                if pos < int(0.03 * rate):
+                    sample += 0.24 * math.sin(2 * math.pi * (55 if chosen_genre == "hiphop" else 70) * t)
+                if chosen_genre in {"hiphop", "rnb"} and abs(pos - beat // 2) < int(0.02 * rate):
+                    sample += 0.12 * (1 if (index // 16) % 2 == 0 else -1)
+                if pos % max(1, beat // 4) < int(0.01 * rate):
+                    sample += 0.05 * (1 if (index // 24) % 2 == 0 else -1)
+            payload.extend(struct.pack("<h", max(-32767, min(32767, int(sample * 32767)))))
+        handle.writeframes(bytes(payload))
+    return {
+        "ok": True,
+        "output_wav": str(path),
+        "duration_seconds": duration,
+        "mood": chosen_mood,
+        "genre": chosen_genre,
+        "tempo": bpm,
+        "instruments": enabled,
+        "original_music_generated": True,
+        "sample_library_used": False,
+        "paid_provider_charges": False,
+        "preview_only": True,
+        "commercial_approval": False,
+        "mastering": False,
+    }
+
+
+def write_original_lyrics(*, genre: str, theme: str = "the studio") -> dict[str, Any]:
+    """Write original lyric lines in process. This does not call a paid lyric model."""
+    chosen = str(genre or "instrumental").strip().lower()
+    if chosen not in GENRES:
+        raise SoundtrackError("GENRE_INVALID", "Lyrics need a supported soundtrack genre.")
+    subject = " ".join(str(theme or "the studio").split())[:40] or "the studio"
+    banks = {
+        "hiphop": (
+            f"Step in time, {subject} on the line",
+            "Keep the pocket tight and the story clear",
+            "Original bars, no borrowed hook",
+            "Close the verse and leave the beat to ring",
+        ),
+        "rnb": (
+            f"Hold the note, {subject} stays close",
+            "Soft and steady through the evening air",
+            "An original line for an open room",
+            "Let the last phrase settle and stay",
+        ),
+        "gospel": (
+            f"Lift the song, {subject} in the light",
+            "Every voice can carry the refrain",
+            "Original words for a gathered room",
+            "Send the blessing out and home again",
+        ),
+        "instrumental": (
+            f"No vocal, {subject} in the melody",
+            "The lead line answers the low bass",
+            "An original theme with room to breathe",
+            "Resolve the phrase and let it end",
+        ),
+        "cinematic": (
+            f"Open wide, {subject} on the horizon",
+            "Low strings hold while the scene turns",
+            "An original cue for the longer shot",
+            "Fade the final chord into quiet",
+        ),
+    }
+    lines = list(banks[chosen])
+    return {
+        "genre": chosen,
+        "theme": subject,
+        "lines": lines,
+        "lyrics": "\n".join(lines),
+        "original_lyrics": True,
+        "paid_provider_charges": False,
+    }
+
+
+def pad_wav_to_seconds(source_wav: Path, output_wav: Path, seconds: float) -> Path:
+    import subprocess
+
+    output_wav.parent.mkdir(parents=True, exist_ok=True)
+    run = subprocess.run(
+        [_ffmpeg(), "-y", "-i", str(source_wav), "-af", "apad", "-t", str(seconds), "-ac", "1", "-ar", "24000", str(output_wav)],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    if run.returncode != 0 or not output_wav.is_file():
+        raise SoundtrackError("PAD_FAILED", "Soundtrack could not be padded to the project duration.")
+    return output_wav
+
+
+def master_soundtrack(source_wav: Path, output_wav: Path) -> dict[str, Any]:
+    """Local mix polish: high-pass, gentle compression, and a peak limit. Not a commercial master certification."""
+    import subprocess
+
+    output_wav.parent.mkdir(parents=True, exist_ok=True)
+    command = [
+        _ffmpeg(),
+        "-y",
+        "-i",
+        str(source_wav),
+        "-af",
+        "highpass=f=40,acompressor=threshold=-18dB:ratio=3:attack=15:release=180,alimiter=limit=0.89",
+        "-ac",
+        "1",
+        "-ar",
+        "24000",
+        str(output_wav),
+    ]
+    run = subprocess.run(command, check=False, capture_output=True, text=True, timeout=90)
+    if run.returncode != 0 or not output_wav.is_file() or output_wav.stat().st_size < 200:
+        detail = (run.stderr or run.stdout or "master failed").strip().splitlines()
+        raise SoundtrackError("MASTER_FAILED", (detail[-1] if detail else "Soundtrack mastering failed.")[:300])
+    mp3 = output_wav.with_suffix(".mp3")
+    encoded = subprocess.run(
+        [_ffmpeg(), "-y", "-i", str(output_wav), "-codec:a", "libmp3lame", "-q:a", "4", str(mp3)],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=90,
+    )
+    return {
+        "ok": True,
+        "output_wav": str(output_wav),
+        "output_mp3": str(mp3) if encoded.returncode == 0 and mp3.is_file() else "",
+        "mastering": True,
+        "commercial_master_certified": False,
+        "paid_provider_charges": False,
     }
