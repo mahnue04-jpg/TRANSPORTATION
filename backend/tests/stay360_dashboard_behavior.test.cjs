@@ -431,6 +431,46 @@ test("clearing the token does not restore a late check-in confirmation", async (
   assert.equal(texts(ui.nodes["checkin-result"]).includes("SIM-STAY-HLI-1008"), false);
 });
 
+test("a refused check-in reload clears the previous hotel board", async () => {
+  const ui = boot((url) => {
+    if (String(url).includes("/locales/")) {
+      return localeResponse();
+    }
+    if (String(url).includes("mobile-check-in")) {
+      return jsonResponse(200, {
+        reservation_reference: "STAY-HLI-1008",
+        check_in_status: "simulated_checked_in",
+        confirmation_code: "SIM-STAY-HLI-1008",
+        door_access: "not_issued",
+        payment_captured: false,
+      });
+    }
+    if (String(url).includes("/dashboard")) {
+      if (uiRequestsNeedGuestRefusal(url)) {
+        return jsonResponse(403, { detail: { code: "role_not_permitted" } });
+      }
+      return jsonResponse(200, harborBoard);
+    }
+    return jsonResponse(200, { stalls: [] });
+  });
+  function uiRequestsNeedGuestRefusal() {
+    return ui.nodes.token.value === "guest-token";
+  }
+  await flush();
+  ui.nodes.token.value = "harbor-token";
+  ui.nodes["load-dashboard"].listeners.click();
+  await flush();
+  assert.ok(texts(ui.nodes.arrivals).includes("A. Lane"));
+
+  ui.nodes.token.value = "guest-token";
+  ui.nodes["checkin-reference"].value = "STAY-HLI-1008";
+  ui.nodes["checkin-form"].listeners.submit({ preventDefault() {} });
+  await flush();
+  assert.ok(texts(ui.nodes["checkin-result"]).includes("SIM-STAY-HLI-1008"));
+  assert.equal(texts(ui.nodes.arrivals).includes("A. Lane"), false);
+  assert.equal(ui.nodes["hotel-name"].textContent, "\u2014");
+});
+
 test("a late check-in does not write into a newer session", async () => {
   let releaseCheckIn;
   const ui = boot((url) => {

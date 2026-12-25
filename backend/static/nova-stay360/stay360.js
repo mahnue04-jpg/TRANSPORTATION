@@ -42,14 +42,16 @@
     return value;
   }
 
-  function clearOperationalView() {
+  function clearOperationalView(keepCheckIn) {
     document.getElementById("hotel-name").textContent = "\u2014";
     document.getElementById("fixture-date").textContent = "\u2014";
     clearNode(document.getElementById("counts"));
     clearNode(document.getElementById("arrivals"));
     clearNode(document.getElementById("rooms"));
     clearNode(document.getElementById("lookup-result"));
-    clearNode(document.getElementById("checkin-result"));
+    if (!keepCheckIn) {
+      clearNode(document.getElementById("checkin-result"));
+    }
     clearNode(document.getElementById("parking"));
     clearNode(document.getElementById("priority"));
     document.getElementById("arrivals-empty").hidden = false;
@@ -267,9 +269,7 @@
       if (started !== viewGeneration || loadId !== dashboardLoad) {
         return;
       }
-      if (!keepCheckIn) {
-        clearOperationalView();
-      }
+      clearOperationalView(keepCheckIn);
       setStatus(error.message);
     });
   }
