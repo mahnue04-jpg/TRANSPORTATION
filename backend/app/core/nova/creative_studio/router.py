@@ -1395,6 +1395,8 @@ def start_talking_cartoon(
         started = get_service(db).start_talking_cartoon_job(user.user_id, project_id)
         job = started.get("job") or {}
         if job.get("id"):
+            with _cartoon_lock:
+                _cartoon_workers.add(str(job["id"]))
             tasks.add_task(_run_talking_cartoon_background, user.user_id, project_id, str(job["id"]))
         return started
     except CreativeStudioError as exc:

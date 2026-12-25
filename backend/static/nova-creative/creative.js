@@ -25,6 +25,7 @@
       activeCartoonJobId = null;
       cartoonPollToken += 1;
       cartoonRestoreGeneration += 1;
+      cartoonUiEpoch += 1;
       var cartoonStatus = $("talking-cartoon-status");
       if (cartoonStatus) cartoonStatus.textContent = "No talking cartoon started.";
       var cartoonVideo = $("talking-cartoon-video");
@@ -1253,6 +1254,7 @@
     var projectId = activeProjectId;
     var generation = typeof presenterUiGeneration === "undefined" ? 0 : presenterUiGeneration;
     var stillEpoch = typeof stillUiEpoch === "undefined" ? 0 : stillUiEpoch;
+    var cartoonEpoch = typeof cartoonUiEpoch === "undefined" ? 0 : cartoonUiEpoch;
     var detail = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId));
     if (activeProjectId !== projectId) return;
     if (typeof presenterUiGeneration !== "undefined" && generation !== presenterUiGeneration) return;
@@ -1265,7 +1267,7 @@
     if (typeof fillPresenterFootageOptions === "function") fillPresenterFootageOptions(detail.assets || []);
     if (typeof restorePresenterJob === "function") restorePresenterJob(detail);
     if (typeof restoreStillState === "function" && stillEpoch === stillUiEpoch) restoreStillState(detail);
-    if (typeof restoreCartoonState === "function") restoreCartoonState(detail);
+    if (typeof restoreCartoonState === "function" && cartoonEpoch === cartoonUiEpoch) restoreCartoonState(detail);
     if ($("project-audience")) $("project-audience").value = project.audience || "";
     if ($("project-tone")) $("project-tone").value = project.tone || "";
     if ($("project-objective")) $("project-objective").value = project.objective || "";
@@ -3145,6 +3147,9 @@
   var activeCartoonJobId = null;
   var cartoonPollToken = 0;
   var cartoonRestoreGeneration = 0;
+  var cartoonUiEpoch = 0;
+  var cartoonPollInFlight = false;
+  var cartoonPollActiveId = null;
 
   function clearCartoonPlayer() {
     var cartoonVideo = $("talking-cartoon-video");
@@ -3177,7 +3182,9 @@
     }
     if (status) status.textContent = (latestJob.status || "UNKNOWN") + " · " + (latestJob.message || "");
     if (latestJob.status === "QUEUED" || latestJob.status === "RUNNING") {
-      pollCartoonJob(projectId, latestJob.id);
+      if (!(cartoonPollInFlight && cartoonPollActiveId === latestJob.id)) {
+        pollCartoonJob(projectId, latestJob.id);
+      }
       return;
     }
     if (latestJob.status !== "GENERATED") {
@@ -3196,7 +3203,10 @@
   }
 
   async function pollCartoonJob(projectId, jobId) {
+    if (cartoonPollInFlight && cartoonPollActiveId === jobId) return;
     var token = ++cartoonPollToken;
+    cartoonPollInFlight = true;
+    cartoonPollActiveId = jobId;
     var status = $("talking-cartoon-status");
     try {
       for (var attempt = 0; attempt < 180; attempt += 1) {
@@ -3244,6 +3254,11 @@
       }
     } catch (err) {
       if (activeProjectId === projectId) showBanner(err.message || "Talking cartoon failed.", false);
+    } finally {
+      if (token === cartoonPollToken) {
+        cartoonPollInFlight = false;
+        cartoonPollActiveId = null;
+      }
     }
   }
 
@@ -3259,6 +3274,7 @@
       var started = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/talking-cartoon", { method: "POST" });
       var jobId = started.job && started.job.id;
       if (activeProjectId !== projectId) return;
+      cartoonUiEpoch += 1;
       activeCartoonJobId = jobId;
       clearCartoonPlayer();
       await pollCartoonJob(projectId, jobId);

@@ -894,7 +894,7 @@ class CreativeStudioService(ShortDramaMixin):
         )
         if current is None:
             return job
-        if current.status == "CANCELLED":
+        if current.status in {"CANCELLED", "ERROR"}:
             job.status = current.status
             job.message = current.message
             job.result_asset_ids = list(current.result_asset_ids or [])
@@ -919,6 +919,12 @@ class CreativeStudioService(ShortDramaMixin):
         if current is None:
             return job
         if current.status == "CANCELLED" and status != "CANCELLED":
+            job.status = current.status
+            job.message = current.message
+            job.result_asset_ids = list(current.result_asset_ids or [])
+            job.provider = current.provider
+            return current
+        if current.status == "ERROR" and status != "ERROR":
             job.status = current.status
             job.message = current.message
             job.result_asset_ids = list(current.result_asset_ids or [])
@@ -4990,7 +4996,7 @@ class CreativeStudioService(ShortDramaMixin):
         job = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
         if job is None or job.kind != "talking_cartoon":
             raise CreativeStudioError("NOT_FOUND", "Talking cartoon job not found", http_status=404)
-        if job.status == "CANCELLED":
+        if job.status not in {"QUEUED", "RUNNING"}:
             return self.get_generation_job(owner_id, project_id, job_id)
         binding = next(
             (
@@ -5013,16 +5019,20 @@ class CreativeStudioService(ShortDramaMixin):
         narration_mp3 = root / f"{owner_id}-{project_id}-{job_id}-cartoon.mp3"
         output = root / f"{owner_id}-{project_id}-{job_id}-cartoon.mp4"
         try:
-            self._progress_job(job, progress=0.15, message="Synthesizing cartoon narration. No paid provider is used.")
+            progressed = self._progress_job(job, progress=0.15, message="Synthesizing cartoon narration. No paid provider is used.")
+            if progressed.status not in {"QUEUED", "RUNNING"}:
+                return self.get_generation_job(owner_id, project_id, job_id)
             narration = synthesize_cartoon_narration(script, narration_mp3)
             spoken = probe_duration_seconds(Path(narration["wav_path"]))
             if spoken > duration + 0.35:
                 raise TalkingCartoonError("NARRATION_TOO_LONG", "Cartoon narration is longer than the project duration.")
-            self._progress_job(job, progress=0.35, message="Drawing layered cartoon scenes and timed mouth shapes.")
+            progressed = self._progress_job(job, progress=0.35, message="Drawing layered cartoon scenes and timed mouth shapes.")
+            if progressed.status not in {"QUEUED", "RUNNING"}:
+                return self.get_generation_job(owner_id, project_id, job_id)
 
             def cancelled() -> bool:
                 current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
-                return current is not None and current.status == "CANCELLED"
+                return current is not None and current.status not in {"QUEUED", "RUNNING"}
 
             rendered = render_talking_cartoon(
                 output=output,
@@ -5035,12 +5045,14 @@ class CreativeStudioService(ShortDramaMixin):
         except TalkingCartoonError as exc:
             output.unlink(missing_ok=True)
             current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
-            if exc.code == "CANCELLED" or (current is not None and current.status == "CANCELLED"):
+            if current is not None and current.status not in {"QUEUED", "RUNNING"}:
+                return self.get_generation_job(owner_id, project_id, job_id)
+            if exc.code == "CANCELLED":
                 return self.get_generation_job(owner_id, project_id, job_id)
             self._finish_job(job, status="ERROR", message=exc.message, asset_ids=[binding.id])
             return self.get_generation_job(owner_id, project_id, job_id)
         current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
-        if current is not None and current.status == "CANCELLED":
+        if current is not None and current.status not in {"QUEUED", "RUNNING"}:
             output.unlink(missing_ok=True)
             return self.get_generation_job(owner_id, project_id, job_id)
         asset = self._save_text_asset(
@@ -5072,7 +5084,7 @@ class CreativeStudioService(ShortDramaMixin):
             asset_ids=[binding.id, asset.id],
             provider="nova_talking_cartoon",
         )
-        if finished.status == "CANCELLED":
+        if finished.status != "GENERATED":
             self.store.delete_assets_by_ids(project_id, owner_id, {asset.id})
             output.unlink(missing_ok=True)
         return self.get_generation_job(owner_id, project_id, job_id)
