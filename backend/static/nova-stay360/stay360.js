@@ -350,12 +350,12 @@
   document.getElementById("checkin-form").addEventListener("submit", function (event) {
     event.preventDefault();
     rememberToken();
+    var started = viewGeneration;
     var reference = document.getElementById("checkin-reference").value.trim();
     request("/api/nova/stay360/reservations/" + encodeURIComponent(reference) + "/mobile-check-in", {
       method: "POST",
       body: {},
     }).then(function (result) {
-      var started = viewGeneration;
       function showResult() {
         if (started !== viewGeneration || !token()) {
           return;
@@ -368,9 +368,15 @@
           [text("checkin.no_payment"), String(result.payment_captured)],
         ].concat(previewPairs(result.assignment_preview)));
       }
+      if (started !== viewGeneration || !token()) {
+        return;
+      }
       showResult();
       return loadDashboard().then(showResult);
     }).catch(function (error) {
+      if (started !== viewGeneration || !token()) {
+        return;
+      }
       var denied = error.payload && error.payload.detail && error.payload.detail.result;
       fillDefinition(document.getElementById("checkin-result"), [
         [text("errors.not_eligible"), error.message],
