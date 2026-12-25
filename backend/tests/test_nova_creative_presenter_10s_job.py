@@ -1662,3 +1662,17 @@ def test_offline_score_refinement_signal_and_controls(tmp_path):
         write_original_score(tmp_path / "silent.wav", seconds=2, genre="hiphop",
                              instruments=dict.fromkeys(("drums", "bass", "keys", "melody"), False))
     assert exc.value.code == "INSTRUMENT_REQUIRED"
+
+
+def test_music_video_tempo_changes_character_motion():
+    from PIL import ImageChops
+    from app.core.nova.creative_studio.talking_cartoon import render_cartoon_frame
+
+    args = dict(width=640, height=480, background="stage",
+                gesture="wave", viseme="rest", blink=False, frame_index=9)
+    slow = render_cartoon_frame(**args, music_tempo=60)
+    fast = render_cartoon_frame(**args, music_tempo=120)
+    ordinary = render_cartoon_frame(**args)
+    assert ImageChops.difference(slow, fast).getbbox() is not None
+    assert ImageChops.difference(slow, ordinary).getbbox() is not None
+    assert ImageChops.difference(ordinary, render_cartoon_frame(**args, music_tempo=None)).getbbox() is None
