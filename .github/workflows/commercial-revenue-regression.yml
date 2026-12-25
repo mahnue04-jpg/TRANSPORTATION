@@ -7,6 +7,10 @@ on:
       - "backend/app/core/nova/commercial_revenue/**"
       - "backend/tests/test_amicor_commercial_revenue.py"
       - "backend/tests/test_amicor_commercial_revenue_review.py"
+      - "backend/tests/test_amicor_commercial_mission.py"
+      - "backend/tests/test_amicor_commercial_batch1.py"
+      - "backend/tests/test_amicor_commercial_batch2.py"
+      - "website/**"
       - "backend/tests/test_amicor_commercial_revenue_phase2.py"
       - "backend/app/core/nova/enterprise_financial_intelligence.py"
       - "backend/app/core/nova/moneymaker/**"
@@ -14,6 +18,8 @@ on:
       - "backend/app/modules/health_isf/routes.py"
       - "backend/static/modules/health_isf/health-isf.js"
       - "backend/static/nova-commercial-revenue/**"
+      - "backend/static/nova-moneymaker/**"
+      - "backend/static/nova-work/index.html"
       - ".github/workflows/commercial-revenue-regression.yml"
   workflow_dispatch:
 
@@ -40,6 +46,6 @@ jobs:
         env:
           DATABASE_URL: sqlite:///./test_commercial_revenue_ci.db
           TESTING: "true"
-        run: pytest tests/test_amicor_commercial_revenue.py tests/test_amicor_commercial_revenue_phase2.py tests/test_amicor_commercial_revenue_review.py tests/test_amicor_moneymaker.py tests/test_enterprise_financial_intelligence.py tests/test_nova_growth_enterprise_s2s.py -q
+        run: pytest tests/test_amicor_commercial_revenue.py tests/test_amicor_commercial_revenue_phase2.py tests/test_amicor_commercial_revenue_review.py tests/test_amicor_commercial_mission.py tests/test_amicor_commercial_batch1.py tests/test_amicor_commercial_batch2.py tests/test_amicor_moneymaker.py tests/test_enterprise_financial_intelligence.py tests/test_nova_growth_enterprise_s2s.py -q
       - name: Check Enterprise dashboard script syntax
         run: node --check backend/static/modules/health_isf/health-isf.js
