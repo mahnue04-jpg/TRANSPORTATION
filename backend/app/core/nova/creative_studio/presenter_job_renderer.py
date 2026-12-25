@@ -78,7 +78,8 @@ def sha256_file(path: Path) -> str:
 def lipsync_engine_status() -> dict[str, Any]:
     """Report whether a commercially cleared local lip-sync engine can run."""
     wav2lip = Path(os.getenv("CRYSTAL_WAV2LIP_CHECKPOINT") or "/tmp/wav2lip/Wav2Lip/checkpoints/wav2lip_gan.pth")
-    musetalk = Path(os.getenv("AMICOR_MUSETALK_ROOT") or "")
+    musetalk_root = str(os.getenv("AMICOR_MUSETALK_ROOT") or "").strip()
+    musetalk = Path(musetalk_root) if musetalk_root else None
     cleared = str(os.getenv("CRYSTAL_LIPSYNC_COMMERCIAL_CLEARED") or "").strip() == "1"
     wav2lip_cleared = str(os.getenv("CRYSTAL_WAV2LIP_COMMERCIAL_CLEARED") or "").strip() == "1"
     blockers = [
@@ -87,7 +88,7 @@ def lipsync_engine_status() -> dict[str, Any]:
     ]
     if wav2lip.is_file() and not wav2lip_cleared:
         blockers.append("Wav2Lip checkpoint is present but remains commercially uncleared")
-    if musetalk and musetalk.is_dir() and not cleared:
+    if musetalk is not None and musetalk.is_dir() and not cleared:
         blockers.append("MuseTalk files are present but commercial clearance is not recorded")
     return {
         "available": False,

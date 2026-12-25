@@ -702,3 +702,14 @@ def test_database_cancel_survives_a_stale_worker_session():
     finally:
         worker_db.close()
         cancel_db.close()
+
+
+def test_unset_musetalk_root_is_not_reported_as_installed(monkeypatch):
+    from app.core.nova.creative_studio.presenter_job_renderer import lipsync_engine_status
+
+    monkeypatch.delenv("AMICOR_MUSETALK_ROOT", raising=False)
+    monkeypatch.delenv("CRYSTAL_LIPSYNC_COMMERCIAL_CLEARED", raising=False)
+    status = lipsync_engine_status()
+    assert status["available"] is False
+    assert status["cleared"] is False
+    assert not any("MuseTalk files are present" in item for item in status["blockers"])
