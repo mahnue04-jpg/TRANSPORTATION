@@ -179,29 +179,23 @@ def primary_video_stream_index(path: Path) -> int:
         ],
         text=True,
     )
-    candidates: list[tuple[int, int, int]] = []
+    candidates: list[tuple[int, int]] = []
     for stream in json.loads(raw).get("streams") or []:
         if stream.get("codec_type") != "video":
             continue
         disposition = stream.get("disposition") or {}
         if disposition.get("attached_pic") in (1, "1", True):
             continue
-        frames = int(stream.get("nb_frames") or 0)
         area = int(stream.get("width") or 0) * int(stream.get("height") or 0)
-        candidates.append((frames, area, int(stream["index"])))
+        candidates.append((area, int(stream["index"])))
     if not candidates:
         raise PresenterRenderError("FOOTAGE_INVALID", "Presenter footage has no usable video stream.")
-    # Cover art can be the first video stream even when the attached-picture flag is missing.
-    candidates.sort(reverse=True)
-    chosen = candidates[0][2]
-    if candidates[0][0] <= 1 and len(candidates) > 1:
-        frames = _count_stream_frames(path, chosen)
-        if frames <= 1:
-            for _frames, _area, index in candidates[1:]:
-                if _count_stream_frames(path, index) > frames:
-                    chosen = index
-                    break
-    return chosen
+    if len(candidates) == 1:
+        return candidates[0][1]
+    # Reported nb_frames is often missing, so count each remaining stream before choosing.
+    scored = [(_count_stream_frames(path, index), area, index) for area, index in candidates]
+    scored.sort(reverse=True)
+    return scored[0][2]
 
 
 def _count_stream_frames(path: Path, stream_index: int) -> int:

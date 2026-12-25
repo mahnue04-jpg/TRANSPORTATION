@@ -918,6 +918,38 @@ def test_decode_stops_when_the_cancel_check_raises(tmp_path, monkeypatch):
     assert started[0].poll() is not None
 
 
+def test_longer_presenter_stream_wins_when_frame_counts_are_unknown(tmp_path):
+    import subprocess
+
+    from app.core.nova.creative_studio.presenter_job_renderer import primary_video_stream_index
+
+    short = tmp_path / "short.mp4"
+    long = tmp_path / "long.mp4"
+    long_webm = tmp_path / "long.webm"
+    mixed = tmp_path / "mixed.mkv"
+    subprocess.run(
+        ["ffmpeg", "-y", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=10:duration=0.3", "-pix_fmt", "yuv420p", str(short)],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["ffmpeg", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=10:duration=2", "-pix_fmt", "yuv420p", str(long)],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["ffmpeg", "-y", "-i", str(long), "-c:v", "libvpx", str(long_webm)],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["ffmpeg", "-y", "-i", str(short), "-i", str(long_webm), "-map", "0:v", "-map", "1:v", "-c", "copy", str(mixed)],
+        check=True,
+        capture_output=True,
+    )
+    assert primary_video_stream_index(mixed) == 1
+
+
 def test_unset_musetalk_root_is_not_reported_as_installed(monkeypatch):
     from app.core.nova.creative_studio.presenter_job_renderer import lipsync_engine_status
 
