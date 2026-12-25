@@ -200,7 +200,7 @@ def write_original_score(
     if chosen_genre not in GENRES:
         raise SoundtrackError("GENRE_INVALID", "Soundtrack genre must be hiphop, rnb, gospel, instrumental, or cinematic.")
     spec = GENRES[chosen_genre]
-    bpm = int(tempo or spec["tempo"])
+    bpm = int(spec["tempo"] if tempo is None else tempo)
     if bpm < 60 or bpm > 140:
         raise SoundtrackError("TEMPO_INVALID", "Soundtrack tempo must be between 60 and 140.")
     enabled = {"drums": True, "bass": True, "keys": True, "melody": True}
@@ -227,6 +227,8 @@ def write_original_score(
             # Beat-relative envelopes prevent abrupt note changes and clicks.
             phase = (index % beat) / beat
             bar = (index // (beat * 4)) % 4
+            beat_number = (index // beat) % 4
+            section = (index // (beat * 16)) % 3
             root = notes[bar % len(notes)]
             attack = min(1.0, phase * 40.0)
             release = min(1.0, (1.0 - phase) * 12.0)
@@ -234,22 +236,27 @@ def write_original_score(
             local_t = (index % beat) / rate
             if enabled["melody"]:
                 freq = notes[step] * 2
-                sample += 0.10 * env * (math.sin(2 * math.pi * freq * local_t) + 0.22 * math.sin(4 * math.pi * freq * local_t))
+                lead_gain = (0.07, 0.10, 0.05)[section]
+                if chosen_genre == "cinematic":
+                    lead_gain *= 0.65
+                sample += lead_gain * env * (math.sin(2 * math.pi * freq * local_t) + 0.22 * math.sin(4 * math.pi * freq * local_t))
             if enabled["bass"]:
                 sample += 0.15 * env * math.sin(2 * math.pi * root / 2 * local_t)
             if enabled["keys"]:
                 for ratio in (1.0, 1.25 if chosen_genre in {"gospel", "instrumental"} else 1.2, 1.5):
                     sample += 0.025 * env * math.sin(2 * math.pi * root * ratio * local_t)
             if enabled["drums"]:
-                beat_number = (index // beat) % 4
-                if beat_number in (0, 2) and local_t < 0.18:
+                kick_beats = (0,) if chosen_genre == "cinematic" else (0, 2)
+                if beat_number in kick_beats and local_t < 0.18:
                     sample += 0.28 * math.exp(-local_t * 24) * math.sin(2 * math.pi * (48 * local_t + 65 * (1 - math.exp(-local_t * 30)) / 30))
                 if beat_number in (1, 3) and local_t < 0.12:
                     noise = (((index * 1103515245 + 12345) >> 16) & 32767) / 16384 - 1
                     sample += 0.16 * noise * math.exp(-local_t * 38)
-                subdivision = max(1, beat // 4)
-                hat_t = (index % subdivision) / rate
-                if hat_t < 0.035:
+                subdivision = max(1, beat // (4 if chosen_genre == "hiphop" else 2))
+                subdivision_index = (index % beat) // subdivision
+                delay = int(subdivision * spec["swing"]) if subdivision_index % 2 else 0
+                hat_t = ((index % subdivision) - delay) / rate
+                if 0 <= hat_t < 0.035 and chosen_genre != "cinematic":
                     noise = (((index * 1664525 + 1013904223) >> 12) & 32767) / 16384 - 1
                     sample += 0.045 * noise * math.exp(-hat_t * 100)
             sample *= min(1.0, index / (rate * 0.015), (frames - 1 - index) / (rate * 0.08))
