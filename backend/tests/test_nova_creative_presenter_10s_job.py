@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from app.core.nova.creative_studio.export import _duration_band_ok
 from app.core.nova.creative_studio.generation import assemble_short_video
 from app.core.nova.creative_studio.models import DURATIONS
@@ -1100,6 +1102,111 @@ def test_undecodable_secondary_stream_does_not_block_presenter(tmp_path, monkeyp
     assert renderer._stream_decodes(patched, 0) is True
     assert renderer._stream_decodes(patched, 1) is False
     assert renderer.primary_video_stream_index(patched) == 0
+
+
+def test_authorized_still_makes_labeled_hold_video_and_stays_isolated(monkeypatch, tmp_path):
+    from io import BytesIO
+
+    from PIL import Image
+
+    monkeypatch.setattr(
+        "app.core.nova.creative_studio.providers._creative_media_root_and_prefix",
+        lambda: (tmp_path, "/media/nova-creative"),
+    )
+    image = Image.new("RGB", (320, 480), (20, 80, 140))
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+    svc = _service()
+    project = svc.create_project(
+        "owner-still",
+        {"title": "Still", "project_type": "promo_video", "platform": "YouTube", "duration_target": 15},
+    )
+    try:
+        svc.upload_presenter_still(
+            "owner-still",
+            project["id"],
+            data=buffer.getvalue(),
+            filename="owner-still.png",
+            authorized=False,
+        )
+    except Exception as exc:
+        assert "Authorize" in str(exc) or "STILL_NOT_AUTHORIZED" in str(exc)
+    else:
+        raise AssertionError("an unauthorized still must be rejected")
+    uploaded = svc.upload_presenter_still(
+        "owner-still",
+        project["id"],
+        data=buffer.getvalue(),
+        filename="owner-still.png",
+        authorized=True,
+    )
+    assert uploaded["asset"]["metadata"]["authorized_presenter_still"] is True
+    assert uploaded["asset"]["metadata"]["genuine_animation"] is False
+    started = svc.start_still_image_video("owner-still", project["id"], still_asset_id=uploaded["asset"]["id"])
+    finished = svc.run_still_image_video("owner-still", project["id"], started["job"]["id"])
+    assert finished["job"]["status"] == "GENERATED"
+    assert finished["lip_sync"] is False
+    assert finished["download_asset_id"]
+    video = next(row for row in svc.store.list_assets(project["id"], "owner-still") if row.id == finished["download_asset_id"])
+    assert video.metadata["generation_class"] == "still_image_hold"
+    assert video.metadata["genuine_motion"] is False
+    assert video.metadata["lip_sync"] is False
+    path = tmp_path / Path(video.url).name
+    assert path.is_file()
+    import subprocess
+
+    probe = subprocess.check_output(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+        text=True,
+    )
+    assert abs(float(probe.strip()) - 15.0) < 0.4
+    other = svc.create_project(
+        "owner-other-still",
+        {"title": "Other", "project_type": "promo_video", "duration_target": 15},
+    )
+    try:
+        svc.start_still_image_video("owner-other-still", other["id"], still_asset_id=uploaded["asset"]["id"])
+    except Exception as exc:
+        assert "not found" in str(exc).lower() or "NOT_FOUND" in str(exc)
+    else:
+        raise AssertionError("another owner must not animate this still")
+
+
+def test_cancelled_still_image_job_keeps_no_video(monkeypatch, tmp_path):
+    from io import BytesIO
+
+    from PIL import Image
+
+    monkeypatch.setattr(
+        "app.core.nova.creative_studio.providers._creative_media_root_and_prefix",
+        lambda: (tmp_path, "/media/nova-creative"),
+    )
+    image = Image.new("RGB", (320, 480), (40, 90, 30))
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+    svc = _service()
+    project = svc.create_project(
+        "owner-still-cancel",
+        {"title": "Still cancel", "project_type": "promo_video", "platform": "YouTube", "duration_target": 15},
+    )
+    uploaded = svc.upload_presenter_still(
+        "owner-still-cancel",
+        project["id"],
+        data=buffer.getvalue(),
+        filename="owner-still.png",
+        authorized=True,
+    )
+    started = svc.start_still_image_video(
+        "owner-still-cancel",
+        project["id"],
+        still_asset_id=uploaded["asset"]["id"],
+    )
+    cancelled = svc.cancel_generation_job("owner-still-cancel", project["id"], started["job"]["id"])
+    assert cancelled["job"]["status"] == "CANCELLED"
+    finished = svc.run_still_image_video("owner-still-cancel", project["id"], started["job"]["id"])
+    assert finished["job"]["status"] == "CANCELLED"
+    assert finished["download_asset_id"] is None
+    assert list(tmp_path.glob("*-still.mp4")) == []
 
 
 def test_unset_musetalk_root_is_not_reported_as_installed(monkeypatch):

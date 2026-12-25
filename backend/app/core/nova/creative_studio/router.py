@@ -1275,6 +1275,66 @@ async def upload_presenter_footage(
         raise
 
 
+@router.post("/projects/{project_id}/presenter/still/upload")
+async def upload_presenter_still(
+    project_id: str,
+    file: UploadFile = File(...),
+    authorized: str = Form("false"),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        payload = await file.read(15 * 1024 * 1024 + 1)
+        return get_service(db).upload_presenter_still(
+            user.user_id,
+            project_id,
+            data=payload,
+            filename=file.filename or "still.png",
+            authorized=str(authorized or "").strip().lower() in {"1", "true", "yes", "on"},
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+class StillAnimateIn(BaseModel):
+    still_asset_id: str = Field(min_length=1, max_length=80)
+
+
+@router.post("/projects/{project_id}/presenter/still/animate")
+def animate_presenter_still(
+    project_id: str,
+    payload: StillAnimateIn,
+    tasks: BackgroundTasks,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Start a labeled still-hold video. Paid image-to-video stays off."""
+    _require_owner(user)
+    try:
+        started = get_service(db).start_still_image_video(
+            user.user_id,
+            project_id,
+            still_asset_id=payload.still_asset_id,
+        )
+        job = started.get("job") or {}
+        if job.get("id"):
+            tasks.add_task(_run_still_image_video_background, user.user_id, project_id, str(job["id"]))
+        return started
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+def _run_still_image_video_background(owner_id: str, project_id: str, job_id: str) -> None:
+    db = SessionLocal()
+    try:
+        get_service(db).run_still_image_video(owner_id, project_id, job_id)
+    finally:
+        db.close()
+
+
 @router.post("/projects/{project_id}/presenter/commercial-jobs")
 def start_presenter_commercial_job(
     project_id: str,
@@ -1564,7 +1624,7 @@ def prepare_talking_presenter_preview(
             "framing": {"half_body": "waist_up", "full_body": "full_frame"}.get(payload.presenter_mode, payload.framing),
             "output_preset": payload.output_preset,
             "talking_presenter": payload.presenter_mode == "head",
-            "lip_sync": payload.presenter_mode == "head",
+            "lip_sync": False,
             "body_motion_review_required": payload.presenter_mode != "head",
             "preview": True,
         }
@@ -1902,6 +1962,12 @@ def prepare_talking_presenter_preview(
                     'caption_render_error': str(exc),
                 })
                 generated_url = original_generated_url
+        if (
+            generated_url
+            and payload.presenter_mode == "head"
+            and str((result or {}).get("status") or "") == "GENERATED"
+        ):
+            presenter_meta["lip_sync"] = True
         provider_watermark_free = bool(result.get("watermark_free", False))
         provider_id = str(result.get("provider") or provider_name or "").strip().lower() if payload.presenter_mode == "head" else str(result.get("provider") or "").strip().lower()
         # Body-motion video has no narration/lip-sync adapter and still needs

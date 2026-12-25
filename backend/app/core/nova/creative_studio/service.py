@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import threading
 import time
@@ -4694,6 +4695,191 @@ class CreativeStudioService(ShortDramaMixin):
                 http_status=422,
             )
 
+    def upload_presenter_still(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        data: bytes,
+        filename: str,
+        authorized: bool,
+    ) -> dict[str, Any]:
+        """Store an owner-authorized still. This does not create genuine animation."""
+        from io import BytesIO
+
+        from PIL import Image
+
+        from app.core.nova.creative_studio.providers import _creative_media_root_and_prefix
+
+        self._project_or_404(owner_id, project_id)
+        if not authorized:
+            raise CreativeStudioError(
+                "STILL_NOT_AUTHORIZED",
+                "Authorize the still image before uploading it.",
+                http_status=422,
+            )
+        if not data or len(data) > 15 * 1024 * 1024:
+            raise CreativeStudioError("INVALID_INPUT", "Still image must be under 15 MB.", http_status=422)
+        suffix = Path(filename or "still.png").suffix.lower()
+        if suffix not in {".png", ".jpg", ".jpeg", ".webp"}:
+            raise CreativeStudioError("INVALID_INPUT", "Still image must be png, jpg, jpeg, or webp.", http_status=422)
+        try:
+            with Image.open(BytesIO(data)) as image:
+                image.verify()
+            with Image.open(BytesIO(data)) as image:
+                width, height = image.size
+        except Exception as exc:
+            raise CreativeStudioError("INVALID_INPUT", "Still image could not be read.", http_status=422) from exc
+        if width < 64 or height < 64:
+            raise CreativeStudioError("INVALID_INPUT", "Still image must be at least 64 by 64 pixels.", http_status=422)
+        root, prefix = _creative_media_root_and_prefix()
+        root.mkdir(parents=True, exist_ok=True)
+        dest = root / f"{owner_id}-{project_id}-still-{new_id('img')}{suffix}"
+        dest.write_bytes(data)
+        asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="image",
+            title="Authorized presenter still",
+            content="",
+            status="GENERATED",
+            url=f"{prefix}/{dest.name}",
+            metadata={
+                "authorized_presenter_still": True,
+                "original_still": True,
+                "width": width,
+                "height": height,
+                "genuine_animation": False,
+                "genuine_motion": False,
+                "lip_sync": False,
+            },
+        )
+        return {"asset": asset.as_dict()}
+
+    def start_still_image_video(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        still_asset_id: str,
+    ) -> dict[str, Any]:
+        """Queue a labeled still-hold video. This is not genuine animation or lip sync."""
+        project = self._project_or_404(owner_id, project_id)
+        still = next((row for row in self.store.list_assets(project_id, owner_id) if row.id == still_asset_id), None)
+        if still is None or still.kind != "image" or not still.url:
+            raise CreativeStudioError("NOT_FOUND", "Authorized still image was not found on this project.", http_status=404)
+        if (still.metadata or {}).get("authorized_presenter_still") is not True:
+            raise CreativeStudioError("STILL_NOT_AUTHORIZED", "The selected image is not an authorized still.", http_status=422)
+        duration = int(project.duration_target or 15)
+        if duration not in {10, 15, 30, 60}:
+            duration = 15
+        job = self._start_job(owner_id, project_id, "still_image_animation")
+        binding = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="presenter_job_binding",
+            title="Still image video binding",
+            content="",
+            status="GENERATED",
+            metadata={
+                "job_id": job.id,
+                "still_asset_id": still.id,
+                "duration_seconds": duration,
+                "generation_class": "still_image_hold",
+            },
+        )
+        job.result_asset_ids = [binding.id]
+        self.store.save_job(job)
+        self._progress_job(job, progress=0.05, message="Still-image video queued. This is not genuine animation.")
+        return {"job": job.as_dict(), "still_asset_id": still.id, "duration_seconds": duration}
+
+    def run_still_image_video(self, owner_id: str, project_id: str, job_id: str) -> dict[str, Any]:
+        from app.core.nova.creative_studio.providers import _creative_media_root_and_prefix, _resolve_creative_media_url
+
+        job = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
+        if job is None or job.kind != "still_image_animation":
+            raise CreativeStudioError("NOT_FOUND", "Still-image job not found", http_status=404)
+        if job.status == "CANCELLED":
+            return self.get_generation_job(owner_id, project_id, job_id)
+        binding = next(
+            (
+                row
+                for row in self.store.list_assets(project_id, owner_id)
+                if row.kind == "presenter_job_binding" and (row.metadata or {}).get("job_id") == job_id
+            ),
+            None,
+        )
+        if binding is None:
+            self._finish_job(job, status="ERROR", message="Still-image job binding is missing.", asset_ids=[])
+            return self.get_generation_job(owner_id, project_id, job_id)
+        still_id = str((binding.metadata or {}).get("still_asset_id") or "")
+        duration = int((binding.metadata or {}).get("duration_seconds") or 15)
+        still = next((row for row in self.store.list_assets(project_id, owner_id) if row.id == still_id), None)
+        source = _resolve_creative_media_url(still.url) if still is not None and still.url else None
+        if source is None or not source.is_file():
+            self._finish_job(job, status="ERROR", message="Authorized still image file is missing.", asset_ids=[binding.id])
+            return self.get_generation_job(owner_id, project_id, job_id)
+        self._progress_job(job, progress=0.2, message="Holding the uploaded still. This is not genuine animation or lip sync.")
+        root, prefix = _creative_media_root_and_prefix()
+        root.mkdir(parents=True, exist_ok=True)
+        output = root / f"{owner_id}-{project_id}-{job_id}-still.mp4"
+        project = self._project_or_404(owner_id, project_id)
+        vertical = str(project.platform or "").strip().lower() in {"tiktok", "instagram", "youtube shorts"}
+        width, height = (720, 1280) if vertical else (1280, 720)
+        cmd = [
+            "ffmpeg", "-y", "-loop", "1", "-i", str(source),
+            "-vf", f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,fps=24,format=yuv420p",
+            "-t", str(duration), "-an", "-c:v", "libx264", "-preset", "veryfast", "-movflags", "+faststart", str(output),
+        ]
+        rendered = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        while rendered.poll() is None:
+            current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
+            if current is not None and current.status == "CANCELLED":
+                rendered.terminate()
+                try:
+                    rendered.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    rendered.kill()
+                    rendered.wait(timeout=5)
+                output.unlink(missing_ok=True)
+                return self.get_generation_job(owner_id, project_id, job_id)
+            time.sleep(0.2)
+        current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
+        if current is not None and current.status == "CANCELLED":
+            output.unlink(missing_ok=True)
+            return self.get_generation_job(owner_id, project_id, job_id)
+        if rendered.returncode != 0 or not output.is_file():
+            self._finish_job(job, status="ERROR", message="Still-image video could not be encoded.", asset_ids=[binding.id])
+            return self.get_generation_job(owner_id, project_id, job_id)
+        asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="video",
+            title="Still-image video",
+            content="",
+            status="GENERATED",
+            url=f"{prefix}/{output.name}",
+            metadata={
+                "job_id": job_id,
+                "still_asset_id": still_id,
+                "duration_seconds": duration,
+                "generation_class": "still_image_hold",
+                "genuine_animation": False,
+                "genuine_motion": False,
+                "lip_sync": False,
+                "preview_only": True,
+                "paid_provider_charges": False,
+            },
+        )
+        self._finish_job(
+            job,
+            status="GENERATED",
+            message="Still-image video ready. Held still only. Not genuine animation, real motion, or synchronized speech.",
+            asset_ids=[binding.id, asset.id],
+            provider="nova_still_hold",
+        )
+        return self.get_generation_job(owner_id, project_id, job_id)
+
     def start_presenter_commercial_job(
         self,
         owner_id: str,
@@ -5021,10 +5207,10 @@ class CreativeStudioService(ShortDramaMixin):
         job = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
         if job is None:
             raise CreativeStudioError("NOT_FOUND", "Job not found", http_status=404)
-        if job.kind != "presenter_commercial_10s":
+        if job.kind not in {"presenter_commercial_10s", "still_image_animation"}:
             raise CreativeStudioError(
                 "CANCEL_UNSUPPORTED",
-                "Only a 10 second presenter job can be cancelled from this control.",
+                "Only a 10 second presenter job or a still-image video job can be cancelled from this control.",
                 http_status=422,
             )
         if job.status in {"QUEUED", "RUNNING"}:
@@ -5058,6 +5244,7 @@ class CreativeStudioService(ShortDramaMixin):
             "nova_walking_presenter",
             "nova_walking_commercial",
             "nova_ffmpeg_fallback",
+            "nova_still_hold",
         }:
             lip_sync = False
             paid = False
@@ -5149,6 +5336,7 @@ class CreativeStudioService(ShortDramaMixin):
             ".png": "image/png",
             ".jpg": "image/jpeg",
             ".jpeg": "image/jpeg",
+            ".webp": "image/webp",
             ".srt": "application/x-subrip",
         }
         media_type = media_types.get(resolved.suffix.lower(), "application/octet-stream")

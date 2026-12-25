@@ -19,6 +19,22 @@
         preview.removeAttribute("src");
         preview.style.display = "none";
       }
+      activeStillAssetId = null;
+      activeStillJobId = null;
+      var stillStatus = $("presenter-still-status");
+      if (stillStatus) stillStatus.textContent = "No still image uploaded.";
+      var stillPreview = $("presenter-still-preview");
+      if (stillPreview) {
+        stillPreview.removeAttribute("src");
+        stillPreview.style.display = "none";
+      }
+      var stillVideo = $("presenter-still-video");
+      if (stillVideo) {
+        stillVideo.pause();
+        stillVideo.removeAttribute("src");
+        stillVideo.load();
+        stillVideo.style.display = "none";
+      }
     }
     activeProjectId = next;
     if (activeProjectId) localStorage.setItem(activeProjectKey, activeProjectId);
@@ -1274,8 +1290,13 @@
           row.metadata.pipeline === "offline_title_card_fallback"
         );
         var importedVideo = row.metadata && row.metadata.source === "owner_import";
+        var stillHold = row.metadata && (
+          row.metadata.generation_class === "still_image_hold" ||
+          row.metadata.generation_class === "static_still_hold_preview"
+        );
         var videoLabel = importedVideo ? "Download imported MP4" : offlineMontage
           ? "Download offline montage"
+          : stillHold ? "Download still-image video"
           : (isBodyMotion ? "Download body motion preview" : (isPresenterVideo ? "Download talking presenter video" : "Download AI video"));
         var filePath = row.id
           ? ("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/assets/" + encodeURIComponent(row.id) + "/file")
@@ -2781,6 +2802,151 @@
         return;
       }
       await downloadProtectedAsset("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/assets/" + encodeURIComponent(polled.download_asset_id) + "/file", "presenter-10s.mp4");
+    } catch (err) {
+      showBanner(err.message || "Download failed.", false);
+    }
+  });
+
+  var activeStillAssetId = null;
+  var activeStillJobId = null;
+
+  async function authFormFetch(path, form) {
+    var shared = (typeof window !== "undefined" && window.AmiCorSession) ? window.AmiCorSession : null;
+    if (shared && typeof shared.ensureReady === "function") await shared.ensureReady();
+    if (shared && typeof shared.authFetch === "function") return shared.authFetch(path, { method: "POST", body: form });
+    var headers = {};
+    if (token()) headers.Authorization = "Bearer " + token();
+    return fetch(path, { method: "POST", body: form, headers: headers });
+  }
+
+  async function showProtectedMedia(element, assetUrl) {
+    var headers = {};
+    if (token()) headers.Authorization = "Bearer " + token();
+    var res = await fetch(assetUrl, { method: "GET", headers: headers });
+    if (!res.ok) throw new Error("Preview failed. (" + res.status + ")");
+    var blob = await res.blob();
+    element.style.display = "block";
+    if (element.tagName === "IMG") {
+      element.src = await new Promise(function (resolve, reject) {
+        var reader = new FileReader();
+        reader.onload = function () { resolve(String(reader.result || "")); };
+        reader.onerror = function () { reject(new Error("Still preview could not be read.")); };
+        reader.readAsDataURL(blob);
+      });
+      return;
+    }
+    element.src = URL.createObjectURL(blob);
+  }
+
+  var uploadStillButton = $("upload-presenter-still");
+  if (uploadStillButton) uploadStillButton.addEventListener("click", async function () {
+    if (!activeProjectId) {
+      showBanner("Create or select a project first.", false);
+      return;
+    }
+    var fileInput = $("presenter-still-file");
+    var file = fileInput && fileInput.files && fileInput.files[0];
+    var authorized = $("presenter-still-authorized");
+    if (!file) {
+      showBanner("Choose a still image first.", false);
+      return;
+    }
+    if (!authorized || !authorized.checked) {
+      showBanner("Authorize the still image before uploading it.", false);
+      return;
+    }
+    try {
+      var form = new FormData();
+      form.append("file", file);
+      form.append("authorized", "true");
+      var res = await authFormFetch("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/presenter/still/upload", form);
+      var uploaded = null;
+      try { uploaded = await res.json(); } catch (err) { uploaded = null; }
+      if (!res.ok) throw new Error(detailText(uploaded, "Still upload failed. (" + res.status + ")"));
+      activeStillAssetId = uploaded.asset && uploaded.asset.id;
+      var status = $("presenter-still-status");
+      if (status) status.textContent = "Still authorized for this project. Still-image video has not been made.";
+      if (activeStillAssetId) {
+        await showProtectedMedia($("presenter-still-preview"), "/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/assets/" + encodeURIComponent(activeStillAssetId) + "/file");
+      }
+      await refreshAssets();
+      showBanner("Still image uploaded and authorized. This is not genuine animation.", true);
+    } catch (err) {
+      showBanner(err.message || "Still upload failed.", false);
+    }
+  });
+
+  var animateStillButton = $("animate-presenter-still");
+  if (animateStillButton) animateStillButton.addEventListener("click", async function () {
+    if (!activeProjectId || !activeStillAssetId) {
+      showBanner("Upload and authorize a still image first.", false);
+      return;
+    }
+    var projectId = activeProjectId;
+    try {
+      var started = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/presenter/still/animate", {
+        method: "POST",
+        body: JSON.stringify({ still_asset_id: activeStillAssetId })
+      });
+      var jobId = started.job && started.job.id;
+      activeStillJobId = jobId;
+      var status = $("presenter-still-status");
+      for (var attempt = 0; attempt < 90; attempt += 1) {
+        var polled = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/jobs/" + encodeURIComponent(jobId));
+        var current = (polled && polled.job) || {};
+        if (status) status.textContent = (current.status || "RUNNING") + " · " + (current.message || "");
+        if (current.status && current.status !== "QUEUED" && current.status !== "RUNNING") {
+          if (polled.download_asset_id) {
+            await showProtectedMedia($("presenter-still-video"), "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/assets/" + encodeURIComponent(polled.download_asset_id) + "/file");
+          }
+          await refreshAssets();
+          showBanner(current.message || "Still-image video finished.", current.status === "GENERATED");
+          return;
+        }
+        await new Promise(function (resolve) { setTimeout(resolve, 1000); });
+      }
+      showBanner("Still-image video is still running. Refresh the project to check it.", false);
+    } catch (err) {
+      showBanner(err.message || "Still-image video failed.", false);
+    }
+  });
+
+  var cancelStillButton = $("cancel-presenter-still");
+  if (cancelStillButton) cancelStillButton.addEventListener("click", async function () {
+    if (!activeProjectId || !activeStillJobId) {
+      showBanner("Start a still-image video before cancelling.", false);
+      return;
+    }
+    try {
+      var cancelled = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/jobs/" + encodeURIComponent(activeStillJobId) + "/cancel", { method: "POST" });
+      var status = $("presenter-still-status");
+      if (status) status.textContent = ((cancelled.job && cancelled.job.status) || "CANCELLED") + " · " + ((cancelled.job && cancelled.job.message) || "");
+      var stillVideo = $("presenter-still-video");
+      if (stillVideo) {
+        stillVideo.pause();
+        stillVideo.removeAttribute("src");
+        stillVideo.load();
+        stillVideo.style.display = "none";
+      }
+      showBanner("Still-image video cancelled.", true);
+    } catch (err) {
+      showBanner(err.message || "Cancel failed.", false);
+    }
+  });
+
+  var downloadStillButton = $("download-presenter-still");
+  if (downloadStillButton) downloadStillButton.addEventListener("click", async function () {
+    if (!activeProjectId || !activeStillJobId) {
+      showBanner("Make a still-image video before downloading.", false);
+      return;
+    }
+    try {
+      var polled = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/jobs/" + encodeURIComponent(activeStillJobId));
+      if (!polled.download_asset_id) {
+        showBanner("This still-image job has no output to download.", false);
+        return;
+      }
+      await downloadProtectedAsset("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/assets/" + encodeURIComponent(polled.download_asset_id) + "/file", "still-image-video.mp4");
     } catch (err) {
       showBanner(err.message || "Download failed.", false);
     }
