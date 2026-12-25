@@ -1622,3 +1622,43 @@ def test_unset_musetalk_root_is_not_reported_as_installed(monkeypatch):
     assert status["available"] is False
     assert status["cleared"] is False
     assert not any("MuseTalk files are present" in item for item in status["blockers"])
+
+
+def test_offline_score_refinement_signal_and_controls(tmp_path):
+    import math
+    import struct
+    import wave
+    import pytest
+    from app.core.nova.creative_studio.soundtrack import (
+        SoundtrackError, write_original_score,
+    )
+
+    def render(name, genre, instruments=None):
+        path = tmp_path / (name + ".wav")
+        result = write_original_score(
+            path, seconds=2, genre=genre, tempo=90, instruments=instruments,
+        )
+        assert result["paid_provider_charges"] is False
+        with wave.open(str(path), "rb") as wav:
+            assert (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) == (1, 2, 24000)
+            assert wav.getnframes() == 48000
+            samples = struct.unpack("<48000h", wav.readframes(48000))
+        assert samples[0] == samples[-1] == 0
+        assert 0 < max(abs(x) for x in samples) < 32767
+        assert math.sqrt(sum(x*x for x in samples) / len(samples)) > 100
+        return samples
+
+    hiphop = render("hiphop", "hiphop")
+    assert hiphop == render("repeat", "hiphop")
+    assert hiphop != render("rnb", "rnb")
+    assert hiphop != render("cinematic", "cinematic")
+    assert hiphop != render("drums_only", "hiphop", {
+        "drums": True, "bass": False, "keys": False, "melody": False,
+    })
+    with pytest.raises(SoundtrackError) as exc:
+        write_original_score(tmp_path / "invalid.wav", seconds=2, genre="hiphop", tempo=0)
+    assert exc.value.code == "TEMPO_INVALID"
+    with pytest.raises(SoundtrackError) as exc:
+        write_original_score(tmp_path / "silent.wav", seconds=2, genre="hiphop",
+                             instruments=dict.fromkeys(("drums", "bass", "keys", "melody"), False))
+    assert exc.value.code == "INSTRUMENT_REQUIRED"
