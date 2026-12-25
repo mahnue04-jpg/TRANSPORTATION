@@ -44,6 +44,7 @@ ASSET_KINDS = (
     "image",
     "video",
     "audio",
+    "character_reference",
 )
 
 ASSET_STATUS = (

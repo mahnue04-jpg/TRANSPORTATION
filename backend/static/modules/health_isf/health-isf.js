@@ -5019,6 +5019,139 @@
     ].join("");
   }
 
+  function renderNovaCreativeEnterpriseStrip(enterprise) {
+    const creative = enterprise && enterprise.nova_creative && typeof enterprise.nova_creative === "object"
+      ? enterprise.nova_creative
+      : null;
+    const growth = enterprise && enterprise.nova_growth && typeof enterprise.nova_growth === "object"
+      ? enterprise.nova_growth
+      : null;
+    if (!creative && !growth) {
+      return [
+        '<section class="enterprise-panel-block" id="nova-creative-enterprise-strip">',
+        '<h4>Nova Creative Studio · Central sync</h4>',
+        '<p class="health-summary">Creative Studio status not present on this enterprise snapshot yet.</p>',
+        '</section>',
+      ].join('');
+    }
+    const connected = !!(creative && creative.connected);
+    const unavailable = !creative || String((creative && creative.status) || '') === 'unavailable' || !!(creative && creative.error);
+    const studioTone = connected && !unavailable ? 'ok' : 'warn';
+    const mediaDurable = !!(creative && creative.media_durable);
+    const opsLinked = !!(creative && (creative.operations_linked || creative.central_sync));
+    const status = String((creative && (creative.status || creative.product_id)) || 'prepare_only');
+    const sale = String((creative && creative.commercial_sale) || 'BLOCKED');
+    const paidMotion = String((creative && creative.paid_photoreal_motion) || 'owner_approval_required');
+    const freeAssemble = Array.isArray(creative && creative.free_walking_assemble_seconds)
+      ? creative.free_walking_assemble_seconds.join('/')
+      : 'unverified';
+    const growthLinked = !!(growth && growth.operations_linked && growth.bidirectional);
+    const received = creative && creative.operations_received_at
+      ? formatDateShort(creative.operations_received_at)
+      : '—';
+    return [
+      '<section class="enterprise-panel-block" id="nova-creative-enterprise-strip">',
+      '<h4>Nova Creative Studio · Central sync</h4>',
+      '<div class="enterprise-inline-grid">',
+      MetricCard('Studio link', connected && !unavailable ? 'connected' : 'offline', 'Enterprise nova_creative field from commercial products / disk ops', studioTone),
+      MetricCard('Status', status, 'Prepare-only until owner publish approval', studioTone),
+      MetricCard('Media disk', mediaDurable ? 'durable' : 'local/dev', 'Existing /data/onboarding_docs Render disk', mediaDurable ? 'ok' : 'warn'),
+      MetricCard('Central ops', opsLinked ? 'synced' : 'pending', 'Creative ops snapshot for Central Intelligence', opsLinked ? 'ok' : 'warn'),
+      MetricCard('Sale gate', sale, 'Commercial sale remains blocked without owner approval', sale === 'BLOCKED' ? 'ok' : 'warn'),
+      MetricCard('Paid motion', paidMotion === 'owner_approval_required' ? 'owner-gated' : paidMotion, 'Kling/D-ID photoreal motion stays an owner credit dependency', paidMotion === 'owner_approval_required' ? 'ok' : 'warn'),
+      MetricCard('Free assemble', freeAssemble + 's', 'Local Genova walking commercials without paid providers', 'ok'),
+      MetricCard('Growth link', growthLinked ? 'bidirectional' : 'check', 'Growth Agent ops link must stay intact beside Creative', growthLinked ? 'ok' : 'warn'),
+      '</div>',
+      '<p class="health-summary">Ops received: ' + escapeHtml(String(received)) +
+        '. Owner preview links are HMAC-expiring and never mark publish_ready. External publishing stays OFF.</p>',
+      '<p class="health-summary"><a href="/nova/creative" target="_blank" rel="noopener">Open Creative Studio</a> for an authorized owner session.</p>',
+      '</section>',
+    ].join('');
+  }
+
+  function renderNovaMoneyMakerEnterpriseStrip(enterprise) {
+    const mm = enterprise && enterprise.nova_moneymaker && typeof enterprise.nova_moneymaker === "object"
+      ? enterprise.nova_moneymaker
+      : null;
+    if (!mm) {
+      return [
+        '<section class="enterprise-panel-block" id="nova-moneymaker-enterprise-strip">',
+        '<h4>AMICOR MoneyMaker AI · Enterprise reporting</h4>',
+        '<p class="health-summary">MoneyMaker status is not present on this enterprise snapshot yet.</p>',
+        '</section>',
+      ].join('');
+    }
+    const finance = enterprise && enterprise.financial_intelligence && enterprise.financial_intelligence.moneymaker
+      ? enterprise.financial_intelligence.moneymaker
+      : {};
+    const discovered = Number(mm.discovered_count || 0);
+    const qualified = Number(mm.qualified_count || 0);
+    const testCents = finance.verified_test_revenue_cents != null
+      ? finance.verified_test_revenue_cents
+      : mm.verified_test_revenue_cents;
+    const simulatedCents = finance.simulated_revenue_cents != null
+      ? finance.simulated_revenue_cents
+      : mm.simulated_revenue_cents;
+    const actualCents = finance.actual_revenue_cents != null
+      ? finance.actual_revenue_cents
+      : mm.actual_revenue_cents;
+    return [
+      '<section class="enterprise-panel-block" id="nova-moneymaker-enterprise-strip">',
+      '<h4>AMICOR MoneyMaker AI · Enterprise reporting</h4>',
+      '<div class="enterprise-inline-grid">',
+      MetricCard('Link', mm.connected ? 'connected' : 'offline', 'Health ISF nova_moneymaker field', mm.connected ? 'ok' : 'warn'),
+      MetricCard('Discovered', formatNumber(discovered), 'Growth public-directory prospects stored for this org', 'ok'),
+      MetricCard('Qualified', formatNumber(qualified), 'MoneyMaker qualification using the tested pilot gates', 'ok'),
+      MetricCard('Actual revenue', '$' + (Number(actualCents || 0) / 100).toFixed(2), 'Verified LIVE settlements only', 'ok'),
+      MetricCard('TEST revenue', testCents == null ? 'unverified' : ('$' + (Number(testCents) / 100).toFixed(2)), 'Stripe TEST lane only; simulated stays separate', 'ok'),
+      MetricCard('Simulated revenue', '$' + (Number(simulatedCents || 0) / 100).toFixed(2), 'Simulated lane, excluded from TEST and actual revenue', 'ok'),
+      MetricCard('LIVE settled', 'unavailable', 'LIVE settled revenue is never invented', 'ok'),
+      MetricCard('Outreach', 'off', 'Automatic outreach stays refused', 'ok'),
+      MetricCard('Operations', enterprise && enterprise.nova_operations && enterprise.nova_operations.connected ? 'linked' : 'pending', 'Operations Agent reads the same MoneyMaker ops snapshot', 'ok'),
+      MetricCard('Bidirectional', mm.bidirectional ? 'yes' : 'pending', 'MoneyMaker publishes; Enterprise and Operations read back', mm.bidirectional ? 'ok' : 'warn'),
+      '</div>',
+      '<p class="health-summary"><a href="/nova/moneymaker" target="_blank" rel="noopener">Open MoneyMaker</a> for an authorized owner session.</p>',
+      '</section>',
+    ].join('');
+  }
+
+  function renderCommercialRevenueEnterpriseStrip(enterprise) {
+    const cr = enterprise && enterprise.commercial_revenue && typeof enterprise.commercial_revenue === "object"
+      ? enterprise.commercial_revenue
+      : null;
+    if (!cr) {
+      return [
+        '<section class="enterprise-panel-block" id="commercial-revenue-enterprise-strip">',
+        '<h4>AMICOR commercial revenue · Enterprise reporting</h4>',
+        '<p class="health-summary">Commercial revenue status is not present on this enterprise snapshot yet.</p>',
+        '</section>',
+      ].join('');
+    }
+    const actual = Number(cr.actual_revenue_cents || 0);
+    const test = Number(cr.test_revenue_cents || 0);
+    const simulated = Number(cr.simulated_revenue_cents || 0);
+    return [
+      '<section class="enterprise-panel-block" id="commercial-revenue-enterprise-strip">',
+      '<h4>AMICOR commercial revenue · Enterprise reporting</h4>',
+      '<div class="enterprise-inline-grid">',
+      MetricCard('Priority', cr.commercial_first ? 'private sector' : 'review', 'Paying private customers rank ahead of government monitoring', cr.commercial_first ? 'ok' : 'warn'),
+      MetricCard('Private pipeline', formatNumber(cr.private_sector_count || 0), 'Existing Growth and MoneyMaker private-sector records', 'ok'),
+      MetricCard('Sales opportunities', formatNumber(cr.sales_opportunity_count || 0), 'Deduplicated commercial pipeline records', 'ok'),
+      MetricCard('Open follow-ups', formatNumber(cr.open_follow_ups || 0), 'Owner tasks only; automatic outreach stays off', 'ok'),
+      MetricCard('Quotes', formatNumber(cr.quote_count || 0), 'Catalog quotations; LIVE charges stay off', 'ok'),
+      MetricCard('Seven agents', formatNumber(cr.seven_agent_present_count || 0) + ' present', formatNumber(cr.seven_agent_connected_count || 0) + ' verified connected; presence is not connectivity', 'ok'),
+      MetricCard('Government monitor', cr.government_monitoring_preserved ? 'preserved' : 'check', 'SAM.gov and Minnesota OSP monitoring stays available; this strip does not fetch', cr.government_monitoring_preserved ? 'ok' : 'warn'),
+      MetricCard('Actual revenue', '$' + (actual / 100).toFixed(2), 'Verified LIVE settlements only; simulated and TEST stay separate', 'ok'),
+      MetricCard('TEST revenue', '$' + (test / 100).toFixed(2), 'Stripe TEST lane, excluded from actual revenue', 'ok'),
+      MetricCard('Simulated revenue', '$' + (simulated / 100).toFixed(2), 'Simulated lane, excluded from actual revenue', 'ok'),
+      MetricCard('Past performance', formatNumber(cr.verified_past_performance_count || 0), 'Owner-verified private-sector records only; public claims stay off', 'ok'),
+      MetricCard('Outreach', 'off', 'Automatic outreach stays refused', 'ok'),
+      '</div>',
+      '<p class="health-summary"><a href="/nova/commercial-revenue" target="_blank" rel="noopener">Open commercial revenue</a> for an authorized owner session.</p>',
+      '</section>',
+    ].join('');
+  }
+
   function renderDashboard() {
     const els = getEls();
     const d = state.dashboard;
@@ -5175,6 +5308,15 @@
       (!enterpriseReady ? '<p class="health-summary">Enterprise dashboard adjunct metrics are unavailable for this refresh window. Core dispatch KPIs are rendered from the local operations snapshot only.</p>' : ''),
       '<p class="health-summary">' + escapeHtml(operationalSummary) + '</p>',
       '</section>',
+      renderNovaCreativeEnterpriseStrip(
+        state.enterpriseDashboard && !state.hydration.enterpriseDashboardError ? enterprise : {}
+      ),
+      renderNovaMoneyMakerEnterpriseStrip(
+        state.enterpriseDashboard && !state.hydration.enterpriseDashboardError ? enterprise : {}
+      ),
+      renderCommercialRevenueEnterpriseStrip(
+        state.enterpriseDashboard && !state.hydration.enterpriseDashboardError ? enterprise : {}
+      ),
       '</div>',
       '<div class="health-flow-board">',
       sectionHtml,

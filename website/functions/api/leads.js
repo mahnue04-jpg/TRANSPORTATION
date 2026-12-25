@@ -3,6 +3,7 @@ const PRODUCTS = new Set([
   "Nova Casting & Auditions", "Nova Snap", "Work & Revenue", "Nova Today",
   "AMICOR Health", "AMICOR Delivery",
   "Lifesaver AI Care Cloud", "Home Hub", "AMICOR Farm App", "Partnership", "Other",
+  "VoiceLedger Pro", "CFSS Budget Co-Pilot", "Nova Growth Agent",
   "Autonomous Operations Agent", "AMICOR Nova Work & Revenue", "AMICOR Nova Today",
   "AMICOR Nova Create", "AMICOR Deliver",
 ]);
@@ -105,9 +106,14 @@ export async function onRequest(context) {
     message: plain(raw.message, LIMITS.message, true),
     consent: raw.consent === true || raw.consent === "yes",
     source: "amicor-public-website-w8",
+    // Untrusted client attribution is restricted to an allowlist.
+    marketingSource: (() => {
+      const value = plain(raw.marketingSource, 32).toLowerCase();
+      return new Set(["facebook", "instagram", "tiktok", "youtube", "pinterest", "twitter"]).has(value) ? value : "";
+    })(),
   };
 
-  if (!payload.name || !payload.company || !payload.industry || !payload.companySize || !payload.message) {
+  if (!payload.name || !payload.message) {
     return json(400, { ok: false, error: "missing_fields" });
   }
   if (!validEmail(payload.email)) {

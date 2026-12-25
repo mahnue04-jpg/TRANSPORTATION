@@ -10,8 +10,15 @@ def main():
     if not pages:
         raise SystemExit("No generated HTML pages found")
     failures = []
+    # Standalone Growth pages deliberately have no third-party tracking.
+    # Enforce absence rather than injecting tracking into public or private inquiries.
+    tracking_free = {"nova-growth/index.html", "nova-growth/owner/index.html"}
     for path in pages:
         html = path.read_text(encoding="utf-8")
+        if path.relative_to(ROOT).as_posix() in tracking_free:
+            if any(token in html.lower() for token in ("googletagmanager.com", "google-analytics.com", "gtag(", "dataLayer".lower())):
+                failures.append(f"{path.relative_to(ROOT)}: unexpected tracking snippet")
+            continue
         # Retired-route redirect documents do not load the site template.
         if '<meta http-equiv="refresh"' in html or '<meta http-equiv="refresh"' in html.lower():
             continue

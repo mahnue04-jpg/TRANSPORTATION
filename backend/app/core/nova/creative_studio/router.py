@@ -7,11 +7,12 @@ import logging
 import threading
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Header, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.auth import OPERATOR_ACCOUNT_GRANTS, UserContext, get_current_user_context
@@ -106,6 +107,32 @@ async def studio_stripe_webhook(
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     return {"ok": True, **result}
 
+
+@webhook_router.get("/owner-preview/{token}")
+def serve_owner_preview(token: str, db: Session = Depends(get_db)) -> FileResponse:
+    """Read-only secure preview via HMAC token. Not a publish action."""
+    from app.core.nova.creative_studio.owner_preview import verify_owner_preview_token
+
+    try:
+        claims = verify_owner_preview_token(token)
+    except ValueError as exc:
+        code = str(exc)
+        status = 410 if code == "PREVIEW_TOKEN_EXPIRED" else 403
+        raise HTTPException(status_code=status, detail=code) from exc
+    try:
+        path, media_type, filename = get_service(db).open_asset_file(
+            str(claims["owner_id"]),
+            str(claims["project_id"]),
+            str(claims["asset_id"]),
+        )
+    except CreativeStudioError as exc:
+        raise HTTPException(status_code=exc.http_status or 404, detail=exc.message) from exc
+    response = FileResponse(path, media_type=media_type, filename=filename)
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["X-Amicor-Preview"] = "owner-only"
+    response.headers["X-Amicor-Publish-Ready"] = "false"
+    return response
+
 _final_promo_lock = threading.Lock()
 _final_promo_running: set[tuple[str, str]] = set()
 
@@ -157,13 +184,15 @@ def _owner_emails() -> set[str]:
 
 
 def _require_owner(user: UserContext) -> None:
+    """Owner emails and the in-process test suite may use production tools.
+
+    A signed-in customer account is not enough. Internal AI jobs call studio
+    services directly and do not pass through this HTTP gate.
+    """
     email = str(getattr(user, "email", "") or "").strip().lower()
     if email and email in _owner_emails():
         return
     if os.getenv("PYTEST_CURRENT_TEST"):
-        return
-    # Fall back: authenticated Nova users may use planning studio in V1 lab mode.
-    if getattr(user, "user_id", None):
         return
     raise HTTPException(status_code=403, detail="Nova Creative Studio access required")
 
@@ -233,6 +262,26 @@ class BriefIn(BaseModel):
 class AspectIn(BaseModel):
     aspect_ratio: str = "1:1"
     prompt: str | None = None
+    visual_style: str | None = Field(default=None, max_length=40)
+    character_name: str | None = Field(default=None, max_length=40)
+    character_description: str | None = Field(default=None, max_length=600)
+    character_voice: str | None = Field(default=None, max_length=30)
+
+
+class CharacterReferenceIn(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    description: str = Field(min_length=1, max_length=600)
+    voice: str = Field(default="", max_length=30)
+    visual_style: str = Field(default="photorealistic", max_length=40)
+
+
+class VisualProductionIn(BaseModel):
+    visual_style: str = Field(default="photorealistic", max_length=40)
+    character_name: str = Field(min_length=1, max_length=40)
+    character_description: str = Field(min_length=1, max_length=600)
+    character_voice: str = Field(default="", max_length=30)
+    duration_seconds: int = 15
+    assemble_preview: bool = True
 
 
 class DramaCharacterIn(BaseModel):
@@ -251,8 +300,47 @@ _drama_lock = threading.Lock()
 _drama_workers: set[str] = set()
 
 
+def _recover_walking_preview_jobs(service, owner_id: str, project_id: str) -> None:
+    """Close interrupted free preview encodes. Do not start a new render or a paid provider."""
+    for job in service.store.list_jobs(project_id, owner_id):
+        if not str(job.kind or "").startswith("walking_commercial_"):
+            continue
+        if job.status not in {"QUEUED", "RUNNING"}:
+            continue
+        service._finish_job(
+            job,
+            status="ERROR",
+            message=(
+                "Walking preview worker was interrupted. Completed media files are kept. "
+                "Retry does not purchase provider credits."
+            ),
+            asset_ids=list(job.result_asset_ids or []),
+        )
+
+
+def _recover_drama_jobs(service, owner_id: str, project_id: str) -> None:
+    """Close interrupted drama workers. Do not start voices, motion, or paid providers."""
+    with _drama_lock:
+        for job in service.store.list_jobs(project_id, owner_id):
+            if job.kind not in {"voice", "short_video_assembly"} or job.status not in {"QUEUED", "RUNNING"}:
+                continue
+            if job.id in _drama_workers:
+                continue
+            service._finish_job(
+                job,
+                status="ERROR",
+                message=(
+                    "Drama worker was interrupted. Completed dialogue assets are kept. "
+                    "Retry does not purchase provider credits."
+                ),
+                asset_ids=list(job.result_asset_ids or []),
+            )
+
+
 def _run_drama_background(owner_id: str, project_id: str, job_id: str, action: str):
     db = SessionLocal()
+    service = None
+    job = None
     try:
         service = get_service(db)
         job = next(row for row in service.store.list_jobs(project_id, owner_id) if row.id == job_id)
@@ -261,8 +349,22 @@ def _run_drama_background(owner_id: str, project_id: str, job_id: str, action: s
             service.generate_drama_voices(owner_id, project_id, job=job)
         else:
             service.assemble_drama(owner_id, project_id, job=job)
-    except Exception:
+    except Exception as exc:
         logger.exception("Short drama worker failed: %s", job_id)
+        if service is not None and job is not None and str(getattr(job, "status", "")) in {"QUEUED", "RUNNING"}:
+            try:
+                db.rollback()
+            except Exception:
+                pass
+            service._finish_job(
+                job,
+                status="ERROR",
+                message=(
+                    f"Short drama {action} stopped: {type(exc).__name__}. "
+                    "Completed dialogue assets are kept. No provider credits were purchased."
+                ),
+                asset_ids=list(getattr(job, "result_asset_ids", None) or []),
+            )
     finally:
         db.close()
         with _drama_lock:
@@ -339,6 +441,215 @@ def creative_guardrails_endpoint(
 ) -> dict[str, Any]:
     _require_owner(user)
     return get_service(db).guardrails()
+
+
+@router.get("/programs/black-history-month-2027")
+def black_history_month_2027_template(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Reusable BHM 2027 production skeleton. Does not publish."""
+    _require_owner(user)
+    return get_service(db).black_history_month_2027_template()
+
+
+@router.get("/ops-report")
+def creative_ops_report_endpoint(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    """Owner-gated Creative → Enterprise ops snapshot (disk-backed, no new infra)."""
+    _require_owner(user)
+    from app.core.nova.creative_studio.creative_ops_report import get_creative_ops_report
+
+    record = get_creative_ops_report(user.organization_id)
+    if not record:
+        return {
+            "ops_report_present": False,
+            "organization_id": user.organization_id,
+            "source": "nova_creative_studio",
+            "report": None,
+            "received_at": None,
+        }
+    return {
+        "ops_report_present": True,
+        "organization_id": record.get("organization_id") or user.organization_id,
+        "source": record.get("source") or "nova_creative_studio",
+        "received_at": record.get("received_at"),
+        "report": record.get("report") if isinstance(record.get("report"), dict) else {},
+    }
+
+
+@router.get("/provider-acceptance")
+def provider_acceptance_endpoint(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    """Read-only provider acceptance inventory and dry-run sequence. No generation."""
+    _require_owner(user)
+    from app.core.nova.creative_studio.provider_acceptance import provider_acceptance_report
+
+    return provider_acceptance_report(probe_live=True)
+
+
+@router.get("/visual-production/status")
+def visual_production_status_endpoint(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Inventory existing adapters and blockers. Does not start paid generation."""
+    _require_owner(user)
+    return get_service(db).visual_production_status()
+
+
+@router.post("/projects/{project_id}/character-reference")
+def save_character_reference_endpoint(
+    project_id: str,
+    payload: CharacterReferenceIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        return get_service(db).save_character_reference(
+            user.user_id,
+            project_id,
+            name=payload.name,
+            description=payload.description,
+            voice=payload.voice,
+            visual_style=payload.visual_style,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/visual-production")
+def run_visual_production_endpoint(
+    project_id: str,
+    payload: VisualProductionIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Unified planning + preview workflow. Paid stills and motion stay blocked."""
+    _require_owner(user)
+    try:
+        return get_service(db).run_visual_production(
+            user.user_id,
+            project_id,
+            visual_style=payload.visual_style,
+            character_name=payload.character_name,
+            character_description=payload.character_description,
+            character_voice=payload.character_voice,
+            duration_seconds=payload.duration_seconds,
+            assemble_preview=payload.assemble_preview,
+            organization_id=user.organization_id,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.get("/enterprise-status")
+def creative_enterprise_status_endpoint(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Owner-gated status strip for Enterprise / Central Intelligence reporting."""
+    _require_owner(user)
+    from app.core.nova.creative_studio.creative_ops_report import (
+        build_creative_production_cost_report,
+        build_creative_status_strip,
+        get_creative_ops_report,
+    )
+
+    strip = build_creative_status_strip()
+    ops = get_creative_ops_report(user.organization_id)
+    cost = build_creative_production_cost_report(user.organization_id)
+    return {
+        **strip,
+        "ops_report_present": bool(ops and isinstance(ops.get("report"), dict)),
+        "ops_received_at": (ops or {}).get("received_at") if ops else None,
+        "organization_id": user.organization_id,
+        "enterprise_reporting": True,
+        "tenant_scoped": True,
+        "sandbox": True,
+        "production_cost_report": cost,
+        "visual_production": get_service(db).visual_production_status(),
+        "stripe_live_authorized": False,
+        "external_publishing_authorized": False,
+    }
+
+
+class SoundtrackMixIn(BaseModel):
+    narration_asset_id: str = Field(min_length=1, max_length=80)
+    bed_asset_id: str | None = Field(default=None, max_length=80)
+    bed_source: str = Field(default="synthetic_test", max_length=40)
+    bed_seconds: float | str | None = None
+
+    @field_validator("bed_seconds", mode="before")
+    @classmethod
+    def _finite_bed_seconds(cls, value):
+        if value is None or value == "":
+            return None
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return "invalid"
+        if number != number or number in {float("inf"), float("-inf")}:
+            return "nonfinite"
+        return number
+
+
+@router.post("/projects/{project_id}/soundtrack/mix")
+def mix_project_soundtrack(
+    project_id: str,
+    body: SoundtrackMixIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Owner-gated offline soundtrack mix. No paid provider calls."""
+    _require_owner(user)
+    if body.bed_seconds in {"invalid", "nonfinite"}:
+        raise HTTPException(status_code=422, detail="Soundtrack bed duration must be a finite number.")
+    try:
+        return get_service(db).mix_project_soundtrack(
+            user.user_id,
+            project_id,
+            narration_asset_id=body.narration_asset_id,
+            bed_asset_id=body.bed_asset_id,
+            bed_source=body.bed_source,
+            bed_seconds=body.bed_seconds if isinstance(body.bed_seconds, float) else None,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+class ExportValidateIn(BaseModel):
+    video_asset_id: str = Field(min_length=1, max_length=80)
+    duration_seconds: int
+    caption_asset_id: str | None = Field(default=None, max_length=80)
+
+
+@router.post("/projects/{project_id}/export/validate")
+def validate_project_export(
+    project_id: str,
+    body: ExportValidateIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Owner-gated 15/30/60 export validation. Does not publish."""
+    _require_owner(user)
+    try:
+        return get_service(db).validate_project_export(
+            user.user_id,
+            project_id,
+            video_asset_id=body.video_asset_id,
+            duration_seconds=body.duration_seconds,
+            caption_asset_id=body.caption_asset_id,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
 
 
 class BudgetConfirmIn(BaseModel):
@@ -434,6 +745,8 @@ def get_project(
         service = get_service(db)
         service._project_or_404(user.user_id, project_id)
         _recover_scene_jobs(service, user.user_id, project_id, background_tasks)
+        _recover_drama_jobs(service, user.user_id, project_id)
+        _recover_walking_preview_jobs(service, user.user_id, project_id)
         return service.get_project(user.user_id, project_id)
     except CreativeStudioError as exc:
         _raise(exc)
@@ -493,6 +806,58 @@ def create_brief(
         raise
 
 
+class GrowthPlanImportIn(BaseModel):
+    bridge_package: dict[str, Any]
+    project_id: str | None = None
+    import_mode: str | None = Field(default=None, max_length=64)
+
+
+@router.post("/director/growth-plan")
+def import_growth_director_plan(
+    payload: GrowthPlanImportIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Owner-initiated Growth→Creative prepare-only import. No paid providers."""
+    _require_owner(user)
+    try:
+        return get_service(db).import_growth_director_plan(
+            user.user_id,
+            payload.bridge_package,
+            project_id=payload.project_id,
+            import_mode=payload.import_mode,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+class CentralAssignmentImportIn(BaseModel):
+    package: dict[str, Any]
+    project_id: str | None = None
+    import_mode: str | None = Field(default=None, max_length=64)
+
+
+@router.post("/director/central-assignment")
+def import_central_assignment(
+    payload: CentralAssignmentImportIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Owner-initiated Central→Creative prepare-only assignment import. No paid providers."""
+    _require_owner(user)
+    try:
+        return get_service(db).import_central_assignment(
+            user.user_id,
+            payload.package,
+            project_id=payload.project_id,
+            import_mode=payload.import_mode,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
 @router.post("/projects/{project_id}/generate/script")
 def generate_script(
     project_id: str,
@@ -545,7 +910,23 @@ def generate_image_prompt(
     _require_owner(user)
     aspect = (payload.aspect_ratio if payload else "1:1")
     try:
-        return get_service(db).generate_image_prompt(user.user_id, project_id, aspect_ratio=aspect)
+        character = None
+        if payload and payload.character_name and payload.character_description:
+            character = get_service(db).save_character_reference(
+                user.user_id,
+                project_id,
+                name=payload.character_name,
+                description=payload.character_description,
+                voice=payload.character_voice or "",
+                visual_style=payload.visual_style or "photorealistic",
+            )["character"]
+        return get_service(db).generate_image_prompt(
+            user.user_id,
+            project_id,
+            aspect_ratio=aspect,
+            visual_style=(payload.visual_style if payload else None),
+            character=character,
+        )
     except CreativeStudioError as exc:
         _raise(exc)
         raise
@@ -562,11 +943,58 @@ def generate_image(
     try:
         service = get_service(db)
         service.require_budget_confirmation_for_paid(user.user_id, project_id)
+        character = None
+        if payload and payload.character_name and payload.character_description:
+            character = service.save_character_reference(
+                user.user_id,
+                project_id,
+                name=payload.character_name,
+                description=payload.character_description,
+                voice=payload.character_voice or "",
+                visual_style=payload.visual_style or "photorealistic",
+            )["character"]
         return service.request_image_generation(
             user.user_id,
             project_id,
             aspect_ratio=(payload.aspect_ratio if payload else "1:1"),
             prompt=(payload.prompt if payload else None),
+            visual_style=(payload.visual_style if payload else None),
+            character=character,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+class ImageEditIn(BaseModel):
+    source_asset_id: str = Field(min_length=1, max_length=120)
+    prompt: str = Field(min_length=1, max_length=4000)
+    aspect_ratio: str = Field(default="1:1", pattern="^(1:1|4:5|9:16|16:9)$")
+    mode: str = Field(
+        default="edit",
+        pattern="^(edit|restore|enhance|background_remove|background_replace|object_correct)$",
+    )
+
+
+@router.post("/projects/{project_id}/generate/image-edit")
+def edit_or_restore_image(
+    project_id: str,
+    payload: ImageEditIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Owner-gated image edit/photo restore using the existing OpenAI credential."""
+    _require_owner(user)
+    try:
+        service = get_service(db)
+        service.require_budget_confirmation_for_paid(user.user_id, project_id)
+        return service.request_image_edit(
+            user.user_id,
+            project_id,
+            source_asset_id=payload.source_asset_id,
+            prompt=payload.prompt,
+            aspect_ratio=payload.aspect_ratio,
+            mode=payload.mode,
         )
     except CreativeStudioError as exc:
         _raise(exc)
@@ -1340,18 +1768,20 @@ def prepare_talking_presenter_preview(
 async def save_browser_final_promo(
     project_id: str,
     file: UploadFile = File(...),
+    source: str = Form("browser_assembly"),
     user: UserContext = Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     _require_owner(user)
     try:
-        payload = await file.read()
+        payload = await file.read(150 * 1024 * 1024 + 1)
         return get_service(db).persist_browser_final_promo(
             user.user_id,
             project_id,
             data=payload,
             filename=file.filename or "amicor-nova-final-promo.webm",
             content_type=file.content_type or "video/webm",
+            source=source,
         )
     except CreativeStudioError as exc:
         _raise(exc)
@@ -1405,7 +1835,7 @@ def download_asset_file(
     project_id: str,
     asset_id: str,
     request: Request,
-    part: str = Query(default="media"),
+    part: str | None = Query(default=None),
     user: UserContext = Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ):
@@ -1423,10 +1853,7 @@ def download_asset_file(
     _require_owner(user)
     try:
         path, media_type, filename = get_service(db).open_asset_file(
-            user.user_id,
-            project_id,
-            asset_id,
-            part=part,
+            user.user_id, project_id, asset_id, part=part
         )
     except CreativeStudioError as exc:
         _raise(exc)
@@ -1572,6 +1999,231 @@ def accept_project_voice_license(
         raise
 
 
+class ClickDestinationIn(BaseModel):
+    platform: str = Field(default="TikTok", max_length=40)
+    verify: bool = True
+    destinations: dict[str, str] | None = None
+    visit_website: str | None = Field(default=None, max_length=500)
+    learn_more: str | None = Field(default=None, max_length=500)
+    book_appointment: str | None = Field(default=None, max_length=500)
+    buy_now: str | None = Field(default=None, max_length=500)
+
+class ConversionEventIn(BaseModel):
+    cta_intent: str = Field(..., max_length=40)
+    destination: str = Field(..., max_length=500)
+    consent_granted: bool = False
+    asset_id: str | None = Field(default=None, max_length=80)
+    platform: str | None = Field(default=None, max_length=40)
+
+@router.post("/projects/{project_id}/click-destination")
+def persist_project_click_destination(
+    project_id: str,
+    payload: ClickDestinationIn | None = None,
+    platform: str = Query(default="TikTok"),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Persist verified interactive commercial destinations on the project."""
+    _require_owner(user)
+    body = payload or ClickDestinationIn()
+    destinations = dict(body.destinations or {})
+    for intent in ("visit_website", "learn_more", "book_appointment", "buy_now"):
+        value = getattr(body, intent, None)
+        if value:
+            destinations[intent] = value
+    try:
+        return get_service(db).persist_click_destination(
+            user.user_id,
+            project_id,
+            platform=body.platform or platform,
+            destinations=destinations or None,
+            verify=bool(body.verify),
+            organization_id=getattr(user, "organization_id", None),
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+@router.get("/projects/{project_id}/interactive-player")
+def interactive_player(
+    project_id: str,
+    asset_id: str | None = Query(default=None),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """First-party interactive player config with clickable overlays."""
+    _require_owner(user)
+    try:
+        return get_service(db).interactive_player_config(
+            user.user_id, project_id, asset_id=asset_id
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+@router.post("/projects/{project_id}/conversion-event")
+def conversion_event(
+    project_id: str,
+    payload: ConversionEventIn,
+    request: Request,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Consent-aware click/conversion tracking for Growth and Enterprise reporting."""
+    _require_owner(user)
+    try:
+        return get_service(db).record_project_conversion(
+            user.user_id,
+            project_id,
+            cta_intent=payload.cta_intent,
+            destination=payload.destination,
+            consent_granted=bool(payload.consent_granted),
+            asset_id=payload.asset_id,
+            platform=payload.platform,
+            organization_id=getattr(user, "organization_id", None),
+            user_agent=request.headers.get("user-agent"),
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+@router.get("/projects/{project_id}/conversion-summary")
+def conversion_summary_endpoint(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        return get_service(db).project_conversion_summary(
+            user.user_id,
+            project_id,
+            organization_id=getattr(user, "organization_id", None),
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+@router.get("/genuine-motion/status")
+def genuine_motion_status(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Readiness for Kling v3 genuine walking (no secrets, no spend)."""
+    _require_owner(user)
+    return get_service(db).genuine_motion_status()
+
+
+class GenuineMotionEstimateIn(BaseModel):
+    include_30s: bool = True
+
+
+@router.post("/projects/{project_id}/genuine-motion/estimate")
+def genuine_motion_estimate(
+    project_id: str,
+    payload: GenuineMotionEstimateIn | None = None,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Planning estimate for 5s proof (+ optional 30s). Never submits fal jobs."""
+    _require_owner(user)
+    body = payload or GenuineMotionEstimateIn()
+    try:
+        return get_service(db).genuine_motion_estimate(
+            user.user_id, project_id, include_30s=body.include_30s
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+class GenuineMotionProofIn(BaseModel):
+    budget_ceiling_usd: float | None = Field(default=None, ge=0.01, le=500.0)
+    script: str | None = Field(default=None, max_length=2000)
+    resume_i2v_task_id: str | None = Field(default=None, max_length=4000)
+    resume_lipsync_task_id: str | None = Field(default=None, max_length=4000)
+    dry_run: bool = False
+    allow_existing_credits: bool = False
+    poll_seconds: int = Field(default=300, ge=60, le=900)
+
+
+@router.post("/projects/{project_id}/assemble/genuine-walking-proof")
+def assemble_genuine_walking_proof(
+    project_id: str,
+    payload: GenuineMotionProofIn | None = None,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """5s genuine Kling walk+lipsync. Requires dollar ceiling. No credit purchase."""
+    _require_owner(user)
+    body = payload or GenuineMotionProofIn()
+    try:
+        return get_service(db).assemble_genuine_walking_proof(
+            user.user_id,
+            project_id,
+            budget_ceiling_usd=body.budget_ceiling_usd,
+            script=body.script,
+            resume_i2v_task_id=body.resume_i2v_task_id,
+            resume_lipsync_task_id=body.resume_lipsync_task_id,
+            dry_run=body.dry_run,
+            allow_existing_credits=body.allow_existing_credits,
+            poll_seconds=body.poll_seconds,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+class GenuineMotionCommercial30sIn(BaseModel):
+    budget_ceiling_usd: float | None = Field(default=None, ge=0.01, le=500.0)
+    script: str | None = Field(default=None, max_length=4000)
+    dry_run: bool = False
+    allow_existing_credits: bool = False
+    poll_seconds: int = Field(default=300, ge=60, le=900)
+    resume_segments: list[dict[str, Any]] | None = None
+
+
+@router.post("/projects/{project_id}/assemble/genuine-walking-commercial-30s")
+def assemble_genuine_walking_commercial_30s(
+    project_id: str,
+    payload: GenuineMotionCommercial30sIn | None = None,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """30s genuine Kling walk+lipsync commercial (6×5s). Dollar ceiling required. No credit purchase."""
+    _require_owner(user)
+    body = payload or GenuineMotionCommercial30sIn()
+    try:
+        return get_service(db).assemble_genuine_walking_commercial_30s(
+            user.user_id,
+            project_id,
+            budget_ceiling_usd=body.budget_ceiling_usd,
+            script=body.script,
+            dry_run=body.dry_run,
+            allow_existing_credits=body.allow_existing_credits,
+            poll_seconds=body.poll_seconds,
+            resume_segments=body.resume_segments,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/programs/black-history-month-2027")
+def seed_black_history_month_2027(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Attach BHM 2027 folder/script/storyboard skeleton to an existing durable project."""
+    _require_owner(user)
+    try:
+        return get_service(db).seed_black_history_month_2027(user.user_id, project_id)
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
 @router.post("/projects/{project_id}/assemble/walking-presenter-proof")
 def assemble_walking_presenter_proof(
     project_id: str,
@@ -1594,6 +2246,10 @@ def assemble_walking_presenter_proof(
         raise
 
 
+class WalkingCommercialIn(BaseModel):
+    duration_seconds: int = Field(default=30, description="Free local assemble: 15, 30, or 60.")
+
+
 @router.post("/projects/{project_id}/assemble/walking-commercial-30s")
 def assemble_walking_commercial_30s(
     project_id: str,
@@ -1603,7 +2259,53 @@ def assemble_walking_commercial_30s(
     """30s walking talking commercial (H.264/AAC). No paid provider charges."""
     _require_owner(user)
     try:
-        return get_service(db).render_walking_commercial_30s(user.user_id, project_id)
+        return get_service(db).render_walking_commercial(
+            user.user_id,
+            project_id,
+            duration_seconds=30,
+            organization_id=user.organization_id,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/assemble/walking-commercial")
+def assemble_walking_commercial(
+    project_id: str,
+    payload: WalkingCommercialIn | None = None,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Free local 15 / 30 / 60s walking talking commercial. No paid provider charges."""
+    _require_owner(user)
+    body = payload or WalkingCommercialIn()
+    try:
+        return get_service(db).render_walking_commercial(
+            user.user_id,
+            project_id,
+            duration_seconds=int(body.duration_seconds or 30),
+            organization_id=user.organization_id,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/assets/{asset_id}/owner-preview")
+def create_owner_preview(
+    project_id: str,
+    asset_id: str,
+    ttl_seconds: int = Query(default=3600, ge=300, le=86400),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Mint a secure expiring owner-preview link (not public publishing)."""
+    _require_owner(user)
+    try:
+        return get_service(db).create_owner_preview_link(
+            user.user_id, project_id, asset_id, ttl_seconds=ttl_seconds
+        )
     except CreativeStudioError as exc:
         _raise(exc)
         raise

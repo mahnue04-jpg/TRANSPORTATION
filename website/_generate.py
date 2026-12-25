@@ -16,7 +16,8 @@ ORIGIN = "https://getamicor.com"
 NAV = [
     ("/business-services/", "Services"),
     ("/products/", "Products"),
-    ("/nova-snap/", "Nova Snap"),
+    ("/nova-growth/", "Growth"),
+    ("/nova-snap/", "AMICOR Snap"),
     ("/solutions/", "Solutions"),
     ("/pricing/", "Pricing"),
     ("/resources/", "Resources"),
@@ -210,7 +211,9 @@ def page(
     "name": "AMICOR HEALTH ISF LLC",
     "alternateName": "AMICOR",
     "url": "{ORIGIN}/",
-    "description": "Minnesota technology company building an integrated ecosystem across health, transportation, delivery, AI operations, and future intelligent hardware.",
+    "description": "AMICOR is a Minnesota-based technology company developing AI-assisted software and providing human-reviewed business support. Our solutions focus on financial recordkeeping, business growth, digital operations, opportunity research, and creative production. We help individuals and businesses simplify everyday tasks, improve productivity, and organize their operations through technology.",
+    "logo": "https://getamicor.com/assets/logo.svg",
+    "@id": "https://getamicor.com/#organization",
     "email": "info@getamicor.com",
     "address": {{
       "@type": "PostalAddress",
@@ -230,13 +233,13 @@ def page(
     <div class="wrap header-row">
       <a class="brand" href="/">
         <img src="{prefix}assets/logo.svg" alt="AMICOR" width="36" height="36">
-        <span class="brand-copy">AMICOR<small>Nova</small></span>
+        <span class="brand-copy">AMICOR</span>
       </a>
       <button class="menu-btn" type="button" data-menu-button aria-expanded="false" aria-controls="site-nav">Menu</button>
       <nav id="site-nav" class="nav" data-nav>
           {nav_html}
           <a class="nav-signin" href="/signin/">Sign In</a>
-          <a class="nav-cta" href="https://amicor-health-isf-py.onrender.com/nova/anonymous-agent">Try Nova</a>
+          <a class="nav-cta" href="https://amicor-health-isf-py.onrender.com/nova/anonymous-agent">Explore AMICOR</a>
       </nav>
     </div>
   </header>
@@ -754,7 +757,7 @@ add(
       <div class="wrap">
         <p class="kicker">Partners / Early Access</p>
         <h1>Tell us what you want to explore.</h1>
-        <p class="lede">This form is for customers, partners, insurers, reviewers, and advisors. A success message appears only after AMICOR’s lead store accepts the request. Do not submit medical records or other sensitive health information.</p>
+        <p class="lede">Individuals and businesses can request access or feedback. Name, email, product and message are required; company, industry, company size and phone are optional. Only a confirmed lead-store submission counts as delivered. Do not send FMS statements, medical records, banking details or passwords.</p>
         <p class="form-error" data-form-error role="alert"></p>
         <p class="form-success" data-form-success tabindex="-1" aria-live="polite">Thank you. Your request was sent to AMICOR.</p>
         <form class="panel" data-early-access-form novalidate>
@@ -762,12 +765,12 @@ add(
             <input name="middle_name_confirm" tabindex="-1" autocomplete="off" aria-hidden="true">
           </div>
           <label>Name <input name="name" autocomplete="name" required></label>
-          <label>Company <input name="company" autocomplete="organization" required></label>
+          <label>Company <span class="optional">(optional; leave blank if you are an individual)</span> <input name="company" autocomplete="organization"></label>
           <label>Email <input name="email" type="email" autocomplete="email" required></label>
           <label>Phone <span class="optional">(optional)</span> <input name="phone" type="tel" autocomplete="tel"></label>
-          <label>Industry <input name="industry" required></label>
-          <label>Company size
-            <select name="companySize" required>
+          <label>Industry <span class="optional">(optional)</span> <input name="industry"></label>
+          <label>Company size <span class="optional">(optional)</span>
+            <select name="companySize">
               <option value="">Select</option>
               <option>1-10</option>
               <option>11-50</option>
@@ -848,7 +851,7 @@ add(
     <section class="section">
       <div class="wrap grid grid-2">
         <article class="card"><h2>Who we are</h2><p>The public brand is AMICOR. The legal operator of this site is AMICOR HEALTH ISF LLC, Minnesota, United States. This page does not publish a street address.</p></article>
-        <article class="card"><h2>What this site collects</h2><p>The Early Access form may collect name, company, email, optional phone, industry, company size, product interest, a message, a consent flag, and a timestamp. That is business-contact information, not clinical data.</p></article>
+        <article class="card"><h2>What this site collects</h2><p>The Early Access form collects name, email, product interest, message, consent flag and timestamp; company, phone, industry and company size are optional. That is business-contact information, not clinical data.</p></article>
         <article class="card"><h2>How it is stored today</h2><p>When the Early Access form succeeds, the inquiry is stored in an AMICOR-owned Cloudflare lead store. An optional inbox webhook may be added later and must not replace that store. Browser storage is used only if live delivery fails.</p></article>
         <article class="card"><h2>What we do not claim</h2><p>This draft does not claim HIPAA compliance, medical-device compliance, sale of personal information, or that a live customer database already exists.</p></article>
       </div>
@@ -1098,7 +1101,7 @@ add(
           <p class="kicker">AMICOR Nova</p>
           <h1>Work &amp; Revenue</h1>
           <p class="lede">Find work. Manage work. Track revenue. Stay in control.</p>
-          <p class="notice">Status: Early Access / In Development. This public page does not enable live external submissions, client contact, or financial execution.</p>
+          <p class="notice">Status: Early Access / In Development. This public page does not enable live external submissions, client contact, or financial execution.</p><p class="notice">Owner-reviewed opportunity intake and saved task/CSV processing are in staged development. This public site cannot autonomously submit job applications or confirm earned revenue. <a href="/launch-status/">See the current status of all Nova agents</a>.</p>
           <div class="hero-actions">
             <a class="btn btn-primary" href="/early-access/?product=AMICOR%20Nova%20Work%20%26%20Revenue">Request Early Access</a>
             <a class="btn btn-ghost" href="/early-access/?intent=demo&amp;product=AMICOR%20Nova%20Work%20%26%20Revenue">Watch Demo</a>
@@ -1161,20 +1164,29 @@ add(
 add(
     "/nova-create/",
     "nova-create/index.html",
-    "Nova Creative Studio — Scripts, Storyboards and Branded Assets",
-    "Plan scripts, captions, storyboards and branded assets in Nova Creative Studio.",
+    "Nova Creative Studio — $49 thirty-second commercial",
+    "Buy a $49 AMICOR-branded 30-second Creative Studio commercial. Scripts, storyboards, and staged media tools stay in the signed-in Studio.",
     "/nova-create/",
     1,
     """
-    <section class="hero">
-      <div class="wrap">
-        <p class="kicker">AMICOR Nova</p>
-        <h1>Nova Creative Studio</h1>
-        <p class="lede">Develop ideas into scripts, captions, storyboards, and branded creative assets.</p>
-        <p class="notice">Nova Creative Studio is the only public name for this product. Nova Create is not a separate product.</p>
-        <div class="hero-actions"><a class="btn btn-primary" href="/early-access/?product=Nova%20Creative%20Studio">Request a Demo</a></div>
+    <section class="hero"><div class="wrap"><p class="kicker">AMICOR software · Commercial offer</p><h1>AMICOR Creative Studio</h1><p class="lede">Order a $49 AMICOR-branded 30-second walking commercial, or use the Studio to plan scripts, captions, storyboards, and staged assets. Nova Create is not a separate product.</p><div class="hero-actions"><a class="btn btn-primary" href="https://amicor-health-isf-py.onrender.com/nova/creative">Open Studio checkout</a><a class="btn btn-ghost" href="/early-access/?product=Nova%20Creative%20Studio&amp;intent=demo">Request a Demo</a></div></div></section>
+    <section class="section"><div class="wrap">
+      <div class="notice" role="note"><strong>Availability:</strong> The 30-second commercial is <strong>$49 one-time</strong> through signed-in Creative Studio checkout. LIVE Stripe billing stays owner-gated on the production host until explicitly enabled. Paid Genova / FAL / Kling / D-ID generation and public ad publish remain <strong>off</strong>. Starting checkout does not purchase provider credits.</div>
+      <h2>Commercial offer</h2>
+      <div class="grid grid-3">
+        <article class="card" id="studio-commercial-49">
+          <h3>30-second commercial</h3>
+          <p><strong>$49 one-time</strong></p>
+          <p>AMICOR-branded walking commercial with narration, captions, and receipt after paid checkout reconciles in Studio.</p>
+          <p><a class="btn btn-primary" href="https://amicor-health-isf-py.onrender.com/nova/creative">Purchase in Studio</a></p>
+        </article>
+        <article class="card"><h3>What you get</h3><p>Up to 30 seconds H.264/AAC MP4 on the local walking-commercial path, job status, and a Studio receipt. Internal render-cost ceiling remains tracked separately from the customer price.</p></article>
+        <article class="card"><h3>What stays off</h3><p>Automatic billing, third-party vendor checkout, unrestricted paid video generation, and changes to the approved 60-second demo commercial.</p></article>
       </div>
-    </section>
+      <h2>Plan, create, review</h2>
+      <div class="grid grid-3"><article class="card"><h3>Content planning</h3><p>Build a brief, script, caption, and storyboard around your audience and goal.</p></article><article class="card"><h3>Media generation</h3><p>Image, video, and voice tools depend on configured providers, account permissions, and credits.</p></article><article class="card"><h3>Review &amp; export</h3><p>Review available outputs before publishing. Generation and exports may fail when providers or budgets are unavailable.</p></article></div>
+      <p>Purchases are subject to AMICOR <a href="/software-terms/">software terms</a> and <a href="/privacy/">privacy</a> practices.</p>
+    </div></section>
     """,
     "tech",
 )
@@ -1214,6 +1226,7 @@ def main() -> None:
         "/business-services/", "/ask-nova/", "/nova-operations/", "/samples/", "/company-profile/",
         "/",
         "/products/",
+        "/launch-status/",
         "/solutions/",
         "/pricing/",
         "/resources/",

@@ -152,6 +152,13 @@ def synthesize_narration(script: str, dest: Path) -> dict[str, Any]:
     text = " ".join(str(script or "").split())
     if not text:
         raise OfflineCommercialError("SCRIPT_REQUIRED", "Offline narration needs the storyboard script.")
+    # Match walking presenter pronunciation (AH-mih-kor) so offline ads don't say "AMICOR" literally.
+    try:
+        from app.core.nova.creative_studio.walking_presenter import canonical_spoken_script
+
+        text = canonical_spoken_script(text)
+    except Exception:
+        pass
     voice = "en-us"
     probe = subprocess.run([binary, "--voices"], check=False, capture_output=True, text=True, timeout=20)
     if voice not in (probe.stdout or "") and "en-us" not in (probe.stdout or ""):
@@ -229,16 +236,16 @@ def render_offline_montage(
             clip = temp / f"clip-{index}.mp4"
             draw_title_card(scene, card, width=width, height=height)
             frames = max(int(seconds * 12), 2)
-            # Slow horizontal pan. Motion, not a still slideshow.
-            pan = (
-                f"scale={width + 80}:{height}:force_original_aspect_ratio=increase,"
-                f"crop={width}:{height}:x='(in_w-out_w)*t/{seconds:.3f}':y='(in_h-out_h)/2',"
+            # Hold the title card still. Horizontal pan shakes the background and is not motion.
+            hold = (
+                f"scale={width}:{height}:force_original_aspect_ratio=increase,"
+                f"crop={width}:{height},"
                 f"fps=12,format=yuv420p"
             )
             _run(
                 [
                     ffmpeg, "-y", "-threads", "1", "-loop", "1", "-i", str(card),
-                    "-vf", pan, "-frames:v", str(frames), "-an",
+                    "-vf", hold, "-frames:v", str(frames), "-an",
                     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
                     str(clip),
                 ]
@@ -278,10 +285,6 @@ def render_offline_montage(
     has_audio = _has_audio_stream(output_mp4)
     return {
         "render_mode": "offline_montage_not_lipsync",
-        "quality_state": "PREVIEW_ONLY",
-        "presenter_used": False,
-        "pipeline": "offline_title_card_fallback",
-        "commercial_complete": False,
         "duration_seconds": round(duration, 3),
         "planned_seconds": round(planned, 3),
         "width": width,
@@ -290,9 +293,19 @@ def render_offline_montage(
         "subtitle_path": str(output_mp4.with_suffix(".srt")),
         "audio_present": has_audio,
         "lip_sync": False,
+        "lip_sync_method": "none_preview_only",
+        "true_ai_motion_synthesis": False,
+        "full_body_walking": False,
+        "preview_only": True,
+        "background_stable": True,
         "presenter": False,
+        "presenter_used": False,
+        "quality_state": "PREVIEW_ONLY",
+        "pipeline": "offline_title_card_fallback",
+        "commercial_complete": False,
         "paid_provider_charges": False,
         "commercial_slideshow": False,
+        "genuine_motion_certified": False,
         "publish_ready": False,
         "owner_review_required": True,
         "license_status": narration["license_status"],

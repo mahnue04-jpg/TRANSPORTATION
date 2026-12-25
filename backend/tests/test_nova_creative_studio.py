@@ -928,7 +928,8 @@ def test_did_talking_presenter_provider_success(monkeypatch, tmp_path):
         "voice_config": {"rate": "0.92"},
     }
     assert post_payload["script"]["ssml"] is True
-    assert "AM ih core Nova" in post_payload["script"]["input"]
+    assert "AH-mih-kor Nova" in post_payload["script"]["input"]
+    assert "AM ih core" not in post_payload["script"]["input"]
     from xml.etree import ElementTree
     markup = ElementTree.fromstring("<speak>" + post_payload["script"]["input"] + "</speak>")
     assert len(markup.findall("sub")) == 2
@@ -1075,6 +1076,10 @@ def test_export_includes_social_media_production_package() -> None:
                 "final_promo": True,
                 "captions_burned_in": True,
                 "commercial_slideshow": False,
+                "true_ai_motion_synthesis": True,
+                "preview_only": False,
+                "lip_sync": True,
+                "render_mode": "fal_kling_v3_pro_i2v_plus_lipsync_30s",
                 "audio_present": True,
                 "duration_seconds": 30,
                 "license_status": "GREEN",

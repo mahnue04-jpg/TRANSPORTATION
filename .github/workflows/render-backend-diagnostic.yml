@@ -85,7 +85,7 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11.9"
+          python-version: "3.11"
 
       - name: Install backend dependencies
         run: |
@@ -113,9 +113,24 @@ jobs:
           DATABASE_URL: sqlite:///./test_nova_creative_ci.db
         run: |
           sudo apt-get update
-          sudo apt-get install -y espeak-ng
+          sudo apt-get install -y espeak-ng ffmpeg
           pytest tests/test_nova_creative_studio.py tests/test_nova_creative_scene_jobs.py tests/test_nova_creative_issue_344.py tests/test_nova_creative_offline_commercial.py tests/test_presenter_media.py -q
           node --test static/nova-creative/creative-jobs.test.cjs
+
+      - name: Run dedicated Creative completion and Growth Enterprise security regressions
+        env:
+          DATABASE_URL: sqlite:///./test_nova_creative_completion_ci.db
+          TESTING: "true"
+        run: |
+          # A/V mux helpers call system ffmpeg/ffprobe with check=True (not imageio-ffmpeg PATH).
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          command -v ffmpeg
+          command -v ffprobe
+          pytest -q tests/test_nova_creative_av_sync_helpers.py tests/test_nova_creative_caption_fallback.py tests/test_nova_creative_central_assignment.py tests/test_nova_creative_director_growth_plan.py tests/test_nova_creative_export_pipeline_gate.py tests/test_nova_creative_final_completion.py tests/test_nova_creative_issue_351.py tests/test_nova_creative_pipeline_verify.py tests/test_nova_finished_video_import.py
+          node --check static/modules/health_isf/health-isf.js
+          node --test static/nova-creative/creative-import.test.cjs
+          DATABASE_URL=sqlite:///./test_nova_growth_enterprise_ci.db pytest -q tests/test_nova_growth_enterprise_s2s.py
 
       - name: Run Nova cross-page discovery and status evidence regression
         env:

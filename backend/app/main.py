@@ -21,7 +21,7 @@ from typing import Any, AsyncIterator, cast
 from urllib.parse import urlparse
 from zipfile import BadZipFile
 
-from fastapi import FastAPI, UploadFile, File, HTTPException, Depends, Request
+from fastapi import FastAPI, UploadFile, File, HTTPException, Depends, Request, Header
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse, Response
@@ -97,6 +97,10 @@ from app.core.nova.marketplace.router import router as nova_marketplace_router  
 from app.core.nova.creative_studio.router import router as nova_creative_router  # type: ignore
 from app.core.nova.creative_studio.router import webhook_router as nova_creative_webhook_router  # type: ignore
 from app.core.nova.creative_studio.casting_router_draft import router as nova_casting_router  # type: ignore
+from app.core.nova.moneymaker.router import public_router as nova_moneymaker_public_router  # type: ignore
+from app.core.nova.moneymaker.router import router as nova_moneymaker_router  # type: ignore
+from app.core.nova.moneymaker.router import webhook_router as nova_moneymaker_webhook_router  # type: ignore
+from app.core.nova.commercial_revenue.router import router as nova_commercial_revenue_router  # type: ignore
 from app.core.nova.stay360.router import router as nova_stay360_router  # type: ignore
 from app.core.nova.signup.isolation import NovaCustomerProductGuardMiddleware  # type: ignore
 from app.core.nova.command_center_router import router as command_center_router  # type: ignore
@@ -504,6 +508,10 @@ app.include_router(nova_marketplace_router)
 app.include_router(nova_creative_router)
 app.include_router(nova_creative_webhook_router)
 app.include_router(nova_casting_router)
+app.include_router(nova_moneymaker_router)
+app.include_router(nova_moneymaker_webhook_router)
+app.include_router(nova_moneymaker_public_router)
+app.include_router(nova_commercial_revenue_router)
 app.include_router(nova_stay360_router)
 
 # ── Health ISF module router ───────────────────────────────────────────────────
@@ -606,18 +614,328 @@ def runtime_topology(request: Request) -> dict[str, str]:
 
 @app.get("/api/enterprise/dashboard")
 def enterprise_dashboard(
+    request: Request,
     organization_id: str | None = None,
-    user: UserContext = Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ):
+    """Enterprise dashboard: JWT owner/staff auth OR Nova Growth S2S service token."""
+    from fastapi.security import HTTPAuthorizationCredentials
+
+    from app.core.nova.growth_enterprise_s2s import try_nova_growth_service_user  # type: ignore
     from app.modules.health_isf.routes import _build_enterprise_dashboard_payload  # type: ignore
     from app.modules.health_isf.security import enforce_tenant_scope  # type: ignore
+
+    service_user = try_nova_growth_service_user(request, db)
+    if service_user is not None:
+        user = service_user
+    else:
+        creds: HTTPAuthorizationCredentials | None = None
+        auth_header = (request.headers.get("Authorization") or "").strip()
+        if auth_header.lower().startswith("bearer "):
+            creds = HTTPAuthorizationCredentials(
+                scheme="Bearer",
+                credentials=auth_header[7:].strip(),
+            )
+        user_obj = get_current_user(request, creds, db)
+        user = get_current_user_context(request, user_obj, creds)
 
     if user.role not in {ROLE_ADMIN, ROLE_SUPER_ADMIN_SUPPORT, ROLE_DISPATCHER, ROLE_STAFF, ROLE_ANALYTICS_READONLY}:
         raise HTTPException(status_code=403, detail="Enterprise dashboard access required")
 
     effective_org_id = enforce_tenant_scope(user, organization_id)
-    return _build_enterprise_dashboard_payload(db, effective_org_id)
+    payload = _build_enterprise_dashboard_payload(db, effective_org_id)
+    if service_user is not None and isinstance(payload, dict):
+        payload = {
+            **payload,
+            "auth_mode": "nova_growth_service_token",
+            "stripe_live_authorized": False,
+            "automatic_outreach_authorized": False,
+        }
+    return payload
+
+
+@app.post("/api/enterprise/nova-growth/report")
+async def enterprise_nova_growth_report(request: Request, db: Session = Depends(get_db)):
+    """Accept Growth → Enterprise ops snapshots over permanent App Secret S2S auth."""
+    from app.core.nova.growth_enterprise_ops_report import store_ops_report  # type: ignore
+    from app.core.nova.growth_enterprise_s2s import require_nova_growth_service_user  # type: ignore
+
+    user = require_nova_growth_service_user(request, db)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    record = store_ops_report(user.organization_id, body)
+    report = record.get("report") if isinstance(record.get("report"), dict) else {}
+    return {
+        "status": "accepted",
+        "organization_id": user.organization_id,
+        "received_at": record.get("received_at"),
+        "auth_mode": "nova_growth_service_token",
+        "durable": bool(record.get("durable")),
+        "stripe_live_authorized": bool(report.get("stripe_live_authorized")),
+        "automatic_outreach_authorized": bool(report.get("automatic_outreach_authorized")),
+        "bidirectional": True,
+    }
+
+
+@app.get("/api/enterprise/nova-growth/auth-metadata")
+def enterprise_nova_growth_auth_metadata(db: Session = Depends(get_db)):
+    """Safe auth metadata for operators (never returns secret values)."""
+    from app.core.nova.growth_enterprise_s2s import service_auth_metadata  # type: ignore
+
+    return service_auth_metadata(db)
+
+
+@app.get("/api/enterprise/nova-growth/self-check")
+def enterprise_nova_growth_self_check(db: Session = Depends(get_db)):
+    """Server-side S2S verification using the process env token (never returned)."""
+    from fastapi.responses import JSONResponse
+    from starlette.requests import Request as StarletteRequest
+
+    from app.core.nova.growth_enterprise_s2s import (  # type: ignore
+        SERVICE_HEADER,
+        expected_nova_growth_service_token,
+        resolve_service_org_diagnostics,
+        service_auth_metadata,
+        try_nova_growth_service_user,
+    )
+    from app.modules.health_isf.routes import _build_enterprise_dashboard_payload  # type: ignore
+
+    meta = service_auth_metadata(db)
+    org_diag = resolve_service_org_diagnostics(db)
+    dependency_audit = {
+        "service_token_configured": bool(meta.get("configured")),
+        "service_token_normalize_ok": meta.get("normalize_status") == "ok",
+        "organization_resolved": bool(org_diag.get("resolved")),
+        "organization_source": org_diag.get("resolution_source"),
+        "ops_report_present": bool((meta.get("growth_ops_echo") or {}).get("ops_report_present")),
+        "enterprise_grants_growth_stripe_live": False,
+        "enterprise_grants_automatic_outreach": False,
+    }
+    token = expected_nova_growth_service_token()
+    if not token:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "ok": False,
+                "http_equivalent": 503,
+                "code": "service_token_not_configured",
+                "service_auth": meta,
+                "org_scope": org_diag,
+                "dependency_audit": dependency_audit,
+            },
+        )
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "https",
+        "path": "/api/enterprise/dashboard",
+        "raw_path": b"/api/enterprise/dashboard",
+        "query_string": b"",
+        "headers": [(SERVICE_HEADER.lower().encode(), token.encode("utf-8"))],
+        "client": ("127.0.0.1", 0),
+        "server": ("amicor-health-isf-py.onrender.com", 443),
+    }
+    request = StarletteRequest(scope)
+    try:
+        service_user = try_nova_growth_service_user(request, db)
+    except HTTPException as exc:
+        detail = exc.detail if isinstance(exc.detail, dict) else {"detail": str(exc.detail)}
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={
+                "ok": False,
+                "http_equivalent": exc.status_code,
+                "code": detail.get("code") if isinstance(detail, dict) else "service_auth_failed",
+                "detail": detail if isinstance(detail, dict) else {"message": str(detail)},
+                "service_auth": meta,
+                "org_scope": org_diag,
+                "dependency_audit": dependency_audit,
+            },
+        )
+
+    if service_user is None:
+        return JSONResponse(
+            status_code=401,
+            content={
+                "ok": False,
+                "http_equivalent": 401,
+                "code": "service_auth_unavailable",
+                "service_auth": meta,
+                "org_scope": org_diag,
+                "dependency_audit": dependency_audit,
+            },
+        )
+
+    payload = _build_enterprise_dashboard_payload(db, service_user.organization_id)
+    nova_growth = payload.get("nova_growth") if isinstance(payload, dict) else None
+    if not isinstance(nova_growth, dict):
+        nova_growth = {}
+    dependency_audit["dashboard_payload_ok"] = True
+    dependency_audit["nova_growth_connected"] = bool(nova_growth.get("connected"))
+    dependency_audit["operations_linked"] = bool(nova_growth.get("operations_linked"))
+    dependency_audit["bidirectional"] = bool(nova_growth.get("bidirectional"))
+    return {
+        "ok": True,
+        "http_equivalent": 200,
+        "auth_mode": "nova_growth_service_token",
+        "organization_id_present": bool(service_user.organization_id),
+        "org_scope": {**org_diag, "resolved": True},
+        "service_auth": meta,
+        "dependency_audit": dependency_audit,
+        "nova_growth": {
+            "connected": bool(nova_growth.get("connected")),
+            "bidirectional": bool(nova_growth.get("bidirectional")),
+            "operations_linked": bool(nova_growth.get("operations_linked")),
+            "stripe_live_authorized": False,
+            "automatic_outreach_authorized": False,
+        },
+        "token_reentry_required": False,
+    }
+
+
+@app.post("/api/enterprise/nova-moneymaker/report")
+async def enterprise_nova_moneymaker_report(request: Request, db: Session = Depends(get_db)):
+    """Accept MoneyMaker ops snapshots for Enterprise / Operations / Central readback."""
+    from app.core.nova.growth_enterprise_s2s import require_nova_growth_service_user
+    from app.core.nova.moneymaker.reporting import store_ops_report
+
+    user = require_nova_growth_service_user(request, db)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    record = store_ops_report(user.organization_id, body)
+    return {
+        "status": "accepted",
+        "organization_id": user.organization_id,
+        "received_at": record.get("received_at"),
+        "durable": bool(record.get("durable")),
+        "bidirectional": True,
+        "stripe_live_authorized": False,
+        "automatic_outreach_authorized": False,
+    }
+
+
+@app.get("/api/enterprise/nova-moneymaker/schedules/cron")
+@app.post("/api/enterprise/nova-moneymaker/schedules/cron")
+def enterprise_nova_moneymaker_unattended_cron(
+    db: Session = Depends(get_db),
+    x_moneymaker_cron_secret: str | None = Header(default=None),
+    x_cron_secret: str | None = Header(default=None),
+):
+    """Unattended MoneyMaker tick on the existing Health ISF Render web service."""
+    from app.core.nova.moneymaker.router import moneymaker_unattended_cron
+
+    return moneymaker_unattended_cron(
+        db=db,
+        x_moneymaker_cron_secret=x_moneymaker_cron_secret,
+        x_cron_secret=x_cron_secret,
+    )
+
+
+@app.get("/api/enterprise/nova-growth/schedules/cron")
+@app.post("/api/enterprise/nova-growth/schedules/cron")
+def enterprise_nova_growth_unattended_cron(db: Session = Depends(get_db)):
+    """Public JSON unattended tick on Health ISF (Render).
+
+    Bypasses the Grok Build private-app sign-in shell. Uses the process env
+    S2S token internally (never returned). Does not enable LIVE Stripe or
+    automatic outreach.
+    """
+    from fastapi.responses import JSONResponse
+    from starlette.requests import Request as StarletteRequest
+
+    from app.core.nova.growth_enterprise_ops_report import (  # type: ignore
+        store_ops_report,
+        unattended_ops_snapshot,
+    )
+    from app.core.nova.growth_enterprise_s2s import (  # type: ignore
+        SERVICE_HEADER,
+        expected_nova_growth_service_token,
+        try_nova_growth_service_user,
+    )
+    from app.modules.health_isf.routes import _build_enterprise_dashboard_payload  # type: ignore
+
+    token = expected_nova_growth_service_token()
+    if not token:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "ok": False,
+                "code": "service_token_not_configured",
+                "unattended": True,
+                "token_reentry_required": False,
+            },
+        )
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "https",
+        "path": "/api/enterprise/nova-growth/schedules/cron",
+        "raw_path": b"/api/enterprise/nova-growth/schedules/cron",
+        "query_string": b"",
+        "headers": [(SERVICE_HEADER.lower().encode(), token.encode("utf-8"))],
+        "client": ("127.0.0.1", 0),
+        "server": ("amicor-health-isf-py.onrender.com", 443),
+    }
+    request = StarletteRequest(scope)
+    try:
+        service_user = try_nova_growth_service_user(request, db)
+    except HTTPException as exc:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={
+                "ok": False,
+                "code": "service_auth_failed",
+                "unattended": True,
+                "token_reentry_required": False,
+            },
+        )
+    if service_user is None:
+        return JSONResponse(
+            status_code=401,
+            content={
+                "ok": False,
+                "code": "service_auth_unavailable",
+                "unattended": True,
+                "token_reentry_required": False,
+            },
+        )
+
+    snapshot = unattended_ops_snapshot()
+    record = store_ops_report(service_user.organization_id, snapshot)
+    payload = _build_enterprise_dashboard_payload(db, service_user.organization_id)
+    nova_growth = payload.get("nova_growth") if isinstance(payload, dict) else {}
+    if not isinstance(nova_growth, dict):
+        nova_growth = {}
+    return {
+        "ok": True,
+        "unattended": True,
+        "auth_mode": "nova_growth_service_token",
+        "token_reentry_required": False,
+        "customer_charged": False,
+        "automatic_outreach_authorized": False,
+        "stripe_live_authorized": False,
+        "received_at": record.get("received_at"),
+        "durable": bool(record.get("durable")),
+        "nova_growth": {
+            "connected": bool(nova_growth.get("connected")),
+            "operations_linked": bool(nova_growth.get("operations_linked")),
+            "bidirectional": bool(nova_growth.get("bidirectional")),
+        },
+    }
 
 
 @app.get("/api/health/readiness", tags=["health"])
@@ -2700,13 +3018,18 @@ if os.path.isdir(_static_dir):
 
 # Creative Studio media uses the Render persistent disk when available so
 # generated images/audio/video survive deploys and restarts.
-_nova_media_configured = str(os.getenv("NOVA_CREATIVE_MEDIA_DIR") or "").strip()
-if _nova_media_configured:
-    _nova_media_dir = _nova_media_configured
-elif os.path.isdir("/data/onboarding_docs"):
-    _nova_media_dir = "/data/onboarding_docs/nova_creative_media"
-else:
-    _nova_media_dir = os.path.join(_static_dir, "generated", "nova-creative")
+try:
+    from app.core.nova.creative_studio.media_durability import ensure_durable_marker, resolve_creative_media_root
+    _nova_media_dir = str(resolve_creative_media_root())
+    ensure_durable_marker()
+except Exception:
+    _nova_media_configured = str(os.getenv("NOVA_CREATIVE_MEDIA_DIR") or "").strip()
+    if _nova_media_configured:
+        _nova_media_dir = _nova_media_configured
+    elif os.path.isdir("/data/onboarding_docs"):
+        _nova_media_dir = "/data/onboarding_docs/nova_creative_media"
+    else:
+        _nova_media_dir = os.path.join(_static_dir, "generated", "nova-creative")
 try:
     os.makedirs(_nova_media_dir, exist_ok=True)
     app.mount(
@@ -4042,11 +4365,63 @@ def serve_nova_work() -> Response:
     return JSONResponse({"error": "Nova Work page not found"}, status_code=404)
 
 
+@app.get("/api/nova/commercial-products")
+def nova_commercial_products(
+    request: Request,
+    organization_id: str | None = None,
+    db: Session = Depends(get_db),
+):
+    """Central Intelligence commercial products snapshot used by both Enterprise dashboards."""
+    from fastapi.security import HTTPAuthorizationCredentials
+
+    from app.core.nova.commercial_products import commercial_products_report
+    from app.core.nova.growth_enterprise_s2s import try_nova_growth_service_user
+    from app.modules.health_isf.security import enforce_tenant_scope
+
+    service_user = try_nova_growth_service_user(request, db)
+    if service_user is not None:
+        user = service_user
+    else:
+        creds: HTTPAuthorizationCredentials | None = None
+        auth_header = (request.headers.get("Authorization") or "").strip()
+        if auth_header.lower().startswith("bearer "):
+            creds = HTTPAuthorizationCredentials(scheme="Bearer", credentials=auth_header[7:].strip())
+        user_obj = get_current_user(request, creds, db)
+        user = get_current_user_context(request, user_obj, creds)
+    effective_org_id = enforce_tenant_scope(user, organization_id)
+    return commercial_products_report(db, effective_org_id, limit=40)
+
+
+@app.get("/nova/commercial-revenue")
+@app.get("/nova/commercial-revenue/")
+def serve_nova_commercial_revenue() -> Response:
+    page = os.path.join(_static_dir, "nova-commercial-revenue", "index.html")
+    if os.path.isfile(page):
+        response = FileResponse(page, media_type="text/html")
+        response.headers["Cache-Control"] = "no-store"
+        return response
+    return JSONResponse({"error": "AMICOR commercial revenue page not found"}, status_code=404)
+
+
+@app.get("/nova/moneymaker")
+@app.get("/nova/moneymaker/")
+def serve_nova_moneymaker() -> Response:
+    page = os.path.join(_static_dir, "nova-moneymaker", "index.html")
+    if os.path.isfile(page):
+        response = FileResponse(page, media_type="text/html")
+        response.headers["Cache-Control"] = "no-store"
+        return response
+    return JSONResponse({"error": "AMICOR MoneyMaker page not found"}, status_code=404)
+
+
 @app.get("/nova/creative")
+@app.get("/nova/creative/")
 def serve_nova_creative() -> Response:
     page = os.path.join(_static_dir, "nova-creative", "index.html")
     if os.path.isfile(page):
-        return FileResponse(page, media_type="text/html")
+        response = FileResponse(page, media_type="text/html")
+        response.headers["Cache-Control"] = "no-store"
+        return response
     return JSONResponse({"error": "Nova Creative Studio page not found"}, status_code=404)
 
 

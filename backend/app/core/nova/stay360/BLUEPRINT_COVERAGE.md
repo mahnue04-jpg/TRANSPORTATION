@@ -47,7 +47,7 @@ The 26-section source document was not found in this repository. A search on 202
 
 Ten issue items are covered, including parking stall assignment. The arrival-delay priority and assigned-room preview extend items 3, 4, 5, 6, and 11. They are not a new blueprint section. Six named later increments are not implemented. The remaining nine of the 26 section titles cannot be mapped until the source document is added to the repo.
 
-Pull request #405 is based on `cursor/stay360-guest-room-readiness-2001` at `a0437a7a`, the head of pull request #401. The parking commit `b0cb2071` applies cleanly on that head. There is no merge conflict between #405 and #401. Pull request #401 currently conflicts with `main` in `backend/app/main.py` only, because `main` added later Nova routers after the Stay360 branch point. This branch does not merge #401 or #405.
+Pull request #405 is based on `cursor/stay360-guest-room-readiness-2001` at `a0437a7a`, the head of pull request #401. The parking commit `b0cb2071` applies cleanly on that head. There is no merge conflict between #405 and #401. Pull request #401 currently conflicts with `main` in `backend/app/main.py` only, because `main` added later Nova routers after the Stay360 branch point. This isolated branch keeps the current `main` routers and adds the Stay360 router beside them. It does not merge #401 or #405.
 
 ## Isolation and nonproduction readiness
 

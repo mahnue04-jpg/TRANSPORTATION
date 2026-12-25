@@ -1,0 +1,49 @@
+"""Additive commercial-revenue tables. Does not alter existing product schemas."""
+
+from __future__ import annotations
+
+from sqlalchemy import inspect, text
+from sqlalchemy.engine import Engine
+
+from app.core.nova.commercial_revenue.db_models import (
+    NovaCommercialConversionRun,
+    NovaCommercialFollowUp,
+    NovaCommercialFulfillment,
+    NovaCommercialHandoff,
+    NovaCommercialOpportunity,
+    NovaCommercialPastPerformance,
+    NovaCommercialQuote,
+    NovaCommercialRevenueEntry,
+)
+from app.db.session import Base, engine as default_engine
+
+COMMERCIAL_REVENUE_TABLES = (
+    NovaCommercialRevenueEntry.__table__,
+    NovaCommercialPastPerformance.__table__,
+    NovaCommercialConversionRun.__table__,
+    NovaCommercialOpportunity.__table__,
+    NovaCommercialHandoff.__table__,
+    NovaCommercialFollowUp.__table__,
+    NovaCommercialQuote.__table__,
+    NovaCommercialFulfillment.__table__,
+)
+
+
+def ensure_nova_commercial_revenue_schema(engine: Engine | None = None) -> None:
+    eng = engine or default_engine
+    Base.metadata.create_all(bind=eng, tables=list(COMMERCIAL_REVENUE_TABLES))
+    inspector = inspect(eng)
+    names = set(inspector.get_table_names())
+    missing = [table.name for table in COMMERCIAL_REVENUE_TABLES if table.name not in names]
+    if missing:
+        raise RuntimeError(f"Commercial revenue schema ensure failed; missing tables: {missing}")
+    if "nova_commercial_opportunities" in names:
+        columns = {column["name"] for column in inspector.get_columns("nova_commercial_opportunities")}
+        if "consent_kind" not in columns:
+            with eng.begin() as connection:
+                connection.execute(
+                    text(
+                        "ALTER TABLE nova_commercial_opportunities "
+                        "ADD COLUMN consent_kind VARCHAR(24) NOT NULL DEFAULT 'none'"
+                    )
+                )

@@ -8,60 +8,42 @@ from typing import Any
 from app.core.nova.creative_studio.click_destinations import classify_destination, replacement_pack
 
 
-_FALLBACK_RENDER_MODES = {
+STATIC_PREVIEW_RENDER_MODES = {
+    "local_walking_commercial_15s",
+    "local_walking_commercial_30s",
+    "local_walking_commercial_60s",
+    "local_walking_presenter_lipsync",
     "offline_montage_not_lipsync",
+    "local_motion_not_slideshow",
     "ffmpeg_compat_stills",
     "browser_artwork_slideshow",
-    "browser_safe_upload",
+    "scene_clip_normalize_then_concat",
+    "scene_clip_concat_copy",
 }
-_FALLBACK_VISUALS = {"illustrated_fallback", "title_cards", "title_card"}
-_PRESENTER_PIPELINE = "presenter_30s"
 
 
-def providers_cleared(rows: list[dict[str, Any]] | None) -> bool:
-    """Image, voice, video, and talking-presenter providers must all be configured."""
-    found = {str(row.get("kind") or ""): row for row in (rows or [])}
-    for kind in ("image", "voice", "video", "talking_presenter"):
-        row = found.get(kind) or {}
-        if str(row.get("status") or "") != "AVAILABLE" or row.get("configured") is not True:
-            return False
-    return True
+def genuine_motion_certified(metadata: dict[str, Any] | None) -> bool:
+    """Fail closed unless metadata explicitly certifies genuine AI motion.
 
-
-def commercial_complete_allowed(metadata: dict[str, Any] | None) -> bool:
-    """A commercial is complete only with real motion, lip-sync, clean narration, and clearance.
-
-    Title-card montages, eSpeak/GPL narration, illustrated fallbacks, and
-    unconfigured providers stay incomplete. This does not publish anything.
+    `commercial_slideshow=False` is not motion proof. Static previews, legacy
+    assets, and conflicting flags never certify.
     """
     meta = metadata or {}
+    if meta.get("preview_only") is True:
+        return False
+    if meta.get("commercial_slideshow") is True:
+        return False
+    if meta.get("illustrated_fallback") is True:
+        return False
     if str(meta.get("quality_state") or "").strip().upper() == "PREVIEW_ONLY":
         return False
-    render_mode = str(meta.get("render_mode") or "")
-    if render_mode in _FALLBACK_RENDER_MODES:
+    if str(meta.get("render_mode") or "") in STATIC_PREVIEW_RENDER_MODES:
         return False
-    if str(meta.get("pipeline") or "") != _PRESENTER_PIPELINE:
+    if meta.get("true_ai_motion_synthesis") is not True:
         return False
-    if meta.get("presenter_used") is not True or meta.get("presenter") is False:
+    if meta.get("lip_sync") is False or meta.get("body_lipsync") is False:
         return False
-    if meta.get("lip_sync") is not True:
-        return False
-    if meta.get("commercial_slideshow") is True or meta.get("illustrated_fallback") is True:
-        return False
-    if str(meta.get("visual_mode") or "") in _FALLBACK_VISUALS:
-        return False
-    if meta.get("true_ai_motion_synthesis") is not True and meta.get("real_motion") is not True:
-        return False
-    narration = meta.get("narration") if isinstance(meta.get("narration"), dict) else {}
-    engine = str(narration.get("engine") or meta.get("narration_engine") or "").lower()
-    if "espeak" in engine:
-        return False
-    license_name = str(narration.get("license") or meta.get("voice_license") or "")
-    if "GPL" in license_name.upper():
-        return False
-    if str(meta.get("license_status") or "").upper() != "GREEN":
-        return False
-    if meta.get("provider_clearance") is not True:
+    if meta.get("real_motion") is False:
         return False
     return True
 
@@ -94,6 +76,7 @@ def export_project_package(payload: dict[str, Any], *, fmt: str = "json") -> dic
         str(final_meta.get("render_mode") or "") in {"ffmpeg_compat_stills", "browser_artwork_slideshow"}
         or final_meta.get("commercial_slideshow") is True
     )
+    motion_blocked = not genuine_motion_certified(final_meta)
     captions_ok = bool(
         final_meta.get("captions_burned_in") is True
         or final_meta.get("subtitle_url")
@@ -102,12 +85,15 @@ def export_project_package(payload: dict[str, Any], *, fmt: str = "json") -> dic
     commercial_ready_candidate = bool(
         final_video_ready
         and not slideshow_blocked
+        and not motion_blocked
         and captions_ok
         and str(final_video.get("url") or "").lower().endswith(".mp4")
     )
     offline_montage = str(final_meta.get("render_mode") or "") == "offline_montage_not_lipsync"
     walking_commercial = str(final_meta.get("render_mode") or "") in {
+        "local_walking_commercial_15s",
         "local_walking_commercial_30s",
+        "local_walking_commercial_60s",
         "local_walking_presenter_lipsync",
     }
     click, click_verified = _click_destination(project, final_meta)
@@ -116,11 +102,25 @@ def export_project_package(payload: dict[str, Any], *, fmt: str = "json") -> dic
         license_status = "RED"
     audio_ok = bool((audio_asset and audio_asset.get("url")) or final_meta.get("audio_present") is True)
     duration = final_meta.get("duration_seconds")
-    duration_ok = isinstance(duration, (int, float)) and 28.0 <= float(duration) <= 32.0
+    duration_ok = _duration_band_ok(duration, project.get("duration_target"))
     lip_sync_ok = bool(final_meta.get("lip_sync") is True or final_meta.get("body_lipsync") is True)
+    pipeline = final_meta.get("pipeline_verify") if isinstance(final_meta.get("pipeline_verify"), dict) else None
+    # When prepare-only A/V verify ran, require sync + speech + AMICOR phonetic + captions.
+    # Missing pipeline_verify stays soft (legacy assets) so older exports are not silently RED.
+    pipeline_ok = True
+    if pipeline is not None:
+        pipeline_ok = bool(
+            final_meta.get("pipeline_ok") is True
+            or (
+                pipeline.get("sync_ok")
+                and pipeline.get("speech_complete")
+                and pipeline.get("pronunciation_amicor_ok")
+                and pipeline.get("captions_ok")
+            )
+        )
+    commercial_ready_candidate = bool(commercial_ready_candidate and pipeline_ok and duration_ok)
     # Publishing stays closed unless media, a verified Nova click-through, and a GREEN license all exist.
     # An offline montage is a review file, not that approval.
-    commercial_complete = commercial_complete_allowed(final_meta)
     production_ready = bool(
         commercial_ready_candidate
         and (not presenter_video or presenter_is_publish_ready)
@@ -128,6 +128,7 @@ def export_project_package(payload: dict[str, Any], *, fmt: str = "json") -> dic
         and click_verified
         and license_status == "GREEN"
         and audio_ok
+        and pipeline_ok
     )
     readiness = _montage_readiness(
         artifact_ok=bool(final_video_ready and not slideshow_blocked and str((final_video or {}).get("url") or "").lower().endswith(".mp4")),
@@ -140,6 +141,7 @@ def export_project_package(payload: dict[str, Any], *, fmt: str = "json") -> dic
         offline_montage=offline_montage,
         lip_sync_ok=lip_sync_ok,
         walking_commercial=walking_commercial,
+        pipeline_ok=pipeline_ok,
     )
 
     package = {
@@ -159,6 +161,7 @@ def export_project_package(payload: dict[str, Any], *, fmt: str = "json") -> dic
         "voiceover_copy": _first_content(assets, "voiceover"),
         "social_media_package": {
             "production_ready": production_ready,
+            "commercial_complete": bool(production_ready and final_meta.get("commercial_complete") is True),
             "platform": project.get("platform"),
             "final_video": _asset_ref(final_video),
             "presenter_video": _asset_ref(presenter_video),
@@ -177,12 +180,12 @@ def export_project_package(payload: dict[str, Any], *, fmt: str = "json") -> dic
             ],
             "commercial_ready_candidate": commercial_ready_candidate,
             "slideshow_blocked": slideshow_blocked,
+            "genuine_motion_certified": genuine_motion_certified(final_meta),
+            "motion_blocked": motion_blocked,
             "click_destination": click,
             "click_through_verified": click_verified,
             "readiness": readiness,
             "offline_montage": offline_montage,
-            "commercial_complete": commercial_complete,
-            "presenter_pipeline": str(final_meta.get("pipeline") or "") == _PRESENTER_PIPELINE and not offline_montage,
         },
         "delivery_checklist": {
             "video_ready": final_video_ready,
@@ -193,7 +196,6 @@ def export_project_package(payload: dict[str, Any], *, fmt: str = "json") -> dic
             "voice_ready": bool(audio_asset and audio_asset.get("url")),
             "brand_present": bool(brand),
             "not_static_slideshow": not slideshow_blocked,
-            "commercial_complete": commercial_complete,
         },
         "metadata": {
             "asset_count": len(assets),
@@ -219,6 +221,24 @@ def export_project_package(payload: dict[str, Any], *, fmt: str = "json") -> dic
         "url": None,
     }
 
+
+
+def _duration_band_ok(duration: Any, duration_target: Any) -> bool:
+    """Accept 15±2, 30±2, or 60±2 second bands from project.duration_target (fallback 30)."""
+    if not isinstance(duration, (int, float)) or isinstance(duration, bool):
+        return False
+    try:
+        target = int(duration_target) if duration_target is not None else 30
+    except (TypeError, ValueError):
+        target = 30
+    if target <= 20:
+        band = 15
+    elif target <= 45:
+        band = 30
+    else:
+        band = 60
+    seconds = float(duration)
+    return (band - 2.0) <= seconds <= (band + 2.0)
 
 
 def _click_destination(project: dict[str, Any], final_meta: dict[str, Any]) -> tuple[dict[str, Any], bool]:
@@ -253,11 +273,12 @@ def _montage_readiness(
     offline_montage: bool,
     lip_sync_ok: bool = False,
     walking_commercial: bool = False,
+    pipeline_ok: bool = True,
 ) -> dict[str, str]:
     captions = "GREEN" if captions_burned else ("AMBER" if captions_ok else "RED")
     if offline_montage or not artifact_ok:
         lip = "RED"
-    elif lip_sync_ok or walking_commercial:
+    elif lip_sync_ok and not walking_commercial:
         lip = "GREEN" if license_status == "GREEN" else "AMBER"
     else:
         lip = "AMBER"
@@ -268,22 +289,63 @@ def _montage_readiness(
         "license": license_status,
         "click_through": "GREEN" if click_verified else "AMBER",
         "lip_sync_presenter": lip,
+        "av_pipeline": "GREEN" if pipeline_ok else "RED",
         "public_publish": "HOLD",
     }
-    scored = [checks[name] for name in ("artifact", "audio", "captions", "license", "click_through")]
+    scored = [checks[name] for name in ("artifact", "audio", "captions", "license", "click_through", "av_pipeline")]
     if all(item == "GREEN" for item in scored):
         checks["overall"] = "GREEN"
-    elif checks["artifact"] == "RED" or checks["audio"] == "RED" or checks["captions"] == "RED":
+    elif checks["artifact"] == "RED" or checks["audio"] == "RED" or checks["captions"] == "RED" or checks["av_pipeline"] == "RED":
         checks["overall"] = "RED"
     else:
         checks["overall"] = "AMBER"
     return checks
 
 
+def commercial_complete_allowed(metadata: dict[str, Any] | None) -> bool:
+    """Commercial-complete requires certified motion, lip sync, and cleared narration.
+
+    Free illustrated previews and GPL narration stay blocked.
+    """
+    meta = metadata or {}
+    narration = meta.get("narration") if isinstance(meta.get("narration"), dict) else {}
+    license_name = str(narration.get("license") or "")
+    if "GPL" in license_name.upper():
+        return False
+    return (
+        meta.get("pipeline") == "presenter_30s"
+        and meta.get("presenter_used") is True
+        and meta.get("presenter") is True
+        and meta.get("lip_sync") is True
+        and str(meta.get("render_mode") or "") not in STATIC_PREVIEW_RENDER_MODES
+        and str(meta.get("quality_state") or "") == "OWNER_REVIEW_READY"
+        and meta.get("visual_mode") == "provider_motion"
+        and meta.get("illustrated_fallback") is False
+        and meta.get("commercial_slideshow") is False
+        and meta.get("preview_only") is not True
+        and genuine_motion_certified(meta)
+        and meta.get("true_ai_motion_synthesis") is True
+        and str(meta.get("license_status") or "") == "GREEN"
+        and meta.get("provider_clearance") is True
+        and narration.get("engine") == "nova-neural"
+        and license_name == "commercial-cleared"
+    )
+
+
+def providers_cleared(statuses: list[dict[str, Any]] | None) -> bool:
+    """Paid providers are cleared only when every status is explicitly cleared."""
+    rows = list(statuses or [])
+    if not rows:
+        return False
+    return all(str(row.get("status") or "").lower() == "cleared" and row.get("configured") is True for row in rows)
+
+
 def presenter_publish_ready(metadata: dict[str, Any] | None) -> bool:
     """PREVIEW_ONLY and watermarked provider output are never publish-ready."""
     meta = metadata or {}
     if meta.get("publish_ready") is not True:
+        return False
+    if meta.get("preview_only") is True:
         return False
     if str(meta.get("quality_state") or "").strip().upper() == "PREVIEW_ONLY":
         return False

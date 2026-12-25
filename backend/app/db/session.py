@@ -138,6 +138,10 @@ def init_platform_db() -> None:
     ensure_nova_today_schema(engine)
     ensure_autonomy_schema(engine)
     ensure_nova_freight_schema(engine)
+    from app.core.nova.moneymaker.schema_ensure import ensure_nova_moneymaker_schema
+    ensure_nova_moneymaker_schema(engine)
+    from app.core.nova.commercial_revenue.schema_ensure import ensure_nova_commercial_revenue_schema
+    ensure_nova_commercial_revenue_schema(engine)
 
 
 def _classify_db_connection_error(exc: Exception) -> str:
