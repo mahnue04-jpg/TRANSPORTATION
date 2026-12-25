@@ -61,18 +61,38 @@ def viseme_for_token(token: str) -> str:
     return "narrow"
 
 
-def scene_plan(duration_seconds: int) -> list[dict[str, Any]]:
+def _wav_duration_seconds(path: Path) -> float:
+    with wave.open(str(path), "rb") as handle:
+        rate = handle.getframerate()
+        if rate <= 0:
+            return 0.0
+        return handle.getnframes() / float(rate)
+
+
+def scene_plan(duration_seconds: int, spoken_seconds: float | None = None) -> list[dict[str, Any]]:
     if duration_seconds not in SCENE_SCRIPTS:
         raise TalkingCartoonError("DURATION_INVALID", "Talking cartoon duration must be 15, 30, or 60 seconds.")
     lines = SCENE_SCRIPTS[duration_seconds]
-    span = duration_seconds / len(lines)
+    spoken = float(duration_seconds if spoken_seconds is None else spoken_seconds)
+    if spoken <= 0:
+        spoken = float(duration_seconds)
+    spoken = min(spoken, float(duration_seconds))
+    weights = [max(1, len(str(line).split())) for line in lines]
+    total = sum(weights)
     scenes = []
+    cursor = 0.0
     for index, line in enumerate(lines):
+        start = cursor
+        if index == len(lines) - 1:
+            end = float(duration_seconds)
+        else:
+            cursor = round(cursor + spoken * (weights[index] / total), 3)
+            end = cursor
         scenes.append(
             {
                 "index": index + 1,
-                "start": round(index * span, 3),
-                "end": round((index + 1) * span, 3),
+                "start": round(start, 3),
+                "end": round(end, 3),
                 "script": line,
                 "background": ("office", "street", "studio", "stage")[index % 4],
                 "gesture": ("present", "point", "explain", "close")[index % 4],
@@ -179,19 +199,27 @@ def _wav_rms(path: Path, frame_count: int) -> list[float]:
     return out
 
 
-def viseme_timeline(scenes: list[dict[str, Any]], *, frame_count: int, rms: list[float]) -> list[str]:
+def viseme_timeline(
+    scenes: list[dict[str, Any]],
+    *,
+    frame_count: int,
+    rms: list[float],
+    spoken_seconds: float | None = None,
+) -> list[str]:
+    words: list[str] = []
+    for scene in scenes:
+        words.extend(str(scene["script"]).split())
+    spoken = float(spoken_seconds) if spoken_seconds is not None else 0.0
+    if spoken <= 0 and scenes:
+        spoken = float(scenes[-1]["end"])
     timeline = []
     for index in range(frame_count):
         t = index / FPS
-        scene = next((row for row in scenes if row["start"] <= t < row["end"]), scenes[-1])
-        words = str(scene["script"]).split()
         energy = rms[index] if index < len(rms) else 0.0
-        if energy < 0.05 or not words:
+        if energy < 0.05 or not words or spoken <= 0 or t >= spoken:
             timeline.append("rest")
             continue
-        span = max(0.05, float(scene["end"]) - float(scene["start"]))
-        local = (t - float(scene["start"])) / span
-        word = words[min(len(words) - 1, int(local * len(words)))]
+        word = words[min(len(words) - 1, int((t / spoken) * len(words)))]
         timeline.append(viseme_for_token(word))
     return timeline
 
@@ -243,10 +271,11 @@ def render_talking_cartoon(
     height: int = 720,
     cancel_check: Any = None,
 ) -> dict[str, Any]:
-    scenes = scene_plan(duration_seconds)
+    spoken = _wav_duration_seconds(narration_wav)
+    scenes = scene_plan(duration_seconds, spoken_seconds=spoken)
     frame_count = duration_seconds * FPS
     rms = _wav_rms(narration_wav, frame_count)
-    visemes = viseme_timeline(scenes, frame_count=frame_count, rms=rms)
+    visemes = viseme_timeline(scenes, frame_count=frame_count, rms=rms, spoken_seconds=spoken)
     frame_dir = output.parent / f"{output.stem}-frames"
     frame_dir.mkdir(parents=True, exist_ok=True)
     try:

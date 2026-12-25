@@ -34,6 +34,8 @@ _scene_capacity = threading.Semaphore(1)
 _presenter_lock = threading.Lock()
 _presenter_workers: set[str] = set()
 _presenter_capacity = threading.Semaphore(1)
+_cartoon_lock = threading.Lock()
+_cartoon_workers: set[str] = set()
 
 
 def _recover_scene_jobs(service, owner_id: str, project_id: str, tasks: BackgroundTasks) -> None:
@@ -754,6 +756,7 @@ def get_project(
         _recover_drama_jobs(service, user.user_id, project_id)
         _recover_walking_preview_jobs(service, user.user_id, project_id)
         _recover_presenter_jobs(service, user.user_id, project_id)
+        _recover_cartoon_jobs(service, user.user_id, project_id)
         return service.get_project(user.user_id, project_id)
     except CreativeStudioError as exc:
         _raise(exc)
@@ -1148,6 +1151,26 @@ def _recover_presenter_jobs(service, owner_id: str, project_id: str) -> None:
             )
 
 
+def _recover_cartoon_jobs(service, owner_id: str, project_id: str) -> None:
+    """Close interrupted talking-cartoon renders. Do not start a new render from a GET."""
+    with _cartoon_lock:
+        for job in service.store.list_jobs(project_id, owner_id):
+            if job.kind != "talking_cartoon" or job.status not in {"QUEUED", "RUNNING"}:
+                continue
+            if job.id in _cartoon_workers or _presenter_job_is_recent(job):
+                continue
+            current = next((row for row in service.store.list_jobs(project_id, owner_id) if row.id == job.id), None)
+            if current is None or current.status not in {"QUEUED", "RUNNING"}:
+                continue
+            service._finish_job(
+                job,
+                status="ERROR",
+                message="Talking cartoon was interrupted. Start a new job. No paid provider was called.",
+                asset_ids=list(job.result_asset_ids or []),
+                provider=job.provider or "nova_talking_cartoon",
+            )
+
+
 def _heartbeat_presenter_job(owner_id: str, project_id: str, job_id: str, stop: threading.Event) -> None:
     while not stop.wait(10):
         db = None
@@ -1382,6 +1405,15 @@ def start_talking_cartoon(
 def _run_talking_cartoon_background(owner_id: str, project_id: str, job_id: str) -> None:
     db = SessionLocal()
     failed = False
+    stop = threading.Event()
+    with _cartoon_lock:
+        _cartoon_workers.add(job_id)
+    heartbeat = threading.Thread(
+        target=_heartbeat_presenter_job,
+        args=(owner_id, project_id, job_id, stop),
+        daemon=True,
+    )
+    heartbeat.start()
     try:
         get_service(db).run_talking_cartoon_job(owner_id, project_id, job_id)
     except Exception:
@@ -1391,7 +1423,10 @@ def _run_talking_cartoon_background(owner_id: str, project_id: str, job_id: str)
         except Exception:
             logger.exception("Talking cartoon rollback failed: job=%s", job_id)
     finally:
+        stop.set()
         db.close()
+        with _cartoon_lock:
+            _cartoon_workers.discard(job_id)
     if not failed:
         return
     db = SessionLocal()
@@ -2188,6 +2223,7 @@ def project_job(
     try:
         service = get_service(db)
         _recover_presenter_jobs(service, user.user_id, project_id)
+        _recover_cartoon_jobs(service, user.user_id, project_id)
         return service.get_generation_job(user.user_id, project_id, job_id)
     except CreativeStudioError as exc:
         _raise(exc)

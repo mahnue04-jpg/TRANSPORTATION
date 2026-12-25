@@ -23,6 +23,8 @@
       activeStillJobId = null;
       activeStillJobAssetId = null;
       activeCartoonJobId = null;
+      cartoonPollToken += 1;
+      cartoonRestoreGeneration += 1;
       var cartoonStatus = $("talking-cartoon-status");
       if (cartoonStatus) cartoonStatus.textContent = "No talking cartoon started.";
       var cartoonVideo = $("talking-cartoon-video");
@@ -1263,6 +1265,7 @@
     if (typeof fillPresenterFootageOptions === "function") fillPresenterFootageOptions(detail.assets || []);
     if (typeof restorePresenterJob === "function") restorePresenterJob(detail);
     if (typeof restoreStillState === "function" && stillEpoch === stillUiEpoch) restoreStillState(detail);
+    if (typeof restoreCartoonState === "function") restoreCartoonState(detail);
     if ($("project-audience")) $("project-audience").value = project.audience || "";
     if ($("project-tone")) $("project-tone").value = project.tone || "";
     if ($("project-objective")) $("project-objective").value = project.objective || "";
@@ -3140,6 +3143,110 @@
   });
 
   var activeCartoonJobId = null;
+  var cartoonPollToken = 0;
+  var cartoonRestoreGeneration = 0;
+
+  function clearCartoonPlayer() {
+    var cartoonVideo = $("talking-cartoon-video");
+    if (!cartoonVideo) return;
+    cartoonVideo.pause();
+    cartoonVideo.removeAttribute("src");
+    cartoonVideo.load();
+    cartoonVideo.style.display = "none";
+  }
+
+  async function restoreCartoonState(detail) {
+    var detailProjectId = detail && detail.project && detail.project.id;
+    if (detailProjectId && detailProjectId !== activeProjectId) return;
+    var projectId = activeProjectId;
+    if (!projectId) return;
+    var generation = ++cartoonRestoreGeneration;
+    var jobs = ((detail && detail.jobs) || []).filter(function (job) {
+      return job && job.kind === "talking_cartoon" && job.id;
+    });
+    var runningJob = jobs.find(function (job) {
+      return job.status === "QUEUED" || job.status === "RUNNING";
+    }) || null;
+    var latestJob = runningJob || (jobs.length ? jobs[0] : null);
+    activeCartoonJobId = latestJob ? latestJob.id : null;
+    var status = $("talking-cartoon-status");
+    if (!latestJob) {
+      if (status) status.textContent = "No talking cartoon started.";
+      clearCartoonPlayer();
+      return;
+    }
+    if (status) status.textContent = (latestJob.status || "UNKNOWN") + " · " + (latestJob.message || "");
+    if (latestJob.status === "QUEUED" || latestJob.status === "RUNNING") {
+      pollCartoonJob(projectId, latestJob.id);
+      return;
+    }
+    if (latestJob.status !== "GENERATED") {
+      clearCartoonPlayer();
+      return;
+    }
+    try {
+      var polled = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/jobs/" + encodeURIComponent(latestJob.id));
+      if (activeProjectId !== projectId || generation !== cartoonRestoreGeneration) return;
+      if (polled && polled.download_asset_id) {
+        await showProtectedMedia($("talking-cartoon-video"), "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/assets/" + encodeURIComponent(polled.download_asset_id) + "/file", function () {
+          return activeProjectId === projectId && generation === cartoonRestoreGeneration && activeCartoonJobId === latestJob.id;
+        });
+      }
+    } catch (err) { /* download stays available from the restored job id */ }
+  }
+
+  async function pollCartoonJob(projectId, jobId) {
+    var token = ++cartoonPollToken;
+    var status = $("talking-cartoon-status");
+    try {
+      for (var attempt = 0; attempt < 180; attempt += 1) {
+        if (token !== cartoonPollToken || activeProjectId !== projectId || activeCartoonJobId !== jobId) return;
+        var polled = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/jobs/" + encodeURIComponent(jobId));
+        if (token !== cartoonPollToken || activeProjectId !== projectId || activeCartoonJobId !== jobId) return;
+        var current = (polled && polled.job) || {};
+        if (status) status.textContent = (current.status || "RUNNING") + " · " + (current.message || "");
+        if (current.status && current.status !== "QUEUED" && current.status !== "RUNNING") {
+          if (token !== cartoonPollToken || activeProjectId !== projectId || activeCartoonJobId !== jobId) return;
+          var previewFailed = false;
+          if (current.status === "GENERATED" && polled.download_asset_id) {
+            try {
+              await showProtectedMedia($("talking-cartoon-video"), "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/assets/" + encodeURIComponent(polled.download_asset_id) + "/file", function () {
+                return token === cartoonPollToken && activeProjectId === projectId && activeCartoonJobId === jobId;
+              });
+            } catch (previewErr) {
+              previewFailed = true;
+            }
+          } else {
+            clearCartoonPlayer();
+          }
+          if (token !== cartoonPollToken || activeProjectId !== projectId || activeCartoonJobId !== jobId) return;
+          try {
+            await refreshAssets();
+          } catch (refreshErr) {
+            if (activeProjectId === projectId) {
+              showBanner("Talking cartoon finished, but the project could not be refreshed.", current.status === "GENERATED");
+            }
+            return;
+          }
+          if (activeProjectId === projectId) {
+            if (previewFailed) {
+              showBanner("Talking cartoon finished, but the preview could not be loaded.", false);
+            } else {
+              showBanner(current.message || "Talking cartoon finished.", current.status === "GENERATED");
+            }
+          }
+          return;
+        }
+        await new Promise(function (resolve) { setTimeout(resolve, 1000); });
+      }
+      if (activeProjectId === projectId && activeCartoonJobId === jobId) {
+        showBanner("Talking cartoon is still running. Refresh the project to check it.", false);
+      }
+    } catch (err) {
+      if (activeProjectId === projectId) showBanner(err.message || "Talking cartoon failed.", false);
+    }
+  }
+
   var startCartoonButton = $("start-talking-cartoon");
   if (startCartoonButton) startCartoonButton.addEventListener("click", async function () {
     if (!activeProjectId) {
@@ -3153,26 +3260,8 @@
       var jobId = started.job && started.job.id;
       if (activeProjectId !== projectId) return;
       activeCartoonJobId = jobId;
-      var status = $("talking-cartoon-status");
-      for (var attempt = 0; attempt < 180; attempt += 1) {
-        if (activeProjectId !== projectId || activeCartoonJobId !== jobId) return;
-        var polled = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/jobs/" + encodeURIComponent(jobId));
-        if (activeProjectId !== projectId || activeCartoonJobId !== jobId) return;
-        var current = (polled && polled.job) || {};
-        if (status) status.textContent = (current.status || "RUNNING") + " · " + (current.message || "");
-        if (current.status && current.status !== "QUEUED" && current.status !== "RUNNING") {
-          if (current.status === "GENERATED" && polled.download_asset_id) {
-            await showProtectedMedia($("talking-cartoon-video"), "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/assets/" + encodeURIComponent(polled.download_asset_id) + "/file", function () {
-              return activeProjectId === projectId && activeCartoonJobId === jobId;
-            });
-          }
-          await refreshAssets();
-          if (activeProjectId === projectId) showBanner(current.message || "Talking cartoon finished.", current.status === "GENERATED");
-          return;
-        }
-        await new Promise(function (resolve) { setTimeout(resolve, 1000); });
-      }
-      showBanner("Talking cartoon is still running. Refresh the project to check it.", false);
+      clearCartoonPlayer();
+      await pollCartoonJob(projectId, jobId);
     } catch (err) {
       if (activeProjectId === projectId) showBanner(err.message || "Talking cartoon failed.", false);
     } finally {
@@ -3190,6 +3279,7 @@
       var cancelled = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/jobs/" + encodeURIComponent(activeCartoonJobId) + "/cancel", { method: "POST" });
       var status = $("talking-cartoon-status");
       if (status) status.textContent = ((cancelled.job && cancelled.job.status) || "UNKNOWN") + " · " + ((cancelled.job && cancelled.job.message) || "");
+      if ((cancelled.job && cancelled.job.status) === "CANCELLED") clearCartoonPlayer();
       showBanner((cancelled.job && cancelled.job.status) === "CANCELLED" ? "Talking cartoon cancelled." : "This talking cartoon was not cancelled.", (cancelled.job && cancelled.job.status) === "CANCELLED");
     } catch (err) {
       showBanner(err.message || "Cancel failed.", false);

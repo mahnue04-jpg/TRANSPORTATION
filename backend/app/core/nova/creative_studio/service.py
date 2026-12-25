@@ -5004,6 +5004,9 @@ class CreativeStudioService(ShortDramaMixin):
             self._finish_job(job, status="ERROR", message="Talking cartoon binding is missing.", asset_ids=[])
             return self.get_generation_job(owner_id, project_id, job_id)
         duration = int((binding.metadata or {}).get("duration_seconds") or 15)
+        project = self._project_or_404(owner_id, project_id)
+        vertical = str(project.platform or "").strip().lower() in {"tiktok", "instagram", "youtube shorts"}
+        width, height = (720, 1280) if vertical else (1280, 720)
         root, prefix = _creative_media_root_and_prefix()
         root.mkdir(parents=True, exist_ok=True)
         script = " ".join(scene["script"] for scene in scene_plan(duration))
@@ -5025,6 +5028,8 @@ class CreativeStudioService(ShortDramaMixin):
                 output=output,
                 duration_seconds=duration,
                 narration_wav=Path(narration["wav_path"]),
+                width=width,
+                height=height,
                 cancel_check=cancelled,
             )
         except TalkingCartoonError as exc:
