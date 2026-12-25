@@ -4773,7 +4773,22 @@ class CreativeStudioService(ShortDramaMixin):
         duration = int(project.duration_target or 15)
         if duration not in {10, 15, 30, 60}:
             duration = 15
-        job = self._start_job(owner_id, project_id, "still_image_animation")
+        with _PRESENTER_START_LOCK:
+            active = next(
+                (
+                    row
+                    for row in self.store.list_jobs(project_id, owner_id)
+                    if row.kind == "still_image_animation" and row.status in {"QUEUED", "RUNNING"}
+                ),
+                None,
+            )
+            if active is not None:
+                raise CreativeStudioError(
+                    "STILL_JOB_ACTIVE",
+                    "A still-image video is already running on this project. Cancel it or wait for it to finish.",
+                    http_status=409,
+                )
+            job = self._start_job(owner_id, project_id, "still_image_animation")
         binding = self._save_text_asset(
             owner_id=owner_id,
             project_id=project_id,
@@ -4831,54 +4846,78 @@ class CreativeStudioService(ShortDramaMixin):
             "-vf", f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,fps=24,format=yuv420p",
             "-t", str(duration), "-an", "-c:v", "libx264", "-preset", "veryfast", "-movflags", "+faststart", str(output),
         ]
-        rendered = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        while rendered.poll() is None:
+        rendered = None
+        asset = None
+        try:
+            rendered = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            while rendered.poll() is None:
+                current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
+                if current is not None and current.status == "CANCELLED":
+                    self._stop_still_encoder(rendered)
+                    output.unlink(missing_ok=True)
+                    return self.get_generation_job(owner_id, project_id, job_id)
+                time.sleep(0.2)
             current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
             if current is not None and current.status == "CANCELLED":
-                rendered.terminate()
-                try:
-                    rendered.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    rendered.kill()
-                    rendered.wait(timeout=5)
                 output.unlink(missing_ok=True)
                 return self.get_generation_job(owner_id, project_id, job_id)
-            time.sleep(0.2)
-        current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
-        if current is not None and current.status == "CANCELLED":
+            if rendered.returncode != 0 or not output.is_file():
+                self._finish_job(job, status="ERROR", message="Still-image video could not be encoded.", asset_ids=[binding.id])
+                return self.get_generation_job(owner_id, project_id, job_id)
+            asset = self._save_text_asset(
+                owner_id=owner_id,
+                project_id=project_id,
+                kind="video",
+                title="Still-image video",
+                content="",
+                status="GENERATED",
+                url=f"{prefix}/{output.name}",
+                metadata={
+                    "job_id": job_id,
+                    "still_asset_id": still_id,
+                    "duration_seconds": duration,
+                    "generation_class": "still_image_hold",
+                    "genuine_animation": False,
+                    "genuine_motion": False,
+                    "lip_sync": False,
+                    "preview_only": True,
+                    "paid_provider_charges": False,
+                },
+            )
+            finished = self._finish_job(
+                job,
+                status="GENERATED",
+                message="Still-image video ready. Held still only. Not genuine animation, real motion, or synchronized speech.",
+                asset_ids=[binding.id, asset.id],
+                provider="nova_still_hold",
+            )
+            if finished.status == "CANCELLED":
+                self.store.delete_assets_by_ids(project_id, owner_id, {asset.id})
+                output.unlink(missing_ok=True)
+            return self.get_generation_job(owner_id, project_id, job_id)
+        except Exception:
+            if rendered is not None and rendered.poll() is None:
+                self._stop_still_encoder(rendered)
+            if asset is not None:
+                self.store.delete_assets_by_ids(project_id, owner_id, {asset.id})
             output.unlink(missing_ok=True)
+            current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
+            if current is not None and current.status in {"QUEUED", "RUNNING"}:
+                self._finish_job(
+                    current,
+                    status="ERROR",
+                    message="Still-image video failed before it finished.",
+                    asset_ids=[binding.id],
+                )
             return self.get_generation_job(owner_id, project_id, job_id)
-        if rendered.returncode != 0 or not output.is_file():
-            self._finish_job(job, status="ERROR", message="Still-image video could not be encoded.", asset_ids=[binding.id])
-            return self.get_generation_job(owner_id, project_id, job_id)
-        asset = self._save_text_asset(
-            owner_id=owner_id,
-            project_id=project_id,
-            kind="video",
-            title="Still-image video",
-            content="",
-            status="GENERATED",
-            url=f"{prefix}/{output.name}",
-            metadata={
-                "job_id": job_id,
-                "still_asset_id": still_id,
-                "duration_seconds": duration,
-                "generation_class": "still_image_hold",
-                "genuine_animation": False,
-                "genuine_motion": False,
-                "lip_sync": False,
-                "preview_only": True,
-                "paid_provider_charges": False,
-            },
-        )
-        self._finish_job(
-            job,
-            status="GENERATED",
-            message="Still-image video ready. Held still only. Not genuine animation, real motion, or synchronized speech.",
-            asset_ids=[binding.id, asset.id],
-            provider="nova_still_hold",
-        )
-        return self.get_generation_job(owner_id, project_id, job_id)
+
+    def _stop_still_encoder(self, rendered: subprocess.Popen) -> None:
+        rendered.terminate()
+        try:
+            rendered.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            rendered.kill()
+            rendered.wait(timeout=5)
 
     def start_presenter_commercial_job(
         self,

@@ -1209,6 +1209,110 @@ def test_cancelled_still_image_job_keeps_no_video(monkeypatch, tmp_path):
     assert list(tmp_path.glob("*-still.mp4")) == []
 
 
+def _still_png() -> bytes:
+    from io import BytesIO
+
+    from PIL import Image
+
+    image = Image.new("RGB", (320, 480), (40, 90, 30))
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def test_second_still_job_is_rejected_while_one_is_running(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        "app.core.nova.creative_studio.providers._creative_media_root_and_prefix",
+        lambda: (tmp_path, "/media/nova-creative"),
+    )
+    svc = _service()
+    project = svc.create_project(
+        "owner-still-active",
+        {"title": "Still active", "project_type": "promo_video", "platform": "YouTube", "duration_target": 15},
+    )
+    uploaded = svc.upload_presenter_still(
+        "owner-still-active",
+        project["id"],
+        data=_still_png(),
+        filename="owner-still.png",
+        authorized=True,
+    )
+    first = svc.start_still_image_video("owner-still-active", project["id"], still_asset_id=uploaded["asset"]["id"])
+    try:
+        svc.start_still_image_video("owner-still-active", project["id"], still_asset_id=uploaded["asset"]["id"])
+    except Exception as exc:
+        assert "already running" in str(exc).lower() or "STILL_JOB_ACTIVE" in str(exc)
+    else:
+        raise AssertionError("a second still job must not start while the first is active")
+    assert first["job"]["status"] in {"QUEUED", "RUNNING"}
+
+
+def test_late_still_cancel_removes_the_saved_video(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        "app.core.nova.creative_studio.providers._creative_media_root_and_prefix",
+        lambda: (tmp_path, "/media/nova-creative"),
+    )
+    svc = _service()
+    project = svc.create_project(
+        "owner-still-late",
+        {"title": "Still late", "project_type": "promo_video", "platform": "YouTube", "duration_target": 15},
+    )
+    uploaded = svc.upload_presenter_still(
+        "owner-still-late",
+        project["id"],
+        data=_still_png(),
+        filename="owner-still.png",
+        authorized=True,
+    )
+    started = svc.start_still_image_video("owner-still-late", project["id"], still_asset_id=uploaded["asset"]["id"])
+    original = svc._save_text_asset
+
+    def save_then_cancel(**kwargs):
+        asset = original(**kwargs)
+        if kwargs.get("kind") == "video":
+            svc.cancel_generation_job("owner-still-late", project["id"], started["job"]["id"])
+        return asset
+
+    svc._save_text_asset = save_then_cancel
+    finished = svc.run_still_image_video("owner-still-late", project["id"], started["job"]["id"])
+    assert finished["job"]["status"] == "CANCELLED"
+    assert finished["download_asset_id"] is None
+    assert list(tmp_path.glob("*-still.mp4")) == []
+    assert not any(
+        row.kind == "video" and (row.metadata or {}).get("job_id") == started["job"]["id"]
+        for row in svc.store.list_assets(project["id"], "owner-still-late")
+    )
+
+
+def test_still_encoder_failure_marks_the_job_error(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        "app.core.nova.creative_studio.providers._creative_media_root_and_prefix",
+        lambda: (tmp_path, "/media/nova-creative"),
+    )
+
+    def missing_encoder(*_args, **_kwargs):
+        raise FileNotFoundError("ffmpeg")
+
+    monkeypatch.setattr("app.core.nova.creative_studio.service.subprocess.Popen", missing_encoder)
+    svc = _service()
+    project = svc.create_project(
+        "owner-still-error",
+        {"title": "Still error", "project_type": "promo_video", "platform": "YouTube", "duration_target": 15},
+    )
+    uploaded = svc.upload_presenter_still(
+        "owner-still-error",
+        project["id"],
+        data=_still_png(),
+        filename="owner-still.png",
+        authorized=True,
+    )
+    started = svc.start_still_image_video("owner-still-error", project["id"], still_asset_id=uploaded["asset"]["id"])
+    finished = svc.run_still_image_video("owner-still-error", project["id"], started["job"]["id"])
+    assert finished["job"]["status"] == "ERROR"
+    assert finished["download_asset_id"] is None
+    assert list(tmp_path.glob("*-still.mp4")) == []
+
+
 def test_unset_musetalk_root_is_not_reported_as_installed(monkeypatch):
     from app.core.nova.creative_studio.presenter_job_renderer import lipsync_engine_status
 

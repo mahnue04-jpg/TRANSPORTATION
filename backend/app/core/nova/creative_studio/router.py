@@ -1331,6 +1331,16 @@ def _run_still_image_video_background(owner_id: str, project_id: str, job_id: st
     db = SessionLocal()
     try:
         get_service(db).run_still_image_video(owner_id, project_id, job_id)
+    except Exception:
+        service = get_service(db)
+        job = next((row for row in service.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
+        if job is not None and job.status in {"QUEUED", "RUNNING"}:
+            service._finish_job(
+                job,
+                status="ERROR",
+                message="Still-image video failed before it finished.",
+                asset_ids=list(job.result_asset_ids or []),
+            )
     finally:
         db.close()
 
