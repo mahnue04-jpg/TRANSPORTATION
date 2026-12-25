@@ -129,7 +129,7 @@ def mix_narration_with_ducked_bed(
         "[1:a]aformat=sample_fmts=fltp:channel_layouts=mono,volume=0.35[bed];"
         "[0:a]aformat=sample_fmts=fltp:channel_layouts=mono[narr];"
         "[bed][narr]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=280:makeup=1[ducked];"
-        "[narr][ducked]amix=inputs=2:duration=first:dropout_transition=0,alimiter=limit=0.95[mix]",
+        "[narr][ducked]amix=inputs=2:duration=longest:dropout_transition=0,alimiter=limit=0.95[mix]",
         "-map",
         "[mix]",
         "-ac",
@@ -143,7 +143,19 @@ def mix_narration_with_ducked_bed(
         detail = (run.stderr or run.stdout or "mix failed").strip().splitlines()
         raise SoundtrackError("MIX_FAILED", (detail[-1] if detail else "Soundtrack mix failed.")[:300])
 
-    narration_rms = _wav_rms_windows(narration)
+    # Uploaded vocals may be MP3/M4A. Decode before PCM-only diagnostics.
+    diagnostic_wav = output_wav.with_name(output_wav.stem + "-vocal-diagnostic.wav")
+    try:
+        decoded = subprocess.run(
+            [_ffmpeg(), "-y", "-i", str(narration), "-ac", "1", "-ar", "24000",
+             "-c:a", "pcm_s16le", str(diagnostic_wav)],
+            check=False, capture_output=True, text=True, timeout=60,
+        )
+        if decoded.returncode != 0:
+            raise SoundtrackError("VOCAL_DECODE_FAILED", "Vocal audio could not be decoded.")
+        narration_rms = _wav_rms_windows(diagnostic_wav)
+    finally:
+        diagnostic_wav.unlink(missing_ok=True)
     mixed_rms = _wav_rms_windows(output_wav)
     speech_windows = [index for index, value in enumerate(narration_rms) if value > 400]
     quiet_windows = [index for index, value in enumerate(narration_rms) if value <= 400]
