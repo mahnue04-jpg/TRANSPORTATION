@@ -704,6 +704,50 @@ def test_database_cancel_survives_a_stale_worker_session():
         cancel_db.close()
 
 
+def test_tts_pronunciation_respells_amicor_without_changing_the_owner_spoken_form():
+    from app.core.nova.creative_studio.presenter_job_renderer import tts_pronunciation_script
+    from app.core.nova.creative_studio.walking_presenter import canonical_spoken_script
+
+    spoken = canonical_spoken_script(SCRIPT)
+    tts = tts_pronunciation_script(SCRIPT)
+    assert "AH-mih-kor" in spoken
+    assert "get AH-mih-kor dot com" in spoken
+    assert tts == (
+        "Meet Ahmih Kor. Discover smarter technology for your everyday business needs at get Ahmih Kor dot com."
+    )
+    assert "AH-mih-kor" not in tts
+
+
+def test_decoded_crystal_frames_match_the_previous_seek_frames(tmp_path):
+    import hashlib
+    import subprocess
+
+    from app.core.nova.creative_studio.presenter_job_renderer import (
+        CRYSTAL_MOTION_SHA256,
+        _extract_source_frames,
+        _source_time,
+        crystal_motion_path,
+        probe_footage_duration,
+        sha256_file,
+    )
+
+    footage = crystal_motion_path()
+    assert footage.is_file()
+    assert sha256_file(footage) == CRYSTAL_MOTION_SHA256
+    frames = _extract_source_frames(footage, tmp_path / "source")
+    assert len(frames) == 240
+    duration = probe_footage_duration(footage)
+    for index in (0, 48, 96, 168, 239):
+        stamp = _source_time(index, duration, crystal_timeline=True)
+        seek = tmp_path / f"seek-{index:04d}.png"
+        subprocess.run(
+            ["ffmpeg", "-y", "-ss", f"{stamp:.3f}", "-i", str(footage), "-frames:v", "1", str(seek)],
+            check=True,
+            capture_output=True,
+        )
+        assert hashlib.sha256(frames[index].read_bytes()).digest() == hashlib.sha256(seek.read_bytes()).digest()
+
+
 def test_unset_musetalk_root_is_not_reported_as_installed(monkeypatch):
     from app.core.nova.creative_studio.presenter_job_renderer import lipsync_engine_status
 

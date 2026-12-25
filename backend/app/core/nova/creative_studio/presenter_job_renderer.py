@@ -164,6 +164,30 @@ def probe_footage_duration(path: Path) -> float:
     return duration
 
 
+def probe_footage_fps(path: Path) -> float:
+    raw = subprocess.check_output(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=r_frame_rate",
+            "-of",
+            "json",
+            str(path),
+        ],
+        text=True,
+    )
+    rate = str(((json.loads(raw).get("streams") or [{}])[0].get("r_frame_rate") or "0/1"))
+    numerator, _, denominator = rate.partition("/")
+    fps = float(numerator or 0) / float(denominator or 1)
+    if fps <= 0:
+        raise PresenterRenderError("FOOTAGE_INVALID", "Presenter footage frame rate could not be read.")
+    return fps
+
+
 def _source_time(frame_index: int, footage_duration: float, *, crystal_timeline: bool) -> float:
     moment = frame_index / float(FPS)
     last = max(0.0, footage_duration - (1.0 / FPS))
@@ -191,31 +215,41 @@ def _extract_source_frames(
 ) -> list[Path]:
     dest_dir.mkdir(parents=True, exist_ok=True)
     footage_duration = probe_footage_duration(footage)
+    source_fps = probe_footage_fps(footage)
     crystal_timeline = sha256_file(footage) == CRYSTAL_MOTION_SHA256
+    if cancelled and cancelled():
+        raise PresenterRenderError("CANCELLED", "Presenter job was cancelled.")
+    if progress:
+        progress(0.12, "Decoding presenter footage once.")
+    decoded_dir = dest_dir / "decoded"
+    decoded_dir.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-i",
+            str(footage),
+            "-vsync",
+            "0",
+            str(decoded_dir / "dec-%04d.png"),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    if cancelled and cancelled():
+        raise PresenterRenderError("CANCELLED", "Presenter job was cancelled.")
+    decoded = sorted(decoded_dir.glob("dec-*.png"))
+    if not decoded:
+        raise PresenterRenderError("FOOTAGE_INVALID", "Presenter footage frames could not be decoded.")
     frames: list[Path] = []
     for index in range(FRAME_COUNT):
         if cancelled and cancelled():
             raise PresenterRenderError("CANCELLED", "Presenter job was cancelled.")
         if progress and index % 12 == 0:
-            progress(0.12 + 0.03 * (index / FRAME_COUNT), f"Extracting presenter frame {index + 1} of {FRAME_COUNT}.")
-        out = dest_dir / f"src-{index:04d}.png"
+            progress(0.12 + 0.03 * (index / FRAME_COUNT), f"Selecting presenter frame {index + 1} of {FRAME_COUNT}.")
         stamp = _source_time(index, footage_duration, crystal_timeline=crystal_timeline)
-        subprocess.run(
-            [
-                "ffmpeg",
-                "-y",
-                "-ss",
-                f"{stamp:.3f}",
-                "-i",
-                str(footage),
-                "-frames:v",
-                "1",
-                str(out),
-            ],
-            check=True,
-            capture_output=True,
-        )
-        frames.append(out)
+        frame_index = min(len(decoded) - 1, max(0, int(round(stamp * source_fps))))
+        frames.append(decoded[frame_index])
     return frames
 
 
@@ -258,10 +292,20 @@ def _wav_duration(path: Path) -> float:
         return handle.getnframes() / float(handle.getframerate())
 
 
+def tts_pronunciation_script(script: str) -> str:
+    """Spell AMICOR for JennyNeural so the brand is spoken, not read as letters."""
+    from app.core.nova.creative_studio.walking_presenter import canonical_spoken_script
+
+    spoken = canonical_spoken_script(script)
+    spoken = spoken.replace("get AH-mih-kor dot com", "get Ahmih Kor dot com")
+    return spoken.replace("AH-mih-kor", "Ahmih Kor")
+
+
 def synthesize_narration(script: str, voice: str, dest: Path) -> dict[str, Any]:
     from app.core.nova.creative_studio.walking_presenter import canonical_spoken_script
 
     spoken = canonical_spoken_script(script)
+    tts_script = tts_pronunciation_script(script)
     dest.parent.mkdir(parents=True, exist_ok=True)
     mp3 = dest.with_suffix(".mp3")
     edge_voice = VOICE_MAP.get(voice, VOICE_MAP["coral"])
@@ -272,7 +316,7 @@ def synthesize_narration(script: str, voice: str, dest: Path) -> dict[str, Any]:
         raise PresenterRenderError("NARRATION_ENGINE_MISSING", "edge-tts is not installed for local narration.") from exc
 
     async def _save() -> None:
-        communicate = edge_tts.Communicate(spoken, edge_voice, rate=rate)
+        communicate = edge_tts.Communicate(tts_script, edge_voice, rate=rate)
         await communicate.save(str(mp3))
 
     try:
@@ -292,6 +336,7 @@ def synthesize_narration(script: str, voice: str, dest: Path) -> dict[str, Any]:
         )
     return {
         "spoken": spoken,
+        "tts_script": tts_script,
         "voice": edge_voice,
         "rate": rate,
         "duration_seconds": duration,
