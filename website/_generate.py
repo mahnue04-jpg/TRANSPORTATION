@@ -1214,6 +1214,147 @@ add(
 )
 
 
+def _service_json_ld(name: str, description: str, path: str, price: str | None) -> str:
+    offer = ""
+    if price:
+        offer = (
+            ',\n    "offers": {'
+            '\n      "@type": "Offer",'
+            f'\n      "price": "{price}",'
+            '\n      "priceCurrency": "USD",'
+            '\n      "availability": "https://schema.org/PreOrder",'
+            '\n      "url": "https://getamicor.com' + path + '"'
+            "\n    }"
+        )
+    return (
+        '<script type="application/ld+json">\n'
+        "  {\n"
+        '    "@context": "https://schema.org",\n'
+        '    "@type": "Service",\n'
+        f'    "name": "{name}",\n'
+        f'    "description": "{description}",\n'
+        '    "provider": {"@type": "Organization", "name": "AMICOR", "url": "https://getamicor.com/"},\n'
+        '    "areaServed": "Worldwide"'
+        f"{offer}\n"
+        "  }\n"
+        "</script>"
+    )
+
+
+def _commercial_service_body(
+    *,
+    kicker: str,
+    heading: str,
+    lede: str,
+    price_label: str,
+    deliverables: list[str],
+    turnaround: str,
+    demo: str,
+    path: str,
+    description: str,
+    price: str | None,
+) -> str:
+    items = "".join(f"<li>{item}</li>" for item in deliverables)
+    return f"""
+    <section class="hero"><div class="wrap"><p class="kicker">{kicker}</p><h1>{heading}</h1><p class="lede">{lede}</p><p><strong>{price_label}</strong></p><div class="hero-actions"><a class="btn btn-primary" href="/early-access/?product=Business%20Services&amp;intent=quote">Request a quote</a><a class="btn btn-ghost" href="/samples/">See sample deliverables</a></div></div></section>
+    <section class="section"><div class="wrap"><h2>What you receive</h2><ul>{items}</ul><p>Turnaround: {turnaround}. LIVE checkout stays off until the owner separately authorizes sales.</p></div></section>
+    <section class="section"><div class="wrap"><h2>Service demonstration</h2><p>{demo}</p><p>Samples are fictional examples, not client case studies or testimonials.</p></div></section>
+    <section class="section"><div class="wrap"><h2>How to start</h2><p>Send the goal, deadline, and non-sensitive inputs through the inquiry form. AMICOR confirms scope, deliverables, and acceptance criteria before work starts. Consent is required. No application fee is charged.</p></div></section>
+    {_service_json_ld(heading, description, path, price)}
+    """
+
+
+add(
+    "/commercial-services/",
+    "commercial-services/index.html",
+    "AMICOR Commercial Services — Website, Spreadsheet and Workflow Assessments",
+    "Review proposed AMICOR website assessments, spreadsheet services, workflow assessments, and custom quotations. LIVE sales stay disabled.",
+    "/business-services/",
+    1,
+    _commercial_service_body(
+        kicker="Proposed commercial services",
+        heading="Start with a scoped assessment.",
+        lede="Choose a proposed website assessment, spreadsheet service, workflow assessment, or custom quotation. Prices are proposals until the owner authorizes sales.",
+        price_label="$29 website assessment · $49 spreadsheet services · $99 workflow assessment · custom quotation",
+        deliverables=[
+            "Website assessment findings and a prioritized fix list",
+            "Cleaned spreadsheet with a change log",
+            "Workflow map, gap list, and improvement plan",
+            "Custom quotation after scope review",
+        ],
+        turnaround="Confirmed after scope review",
+        demo="A website assessment lists observed page issues. A spreadsheet service returns a cleaned file and change log. A workflow assessment returns a process map and next steps.",
+        path="/commercial-services/",
+        description="Proposed AMICOR commercial services with scoped deliverables and owner-gated sales.",
+        price=None,
+    )
+    + '<section class="section"><div class="wrap"><h2>Proposed offers</h2><div class="grid grid-3"><article class="card"><h3>Website assessment</h3><p>$29 proposed. Findings for one public website.</p><a class="card-link" href="/website-assessment/">View website assessment</a></article><article class="card"><h3>Spreadsheet services</h3><p>$49 proposed. Cleanup, change log, and missing-value list.</p><a class="card-link" href="/spreadsheet-services/">View spreadsheet services</a></article><article class="card"><h3>Workflow assessment</h3><p>$99 proposed. Process map, gaps, and next steps.</p><a class="card-link" href="/workflow-assessment/">View workflow assessment</a></article></div><p><a href="/commercial-services/">Custom quotation</a> is prepared after scope review.</p></div></section>',
+)
+
+add(
+    "/website-assessment/",
+    "website-assessment/index.html",
+    "AMICOR Website Assessment — $29 Proposed Review",
+    "Request a proposed $29 AMICOR website assessment with written findings and a prioritized fix list. LIVE sales stay disabled.",
+    "/business-services/",
+    1,
+    _commercial_service_body(
+        kicker="Proposed offer",
+        heading="Website assessment",
+        lede="A scoped review of one public website, with written findings you can act on.",
+        price_label="$29 proposed",
+        deliverables=["Written findings for one public website", "Prioritized fix list", "Owner-reviewed summary"],
+        turnaround="3 business days after scope confirmation",
+        demo="The demonstration output is a findings list: page title, broken internal link, missing description, and the recommended next step. It is a sample format, not a client result.",
+        path="/website-assessment/",
+        description="Proposed $29 website assessment with written findings and a prioritized fix list.",
+        price="29.00",
+    ),
+)
+
+add(
+    "/spreadsheet-services/",
+    "spreadsheet-services/index.html",
+    "AMICOR Spreadsheet Services — $49 Proposed Cleanup",
+    "Request proposed $49 AMICOR spreadsheet services: cleaned file, change log, and missing-value list. LIVE sales stay disabled.",
+    "/business-services/",
+    1,
+    _commercial_service_body(
+        kicker="Proposed offer",
+        heading="Spreadsheet services",
+        lede="Clean a spreadsheet or CSV and return a file your team can review.",
+        price_label="$49 proposed",
+        deliverables=["Cleaned spreadsheet or CSV", "Change log", "List of duplicates or missing values"],
+        turnaround="4 business days after approved source files",
+        demo="The demonstration output is a cleaned table plus a change log that names duplicates removed and blank required fields. It is a sample format, not a client result.",
+        path="/spreadsheet-services/",
+        description="Proposed $49 spreadsheet cleanup with a change log and missing-value list.",
+        price="49.00",
+    ),
+)
+
+add(
+    "/workflow-assessment/",
+    "workflow-assessment/index.html",
+    "AMICOR Workflow Assessment — $99 Proposed Review",
+    "Request a proposed $99 AMICOR workflow assessment with a process map, gap list, and improvement plan. LIVE sales stay disabled.",
+    "/business-services/",
+    1,
+    _commercial_service_body(
+        kicker="Proposed offer",
+        heading="Workflow assessment",
+        lede="Map one business process and receive a prioritized improvement plan.",
+        price_label="$99 proposed",
+        deliverables=["Current-state workflow map", "Gap list", "Prioritized improvement plan"],
+        turnaround="5 business days after intake",
+        demo="The demonstration output is a short process map from intake to delivery, a gap list, and three next steps. Implementation is quoted separately. It is a sample format, not a client result.",
+        path="/workflow-assessment/",
+        description="Proposed $99 workflow assessment with a process map and improvement plan.",
+        price="99.00",
+    ),
+)
+
+
 def main() -> None:
     from _refresh import apply
     apply(add, PAGES, PRODUCT_STATUS_TABLE)
@@ -1224,6 +1365,8 @@ def main() -> None:
 
     routes = [
         "/business-services/", "/ask-nova/", "/nova-operations/", "/samples/", "/company-profile/",
+        "/commercial-services/", "/website-assessment/", "/spreadsheet-services/", "/workflow-assessment/",
+        "/nova-growth/",
         "/",
         "/products/",
         "/launch-status/",

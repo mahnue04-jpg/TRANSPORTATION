@@ -101,6 +101,8 @@ from app.core.nova.moneymaker.router import public_router as nova_moneymaker_pub
 from app.core.nova.moneymaker.router import router as nova_moneymaker_router  # type: ignore
 from app.core.nova.moneymaker.router import webhook_router as nova_moneymaker_webhook_router  # type: ignore
 from app.core.nova.commercial_revenue.router import router as nova_commercial_revenue_router  # type: ignore
+from app.core.nova.software_factory.router import router as nova_software_factory_router  # type: ignore
+from app.core.nova.tax_ai.router import router as nova_tax_ai_router  # type: ignore
 from app.core.nova.signup.isolation import NovaCustomerProductGuardMiddleware  # type: ignore
 from app.core.nova.command_center_router import router as command_center_router  # type: ignore
 from app.core.nova.operational_health_router import router as health_router  # type: ignore
@@ -511,6 +513,8 @@ app.include_router(nova_moneymaker_router)
 app.include_router(nova_moneymaker_webhook_router)
 app.include_router(nova_moneymaker_public_router)
 app.include_router(nova_commercial_revenue_router)
+app.include_router(nova_software_factory_router)
+app.include_router(nova_tax_ai_router)
 
 # ── Health ISF module router ───────────────────────────────────────────────────
 try:
@@ -4388,6 +4392,17 @@ def nova_commercial_products(
         user = get_current_user_context(request, user_obj, creds)
     effective_org_id = enforce_tenant_scope(user, organization_id)
     return commercial_products_report(db, effective_org_id, limit=40)
+
+
+@app.get("/nova/software-factory")
+@app.get("/nova/software-factory/")
+def serve_nova_software_factory() -> Response:
+    page = os.path.join(_static_dir, "nova-software-factory", "index.html")
+    if os.path.isfile(page):
+        response = FileResponse(page, media_type="text/html")
+        response.headers["Cache-Control"] = "no-store"
+        return response
+    return JSONResponse({"error": "AMICOR Software Factory page not found"}, status_code=404)
 
 
 @app.get("/nova/commercial-revenue")

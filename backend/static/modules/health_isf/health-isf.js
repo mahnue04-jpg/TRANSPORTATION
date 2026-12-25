@@ -5115,6 +5115,59 @@
     ].join('');
   }
 
+  function renderSoftwareFactoryEnterpriseStrip(enterprise) {
+    const factory = enterprise && enterprise.software_factory && typeof enterprise.software_factory === "object"
+      ? enterprise.software_factory
+      : null;
+    if (!factory) {
+      return [
+        '<section class="enterprise-panel-block" id="software-factory-enterprise-strip">',
+        '<h4>AMICOR Software Factory · Enterprise reporting</h4>',
+        '<p class="health-summary">Software Factory status is not present on this enterprise snapshot yet.</p>',
+        '</section>',
+      ].join('');
+    }
+    return [
+      '<section class="enterprise-panel-block" id="software-factory-enterprise-strip">',
+      '<h4>AMICOR Software Factory · Enterprise reporting</h4>',
+      '<div class="enterprise-inline-grid">',
+      MetricCard('Work orders', formatNumber(factory.work_order_count || 0), 'Durable factory assignments', 'ok'),
+      MetricCard('Completed', formatNumber(factory.completed_count || 0), 'Builder, review, and testing gates that finished', 'ok'),
+      MetricCard('Owner holds', formatNumber(factory.owner_hold_count || 0), 'Release stops until Saye and Sherita decide', factory.owner_hold_count ? 'warn' : 'ok'),
+      MetricCard('Agents present', formatNumber(factory.agent_present_count || 0), 'Inventory of existing agent modules', 'ok'),
+      MetricCard('Spend', '$0.00', 'Additional spend stays unauthorized', 'ok'),
+      MetricCard('Deploy', 'held', 'Merge and deploy stay unauthorized', 'ok'),
+      '</div>',
+      '<p class="health-summary"><a href="/nova/software-factory" target="_blank" rel="noopener">Open Software Factory</a> for an authorized owner session.</p>',
+      '</section>',
+    ].join('');
+  }
+
+  function renderTaxAiEnterpriseStrip(enterprise) {
+    const tax = enterprise && enterprise.tax_ai && typeof enterprise.tax_ai === "object"
+      ? enterprise.tax_ai
+      : null;
+    if (!tax) {
+      return [
+        '<section class="enterprise-panel-block" id="tax-ai-enterprise-strip">',
+        '<h4>AMICOR Tax AI · Enterprise reporting</h4>',
+        '<p class="health-summary">Tax AI status is not present on this enterprise snapshot yet.</p>',
+        '</section>',
+      ].join('');
+    }
+    return [
+      '<section class="enterprise-panel-block" id="tax-ai-enterprise-strip">',
+      '<h4>AMICOR Tax AI · Enterprise reporting</h4>',
+      '<div class="enterprise-inline-grid">',
+      MetricCard('Mode', 'synthetic only', 'No real taxpayer identifiers', 'ok'),
+      MetricCard('Transmission', tax.returns_transmitted ? 'on' : 'off', 'IRS and Minnesota filing stay blocked', 'ok'),
+      MetricCard('Certification', tax.certified ? 'claimed' : 'not certified', 'AMICOR is not an authorized e-file provider', 'ok'),
+      MetricCard('Sample tax', tax.sample_tax_dollars == null ? 'n/a' : ('$' + Number(tax.sample_tax_dollars).toFixed(2)), 'Verified 2026 synthetic federal computation', 'ok'),
+      '</div>',
+      '</section>',
+    ].join('');
+  }
+
   function renderCommercialRevenueEnterpriseStrip(enterprise) {
     const cr = enterprise && enterprise.commercial_revenue && typeof enterprise.commercial_revenue === "object"
       ? enterprise.commercial_revenue
@@ -5144,11 +5197,78 @@
       MetricCard('Actual revenue', '$' + (actual / 100).toFixed(2), 'Verified LIVE settlements only; simulated and TEST stay separate', 'ok'),
       MetricCard('TEST revenue', '$' + (test / 100).toFixed(2), 'Stripe TEST lane, excluded from actual revenue', 'ok'),
       MetricCard('Simulated revenue', '$' + (simulated / 100).toFixed(2), 'Simulated lane, excluded from actual revenue', 'ok'),
+      MetricCard('Expenses', '$' + (Number(cr.expenses_cents || 0) / 100).toFixed(2), 'Owner-recorded Work & Revenue expenses only', 'ok'),
+      MetricCard('Net', '$' + (Number(cr.net_cents || 0) / 100).toFixed(2), 'Actual revenue minus actual refunds and recorded expenses', 'ok'),
+      MetricCard('Payment mode', String(cr.payment_mode || 'SIMULATED'), cr.webhook_secret_configured ? 'Webhook secret is configured' : 'Webhook secret is not configured', cr.webhook_secret_configured ? 'ok' : 'warn'),
       MetricCard('Past performance', formatNumber(cr.verified_past_performance_count || 0), 'Owner-verified private-sector records only; public claims stay off', 'ok'),
       MetricCard('Outreach', 'off', 'Automatic outreach stays refused', 'ok'),
       '</div>',
       '<p class="health-summary"><a href="/nova/commercial-revenue" target="_blank" rel="noopener">Open commercial revenue</a> for an authorized owner session.</p>',
       '</section>',
+    ].join('');
+  }
+
+  function renderFinancialIntelligenceEnterpriseStrip(enterprise) {
+    const finance = enterprise && enterprise.financial_intelligence && typeof enterprise.financial_intelligence === "object"
+      ? enterprise.financial_intelligence
+      : null;
+    if (!finance) {
+      return [
+        '<section class="enterprise-panel-block" id="financial-intelligence-enterprise-strip">',
+        '<h4>Financial intelligence</h4>',
+        '<p class="health-summary">Financial intelligence is not present on this enterprise snapshot yet.</p>',
+        '</section>',
+      ].join('');
+    }
+    const live = finance.live_settled && typeof finance.live_settled === "object" ? finance.live_settled : {};
+    const moneymaker = finance.moneymaker && typeof finance.moneymaker === "object" ? finance.moneymaker : {};
+    return [
+      '<section class="enterprise-panel-block" id="financial-intelligence-enterprise-strip">',
+      '<h4>Financial intelligence</h4>',
+      '<div class="enterprise-inline-grid">',
+      MetricCard('LIVE settled', live.available ? 'verified historical' : 'unavailable', 'New LIVE charges stay unauthorized', 'ok'),
+      MetricCard('Actual', '$' + (Number(moneymaker.actual_revenue_cents || 0) / 100).toFixed(2), 'Verified settlements only', 'ok'),
+      MetricCard('TEST', moneymaker.verified_test_revenue_cents == null ? 'unverified' : ('$' + (Number(moneymaker.verified_test_revenue_cents) / 100).toFixed(2)), 'TEST lane stays separate from actual revenue', 'ok'),
+      MetricCard('Simulated', '$' + (Number(moneymaker.simulated_revenue_cents || 0) / 100).toFixed(2), 'Simulated lane stays separate', 'ok'),
+      '</div>',
+      '</section>',
+    ].join('');
+  }
+
+  function renderEnterpriseDivision(title, body) {
+    return [
+      '<section class="enterprise-division" data-enterprise-division="' + escapeHtml(title) + '">',
+      '<h3>' + escapeHtml(title) + '</h3>',
+      body,
+      '</section>',
+    ].join('');
+  }
+
+  function renderEnterpriseDivisions(enterprise) {
+    return [
+      renderEnterpriseDivision('Revenue', [
+        renderCommercialRevenueEnterpriseStrip(enterprise),
+        renderNovaMoneyMakerEnterpriseStrip(enterprise),
+      ].join('')),
+      renderEnterpriseDivision('Enterprise Management', [
+        '<section class="enterprise-panel-block" id="enterprise-management-strip">',
+        '<h4>Enterprise Management</h4>',
+        '<div class="enterprise-inline-grid">',
+        MetricCard('Dispatch', String(enterprise.dispatch_health || 'unavailable'), 'Current dispatch posture', 'ok'),
+        MetricCard('Workflow', String(enterprise.workflow_health || 'unavailable'), 'Operational process health', 'ok'),
+        MetricCard('Operations', enterprise.nova_operations && enterprise.nova_operations.connected ? 'linked' : 'pending', 'Operations snapshot for this organization', 'ok'),
+        MetricCard('Outreach', 'off', 'Automatic outreach stays refused', 'ok'),
+        '</div>',
+        '</section>',
+      ].join('')),
+      renderEnterpriseDivision('Software and Engineering', [
+        renderSoftwareFactoryEnterpriseStrip(enterprise),
+        renderNovaCreativeEnterpriseStrip(enterprise),
+      ].join('')),
+      renderEnterpriseDivision('Financial Intelligence', [
+        renderFinancialIntelligenceEnterpriseStrip(enterprise),
+        renderTaxAiEnterpriseStrip(enterprise),
+      ].join('')),
     ].join('');
   }
 
@@ -5308,13 +5428,7 @@
       (!enterpriseReady ? '<p class="health-summary">Enterprise dashboard adjunct metrics are unavailable for this refresh window. Core dispatch KPIs are rendered from the local operations snapshot only.</p>' : ''),
       '<p class="health-summary">' + escapeHtml(operationalSummary) + '</p>',
       '</section>',
-      renderNovaCreativeEnterpriseStrip(
-        state.enterpriseDashboard && !state.hydration.enterpriseDashboardError ? enterprise : {}
-      ),
-      renderNovaMoneyMakerEnterpriseStrip(
-        state.enterpriseDashboard && !state.hydration.enterpriseDashboardError ? enterprise : {}
-      ),
-      renderCommercialRevenueEnterpriseStrip(
+      renderEnterpriseDivisions(
         state.enterpriseDashboard && !state.hydration.enterpriseDashboardError ? enterprise : {}
       ),
       '</div>',
