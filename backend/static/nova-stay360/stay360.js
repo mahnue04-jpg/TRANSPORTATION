@@ -5,6 +5,8 @@
   var locale = window.localStorage.getItem("stay360.locale") || "en";
   var viewGeneration = 0;
   var checkInAttempt = 0;
+  var checkInBusy = false;
+  var dashboardLoad = 0;
 
   function text(key) {
     return strings[key] || key;
@@ -236,9 +238,15 @@
     });
   }
 
-  function loadDashboard() {
+  function loadDashboard(options) {
     var started = viewGeneration;
+    dashboardLoad += 1;
+    var loadId = dashboardLoad;
+    var keepCheckIn = options && options.keepCheckIn;
     return request("/api/nova/stay360/dashboard").then(function (dashboard) {
+      if (loadId !== dashboardLoad) {
+        return;
+      }
       if (started !== viewGeneration || !token()) {
         return;
       }
@@ -256,10 +264,12 @@
         setStatus(error.message);
       });
     }).catch(function (error) {
-      if (started !== viewGeneration) {
+      if (started !== viewGeneration || loadId !== dashboardLoad) {
         return;
       }
-      clearOperationalView();
+      if (!keepCheckIn) {
+        clearOperationalView();
+      }
       setStatus(error.message);
     });
   }
@@ -291,6 +301,7 @@
   document.getElementById("clear-token").addEventListener("click", function () {
     viewGeneration += 1;
     checkInAttempt += 1;
+    checkInBusy = false;
     window.sessionStorage.removeItem("stay360.token");
     document.getElementById("token").value = "";
     clearOperationalView();
@@ -351,10 +362,14 @@
   });
   document.getElementById("checkin-form").addEventListener("submit", function (event) {
     event.preventDefault();
+    if (checkInBusy) {
+      return;
+    }
     rememberToken();
     var started = viewGeneration;
     checkInAttempt += 1;
     var attempt = checkInAttempt;
+    checkInBusy = true;
     var reference = document.getElementById("checkin-reference").value.trim();
     request("/api/nova/stay360/reservations/" + encodeURIComponent(reference) + "/mobile-check-in", {
       method: "POST",
@@ -376,7 +391,10 @@
         return;
       }
       showResult();
-      return loadDashboard().then(showResult);
+      if (attempt === checkInAttempt) {
+        checkInBusy = false;
+      }
+      return loadDashboard({ keepCheckIn: true }).then(showResult);
     }).catch(function (error) {
       if (started !== viewGeneration || attempt !== checkInAttempt) {
         return;
@@ -387,6 +405,10 @@
         [text("checkin.no_door_access"), denied ? denied.door_access : "not_issued"],
         [text("checkin.no_payment"), denied ? String(denied.payment_captured) : "false"],
       ]);
+    }).then(function () {
+      if (attempt === checkInAttempt) {
+        checkInBusy = false;
+      }
     });
   });
 
