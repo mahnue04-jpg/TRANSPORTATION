@@ -2872,7 +2872,8 @@
       return;
     }
     if (status) {
-      if (runningJob && latestStill && jobStillId(runningJob) !== latestStill.id) {
+      var runningStillId = runningJob ? jobStillId(runningJob) : null;
+      if (runningJob && latestStill && runningStillId && runningStillId !== latestStill.id) {
         status.textContent = (runningJob.status || "RUNNING") + " · " + (runningJob.message || "") +
           " This running job belongs to the earlier still. Cancel it before making a video from the new still.";
       } else if (boundJob) {
@@ -2923,8 +2924,29 @@
         }
         if (current.status && current.status !== "QUEUED" && current.status !== "RUNNING") {
           if (token !== stillPollToken || activeProjectId !== projectId || activeStillJobId !== jobId) return;
-          await refreshAssets();
-          if (activeProjectId === projectId) showBanner(current.message || "Still-image video finished.", current.status === "GENERATED");
+          var boundStill = polled && polled.binding && polled.binding.still_asset_id;
+          var ownsCurrentStill = !boundStill || !activeStillAssetId || boundStill === activeStillAssetId;
+          if (current.status === "GENERATED" && polled.download_asset_id && ownsCurrentStill) {
+            await showProtectedMedia($("presenter-still-video"), "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/assets/" + encodeURIComponent(polled.download_asset_id) + "/file");
+          } else {
+            clearStillPlayer();
+          }
+          if (token !== stillPollToken || activeProjectId !== projectId || activeStillJobId !== jobId) return;
+          try {
+            await refreshAssets();
+          } catch (refreshErr) {
+            if (activeProjectId === projectId) {
+              showBanner("Still-image video finished, but the project could not be refreshed.", current.status === "GENERATED" && ownsCurrentStill);
+            }
+            return;
+          }
+          if (activeProjectId === projectId) {
+            if (!ownsCurrentStill) {
+              showBanner("The earlier still job finished. This still has no video of its own yet.", false);
+            } else {
+              showBanner(current.message || "Still-image video finished.", current.status === "GENERATED");
+            }
+          }
           return;
         }
         await new Promise(function (resolve) { setTimeout(resolve, 1000); });
