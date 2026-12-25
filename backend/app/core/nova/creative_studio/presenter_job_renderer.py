@@ -192,13 +192,28 @@ def primary_video_stream_index(path: Path) -> int:
         raise PresenterRenderError("FOOTAGE_INVALID", "Presenter footage has no usable video stream.")
     if len(candidates) == 1:
         return candidates[0][1]
-    # Reported nb_frames is often missing, so count each remaining stream before choosing.
-    scored = [(_count_stream_frames(path, index), area, index) for area, index in candidates]
+    # Reported nb_frames is often missing, so measure each remaining stream before choosing.
+    scored: list[tuple[int, int, int]] = []
+    for area, index in candidates:
+        count = _measure_stream_frames(path, index)
+        if count is None:
+            raise PresenterRenderError(
+                "FOOTAGE_INVALID",
+                "Presenter footage frame counts could not be read.",
+            )
+        scored.append((count, area, index))
     scored.sort(reverse=True)
     return scored[0][2]
 
 
-def _count_stream_frames(path: Path, stream_index: int) -> int:
+def _measure_stream_frames(path: Path, stream_index: int) -> int | None:
+    counted = _probe_stream_count(path, stream_index, "-count_frames", "stream=nb_read_frames")
+    if counted is not None:
+        return counted
+    return _probe_stream_count(path, stream_index, "-count_packets", "stream=nb_read_packets")
+
+
+def _probe_stream_count(path: Path, stream_index: int, count_flag: str, entry: str) -> int | None:
     try:
         raw = subprocess.check_output(
             [
@@ -207,9 +222,9 @@ def _count_stream_frames(path: Path, stream_index: int) -> int:
                 "error",
                 "-select_streams",
                 str(stream_index),
-                "-count_frames",
+                count_flag,
                 "-show_entries",
-                "stream=nb_read_frames",
+                entry,
                 "-of",
                 "csv=p=0",
                 str(path),
@@ -218,11 +233,11 @@ def _count_stream_frames(path: Path, stream_index: int) -> int:
             stderr=subprocess.DEVNULL,
         )
     except (subprocess.CalledProcessError, OSError):
-        return 0
+        return None
     try:
-        return int((raw.strip().splitlines() or ["0"])[0] or 0)
+        return int((raw.strip().splitlines() or [""])[0])
     except ValueError:
-        return 0
+        return None
 
 
 def probe_frame_timestamps(path: Path) -> list[float]:
