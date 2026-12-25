@@ -359,6 +359,7 @@ def render_cartoon_frame(
     speaker: str = "primary",
     frame_index: int = 0,
     title: str = "",
+    music_tempo: float | None = None,
 ) -> Image.Image:
     image = Image.new("RGB", (width, height), (20, 24, 32))
     draw = ImageDraw.Draw(image)
@@ -366,6 +367,13 @@ def render_cartoon_frame(
     cast = characters or [dict(PRESET_CHARACTERS["nova"])]
     base = int(height * 0.78)
     sway = int(3 * math.sin(frame_index / 5.0))
+    if music_tempo is not None:
+        beat_phase = frame_index / FPS * music_tempo / 60.0
+        base -= int(10 * (1 - math.cos(2 * math.pi * beat_phase)) / 2)
+        sway = int(12 * math.sin(math.pi * beat_phase))
+        if gesture in {"wave", "point", "explain", "present"}:
+            gesture = ("wave", "point", "explain", "present")[int(beat_phase) % 4]
+
     if len(cast) == 1:
         positions = [width // 2]
     else:
@@ -603,6 +611,7 @@ def render_talking_cartoon(
                 speaker=str(scene.get("speaker") or "primary"),
                 frame_index=index,
                 title=title if t < 1.5 else "",
+                music_tempo=scene.get("music_tempo") if generation_class == "music_video_2d" else None,
             )
             if str(scene.get("transition") or "cut") == "fade" and index > 0:
                 previous = next((row for row in scenes if row is not scene and float(row["end"]) <= float(scene["start"]) + 0.001), None)
