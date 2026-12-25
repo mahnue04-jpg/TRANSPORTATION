@@ -2489,7 +2489,8 @@
   var activePresenterJobId = null;
   function restorePresenterJob(detail) {
     var jobs = (detail && detail.jobs) || [];
-    var latest = jobs.find(function (job) { return job && job.kind === "presenter_commercial_10s"; });
+    var presenterJobs = jobs.filter(function (job) { return job && job.kind === "presenter_commercial_10s"; });
+    var latest = presenterJobs.find(function (job) { return job.status === "QUEUED" || job.status === "RUNNING"; }) || presenterJobs[0];
     var stored = null;
     try { stored = sessionStorage.getItem("novaPresenterJob:" + activeProjectId); } catch (err) { stored = null; }
     if ((!latest || !latest.id) && stored) latest = { id: stored, status: "UNKNOWN", message: "Restored presenter job." };

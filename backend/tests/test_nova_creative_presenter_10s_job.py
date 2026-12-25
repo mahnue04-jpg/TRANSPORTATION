@@ -551,6 +551,46 @@ def test_concurrent_presenter_starts_keep_one_active_job(monkeypatch, tmp_path):
     assert len(errors) == 1
     assert "already running" in str(errors[0])
     assert len(active) == 1
+    presenter_jobs = [row for row in svc.store.list_jobs(project["id"], "owner-10s") if row.kind == "presenter_commercial_10s"]
+    assert len(presenter_jobs) == 1
+
+
+def test_rejected_duplicate_presenter_job_is_removed(monkeypatch):
+    svc = _service()
+    project = svc.create_project(
+        "owner-10s",
+        {"title": "Presenter", "project_type": "promo_video", "duration_target": 10},
+    )
+    winner = svc._start_job("owner-10s", project["id"], "presenter_commercial_10s")
+    real_list = svc.store.list_jobs
+    calls = {"count": 0}
+
+    def hide_first_active_check(project_id, owner_id):
+        calls["count"] += 1
+        rows = real_list(project_id, owner_id)
+        if calls["count"] == 1:
+            return [row for row in rows if row.id != winner.id]
+        return rows
+
+    monkeypatch.setattr(svc.store, "list_jobs", hide_first_active_check)
+    try:
+        svc.start_presenter_commercial_job(
+            "owner-10s",
+            project["id"],
+            script=SCRIPT,
+            voice="coral",
+            duration_seconds=10,
+            footage_asset_id=None,
+            background="bright_executive_office",
+            wait=False,
+        )
+    except Exception as exc:
+        assert "already running" in str(exc)
+    else:
+        raise AssertionError("the later presenter start must be rejected")
+    remaining = [row for row in real_list(project["id"], "owner-10s") if row.kind == "presenter_commercial_10s"]
+    assert [row.id for row in remaining] == [winner.id]
+    assert remaining[0].status == "RUNNING"
 
 
 def test_database_cancel_survives_a_stale_worker_session():

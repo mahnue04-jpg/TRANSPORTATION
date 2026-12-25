@@ -4764,13 +4764,7 @@ class CreativeStudioService(ShortDramaMixin):
             ]
             winners.sort(key=lambda row: (row.created_at or "", row.id))
             if winners and winners[0].id != job.id:
-                self._finish_job(
-                    job,
-                    status="ERROR",
-                    message="A presenter job is already running on this project. Cancel it or wait for it to finish.",
-                    asset_ids=[],
-                    provider="none",
-                )
+                self.store.delete_job(job.id, owner_id)
                 raise CreativeStudioError(
                     "PRESENTER_JOB_ACTIVE",
                     "A presenter job is already running on this project. Cancel it or wait for it to finish.",

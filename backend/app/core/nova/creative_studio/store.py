@@ -196,6 +196,12 @@ class CreativeStudioStore:
             reverse=True,
         )
 
+    def delete_job(self, job_id: str, owner_id: str) -> None:
+        current = self.jobs.get(job_id)
+        if current is None or current.owner_id != owner_id:
+            return
+        del self.jobs[job_id]
+
     def snapshot(self, owner_id: str) -> dict[str, Any]:
         return {
             "projects": [p.as_dict() for p in self.list_projects(owner_id)],
@@ -484,6 +490,13 @@ class DbCreativeStudioStore:
         if updated == 0 and fresh.status == "CANCELLED" and row.status != "CANCELLED":
             return self._job_from_orm(fresh)
         return self._job_from_orm(fresh)
+
+    def delete_job(self, job_id: str, owner_id: str) -> None:
+        orm = self.db.get(NovaCreativeJob, job_id)
+        if orm is None or orm.owner_id != owner_id:
+            return
+        self.db.delete(orm)
+        self.db.commit()
 
     def list_jobs(self, project_id: str, owner_id: str) -> list[GenerationJob]:
         rows = (
