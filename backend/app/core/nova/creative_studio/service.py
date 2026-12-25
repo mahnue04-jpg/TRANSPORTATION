@@ -4970,6 +4970,50 @@ class CreativeStudioService(ShortDramaMixin):
                 provider=job.provider,
             )
 
+    def save_studio_draft(self, owner_id: str, project_id: str, options: dict[str, Any]) -> dict[str, Any]:
+        project = self._project_or_404(owner_id, project_id)
+        metadata = dict(project.metadata or {})
+        metadata["studio_draft"] = dict(options or {})
+        project.metadata = metadata
+        project.updated_at = _now()
+        saved = self.store.save_project(project)
+        return {"status": "SAVED", "project": saved.as_dict(), "studio_draft": metadata["studio_draft"]}
+
+    def upload_studio_vocal(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        data: bytes,
+        filename: str,
+        authorized: bool,
+    ) -> dict[str, Any]:
+        from app.core.nova.creative_studio.providers import _creative_media_root_and_prefix
+
+        self._project_or_404(owner_id, project_id)
+        if not authorized:
+            raise CreativeStudioError("VOCAL_NOT_AUTHORIZED", "Authorize the vocal recording before upload.", http_status=422)
+        if not data or len(data) > 12 * 1024 * 1024:
+            raise CreativeStudioError("VOCAL_INVALID", "Upload a vocal recording up to 12 MB.", http_status=422)
+        suffix = Path(filename or "vocal.wav").suffix.lower()
+        if suffix not in {".wav", ".mp3", ".m4a"}:
+            raise CreativeStudioError("VOCAL_INVALID", "Vocal recordings must be WAV, MP3, or M4A.", http_status=422)
+        root, prefix = _creative_media_root_and_prefix()
+        root.mkdir(parents=True, exist_ok=True)
+        dest = root / f"{owner_id}-{project_id}-vocal{suffix}"
+        dest.write_bytes(data)
+        asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="audio",
+            title="Authorized vocal recording",
+            content="Owner-authorized vocal recording. Live microphone capture was not used.",
+            status="GENERATED",
+            url=f"{prefix}/{dest.name}",
+            metadata={"vocal_authorized": True, "live_microphone": False, "paid_provider_charges": False},
+        )
+        return {"asset": asset.as_dict(), "vocal_asset_id": asset.id}
+
     def start_talking_cartoon_job(
         self,
         owner_id: str,
@@ -5005,10 +5049,11 @@ class CreativeStudioService(ShortDramaMixin):
         kind, generation_class, label = kinds[chosen]
         project = self._project_or_404(owner_id, project_id)
         duration = int(project.duration_target or 0)
-        if duration not in {15, 30, 60}:
+        allowed = {15, 30, 60} if chosen == "cartoon" else {15, 30, 60, 90, 120}
+        if duration not in allowed:
             raise CreativeStudioError(
                 "DURATION_INVALID",
-                f"A {label.lower()} requires a 15, 30, or 60 second project.",
+                f"A {label.lower()} requires a supported project duration.",
                 http_status=422,
             )
         payload = dict(options or {})
@@ -5062,6 +5107,12 @@ class CreativeStudioService(ShortDramaMixin):
                 "second_character": second,
                 "background": str(payload.get("background") or "auto"),
                 "mood": str(payload.get("mood") or "bright"),
+                "genre": str(payload.get("genre") or ""),
+                "tempo": payload.get("tempo"),
+                "instruments": payload.get("instruments") or {},
+                "lyrics": str(payload.get("lyrics") or ""),
+                "vocal_mode": str(payload.get("vocal_mode") or "none"),
+                "vocal_asset_id": str(payload.get("vocal_asset_id") or ""),
                 "scenes": scenes,
             },
         )
@@ -5079,7 +5130,13 @@ class CreativeStudioService(ShortDramaMixin):
 
     def run_studio_production_job(self, owner_id: str, project_id: str, job_id: str) -> dict[str, Any]:
         from app.core.nova.creative_studio.providers import _creative_media_root_and_prefix
-        from app.core.nova.creative_studio.soundtrack import SoundtrackError, mix_narration_with_ducked_bed, write_original_score
+        from app.core.nova.creative_studio.soundtrack import (
+            SoundtrackError,
+            master_soundtrack,
+            mix_narration_with_ducked_bed,
+            pad_wav_to_seconds,
+            write_original_score,
+        )
         from app.core.nova.creative_studio.talking_cartoon import (
             TalkingCartoonError,
             VOICES,
@@ -5144,14 +5201,62 @@ class CreativeStudioService(ShortDramaMixin):
                 self._progress_job(job, progress=0.2, message="Generating an original soundtrack. No paid music provider is used.")
                 if cancelled():
                     raise TalkingCartoonError("CANCELLED", "Studio production cancelled.")
-                score_meta = write_original_score(score_wav, seconds=float(duration), mood=str(meta.get("mood") or "bright"))
+                instruments = meta.get("instruments") if isinstance(meta.get("instruments"), dict) else None
+                tempo = meta.get("tempo")
+                score_meta = write_original_score(
+                    score_wav,
+                    seconds=float(duration),
+                    mood=str(meta.get("mood") or "bright"),
+                    genre=str(meta.get("genre") or "") or None,
+                    tempo=int(tempo) if str(tempo or "").isdigit() else None,
+                    instruments=instruments,
+                )
+                vocal_mode = str(meta.get("vocal_mode") or "none")
+                lyrics = " ".join(str(meta.get("lyrics") or "").split())
+                mix_source = score_wav
+                if vocal_mode == "synthesis" and lyrics:
+                    lyric_mp3 = root / f"{owner_id}-{project_id}-{job_id}-lyrics.mp3"
+                    narration = synthesize_cartoon_narration(lyrics[:400], lyric_mp3, voice="en-US-JennyNeural")
+                    mixed = root / f"{owner_id}-{project_id}-{job_id}-vocal-mix.wav"
+                    mix_narration_with_ducked_bed(
+                        narration_wav=Path(narration["wav_path"]),
+                        output_wav=mixed,
+                        bed_wav=score_wav,
+                        bed_source="user_supplied",
+                    )
+                    mix_source = mixed
+                elif vocal_mode == "upload" and meta.get("vocal_asset_id"):
+                    vocal_asset = next((row for row in self.store.list_assets(project_id, owner_id) if row.id == str(meta.get("vocal_asset_id"))), None)
+                    if vocal_asset is None:
+                        raise TalkingCartoonError("VOCAL_MISSING", "Upload an authorized vocal recording on this project before using it.")
+                    _vocal_asset, vocal_path = self._owned_contained_media(
+                        owner_id,
+                        project_id,
+                        str(meta.get("vocal_asset_id")),
+                        expect_suffixes={".wav", ".mp3", ".m4a"},
+                        max_bytes=12 * 1024 * 1024,
+                    )
+                    mixed = root / f"{owner_id}-{project_id}-{job_id}-vocal-mix.wav"
+                    mix_narration_with_ducked_bed(
+                        narration_wav=vocal_path,
+                        output_wav=mixed,
+                        bed_wav=score_wav,
+                        bed_source="user_supplied",
+                    )
+                    mix_source = mixed
+                if mix_source != score_wav:
+                    padded = root / f"{owner_id}-{project_id}-{job_id}-padded.wav"
+                    mix_source = pad_wav_to_seconds(mix_source, padded, float(duration))
+                mastered = root / f"{owner_id}-{project_id}-{job_id}-master.wav"
+                master_meta = master_soundtrack(mix_source, mastered)
+                score_wav = mastered
             if mode == "soundtrack":
                 asset = self._save_text_asset(
                     owner_id=owner_id,
                     project_id=project_id,
                     kind="audio",
                     title="Original soundtrack",
-                    content="Original in-process score. No sample library. Not commercial approval.",
+                    content=str(meta.get("lyrics") or "Original in-process score. No sample library. Not commercial approval."),
                     status="GENERATED",
                     url=f"{prefix}/{score_wav.name}",
                     metadata={
@@ -5162,6 +5267,14 @@ class CreativeStudioService(ShortDramaMixin):
                         "paid_provider_charges": False,
                         "preview_only": True,
                         "mood": score_meta["mood"] if score_meta else "bright",
+                        "genre": (score_meta or {}).get("genre"),
+                        "tempo": (score_meta or {}).get("tempo"),
+                        "instruments": (score_meta or {}).get("instruments"),
+                        "mastering": True,
+                        "commercial_master_certified": False,
+                        "vocal_mode": meta.get("vocal_mode") or "none",
+                        "vocal_license_status": "AMBER" if meta.get("vocal_mode") == "synthesis" else "owner_supplied_or_none",
+                        "mp3_available": bool((master_meta or {}).get("output_mp3")),
                     },
                 )
                 finished = self._finish_job(

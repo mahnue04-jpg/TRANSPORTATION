@@ -1585,6 +1585,34 @@ def test_error_cartoon_job_cannot_be_rewritten_as_running_or_generated():
     assert finished["job"]["status"] == "ERROR"
 
 
+def test_genre_soundtrack_lyrics_and_master_stay_local(tmp_path):
+    from app.core.nova.creative_studio.soundtrack import master_soundtrack, write_original_lyrics, write_original_score
+
+    score = tmp_path / "hiphop.wav"
+    meta = write_original_score(score, seconds=2.0, genre="hiphop", tempo=90, instruments={"drums": True, "bass": True, "keys": False, "melody": True})
+    assert meta["genre"] == "hiphop"
+    assert meta["tempo"] == 90
+    assert meta["instruments"]["keys"] is False
+    lyrics = write_original_lyrics(genre="gospel", theme="the studio")
+    assert lyrics["original_lyrics"] is True
+    assert len(lyrics["lines"]) == 4
+    mastered = master_soundtrack(score, tmp_path / "master.wav")
+    assert mastered["mastering"] is True
+    assert mastered["commercial_master_certified"] is False
+    assert (tmp_path / "master.wav").is_file()
+
+    svc = _service()
+    project = svc.create_project(
+        "owner-long-movie",
+        {"title": "Long movie", "project_type": "animated_movie", "platform": "YouTube", "duration_target": 90},
+    )
+    started = svc.start_studio_production_job("owner-long-movie", project["id"], mode="movie", options={"second_character": "river"})
+    assert started["duration_seconds"] == 90
+    svc.cancel_generation_job("owner-long-movie", project["id"], started["job"]["id"])
+    saved = svc.save_studio_draft("owner-long-movie", project["id"], {"genre": "cinematic", "lyrics": "Open wide"})
+    assert saved["studio_draft"]["genre"] == "cinematic"
+
+
 def test_unset_musetalk_root_is_not_reported_as_installed(monkeypatch):
     from app.core.nova.creative_studio.presenter_job_renderer import lipsync_engine_status
 

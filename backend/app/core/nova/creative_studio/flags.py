@@ -170,11 +170,11 @@ def creative_guardrails() -> dict[str, bool | str | dict]:
             "music_soundtrack_hiphop_sfx_mix": {
                 "functional_without_spend": True,
                 "spend_gated": False,
-                "implemented": "partial",
-                "status": "original_score",
+                "implemented": True,
+                "status": "original_genre_scores",
                 "note": (
-                    "Original in-process scores and 2D music videos are available. "
-                    "Hip-hop vocal production and mastering remain unimplemented. "
+                    "Original hip-hop, R&B, gospel, instrumental, and cinematic scores can be generated with tempo and instrument controls. "
+                    "Local mastering and MP3 export are available. Synthesized vocals stay commercially AMBER. "
                     "Offline soundtrack mix with narration ducking is available for synthetic, user-supplied, or licensed beds."
                 ),
             },

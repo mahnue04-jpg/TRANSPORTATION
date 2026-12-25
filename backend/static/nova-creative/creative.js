@@ -23,6 +23,7 @@
       activeStillJobId = null;
       activeStillJobAssetId = null;
       activeCartoonJobId = null;
+      window.studioVocalAssetId = "";
       cartoonPollToken += 1;
       cartoonPollInFlight = false;
       cartoonPollActiveId = null;
@@ -1273,6 +1274,8 @@
     if ($("project-type") && project.project_type) $("project-type").value = project.project_type;
     if ($("project-platform") && project.platform) $("project-platform").value = project.platform;
     if ($("project-duration") && project.duration_target) $("project-duration").value = String(project.duration_target);
+    var draft = (project.metadata && project.metadata.studio_draft) || null;
+    if (draft && typeof restoreStudioDraft === "function") restoreStudioDraft(draft);
     if (typeof fillPresenterFootageOptions === "function") fillPresenterFootageOptions(detail.assets || []);
     if (typeof restorePresenterJob === "function") restorePresenterJob(detail);
     if (typeof restoreStillState === "function" && stillEpoch === stillUiEpoch) restoreStillState(detail);
@@ -3204,7 +3207,8 @@
         script: line,
         background: ($("cartoon-scene-" + index + "-background") && $("cartoon-scene-" + index + "-background").value !== "auto" && $("cartoon-scene-" + index + "-background").value) || (($("cartoon-background") && $("cartoon-background").value) || "auto"),
         gesture: ["present", "point", "explain", "close"][index - 1],
-        speaker: second ? (($("cartoon-scene-" + index + "-speaker") && $("cartoon-scene-" + index + "-speaker").value) || "primary") : "primary"
+        speaker: second ? (($("cartoon-scene-" + index + "-speaker") && $("cartoon-scene-" + index + "-speaker").value) || "primary") : "primary",
+        transition: ($("cartoon-transition") && $("cartoon-transition").value) || "cut"
       });
     }
     return {
@@ -3212,6 +3216,17 @@
       second_character: second,
       background: ($("cartoon-background") && $("cartoon-background").value) || "auto",
       mood: ($("cartoon-mood") && $("cartoon-mood").value) || "bright",
+      genre: ($("music-genre") && $("music-genre").value) || "instrumental",
+      tempo: Number(($("music-tempo") && $("music-tempo").value) || 100),
+      instruments: {
+        drums: !($("music-drums") && !$("music-drums").checked),
+        bass: !($("music-bass") && !$("music-bass").checked),
+        keys: !($("music-keys") && !$("music-keys").checked),
+        melody: !($("music-melody") && !$("music-melody").checked)
+      },
+      lyrics: ($("music-lyrics") && $("music-lyrics").value) || "",
+      vocal_mode: ($("music-vocal-mode") && $("music-vocal-mode").value) || "none",
+      vocal_asset_id: window.studioVocalAssetId || "",
       scenes: anyLine ? scenes.filter(function (row) { return row.script; }) : null
     };
   }
@@ -3348,6 +3363,74 @@
       if (button) button.disabled = false;
     }
   }
+
+  function restoreStudioDraft(draft) {
+    if (!draft) return;
+    if ($("cartoon-background") && draft.background) $("cartoon-background").value = draft.background;
+    if ($("cartoon-mood") && draft.mood) $("cartoon-mood").value = draft.mood;
+    if ($("music-genre") && draft.genre) $("music-genre").value = draft.genre;
+    if ($("music-tempo") && draft.tempo) $("music-tempo").value = String(draft.tempo);
+    var instruments = draft.instruments || {};
+    ["drums", "bass", "keys", "melody"].forEach(function (name) {
+      if ($("music-" + name) && Object.prototype.hasOwnProperty.call(instruments, name)) $("music-" + name).checked = !!instruments[name];
+    });
+    if ($("music-lyrics") && typeof draft.lyrics === "string") $("music-lyrics").value = draft.lyrics;
+    if ($("music-vocal-mode") && draft.vocal_mode) $("music-vocal-mode").value = draft.vocal_mode;
+    if (draft.vocal_asset_id) window.studioVocalAssetId = draft.vocal_asset_id;
+    if (draft.character && typeof draft.character === "string" && $("cartoon-character")) $("cartoon-character").value = draft.character;
+    if (draft.second_character && $("cartoon-second-character")) $("cartoon-second-character").checked = true;
+    (draft.scenes || []).forEach(function (scene, index) {
+      var slot = index + 1;
+      if ($("cartoon-scene-" + slot) && scene.script) $("cartoon-scene-" + slot).value = scene.script;
+      if ($("cartoon-scene-" + slot + "-background") && scene.background) $("cartoon-scene-" + slot + "-background").value = scene.background;
+      if ($("cartoon-scene-" + slot + "-speaker") && scene.speaker) $("cartoon-scene-" + slot + "-speaker").value = scene.speaker;
+      if ($("cartoon-transition") && scene.transition) $("cartoon-transition").value = scene.transition;
+    });
+  }
+
+  var generateLyricsButton = $("generate-music-lyrics");
+  if (generateLyricsButton) generateLyricsButton.addEventListener("click", async function () {
+    if (!activeProjectId) { showBanner("Create or select a project first.", false); return; }
+    try {
+      var lyrics = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/lyrics/generate", {
+        method: "POST",
+        body: JSON.stringify({ genre: ($("music-genre") && $("music-genre").value) || "instrumental", lyrics: "the studio" })
+      });
+      if ($("music-lyrics")) $("music-lyrics").value = lyrics.lyrics || "";
+      showBanner("Original lyrics written locally. No paid lyric model was used.", true);
+    } catch (err) { showBanner(err.message || "Lyrics could not be written.", false); }
+  });
+
+  var uploadVocalButton = $("upload-music-vocal");
+  if (uploadVocalButton) uploadVocalButton.addEventListener("click", async function () {
+    if (!activeProjectId) { showBanner("Create or select a project first.", false); return; }
+    var fileInput = $("music-vocal-file");
+    if (!fileInput || !fileInput.files || !fileInput.files[0]) { showBanner("Choose a vocal recording first.", false); return; }
+    if (!$("music-vocal-authorized") || !$("music-vocal-authorized").checked) { showBanner("Authorize the vocal recording before upload.", false); return; }
+    var form = new FormData();
+    form.append("file", fileInput.files[0]);
+    form.append("authorized", "true");
+    try {
+      var res = await authFormFetch("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/vocals/upload", form);
+      var body = await res.json();
+      if (!res.ok) throw new Error((body && (body.detail || body.message)) || "Vocal upload failed.");
+      window.studioVocalAssetId = body.vocal_asset_id || "";
+      if ($("music-vocal-mode")) $("music-vocal-mode").value = "upload";
+      showBanner("Authorized vocal recording saved. Live microphone capture was not used.", true);
+    } catch (err) { showBanner(err.message || "Vocal upload failed.", false); }
+  });
+
+  var saveDraftButton = $("save-studio-draft");
+  if (saveDraftButton) saveDraftButton.addEventListener("click", async function () {
+    if (!activeProjectId) { showBanner("Create or select a project first.", false); return; }
+    try {
+      await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/studio-draft", {
+        method: "POST",
+        body: JSON.stringify(cartoonCharacterPayload())
+      });
+      showBanner("Studio draft saved on this project.", true);
+    } catch (err) { showBanner(err.message || "Studio draft could not be saved.", false); }
+  });
 
   var startCartoonButton = $("start-talking-cartoon");
   if (startCartoonButton) startCartoonButton.addEventListener("click", function () {

@@ -175,14 +175,15 @@ def build_production_scenes(
     custom_scenes: list[dict[str, Any]] | None = None,
     second_character: bool = False,
 ) -> list[dict[str, Any]]:
-    if duration_seconds not in {15, 30, 60}:
-        raise TalkingCartoonError("DURATION_INVALID", "This production requires a 15, 30, or 60 second project.")
+    allowed = {15, 30, 60} if mode == "cartoon" else {15, 30, 60, 90, 120}
+    if duration_seconds not in allowed:
+        raise TalkingCartoonError("DURATION_INVALID", "This production duration is not supported.")
     chosen_background = str(background or "auto").strip().lower()
     if chosen_background not in {"auto", *BACKGROUNDS}:
         raise TalkingCartoonError("BACKGROUND_INVALID", "Choose a studio cartoon background.")
     if custom_scenes:
-        if not 1 <= len(custom_scenes) <= 8:
-            raise TalkingCartoonError("SCENE_INVALID", "Use between 1 and 8 cartoon scenes.")
+        if not 1 <= len(custom_scenes) <= 12:
+            raise TalkingCartoonError("SCENE_INVALID", "Use between 1 and 12 cartoon scenes.")
         scenes = []
         for index, raw in enumerate(custom_scenes):
             script = " ".join(str(raw.get("script") or "").split())
@@ -203,6 +204,9 @@ def build_production_scenes(
                 raise TalkingCartoonError("SPEAKER_INVALID", "A scene speaker must be primary or second.")
             if speaker == "second" and not second_character:
                 raise TalkingCartoonError("SPEAKER_INVALID", "Add a second character before assigning that speaker.")
+            transition = str(raw.get("transition") or ("fade" if mode == "movie" else "cut")).strip().lower()
+            if transition not in {"cut", "fade"}:
+                raise TalkingCartoonError("TRANSITION_INVALID", "Scene transition must be cut or fade.")
             scenes.append(
                 {
                     "index": index + 1,
@@ -210,11 +214,12 @@ def build_production_scenes(
                     "background": scene_background,
                     "gesture": gesture,
                     "speaker": speaker,
+                    "transition": transition,
                 }
             )
         return scenes
     if mode == "movie":
-        rows = MOVIE_SCRIPTS[duration_seconds]
+        rows = MOVIE_SCRIPTS.get(duration_seconds) or MOVIE_SCRIPTS[60]
         scenes = []
         for index, row in enumerate(rows):
             speaker = row["speaker"] if second_character else "primary"
@@ -225,11 +230,12 @@ def build_production_scenes(
                     "background": chosen_background if chosen_background != "auto" else row["background"],
                     "gesture": row["gesture"],
                     "speaker": speaker,
+                    "transition": "fade",
                 }
             )
         return scenes
     if mode == "music_video":
-        count = 3 if duration_seconds == 15 else 4
+        count = 3 if duration_seconds == 15 else (4 if duration_seconds <= 60 else 6)
         scenes = []
         for index in range(count):
             scenes.append(
@@ -239,6 +245,7 @@ def build_production_scenes(
                     "background": chosen_background if chosen_background != "auto" else BACKGROUNDS[index % len(BACKGROUNDS)],
                     "gesture": ("wave", "point", "explain", "present")[index % 4],
                     "speaker": "second" if second_character and index % 2 else "primary",
+                    "transition": "cut",
                 }
             )
         return scenes
@@ -597,6 +604,22 @@ def render_talking_cartoon(
                 frame_index=index,
                 title=title if t < 1.5 else "",
             )
+            if str(scene.get("transition") or "cut") == "fade" and index > 0:
+                previous = next((row for row in scenes if row is not scene and float(row["end"]) <= float(scene["start"]) + 0.001), None)
+                into_scene = t - float(scene["start"])
+                if previous is not None and 0 <= into_scene < 0.5:
+                    earlier = render_cartoon_frame(
+                        width=width,
+                        height=height,
+                        background=str(previous["background"]),
+                        gesture=str(previous["gesture"]),
+                        viseme="rest",
+                        blink=False,
+                        characters=characters,
+                        speaker=str(previous.get("speaker") or "primary"),
+                        frame_index=index,
+                    )
+                    frame = Image.blend(earlier, frame, min(1.0, into_scene / 0.5))
             frame.save(frame_dir / f"frame-{index:04d}.png")
         cmd = [
             "ffmpeg", "-y",

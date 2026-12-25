@@ -1391,6 +1391,7 @@ class CartoonSceneIn(BaseModel):
     background: str = Field(default="auto", max_length=40)
     gesture: str = Field(default="present", max_length=40)
     speaker: str = Field(default="primary", max_length=20)
+    transition: str = Field(default="cut", max_length=12)
 
 
 class CartoonCharacterIn(BaseModel):
@@ -1407,6 +1408,12 @@ class TalkingCartoonIn(BaseModel):
     second_character: CartoonCharacterIn | str | None = None
     background: str = Field(default="auto", max_length=40)
     mood: str = Field(default="bright", max_length=20)
+    genre: str = Field(default="", max_length=20)
+    tempo: int | None = None
+    instruments: dict[str, bool] | None = None
+    lyrics: str = Field(default="", max_length=800)
+    vocal_mode: str = Field(default="none", max_length=20)
+    vocal_asset_id: str = Field(default="", max_length=80)
     scenes: list[CartoonSceneIn] | None = None
 
 
@@ -1485,6 +1492,68 @@ def generate_original_soundtrack(
 ) -> dict[str, Any]:
     """Generate an original soundtrack. No paid music provider is called."""
     return _start_studio_production(project_id, "soundtrack", payload, tasks, user, db)
+
+
+@router.post("/projects/{project_id}/studio-draft")
+def save_studio_draft(
+    project_id: str,
+    payload: TalkingCartoonIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Save cartoon, movie, and music choices on the project so they can be reopened."""
+    _require_owner(user)
+    try:
+        return get_service(db).save_studio_draft(user.user_id, project_id, _studio_options(payload))
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/lyrics/generate")
+def generate_studio_lyrics(
+    project_id: str,
+    payload: TalkingCartoonIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Write original lyrics locally. No paid lyric model is called."""
+    _require_owner(user)
+    try:
+        get_service(db)._project_or_404(user.user_id, project_id)
+        from app.core.nova.creative_studio.soundtrack import SoundtrackError, write_original_lyrics
+
+        try:
+            return write_original_lyrics(genre=payload.genre or "instrumental", theme=payload.lyrics or "the studio")
+        except SoundtrackError as exc:
+            raise CreativeStudioError(exc.code, exc.message, http_status=422) from exc
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/vocals/upload")
+async def upload_studio_vocal(
+    project_id: str,
+    file: UploadFile = File(...),
+    authorized: str = Form("false"),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Store an owner-authorized vocal recording. Live microphone capture stays off."""
+    _require_owner(user)
+    try:
+        payload = await file.read(12 * 1024 * 1024 + 1)
+        return get_service(db).upload_studio_vocal(
+            user.user_id,
+            project_id,
+            data=payload,
+            filename=file.filename or "vocal.wav",
+            authorized=str(authorized).strip().lower() in {"1", "true", "yes", "on"},
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
 
 
 @router.get("/narration-alternatives")

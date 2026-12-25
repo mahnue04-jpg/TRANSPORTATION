@@ -270,6 +270,8 @@
             <option value="15">15</option>
             <option value="30" selected>30</option>
             <option value="60">60</option>
+            <option value="90">90 · movie or music</option>
+            <option value="120">120 · movie or music</option>
           </select>
         </label>
         <label>Audience<input id="project-audience" maxlength="200" /></label>
@@ -472,16 +474,49 @@
               <option value="night">Night</option>
             </select>
           </label>
+          <label>Music genre
+            <select id="music-genre">
+              <option value="instrumental" selected>Instrumental</option>
+              <option value="hiphop">Hip-hop</option>
+              <option value="rnb">R&amp;B</option>
+              <option value="gospel">Gospel</option>
+              <option value="cinematic">Cinematic</option>
+            </select>
+          </label>
+          <label>Tempo BPM<input id="music-tempo" type="number" min="60" max="140" value="100" /></label>
+          <label class="consent-row"><input type="checkbox" id="music-drums" checked /> Drums</label>
+          <label class="consent-row"><input type="checkbox" id="music-bass" checked /> Bass</label>
+          <label class="consent-row"><input type="checkbox" id="music-keys" checked /> Keys</label>
+          <label class="consent-row"><input type="checkbox" id="music-melody" checked /> Melody</label>
+          <label>Original lyrics<textarea id="music-lyrics" maxlength="800" rows="4" placeholder="Write or generate original lyrics"></textarea></label>
+          <label>Vocal source
+            <select id="music-vocal-mode">
+              <option value="none" selected>Instrumental only</option>
+              <option value="synthesis">Authorized vocal synthesis · commercially AMBER</option>
+              <option value="upload">Uploaded authorized vocal recording</option>
+            </select>
+          </label>
+          <label>Upload authorized vocal recording<input id="music-vocal-file" type="file" accept="audio/wav,audio/mpeg,audio/mp4" /></label>
+          <label class="consent-row"><input type="checkbox" id="music-vocal-authorized" /> I authorize this vocal recording for this project</label>
+          <label>Scene transition
+            <select id="cartoon-transition">
+              <option value="cut">Cut</option>
+              <option value="fade" selected>Fade</option>
+            </select>
+          </label>
           <div class="actions wrap">
             <button type="button" id="start-talking-cartoon">Make talking cartoon</button>
             <button type="button" id="start-animated-movie" class="secondary">Make animated movie</button>
             <button type="button" id="start-original-soundtrack" class="secondary">Make original soundtrack</button>
             <button type="button" id="start-music-video" class="secondary">Make music video</button>
+            <button type="button" id="generate-music-lyrics" class="secondary">Generate original lyrics</button>
+            <button type="button" id="upload-music-vocal" class="secondary">Upload authorized vocal</button>
+            <button type="button" id="save-studio-draft" class="secondary">Save studio draft</button>
             <button type="button" id="cancel-talking-cartoon" class="secondary">Cancel talking cartoon</button>
             <button type="button" id="download-talking-cartoon" class="secondary">Download talking cartoon</button>
             <button type="button" id="download-original-soundtrack" class="secondary">Download soundtrack</button>
           </div>
-          <p class="hint">A talking cartoon uses original layered 2D art, timed mouth shapes, gestures, scene changes, and narration. Custom characters, backgrounds, and scene lines are optional. Leave the scene lines blank to keep the successful 15, 30, and 60 second default workflow. Movies, original scores, and music videos use the same local engine. None of these are photoreal image-to-video or photoreal lip sync. Use a 15, 30, or 60 second project. Narration voices stay commercially AMBER.</p>
+          <p class="hint">A talking cartoon uses original layered 2D art, timed mouth shapes, gestures, scene changes, and narration. Custom characters, backgrounds, and scene lines are optional. Leave the scene lines blank to keep the successful 15, 30, and 60 second default workflow. Movies, original scores, and music videos use the same local engine. None of these are photoreal image-to-video or photoreal lip sync. Talking cartoons use 15, 30, or 60 seconds. Movies, soundtracks, and music videos may also use 90 or 120 seconds. Narration and synthesized vocals stay commercially AMBER. Live microphone capture stays off.</p>
           <p id="talking-cartoon-status" class="hint" role="status" aria-live="polite">No talking cartoon started.</p>
           <video id="talking-cartoon-video" controls playsinline style="width:100%;max-width:360px;display:none;margin-top:8px;"></video>
           <audio id="original-soundtrack-audio" controls style="width:100%;max-width:360px;display:none;margin-top:8px;"></audio>
@@ -573,7 +608,7 @@
 
   <script src="/static/ux/sessionManager.js"></script>
   <script src="/static/nova-creative/auth-session-guard.js"></script>
-  <script src="/static/nova-creative/creative.js?v=studio-cartoon-recovery-20261225"></script>
+  <script src="/static/nova-creative/creative.js?v=studio-music-movie-20261225"></script>
 </body>
 </html>
 
