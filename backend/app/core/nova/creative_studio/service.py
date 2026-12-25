@@ -891,7 +891,9 @@ class CreativeStudioService(ShortDramaMixin):
             ),
             None,
         )
-        if current is not None and current.status == "CANCELLED":
+        if current is None:
+            return job
+        if current.status == "CANCELLED":
             job.status = current.status
             job.message = current.message
             job.result_asset_ids = list(current.result_asset_ids or [])
@@ -901,7 +903,7 @@ class CreativeStudioService(ShortDramaMixin):
         job.status = "RUNNING"
         job.message = f"[{pct}%] {message}"
         job.updated_at = _now()
-        return self.store.save_job(job)
+        return self.store.save_job(job, create=False)
 
 
     def _finish_job(self, job: GenerationJob, *, status: str, message: str, asset_ids: list[str], provider: str | None = None) -> GenerationJob:
@@ -913,7 +915,9 @@ class CreativeStudioService(ShortDramaMixin):
             ),
             None,
         )
-        if current is not None and current.status == "CANCELLED" and status != "CANCELLED":
+        if current is None:
+            return job
+        if current.status == "CANCELLED" and status != "CANCELLED":
             job.status = current.status
             job.message = current.message
             job.result_asset_ids = list(current.result_asset_ids or [])
@@ -924,7 +928,7 @@ class CreativeStudioService(ShortDramaMixin):
         job.result_asset_ids = asset_ids
         job.provider = provider
         job.updated_at = _now()
-        return self.store.save_job(job)
+        return self.store.save_job(job, create=False)
 
     def _save_text_asset(
         self,
@@ -4780,7 +4784,14 @@ class CreativeStudioService(ShortDramaMixin):
             metadata={**binding, "job_id": job.id},
         )
         job.result_asset_ids = [binding_asset.id]
-        self.store.save_job(job)
+        self.store.save_job(job, create=False)
+        current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job.id), None)
+        if current is None or current.status not in {"QUEUED", "RUNNING"}:
+            raise CreativeStudioError(
+                "PRESENTER_JOB_ACTIVE",
+                "A presenter job is already running on this project. Cancel it or wait for it to finish.",
+                http_status=409,
+            )
         blockers = []
         if footage is None or footage.kind != "video" or not footage.url:
             blockers.append(

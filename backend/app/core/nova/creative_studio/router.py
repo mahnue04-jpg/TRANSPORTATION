@@ -1125,6 +1125,9 @@ def _recover_presenter_jobs(service, owner_id: str, project_id: str) -> None:
                 continue
             if job.id in _presenter_workers:
                 continue
+            current = next((row for row in service.store.list_jobs(project_id, owner_id) if row.id == job.id), None)
+            if current is None or current.status not in {"QUEUED", "RUNNING"}:
+                continue
             service._finish_job(
                 job,
                 status="ERROR",

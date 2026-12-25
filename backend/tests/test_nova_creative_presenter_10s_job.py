@@ -591,6 +591,12 @@ def test_rejected_duplicate_presenter_job_is_removed(monkeypatch):
     remaining = [row for row in real_list(project["id"], "owner-10s") if row.kind == "presenter_commercial_10s"]
     assert [row.id for row in remaining] == [winner.id]
     assert remaining[0].status == "RUNNING"
+    loser = svc._start_job("owner-10s", project["id"], "presenter_commercial_10s")
+    svc.store.delete_job(loser.id, "owner-10s")
+    svc._finish_job(loser, status="ERROR", message="Presenter render was interrupted.", asset_ids=[], provider="local_presenter_renderer")
+    after = [row.id for row in real_list(project["id"], "owner-10s") if row.kind == "presenter_commercial_10s"]
+    assert loser.id not in after
+    assert winner.id in after
 
 
 def test_database_cancel_survives_a_stale_worker_session():

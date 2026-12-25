@@ -178,8 +178,10 @@ class CreativeStudioStore:
             return None
         return row
 
-    def save_job(self, row: GenerationJob) -> GenerationJob:
+    def save_job(self, row: GenerationJob, *, create: bool = True) -> GenerationJob:
         current = self.jobs.get(row.id)
+        if current is None and not create:
+            return row
         if current is not None and current.status == "CANCELLED" and row.status != "CANCELLED":
             return current
         self.jobs[row.id] = row
@@ -442,8 +444,10 @@ class DbCreativeStudioStore:
         )
         return self._brief_from_orm(orm) if orm else None
 
-    def save_job(self, row: GenerationJob) -> GenerationJob:
+    def save_job(self, row: GenerationJob, *, create: bool = True) -> GenerationJob:
         orm = self.db.get(NovaCreativeJob, row.id)
+        if orm is None and not create:
+            return row
         if orm is None:
             orm = NovaCreativeJob(id=row.id, owner_id=row.owner_id, project_id=row.project_id)
             self.db.add(orm)
@@ -485,8 +489,10 @@ class DbCreativeStudioStore:
             self.db.query(NovaCreativeJob)
             .execution_options(populate_existing=True)
             .filter(NovaCreativeJob.id == row.id)
-            .one()
+            .one_or_none()
         )
+        if fresh is None:
+            return row
         if updated == 0 and fresh.status == "CANCELLED" and row.status != "CANCELLED":
             return self._job_from_orm(fresh)
         return self._job_from_orm(fresh)

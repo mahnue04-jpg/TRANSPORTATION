@@ -2490,10 +2490,14 @@
   function restorePresenterJob(detail) {
     var jobs = (detail && detail.jobs) || [];
     var presenterJobs = jobs.filter(function (job) { return job && job.kind === "presenter_commercial_10s"; });
-    var latest = presenterJobs.find(function (job) { return job.status === "QUEUED" || job.status === "RUNNING"; }) || presenterJobs[0];
+    var activeJobs = presenterJobs.filter(function (job) { return job.status === "QUEUED" || job.status === "RUNNING"; });
+    activeJobs.sort(function (left, right) { return String(left.created_at || "").localeCompare(String(right.created_at || "")) || String(left.id || "").localeCompare(String(right.id || "")); });
+    var latest = activeJobs[0] || presenterJobs[0];
     var stored = null;
     try { stored = sessionStorage.getItem("novaPresenterJob:" + activeProjectId); } catch (err) { stored = null; }
-    if ((!latest || !latest.id) && stored) latest = { id: stored, status: "UNKNOWN", message: "Restored presenter job." };
+    if ((!latest || !latest.id) && stored && presenterJobs.some(function (job) { return job.id === stored; })) {
+      latest = presenterJobs.find(function (job) { return job.id === stored; });
+    }
     if (!latest || !latest.id) return;
     activePresenterJobId = latest.id;
     try { sessionStorage.setItem("novaPresenterJob:" + activeProjectId, latest.id); } catch (err) { /* ignore */ }
@@ -2532,6 +2536,15 @@
         }
       }
     } catch (err) {
+      if (String(err.message || "").indexOf("404") !== -1 || String(err.message || "").toLowerCase().indexOf("not found") !== -1) {
+        activePresenterJobId = null;
+        try { sessionStorage.removeItem("novaPresenterJob:" + activeProjectId); } catch (ignore) { /* ignore */ }
+        if (typeof refreshAssets === "function") {
+          presenterRestoreInFlight = false;
+          await refreshAssets();
+          return;
+        }
+      }
       var failed = $("presenter-job-status");
       if (failed) failed.textContent = err.message || "Presenter job could not be restored.";
     } finally {
