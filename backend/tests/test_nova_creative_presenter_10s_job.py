@@ -1062,6 +1062,46 @@ def test_unreadable_stream_count_fails_closed(tmp_path, monkeypatch):
         raise AssertionError("an unreadable longer stream must not lose to a shorter counted stream")
 
 
+def test_undecodable_secondary_stream_does_not_block_presenter(tmp_path, monkeypatch):
+    import subprocess
+
+    from app.core.nova.creative_studio import presenter_job_renderer as renderer
+
+    presenter = tmp_path / "presenter.mp4"
+    secondary = tmp_path / "secondary.mp4"
+    mixed = tmp_path / "mixed.mkv"
+    patched = tmp_path / "patched.mkv"
+    subprocess.run(
+        ["ffmpeg", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=10:duration=2", "-pix_fmt", "yuv420p", str(presenter)],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["ffmpeg", "-y", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=10:duration=1", "-c:v", "mpeg4", "-pix_fmt", "yuv420p", str(secondary)],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["ffmpeg", "-y", "-i", str(presenter), "-i", str(secondary), "-map", "0:v", "-map", "1:v", "-c", "copy", str(mixed)],
+        check=True,
+        capture_output=True,
+    )
+    raw = mixed.read_bytes()
+    assert b"V_MPEG4/ISO/ASP" in raw
+    patched.write_bytes(raw.replace(b"V_MPEG4/ISO/ASP", b"V_UNSUP/ISO/XXX", 1))
+    real_measure = renderer._measure_stream_frames
+
+    def missing_secondary_count(path, stream_index):
+        if stream_index == 1:
+            return None
+        return real_measure(path, stream_index)
+
+    monkeypatch.setattr(renderer, "_measure_stream_frames", missing_secondary_count)
+    assert renderer._stream_decodes(patched, 0) is True
+    assert renderer._stream_decodes(patched, 1) is False
+    assert renderer.primary_video_stream_index(patched) == 0
+
+
 def test_unset_musetalk_root_is_not_reported_as_installed(monkeypatch):
     from app.core.nova.creative_studio.presenter_job_renderer import lipsync_engine_status
 

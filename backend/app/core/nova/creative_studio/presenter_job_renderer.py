@@ -197,11 +197,16 @@ def primary_video_stream_index(path: Path) -> int:
     for area, index in candidates:
         count = _measure_stream_frames(path, index)
         if count is None:
-            raise PresenterRenderError(
-                "FOOTAGE_INVALID",
-                "Presenter footage frame counts could not be read.",
-            )
+            # An unreadable track cannot be the presenter. A decodable track with no count stays unsafe to skip.
+            if _stream_decodes(path, index):
+                raise PresenterRenderError(
+                    "FOOTAGE_INVALID",
+                    "Presenter footage frame counts could not be read.",
+                )
+            continue
         scored.append((count, area, index))
+    if not scored:
+        raise PresenterRenderError("FOOTAGE_INVALID", "Presenter footage frame counts could not be read.")
     scored.sort(reverse=True)
     return scored[0][2]
 
@@ -238,6 +243,28 @@ def _probe_stream_count(path: Path, stream_index: int, count_flag: str, entry: s
         return int((raw.strip().splitlines() or [""])[0])
     except ValueError:
         return None
+
+
+def _stream_decodes(path: Path, stream_index: int) -> bool:
+    result = subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-i",
+            str(path),
+            "-map",
+            f"0:{stream_index}",
+            "-frames:v",
+            "1",
+            "-f",
+            "null",
+            "-",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    return result.returncode == 0
 
 
 def probe_frame_timestamps(path: Path) -> list[float]:
