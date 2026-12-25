@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AMICOR Creative Studio · Isolated job interface</title>
+  <style>
+    :root {
+      --bg: #071018;
+      --panel: #0d1b24;
+      --text: #eef4f6;
+      --muted: #9eb0b8;
+      --accent: #1f7a4d;
+      --line: #1c3b4a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+      background:
+        radial-gradient(circle at top left, rgba(31,122,77,0.18), transparent 40%),
+        linear-gradient(180deg, #0a1620, var(--bg));
+      color: var(--text);
+    }
+    main { max-width: 920px; margin: 0 auto; padding: 28px 16px 64px; }
+    .brand { font-size: 42px; letter-spacing: 0.04em; margin: 0; font-weight: 800; }
+    .kicker { color: var(--muted); margin: 6px 0 24px; }
+    section {
+      background: rgba(13,27,36,0.92);
+      border: 1px solid rgba(255,255,255,0.06);
+      border-radius: 18px;
+      padding: 18px;
+      margin-bottom: 16px;
+    }
+    h2 { margin: 0 0 10px; font-size: 20px; }
+    p, label { color: var(--muted); line-height: 1.45; }
+    .products { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+    .products label {
+      display: flex; gap: 8px; align-items: center;
+      padding: 10px 12px; border-radius: 12px; background: #102430; color: var(--text);
+    }
+    textarea, input[type="text"] {
+      width: 100%; min-height: 120px; border-radius: 12px; border: 1px solid var(--line);
+      background: #102430; color: var(--text); padding: 12px; font: inherit;
+    }
+    input[type="text"] { min-height: 0; }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+    button, .cta {
+      border: 0; border-radius: 12px; padding: 12px 16px; font-weight: 700;
+      background: var(--accent); color: white; cursor: pointer; text-decoration: none;
+    }
+    button.secondary { background: var(--line); }
+    #progress {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      white-space: pre-wrap; background: #08131a; border-radius: 12px; padding: 12px;
+      min-height: 72px; color: #d5e6ec;
+    }
+    video { width: 100%; max-width: 420px; display: block; border-radius: 16px; background: #000; }
+    .row { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 16px; }
+    @media (max-width: 800px) { .row { grid-template-columns: 1fr; } .brand { font-size: 32px; } }
+    .note { font-size: 14px; }
+    .ok { color: #9be7b5; }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="note">Isolated customer-acceptance environment · Release STOP · No paid generation · No Cursor required</p>
+    <h1 class="brand">AMICOR</h1>
+    <p class="kicker">Creative Studio isolated job interface. Only existing-asset 30-second production is enabled. This is not general product readiness for 60s, drama, cartoon, or film.</p>
+    <section>
+      <h2>Job kind</h2>
+      <label for="job-kind">Capability</label>
+      <select id="job-kind">
+        <option value="existing_asset_commercial_30s">Existing-asset 30-second commercial</option>
+        <option value="commercial_60s">60-second commercial (held)</option>
+        <option value="drama">Drama (not enabled)</option>
+        <option value="cartoon">Cartoon (not enabled)</option>
+        <option value="film">Film (not enabled)</option>
+      </select>
+    </section>
+
+    <section>
+      <h2>1. Select products</h2>
+      <div class="products" id="products">
+        <label><input type="checkbox" value="personal" checked> VoiceLedger Pro Personal</label>
+        <label><input type="checkbox" value="business" checked> VoiceLedger Pro Business</label>
+        <label><input type="checkbox" value="growth" checked> Growth Agent</label>
+        <label><input type="checkbox" value="operations" checked> Operations Agent</label>
+        <label><input type="checkbox" value="work" checked> Work &amp; Revenue</label>
+        <label><input type="checkbox" value="studio" checked> Creative Studio</label>
+      </div>
+    </section>
+
+    <section>
+      <h2>2. Enter script</h2>
+      <p class="note">One caption line per row. Use spoken pronunciations on the Spoken lines if needed.</p>
+      <label for="script">Caption script</label>
+      <textarea id="script">Meet AMICOR.
+VoiceLedger Pro Personal tracks income, expenses, and mileage.
+VoiceLedger Pro Business manages company finances and tax reserves.
+Growth Agent plans your marketing.
+Operations Agent prepares tasks for your review.
+Work & Revenue tracks business opportunities.
+Creative Studio plans your productions.
+Explore AMICOR at getamicor.com.</textarea>
+      <label for="spoken">Spoken lines (optional, parallel to captions)</label>
+      <textarea id="spoken">Meet AH-mih-kor.
+VoiceLedger Pro Personal tracks income, expenses, and mileage.
+VoiceLedger Pro Business manages company finances and tax reserves.
+Growth Agent plans your marketing.
+Operations Agent prepares tasks for your review.
+Work and Revenue tracks business opportunities.
+Creative Studio plans your productions.
+Explore AH-mih-kor at get AH-mih-kor dot com.</textarea>
+      <label for="cta">Website CTA</label>
+      <input id="cta" type="text" value="https://getamicor.com">
+      <div class="actions">
+        <button id="submit" type="button">Request 30-second commercial</button>
+        <button id="cancel" class="secondary" type="button">Cancel job</button>
+        <button id="revision" class="secondary" type="button">Load different script sample</button>
+      </div>
+    </section>
+
+    <section class="row">
+      <div>
+        <h2>3. Production progress</h2>
+        <div id="progress">Waiting for a customer order.</div>
+        <p class="note" id="wait">Customer wait: —</p>
+      </div>
+      <div>
+        <h2>4. Playable delivery</h2>
+        <video id="player" controls playsinline preload="metadata"></video>
+        <div class="actions">
+          <a class="cta" id="explore" href="https://getamicor.com" target="_blank" rel="noopener noreferrer">Explore AMICOR Products</a>
+        </div>
+        <p class="note" id="delivery">No commercial delivered yet.</p>
+      </div>
+    </section>
+  </main>
+  <script>
+    const names = ["intro","personal","business","growth","operations","work","studio","close"];
+    const starts = [0.12,1.42,5.72,10.64,13.52,17.42,20.78,24.12];
+    const progressEl = document.getElementById("progress");
+    const waitEl = document.getElementById("wait");
+    const player = document.getElementById("player");
+    const delivery = document.getElementById("delivery");
+    const explore = document.getElementById("explore");
+    let submittedAt = null;
+    let lastProgressAt = 0;
+    let currentOrderId = null;
+    let progressSeq = 0;
+    const isReviewPage = location.pathname.endsWith("customer-review.html");
+    const progressMarks = [];
+
+    function safeHttps(url) {
+      try {
+        const parsed = new URL(url);
+        return parsed.protocol === "https:" ? parsed.href : "https://getamicor.com";
+      } catch (error) {
+        return "https://getamicor.com";
+      }
+    }
+
+    function selectedProducts() {
+      return Array.from(document.querySelectorAll("#products input:checked")).map((el) => el.value);
+    }
+    function captionLines() {
+      return document.getElementById("script").value.split("\n").map((s) => s.trim()).filter(Boolean);
+    }
+    function linesFromTextareas() {
+      const captions = captionLines();
+      if (captions.length > 8) {
+        throw new Error("30-second orders support at most 8 caption lines.");
+      }
+      const spoken = document.getElementById("spoken").value.split("\n").map((s) => s.trim()).filter(Boolean);
+      return captions.map((text, index) => ({
+        name: names[index],
+        start: starts[index],
+        text,
+        spoken: spoken[index] || text,
+      }));
+    }
+    function rememberOrder(orderId) {
+      currentOrderId = orderId || null;
+      if (currentOrderId) sessionStorage.setItem("crystal30OrderId", currentOrderId);
+      else sessionStorage.removeItem("crystal30OrderId");
+    }
+    async function refreshProgress() {
+      const seq = ++progressSeq;
+      try {
+        const endpoint = currentOrderId
+          ? ("/api/jobs/" + currentOrderId)
+          : (isReviewPage ? "/api/jobs/latest" : "/api/capabilities");
+        const response = await fetch(endpoint, { cache: "no-store" });
+        if (!response.ok) return;
+        const state = await response.json();
+        if (seq !== progressSeq) return;
+        if (!currentOrderId && !isReviewPage) {
+          progressEl.textContent = JSON.stringify(state, null, 2);
+          return;
+        }
+        const now = Date.now();
+        if (!lastProgressAt || now - lastProgressAt >= 14000) {
+          progressMarks.push({ at_ms: now, state });
+          lastProgressAt = now;
+        }
+        const progress = state.progress || {};
+        const status = state.status || state.job?.status;
+        const terminal = status === "complete" || status === "failed" || status === "cancelled";
+        let elapsed;
+        if (terminal) {
+          let recorded = state.elapsed_seconds;
+          if (recorded == null && state.started_unix) {
+            const ended = Number(state.updated_unix || state.started_unix);
+            recorded = Math.max(0, ended - Number(state.started_unix));
+          }
+          elapsed = Number(recorded ?? 0).toFixed(1);
+        } else {
+          if (!submittedAt && state.started_unix) submittedAt = Number(state.started_unix) * 1000;
+          elapsed = submittedAt ? ((now - submittedAt) / 1000).toFixed(1) : Number(state.elapsed_seconds || progress.elapsed_seconds || 0).toFixed(1);
+        }
+        progressEl.textContent = JSON.stringify({
+          status: state.status || state.job?.status,
+          stage: state.stage || progress.stage || state.status,
+          percent: state.percent ?? progress.percent,
+          message: state.message || state.job?.error || "Working",
+          elapsed_seconds: state.elapsed_seconds || progress.elapsed_seconds,
+          customer_wait_seconds: Number(elapsed),
+        }, null, 2);
+        waitEl.textContent = `Customer wait: ${elapsed}s`;
+        const job = state.job_id ? state : (state.job || {});
+        const reviewLatest = isReviewPage && !currentOrderId;
+        const jobKey = job.job_id || job.order_id;
+        const trackingThisJob = reviewLatest || (currentOrderId && (currentOrderId === job.job_id || currentOrderId === job.order_id));
+        if (trackingThisJob && (job.status === "queued" || job.status === "running")) {
+          if (player.getAttribute("data-order") && player.getAttribute("data-order") !== (job.job_id || job.order_id)) {
+            player.removeAttribute("src");
+            player.removeAttribute("data-order");
+            delivery.classList.remove("ok");
+            delivery.textContent = "Production in progress.";
+          }
+        }
+        // A submitted order is shown only when the job id matches. The review
+        // page may show the latest completed or failed job only when this tab
+        // has not submitted an order of its own.
+        const activeOrderId = currentOrderId || (reviewLatest ? jobKey : null);
+        if (currentOrderId && job.job_id && job.job_id !== currentOrderId && (job.status === "complete" || job.status === "failed")) {
+          player.removeAttribute("src");
+          player.removeAttribute("data-order");
+          delivery.classList.remove("ok");
+          delivery.textContent = job.status === "complete"
+            ? "A later order finished. This earlier delivery is no longer the latest commercial."
+            : (job.error || "A later order failed.");
+        } else if (activeOrderId && (job.job_id === activeOrderId || job.order_id === activeOrderId) && job.status === "complete") {
+          const videoUrl = (job.video_url || "/crystal-product-commercial-30s.mp4") + "?order=" + activeOrderId;
+          if (player.getAttribute("data-order") !== activeOrderId) {
+            player.src = videoUrl;
+            player.setAttribute("data-order", activeOrderId);
+          }
+          delivery.textContent = `Playable commercial ready. SHA-256 ${job.commercial_sha256 || "(see deliver folder)"}.`;
+          delivery.classList.add("ok");
+          explore.href = safeHttps(job.cta_url || "https://getamicor.com");
+          window.__acceptanceProgressMarks = progressMarks;
+        }
+        if (activeOrderId && (job.job_id === activeOrderId || job.order_id === activeOrderId) && job.status === "failed") {
+          delivery.textContent = job.error || "Production failed.";
+          delivery.classList.remove("ok");
+        }
+        if (activeOrderId && (job.job_id === activeOrderId || job.order_id === activeOrderId) && job.status === "cancelled") {
+          player.removeAttribute("src");
+          player.removeAttribute("data-order");
+          delivery.textContent = "Job cancelled.";
+          delivery.classList.remove("ok");
+        }
+      } catch (error) {
+        progressEl.textContent = String(error);
+      }
+    }
+    async function submitOrder(payload) {
+      submittedAt = Date.now();
+      lastProgressAt = 0;
+      progressMarks.length = 0;
+      const response = await fetch("/api/jobs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const body = await response.json();
+      if (!response.ok) {
+        if (response.status !== 409) rememberOrder(null);
+        progressEl.textContent = JSON.stringify(body, null, 2);
+        return;
+      }
+      rememberOrder(body.job_id);
+      delivery.classList.remove("ok");
+      delivery.textContent = "Production started in the isolated runner.";
+      player.removeAttribute("src");
+      player.removeAttribute("data-order");
+      progressEl.textContent = JSON.stringify(body, null, 2);
+    }
+    document.getElementById("submit").addEventListener("click", () => {
+      try {
+        submitOrder({
+          job_kind: document.getElementById("job-kind").value,
+          duration_seconds: 30,
+          character_id: "crystal",
+          asset_pack: "crystal-existing-footage",
+          products: selectedProducts(),
+          lines: linesFromTextareas(),
+          cta_url: safeHttps(document.getElementById("cta").value.trim() || "https://getamicor.com"),
+          paid_generation: false,
+        });
+      } catch (error) {
+        progressEl.textContent = String(error);
+      }
+    });
+    document.getElementById("cancel").addEventListener("click", async () => {
+      if (!currentOrderId) return;
+      const response = await fetch("/api/jobs/" + currentOrderId + "/cancel", { method: "POST" });
+      progressEl.textContent = JSON.stringify(await response.json(), null, 2);
+    });
+    rememberOrder(sessionStorage.getItem("crystal30OrderId"));
+    document.getElementById("revision").addEventListener("click", () => {
+      document.querySelectorAll("#products input").forEach((el) => {
+        el.checked = ["personal", "growth", "studio"].includes(el.value);
+      });
+      document.getElementById("script").value = [
+        "Meet AMICOR.",
+        "VoiceLedger Pro Personal keeps your books clear.",
+        "Growth Agent shapes your next campaign.",
+        "Creative Studio builds your customer videos.",
+        "Explore AMICOR at getamicor.com.",
+        "Start with the products you already use.",
+        "Keep production local and accountable.",
+        "Visit getamicor.com today.",
+      ].join("\n");
+      document.getElementById("spoken").value = [
+        "Meet AH-mih-kor.",
+        "VoiceLedger Pro Personal keeps your books clear.",
+        "Growth Agent shapes your next campaign.",
+        "Creative Studio builds your customer videos.",
+        "Explore AH-mih-kor at get AH-mih-kor dot com.",
+        "Start with the products you already use.",
+        "Keep production local and accountable.",
+        "Visit get AH-mih-kor dot com today.",
+      ].join("\n");
+    });
+    refreshProgress();
+    setInterval(refreshProgress, 15000);
+  </script>
+</body>
+</html>
