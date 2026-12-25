@@ -381,6 +381,14 @@
           <p id="presenter-still-status" class="hint" role="status" aria-live="polite">No still image uploaded.</p>
           <img id="presenter-still-preview" alt="Uploaded still preview" style="width:100%;max-width:360px;display:none;margin-top:8px;" />
           <video id="presenter-still-video" controls playsinline style="width:100%;max-width:360px;display:none;margin-top:8px;"></video>
+          <div class="actions wrap">
+            <button type="button" id="start-talking-cartoon">Make talking cartoon</button>
+            <button type="button" id="cancel-talking-cartoon" class="secondary">Cancel talking cartoon</button>
+            <button type="button" id="download-talking-cartoon" class="secondary">Download talking cartoon</button>
+          </div>
+          <p class="hint">A talking cartoon uses original layered 2D art, timed mouth shapes, gestures, scene changes, and narration. It is not photoreal image-to-video and not photoreal lip sync. Use a 15, 30, or 60 second project.</p>
+          <p id="talking-cartoon-status" class="hint" role="status" aria-live="polite">No talking cartoon started.</p>
+          <video id="talking-cartoon-video" controls playsinline style="width:100%;max-width:360px;display:none;margin-top:8px;"></video>
           <video id="presenter-job-preview" controls playsinline style="width:100%;max-width:360px;display:none;margin-top:8px;"></video>
           <label>Background
             <select id="presenter-job-background">
@@ -469,7 +477,7 @@
 
   <script src="/static/ux/sessionManager.js"></script>
   <script src="/static/nova-creative/auth-session-guard.js"></script>
-  <script src="/static/nova-creative/creative.js?v=studio-still-finish-20261225"></script>
+  <script src="/static/nova-creative/creative.js?v=studio-talking-cartoon-20261225"></script>
 </body>
 </html>
 

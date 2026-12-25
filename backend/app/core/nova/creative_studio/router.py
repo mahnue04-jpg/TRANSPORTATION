@@ -1359,6 +1359,58 @@ def _run_still_image_video_background(owner_id: str, project_id: str, job_id: st
         db.close()
 
 
+@router.post("/projects/{project_id}/talking-cartoon")
+def start_talking_cartoon(
+    project_id: str,
+    tasks: BackgroundTasks,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Start a 2D talking cartoon. This is not photoreal image-to-video."""
+    _require_owner(user)
+    try:
+        started = get_service(db).start_talking_cartoon_job(user.user_id, project_id)
+        job = started.get("job") or {}
+        if job.get("id"):
+            tasks.add_task(_run_talking_cartoon_background, user.user_id, project_id, str(job["id"]))
+        return started
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+def _run_talking_cartoon_background(owner_id: str, project_id: str, job_id: str) -> None:
+    db = SessionLocal()
+    failed = False
+    try:
+        get_service(db).run_talking_cartoon_job(owner_id, project_id, job_id)
+    except Exception:
+        failed = True
+        try:
+            db.rollback()
+        except Exception:
+            logger.exception("Talking cartoon rollback failed: job=%s", job_id)
+    finally:
+        db.close()
+    if not failed:
+        return
+    db = SessionLocal()
+    try:
+        service = get_service(db)
+        job = next((row for row in service.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
+        if job is not None and job.status in {"QUEUED", "RUNNING"}:
+            service._finish_job(
+                job,
+                status="ERROR",
+                message="Talking cartoon failed before it finished.",
+                asset_ids=list(job.result_asset_ids or []),
+            )
+    except Exception:
+        logger.exception("Talking cartoon job could not be marked failed: job=%s", job_id)
+    finally:
+        db.close()
+
+
 @router.post("/projects/{project_id}/presenter/commercial-jobs")
 def start_presenter_commercial_job(
     project_id: str,

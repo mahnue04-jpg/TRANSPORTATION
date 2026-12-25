@@ -1355,6 +1355,84 @@ def test_still_encoder_failure_marks_the_job_error(monkeypatch, tmp_path):
     assert list(tmp_path.glob("*-still.mp4")) == []
 
 
+def test_still_preview_guards_against_stale_writes_and_false_failure():
+    from pathlib import Path
+
+    js = (Path(__file__).resolve().parents[1] / "static/nova-creative/creative.js").read_text(encoding="utf-8")
+    assert "async function showProtectedMedia(element, assetUrl, stillCurrent)" in js
+    assert "if (stillCurrent && !stillCurrent()) return false;" in js
+    assert "previewFailed = true;" in js
+    assert "Still-image video finished, but the preview could not be loaded." in js
+    assert 'current.status === "CANCELLED"' in js
+    assert "The earlier still job was cancelled." in js
+    assert "The earlier still job finished." in js
+    assert "This still has no video of its own yet." in js
+
+
+def _tone_wav(path, seconds: float) -> None:
+    import math
+    import struct
+    import wave
+
+    rate = 24000
+    with wave.open(str(path), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(rate)
+        frames = bytearray()
+        for index in range(int(rate * seconds)):
+            sample = int(8000 * math.sin(2 * math.pi * 220 * index / rate))
+            frames.extend(struct.pack("<h", sample))
+        handle.writeframes(frames)
+
+
+def test_talking_cartoon_renders_distinct_scenes_and_stays_isolated(monkeypatch, tmp_path):
+    from app.core.nova.creative_studio.talking_cartoon import render_talking_cartoon, scene_plan, viseme_for_token
+
+    assert viseme_for_token("scene") == "open"
+    assert viseme_for_token("please") == "closed"
+    plan = scene_plan(15)
+    assert len(plan) == 3
+    assert len({row["background"] for row in plan}) == 3
+    wav = tmp_path / "tone.wav"
+    _tone_wav(wav, 2.0)
+    output = tmp_path / "cartoon.mp4"
+    rendered = render_talking_cartoon(output=output, duration_seconds=15, narration_wav=wav)
+    assert rendered["generation_class"] == "talking_cartoon_2d"
+    assert rendered["photoreal_image_to_video"] is False
+    assert rendered["scene_count"] == 3
+    assert output.is_file()
+    import subprocess
+
+    probe = subprocess.check_output(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(output)],
+        text=True,
+    )
+    assert abs(float(probe.strip()) - 15.0) < 0.4
+
+    monkeypatch.setattr(
+        "app.core.nova.creative_studio.providers._creative_media_root_and_prefix",
+        lambda: (tmp_path / "media", "/media/nova-creative"),
+    )
+    (tmp_path / "media").mkdir()
+    svc = _service()
+    project = svc.create_project(
+        "owner-cartoon",
+        {"title": "Cartoon", "project_type": "promo_video", "platform": "YouTube", "duration_target": 15},
+    )
+    started = svc.start_talking_cartoon_job("owner-cartoon", project["id"])
+    assert started["job"]["kind"] == "talking_cartoon"
+    other = svc.create_project("owner-other-cartoon", {"title": "Other", "project_type": "promo_video", "duration_target": 15})
+    try:
+        svc.get_generation_job("owner-other-cartoon", other["id"], started["job"]["id"])
+    except Exception as exc:
+        assert "not found" in str(exc).lower() or "NOT_FOUND" in str(exc)
+    else:
+        raise AssertionError("another owner must not read this cartoon job")
+    cancelled = svc.cancel_generation_job("owner-cartoon", project["id"], started["job"]["id"])
+    assert cancelled["job"]["status"] == "CANCELLED"
+
+
 def test_unset_musetalk_root_is_not_reported_as_installed(monkeypatch):
     from app.core.nova.creative_studio.presenter_job_renderer import lipsync_engine_status
 

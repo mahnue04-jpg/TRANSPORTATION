@@ -4932,6 +4932,146 @@ class CreativeStudioService(ShortDramaMixin):
             rendered.kill()
             rendered.wait(timeout=5)
 
+    def start_talking_cartoon_job(self, owner_id: str, project_id: str) -> dict[str, Any]:
+        """Queue a 2D talking cartoon. This is not photoreal image-to-video."""
+        project = self._project_or_404(owner_id, project_id)
+        duration = int(project.duration_target or 0)
+        if duration not in {15, 30, 60}:
+            raise CreativeStudioError(
+                "DURATION_INVALID",
+                "A talking cartoon requires a 15, 30, or 60 second project.",
+                http_status=422,
+            )
+        with _PRESENTER_START_LOCK:
+            active = next(
+                (
+                    row
+                    for row in self.store.list_jobs(project_id, owner_id)
+                    if row.kind == "talking_cartoon" and row.status in {"QUEUED", "RUNNING"}
+                ),
+                None,
+            )
+            if active is not None:
+                raise CreativeStudioError(
+                    "CARTOON_JOB_ACTIVE",
+                    "A talking cartoon is already running on this project. Cancel it or wait for it to finish.",
+                    http_status=409,
+                )
+            job = self._start_job(owner_id, project_id, "talking_cartoon")
+        binding = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="presenter_job_binding",
+            title="Talking cartoon binding",
+            content="",
+            status="GENERATED",
+            metadata={
+                "job_id": job.id,
+                "duration_seconds": duration,
+                "generation_class": "talking_cartoon_2d",
+                "photoreal_image_to_video": False,
+            },
+        )
+        job.result_asset_ids = [binding.id]
+        self.store.save_job(job)
+        self._progress_job(job, progress=0.05, message="Talking cartoon queued. This is 2D cartoon animation, not photoreal image-to-video.")
+        return {"job": job.as_dict(), "duration_seconds": duration}
+
+    def run_talking_cartoon_job(self, owner_id: str, project_id: str, job_id: str) -> dict[str, Any]:
+        from app.core.nova.creative_studio.providers import _creative_media_root_and_prefix
+        from app.core.nova.creative_studio.talking_cartoon import (
+            TalkingCartoonError,
+            render_talking_cartoon,
+            scene_plan,
+            synthesize_cartoon_narration,
+        )
+        from app.core.nova.creative_studio.walking_presenter import probe_duration_seconds
+
+        job = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
+        if job is None or job.kind != "talking_cartoon":
+            raise CreativeStudioError("NOT_FOUND", "Talking cartoon job not found", http_status=404)
+        if job.status == "CANCELLED":
+            return self.get_generation_job(owner_id, project_id, job_id)
+        binding = next(
+            (
+                row
+                for row in self.store.list_assets(project_id, owner_id)
+                if row.kind == "presenter_job_binding" and (row.metadata or {}).get("job_id") == job_id
+            ),
+            None,
+        )
+        if binding is None:
+            self._finish_job(job, status="ERROR", message="Talking cartoon binding is missing.", asset_ids=[])
+            return self.get_generation_job(owner_id, project_id, job_id)
+        duration = int((binding.metadata or {}).get("duration_seconds") or 15)
+        root, prefix = _creative_media_root_and_prefix()
+        root.mkdir(parents=True, exist_ok=True)
+        script = " ".join(scene["script"] for scene in scene_plan(duration))
+        narration_mp3 = root / f"{owner_id}-{project_id}-{job_id}-cartoon.mp3"
+        output = root / f"{owner_id}-{project_id}-{job_id}-cartoon.mp4"
+        try:
+            self._progress_job(job, progress=0.15, message="Synthesizing cartoon narration. No paid provider is used.")
+            narration = synthesize_cartoon_narration(script, narration_mp3)
+            spoken = probe_duration_seconds(Path(narration["wav_path"]))
+            if spoken > duration + 0.35:
+                raise TalkingCartoonError("NARRATION_TOO_LONG", "Cartoon narration is longer than the project duration.")
+            self._progress_job(job, progress=0.35, message="Drawing layered cartoon scenes and timed mouth shapes.")
+
+            def cancelled() -> bool:
+                current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
+                return current is not None and current.status == "CANCELLED"
+
+            rendered = render_talking_cartoon(
+                output=output,
+                duration_seconds=duration,
+                narration_wav=Path(narration["wav_path"]),
+                cancel_check=cancelled,
+            )
+        except TalkingCartoonError as exc:
+            output.unlink(missing_ok=True)
+            current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
+            if exc.code == "CANCELLED" or (current is not None and current.status == "CANCELLED"):
+                return self.get_generation_job(owner_id, project_id, job_id)
+            self._finish_job(job, status="ERROR", message=exc.message, asset_ids=[binding.id])
+            return self.get_generation_job(owner_id, project_id, job_id)
+        current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
+        if current is not None and current.status == "CANCELLED":
+            output.unlink(missing_ok=True)
+            return self.get_generation_job(owner_id, project_id, job_id)
+        asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="video",
+            title="Talking cartoon",
+            content=script,
+            status="GENERATED",
+            url=f"{prefix}/{output.name}",
+            metadata={
+                "job_id": job_id,
+                "duration_seconds": duration,
+                "generation_class": "talking_cartoon_2d",
+                "photoreal_image_to_video": False,
+                "photoreal_lip_sync": False,
+                "cartoon_viseme_animation": True,
+                "scene_count": rendered["scene_count"],
+                "visemes_used": rendered["visemes_used"],
+                "preview_only": True,
+                "paid_provider_charges": False,
+                "narration": narration,
+            },
+        )
+        finished = self._finish_job(
+            job,
+            status="GENERATED",
+            message="Talking cartoon ready. Layered 2D animation with timed mouth shapes. Not photoreal image-to-video.",
+            asset_ids=[binding.id, asset.id],
+            provider="nova_talking_cartoon",
+        )
+        if finished.status == "CANCELLED":
+            self.store.delete_assets_by_ids(project_id, owner_id, {asset.id})
+            output.unlink(missing_ok=True)
+        return self.get_generation_job(owner_id, project_id, job_id)
+
     def start_presenter_commercial_job(
         self,
         owner_id: str,
@@ -5259,10 +5399,10 @@ class CreativeStudioService(ShortDramaMixin):
         job = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
         if job is None:
             raise CreativeStudioError("NOT_FOUND", "Job not found", http_status=404)
-        if job.kind not in {"presenter_commercial_10s", "still_image_animation"}:
+        if job.kind not in {"presenter_commercial_10s", "still_image_animation", "talking_cartoon"}:
             raise CreativeStudioError(
                 "CANCEL_UNSUPPORTED",
-                "Only a 10 second presenter job or a still-image video job can be cancelled from this control.",
+                "Only a 10 second presenter job, a still-image video job, or a talking cartoon job can be cancelled from this control.",
                 http_status=422,
             )
         if job.status in {"QUEUED", "RUNNING"}:
@@ -5297,6 +5437,7 @@ class CreativeStudioService(ShortDramaMixin):
             "nova_walking_commercial",
             "nova_ffmpeg_fallback",
             "nova_still_hold",
+            "nova_talking_cartoon",
         }:
             lip_sync = False
             paid = False
