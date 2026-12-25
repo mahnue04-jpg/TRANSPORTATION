@@ -2506,8 +2506,13 @@
     if (typeof restorePresenterJobMedia === "function") restorePresenterJobMedia(latest);
   }
   var presenterRestoreInFlight = false;
+  var presenterRestoreQueued = null;
   async function restorePresenterJobMedia(job) {
-    if (!activeProjectId || !job || !job.id || presenterRestoreInFlight) return;
+    if (!activeProjectId || !job || !job.id) return;
+    if (presenterRestoreInFlight) {
+      presenterRestoreQueued = job;
+      return;
+    }
     var projectId = activeProjectId;
     var jobId = job.id;
     presenterRestoreInFlight = true;
@@ -2535,8 +2540,10 @@
         if (currentToken) headers.Authorization = "Bearer " + currentToken;
         var previewRes = await fetch(previewUrl, { method: "GET", headers: headers });
         if (previewRes.ok) {
+          var previewBlob = await previewRes.blob();
+          if (activeProjectId !== projectId || activePresenterJobId !== jobId) return;
           preview.style.display = "block";
-          preview.src = URL.createObjectURL(await previewRes.blob());
+          preview.src = URL.createObjectURL(previewBlob);
         }
       }
     } catch (err) {
@@ -2546,8 +2553,7 @@
         try { sessionStorage.removeItem("novaPresenterJob:" + projectId); } catch (ignore) { /* ignore */ }
         try {
           var detail = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId));
-          presenterRestoreInFlight = false;
-          if (activeProjectId === projectId && typeof restorePresenterJob === "function") restorePresenterJob(detail);
+          if (activeProjectId === projectId) presenterRestoreQueued = detail;
         } catch (reloadErr) {
           var failedReload = $("presenter-job-status");
           if (failedReload) failedReload.textContent = reloadErr.message || "Presenter job could not be restored.";
@@ -2559,6 +2565,10 @@
       if (failed) failed.textContent = err.message || "Presenter job could not be restored.";
     } finally {
       presenterRestoreInFlight = false;
+      var queued = presenterRestoreQueued;
+      presenterRestoreQueued = null;
+      if (queued && queued.jobs && typeof restorePresenterJob === "function") restorePresenterJob(queued);
+      else if (queued && queued.id) restorePresenterJobMedia(queued);
     }
   }
   function fillPresenterFootageOptions(assets) {

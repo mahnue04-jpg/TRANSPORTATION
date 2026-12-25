@@ -488,6 +488,25 @@ def test_interrupted_presenter_job_is_marked_error():
     assert recovered["media_generated"] is False
 
 
+def test_presenter_job_updated_within_extraction_window_is_not_interrupted():
+    from datetime import datetime, timedelta, timezone
+
+    from app.core.nova.creative_studio.router import _recover_presenter_jobs
+
+    svc = _service()
+    project = svc.create_project(
+        "owner-10s",
+        {"title": "Presenter", "project_type": "promo_video", "duration_target": 10},
+    )
+    job = svc._start_job("owner-10s", project["id"], "presenter_commercial_10s")
+    current = next(row for row in svc.store.list_jobs(project["id"], "owner-10s") if row.id == job.id)
+    current.updated_at = (datetime.now(timezone.utc) - timedelta(seconds=60)).isoformat()
+    svc.store.save_job(current, create=False)
+    _recover_presenter_jobs(svc, "owner-10s", project["id"])
+    still = svc.get_generation_job("owner-10s", project["id"], job.id)
+    assert still["job"]["status"] == "RUNNING"
+
+
 def test_recent_presenter_job_is_not_marked_interrupted():
     from app.core.nova.creative_studio.router import _recover_presenter_jobs
 

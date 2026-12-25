@@ -1125,7 +1125,7 @@ def _presenter_job_is_recent(job) -> bool:
         return False
     if stamp.tzinfo is None:
         stamp = stamp.replace(tzinfo=timezone.utc)
-    return (datetime.now(timezone.utc) - stamp).total_seconds() < 30
+    return (datetime.now(timezone.utc) - stamp).total_seconds() < 90
 
 
 def _recover_presenter_jobs(service, owner_id: str, project_id: str) -> None:
@@ -1148,12 +1148,39 @@ def _recover_presenter_jobs(service, owner_id: str, project_id: str) -> None:
             )
 
 
+def _heartbeat_presenter_job(owner_id: str, project_id: str, job_id: str, stop: threading.Event) -> None:
+    while not stop.wait(10):
+        db = None
+        try:
+            db = SessionLocal()
+            service = get_service(db)
+            job = next((row for row in service.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
+            if job is None or job.status not in {"QUEUED", "RUNNING"}:
+                return
+            job.updated_at = datetime.now(timezone.utc).isoformat()
+            service.store.save_job(job, create=False)
+        except Exception:
+            logger.exception("Presenter job heartbeat failed: job=%s", job_id)
+        finally:
+            if db is not None:
+                db.close()
+
+
 def _run_presenter_job_background(owner_id: str, project_id: str, job_id: str) -> None:
     db = None
-    _presenter_capacity.acquire()
+    stop = threading.Event()
+    acquired = False
     with _presenter_lock:
         _presenter_workers.add(job_id)
+    heartbeat = threading.Thread(
+        target=_heartbeat_presenter_job,
+        args=(owner_id, project_id, job_id, stop),
+        daemon=True,
+    )
+    heartbeat.start()
     try:
+        _presenter_capacity.acquire()
+        acquired = True
         db = SessionLocal()
         get_service(db).execute_presenter_commercial_job(owner_id, project_id, job_id)
     except Exception as exc:
@@ -1174,11 +1201,13 @@ def _run_presenter_job_background(owner_id: str, project_id: str, job_id: str) -
             except Exception:
                 logger.exception("Presenter job error status could not be saved: job=%s", job_id)
     finally:
+        stop.set()
         if db is not None:
             db.close()
         with _presenter_lock:
             _presenter_workers.discard(job_id)
-        _presenter_capacity.release()
+        if acquired:
+            _presenter_capacity.release()
 
 
 class PresenterFootageRegisterIn(BaseModel):

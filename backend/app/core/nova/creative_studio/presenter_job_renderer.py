@@ -181,12 +181,22 @@ def _source_time(frame_index: int, footage_duration: float, *, crystal_timeline:
     return min(face_start + (face_moment / face_window) * face_span, last)
 
 
-def _extract_source_frames(footage: Path, dest_dir: Path) -> list[Path]:
+def _extract_source_frames(
+    footage: Path,
+    dest_dir: Path,
+    *,
+    progress: ProgressFn | None = None,
+    cancelled: CancelFn | None = None,
+) -> list[Path]:
     dest_dir.mkdir(parents=True, exist_ok=True)
     footage_duration = probe_footage_duration(footage)
     crystal_timeline = sha256_file(footage) == CRYSTAL_MOTION_SHA256
     frames: list[Path] = []
     for index in range(FRAME_COUNT):
+        if cancelled and cancelled():
+            raise PresenterRenderError("CANCELLED", "Presenter job was cancelled.")
+        if progress and index % 12 == 0:
+            progress(0.12 + 0.03 * (index / FRAME_COUNT), f"Extracting presenter frame {index + 1} of {FRAME_COUNT}.")
         out = dest_dir / f"src-{index:04d}.png"
         stamp = _source_time(index, footage_duration, crystal_timeline=crystal_timeline)
         subprocess.run(
@@ -410,7 +420,7 @@ def render_presenter_job(
     lap = time.perf_counter()
 
     report(0.12, "Extracting walking and facing presenter frames.")
-    source_frames = _extract_source_frames(footage_path, job_dir / "source")
+    source_frames = _extract_source_frames(footage_path, job_dir / "source", progress=progress, cancelled=cancelled)
     lap = mark("extract", lap)
 
     try:

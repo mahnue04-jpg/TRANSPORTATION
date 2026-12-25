@@ -4872,7 +4872,7 @@ class CreativeStudioService(ShortDramaMixin):
         job = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
         if job is None:
             raise CreativeStudioError("NOT_FOUND", "Job not found", http_status=404)
-        if job.status == "CANCELLED":
+        if job.status not in {"QUEUED", "RUNNING"}:
             return self.get_generation_job(owner_id, project_id, job_id)
         binding_asset = None
         assets = {row.id: row for row in self.store.list_assets(project_id, owner_id)}
@@ -4917,7 +4917,7 @@ class CreativeStudioService(ShortDramaMixin):
 
         def cancelled() -> bool:
             current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job.id), job)
-            return current.status == "CANCELLED"
+            return current.status not in {"QUEUED", "RUNNING"}
 
         try:
             summary = render_presenter_job(
