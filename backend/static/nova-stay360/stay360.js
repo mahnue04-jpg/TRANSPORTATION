@@ -4,6 +4,7 @@
   var strings = {};
   var locale = window.localStorage.getItem("stay360.locale") || "en";
   var viewGeneration = 0;
+  var checkInAttempt = 0;
 
   function text(key) {
     return strings[key] || key;
@@ -289,6 +290,7 @@
   });
   document.getElementById("clear-token").addEventListener("click", function () {
     viewGeneration += 1;
+    checkInAttempt += 1;
     window.sessionStorage.removeItem("stay360.token");
     document.getElementById("token").value = "";
     clearOperationalView();
@@ -351,13 +353,15 @@
     event.preventDefault();
     rememberToken();
     var started = viewGeneration;
+    checkInAttempt += 1;
+    var attempt = checkInAttempt;
     var reference = document.getElementById("checkin-reference").value.trim();
     request("/api/nova/stay360/reservations/" + encodeURIComponent(reference) + "/mobile-check-in", {
       method: "POST",
       body: {},
     }).then(function (result) {
       function showResult() {
-        if (started !== viewGeneration) {
+        if (started !== viewGeneration || attempt !== checkInAttempt) {
           return;
         }
         fillDefinition(document.getElementById("checkin-result"), [
@@ -368,13 +372,13 @@
           [text("checkin.no_payment"), String(result.payment_captured)],
         ].concat(previewPairs(result.assignment_preview)));
       }
-      if (started !== viewGeneration) {
+      if (started !== viewGeneration || attempt !== checkInAttempt) {
         return;
       }
       showResult();
       return loadDashboard().then(showResult);
     }).catch(function (error) {
-      if (started !== viewGeneration) {
+      if (started !== viewGeneration || attempt !== checkInAttempt) {
         return;
       }
       var denied = error.payload && error.payload.detail && error.payload.detail.result;
