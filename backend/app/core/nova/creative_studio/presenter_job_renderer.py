@@ -199,22 +199,26 @@ def primary_video_stream_index(path: Path) -> int:
 
 
 def _count_stream_frames(path: Path, stream_index: int) -> int:
-    raw = subprocess.check_output(
-        [
-            "ffprobe",
-            "-v",
-            "error",
-            "-select_streams",
-            str(stream_index),
-            "-count_frames",
-            "-show_entries",
-            "stream=nb_read_frames",
-            "-of",
-            "csv=p=0",
-            str(path),
-        ],
-        text=True,
-    )
+    try:
+        raw = subprocess.check_output(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-select_streams",
+                str(stream_index),
+                "-count_frames",
+                "-show_entries",
+                "stream=nb_read_frames",
+                "-of",
+                "csv=p=0",
+                str(path),
+            ],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        )
+    except (subprocess.CalledProcessError, OSError):
+        return 0
     try:
         return int((raw.strip().splitlines() or ["0"])[0] or 0)
     except ValueError:

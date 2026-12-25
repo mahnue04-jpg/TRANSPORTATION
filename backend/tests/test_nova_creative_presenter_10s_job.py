@@ -950,6 +950,40 @@ def test_longer_presenter_stream_wins_when_frame_counts_are_unknown(tmp_path):
     assert primary_video_stream_index(mixed) == 1
 
 
+def test_failed_secondary_stream_count_does_not_abort_selection(tmp_path, monkeypatch):
+    import subprocess
+
+    from app.core.nova.creative_studio import presenter_job_renderer as renderer
+
+    short = tmp_path / "short.mp4"
+    long = tmp_path / "long.mp4"
+    mixed = tmp_path / "mixed.mp4"
+    subprocess.run(
+        ["ffmpeg", "-y", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=10:duration=1", "-pix_fmt", "yuv420p", str(short)],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["ffmpeg", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=10:duration=2", "-pix_fmt", "yuv420p", str(long)],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["ffmpeg", "-y", "-i", str(short), "-i", str(long), "-map", "0:v", "-map", "1:v", "-c", "copy", str(mixed)],
+        check=True,
+        capture_output=True,
+    )
+    real_check_output = subprocess.check_output
+
+    def flaky_check_output(cmd, *args, **kwargs):
+        if isinstance(cmd, list) and "-count_frames" in cmd and cmd[cmd.index("-select_streams") + 1] == "0":
+            raise subprocess.CalledProcessError(1, cmd)
+        return real_check_output(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(renderer.subprocess, "check_output", flaky_check_output)
+    assert renderer.primary_video_stream_index(mixed) == 1
+
+
 def test_unset_musetalk_root_is_not_reported_as_installed(monkeypatch):
     from app.core.nova.creative_studio.presenter_job_renderer import lipsync_engine_status
 
