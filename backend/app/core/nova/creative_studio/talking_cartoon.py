@@ -586,12 +586,18 @@ def render_talking_cartoon(
     characters: list[dict[str, Any]] | None = None,
     title: str = "",
     generation_class: str = "talking_cartoon_2d",
+    vocal_wav: Path | None = None,
 ) -> dict[str, Any]:
     spoken = _wav_duration_seconds(narration_wav)
     scenes = scenes or scene_plan(duration_seconds, spoken_seconds=spoken)
     frame_count = duration_seconds * FPS
-    rms = _wav_rms(narration_wav, frame_count)
-    visemes = viseme_timeline(scenes, frame_count=frame_count, rms=rms, spoken_seconds=spoken)
+    if generation_class == "music_video_2d":
+        rms = _wav_rms(vocal_wav, frame_count) if vocal_wav is not None else [0.0] * frame_count
+        # Energy-driven mouth animation is approximate, not phoneme alignment.
+        visemes = ["rest" if energy < 0.05 else "open" if energy > 0.25 else "narrow" for energy in rms]
+    else:
+        rms = _wav_rms(narration_wav, frame_count)
+        visemes = viseme_timeline(scenes, frame_count=frame_count, rms=rms, spoken_seconds=spoken)
     frame_dir = output.parent / f"{output.stem}-frames"
     frame_dir.mkdir(parents=True, exist_ok=True)
     try:
@@ -664,7 +670,8 @@ def render_talking_cartoon(
         "generation_class": generation_class,
         "photoreal_image_to_video": False,
         "photoreal_lip_sync": False,
-        "cartoon_viseme_animation": True,
+        "cartoon_viseme_animation": generation_class != "music_video_2d" or vocal_wav is not None,
+        "vocal_alignment": "energy_approximation" if generation_class == "music_video_2d" and vocal_wav is not None else "none" if generation_class == "music_video_2d" else "timed_words",
         "genuine_animation": True,
         "paid_provider_charges": False,
         "character_count": len(characters or [PRESET_CHARACTERS["nova"]]),
