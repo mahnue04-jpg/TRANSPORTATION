@@ -2,7 +2,7 @@
 
 The mix path accepts owner-supplied or synthetic test beds. Original scores are
 generated in process from sine, bass, and percussion voices. No sample library
-is loaded. Hip-hop vocal production and mastering remain separate.
+is loaded. Vocal production and mastering are handled separately.
 """
 
 from __future__ import annotations
@@ -94,7 +94,7 @@ def mix_narration_with_ducked_bed(
         if seconds_value != seconds_value or seconds_value in {float("inf"), float("-inf")}:
             raise SoundtrackError("BED_DURATION_INVALID", "Soundtrack bed duration must be a finite number.")
         if seconds_value <= 0 or seconds_value > MAX_BED_SECONDS:
-            raise SoundtrackError("BED_DURATION_INVALID", "Soundtrack bed duration must be between 0 and 60 seconds.")
+            raise SoundtrackError("BED_DURATION_INVALID", "Soundtrack bed duration must be between 0 and 120 seconds.")
     narration = Path(narration_wav)
     if not narration.is_file():
         raise SoundtrackError("NARRATION_REQUIRED", "Narration WAV is required for soundtrack mix.")
@@ -108,7 +108,7 @@ def mix_narration_with_ducked_bed(
             raise SoundtrackError("BED_REQUIRED", "User-supplied or licensed beds must provide an existing audio file.")
         seconds = float(bed_seconds or 5.0)
         if seconds != seconds or seconds <= 0 or seconds > MAX_BED_SECONDS:
-            raise SoundtrackError("BED_DURATION_INVALID", "Soundtrack bed duration must be a finite value up to 60 seconds.")
+            raise SoundtrackError("BED_DURATION_INVALID", "Soundtrack bed duration must be a finite value up to 120 seconds.")
         work_bed = output_wav.with_name(output_wav.stem + "-synthetic-bed.wav")
         write_synthetic_tone_wav(work_bed, seconds=seconds, frequency=196.0, amplitude=0.22)
         generated_bed = True
@@ -224,22 +224,35 @@ def write_original_score(
             t = index / rate
             step = int(t * bpm / 60) % len(notes)
             sample = 0.0
+            # Beat-relative envelopes prevent abrupt note changes and clicks.
+            phase = (index % beat) / beat
+            bar = (index // (beat * 4)) % 4
+            root = notes[bar % len(notes)]
+            attack = min(1.0, phase * 40.0)
+            release = min(1.0, (1.0 - phase) * 12.0)
+            env = attack * release
+            local_t = (index % beat) / rate
             if enabled["melody"]:
-                sample += 0.14 * math.sin(2 * math.pi * notes[step] * 2 * t)
+                freq = notes[step] * 2
+                sample += 0.10 * env * (math.sin(2 * math.pi * freq * local_t) + 0.22 * math.sin(4 * math.pi * freq * local_t))
             if enabled["bass"]:
-                sample += 0.12 * math.sin(2 * math.pi * (notes[0] / 2) * t)
+                sample += 0.15 * env * math.sin(2 * math.pi * root / 2 * local_t)
             if enabled["keys"]:
-                sample += 0.06 * math.sin(2 * math.pi * notes[(step + 2) % len(notes)] * t)
-                if chosen_genre == "gospel":
-                    sample += 0.04 * math.sin(2 * math.pi * notes[(step + 1) % len(notes)] * t)
+                for ratio in (1.0, 1.25 if chosen_genre in {"gospel", "instrumental"} else 1.2, 1.5):
+                    sample += 0.025 * env * math.sin(2 * math.pi * root * ratio * local_t)
             if enabled["drums"]:
-                pos = index % beat
-                if pos < int(0.03 * rate):
-                    sample += 0.24 * math.sin(2 * math.pi * (55 if chosen_genre == "hiphop" else 70) * t)
-                if chosen_genre in {"hiphop", "rnb"} and abs(pos - beat // 2) < int(0.02 * rate):
-                    sample += 0.12 * (1 if (index // 16) % 2 == 0 else -1)
-                if pos % max(1, beat // 4) < int(0.01 * rate):
-                    sample += 0.05 * (1 if (index // 24) % 2 == 0 else -1)
+                beat_number = (index // beat) % 4
+                if beat_number in (0, 2) and local_t < 0.18:
+                    sample += 0.28 * math.exp(-local_t * 24) * math.sin(2 * math.pi * (48 * local_t + 65 * (1 - math.exp(-local_t * 30)) / 30))
+                if beat_number in (1, 3) and local_t < 0.12:
+                    noise = (((index * 1103515245 + 12345) >> 16) & 32767) / 16384 - 1
+                    sample += 0.16 * noise * math.exp(-local_t * 38)
+                subdivision = max(1, beat // 4)
+                hat_t = (index % subdivision) / rate
+                if hat_t < 0.035:
+                    noise = (((index * 1664525 + 1013904223) >> 12) & 32767) / 16384 - 1
+                    sample += 0.045 * noise * math.exp(-hat_t * 100)
+            sample *= min(1.0, index / (rate * 0.015), (frames - 1 - index) / (rate * 0.08))
             payload.extend(struct.pack("<h", max(-32767, min(32767, int(sample * 32767)))))
         handle.writeframes(bytes(payload))
     return {
