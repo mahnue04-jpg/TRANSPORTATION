@@ -357,7 +357,7 @@
       body: {},
     }).then(function (result) {
       function showResult() {
-        if (started !== viewGeneration || !token()) {
+        if (started !== viewGeneration) {
           return;
         }
         fillDefinition(document.getElementById("checkin-result"), [
@@ -368,13 +368,13 @@
           [text("checkin.no_payment"), String(result.payment_captured)],
         ].concat(previewPairs(result.assignment_preview)));
       }
-      if (started !== viewGeneration || !token()) {
+      if (started !== viewGeneration) {
         return;
       }
       showResult();
       return loadDashboard().then(showResult);
     }).catch(function (error) {
-      if (started !== viewGeneration || !token()) {
+      if (started !== viewGeneration) {
         return;
       }
       var denied = error.payload && error.payload.detail && error.payload.detail.result;
