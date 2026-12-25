@@ -4,10 +4,12 @@
   var activeProjectId = localStorage.getItem(activeProjectKey) || null;
   var activeBrandId = null;
   var projectRowsCache = [];
+  var presenterUiGeneration = 0;
 
   function setActiveProjectId(value) {
     var next = value || null;
     if (next !== activeProjectId) {
+      presenterUiGeneration += 1;
       activePresenterJobId = null;
       presenterRestoreQueued = null;
       var statusEl = $("presenter-job-status");
@@ -1216,7 +1218,10 @@
       renderJobStrip(null);
       return;
     }
-    var detail = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId));
+    var projectId = activeProjectId;
+    var generation = presenterUiGeneration;
+    var detail = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId));
+    if (activeProjectId !== projectId || generation !== presenterUiGeneration) return;
     var project = detail.project || {};
     var production = (project.metadata && project.metadata.production_settings) || {};
     if ($("project-title")) $("project-title").value = project.title || "";
@@ -2500,6 +2505,8 @@
 
   var activePresenterJobId = null;
   function restorePresenterJob(detail) {
+    var detailProjectId = detail && detail.project && detail.project.id;
+    if (detailProjectId && detailProjectId !== activeProjectId) return;
     var jobs = (detail && detail.jobs) || [];
     var presenterJobs = jobs.filter(function (job) { return job && job.kind === "presenter_commercial_10s"; });
     var activeJobs = presenterJobs.filter(function (job) { return job.status === "QUEUED" || job.status === "RUNNING"; });
@@ -2637,6 +2644,7 @@
         })
       });
       activePresenterJobId = started.job && started.job.id;
+      if (activePresenterJobId) presenterUiGeneration += 1;
       try { if (activePresenterJobId) sessionStorage.setItem("novaPresenterJob:" + activeProjectId, activePresenterJobId); } catch (err) { /* ignore */ }
       var polled = activePresenterJobId ? await pollStudioJob(activeProjectId, activePresenterJobId, function (progress) {
         var current = (progress && progress.job) || {};
