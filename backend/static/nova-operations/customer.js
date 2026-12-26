@@ -7,6 +7,53 @@
     business_299: {label: "Business Operations", amount: "$299"}
   };
 
+  var checkoutReady = false;
+  var checkoutPending = false;
+  var termsVersion = "";
+
+  function syncPaymentButton() {
+    el("continue-payment").disabled = !checkoutReady || checkoutPending ||
+      !termsVersion || !el("terms-acceptance").checked;
+  }
+
+  function resetTerms() {
+    checkoutReady = false;
+    termsVersion = "";
+    el("terms-acceptance").checked = false;
+    el("terms-acceptance").disabled = true;
+    el("starter-task-terms").hidden = true;
+    el("terms-content").replaceChildren();
+    el("terms-version").textContent = "";
+    syncPaymentButton();
+  }
+
+  function showTerms(intent) {
+    var terms = intent.terms;
+    if (intent.terms_required !== true || !terms || typeof terms.version !== "string" ||
+        !terms.version || !Array.isArray(terms.sections) || !terms.sections.length) return false;
+    var content = el("terms-content");
+    for (var i = 0; i < terms.sections.length; i++) {
+      var section = terms.sections[i];
+      if (!section || typeof section.title !== "string" || !Array.isArray(section.paragraphs) ||
+          !section.paragraphs.length || !section.paragraphs.every(function (p) { return typeof p === "string" && p.length; })) {
+        content.replaceChildren();
+        return false;
+      }
+      var heading = document.createElement("h4");
+      heading.textContent = section.title;
+      content.appendChild(heading);
+      section.paragraphs.forEach(function (paragraph) {
+        var p = document.createElement("p");
+        p.textContent = paragraph;
+        content.appendChild(p);
+      });
+    }
+    termsVersion = terms.version;
+    el("terms-version").textContent = "Terms version: " + termsVersion;
+    el("starter-task-terms").hidden = false;
+    return true;
+  }
+
   function el(id) { return document.getElementById(id); }
   function session() { return window.AmiCorSession || null; }
   function token() { return session() && session().getAccessToken ? session().getAccessToken() : ""; }
@@ -111,6 +158,7 @@
 
   function showAccount(on) {
     el("account").hidden = !on;
+    if (!on) resetTerms();
     if (on) {
       el("login-form").hidden = true;
       el("register-form").hidden = true;
@@ -147,7 +195,7 @@
   async function loadAccount() {
     var key = selectedPackage();
     showAccount(true);
-    el("continue-payment").disabled = true;
+    resetTerms();
     el("starter-workspace").hidden = key !== "starter";
     if (!key) {
       el("package-label").textContent = "No package selected";
@@ -163,7 +211,11 @@
     el("package-summary").textContent = known.amount + " · authenticated checkout · payment session " + (intent.stripe_session_created ? "open" : "not opened");
     var acceptance = intent.acceptance_checkout === true;
     el("gate-summary").textContent = describeGates(intent.fulfillment) + ". Public sales: " + (intent.sales_enabled === true ? "open" : "closed") + (acceptance ? ". Acceptance checkout: open." : ".");
-    el("continue-payment").disabled = (intent.sales_enabled !== true && !acceptance) || intent.fulfillment_available !== true || intent.executes_work === true;
+    var termsShown = key === "starter_49" && showTerms(intent);
+    checkoutReady = termsShown && (intent.sales_enabled === true || acceptance) &&
+      intent.fulfillment_available === true && intent.executes_work !== true;
+    el("terms-acceptance").disabled = !checkoutReady;
+    syncPaymentButton();
     el("continue-payment").dataset.package = key;
     try {
       var deliveries = await api("/api/nova/work/operations/customer/deliveries");
@@ -282,16 +334,20 @@
     if (!accepted) status("Account was created. Sign in was not accepted.");
   });
 
+  el("terms-acceptance").addEventListener("change", syncPaymentButton);
+
   el("continue-payment").addEventListener("click", async function () {
     var key = el("continue-payment").dataset.package || "";
-    if (!PACKAGES[key] || el("continue-payment").disabled) return;
-    el("continue-payment").disabled = true;
+    if (key !== "starter_49" || !checkoutReady || checkoutPending || !termsVersion ||
+        !el("terms-acceptance").checked || el("continue-payment").disabled) return;
+    checkoutPending = true;
+    syncPaymentButton();
     var opened = false;
     try {
       var created = await api("/api/nova/operations/checkout", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({package: key})
+        body: JSON.stringify({package: key, terms_accepted: true, terms_version: termsVersion})
       });
       if (created && created.fulfillment_available === true && created.executes_work !== true && stripeHostedCheckout(created.checkout_url)) {
         opened = true;
@@ -301,9 +357,17 @@
       status("Payment stayed closed.");
     } catch (err) {
       var detail = err && err.body && typeof err.body.detail === "string" ? err.body.detail : "";
-      status(detail || "Payment stayed closed.");
+      if (err && (err.status === 409 || err.status === 401 || err.status === 403 || err.status === 503)) {
+        resetTerms();
+        status((detail || "Payment stayed closed.") + " Refresh the page to review the current terms and availability.");
+      } else {
+        status(detail || "Payment stayed closed.");
+      }
     } finally {
-      if (!opened) el("continue-payment").disabled = false;
+      if (!opened) {
+        checkoutPending = false;
+        syncPaymentButton();
+      }
     }
   });
 
