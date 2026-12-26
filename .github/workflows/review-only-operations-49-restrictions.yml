@@ -1,0 +1,44 @@
+# Review branch only. Do not merge or deploy this workflow.
+name: Review only - Operations 49 checkout restrictions
+on:
+  push:
+    branches: ["review/operations-49-checkout-restrictions-20261225"]
+    paths: [".github/workflows/review-only-operations-49-restrictions.yml"]
+permissions:
+  contents: read
+jobs:
+  restrictions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      TESTING: "true"
+      DATABASE_URL: sqlite:///./review_only_49.db
+      APP_ENV: staging
+      AMICOR_ENVIRONMENT: staging
+      NOVA_STRIPE_LIVE_ENABLED: "false"
+      NOVA_OPERATIONS_CUSTOMER_SALES_ENABLED: "false"
+      NOVA_OPERATIONS_ACCEPTANCE_ENABLED: "false"
+      NOVA_OPERATIONS_STARTER_TASK_CHECKOUT_ENABLED: "false"
+      HEALTH_ISF_STRIPE_ENABLED: "false"
+      AMICOR_RESTRICT_SEED_ACCOUNTS: "false"
+      SECRET_KEY: review-only-synthetic
+      JWT_SECRET: review-only-synthetic
+      PYTHON_DOTENV_DISABLED: "1"
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install existing backend test dependencies
+        run: python -m pip install -r requirements.txt pytest
+      - name: New checkout restriction checks only - no payment tests
+        run: |
+          python -m pytest -q --tb=short \
+            tests/test_operations_authenticated_checkout.py::test_other_packages_stay_closed_even_with_live_flags \
+            tests/test_operations_authenticated_checkout.py::test_new_starter_task_flag_defaults_closed \
+            tests/test_operations_authenticated_checkout.py::test_production_starter_plan_stays_closed_even_with_staging_flag
