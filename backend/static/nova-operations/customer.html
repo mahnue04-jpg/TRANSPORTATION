@@ -10,6 +10,7 @@
     main{max-width:880px;margin:auto;padding:24px}header,section{background:#fff;border:1px solid #d7dfe8;border-radius:12px;padding:20px;margin:0 0 16px}
     header{background:#142338;color:#fff}h1{margin:8px 0}button,input{font:inherit}button{background:#164e63;color:#fff;border:0;border-radius:8px;padding:12px 16px;cursor:pointer}
     button:disabled{opacity:.55;cursor:default}label{display:block;margin-top:12px}input{width:100%;padding:10px;border:1px solid #a7b5c4;border-radius:8px}
+    #terms-acceptance{width:auto;margin-right:8px}#starter-task-terms{border:1px solid #d7dfe8;border-radius:8px;padding:16px;margin:12px 0}#starter-task-terms h3{margin:0 0 8px}#starter-task-terms h4{margin:16px 0 4px}
     [hidden]{display:none!important}#status{min-height:1.4em}a{color:#164e63}
   </style>
 </head>
@@ -18,7 +19,7 @@
   <header>
     <p>AMICOR Nova</p>
     <h1>Operations Agent</h1>
-    <p>Signed-in customer access for the $9.99, $49, $99, and $299 packages. This page does not charge a card.</p>
+    <p>Signed-in customer access for Operations packages. New purchases are restricted to the $49 Starter Task when enabled. This page does not charge a card.</p>
   </header>
   <section>
     <h2>Sign in</h2>
@@ -49,6 +50,14 @@
     <h2 id="package-label">Selected package</h2>
     <p id="package-summary">Choose a package from the pricing page.</p>
     <p id="gate-summary"></p>
+    <div id="starter-task-terms" hidden>
+      <h3>Starter Task service terms</h3>
+      <p>One-time $49 USD, plus any applicable taxes. No subscription or free trial.</p>
+      <p><a href="https://getamicor.com/nova-operations/#plans">Request a free scope check on the Operations page</a></p>
+      <details open><summary>Read the full service terms</summary><div id="terms-content"></div></details>
+      <p id="terms-version"></p>
+      <label><input type="checkbox" id="terms-acceptance" disabled> I have read and accept the current $49 Starter Task service terms.</label>
+    </div>
     <p><button type="button" id="continue-payment" disabled>Continue to payment</button></p>
     <p><a id="starter-workspace" href="/api/nova/starter/interface">Open the $9.99 Starter workspace</a></p>
     <h2>Your deliveries</h2>
