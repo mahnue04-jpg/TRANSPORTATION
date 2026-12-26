@@ -1,4 +1,4 @@
-"""Four Operations checkout paths on a production-equivalent PostgreSQL schema.
+"""Starter Task-only Operations checkout paths on a production-equivalent PostgreSQL schema.
 
 The test skips unless OPS_CHECKOUT_POSTGRES_URL points at a loopback database
 named amicor. It never accepts a remote production URL.
@@ -47,10 +47,10 @@ def test_four_customer_checkout_paths_match_production_schema():
     assert report["flush_before_migration"].startswith("UndefinedColumn")
     assert report["starter_payment_intent_id"] in report["flush_before_migration"]
     assert report["paths"] == {
-        "starter": 200,
+        "starter": 403,
         "starter_49": 200,
-        "launch_99": 200,
-        "business_299": 200,
+        "launch_99": 403,
+        "business_299": 403,
     }
     assert report["customer_role"] == "operations_customer"
     assert report["preserved_existing_lead"] is True
@@ -109,6 +109,7 @@ def rehearse() -> int:
     os.environ["AMICOR_ENVIRONMENT"] = "production"
     os.environ["NOVA_STRIPE_LIVE_ENABLED"] = "true"
     os.environ["NOVA_OPERATIONS_CUSTOMER_SALES_ENABLED"] = "true"
+    os.environ["NOVA_OPERATIONS_STARTER_TASK_CHECKOUT_ENABLED"] = "true"
     os.environ["NOVA_STARTER_SELF_SERVICE_PRODUCTION_ENABLED"] = "true"
     os.environ["NOVA_STRIPE_PRICE_STARTER"] = "price_1UfWpDBCDlIbm4gm7kY4yIva"
     os.environ["NOVA_BILLING_CHECKOUT_TRIAL_ENABLED"] = "false"
@@ -332,15 +333,16 @@ def rehearse() -> int:
         organization_id="org-checkout-2",
     )
     paths = {}
-    trial_applied = None
+    trial_applied = False
     db = SessionLocal()
     try:
         for package in ("starter", "starter_49", "launch_99", "business_299"):
-            result = start_package_checkout(db, first, package, request)
-            paths[package] = 200 if result.get("checkout_url") else 0
-            if package == "starter":
-                trial_applied = result.get("trial_applied")
-        other = start_package_checkout(db, second, "starter", request)
+            try:
+                result = start_package_checkout(db, first, package, request)
+                paths[package] = 200 if result.get("checkout_url") else 0
+            except HTTPException as exc:
+                paths[package] = exc.status_code
+        other = start_package_checkout(db, second, "starter_49", request)
         blocked_portal = False
         blocked_admin_checkout = False
         try:
@@ -396,8 +398,8 @@ def rehearse() -> int:
         "preserved_existing_lead": preserved,
         "isolated_second_customer": (
             other.get("checkout_session_id")
-            and [row[0] for row in subscriptions] == ["org-checkout-1", "org-checkout-2"]
-            and all(row[1] == "price_1UfWpDBCDlIbm4gm7kY4yIva" and row[2] is False for row in subscriptions)
+            and not subscriptions
+            and plans == ["starter_49"]
         ),
         "billing_administration_blocked": blocked_portal and blocked_admin_checkout and cross_tenant_blocked,
         "trial_applied": trial_applied,
@@ -405,7 +407,7 @@ def rehearse() -> int:
         "marketing_plans": plans,
     }
     print(json.dumps(report))
-    return 0 if paths == {"starter": 200, "starter_49": 200, "launch_99": 200, "business_299": 200} else 1
+    return 0 if paths == {"starter": 403, "starter_49": 200, "launch_99": 403, "business_299": 403} else 1
 
 
 if __name__ == "__main__":
