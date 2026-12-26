@@ -139,7 +139,7 @@ def rehearse() -> int:
         FakeNovaBillingStripeClient,
         set_nova_billing_stripe_override,
     )
-    from app.core.nova.work_revenue.operations_authenticated_checkout import start_package_checkout
+    from app.core.nova.work_revenue.operations_authenticated_checkout import STARTER_TASK_TERMS_VERSION, start_package_checkout
     from app.db.session import SessionLocal
     from app.modules.marketing.models import MarketingWebsiteLead
     from app.modules.marketing.operations_billing import set_agent_stripe_override
@@ -338,11 +338,11 @@ def rehearse() -> int:
     try:
         for package in ("starter", "starter_49", "launch_99", "business_299"):
             try:
-                result = start_package_checkout(db, first, package, request)
+                result = start_package_checkout(db, first, package, request, terms_accepted=True, terms_version=STARTER_TASK_TERMS_VERSION)
                 paths[package] = 200 if result.get("checkout_url") else 0
             except HTTPException as exc:
                 paths[package] = exc.status_code
-        other = start_package_checkout(db, second, "starter_49", request)
+        other = start_package_checkout(db, second, "starter_49", request, terms_accepted=True, terms_version=STARTER_TASK_TERMS_VERSION)
         blocked_portal = False
         blocked_admin_checkout = False
         try:
