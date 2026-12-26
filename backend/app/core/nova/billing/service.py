@@ -194,6 +194,8 @@ def start_checkout(
     if not price_id:
         raise BillingError("Stripe price is not configured for this plan", status_code=503)
     _require_stripe_mode()
+    if operations_customer_purchase and is_live_stripe_key(stripe_secret_key() or ""):
+        raise BillingError("The $9.99 Operations Starter Plan is closed", status_code=403)
 
     # The isolated paid Starter rehearsal must never fall back to legacy
     # trial behavior or a live Stripe account.
