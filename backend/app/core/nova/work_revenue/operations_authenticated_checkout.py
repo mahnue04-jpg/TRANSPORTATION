@@ -10,9 +10,10 @@ from __future__ import annotations
 import os
 import re
 from contextvars import ContextVar
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy.orm import Session
 
 from app.auth import UserContext, get_current_user_context
@@ -62,8 +63,19 @@ AUTHENTICATED_PACKAGES = {
 _ACCOUNT_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
+STARTER_TASK_TERMS_VERSION = "starter-task-2026-12-25-v1"
+STARTER_TASK_TERMS_SECTIONS = [('What you purchase', ['AMICOR HEALTH ISF LLC offers the Starter Task for a one-time charge of $49 USD, plus any applicable taxes shown before you pay. This purchase covers one small digital business task with an agreed scope, human review, and private delivery. It is not a subscription, does not renew and does not include a free trial.', 'Examples include a short business research summary, a basic spreadsheet cleanup or a simple administrative document. Specialized or complex projects, ongoing managed operations, third-party purchase costs, paid media-provider credits and automatic external execution are not included. A separate written quote is required for additional work.']), ('Scope and acceptance', ['You may request a free scope check before purchasing. Provide enough information to describe the task and expected output. After purchase, AMICOR reviews the request and confirms the accepted scope before work starts. Payment alone does not guarantee acceptance of a requested task. If AMICOR cannot accept your scope, AMICOR will arrange a full refund of the charge rather than substitute unwanted work. Do not provide passwords, payment-card data or unnecessary sensitive personal information in the task description.']), ('Delivery and revisions', ['Our service target is delivery within three business days after scope acceptance, verified payment and receipt of necessary materials. AMICOR will communicate a revised estimate if more time is required. Delivery is through the authenticated customer workspace for supported deliverables, or an agreed private delivery method. One reasonable correction within the original agreed scope may be requested within five business days after delivery. New scope requires a separate quote.']), ('Cancellation and refunds', ['If you cancel before work begins, or AMICOR cannot accept or deliver the agreed task, AMICOR will arrange a full refund. Once work has begun, a customer cancellation or dissatisfaction will be reviewed individually; AMICOR will first offer an appropriate correction where feasible. Nothing in these terms is intended to limit rights that cannot be waived. Refunds, when approved, will be processed against the original payment through the existing payment provider. No automatic refund processing is represented as available.']), ('Payment, review and support', ["A verified customer account is required. Review the selected service and terms before continuing to Stripe's hosted checkout, where the total charge, including any applicable taxes, is shown before payment. Stripe handles payment processing. Work does not execute automatically when payment is received. AMICOR will confirm the agreed scope, review the work and make the deliverable available privately. For scope questions, support, cancellations or refund requests, contact info@getamicor.com."])]
+
+
+def require_starter_task_terms(accepted: bool, version: str | None) -> None:
+    if accepted is not True or version != STARTER_TASK_TERMS_VERSION:
+        raise HTTPException(status_code=409, detail="Accept the current $49 Starter Task service terms before payment.")
+
+
 class OperationsCheckoutRequest(BaseModel):
     package: str = Field(min_length=3, max_length=32)
+    terms_accepted: StrictBool = False
+    terms_version: str | None = Field(default=None, max_length=80)
 
 
 def public_sales_enabled() -> bool:
@@ -157,6 +169,11 @@ def checkout_intent(package: str) -> dict:
         "executes_work": False,
         "checkout_method": "POST",
         "checkout_path": "/api/nova/operations/checkout",
+        "terms_required": package == "starter_49",
+        "terms": {
+            "version": STARTER_TASK_TERMS_VERSION,
+            "sections": [{"title": title, "paragraphs": paragraphs} for title, paragraphs in STARTER_TASK_TERMS_SECTIONS],
+        } if package == "starter_49" else None,
         "fulfillment": customer_fulfillment(package),
     }
 
@@ -188,13 +205,18 @@ def start_saas_checkout(db: Session, user: UserContext):
     return _with_session_flag(result, "starter")
 
 
-def start_marketing_checkout(db: Session, user: UserContext, package: str, request: Request):
+def start_marketing_checkout(
+    db: Session, user: UserContext, package: str, request: Request,
+    *, terms_accepted: bool = False, terms_version: str | None = None,
+):
     from app.modules.marketing.models import MarketingWebsiteLead, ensure_marketing_schema
     from app.modules.marketing.routes import create_nova_agent_checkout
 
     require_verified_customer(db, user)
     if not checkout_permitted(package):
         raise HTTPException(status_code=403, detail="Public Operations sales are disabled")
+    require_starter_task_terms(terms_accepted, terms_version)
+    accepted_at = datetime.now(timezone.utc).isoformat()
     email = str(user.email or "").strip()
     ensure_marketing_schema()
     lead = MarketingWebsiteLead(
@@ -204,7 +226,12 @@ def start_marketing_checkout(db: Session, user: UserContext, package: str, reque
         work_email=email,
         consent=True,
         service_plan=package,
-        message="Authenticated Operations checkout",
+        # Existing lead text is stored with the Stripe session on successful checkout.
+        # The source_path and work_email are server-bound to the verified account.
+        message=(
+            "Authenticated Operations checkout; "
+            f"terms_version={STARTER_TASK_TERMS_VERSION}; terms_accepted_at={accepted_at}"
+        ),
         lead_source="authenticated-checkout",
         source_path=f"nova-user:{user.user_id}"[:256],
         payment_status="pending",
@@ -222,7 +249,10 @@ def start_marketing_checkout(db: Session, user: UserContext, package: str, reque
     return _with_session_flag(created, package)
 
 
-def start_package_checkout(db: Session, user: UserContext, package: str, request: Request):
+def start_package_checkout(
+    db: Session, user: UserContext, package: str, request: Request,
+    *, terms_accepted: bool = False, terms_version: str | None = None,
+):
     if not checkout_permitted(package):
         raise HTTPException(status_code=403, detail="Public Operations sales are disabled")
     if not package_fulfillment_available(package):
@@ -232,7 +262,9 @@ def start_package_checkout(db: Session, user: UserContext, package: str, request
         raise HTTPException(status_code=422, detail="Unknown Operations package")
     if spec["lane"] == "saas":
         return start_saas_checkout(db, user)
-    return start_marketing_checkout(db, user, package, request)
+    return start_marketing_checkout(
+        db, user, package, request, terms_accepted=terms_accepted, terms_version=terms_version,
+    )
 
 
 @router.get("/checkout")
@@ -281,4 +313,7 @@ def post_operations_checkout(
         raise HTTPException(status_code=422, detail="Unknown Operations package")
     require_verified_customer(db, user)
     with acceptance_checkout_scope(str(user.email or "")):
-        return start_package_checkout(db, user, body.package, request)
+        return start_package_checkout(
+            db, user, body.package, request,
+            terms_accepted=body.terms_accepted, terms_version=body.terms_version,
+        )
