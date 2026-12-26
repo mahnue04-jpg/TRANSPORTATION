@@ -1,5 +1,5 @@
 # Review branch only. Do not merge or deploy this workflow.
-name: Review only - Operations 49 checkout restrictions
+name: Review only - Operations 49 terms acceptance
 on:
   push:
     branches: ["review/operations-49-checkout-restrictions-20261225"]
@@ -36,9 +36,11 @@ jobs:
           python-version: "3.12"
       - name: Install existing backend test dependencies
         run: python -m pip install -r requirements.txt pytest
-      - name: New checkout restriction checks only - no payment tests
+      - name: New terms acceptance checks only - no payment tests
         run: |
           python -m pytest -q --tb=short \
-            tests/test_operations_authenticated_checkout.py::test_other_packages_stay_closed_even_with_live_flags \
-            tests/test_operations_authenticated_checkout.py::test_new_starter_task_flag_defaults_closed \
-            tests/test_operations_authenticated_checkout.py::test_production_starter_plan_stays_closed_even_with_staging_flag
+            tests/test_operations_authenticated_checkout.py::test_new_terms_acceptance_rejects_missing_or_invalid_before_checkout \
+            tests/test_operations_authenticated_checkout.py::test_new_terms_intent_presents_current_full_terms \
+            tests/test_operations_authenticated_checkout.py::test_new_terms_evidence_is_bound_to_verified_lead_before_connector
+      - name: New checkout terms UI checks - no network or Stripe
+        run: node --test tests/test_operations_starter_task_terms_ui.cjs
