@@ -1389,7 +1389,9 @@ class SamGovLiveProvider:
             "postedTo": posted_to,
             "limit": min(100, max(capped * 4, 25)),
             "offset": 0,
-            "ptype": "o,k,r",
+            # SAM OpenAPI defines ptype as a multi-valued query parameter.
+            # httpx serializes the list as repeated ptype keys, not one invalid comma value.
+            "ptype": ["o", "k", "r"],
             "title": title_term,
         }
         try:
