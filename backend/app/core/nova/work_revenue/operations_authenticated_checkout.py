@@ -1,6 +1,6 @@
-"""Authenticated checkout connector for the four Operations packages.
+"""Authenticated checkout connector for the Operations catalog.
 
-Public sales stay off unless both live-sales flags are exactly true. This
+Only the $49 Starter Task may open after explicit package approval. This
 module never reads a price or email from the request body, and it does not
 execute fulfillment.
 """
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+from contextvars import ContextVar
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -72,9 +73,34 @@ def public_sales_enabled() -> bool:
     )
 
 
-def checkout_permitted() -> bool:
-    """Public sales, or the single acceptance customer inside this request."""
-    return public_sales_enabled() or acceptance_checkout_active()
+_AUTHENTICATED_STARTER_LEAD: ContextVar[str | None] = ContextVar(
+    "authenticated_starter_checkout_lead", default=None
+)
+
+
+def starter_task_checkout_enabled() -> bool:
+    return os.getenv("NOVA_OPERATIONS_STARTER_TASK_CHECKOUT_ENABLED") == "true"
+
+
+def package_public_sales_enabled(package: str) -> bool:
+    return package == "starter_49" and starter_task_checkout_enabled() and public_sales_enabled()
+
+
+def package_acceptance_checkout_active(package: str) -> bool:
+    return package == "starter_49" and starter_task_checkout_enabled() and acceptance_checkout_active()
+
+
+def checkout_permitted(package: str) -> bool:
+    return package_public_sales_enabled(package) or package_acceptance_checkout_active(package)
+
+
+def authenticated_starter_lead_allowed(lead_id: str) -> bool:
+    """Only an internally scoped, verified customer's exact newly created lead."""
+    return (
+        bool(lead_id)
+        and _AUTHENTICATED_STARTER_LEAD.get() == str(lead_id)
+        and checkout_permitted("starter_49")
+    )
 
 
 def require_verified_customer(db: Session, user: UserContext) -> UserContext:
@@ -124,8 +150,8 @@ def checkout_intent(package: str) -> dict:
         "amount_cents": spec["amount_cents"],
         "lane": spec["lane"],
         "authenticated": True,
-        "sales_enabled": public_sales_enabled(),
-        "acceptance_checkout": acceptance_checkout_active(),
+        "sales_enabled": package_public_sales_enabled(package),
+        "acceptance_checkout": package_acceptance_checkout_active(package),
         "fulfillment_available": package_fulfillment_available(package),
         "stripe_session_created": False,
         "executes_work": False,
@@ -137,8 +163,8 @@ def checkout_intent(package: str) -> dict:
 
 def _with_session_flag(result: dict, package: str) -> dict:
     body = dict(result)
-    body["sales_enabled"] = public_sales_enabled()
-    body["acceptance_checkout"] = acceptance_checkout_active()
+    body["sales_enabled"] = package_public_sales_enabled(package)
+    body["acceptance_checkout"] = package_acceptance_checkout_active(package)
     body["stripe_session_created"] = bool(body.get("checkout_url") or body.get("checkout_session_id"))
     body["fulfillment_available"] = package_fulfillment_available(package)
     body["executes_work"] = False
@@ -166,6 +192,9 @@ def start_marketing_checkout(db: Session, user: UserContext, package: str, reque
     from app.modules.marketing.models import MarketingWebsiteLead, ensure_marketing_schema
     from app.modules.marketing.routes import create_nova_agent_checkout
 
+    require_verified_customer(db, user)
+    if not checkout_permitted(package):
+        raise HTTPException(status_code=403, detail="Public Operations sales are disabled")
     email = str(user.email or "").strip()
     ensure_marketing_schema()
     lead = MarketingWebsiteLead(
@@ -182,16 +211,19 @@ def start_marketing_checkout(db: Session, user: UserContext, package: str, reque
     )
     db.add(lead)
     db.flush()
+    token = _AUTHENTICATED_STARTER_LEAD.set(str(lead.id))
     try:
         created = create_nova_agent_checkout(lead.id, request, db)
     except HTTPException:
         db.rollback()
         raise
+    finally:
+        _AUTHENTICATED_STARTER_LEAD.reset(token)
     return _with_session_flag(created, package)
 
 
 def start_package_checkout(db: Session, user: UserContext, package: str, request: Request):
-    if not checkout_permitted():
+    if not checkout_permitted(package):
         raise HTTPException(status_code=403, detail="Public Operations sales are disabled")
     if not package_fulfillment_available(package):
         raise HTTPException(status_code=503, detail="Operations fulfillment is unavailable for this package")
@@ -225,7 +257,7 @@ def get_operations_fulfillment(
         raise HTTPException(status_code=422, detail="Unknown Operations package")
     report = customer_fulfillment(package)
     report["authenticated"] = True
-    report["sales_enabled"] = public_sales_enabled()
+    report["sales_enabled"] = package_public_sales_enabled(package)
     return report
 
 
