@@ -153,6 +153,7 @@ def _open_live_package(monkeypatch, package: str) -> None:
     monkeypatch.setenv("AMICOR_ENVIRONMENT", "production")
     monkeypatch.setenv("NOVA_STRIPE_LIVE_ENABLED", "true")
     monkeypatch.setenv("NOVA_OPERATIONS_CUSTOMER_SALES_ENABLED", "true")
+    monkeypatch.setenv("NOVA_OPERATIONS_STARTER_TASK_CHECKOUT_ENABLED", "true")
     if package == "starter":
         monkeypatch.setenv("NOVA_STARTER_SELF_SERVICE_PRODUCTION_ENABLED", "true")
         monkeypatch.setenv("NOVA_STRIPE_PRICE_STARTER", "price_1UfWpDBCDlIbm4gm7kY4yIva")
@@ -180,6 +181,7 @@ def test_sales_flags_cannot_open_checkout_without_fulfillment(client, monkeypatc
     application, database = client
     monkeypatch.setenv("NOVA_STRIPE_LIVE_ENABLED", "true")
     monkeypatch.setenv("NOVA_OPERATIONS_CUSTOMER_SALES_ENABLED", "true")
+    monkeypatch.setenv("NOVA_OPERATIONS_STARTER_TASK_CHECKOUT_ENABLED", "true")
     for flag in (
         "NOVA_STARTER_SELF_SERVICE_PRODUCTION_ENABLED",
         "NOVA_OPERATIONS_STARTER_BINDING_LIVE_ENABLED",
@@ -203,8 +205,11 @@ def test_sales_flags_cannot_open_checkout_without_fulfillment(client, monkeypatc
     monkeypatch.setattr("app.modules.marketing.routes.create_nova_agent_checkout", forbidden)
     for package in ("starter", "starter_49", "launch_99", "business_299"):
         response = application.post("/api/nova/operations/checkout", json={"package": package})
-        assert response.status_code == 503
-        assert response.json()["detail"] == "Operations fulfillment is unavailable for this package"
+        assert response.status_code == (503 if package == "starter_49" else 403)
+        assert response.json()["detail"] == (
+            "Operations fulfillment is unavailable for this package" if package == "starter_49"
+            else "Public Operations sales are disabled"
+        )
     assert database.added == []
 
 
@@ -215,6 +220,9 @@ def test_enabled_marketing_checkout_uses_the_signed_in_account_only(client, monk
     seen = {}
 
     def fake_checkout(lead_id, request, db):
+        from app.core.nova.work_revenue.operations_authenticated_checkout import authenticated_starter_lead_allowed
+        assert authenticated_starter_lead_allowed(str(lead_id))
+        assert not authenticated_starter_lead_allowed("other-lead")
         seen["lead_id"] = lead_id
         return {"checkout_url": "https://checkout.stripe.com/c/pay/cs_test_synthetic", "plan": "starter_49"}
 
@@ -236,41 +244,37 @@ def test_enabled_marketing_checkout_uses_the_signed_in_account_only(client, monk
     assert body["fulfillment"]["executes_work"] is False
 
 
-def test_enabled_saas_checkout_uses_the_starter_catalog_plan(client, monkeypatch):
-    application, _database = client
-    _open_live_package(monkeypatch, "starter")
-    seen = {}
+@pytest.mark.parametrize("package", ["starter", "launch_99", "business_299"])
+def test_other_packages_stay_closed_even_with_live_flags(client, monkeypatch, package):
+    application, database = client
+    _open_live_package(monkeypatch, package)
+    def forbidden(*args, **kwargs):
+        raise AssertionError("closed package reached payment connector")
+    monkeypatch.setattr("app.core.nova.billing.service.start_checkout", forbidden)
+    monkeypatch.setattr("app.modules.marketing.routes.create_nova_agent_checkout", forbidden)
+    assert application.get("/api/nova/operations/checkout", params={"package": package}).json()["sales_enabled"] is False
+    assert application.post("/api/nova/operations/checkout", json={"package": package}).status_code == 403
+    assert database.added == []
 
-    def fake_start(db, *, user, plan_key, tenant_id=None, operations_customer_purchase=False):
-        seen["plan_key"] = plan_key
-        seen["email"] = user.email
-        seen["operations_customer_purchase"] = operations_customer_purchase
-        return {"checkout_url": "https://checkout.stripe.com/c/pay/cs_test_saas", "plan": plan_key}
 
-    monkeypatch.setattr("app.core.nova.billing.service.start_checkout", fake_start)
-    response = application.post("/api/nova/operations/checkout", json={"package": "starter"})
-    assert response.status_code == 200
-    assert seen == {
-        "plan_key": "starter",
-        "email": "buyer@example.invalid",
-        "operations_customer_purchase": True,
-    }
-    assert response.json()["sales_enabled"] is True
-    assert response.json()["stripe_session_created"] is True
-    assert response.json()["checkout_url"].startswith("https://checkout.stripe.com/")
-    assert response.json()["fulfillment"]["managed_task_allowance"] == 0
+def test_new_starter_task_flag_defaults_closed(client, monkeypatch):
+    application, database = client
+    _open_live_package(monkeypatch, "starter_49")
+    monkeypatch.delenv("NOVA_OPERATIONS_STARTER_TASK_CHECKOUT_ENABLED")
+    assert application.post("/api/nova/operations/checkout", json={"package": "starter_49"}).status_code == 403
+    assert database.added == []
 
 
 def test_checkout_connector_failure_rolls_back_the_lead(client, monkeypatch):
     application, database = client
-    _open_live_package(monkeypatch, "launch_99")
+    _open_live_package(monkeypatch, "starter_49")
     monkeypatch.setattr("app.modules.marketing.models.ensure_marketing_schema", lambda: None)
 
     def unavailable(*args, **kwargs):
         raise HTTPException(status_code=503, detail="Secure checkout is not available yet.")
 
     monkeypatch.setattr("app.modules.marketing.routes.create_nova_agent_checkout", unavailable)
-    response = application.post("/api/nova/operations/checkout", json={"package": "launch_99"})
+    response = application.post("/api/nova/operations/checkout", json={"package": "starter_49"})
     assert response.status_code == 503
     assert database.rolled_back is True
 
@@ -335,7 +339,7 @@ def test_operations_customer_can_buy_only_their_own_starter(monkeypatch):
     assert "Cross-tenant" in str(other_tenant.value)
 
 
-def test_production_starter_checkout_ignores_the_staging_rehearsal_flag(monkeypatch):
+def test_production_starter_plan_stays_closed_even_with_staging_flag(monkeypatch):
     from types import SimpleNamespace
     from app.core.nova.billing.operations_catalog import LIVE_OPERATIONS_PRICES
     from app.core.nova.billing.service import start_checkout
@@ -389,20 +393,18 @@ def test_production_starter_checkout_ignores_the_staging_rehearsal_flag(monkeypa
     monkeypatch.setattr("app.core.nova.billing.service.ensure_nova_billing_schema", lambda: None)
     monkeypatch.setattr("app.core.nova.billing.service._get_or_create_row", lambda db, tenant: row)
     monkeypatch.setattr("app.core.nova.billing.service.get_nova_billing_stripe_client", lambda: Stripe())
-    result = start_checkout(
-        database,
-        user=UserContext(
-            user_id="user-1",
-            email="buyer@example.com",
-            role="operations_customer",
-            organization_id="org-1",
-        ),
-        plan_key="starter",
-        operations_customer_purchase=True,
-    )
-    assert result["checkout_url"] == "https://checkout.stripe.com/c/pay/cs_live_production_starter"
-    assert created["payload"]["line_items"] == [{"price": LIVE_OPERATIONS_PRICES["starter"], "quantity": 1}]
-    assert "trial_period_days" not in created["payload"]["subscription_data"]
+    from app.core.nova.billing.service import BillingError
+    with pytest.raises(BillingError) as denied:
+        start_checkout(
+            database,
+            user=UserContext(
+                user_id="user-1", email="buyer@example.com",
+                role="operations_customer", organization_id="org-1",
+            ),
+            plan_key="starter", operations_customer_purchase=True,
+        )
+    assert denied.value.status_code == 403
+    assert not created
 
 
 def test_acceptance_customer_opens_checkout_while_public_sales_stay_closed(client, monkeypatch):
