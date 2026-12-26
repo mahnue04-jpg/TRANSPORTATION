@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from app.auth import UserContext, get_current_user_context
 from app.db.session import get_db
 from app.main import app
+from app.core.nova.work_revenue.operations_authenticated_checkout import STARTER_TASK_TERMS_VERSION
 
 
 class Account:
@@ -229,7 +230,7 @@ def test_enabled_marketing_checkout_uses_the_signed_in_account_only(client, monk
     monkeypatch.setattr("app.modules.marketing.routes.create_nova_agent_checkout", fake_checkout)
     response = application.post(
         "/api/nova/operations/checkout",
-        json={"package": "starter_49", "email": "attacker@evil.invalid", "amount_cents": 1},
+        json={"package": "starter_49", "email": "attacker@evil.invalid", "amount_cents": 1, "terms_accepted": True, "terms_version": STARTER_TASK_TERMS_VERSION},
     )
     body = response.json()
     assert response.status_code == 200
@@ -274,7 +275,7 @@ def test_checkout_connector_failure_rolls_back_the_lead(client, monkeypatch):
         raise HTTPException(status_code=503, detail="Secure checkout is not available yet.")
 
     monkeypatch.setattr("app.modules.marketing.routes.create_nova_agent_checkout", unavailable)
-    response = application.post("/api/nova/operations/checkout", json={"package": "starter_49"})
+    response = application.post("/api/nova/operations/checkout", json={"package": "starter_49", "terms_accepted": True, "terms_version": STARTER_TASK_TERMS_VERSION})
     assert response.status_code == 503
     assert database.rolled_back is True
 
@@ -426,7 +427,7 @@ def test_acceptance_customer_opens_checkout_while_public_sales_stay_closed(clien
     assert intent.json()["sales_enabled"] is False
     assert intent.json()["acceptance_checkout"] is True
     assert intent.json()["fulfillment_available"] is True
-    opened = application.post("/api/nova/operations/checkout", json={"package": "starter_49"})
+    opened = application.post("/api/nova/operations/checkout", json={"package": "starter_49", "terms_accepted": True, "terms_version": STARTER_TASK_TERMS_VERSION})
     assert opened.status_code == 200, opened.text
     assert opened.json()["checkout_url"] == "https://checkout.stripe.com/c/pay/cs_test_acceptance"
     assert opened.json()["sales_enabled"] is False
@@ -452,3 +453,63 @@ def test_customer_page_redirects_to_the_hosted_stripe_url():
     assert "created.sales_enabled === true && created.fulfillment_available" not in source
     assert 'persistBrowserSessionCookie' in source
     assert 'window.location.assign("/api/nova/starter/interface")' in source
+
+ 
+@pytest.mark.parametrize("fields,expected", [
+    ({}, 409),
+    ({"terms_accepted": False, "terms_version": STARTER_TASK_TERMS_VERSION}, 409),
+    ({"terms_accepted": True, "terms_version": "older-version"}, 409),
+    ({"terms_accepted": True}, 409),
+    ({"terms_accepted": "true", "terms_version": STARTER_TASK_TERMS_VERSION}, 422),
+])
+def test_new_terms_acceptance_rejects_missing_or_invalid_before_checkout(client, monkeypatch, fields, expected):
+    application, database = client
+    _open_live_package(monkeypatch, "starter_49")
+    def forbidden(*args, **kwargs):
+        raise AssertionError("unaccepted terms must not create a lead or reach payment")
+    monkeypatch.setattr("app.modules.marketing.models.ensure_marketing_schema", forbidden)
+    monkeypatch.setattr("app.modules.marketing.routes.create_nova_agent_checkout", forbidden)
+    response = application.post("/api/nova/operations/checkout", json={"package": "starter_49", **fields})
+    assert response.status_code == expected, response.text
+    assert database.added == []
+
+
+def test_new_terms_intent_presents_current_full_terms(client, monkeypatch):
+    application, database = client
+    monkeypatch.setenv("NOVA_OPERATIONS_STARTER_TASK_CHECKOUT_ENABLED", "false")
+    intent = application.get("/api/nova/operations/checkout", params={"package": "starter_49"}).json()
+    assert intent["terms_required"] is True
+    assert intent["terms"]["version"] == STARTER_TASK_TERMS_VERSION
+    assert len(intent["terms"]["sections"]) == 5
+    assert "three business days" in str(intent["terms"])
+    assert intent["sales_enabled"] is False
+    assert database.added == []
+
+
+def test_new_terms_evidence_is_bound_to_verified_lead_before_connector(client, monkeypatch):
+    from datetime import datetime
+    from app.core.nova.work_revenue.operations_authenticated_checkout import authenticated_starter_lead_allowed
+    application, database = client
+    _open_live_package(monkeypatch, "starter_49")
+    monkeypatch.setattr("app.modules.marketing.models.ensure_marketing_schema", lambda: None)
+    reached = []
+    def inspect_without_payment(lead_id, request, db):
+        lead = db.added[0]
+        assert lead.source_path == "nova-user:user-1"
+        assert lead.work_email == "buyer@example.invalid"
+        assert lead.message.startswith("Authenticated Operations checkout; terms_version=" + STARTER_TASK_TERMS_VERSION)
+        timestamp = lead.message.split("terms_accepted_at=", 1)[1]
+        assert datetime.fromisoformat(timestamp).utcoffset().total_seconds() == 0
+        assert authenticated_starter_lead_allowed(str(lead_id))
+        reached.append(lead_id)
+        # Stop before any payment client, session creation, or database commit.
+        raise HTTPException(status_code=418, detail="review-only evidence inspection")
+    monkeypatch.setattr("app.modules.marketing.routes.create_nova_agent_checkout", inspect_without_payment)
+    response = application.post("/api/nova/operations/checkout", json={
+        "package": "starter_49", "terms_accepted": True, "terms_version": STARTER_TASK_TERMS_VERSION,
+        "email": "forged@example.invalid", "terms_accepted_at": "forged",
+    })
+    assert response.status_code == 418
+    assert reached == ["lead-1"]
+    assert database.rolled_back
+    assert not authenticated_starter_lead_allowed("lead-1")
