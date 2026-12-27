@@ -1,7 +1,7 @@
 """Canonical public catalog. One id, one card, one primary route.
 
-Business services are not products. Nova Creative Studio is the only public
-name for the creative product (route /nova-create/). Nova Snap is the
+Business services are not products. AMICOR Creative Studio is the only public
+name for the creative product (route /nova-create/). AMICOR Snap is the
 communications product and is not Synapse Meeting.
 """
 
@@ -61,8 +61,8 @@ PRODUCTS = [
         name="VoiceLedger Pro Personal",
         status="Free working preview",
         table_status="FREE WORKING PREVIEW",
-        summary="Record income, expenses and business mileage in a browser-local ledger. Free hosted preview; paid standalone delivery is not enabled.",
-        claim="Working free browser preview. Entries stay on-device unless the user exports; browser voice support varies. No paid checkout or automatic cloud sync.",
+        summary="For individuals and independent workers: track income, expenses and mileage. Both editions use the same free browser preview; separate paid editions are not available.",
+        claim="Shared free browser preview for both editions; entries stay on-device unless exported. Browser voice support varies. No separate paid editions, paid checkout or automatic cloud sync.",
         href="https://voiceledger-pro-staging-v15.onrender.com/",
         art="card-voiceledger.svg",
         alt="Illustration of a ledger, mileage route and microphone controls. Conceptual artwork, not customer financial data.",
@@ -74,8 +74,8 @@ PRODUCTS = [
         name="VoiceLedger Pro Business",
         status="Free working preview",
         table_status="FREE WORKING PREVIEW",
-        summary="Record income, expenses and business mileage in a browser-local ledger. Free hosted preview; paid standalone delivery is not enabled.",
-        claim="Working free browser preview. Entries stay on-device unless the user exports; browser voice support varies. No paid checkout or automatic cloud sync.",
+        summary="For small businesses: organize company income, expenses and business mileage. Both editions use the same free browser preview; separate paid editions are not available.",
+        claim="Shared free browser preview for both editions; entries stay on-device unless exported. Browser voice support varies. No separate paid editions, paid checkout or automatic cloud sync.",
         href="https://voiceledger-pro-staging-v15.onrender.com/",
         art="card-voiceledger.svg",
         alt="Illustration of a ledger, mileage route and microphone controls. Conceptual artwork, not customer financial data.",
@@ -98,9 +98,9 @@ PRODUCTS = [
     _item(
         id="nova-growth-agent",
         name="AMICOR Growth Agent",
-        status="Early Access",
-        table_status="EARLY ACCESS",
-        summary="Website Audit — $49 one-time. Monthly Marketing — $99/month. Paid checkout pending verification. Owner-approved outreach only; unrestricted automatic outreach stays off.",
+        status="Early Access / paid checkout pending",
+        table_status="EARLY ACCESS / PAID CHECKOUT PENDING",
+        summary="Planned Website Audit — $49 one-time. Planned Monthly Marketing — $99/month. Paid checkout pending verification. Owner-approved outreach only; unrestricted automatic outreach stays off.",
         claim="Planned Website Audit $49 one-time and Monthly Marketing $99/month; paid checkout pending verification. Unrestricted automatic outreach is not enabled.",
         href="/nova-growth/",
         art="card-growth-agent.svg",
@@ -331,7 +331,7 @@ def visual_grid(prefix: str, *, eager: bool = False, grid_id: str = "product-cat
                 + _esc(product["status"])
                 + "</p><h3>"
                 + _esc(product["name"])
-                + "</h3><p>Website Audit — <strong>$49 one-time</strong>. Monthly Marketing — <strong>$99/month</strong>. Owner-approved outreach only; unrestricted automatic outreach stays off.</p>"
+                + "</h3><p>Planned Website Audit — <strong>$49 one-time</strong>. Planned Monthly Marketing — <strong>$99/month</strong>. Paid checkout pending verification. Owner-approved outreach only; unrestricted automatic outreach stays off.</p>"
                 + '<p><a class="card-link" href="'
                 + _esc(GROWTH_AUDIT_CHECKOUT)
                 + '">Request website audit information</a></p>'
@@ -443,7 +443,13 @@ def status_table() -> str:
 
 def inquiry_options() -> str:
     service = '<optgroup label="Business services"><option>Business Services</option></optgroup>'
-    products = "".join("<option>" + _esc(name) + "</option>" for name in dict.fromkeys(product["lead"] for product in PRODUCTS))
+    # Visible labels follow the catalog; legacy submitted values remain unchanged.
+    labels = {product["lead"]: product["name"] for product in PRODUCTS}
+    labels["VoiceLedger Pro"] = "VoiceLedger Pro Personal / Business (shared preview)"
+    products = "".join(
+        '<option value="' + _esc(name) + '">' + _esc(label) + '</option>'
+        for name, label in labels.items()
+    )
     products += "".join("<option>" + _esc(name) + "</option>" for name in INQUIRY_ONLY_LEAD_NAMES)
     other = "".join("<option>" + _esc(name) + "</option>" for name in OTHER_INQUIRIES)
     return (
