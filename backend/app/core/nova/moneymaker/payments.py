@@ -393,6 +393,50 @@ def verify_paid_session(session: dict[str, Any], *, order_id: str, amount_cents:
     }
 
 
+WEBHOOK_TOLERANCE_SECONDS = 300
+
+
+def _parse_stripe_signature_header(signature: str) -> tuple[int | None, list[str]]:
+    timestamp = None
+    digests: list[str] = []
+    for part in str(signature or "").split(","):
+        item = part.strip()
+        if item.startswith("t="):
+            try:
+                timestamp = int(item[2:])
+            except ValueError:
+                return None, []
+        elif item.startswith("v1="):
+            digest = item[3:].strip()
+            if digest:
+                digests.append(digest)
+    return timestamp, digests
+
+
+def _verify_stripe_signature_locally(payload: bytes, signature: str, secret: str) -> dict[str, Any]:
+    """Stripe-compatible HMAC check with replay window. Never accepts unsigned payloads."""
+    import hashlib
+    import hmac
+    import time
+
+    timestamp, digests = _parse_stripe_signature_header(signature)
+    if timestamp is None or not digests:
+        return {"ok": False, "error": "invalid_signature"}
+    if abs(int(time.time()) - timestamp) > WEBHOOK_TOLERANCE_SECONDS:
+        return {"ok": False, "error": "signature_timestamp_out_of_range"}
+    signed = f"{timestamp}.".encode("utf-8") + payload
+    expected = hmac.new(secret.encode("utf-8"), signed, hashlib.sha256).hexdigest()
+    if not any(hmac.compare_digest(expected, digest) for digest in digests):
+        return {"ok": False, "error": "invalid_signature"}
+    try:
+        parsed = json.loads(payload.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return {"ok": False, "error": "invalid_json"}
+    if not isinstance(parsed, dict):
+        return {"ok": False, "error": "invalid_event"}
+    return {"ok": True, "event": parsed}
+
+
 def verify_webhook_signature(payload: bytes, signature: str) -> dict[str, Any]:
     secret = webhook_secret()
     if not secret:
@@ -400,25 +444,20 @@ def verify_webhook_signature(payload: bytes, signature: str) -> dict[str, Any]:
     provided = str(signature or "").strip()
     if not provided:
         return {"ok": False, "error": "missing_signature"}
+    local = _verify_stripe_signature_locally(payload, provided, secret)
+    if not local.get("ok"):
+        return local
     try:
         import stripe
 
-        event = stripe.Webhook.construct_event(payload, provided, secret)
+        stripe.Webhook.construct_event(payload, provided, secret)
+    except ImportError:
+        # Local HMAC + replay checks already passed. Missing SDK must not
+        # accept an unsigned or stale payload.
+        return local
     except Exception:
         return {"ok": False, "error": "invalid_signature"}
-    if isinstance(event, dict):
-        parsed = event
-    else:
-        converted = getattr(event, "to_dict", lambda: {})()
-        parsed = converted if isinstance(converted, dict) else {}
-    if not parsed:
-        try:
-            parsed = json.loads(payload.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            return {"ok": False, "error": "invalid_json"}
-    if not isinstance(parsed, dict):
-        return {"ok": False, "error": "invalid_event"}
-    return {"ok": True, "event": parsed}
+    return local
 
 
 def stripe_signature_header(payload: bytes, secret: str, *, timestamp: int | None = None) -> str:

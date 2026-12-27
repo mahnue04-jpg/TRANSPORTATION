@@ -93,6 +93,8 @@ test("bounded string helper rejects empty required fields", () => {
 test("session_id validation uses the session_id field name", async () => {
   const prevStripe = process.env.STRIPE_SECRET_KEY;
   const prevNova = process.env.NOVA_GROWTH_STRIPE_SECRET_KEY;
+  const prevExec = process.env.NOVA_GROWTH_PAYMENT_EXECUTION_AUTHORIZED;
+  process.env.NOVA_GROWTH_PAYMENT_EXECUTION_AUTHORIZED = "true";
   delete process.env.STRIPE_SECRET_KEY;
   delete process.env.NOVA_GROWTH_STRIPE_SECRET_KEY;
   try {
@@ -131,6 +133,8 @@ test("session_id validation uses the session_id field name", async () => {
     else delete process.env.STRIPE_SECRET_KEY;
     if (prevNova !== undefined) process.env.NOVA_GROWTH_STRIPE_SECRET_KEY = prevNova;
     else delete process.env.NOVA_GROWTH_STRIPE_SECRET_KEY;
+    if (prevExec !== undefined) process.env.NOVA_GROWTH_PAYMENT_EXECUTION_AUTHORIZED = prevExec;
+    else delete process.env.NOVA_GROWTH_PAYMENT_EXECUTION_AUTHORIZED;
   }
 });
 

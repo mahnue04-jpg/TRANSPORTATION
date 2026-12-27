@@ -251,6 +251,12 @@ def test_webhook_duplicate_event_and_live_block(db, monkeypatch: pytest.MonkeyPa
     assert verify_webhook_signature(payload, "bad")["ok"] is False
     raw_digest = hmac.new(b"whsec_mm_test", payload, hashlib.sha256).hexdigest()
     assert verify_webhook_signature(payload, raw_digest)["ok"] is False
+    stale = stripe_signature_header(payload, "whsec_mm_test", timestamp=1)
+    stale_result = verify_webhook_signature(payload, stale)
+    assert stale_result["ok"] is False
+    assert stale_result["error"] == "signature_timestamp_out_of_range"
+    wrong = stripe_signature_header(payload, "whsec_other_secret")
+    assert verify_webhook_signature(payload, wrong)["ok"] is False
 
 
 def test_http_owner_routes_and_outreach_refusal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -450,6 +456,8 @@ def test_cross_host_plan_preserves_python_growth_origin():
     assert status["growth_redirected"] is False
     assert status["python_origin_preserved"] is True
     assert status["token_rotation_required"] is False
+    assert status["live_api_origin_change_allowed"] is False
+    assert status["compatibility_mode"] == "read_only_dual_host"
     growth = Path(__file__).resolve().parents[2] / "apps/nova-growth-customer-pilot/lib/pilot-store.js"
     text = growth.read_text(encoding="utf-8")
     assert 'DEFAULT_ENTERPRISE_API_BASE = "https://amicor-health-isf-py.onrender.com"' in text

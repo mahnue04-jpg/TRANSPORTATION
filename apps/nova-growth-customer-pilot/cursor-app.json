@@ -6,6 +6,10 @@
     "/api/schedules/enterprise-sync"
   ],
   "public_paths": [
+    "/",
+    "/api/owner/login",
+    "/api/owner/logout",
+    "/api/owner/session",
     "/api/checkout/webhook",
     "/api/schedules/cron",
     "/api/schedules/enterprise-sync"

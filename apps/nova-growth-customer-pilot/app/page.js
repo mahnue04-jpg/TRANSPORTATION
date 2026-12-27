@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 async function api(path, options = {}) {
   const res = await fetch(path, {
     ...options,
+    credentials: "include",
     headers: {
       "content-type": "application/json",
       ...(options.headers || {}),
@@ -26,7 +27,10 @@ function fmt(ts) {
 
 export default function PilotPage() {
   const [dash, setDash] = useState(null);
-  const [status, setStatus] = useState("Loading durable pilot…");
+  const [session, setSession] = useState(null);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [status, setStatus] = useState("Checking owner session…");
   const [err, setErr] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -48,6 +52,20 @@ export default function PilotPage() {
     let cancelled = false;
     (async () => {
       try {
+        const sessionRes = await fetch("/api/owner/session", {
+          credentials: "include",
+          headers: { accept: "application/json" },
+        });
+        const current = sessionRes.ok
+          ? await sessionRes.json().catch(() => ({ authenticated: false }))
+          : { authenticated: false };
+        if (cancelled) return;
+        setSession(current);
+        if (!current?.authenticated) {
+          setErr(false);
+          setStatus("Owner sign-in required. Private dashboard data stays hidden until you sign in.");
+          return;
+        }
         await refresh();
         if (cancelled || typeof window === "undefined") return;
         const params = new URLSearchParams(window.location.search);
@@ -144,9 +162,11 @@ export default function PilotPage() {
           AMICOR Nova · Growth
         </a>
         <p className="badge" role="status">
-          {dash?.stripe_live_authorized
-            ? "Commercial launch · LIVE checkout authorized · auto-outreach off"
-            : "Supervised customer pilot · TEST mode · no live charges"}
+          {!dash
+            ? "Owner-gated Growth dashboard · private data hidden until sign-in"
+            : dash.stripe_live_authorized
+              ? `LIVE authorization flag on · payment execution ${dash.payment_execution_authorized ? "on" : "off"} · auto-outreach off`
+              : "Supervised customer pilot · TEST mode · payment execution off"}
         </p>
       </header>
 
@@ -157,9 +177,54 @@ export default function PilotPage() {
           schedules, consented lead qualification, checkout fulfillment, and enterprise dashboard
           readback. Unrestricted automatic outreach stays off
           {dash?.stripe_live_authorized
-            ? "; owner-approved LIVE Stripe checkout is enabled for both Growth offers."
+            ? "; LIVE Stripe authorization is flagged, and payment execution stays off until separately authorized."
             : "; Stripe LIVE stays gated until authorization."}
         </p>
+        {!session?.authenticated ? (
+          <form
+            className="owner-login"
+            onSubmit={(event) => {
+              event.preventDefault();
+              run(async () => {
+                const logged = await api("/api/owner/login", {
+                  method: "POST",
+                  body: JSON.stringify({ email, password }),
+                });
+                setPassword("");
+                setSession({ authenticated: true, email: logged.email, auth_source: logged.auth_source });
+                await refresh();
+              });
+            }}
+          >
+            <label>
+              Owner email
+              <input
+                type="email"
+                autoComplete="username"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+            </label>
+            <label>
+              Health ISF password
+              <input
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+            </label>
+            <button type="submit" disabled={busy}>
+              Sign in
+            </button>
+            <p className="hint">
+              Uses the existing Health ISF owner account and allowlist. No Cursor identity header is
+              required. Passwords are not stored by Growth.
+            </p>
+          </form>
+        ) : (
         <div className="actions">
           <button type="button" disabled={busy} onClick={() => run(() => refresh())}>
             Refresh dashboard
@@ -195,7 +260,23 @@ export default function PilotPage() {
           >
             Kill switch
           </button>
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                await api("/api/owner/logout", { method: "POST", body: "{}" });
+                setDash(null);
+                setSession({ authenticated: false });
+                setStatus("Signed out. Private dashboard data is hidden.");
+              })
+            }
+          >
+            Sign out
+          </button>
         </div>
+        )}
         <p className={`status${err ? " err" : ""}`} role="status">
           {status}
         </p>
@@ -663,9 +744,12 @@ export default function PilotPage() {
                   <button
                     key={offerId}
                     type="button"
-                    disabled={busy}
+                    disabled={busy || !dash?.payment_execution_authorized}
                     onClick={() =>
                       run(async () => {
+                        if (!dash?.payment_execution_authorized) {
+                          throw new Error("payment_execution_disabled");
+                        }
                         const useLive = Boolean(dash?.stripe_live_authorized);
                         const checkout = await api("/api/checkout", {
                           method: "POST",
@@ -1045,7 +1129,8 @@ export default function PilotPage() {
         </p>
         <p className="hint" data-testid="deploy-sha">
           Deploy {dash?.deploy_sha_short || "…"} · storage {dash?.storage || "…"} ·{" "}
-          {dash?.stripe_live_authorized ? "Stripe LIVE on" : "Stripe LIVE off"} · automatic outreach
+          {dash?.stripe_live_authorized ? "Stripe LIVE authorization on" : "Stripe LIVE authorization off"} ·
+          payment execution {dash?.payment_execution_authorized ? "on" : "off"} · automatic outreach
           off
         </p>
       </footer>
