@@ -70,7 +70,18 @@
   }
 
   if (message && params.get("intent") === "quote" && !message.value) {
-    message.value = "Project goal:\nDeliverables needed:\nApproximate volume:\nDeadline:\n";
+    var commercialOffers = {
+      "website-assessment": "Website assessment ($29 proposed)",
+      "spreadsheet-services": "Spreadsheet services ($49 proposed)",
+      "workflow-assessment": "Workflow assessment ($99 proposed)",
+      "custom-quotation": "Custom quotation"
+    };
+    var requestedOffer = params.get("offer");
+    var offerPrefix = "";
+    if (requestedProduct === "Business Services" && requestedOffer && Object.prototype.hasOwnProperty.call(commercialOffers, requestedOffer)) {
+      offerPrefix = "Requested commercial offer: " + commercialOffers[requestedOffer] + "\n";
+    }
+    message.value = offerPrefix + "Project goal:\nDeliverables needed:\nApproximate volume:\nDeadline:\n";
   }
 
   var form = document.querySelector("[data-early-access-form]");

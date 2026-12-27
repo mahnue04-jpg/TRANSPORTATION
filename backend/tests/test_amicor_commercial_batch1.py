@@ -150,3 +150,73 @@ def test_proposal_pipeline_and_teaming_reject_fees(db):
             title="Pay processing fee to join the team",
         )
     assert getattr(processing.value, "code", "") == "application_fee_rejected"
+
+
+def test_commercial_quote_links_prefill_selected_offer():
+    import html
+    import json
+    import shutil
+    import subprocess
+
+    website = Path(__file__).resolve().parents[2] / "website"
+    expected = {
+        "website-assessment": "website-assessment",
+        "spreadsheet-services": "spreadsheet-services",
+        "workflow-assessment": "workflow-assessment",
+        "commercial-services": "custom-quotation",
+    }
+    for page, offer in expected.items():
+        content = html.unescape((website / page / "index.html").read_text(encoding="utf-8"))
+        assert f"/early-access/?product=Business%20Services&intent=quote&offer={offer}" in content
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js is required to execute the inquiry form script")
+    script = r"""
+const fs = require('fs');
+const vm = require('vm');
+const source = fs.readFileSync(process.argv[1], 'utf8');
+function render(search, existing = '') {
+  const product = {value: ''};
+  const message = {value: existing};
+  const document = {
+    querySelector(selector) { return selector === '[name=message]' ? message : null; },
+    querySelectorAll() { return []; },
+    getElementById(id) { return id === 'product' ? product : null; }
+  };
+  const window = {location: {search}, AMICOR_SITE: {}};
+  vm.runInNewContext(source, {document, window, URLSearchParams, sessionStorage: {getItem() {return '';}, setItem() {}}});
+  return {product: product.value, message: message.value};
+}
+const base = '?product=Business%20Services&intent=quote';
+const offers = ['website-assessment', 'spreadsheet-services', 'workflow-assessment', 'custom-quotation', '__proto__', '<script>'];
+const result = Object.create(null);
+for (const offer of offers) result[offer] = render(base + '&offer=' + encodeURIComponent(offer));
+result.generic = render(base);
+result.existing = render(base + '&offer=website-assessment', 'Existing draft');
+result.operations = render('?product=Nova%20Operations%20Agent&plan=Starter%20Plan');
+console.log(JSON.stringify(result));
+"""
+    completed = subprocess.run(
+        [node, "-e", script, str(website / "assets/js/site.js")],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    result = json.loads(completed.stdout)
+    labels = {
+        "website-assessment": "Website assessment ($29 proposed)",
+        "spreadsheet-services": "Spreadsheet services ($49 proposed)",
+        "workflow-assessment": "Workflow assessment ($99 proposed)",
+        "custom-quotation": "Custom quotation",
+    }
+    generic = "Project goal:\nDeliverables needed:\nApproximate volume:\nDeadline:\n"
+    for offer, label in labels.items():
+        assert result[offer] == {
+            "product": "Business Services",
+            "message": f"Requested commercial offer: {label}\n" + generic,
+        }
+    for case in ("generic", "__proto__", "<script>"):
+        assert result[case]["message"] == generic
+    assert result["existing"]["message"] == "Existing draft"
+    assert result["operations"]["message"].startswith("Requested Operations plan: Starter Plan")

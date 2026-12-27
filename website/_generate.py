@@ -1255,8 +1255,15 @@ def _commercial_service_body(
     price: str | None,
 ) -> str:
     items = "".join(f"<li>{item}</li>" for item in deliverables)
+    quote_offers = {
+        "/website-assessment/": "website-assessment",
+        "/spreadsheet-services/": "spreadsheet-services",
+        "/workflow-assessment/": "workflow-assessment",
+    }
+    quote_offer = quote_offers.get(path)
+    offer_query = f"&amp;offer={quote_offer}" if quote_offer else ""
     return f"""
-    <section class="hero"><div class="wrap"><p class="kicker">{kicker}</p><h1>{heading}</h1><p class="lede">{lede}</p><p><strong>{price_label}</strong></p><div class="hero-actions"><a class="btn btn-primary" href="/early-access/?product=Business%20Services&amp;intent=quote">Request a quote</a><a class="btn btn-ghost" href="/samples/">See sample deliverables</a></div></div></section>
+    <section class="hero"><div class="wrap"><p class="kicker">{kicker}</p><h1>{heading}</h1><p class="lede">{lede}</p><p><strong>{price_label}</strong></p><div class="hero-actions"><a class="btn btn-primary" href="/early-access/?product=Business%20Services&amp;intent=quote{offer_query}">Request a quote</a><a class="btn btn-ghost" href="/samples/">See sample deliverables</a></div></div></section>
     <section class="section"><div class="wrap"><h2>What you receive</h2><ul>{items}</ul><p>Turnaround: {turnaround}. LIVE checkout stays off until the owner separately authorizes sales.</p></div></section>
     <section class="section"><div class="wrap"><h2>Service demonstration</h2><p>{demo}</p><p>Samples are fictional examples, not client case studies or testimonials.</p></div></section>
     <section class="section"><div class="wrap"><h2>How to start</h2><p>Send the goal, deadline, and non-sensitive inputs through the inquiry form. AMICOR confirms scope, deliverables, and acceptance criteria before work starts. Consent is required. No application fee is charged.</p></div></section>
@@ -1288,7 +1295,7 @@ add(
         description="Proposed AMICOR commercial services with scoped deliverables and owner-gated sales.",
         price=None,
     )
-    + '<section class="section"><div class="wrap"><h2>Proposed offers</h2><div class="grid grid-3"><article class="card"><h3>Website assessment</h3><p>$29 proposed. Findings for one public website.</p><a class="card-link" href="/website-assessment/">View website assessment</a></article><article class="card"><h3>Spreadsheet services</h3><p>$49 proposed. Cleanup, change log, and missing-value list.</p><a class="card-link" href="/spreadsheet-services/">View spreadsheet services</a></article><article class="card"><h3>Workflow assessment</h3><p>$99 proposed. Process map, gaps, and next steps.</p><a class="card-link" href="/workflow-assessment/">View workflow assessment</a></article></div><p><a href="/commercial-services/">Custom quotation</a> is prepared after scope review.</p></div></section>',
+    + '<section class="section"><div class="wrap"><h2>Proposed offers</h2><div class="grid grid-3"><article class="card"><h3>Website assessment</h3><p>$29 proposed. Findings for one public website.</p><a class="card-link" href="/website-assessment/">View website assessment</a></article><article class="card"><h3>Spreadsheet services</h3><p>$49 proposed. Cleanup, change log, and missing-value list.</p><a class="card-link" href="/spreadsheet-services/">View spreadsheet services</a></article><article class="card"><h3>Workflow assessment</h3><p>$99 proposed. Process map, gaps, and next steps.</p><a class="card-link" href="/workflow-assessment/">View workflow assessment</a></article></div><p><a href="/early-access/?product=Business%20Services&amp;intent=quote&amp;offer=custom-quotation">Custom quotation</a> is prepared after scope review.</p></div></section>',
 )
 
 add(
