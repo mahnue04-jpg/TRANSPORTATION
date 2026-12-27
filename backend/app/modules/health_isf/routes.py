@@ -1734,6 +1734,24 @@ def _moneymaker_enterprise_strip(organization_id: str, catalog: dict[str, Any] |
     return strip
 
 
+def _software_factory_enterprise_strip(db: Session, organization_id: str) -> dict[str, Any]:
+    """Health ISF Enterprise panel for Software Factory management. Never deploys."""
+    strip: dict[str, Any] = {
+        "connected": False,
+        "source": "unavailable",
+        "deploy_authorized": False,
+        "merge_authorized": False,
+        "additional_spend_cents": 0,
+    }
+    try:
+        from app.core.nova.software_factory.reporting import build_enterprise_strip  # type: ignore
+
+        strip = build_enterprise_strip(db, organization_id)
+    except Exception:
+        pass
+    return strip
+
+
 def _commercial_revenue_enterprise_strip(db: Session, organization_id: str) -> dict[str, Any]:
     """Health ISF Enterprise panel for commercial-first coordination. Never invents revenue."""
     strip: dict[str, Any] = {
@@ -2136,6 +2154,7 @@ def _build_enterprise_dashboard_payload(db: Session, organization_id: str) -> di
         "nova_creative": nova_creative_strip,
         "nova_moneymaker": _moneymaker_enterprise_strip(organization_id, catalog),
         "commercial_revenue": _commercial_revenue_enterprise_strip(db, organization_id),
+        "software_factory": _software_factory_enterprise_strip(db, organization_id),
         "nova_operations": _operations_enterprise_strip(organization_id, catalog),
         "dispatch_health": dispatch_health,
         "active_rides": active_rides,

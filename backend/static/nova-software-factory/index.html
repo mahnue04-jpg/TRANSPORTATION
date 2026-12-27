@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AMICOR Software Factory — Mission Registry and Owner Gates</title>
+  <meta name="description" content="Owner workspace for AMICOR Software Factory missions, work orders, independent review, and owner decisions. Deploy, merge, spend, and outreach stay off." />
+  <link rel="stylesheet" href="/static/branding/brand.css" />
+  <style>
+    body { font-family: Georgia, serif; margin: 0; background: #f6f3ee; color: #1d1a16; }
+    main { max-width: 960px; margin: 0 auto; padding: 24px; }
+    .note { background: #fff; border: 1px solid #d8cfc3; padding: 12px 16px; border-radius: 8px; }
+    button { margin: 6px 6px 6px 0; padding: 8px 12px; }
+    pre { background: #1d1a16; color: #f6f3ee; padding: 12px; overflow: auto; min-height: 180px; }
+  </style>
+</head>
+<body>
+  <main>
+    <p>AMICOR</p>
+    <h1>Software Factory</h1>
+    <p class="note">Owner workspace for the master mission registry, durable work orders, independent review, and owner decisions. Additional spend, merge, deploy, LIVE charges, and outreach stay off.</p>
+    <p>
+      <button id="status">Refresh status</button>
+      <button id="registry">Mission registry</button>
+      <button id="inventory">Inventory</button>
+      <button id="interfaces">Agent interfaces</button>
+      <button id="cost">Cost route</button>
+      <button id="demo">Run internal inventory task</button>
+      <button id="enterprise">Enterprise status</button>
+    </p>
+    <pre id="out">Sign in as an AMICOR owner, then refresh status.</pre>
+  </main>
+  <script>
+    const out = document.getElementById("out");
+    async function call(path, options) {
+      const token = localStorage.getItem("amicor_token") || localStorage.getItem("access_token") || "";
+      const headers = { "Content-Type": "application/json" };
+      if (token) headers.Authorization = "Bearer " + token;
+      const res = await fetch(path, Object.assign({ headers }, options || {}));
+      const text = await res.text();
+      out.textContent = res.status + "\n" + text;
+    }
+    document.getElementById("status").onclick = () => call("/api/nova/software-factory/status");
+    document.getElementById("registry").onclick = () => call("/api/nova/software-factory/registry");
+    document.getElementById("inventory").onclick = () => call("/api/nova/software-factory/inventory");
+    document.getElementById("interfaces").onclick = () => call("/api/nova/software-factory/interfaces");
+    document.getElementById("cost").onclick = () => call("/api/nova/software-factory/cost-route");
+    document.getElementById("demo").onclick = () => call("/api/nova/software-factory/demo/internal-inventory", { method: "POST", body: "{}" });
+    document.getElementById("enterprise").onclick = () => call("/api/nova/software-factory/enterprise-status");
+  </script>
+</body>
+</html>
