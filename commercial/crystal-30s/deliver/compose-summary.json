@@ -1,0 +1,189 @@
+{
+  "output": "/tmp/crystal-30s-compose/composited-silent.mp4",
+  "duration_seconds": 30.041667,
+  "frames": 721,
+  "fps": 24.0,
+  "paid_generation": false,
+  "skip_final": true,
+  "reused_silent_composite": true,
+  "displays": {
+    "A": [
+      39,
+      162,
+      204,
+      489
+    ],
+    "B": [
+      517,
+      162,
+      682,
+      489
+    ],
+    "C": [
+      225,
+      90,
+      496,
+      239
+    ]
+  },
+  "durations": {
+    "intro": 1.06,
+    "personal": 3.92,
+    "business": 4.46,
+    "growth": 2.54,
+    "operations": 3.48,
+    "work": 3.08,
+    "studio": 2.54,
+    "close": 3.56
+  },
+  "speech": {
+    "written_words": 46,
+    "spoken_words": 49,
+    "voiced_seconds": 24.0,
+    "written_wpm": 115.0,
+    "spoken_wpm": 122.5,
+    "lines": [
+      {
+        "name": "intro",
+        "start": 0.12,
+        "caption": "Meet AMICOR.",
+        "voiced_seconds": 0.98,
+        "written_words": 2,
+        "spoken_words": 2,
+        "written_wpm": 122.4,
+        "spoken_wpm": 122.4
+      },
+      {
+        "name": "personal",
+        "start": 1.42,
+        "caption": "VoiceLedger Pro Personal tracks income, expenses, and mileage.",
+        "voiced_seconds": 3.84,
+        "written_words": 8,
+        "spoken_words": 8,
+        "written_wpm": 125.0,
+        "spoken_wpm": 125.0
+      },
+      {
+        "name": "business",
+        "start": 5.72,
+        "caption": "VoiceLedger Pro Business manages company finances and tax reserves.",
+        "voiced_seconds": 4.38,
+        "written_words": 9,
+        "spoken_words": 9,
+        "written_wpm": 123.3,
+        "spoken_wpm": 123.3
+      },
+      {
+        "name": "growth",
+        "start": 10.64,
+        "caption": "Growth Agent plans your marketing.",
+        "voiced_seconds": 2.46,
+        "written_words": 5,
+        "spoken_words": 5,
+        "written_wpm": 122.0,
+        "spoken_wpm": 122.0
+      },
+      {
+        "name": "operations",
+        "start": 13.52,
+        "caption": "Operations Agent prepares tasks for your review.",
+        "voiced_seconds": 3.4,
+        "written_words": 7,
+        "spoken_words": 7,
+        "written_wpm": 123.5,
+        "spoken_wpm": 123.5
+      },
+      {
+        "name": "work",
+        "start": 17.42,
+        "caption": "Work & Revenue tracks business opportunities.",
+        "voiced_seconds": 3.0,
+        "written_words": 6,
+        "spoken_words": 6,
+        "written_wpm": 120.0,
+        "spoken_wpm": 120.0
+      },
+      {
+        "name": "studio",
+        "start": 20.78,
+        "caption": "Creative Studio plans your productions.",
+        "voiced_seconds": 2.46,
+        "written_words": 5,
+        "spoken_words": 5,
+        "written_wpm": 122.0,
+        "spoken_wpm": 122.0
+      },
+      {
+        "name": "close",
+        "start": 24.12,
+        "caption": "Explore AMICOR at getamicor.com.",
+        "voiced_seconds": 3.48,
+        "written_words": 4,
+        "spoken_words": 7,
+        "written_wpm": 69.0,
+        "spoken_wpm": 120.7
+      }
+    ],
+    "pronunciation": {
+      "AMICOR": "AH-mih-kor",
+      "getamicor.com": "get AH-mih-kor dot com"
+    }
+  },
+  "products_seen": [
+    "business",
+    "growth",
+    "logo",
+    "operations",
+    "personal",
+    "studio",
+    "work"
+  ],
+  "overlap_frames": [],
+  "overlap_frame_count": 0,
+  "shift_min": 0,
+  "shift_max": 103,
+  "scale_min": 0.75,
+  "lines": [
+    {
+      "name": "intro",
+      "start": 0.12,
+      "text": "Meet AMICOR."
+    },
+    {
+      "name": "personal",
+      "start": 1.42,
+      "text": "VoiceLedger Pro Personal tracks income, expenses, and mileage."
+    },
+    {
+      "name": "business",
+      "start": 5.72,
+      "text": "VoiceLedger Pro Business manages company finances and tax reserves."
+    },
+    {
+      "name": "growth",
+      "start": 10.64,
+      "text": "Growth Agent plans your marketing."
+    },
+    {
+      "name": "operations",
+      "start": 13.52,
+      "text": "Operations Agent prepares tasks for your review."
+    },
+    {
+      "name": "work",
+      "start": 17.42,
+      "text": "Work & Revenue tracks business opportunities."
+    },
+    {
+      "name": "studio",
+      "start": 20.78,
+      "text": "Creative Studio plans your productions."
+    },
+    {
+      "name": "close",
+      "start": 24.12,
+      "text": "Explore AMICOR at getamicor.com."
+    }
+  ],
+  "label_strip_version": "label-strip-v1"
+}

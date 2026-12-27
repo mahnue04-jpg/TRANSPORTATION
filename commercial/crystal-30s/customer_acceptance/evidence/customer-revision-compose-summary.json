@@ -1,0 +1,186 @@
+{
+  "output": "/tmp/crystal-30s-customer-work/composited-silent.mp4",
+  "duration_seconds": 30.041667,
+  "frames": 721,
+  "fps": 24.0,
+  "paid_generation": false,
+  "skip_final": true,
+  "reused_silent_composite": false,
+  "displays": {
+    "A": [
+      39,
+      162,
+      204,
+      489
+    ],
+    "B": [
+      517,
+      162,
+      682,
+      489
+    ],
+    "C": [
+      225,
+      90,
+      496,
+      239
+    ]
+  },
+  "durations": {
+    "intro": 1.16,
+    "personal": 2.5,
+    "business": 1.96,
+    "growth": 2.38,
+    "operations": 3.14,
+    "work": 2.08,
+    "studio": 2.0,
+    "close": 2.2
+  },
+  "speech": {
+    "written_words": 40,
+    "spoken_words": 46,
+    "voiced_seconds": 16.78,
+    "written_wpm": 143.0,
+    "spoken_wpm": 164.5,
+    "lines": [
+      {
+        "name": "intro",
+        "start": 0.12,
+        "caption": "Meet AMICOR.",
+        "voiced_seconds": 1.08,
+        "written_words": 2,
+        "spoken_words": 2,
+        "written_wpm": 111.1,
+        "spoken_wpm": 111.1
+      },
+      {
+        "name": "personal",
+        "start": 1.42,
+        "caption": "VoiceLedger Pro Personal keeps your books clear.",
+        "voiced_seconds": 2.42,
+        "written_words": 7,
+        "spoken_words": 7,
+        "written_wpm": 173.6,
+        "spoken_wpm": 173.6
+      },
+      {
+        "name": "business",
+        "start": 5.72,
+        "caption": "Growth Agent shapes your next campaign.",
+        "voiced_seconds": 1.88,
+        "written_words": 6,
+        "spoken_words": 6,
+        "written_wpm": 191.5,
+        "spoken_wpm": 191.5
+      },
+      {
+        "name": "growth",
+        "start": 10.64,
+        "caption": "Creative Studio builds your customer videos.",
+        "voiced_seconds": 2.3,
+        "written_words": 6,
+        "spoken_words": 6,
+        "written_wpm": 156.5,
+        "spoken_wpm": 156.5
+      },
+      {
+        "name": "operations",
+        "start": 13.52,
+        "caption": "Explore AMICOR at getamicor.com.",
+        "voiced_seconds": 3.06,
+        "written_words": 4,
+        "spoken_words": 7,
+        "written_wpm": 78.4,
+        "spoken_wpm": 137.3
+      },
+      {
+        "name": "work",
+        "start": 17.42,
+        "caption": "Start with the products you already use.",
+        "voiced_seconds": 2.0,
+        "written_words": 7,
+        "spoken_words": 7,
+        "written_wpm": 210.0,
+        "spoken_wpm": 210.0
+      },
+      {
+        "name": "studio",
+        "start": 20.78,
+        "caption": "Keep production local and accountable.",
+        "voiced_seconds": 1.92,
+        "written_words": 5,
+        "spoken_words": 5,
+        "written_wpm": 156.3,
+        "spoken_wpm": 156.3
+      },
+      {
+        "name": "close",
+        "start": 24.12,
+        "caption": "Visit getamicor.com today.",
+        "voiced_seconds": 2.12,
+        "written_words": 3,
+        "spoken_words": 6,
+        "written_wpm": 84.9,
+        "spoken_wpm": 169.8
+      }
+    ],
+    "pronunciation": {
+      "AMICOR": "AH-mih-kor",
+      "getamicor.com": "get AH-mih-kor dot com"
+    }
+  },
+  "products_seen": [
+    "growth",
+    "logo",
+    "personal",
+    "studio"
+  ],
+  "overlap_frames": [],
+  "overlap_frame_count": 0,
+  "shift_min": 0,
+  "shift_max": 103,
+  "scale_min": 0.75,
+  "lines": [
+    {
+      "name": "intro",
+      "start": 0.12,
+      "text": "Meet AMICOR."
+    },
+    {
+      "name": "personal",
+      "start": 1.42,
+      "text": "VoiceLedger Pro Personal keeps your books clear."
+    },
+    {
+      "name": "business",
+      "start": 5.72,
+      "text": "Growth Agent shapes your next campaign."
+    },
+    {
+      "name": "growth",
+      "start": 10.64,
+      "text": "Creative Studio builds your customer videos."
+    },
+    {
+      "name": "operations",
+      "start": 13.52,
+      "text": "Explore AMICOR at getamicor.com."
+    },
+    {
+      "name": "work",
+      "start": 17.42,
+      "text": "Start with the products you already use."
+    },
+    {
+      "name": "studio",
+      "start": 20.78,
+      "text": "Keep production local and accountable."
+    },
+    {
+      "name": "close",
+      "start": 24.12,
+      "text": "Visit getamicor.com today."
+    }
+  ],
+  "label_strip_version": "label-strip-v1"
+}

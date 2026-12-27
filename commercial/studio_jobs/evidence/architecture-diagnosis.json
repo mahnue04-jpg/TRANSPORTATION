@@ -1,0 +1,176 @@
+{
+  "owner_requirement": "Creative Studio architecture diagnosis and general isolated job runner",
+  "crystal_demo_is_not_product_readiness": true,
+  "customer_entry_point": "backend/static/nova-creative/index.html",
+  "pipeline_trace": [
+    "Creative Studio UI script/project",
+    "storyboard/scene plan",
+    "asset and character selection",
+    "narration/dialogue",
+    "motion/lip sync",
+    "composition",
+    "QA/commercial-complete gates",
+    "delivery/owner preview"
+  ],
+  "findings": {
+    "customer_ui_requires_sign_in_and_project": true,
+    "free_walking_assemble_is_preview_only": true,
+    "crystal_30s_runner_was_hardcoded_to_one_presenter_and_fixed_paths": true,
+    "local_bridge_was_localhost_only": true,
+    "paid_providers_default_off": true,
+    "sixty_second_held": true
+  },
+  "implemented": {
+    "job_spec": "commercial/studio_jobs/job_spec.py",
+    "runner": "commercial/studio_jobs/runner.py",
+    "isolated_interface": "http://127.0.0.1:8765/",
+    "per_job_state": true,
+    "cancellation": true,
+    "asset_isolation": true,
+    "capability_gates": true
+  },
+  "different_script_proof": {
+    "job_id": "10e30c8ce86e",
+    "customer_wait_seconds": 232.52,
+    "within_five_minutes": true,
+    "status": "complete",
+    "commercial_sha256": "1c55a68fd41b9a041c6b6a37def2c03b5e481445466886242d36640c6fb5805a",
+    "video_url": "/jobs/10e30c8ce86e/crystal-product-commercial-30s.mp4",
+    "fitted_lines": [
+      {
+        "name": "intro",
+        "start": 0.12,
+        "text": "AMICOR, hello.",
+        "spoken": "AH-mih-kor, hello."
+      },
+      {
+        "name": "personal",
+        "start": 2.86,
+        "text": "VoiceLedger Pro Personal records mileage.",
+        "spoken": "VoiceLedger Pro Personal records mileage."
+      },
+      {
+        "name": "business",
+        "start": 6.31,
+        "text": "Keep company books ready for review.",
+        "spoken": "Keep company books ready for review."
+      },
+      {
+        "name": "growth",
+        "start": 9.31,
+        "text": "Growth Agent drafts a local campaign.",
+        "spoken": "Growth Agent drafts a local campaign."
+      },
+      {
+        "name": "operations",
+        "start": 12.46,
+        "text": "Operations Agent lists the next tasks.",
+        "spoken": "Operations Agent lists the next tasks."
+      },
+      {
+        "name": "work",
+        "start": 15.96,
+        "text": "Work and Revenue follows opportunities.",
+        "spoken": "Work and Revenue follows opportunities."
+      },
+      {
+        "name": "studio",
+        "start": 19.2,
+        "text": "Creative Studio keeps each job isolated.",
+        "spoken": "Creative Studio keeps each job isolated."
+      },
+      {
+        "name": "close",
+        "start": 22.66,
+        "text": "Visit getamicor.com to continue.",
+        "spoken": "Visit get AH-mih-kor dot com to continue."
+      }
+    ],
+    "progress_marks": [
+      {
+        "elapsed": 0.02,
+        "status": "running",
+        "message": "Preparing isolated job assets"
+      },
+      {
+        "elapsed": 16.04,
+        "status": "running",
+        "message": "Compositing product screens and Crystal"
+      },
+      {
+        "elapsed": 32.05,
+        "status": "running",
+        "message": "Compositing product screens and Crystal"
+      },
+      {
+        "elapsed": 48.07,
+        "status": "running",
+        "message": "Compositing product screens and Crystal"
+      },
+      {
+        "elapsed": 64.09,
+        "status": "running",
+        "message": "Compositing product screens and Crystal"
+      },
+      {
+        "elapsed": 80.13,
+        "status": "running",
+        "message": "Finding Crystal's face, 0 of 721"
+      },
+      {
+        "elapsed": 96.18,
+        "status": "running",
+        "message": "Finding Crystal's face, 63 of 721"
+      },
+      {
+        "elapsed": 112.22,
+        "status": "running",
+        "message": "Finding Crystal's face, 143 of 721"
+      },
+      {
+        "elapsed": 128.27,
+        "status": "running",
+        "message": "Finding Crystal's face, 239 of 721"
+      },
+      {
+        "elapsed": 144.31,
+        "status": "running",
+        "message": "Finding Crystal's face, 335 of 721"
+      },
+      {
+        "elapsed": 160.36,
+        "status": "running",
+        "message": "Finding Crystal's face, 431 of 721"
+      },
+      {
+        "elapsed": 176.39,
+        "status": "running",
+        "message": "Finding Crystal's face, 511 of 721"
+      },
+      {
+        "elapsed": 192.44,
+        "status": "running",
+        "message": "Finding Crystal's face, 607 of 721"
+      },
+      {
+        "elapsed": 208.48,
+        "status": "running",
+        "message": "Running local lip synchronization"
+      },
+      {
+        "elapsed": 224.51,
+        "status": "running",
+        "message": "Running local lip synchronization"
+      }
+    ],
+    "error": null
+  },
+  "capability_gaps": {
+    "commercial_60s": "held; not started",
+    "drama": "preview only; lip sync not verified",
+    "cartoon": "style prompts only; no production runner",
+    "film": "not implemented"
+  },
+  "approved_commercial_sha256": "727d10f7e884afdb260b29492e352caaa7162a6a3ba0f1e33f0c2250047ff976",
+  "release_stop": true
+}
