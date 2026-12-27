@@ -23,6 +23,7 @@ ENV PATH=/root/.local/bin:$PATH
 
 # Application source
 COPY backend/ .
+COPY website ./website
 
 # Persistent data directory for SQLite (writable by the amicor user)
 RUN mkdir -p /data && chown amicor:amicor /data

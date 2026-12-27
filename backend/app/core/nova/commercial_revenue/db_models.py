@@ -180,3 +180,124 @@ class NovaCommercialFulfillment(Base):
     delivery_mode: Mapped[str] = mapped_column(String(40), nullable=False, default="simulated")
     created_at: Mapped[str] = mapped_column(String(64), nullable=False)
     updated_at: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class NovaCommercialAttribution(Base):
+    """Inbound campaign or referral record. Never sends outreach."""
+
+    __tablename__ = "nova_commercial_attributions"
+    __table_args__ = (Index("ix_commercial_attr_org", "organization_id", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True)
+    organization_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    source: Mapped[str] = mapped_column(String(40), nullable=False, default="")
+    medium: Mapped[str] = mapped_column(String(40), nullable=False, default="")
+    campaign: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    referral: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    landing_path: Mapped[str] = mapped_column(String(240), nullable=False, default="")
+    offer_id: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    lead_recorded: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class NovaCommercialProposal(Base):
+    """Owner-prepared proposal. Preparation never sends the proposal."""
+
+    __tablename__ = "nova_commercial_proposals"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "opportunity_id", name="uq_commercial_proposal_opp"),
+    )
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True)
+    organization_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    opportunity_id: Mapped[str] = mapped_column(String(48), nullable=False)
+    offer_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    qualification_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    responsibilities_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    deadline: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    draft: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(40), nullable=False, default="prepared")
+    sent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class NovaCommercialTeaming(Base):
+    """Prime, subcontractor, or teaming opportunity. No application fees."""
+
+    __tablename__ = "nova_commercial_teaming"
+    __table_args__ = (Index("ix_commercial_teaming_org", "organization_id", "role"),)
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True)
+    organization_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    role: Mapped[str] = mapped_column(String(24), nullable=False)
+    partner_name: Mapped[str] = mapped_column(String(240), nullable=False)
+    title: Mapped[str] = mapped_column(String(240), nullable=False)
+    source: Mapped[str] = mapped_column(String(80), nullable=False, default="owner_supplied")
+    source_url: Mapped[str] = mapped_column(String(800), nullable=False, default="")
+    deadline: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(40), nullable=False, default="tracked")
+    notes: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    created_at: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class NovaCommercialDelivery(Base):
+    """Durable Operations fulfillment. Duplicate delivery is refused."""
+
+    __tablename__ = "nova_commercial_deliveries"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "order_id", name="uq_commercial_delivery_order"),
+    )
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True)
+    organization_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    order_id: Mapped[str] = mapped_column(String(48), nullable=False)
+    offer_id: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(40), nullable=False, default="assigned")
+    assigned_agent: Mapped[str] = mapped_column(String(40), nullable=False, default="operations")
+    quality_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    deliverable_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    recovery_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    customer_accepted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[str] = mapped_column(String(64), nullable=False)
+    updated_at: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class NovaCommercialExpense(Base):
+    """Owner-recorded commercial expense. TEST and simulated amounts are not expenses."""
+
+    __tablename__ = "nova_commercial_expenses"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "evidence_ref", name="uq_commercial_expense_evidence"),
+        Index("ix_commercial_expense_org", "organization_id", "recorded_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True)
+    organization_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    amount_cents: Mapped[int] = mapped_column(Integer, nullable=False)
+    category: Mapped[str] = mapped_column(String(80), nullable=False, default="operations")
+    evidence_ref: Mapped[str] = mapped_column(String(240), nullable=False)
+    note: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    recorded_at: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class NovaCommercialLifecycleTask(Base):
+    """Retention, referral, revision, or renewal owner task. Never sends outreach."""
+
+    __tablename__ = "nova_commercial_lifecycle_tasks"
+    __table_args__ = (
+        UniqueConstraint(
+            "organization_id",
+            "order_id",
+            "kind",
+            name="uq_commercial_lifecycle_task",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True)
+    organization_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    order_id: Mapped[str] = mapped_column(String(48), nullable=False)
+    kind: Mapped[str] = mapped_column(String(24), nullable=False)
+    status: Mapped[str] = mapped_column(String(40), nullable=False, default="owner_review")
+    sent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    note: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    created_at: Mapped[str] = mapped_column(String(64), nullable=False)
