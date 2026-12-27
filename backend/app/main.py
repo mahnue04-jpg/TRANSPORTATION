@@ -103,6 +103,12 @@ from app.core.nova.moneymaker.router import webhook_router as nova_moneymaker_we
 from app.core.nova.commercial_revenue.router import router as nova_commercial_revenue_router  # type: ignore
 from app.core.nova.software_factory.router import router as nova_software_factory_router  # type: ignore
 from app.core.nova.tax_ai.router import router as nova_tax_ai_router  # type: ignore
+try:
+    from app.core.nova.growth_agent.router import router as nova_growth_agent_router  # type: ignore
+    from app.core.nova.growth_agent.receptionist_router import router as nova_growth_receptionist_router  # type: ignore
+except ImportError:
+    nova_growth_agent_router = None
+    nova_growth_receptionist_router = None
 from app.core.nova.signup.isolation import NovaCustomerProductGuardMiddleware  # type: ignore
 from app.core.nova.command_center_router import router as command_center_router  # type: ignore
 from app.core.nova.operational_health_router import router as health_router  # type: ignore
@@ -382,7 +388,41 @@ async def lifespan(app: FastAPI):
     deferred_startup_status()["scheduled"] = True
     deferred_task = asyncio.create_task(_deferred_startup_runner())
 
+    # Recovered Growth Agent workers stay default-off. Live sends and REAL_VOICE stay hard-off.
+    try:
+        from app.core.nova.growth_agent.flags import (
+            background_worker_enabled,
+            retention_schedule_enabled,
+        )
+        from app.core.nova.growth_agent.retention_schedule import (
+            start_runtime_scheduler,
+            stop_runtime_scheduler,
+        )
+        from app.core.nova.growth_agent.worker import start_runtime_worker, stop_runtime_worker
+        from app.db.session import SessionLocal
+
+        if background_worker_enabled():
+            start_runtime_worker(SessionLocal, poll_seconds=2.0)
+            logger.info("Nova Growth Agent mock delivery worker scheduled (live sends remain off).")
+        if retention_schedule_enabled():
+            start_runtime_scheduler(SessionLocal, poll_seconds=30.0)
+            logger.info(
+                "Nova Growth Agent retention scheduler started "
+                "(dry-run unless RETENTION_DELETE_ENABLED)."
+            )
+    except Exception as ga_worker_exc:
+        logger.error("Nova Growth Agent background start skipped: %s", ga_worker_exc)
+
     yield  # ── APPLICATION RUNNING ──────────────────────────────────────────
+
+    try:
+        from app.core.nova.growth_agent.retention_schedule import stop_runtime_scheduler
+        from app.core.nova.growth_agent.worker import stop_runtime_worker
+
+        stop_runtime_scheduler(timeout=5.0)
+        stop_runtime_worker(timeout=5.0)
+    except Exception as ga_worker_stop_exc:
+        logger.error("Nova Growth Agent background shutdown error: %s", ga_worker_stop_exc)
 
     deferred_task.cancel()
     try:
@@ -515,6 +555,10 @@ app.include_router(nova_moneymaker_public_router)
 app.include_router(nova_commercial_revenue_router)
 app.include_router(nova_software_factory_router)
 app.include_router(nova_tax_ai_router)
+if nova_growth_agent_router is not None:
+    app.include_router(nova_growth_agent_router)
+if nova_growth_receptionist_router is not None:
+    app.include_router(nova_growth_receptionist_router)
 
 # ── Health ISF module router ───────────────────────────────────────────────────
 try:
@@ -4425,6 +4469,18 @@ def serve_nova_moneymaker() -> Response:
         response.headers["Cache-Control"] = "no-store"
         return response
     return JSONResponse({"error": "AMICOR MoneyMaker page not found"}, status_code=404)
+
+
+@app.get("/nova/growth")
+@app.get("/nova/growth-agent")
+def serve_nova_growth_agent() -> Response:
+    """Recovered owner dashboard for the existing Growth Agent / Receptionist."""
+    page = os.path.join(_static_dir, "nova-growth", "index.html")
+    if os.path.isfile(page):
+        response = FileResponse(page, media_type="text/html")
+        response.headers["Cache-Control"] = "no-store"
+        return response
+    return JSONResponse({"error": "Nova Growth Agent page not found"}, status_code=404)
 
 
 @app.get("/nova/creative")

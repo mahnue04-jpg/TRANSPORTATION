@@ -92,6 +92,9 @@ def test_seven_agent_board_reports_receptionist_honestly():
     assert operations["connected"] is False
     assert growth["runtime_evidence"] == "absent"
     assert operations["runtime_evidence"] == "absent"
+    assert receptionist["present"] is True
+    assert receptionist["connected"] is True
+    assert receptionist["live_telephony"] is False
 
 
 def test_agent_connectivity_requires_runtime_ops_evidence():
@@ -110,7 +113,8 @@ def test_agent_connectivity_requires_runtime_ops_evidence():
     assert operations["connected"] is True
     assert operations["runtime_evidence"] == "moneymaker_ops_report"
     assert creative["present"] is True
-    assert creative["connected"] is False
+    assert creative["connected"] is True
+    assert creative["runtime_evidence"] == "creative_duration_bands"
 
 
 def test_duplicate_opportunity_is_not_created_twice(db):

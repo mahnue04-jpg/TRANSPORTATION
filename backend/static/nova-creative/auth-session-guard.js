@@ -12,15 +12,9 @@
 
   function hasServerSession() {
     try {
-      var identityRaw = localStorage.getItem("amicor_identity");
-      if (identityRaw) {
-        var parsed = JSON.parse(identityRaw);
-        if (parsed && (parsed.accessToken || parsed.access_token)) return true;
-      }
-    } catch (_) {}
-    try {
-      if (window.AmiCorSession && typeof window.AmiCorSession.getAccessToken === "function") {
-        return !!window.AmiCorSession.getAccessToken();
+      if (window.AmiCorOwnerSession && typeof window.AmiCorOwnerSession.readWorkspaceSession === "function") {
+        var state = window.AmiCorOwnerSession.readWorkspaceSession(localStorage, Date.now());
+        return !!(state && state.authenticated && state.token);
       }
     } catch (_) {}
     return false;

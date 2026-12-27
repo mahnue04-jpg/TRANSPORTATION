@@ -5046,6 +5046,9 @@
       ? creative.free_walking_assemble_seconds.join('/')
       : 'unverified';
     const growthLinked = !!(growth && growth.operations_linked && growth.bidirectional);
+    const growthLive = !!(growth && growth.stripe_live_authorized);
+    const growthEchoLive = !!(growth && growth.ops_echo_stripe_live_authorized);
+    const growthLiveConsistent = !growth || growth.live_indicator_consistent !== false;
     const received = creative && creative.operations_received_at
       ? formatDateShort(creative.operations_received_at)
       : '—';
@@ -5061,6 +5064,7 @@
       MetricCard('Paid motion', paidMotion === 'owner_approval_required' ? 'owner-gated' : paidMotion, 'Kling/D-ID photoreal motion stays an owner credit dependency', paidMotion === 'owner_approval_required' ? 'ok' : 'warn'),
       MetricCard('Free assemble', freeAssemble + 's', 'Local Genova walking commercials without paid providers', 'ok'),
       MetricCard('Growth link', growthLinked ? 'bidirectional' : 'check', 'Growth Agent ops link must stay intact beside Creative', growthLinked ? 'ok' : 'warn'),
+      MetricCard('Growth LIVE', growthLive ? 'authorized' : 'off', growthEchoLive && !growthLive ? 'Enterprise keeps LIVE off; a remote echo is recorded separately' : 'Enterprise never grants Growth LIVE checkout', growthLive || !growthLiveConsistent ? 'warn' : 'ok'),
       '</div>',
       '<p class="health-summary">Ops received: ' + escapeHtml(String(received)) +
         '. Owner preview links are HMAC-expiring and never mark publish_ready. External publishing stays OFF.</p>',
