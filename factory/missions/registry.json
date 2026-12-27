@@ -1,0 +1,34 @@
+{
+  "registry_id": "amicor-software-factory-master",
+  "version": 1,
+  "updated_at": "2026-12-18",
+  "cost_ceiling_cents": 0,
+  "deploy_authorized": false,
+  "merge_authorized": false,
+  "missions": [
+    {
+      "mission_id": "factory-internal-inventory",
+      "title": "Inventory existing agents, APIs, and infrastructure",
+      "spec_path": "factory/specs/factory-internal-inventory.md",
+      "status": "ready",
+      "genuine_internal_task": true,
+      "roles": ["chief_of_staff", "builder", "reviewer", "testing", "release"]
+    },
+    {
+      "mission_id": "commercial-batch-2",
+      "title": "Commercial Batch 2 payment and fulfillment",
+      "spec_path": "factory/specs/commercial-batch-2.md",
+      "status": "tracked_separately",
+      "genuine_internal_task": false,
+      "roles": ["chief_of_staff"]
+    },
+    {
+      "mission_id": "tax-ai-foundation",
+      "title": "Tax AI foundation without real taxpayer data",
+      "spec_path": "factory/specs/tax-ai-foundation.md",
+      "status": "tracked_separately",
+      "genuine_internal_task": false,
+      "roles": ["chief_of_staff"]
+    }
+  ]
+}

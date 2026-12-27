@@ -232,6 +232,8 @@ class MoneyMakerService:
             ),
             "price_cents": PRICE_CENTS,
             "growth_prospect_id": prospect.growth_prospect_id,
+            "catalog_offer_id": "moneymaker_website_inspection",
+            "service": "website_assessment",
         }
         if existing is None:
             existing = NovaMoneyMakerOffer(
@@ -608,6 +610,9 @@ class MoneyMakerService:
                 raise MoneyMakerError("Checkout session is not bound to a MoneyMaker order.", code="unknown_session", http_status=404)
             result = self.verify_payment(order.organization_id, session_id)
             result["handled"] = True
+            result["organization_id"] = order.organization_id
+            result["order_id"] = order.id
+            result["session_id"] = session_id
         elif event_type == "charge.refunded":
             intent = str(obj.get("payment_intent") or "")
             payment = (

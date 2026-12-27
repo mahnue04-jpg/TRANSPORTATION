@@ -120,6 +120,17 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
   font-size: 1.35rem;
 }
 .panel h3 { margin: 1rem 0 0.5rem; font-size: 0.95rem; color: var(--muted); }
+.panel [data-enterprise-division] {
+  margin: 0.75rem 0;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 0.8rem;
+  background: rgba(255, 255, 255, 0.45);
+}
+.panel [data-enterprise-division] h4 {
+  margin: 0 0 0.35rem;
+  font-size: 0.95rem;
+}
 form { display: grid; gap: 0.55rem; }
 label { display: grid; gap: 0.25rem; font-size: 0.9rem; }
 input, select {

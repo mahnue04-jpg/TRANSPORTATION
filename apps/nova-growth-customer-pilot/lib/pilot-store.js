@@ -1060,6 +1060,10 @@ export async function probeEnterpriseReadback() {
       };
       result.product_count = result.nova_growth.product_count;
       result.sample_product_ids = result.nova_growth.sample_product_ids;
+      result.enterprise_divisions =
+        body && typeof body === "object" && body.enterprise_divisions && typeof body.enterprise_divisions === "object"
+          ? body.enterprise_divisions
+          : null;
       const novaMoneyMaker =
         body && typeof body === "object" && body.nova_moneymaker && typeof body.nova_moneymaker === "object"
           ? body.nova_moneymaker

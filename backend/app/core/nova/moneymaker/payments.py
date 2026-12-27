@@ -57,11 +57,12 @@ def stripe_secret_key() -> str:
 
 
 def webhook_secret() -> str:
-    return str(
-        os.getenv("STRIPE_MONEYMAKER_WEBHOOK_SECRET")
-        or os.getenv("STRIPE_WEBHOOK_SECRET")
-        or ""
-    ).strip()
+    """MoneyMaker verifies only its dedicated webhook secret.
+
+    STRIPE_WEBHOOK_SECRET is the Connect secret and must not authenticate
+    MoneyMaker events.
+    """
+    return str(os.getenv("STRIPE_MONEYMAKER_WEBHOOK_SECRET") or "").strip()
 
 
 def live_authorized() -> bool:

@@ -959,38 +959,62 @@ export default function PilotPage() {
                 )}
               </div>
               <h3>Enterprise dashboard</h3>
-              <p className="hint">
-                NCI lane <code>{dash.enterprise_readback?.nci_lane}</code> · commercial products{" "}
-                <code>{dash.enterprise_readback?.commercial_products_path}</code> · workspace panel{" "}
-                <code>{dash.enterprise_readback?.workspace_growth_panel}</code>
-                {dash.enterprise_readback?.paths_configured ? " · paths configured" : ""}
-                {dash.enterprise_readback?.connected ? " · catalog linked" : " · not linked"}
-                {dash.enterprise_readback?.product_count != null
-                  ? ` · ${dash.enterprise_readback.product_count} products`
-                  : ""}
-                {dash.enterprise_readback?.source
-                  ? ` · source ${dash.enterprise_readback.source}`
-                  : ""}
-                {dash.enterprise_readback?.probe_error
-                  ? ` · probe_error ${dash.enterprise_readback.probe_error}`
-                  : ""}
-                {dash.enterprise_readback?.preflight_live_status != null
-                  ? ` · preflight ${dash.enterprise_readback.preflight_live_status}`
-                  : ""}
-                {dash.enterprise_readback?.probe_status != null
-                  ? ` · dashboard_http ${dash.enterprise_readback.probe_status}`
-                  : ""}
-              </p>
-              <p className="hint" data-testid="enterprise-moneymaker-readback">
-                MoneyMaker{" "}
-                {dash.enterprise_readback?.nova_moneymaker?.connected
-                  ? "linked"
-                  : "not linked"}
-                {dash.enterprise_readback?.nova_moneymaker
-                  ? ` · discovered ${dash.enterprise_readback.nova_moneymaker.discovered_count ?? 0} · qualified ${dash.enterprise_readback.nova_moneymaker.qualified_count ?? 0} · TEST revenue cents ${dash.enterprise_readback.nova_moneymaker.verified_test_revenue_cents ?? 0}`
-                  : ""}
-                {" · LIVE settled unavailable · automatic outreach off"}
-              </p>
+              <section data-enterprise-division="Revenue">
+                <h4>Revenue</h4>
+                <p className="hint">
+                  NCI lane <code>{dash.enterprise_readback?.nci_lane}</code> · commercial products{" "}
+                  <code>{dash.enterprise_readback?.commercial_products_path}</code> · workspace panel{" "}
+                  <code>{dash.enterprise_readback?.workspace_growth_panel}</code>
+                  {dash.enterprise_readback?.paths_configured ? " · paths configured" : ""}
+                  {dash.enterprise_readback?.connected ? " · catalog linked" : " · not linked"}
+                  {dash.enterprise_readback?.product_count != null
+                    ? ` · ${dash.enterprise_readback.product_count} products`
+                    : ""}
+                </p>
+                <p className="hint" data-testid="enterprise-moneymaker-readback">
+                  MoneyMaker{" "}
+                  {dash.enterprise_readback?.nova_moneymaker?.connected
+                    ? "linked"
+                    : "not linked"}
+                  {dash.enterprise_readback?.nova_moneymaker
+                    ? ` · discovered ${dash.enterprise_readback.nova_moneymaker.discovered_count ?? 0} · qualified ${dash.enterprise_readback.nova_moneymaker.qualified_count ?? 0} · TEST revenue cents ${dash.enterprise_readback.nova_moneymaker.verified_test_revenue_cents ?? 0}`
+                    : ""}
+                  {" · LIVE settled unavailable · automatic outreach off"}
+                </p>
+              </section>
+              <section data-enterprise-division="Enterprise Management">
+                <h4>Enterprise Management</h4>
+                <p className="hint">
+                  {dash.enterprise_readback?.source
+                    ? `source ${dash.enterprise_readback.source}`
+                    : "source pending"}
+                  {dash.enterprise_readback?.probe_error
+                    ? ` · probe_error ${dash.enterprise_readback.probe_error}`
+                    : ""}
+                  {dash.enterprise_readback?.preflight_live_status != null
+                    ? ` · preflight ${dash.enterprise_readback.preflight_live_status}`
+                    : ""}
+                  {dash.enterprise_readback?.probe_status != null
+                    ? ` · dashboard_http ${dash.enterprise_readback.probe_status}`
+                    : ""}
+                  {" · automatic outreach off"}
+                </p>
+              </section>
+              <section data-enterprise-division="Software and Engineering">
+                <h4>Software and Engineering</h4>
+                <p className="hint">
+                  Software Factory and Creative Studio stay on the central enterprise snapshot.
+                  {dash.enterprise_readback?.enterprise_divisions
+                    ? " Division map received from the enterprise dashboard."
+                    : " Division map is pending until the central dashboard returns it."}
+                </p>
+              </section>
+              <section data-enterprise-division="Financial Intelligence">
+                <h4>Financial Intelligence</h4>
+                <p className="hint">
+                  TEST, simulated, and actual revenue stay separate. LIVE settled revenue stays unavailable unless a verified settlement exists.
+                </p>
+              </section>
               <p className="hint" data-testid="enterprise-token-fingerprint">
                 S2S fingerprint provided{" "}
                 <code>
@@ -1039,9 +1063,10 @@ export default function PilotPage() {
       <footer>
         <p>AMICOR HEALTH ISF LLC · Supervised Growth pilot · durable server storage</p>
         <p className="hint">
-          Commercial $49 / $99 pricing is authorized for LIVE checkout when safeguards pass.
-          No phone/outreach spend. Uncontrolled automatic outreach stays off. VoiceLedger
-          production is untouched.
+          {dash?.stripe_live_authorized
+            ? "Commercial $49 / $99 pricing is authorized for LIVE checkout. No phone/outreach spend."
+            : "Commercial $49 / $99 offers stay in TEST checkout. Stripe LIVE stays off until owner authorization. No phone/outreach spend."}{" "}
+          Uncontrolled automatic outreach stays off. VoiceLedger production is untouched.
         </p>
         <p className="hint" data-testid="deploy-sha">
           Deploy {dash?.deploy_sha_short || "…"} · storage {dash?.storage || "…"} ·{" "}

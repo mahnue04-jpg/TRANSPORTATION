@@ -229,6 +229,8 @@ def commercial_products_report(
             "moneymaker": _moneymaker_product_block(organization_id),
             "operations_agent": _operations_agent_product_block(organization_id),
             "commercial_revenue": _commercial_revenue_product_block(db, organization_id),
+            "software_factory": _software_factory_product_block(db, organization_id),
+            "tax_ai": _tax_ai_product_block(),
             "voiceledger_pro": {
                 "source": "NOVA_NCI_REPORT_PATH (optional operator ingest)",
                 "events": vl_safe,
@@ -269,6 +271,35 @@ def _commercial_revenue_product_block(db: Session | None, organization_id: str) 
             "stripe_live_authorized": False,
             "automatic_outreach_authorized": False,
         }
+
+
+def _software_factory_product_block(db: Session | None, organization_id: str) -> dict[str, Any]:
+    if db is None:
+        return {"source": "nova.software_factory", "connected": False, "deploy_authorized": False}
+    try:
+        from app.core.nova.software_factory.reporting import build_enterprise_strip
+
+        strip = build_enterprise_strip(db, organization_id)
+        return {"source": "nova.software_factory", **strip}
+    except Exception:
+        return {"source": "nova.software_factory", "connected": False, "deploy_authorized": False}
+
+
+def _tax_ai_product_block() -> dict[str, Any]:
+    try:
+        from app.core.nova.tax_ai.foundation import foundation_report
+
+        report = foundation_report()
+        return {
+            "source": "nova.tax_ai",
+            "connected": True,
+            "real_taxpayer_data": False,
+            "returns_transmitted": False,
+            "sample_tax_dollars": ((report.get("sample_calculation") or {}).get("federal") or {}).get("tax_dollars"),
+            "certified": False,
+        }
+    except Exception:
+        return {"source": "nova.tax_ai", "connected": False, "returns_transmitted": False}
 
 
 def _operations_agent_product_block(organization_id: str | None = None) -> dict[str, Any]:
