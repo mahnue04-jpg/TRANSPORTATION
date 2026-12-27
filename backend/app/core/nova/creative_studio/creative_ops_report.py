@@ -159,7 +159,7 @@ def build_creative_status_strip(*, media: dict[str, Any] | None = None) -> dict[
         },
         "capability_labels": guardrails.get("CAPABILITY_LABELS"),
         "soundtrack_mix_ducking": True,
-        "original_soundtrack_implemented": False,
+        "original_soundtrack_implemented": True,
         "still_preview_is_not_genuine_motion": True,
         "growth_preserved": True,
         "jobs_channel": "/api/nova/creative/projects/{project_id} (jobs[])",

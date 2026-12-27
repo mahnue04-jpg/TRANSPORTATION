@@ -1,0 +1,26 @@
+{
+  "recovered_at": "2026-12-22",
+  "paid_generation": false,
+  "fal_balance_unchanged": "2.0463684",
+  "motion_raw": {
+    "sha256": "130d0eaad23bcc81df51a3ac6c7566825bfb2152185e79a5a2ac681c40b876e5",
+    "source": "existing fal media output for completed motion job 01a297cb-3f36-7533-a855-dfbe9d8d7296",
+    "duration_seconds": 30.041667,
+    "frames": 721,
+    "size": "720x1280"
+  },
+  "approved_30s_master": {
+    "path": "commercial/crystal-30s/deliver/crystal-product-commercial-30s.mp4",
+    "sha256": "727d10f7e884afdb260b29492e352caaa7162a6a3ba0f1e33f0c2250047ff976"
+  },
+  "screens": {
+    "personal": "946c98c7888b6315dccb2b2ac6f2b7b9cad15238cfe6cb0c389ba5551c3d95af",
+    "business": "a8570e2963170b6b715130429162b88236f887be52e58553ad3e46e43b84c86f",
+    "growth": "d156b87cf6679378a0762a32942be737bc6d1308b1fa5ce3f1176d0c45a1f4c3",
+    "operations": "1660488e8f2120e9ec423779441b8864f5071331e45467c43196ba394f389496",
+    "work": "2beab5bc862db77759f5fd764117fb16ae0ccda542f3b3b7e4f0d23ce9c6ece7",
+    "studio": "3eef096725795934c2316920c0c4aebd4dfb07851948692d03e41692005c42c2"
+  },
+  "missing_prior_60s_file_sha256": "9f5a505757c87d2d9c2edfcef1f2d3347d998b1beae44bdb57e949cb397242bf",
+  "note": "The earlier 60-second corrected file was not present on this machine. A new 60-second review cut is produced from the recovered 30-second Crystal take."
+}

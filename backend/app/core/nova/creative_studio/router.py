@@ -31,6 +31,11 @@ logger = logging.getLogger(__name__)
 _scene_lock = threading.Lock()
 _scene_workers: set[str] = set()
 _scene_capacity = threading.Semaphore(1)
+_presenter_lock = threading.Lock()
+_presenter_workers: set[str] = set()
+_presenter_capacity = threading.Semaphore(1)
+_cartoon_lock = threading.Lock()
+_cartoon_workers: set[str] = set()
 
 
 def _recover_scene_jobs(service, owner_id: str, project_id: str, tasks: BackgroundTasks) -> None:
@@ -63,6 +68,9 @@ def _run_scene_background(owner_id: str, project_id: str, job_id: str) -> None:
         job = next(row for row in service.store.list_jobs(project_id, owner_id) if row.id == job_id)
         deadline = time.monotonic() + 900
         while True:
+            job = next(row for row in service.store.list_jobs(project_id, owner_id) if row.id == job_id)
+            if job.status == "CANCELLED":
+                break
             service._finish_job(job, status="RUNNING", message="Generating scene artwork and video.", asset_ids=job.result_asset_ids)
             result = service.request_video_generation(owner_id, project_id, job=job)
             if result.get("provider", {}).get("status") != "PROCESSING":
@@ -747,6 +755,8 @@ def get_project(
         _recover_scene_jobs(service, user.user_id, project_id, background_tasks)
         _recover_drama_jobs(service, user.user_id, project_id)
         _recover_walking_preview_jobs(service, user.user_id, project_id)
+        _recover_presenter_jobs(service, user.user_id, project_id)
+        _recover_cartoon_jobs(service, user.user_id, project_id)
         return service.get_project(user.user_id, project_id)
     except CreativeStudioError as exc:
         _raise(exc)
@@ -1102,6 +1112,555 @@ def generate_voice(
         raise
 
 
+class PresenterCommercialJobIn(BaseModel):
+    script: str = Field(min_length=1, max_length=1600)
+    voice: str = Field(default="coral", pattern="^(coral|nova|shimmer)$")
+    duration_seconds: int = 10
+    footage_asset_id: str | None = Field(default=None, max_length=80)
+    background: str = Field(default="bright_executive_office", max_length=80)
+
+
+def _presenter_job_is_recent(job) -> bool:
+    raw = str(getattr(job, "updated_at", "") or "")
+    try:
+        stamp = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    return (datetime.now(timezone.utc) - stamp).total_seconds() < 90
+
+
+def _recover_presenter_jobs(service, owner_id: str, project_id: str) -> None:
+    """Close interrupted presenter renders. Do not start a new render from a GET."""
+    with _presenter_lock:
+        for job in service.store.list_jobs(project_id, owner_id):
+            if job.kind != "presenter_commercial_10s" or job.status not in {"QUEUED", "RUNNING"}:
+                continue
+            if job.id in _presenter_workers or _presenter_job_is_recent(job):
+                continue
+            current = next((row for row in service.store.list_jobs(project_id, owner_id) if row.id == job.id), None)
+            if current is None or current.status not in {"QUEUED", "RUNNING"}:
+                continue
+            service._finish_job(
+                job,
+                status="ERROR",
+                message="Presenter render was interrupted. Start a new job. No paid provider was called.",
+                asset_ids=list(job.result_asset_ids or []),
+                provider=job.provider or "local_presenter_renderer",
+            )
+
+
+def _recover_cartoon_jobs(service, owner_id: str, project_id: str) -> None:
+    """Close interrupted talking-cartoon renders. Do not start a new render from a GET."""
+    with _cartoon_lock:
+        for job in service.store.list_jobs(project_id, owner_id):
+            if job.kind not in {"talking_cartoon", "animated_movie", "music_video", "original_soundtrack"} or job.status not in {"QUEUED", "RUNNING"}:
+                continue
+            if job.id in _cartoon_workers and _presenter_job_is_recent(job):
+                continue
+            if job.id in _cartoon_workers:
+                _cartoon_workers.discard(job.id)
+            elif _presenter_job_is_recent(job):
+                continue
+            current = next((row for row in service.store.list_jobs(project_id, owner_id) if row.id == job.id), None)
+            if current is None or current.status not in {"QUEUED", "RUNNING"}:
+                continue
+            service._finish_job(
+                job,
+                status="ERROR",
+                message="Talking cartoon was interrupted. Start a new job. No paid provider was called.",
+                asset_ids=list(job.result_asset_ids or []),
+                provider=job.provider or "nova_talking_cartoon",
+            )
+
+
+def _heartbeat_presenter_job(owner_id: str, project_id: str, job_id: str, stop: threading.Event) -> None:
+    while not stop.wait(10):
+        db = None
+        try:
+            db = SessionLocal()
+            service = get_service(db)
+            service.store.touch_job_heartbeat(
+                job_id,
+                owner_id,
+                datetime.now(timezone.utc).isoformat(),
+            )
+        except Exception:
+            logger.exception("Presenter job heartbeat failed: job=%s", job_id)
+        finally:
+            if db is not None:
+                db.close()
+
+
+def _run_presenter_job_background(owner_id: str, project_id: str, job_id: str) -> None:
+    db = None
+    stop = threading.Event()
+    acquired = False
+    with _presenter_lock:
+        _presenter_workers.add(job_id)
+    heartbeat = threading.Thread(
+        target=_heartbeat_presenter_job,
+        args=(owner_id, project_id, job_id, stop),
+        daemon=True,
+    )
+    heartbeat.start()
+    try:
+        _presenter_capacity.acquire()
+        acquired = True
+        db = SessionLocal()
+        get_service(db).execute_presenter_commercial_job(owner_id, project_id, job_id)
+    except Exception as exc:
+        logger.exception("Presenter commercial job failed: job=%s project=%s", job_id, project_id)
+        if db is not None:
+            db.rollback()
+            try:
+                service = get_service(db)
+                job = next(row for row in service.store.list_jobs(project_id, owner_id) if row.id == job_id)
+                if job.status in {"QUEUED", "RUNNING"}:
+                    service._finish_job(
+                        job,
+                        status="ERROR",
+                        message=f"Presenter render failed: {type(exc).__name__}: {exc}",
+                        asset_ids=list(job.result_asset_ids or []),
+                        provider="local_presenter_renderer",
+                    )
+            except Exception:
+                logger.exception("Presenter job error status could not be saved: job=%s", job_id)
+    finally:
+        stop.set()
+        if db is not None:
+            db.close()
+        with _presenter_lock:
+            _presenter_workers.discard(job_id)
+        if acquired:
+            _presenter_capacity.release()
+
+
+class PresenterFootageRegisterIn(BaseModel):
+    presenter_id: str = Field(default="crystal", max_length=80)
+
+
+class PresenterFootageAuthorizeIn(BaseModel):
+    asset_id: str = Field(min_length=1, max_length=80)
+
+
+@router.post("/projects/{project_id}/presenter/footage/register")
+def register_presenter_footage(
+    project_id: str,
+    payload: PresenterFootageRegisterIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        return get_service(db).register_authorized_presenter_footage(
+            user.user_id,
+            project_id,
+            presenter_id=payload.presenter_id,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/presenter/footage/authorize")
+def authorize_presenter_footage(
+    project_id: str,
+    payload: PresenterFootageAuthorizeIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        return get_service(db).authorize_presenter_footage(user.user_id, project_id, payload.asset_id)
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/presenter/footage/upload")
+async def upload_presenter_footage(
+    project_id: str,
+    file: UploadFile = File(...),
+    presenter_id: str = Form("customer"),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        payload = await file.read(80 * 1024 * 1024 + 1)
+        return get_service(db).upload_presenter_footage(
+            user.user_id,
+            project_id,
+            data=payload,
+            filename=file.filename or "presenter.mp4",
+            presenter_id=presenter_id,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/presenter/still/upload")
+async def upload_presenter_still(
+    project_id: str,
+    file: UploadFile = File(...),
+    authorized: str = Form("false"),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        payload = await file.read(15 * 1024 * 1024 + 1)
+        return get_service(db).upload_presenter_still(
+            user.user_id,
+            project_id,
+            data=payload,
+            filename=file.filename or "still.png",
+            authorized=str(authorized or "").strip().lower() in {"1", "true", "yes", "on"},
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+class StillAnimateIn(BaseModel):
+    still_asset_id: str = Field(min_length=1, max_length=80)
+
+
+@router.post("/projects/{project_id}/presenter/still/animate")
+def animate_presenter_still(
+    project_id: str,
+    payload: StillAnimateIn,
+    tasks: BackgroundTasks,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Start a labeled still-hold video. Paid image-to-video stays off."""
+    _require_owner(user)
+    try:
+        started = get_service(db).start_still_image_video(
+            user.user_id,
+            project_id,
+            still_asset_id=payload.still_asset_id,
+        )
+        job = started.get("job") or {}
+        if job.get("id"):
+            tasks.add_task(_run_still_image_video_background, user.user_id, project_id, str(job["id"]))
+        return started
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+def _run_still_image_video_background(owner_id: str, project_id: str, job_id: str) -> None:
+    db = SessionLocal()
+    failed = False
+    try:
+        get_service(db).run_still_image_video(owner_id, project_id, job_id)
+    except Exception:
+        failed = True
+        try:
+            db.rollback()
+        except Exception:
+            logger.exception("Still-image job rollback failed: job=%s", job_id)
+    finally:
+        db.close()
+    if not failed:
+        return
+    db = SessionLocal()
+    try:
+        service = get_service(db)
+        job = next((row for row in service.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
+        if job is not None and job.status in {"QUEUED", "RUNNING"}:
+            service._finish_job(
+                job,
+                status="ERROR",
+                message="Still-image video failed before it finished.",
+                asset_ids=list(job.result_asset_ids or []),
+            )
+    except Exception:
+        logger.exception("Still-image job could not be marked failed: job=%s", job_id)
+    finally:
+        db.close()
+
+
+class CartoonSceneIn(BaseModel):
+    script: str = Field(default="", max_length=220)
+    background: str = Field(default="auto", max_length=40)
+    gesture: str = Field(default="present", max_length=40)
+    speaker: str = Field(default="primary", max_length=20)
+    transition: str = Field(default="cut", max_length=12)
+
+
+class CartoonCharacterIn(BaseModel):
+    preset: str | None = Field(default=None, max_length=40)
+    name: str | None = Field(default=None, max_length=40)
+    voice: str | None = Field(default=None, max_length=20)
+    skin: str | None = Field(default=None, max_length=20)
+    shirt: str | None = Field(default=None, max_length=20)
+    hair: str | None = Field(default=None, max_length=20)
+
+
+class TalkingCartoonIn(BaseModel):
+    character: CartoonCharacterIn | str | None = None
+    second_character: CartoonCharacterIn | str | None = None
+    background: str = Field(default="auto", max_length=40)
+    mood: str = Field(default="bright", max_length=20)
+    genre: str = Field(default="", max_length=20)
+    tempo: int | None = None
+    instruments: dict[str, bool] | None = None
+    lyrics: str = Field(default="", max_length=800)
+    vocal_mode: str = Field(default="none", max_length=20)
+    vocal_asset_id: str = Field(default="", max_length=80)
+    scenes: list[CartoonSceneIn] | None = None
+
+
+def _studio_options(payload: TalkingCartoonIn | None) -> dict[str, Any]:
+    if payload is None:
+        return {}
+    data = payload.model_dump()
+    if data.get("scenes"):
+        data["scenes"] = [dict(row) for row in data["scenes"]]
+    return data
+
+
+def _start_studio_production(project_id: str, mode: str, payload: TalkingCartoonIn | None, tasks: BackgroundTasks, user: UserContext, db: Session) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        started = get_service(db).start_studio_production_job(
+            user.user_id,
+            project_id,
+            mode=mode,
+            options=_studio_options(payload),
+        )
+        job = started.get("job") or {}
+        if job.get("id"):
+            with _cartoon_lock:
+                _cartoon_workers.add(str(job["id"]))
+            tasks.add_task(_run_talking_cartoon_background, user.user_id, project_id, str(job["id"]))
+        return started
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/talking-cartoon")
+def start_talking_cartoon(
+    project_id: str,
+    tasks: BackgroundTasks,
+    payload: TalkingCartoonIn | None = None,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Start a 2D talking cartoon. This is not photoreal image-to-video."""
+    return _start_studio_production(project_id, "cartoon", payload, tasks, user, db)
+
+
+@router.post("/projects/{project_id}/animated-movie")
+def start_animated_movie(
+    project_id: str,
+    tasks: BackgroundTasks,
+    payload: TalkingCartoonIn | None = None,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Start a multi-scene 2D animated movie. This is not photoreal production."""
+    return _start_studio_production(project_id, "movie", payload, tasks, user, db)
+
+
+@router.post("/projects/{project_id}/music-video")
+def start_music_video(
+    project_id: str,
+    tasks: BackgroundTasks,
+    payload: TalkingCartoonIn | None = None,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Start a 2D music video with an original score. No paid music provider."""
+    return _start_studio_production(project_id, "music_video", payload, tasks, user, db)
+
+
+@router.post("/projects/{project_id}/soundtrack/generate")
+def generate_original_soundtrack(
+    project_id: str,
+    tasks: BackgroundTasks,
+    payload: TalkingCartoonIn | None = None,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Generate an original soundtrack. No paid music provider is called."""
+    return _start_studio_production(project_id, "soundtrack", payload, tasks, user, db)
+
+
+@router.post("/projects/{project_id}/studio-draft")
+def save_studio_draft(
+    project_id: str,
+    payload: TalkingCartoonIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Save cartoon, movie, and music choices on the project so they can be reopened."""
+    _require_owner(user)
+    try:
+        return get_service(db).save_studio_draft(user.user_id, project_id, _studio_options(payload))
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/lyrics/generate")
+def generate_studio_lyrics(
+    project_id: str,
+    payload: TalkingCartoonIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Write original lyrics locally. No paid lyric model is called."""
+    _require_owner(user)
+    try:
+        get_service(db)._project_or_404(user.user_id, project_id)
+        from app.core.nova.creative_studio.soundtrack import SoundtrackError, write_original_lyrics
+
+        try:
+            return write_original_lyrics(genre=payload.genre or "instrumental", theme=payload.lyrics or "the studio")
+        except SoundtrackError as exc:
+            raise CreativeStudioError(exc.code, exc.message, http_status=422) from exc
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/vocals/upload")
+async def upload_studio_vocal(
+    project_id: str,
+    file: UploadFile = File(...),
+    authorized: str = Form("false"),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Store an owner-authorized vocal recording. Live microphone capture stays off."""
+    _require_owner(user)
+    try:
+        payload = await file.read(12 * 1024 * 1024 + 1)
+        return get_service(db).upload_studio_vocal(
+            user.user_id,
+            project_id,
+            data=payload,
+            filename=file.filename or "vocal.wav",
+            authorized=str(authorized).strip().lower() in {"1", "true", "yes", "on"},
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.get("/narration-alternatives")
+def narration_alternatives(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    """Report local narration options. Does not install or purchase a voice."""
+    _require_owner(user)
+    from app.core.nova.creative_studio.talking_cartoon import narration_alternatives as report
+
+    return report()
+
+
+def _run_talking_cartoon_background(owner_id: str, project_id: str, job_id: str) -> None:
+    db = None
+    failed = False
+    stop = threading.Event()
+    with _cartoon_lock:
+        _cartoon_workers.add(job_id)
+    heartbeat = threading.Thread(
+        target=_heartbeat_presenter_job,
+        args=(owner_id, project_id, job_id, stop),
+        daemon=True,
+    )
+    heartbeat.start()
+    try:
+        db = SessionLocal()
+        get_service(db).run_talking_cartoon_job(owner_id, project_id, job_id)
+    except Exception:
+        failed = True
+        if db is not None:
+            try:
+                db.rollback()
+            except Exception:
+                logger.exception("Talking cartoon rollback failed: job=%s", job_id)
+    finally:
+        stop.set()
+        if db is not None:
+            db.close()
+        with _cartoon_lock:
+            _cartoon_workers.discard(job_id)
+    if not failed:
+        return
+    db = SessionLocal()
+    try:
+        service = get_service(db)
+        job = next((row for row in service.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
+        if job is not None and job.status in {"QUEUED", "RUNNING"}:
+            service._finish_job(
+                job,
+                status="ERROR",
+                message="Talking cartoon failed before it finished.",
+                asset_ids=list(job.result_asset_ids or []),
+            )
+    except Exception:
+        logger.exception("Talking cartoon job could not be marked failed: job=%s", job_id)
+    finally:
+        db.close()
+
+
+@router.post("/projects/{project_id}/presenter/commercial-jobs")
+def start_presenter_commercial_job(
+    project_id: str,
+    payload: PresenterCommercialJobIn,
+    tasks: BackgroundTasks,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Start one 10s presenter job on the local renderer. Paid providers stay off."""
+    _require_owner(user)
+    try:
+        started = get_service(db).start_presenter_commercial_job(
+            user.user_id,
+            project_id,
+            script=payload.script,
+            voice=payload.voice,
+            duration_seconds=payload.duration_seconds,
+            footage_asset_id=payload.footage_asset_id,
+            background=payload.background,
+            wait=False,
+        )
+        job = started.get("job") or {}
+        if job.get("status") == "RUNNING" and job.get("id"):
+            with _presenter_lock:
+                _presenter_workers.add(str(job["id"]))
+            tasks.add_task(_run_presenter_job_background, user.user_id, project_id, job["id"])
+        return started
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/jobs/{job_id}/cancel")
+def cancel_project_job(
+    project_id: str,
+    job_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        return get_service(db).cancel_generation_job(user.user_id, project_id, job_id)
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
 @router.post("/projects/{project_id}/presenter/script")
 def save_presenter_script(
     project_id: str,
@@ -1344,7 +1903,7 @@ def prepare_talking_presenter_preview(
             "framing": {"half_body": "waist_up", "full_body": "full_frame"}.get(payload.presenter_mode, payload.framing),
             "output_preset": payload.output_preset,
             "talking_presenter": payload.presenter_mode == "head",
-            "lip_sync": payload.presenter_mode == "head",
+            "lip_sync": False,
             "body_motion_review_required": payload.presenter_mode != "head",
             "preview": True,
         }
@@ -1682,6 +2241,12 @@ def prepare_talking_presenter_preview(
                     'caption_render_error': str(exc),
                 })
                 generated_url = original_generated_url
+        if (
+            generated_url
+            and payload.presenter_mode == "head"
+            and str((result or {}).get("status") or "") == "GENERATED"
+        ):
+            presenter_meta["lip_sync"] = True
         provider_watermark_free = bool(result.get("watermark_free", False))
         provider_id = str(result.get("provider") or provider_name or "").strip().lower() if payload.presenter_mode == "head" else str(result.get("provider") or "").strip().lower()
         # Body-motion video has no narration/lip-sync adapter and still needs
@@ -1824,7 +2389,10 @@ def project_job(
     """Poll a saved job. This does not start a render or a paid provider."""
     _require_owner(user)
     try:
-        return get_service(db).get_generation_job(user.user_id, project_id, job_id)
+        service = get_service(db)
+        _recover_presenter_jobs(service, user.user_id, project_id)
+        _recover_cartoon_jobs(service, user.user_id, project_id)
+        return service.get_generation_job(user.user_id, project_id, job_id)
     except CreativeStudioError as exc:
         _raise(exc)
         raise

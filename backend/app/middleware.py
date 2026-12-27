@@ -100,8 +100,8 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
                 "frame-src 'self'; "
                 "frame-ancestors 'self';"
             )
-        # Generated Workspace speech uses a local Blob URL, never a remote media host.
-        if request.url.path.rstrip("/") == "/nova/workspace":
+        # Generated Workspace speech and Creative Studio job previews use local Blob URLs.
+        if request.url.path.rstrip("/") in {"/nova/workspace", "/nova/creative"}:
             headers["Content-Security-Policy"] += " media-src 'self' blob:;"
         if request.url.path.rstrip("/") == "/nova/synapse":
             from app.core.nova.synapse.router import provider_origin
