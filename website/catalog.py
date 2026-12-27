@@ -58,7 +58,20 @@ SERVICES = [
 PRODUCTS = [
     _item(
         id="voiceledger-pro",
-        name="VoiceLedger Pro",
+        name="VoiceLedger Pro Personal",
+        status="Free working preview",
+        table_status="FREE WORKING PREVIEW",
+        summary="Record income, expenses and business mileage in a browser-local ledger. Free hosted preview; paid standalone delivery is not enabled.",
+        claim="Working free browser preview. Entries stay on-device unless the user exports; browser voice support varies. No paid checkout or automatic cloud sync.",
+        href="https://voiceledger-pro-staging-v15.onrender.com/",
+        art="card-voiceledger.svg",
+        alt="Illustration of a ledger, mileage route and microphone controls. Conceptual artwork, not customer financial data.",
+        lead="VoiceLedger Pro",
+        group="software",
+    ),
+    _item(
+        id="voiceledger-pro-business",
+        name="VoiceLedger Pro Business",
         status="Free working preview",
         table_status="FREE WORKING PREVIEW",
         summary="Record income, expenses and business mileage in a browser-local ledger. Free hosted preview; paid standalone delivery is not enabled.",
@@ -84,7 +97,7 @@ PRODUCTS = [
     ),
     _item(
         id="nova-growth-agent",
-        name="Nova Growth Agent",
+        name="AMICOR Growth Agent",
         status="Early Access",
         table_status="EARLY ACCESS",
         summary="Website Audit — $49 one-time. Monthly Marketing — $99/month. Paid checkout pending verification. Owner-approved outreach only; unrestricted automatic outreach stays off.",
@@ -97,7 +110,7 @@ PRODUCTS = [
     ),
     _item(
         id="nova-operations-agent",
-        name="Nova Operations Agent",
+        name="AMICOR Operations Agent",
         status="Paid access pending",
         table_status="PAID ACCESS PENDING",
         summary="Self-service workspace planned; $9.99 starter plan closed, plus scoped digital operations, research and managed task support with human review. No free trial.",
@@ -123,7 +136,7 @@ PRODUCTS = [
     ),
     _item(
         id="nova-creative-studio",
-        name="Nova Creative Studio",
+        name="AMICOR Creative Studio",
         status="Supervised release",
         table_status="SUPERVISED RELEASE",
         summary="Scripts, storyboards and configured media tools.",
@@ -136,7 +149,7 @@ PRODUCTS = [
     ),
     _item(
         id="nova-casting",
-        name="Nova Casting & Auditions",
+        name="AMICOR Casting & Auditions",
         status="Sandbox preview",
         table_status="SANDBOX PREVIEW",
         summary="Casting workflows and human-reviewed auditions; public submissions disabled.",
@@ -162,7 +175,7 @@ PRODUCTS = [
     ),
     _item(
         id="nova-snap",
-        name="Nova Snap",
+        name="AMICOR Snap",
         status="Coming Soon",
         table_status="COMING SOON / IN DEVELOPMENT",
         summary="Signed-in messages, drafts, and local calendar notes. Live calling is not available.",
@@ -175,7 +188,7 @@ PRODUCTS = [
     ),
     _item(
         id="nova-today",
-        name="Nova Today",
+        name="AMICOR Today",
         status="Early access",
         table_status="EARLY ACCESS / IN DEVELOPMENT",
         summary="Signed-in operations command center.",
@@ -267,7 +280,7 @@ INQUIRY_ONLY_LEAD_NAMES = ()
 
 def lead_names() -> list[str]:
     names = ["Business Services"]
-    names.extend(product["lead"] for product in PRODUCTS)
+    names.extend(dict.fromkeys(product["lead"] for product in PRODUCTS))
     names.extend(INQUIRY_ONLY_LEAD_NAMES)
     names.extend(OTHER_INQUIRIES)
     return names
@@ -285,7 +298,7 @@ def card_action(product: dict) -> tuple[str, str]:
     """Public card CTA. Available is not used until a product is independently verified as generally usable."""
     status = product["status"].lower()
     table = product["table_status"].lower()
-    if product["id"] == "voiceledger-pro":
+    if product["id"] in ("voiceledger-pro", "voiceledger-pro-business"):
         return ("Try free preview", product["href"])
     if product["id"] == "cfss-budget-copilot":
         return ("Try fictional demo", product["href"])
@@ -430,7 +443,7 @@ def status_table() -> str:
 
 def inquiry_options() -> str:
     service = '<optgroup label="Business services"><option>Business Services</option></optgroup>'
-    products = "".join("<option>" + _esc(product["lead"]) + "</option>" for product in PRODUCTS)
+    products = "".join("<option>" + _esc(name) + "</option>" for name in dict.fromkeys(product["lead"] for product in PRODUCTS))
     products += "".join("<option>" + _esc(name) + "</option>" for name in INQUIRY_ONLY_LEAD_NAMES)
     other = "".join("<option>" + _esc(name) + "</option>" for name in OTHER_INQUIRIES)
     return (

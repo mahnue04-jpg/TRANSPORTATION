@@ -1164,21 +1164,21 @@ add(
 add(
     "/nova-create/",
     "nova-create/index.html",
-    "Nova Creative Studio — $49 thirty-second commercial",
-    "Buy a $49 AMICOR-branded 30-second Creative Studio commercial. Scripts, storyboards, and staged media tools stay in the signed-in Studio.",
+    "AMICOR Creative Studio — Planned $49 Commercial",
+    "Explore the planned $49 AMICOR-branded 30-second Creative Studio commercial. Scripts, storyboards, and staged media tools stay in the signed-in Studio.",
     "/nova-create/",
     1,
     """
-    <section class="hero"><div class="wrap"><p class="kicker">AMICOR software · Commercial offer</p><h1>AMICOR Creative Studio</h1><p class="lede">Order a $49 AMICOR-branded 30-second walking commercial, or use the Studio to plan scripts, captions, storyboards, and staged assets. Nova Create is not a separate product.</p><div class="hero-actions"><a class="btn btn-primary" href="https://amicor-health-isf-py.onrender.com/nova/creative">Open Studio checkout</a><a class="btn btn-ghost" href="/early-access/?product=Nova%20Creative%20Studio&amp;intent=demo">Request a Demo</a></div></div></section>
+    <section class="hero"><div class="wrap"><p class="kicker">AMICOR software · Commercial offer</p><h1>AMICOR Creative Studio</h1><p class="lede">Explore the planned $49 AMICOR-branded 30-second walking commercial, or use the Studio to plan scripts, captions, storyboards, and staged assets. Nova Create is not a separate product.</p><div class="hero-actions"><a class="btn btn-primary" href="https://amicor-health-isf-py.onrender.com/nova/creative">Explore Creative Studio</a><a class="btn btn-ghost" href="/early-access/?product=Nova%20Creative%20Studio&amp;intent=demo">Request a Demo</a></div></div></section>
     <section class="section"><div class="wrap">
-      <div class="notice" role="note"><strong>Availability:</strong> The 30-second commercial is <strong>$49 one-time</strong> through signed-in Creative Studio checkout. LIVE Stripe billing stays owner-gated on the production host until explicitly enabled. Paid Genova / FAL / Kling / D-ID generation and public ad publish remain <strong>off</strong>. Starting checkout does not purchase provider credits.</div>
+      <div class="notice" role="note"><strong>Availability:</strong> The planned 30-second commercial is <strong>$49 one-time</strong> with paid checkout pending owner approval. LIVE Stripe billing stays owner-gated on the production host until explicitly enabled. Paid Genova / FAL / Kling / D-ID generation and public ad publish remain <strong>off</strong>. Starting checkout does not purchase provider credits.</div>
       <h2>Commercial offer</h2>
       <div class="grid grid-3">
         <article class="card" id="studio-commercial-49">
           <h3>30-second commercial</h3>
           <p><strong>$49 one-time</strong></p>
           <p>AMICOR-branded walking commercial with narration, captions, and receipt after paid checkout reconciles in Studio.</p>
-          <p><a class="btn btn-primary" href="https://amicor-health-isf-py.onrender.com/nova/creative">Purchase in Studio</a></p>
+          <p><a class="btn btn-primary" href="https://amicor-health-isf-py.onrender.com/nova/creative">View Studio availability</a></p>
         </article>
         <article class="card"><h3>What you get</h3><p>Up to 30 seconds H.264/AAC MP4 on the local walking-commercial path, job status, and a Studio receipt. Internal render-cost ceiling remains tracked separately from the customer price.</p></article>
         <article class="card"><h3>What stays off</h3><p>Automatic billing, third-party vendor checkout, unrestricted paid video generation, and changes to the approved 60-second demo commercial.</p></article>
@@ -1249,6 +1249,7 @@ def main() -> None:
         "/terms/",
         "/software-terms/",
         "/accessibility/",
+        "/nova-growth/",
     ]
     sitemap = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
     for route in routes:
