@@ -5,6 +5,8 @@ Card count, names, ids, and image assets come from website/catalog.py.
 from __future__ import annotations
 
 import hashlib
+from collections import defaultdict
+from html.parser import HTMLParser
 import html
 import re
 import sys
@@ -38,6 +40,101 @@ def _cards(site: str) -> list[tuple[str, str, str]]:
     return cards
 
 
+# Only these two public edition cards intentionally use the same preview artwork.
+SHARED_VOICELEDGER_ART = frozenset({"voiceledger-pro", "voiceledger-pro-business"})
+
+
+def assert_distinct_art(ids: list[str], values: list[str], field: str) -> None:
+    if len(ids) != len(values) or len(set(ids)) != len(ids):
+        raise AssertionError(f"Invalid or duplicate card IDs for {field}")
+    groups: dict[str, set[str]] = defaultdict(set)
+    for product_id, value in zip(ids, values):
+        groups[value].add(product_id)
+    for group in groups.values():
+        if len(group) > 1 and group != SHARED_VOICELEDGER_ART:
+            raise AssertionError(f"Unexpected shared {field}: {sorted(group)}")
+
+
+class _InquiryOptions(HTMLParser):
+    """Read submitted option values, not the human-facing display labels."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.in_product = False
+        self.select_count = 0
+        self.option_attrs = None
+        self.parts = []
+        self.options: list[tuple[str, str]] = []
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "select":
+            self.in_product = attrs.get("name") == "product"
+            self.select_count += int(self.in_product)
+        elif tag == "option" and self.in_product:
+            self.option_attrs = attrs
+            self.parts = []
+
+    def handle_data(self, data):
+        if self.option_attrs is not None:
+            self.parts.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "option" and self.in_product and self.option_attrs is not None:
+            label = " ".join("".join(self.parts).split())
+            value = self.option_attrs.get("value", label)
+            self.options.append((value, label))
+            self.option_attrs = None
+        elif tag == "select":
+            self.in_product = False
+
+
+def inquiry_options_from_html(markup: str) -> list[tuple[str, str]]:
+    parser = _InquiryOptions()
+    parser.feed(markup)
+    if parser.select_count != 1 or not parser.options:
+        raise AssertionError("Expected one populated product inquiry select")
+    # The first empty value is the prompt, not an accepted lead.
+    if parser.options[0][0] != "":
+        raise AssertionError("Product select is missing its empty prompt")
+    options = parser.options[1:]
+    if any(not value or not label for value, label in options):
+        raise AssertionError("Unexpected empty inquiry value or label")
+    return options
+
+
+def test_shared_art_exception_is_narrow() -> None:
+    ids = ["voiceledger-pro", "voiceledger-pro-business", "nova-growth-agent"]
+    assert_distinct_art(ids, ["shared", "shared", "different"], "test")
+    for values in (["shared", "shared", "shared"], ["same", "different", "same"]):
+        try:
+            assert_distinct_art(ids, values, "test")
+        except AssertionError:
+            pass
+        else:
+            raise AssertionError("Unapproved artwork duplication was accepted")
+    try:
+        assert_distinct_art([ids[0], ids[0]], ["a", "b"], "test")
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("Duplicate product ID was accepted")
+
+
+def test_inquiry_parser_preserves_submitted_values() -> None:
+    sample = (
+        '<select name="other"><option>Ignored</option></select>'
+        '<select name="product"><option value="">Select</option>'
+        '<option>Business Services</option>'
+        '<option value="Nova Casting &amp; Auditions">AMICOR Casting &amp; Auditions</option>'
+        '</select>'
+    )
+    assert inquiry_options_from_html(sample) == [
+        ("Business Services", "Business Services"),
+        ("Nova Casting & Auditions", "AMICOR Casting & Auditions"),
+    ]
+
+
 def main() -> None:
     site = (ROOT / "products" / "index.html").read_text(encoding="utf-8")
     plain = html.unescape(site)
@@ -69,18 +166,17 @@ def main() -> None:
     alts = [alt for _product_id, _src, alt in cards]
     if ids != [product["id"] for product in PRODUCTS]:
         raise AssertionError(f"Catalog ids drifted from the registry: {ids}")
-    if len(set(ids)) != expected or len(set(srcs)) != expected or len(set(alts)) != expected:
-        raise AssertionError("Catalog ids, images, or alt text are not unique")
-    hashes = set()
+    assert_distinct_art(ids, srcs, "image paths")
+    assert_distinct_art(ids, alts, "alt text")
+    hashes = []
     for product, src, alt in zip(PRODUCTS, srcs, alts):
         path = (ROOT / "products" / src).resolve()
         if path.name != product["art"]:
             raise AssertionError(f"{product['id']} image is {path.name}, registry art is {product['art']}")
         if alt != product["alt"]:
             raise AssertionError(f"{product['id']} alt text drifted from the registry")
-        hashes.add(hashlib.sha256(path.read_bytes()).hexdigest())
-    if len(hashes) != expected:
-        raise AssertionError(f"Unique image hashes: {len(hashes)}; registry: {expected}")
+        hashes.append(hashlib.sha256(path.read_bytes()).hexdigest())
+    assert_distinct_art(ids, hashes, "image content hashes")
 
     health = next(product for product in PRODUCTS if product["id"] == "amicor-health")
     if not any(src.endswith(health["art"]) and "caregiver and vehicle" in alt for _product_id, src, alt in cards):
@@ -110,16 +206,17 @@ def main() -> None:
         raise AssertionError(f"homepage cards: {len(home_cards)}; registry: {expected}")
     if [product_id for product_id, _src, _alt in home_cards] != [product["id"] for product in PRODUCTS]:
         raise AssertionError("Homepage card ids drifted from the registry")
-    home_hashes = set()
+    home_hashes = []
+    assert_distinct_art(ids, [src for _, src, _ in home_cards], "homepage image paths")
+    assert_distinct_art(ids, [alt for _, _, alt in home_cards], "homepage alt text")
     for product, src, alt in zip(PRODUCTS, [item[1] for item in home_cards], [item[2] for item in home_cards]):
         if not src.startswith("assets/img/"):
             raise AssertionError(f"Homepage image path drifted: {src}")
         path = (ROOT / src).resolve()
         if path.name != product["art"] or alt != product["alt"] or not path.is_file():
             raise AssertionError(f"Homepage art drifted for {product['id']}")
-        home_hashes.add(hashlib.sha256(path.read_bytes()).hexdigest())
-    if len(home_hashes) != expected:
-        raise AssertionError(f"Homepage unique image hashes: {len(home_hashes)}; registry: {expected}")
+        home_hashes.append(hashlib.sha256(path.read_bytes()).hexdigest())
+    assert_distinct_art(ids, home_hashes, "homepage image content hashes")
     if "\\n              <tr>" in site:
         raise AssertionError("Status table contains a literal escaped newline")
 
@@ -133,12 +230,16 @@ def main() -> None:
         raise AssertionError("Nova Snap or Casting is missing from the lead allowlist")
 
     early = (ROOT / "early-access" / "index.html").read_text(encoding="utf-8")
-    select = re.search(r'<select name="product"[^>]*>(.*?)</select>', early, re.S)
-    if not select:
-        raise AssertionError("Inquiry select is missing")
-    options = [html.unescape(item) for item in re.findall(r"<option>([^<]+)</option>", select.group(1))]
+    option_pairs = inquiry_options_from_html(early)
+    options = [value for value, _ in option_pairs]
     if options != lead_names():
         raise AssertionError(f"Inquiry options drifted from the registry: {options}")
+    labels = dict(option_pairs)
+    if labels["VoiceLedger Pro"] != "VoiceLedger Pro Personal / Business (shared preview)":
+        raise AssertionError("Shared VoiceLedger inquiry label drifted")
+    for product in PRODUCTS:
+        if product["lead"] != "VoiceLedger Pro" and labels[product["lead"]] != product["name"]:
+            raise AssertionError(f"Inquiry label drifted: {product['id']}")
     if snap["lead"] not in options:
         raise AssertionError("Nova Snap is missing from inquiry options")
 
@@ -149,10 +250,12 @@ def main() -> None:
     if (repo / "runtime.txt").read_text(encoding="utf-8").strip() != "3.11.9":
         raise AssertionError("runtime.txt drifted")
     print(
-        f"Registry cards: {len(cards)}; unique images: {len(hashes)}; "
+        f"Registry cards: {len(cards)}; unique images: {len(set(hashes))}; "
         f"allowlist: {len(allowlist)}; inquiry options: {len(options)}"
     )
 
 
 if __name__ == "__main__":
+    test_shared_art_exception_is_narrow()
+    test_inquiry_parser_preserves_submitted_values()
     main()

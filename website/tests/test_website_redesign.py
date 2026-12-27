@@ -52,7 +52,9 @@ def test_homepage_renders_product_illustrations() -> None:
     home = _html(PAGES["/"])
     assert home.count("product-visual-card") == len(PRODUCTS)
     assert 'id="home-product-catalog"' in home
-    assert "These are business services, not catalog products." in home
+    assert "$299 scoped business pilot" in home
+    assert "$50 per hour" in home
+    assert "Business services are listed separately and are not catalog cards." in home
     assert 'data-listing="service"' in home
     assert "home-product-stage" not in home
     assert ">Available<" not in home
@@ -65,8 +67,8 @@ def test_homepage_renders_product_illustrations() -> None:
     assert 'src="../assets/img/' not in home
     assert 'href="/products/"' in home
     assert "Join waitlist" in home
-    assert "Nova Snap" in home
     snap = next(product for product in PRODUCTS if product["id"] == "nova-snap")
+    assert f"<h3>{snap['name']}</h3>" in home
     assert snap["status"] == "Coming Soon"
     assert "calling is not available" in home.lower() or "Live calling is not available." in home
 
@@ -99,48 +101,26 @@ def test_nav_and_ctas_use_real_routes() -> None:
 
 def test_product_catalog_uses_distinct_images() -> None:
     import hashlib
-    from html.parser import HTMLParser
-
-    class Cards(HTMLParser):
-        def __init__(self):
-            super().__init__()
-            self.pairs = []
-            self._card = False
-            self._depth = 0
-
-        def handle_starttag(self, tag, attrs):
-            values = dict(attrs)
-            if tag == "article" and "product-visual-card" in values.get("class", ""):
-                self._card = True
-                self._depth = 1
-            elif self._card:
-                self._depth += 1
-                if tag == "img":
-                    self.pairs.append((values.get("src", ""), values.get("alt", "")))
-
-        def handle_endtag(self, tag):
-            if self._card:
-                self._depth -= 1
-                if self._depth <= 0:
-                    self._card = False
-
+    from check_catalog_package import _cards, assert_distinct_art
     from catalog import PRODUCTS
+
     html = _html(PAGES["/products/"])
-    parser = Cards()
-    parser.feed(html)
-    assert len(parser.pairs) == len(PRODUCTS)
-    srcs = [src for src, _alt in parser.pairs]
-    alts = [alt for _src, alt in parser.pairs]
-    assert len(set(srcs)) == len(PRODUCTS)
-    assert len(set(alts)) == len(PRODUCTS)
+    cards = _cards(html)
+    ids = [product_id for product_id, _, _ in cards]
+    assert ids == [product["id"] for product in PRODUCTS]
+    pairs = [(src, alt) for _, src, alt in cards]
+    srcs = [src for src, _ in pairs]
+    alts = [alt for _, alt in pairs]
+    assert_distinct_art(ids, srcs, "image paths")
+    assert_distinct_art(ids, alts, "alt text")
     hashes = []
-    for src, alt in parser.pairs:
+    for src, alt in pairs:
         path = (ROOT / "products" / src).resolve()
         assert path.is_file(), src
         assert len(alt) > 24, alt
         hashes.append(hashlib.sha256(path.read_bytes()).hexdigest())
-    assert len(set(hashes)) == len(PRODUCTS)
-    for src, _alt in parser.pairs:
+    assert_distinct_art(ids, hashes, "image content hashes")
+    for src, _alt in pairs:
         path = (ROOT / "products" / src).resolve()
         if src.endswith(".jpg"):
             assert path.stat().st_size > 40_000, src
@@ -230,7 +210,8 @@ def test_casting_ctas_use_the_canonical_product() -> None:
     leads = (ROOT / "functions" / "api" / "leads.js").read_text(encoding="utf-8")
     assert f'"{canonical}"' in leads
     early = _html(PAGES["/early-access/"])
-    assert "<option>Nova Casting &amp; Auditions</option>" in early
+    from check_catalog_package import inquiry_options_from_html
+    assert (canonical, "AMICOR Casting & Auditions") in inquiry_options_from_html(early)
     site_js = (ROOT / "assets" / "js" / "site.js").read_text(encoding="utf-8")
     assert "product.value = requestedProduct" in site_js
     wrong = "Nova%20Casting%20and%20Auditions"
@@ -277,10 +258,10 @@ def test_one_catalog_card_per_product() -> None:
     assert "Home Hub &amp; Car Hub" not in home
     assert "<h1>Nova Create</h1>" not in _html(PAGES["/nova-create/"])
     assert "<h3>AMICOR Nova Create</h3>" not in _html(PAGES["/products/"])
-    assert "<h1>Nova Creative Studio</h1>" in _html(PAGES["/nova-create/"])
+    assert "<h1>AMICOR Creative Studio</h1>" in _html(PAGES["/nova-create/"])
     snap = _html(PAGES["/nova-snap/"])
-    assert "<h1>Nova Snap</h1>" in snap
-    assert "Nova Snap is not Synapse Meeting." in snap
+    assert "<h1>AMICOR Snap</h1>" in snap
+    assert "AMICOR Snap is not Synapse Meeting." in snap
     assert "Live phone calling and video calling are not available." in snap
     assert "External email send is disabled." in snap
     assert "https://amicor-health-isf-py.onrender.com/nova/communications" in snap
@@ -290,9 +271,11 @@ def test_one_catalog_card_per_product() -> None:
     assert nav.count('href="/nova-snap/"') == 1
     assert footer.count('href="/nova-snap/"') == 1
     early = _html(PAGES["/early-access/"])
-    assert "<option>Nova Snap</option>" in early
-    assert "<option>AMICOR Nova Create</option>" not in early
-    assert "<option>Autonomous Operations Agent</option>" not in early
+    from check_catalog_package import inquiry_options_from_html
+    options = dict(inquiry_options_from_html(early))
+    assert options["Nova Snap"] == "AMICOR Snap"
+    assert "AMICOR Nova Create" not in options
+    assert "Autonomous Operations Agent" not in options
     assert 'label="Business services"' in early
     assert 'label="Products"' in early
     moved = _html(PAGES["/technologies/autonomous-operations-agent/"])
