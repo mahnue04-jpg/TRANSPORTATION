@@ -1,0 +1,37 @@
+name: Tax AI foundation regression
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "backend/app/core/nova/tax_ai/**"
+      - "backend/tests/test_amicor_tax_ai_foundation.py"
+      - "website/products/voiceledger-pro/**"
+      - "backend/app/main.py"
+      - ".github/workflows/tax-ai-foundation-regression.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tax-ai-foundation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: backend/requirements.txt
+      - name: Install backend test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt pytest
+      - name: Run Tax AI foundation tests
+        working-directory: backend
+        env:
+          DATABASE_URL: sqlite:///./test_tax_ai_ci.db
+          TESTING: "true"
+        run: pytest tests/test_amicor_tax_ai_foundation.py -q
