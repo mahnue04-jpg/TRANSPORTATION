@@ -10,9 +10,11 @@ import {
 import {
   createLiveCheckoutSession,
   createTestCheckoutSession,
+  expireLiveCheckoutSession,
   isKnownOffer,
   liveBillingAuthorized,
   OFFER_PRICES,
+  retrieveLiveCheckoutSession,
 } from "./stripe.js";
 
 const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
@@ -50,7 +52,14 @@ async function assertUnderLimit(orgId, table, limit, incoming = 1) {
   };
   if (!allowed[table]) throw new Error("Invalid limit table");
   const needed = incoming > 0 ? incoming : 1;
-  const rows = await sql(`select count(*)::int as n from ${table} where org_id=$1`, [orgId]);
+  const rows =
+    table === "pilot_checkouts"
+      ? await sql(
+          `select count(*)::int as n from pilot_checkouts
+           where org_id=$1 and status not in ('expired', 'superseded', 'duplicate_paid')`,
+          [orgId],
+        )
+      : await sql(`select count(*)::int as n from ${table} where org_id=$1`, [orgId]);
   if ((rows[0]?.n || 0) + needed > limit) {
     throw exposeError(`Tenant limit reached for ${table}`, 429);
   }
@@ -104,18 +113,162 @@ export function enrollmentAuthorizedForNewTenant(identity) {
 
 export async function ensureAccount(identity) {
   const ownerSub = identity.sub;
+  const email = String(identity?.email || "")
+    .trim()
+    .toLowerCase();
+  if (identity?.growth_role === "owner" && identity?.organization_id) {
+    const orgRows = await sql(`select * from pilot_accounts where org_id=$1 limit 1`, [
+      identity.organization_id,
+    ]);
+    if (!orgRows[0]) throw exposeError("owner_tenant_mismatch", 403);
+    if (String(orgRows[0].account_role || "owner") !== "owner") {
+      throw exposeError("owner_tenant_mismatch", 403);
+    }
+    const bySub = ownerSub
+      ? await sql(`select org_id, account_role from pilot_accounts where owner_sub=$1 limit 1`, [ownerSub])
+      : [];
+    if (
+      bySub[0] &&
+      bySub[0].org_id !== orgRows[0].org_id &&
+      String(bySub[0].account_role || "owner") === "owner"
+    ) {
+      throw exposeError("owner_tenant_mismatch", 403);
+    }
+    const mappedEmail = String(orgRows[0].owner_email || "")
+      .trim()
+      .toLowerCase();
+    if (email && mappedEmail && mappedEmail !== email) {
+      throw exposeError("owner_tenant_mismatch", 403);
+    }
+    return orgRows[0];
+  }
+  const allowlistConfigured = Boolean(
+    (
+      process.env.NOVA_GROWTH_OWNER_EMAIL_ALLOWLIST ||
+      process.env.NOVA_GROWTH_ALLOWED_OWNER_EMAILS ||
+      ""
+    ).trim(),
+  );
+  const retiredSubject = ownerSub
+    ? await sql(`select account_role from pilot_accounts where owner_sub=$1 limit 1`, [ownerSub])
+    : [];
+  if (retiredSubject[0] && String(retiredSubject[0].account_role || "owner") === "retired") {
+    if (identity?.growth_role === "customer") {
+      throw exposeError("owner_tenant_mismatch", 403);
+    }
+    if (
+      identity?.growth_role !== "owner" ||
+      identity?.emailVerified !== true ||
+      !allowlistConfigured ||
+      !enrollmentAuthorizedForNewTenant({ email })
+    ) {
+      throw exposeError("owner_tenant_mismatch", 403);
+    }
+    const ownerLogin = await sql(
+      `select org_id from growth_login_accounts
+       where lower(email)=$1 and role='owner' limit 1`,
+      [email],
+    );
+    const mapped = email
+      ? await sql(
+          `select * from pilot_accounts
+           where lower(coalesce(owner_email, ''))=$1
+             and coalesce(account_role, 'owner')='owner'
+           limit 1`,
+          [email],
+        )
+      : [];
+    if (ownerLogin[0] && mapped[0] && ownerLogin[0].org_id !== mapped[0].org_id) {
+      throw exposeError("owner_tenant_mismatch", 403);
+    }
+    if (ownerLogin[0] && mapped[0] && mapped[0].org_id === ownerLogin[0].org_id) {
+      return mapped[0];
+    }
+    throw exposeError("owner_setup_required", 403);
+  }
+  if (
+    identity?.growth_role !== "customer" &&
+    email &&
+    allowlistConfigured &&
+    enrollmentAuthorizedForNewTenant({ email })
+  ) {
+    const ownerTenants = await sql(
+      `select org_id, owner_sub, owner_email from pilot_accounts
+       where coalesce(account_role, 'owner')='owner'`,
+    );
+    const sameEmail = ownerTenants.filter(
+      (row) => String(row.owner_email || "").trim().toLowerCase() === email,
+    );
+    if (sameEmail.length > 1) throw exposeError("owner_tenant_mismatch", 403);
+    if (sameEmail[0] && sameEmail[0].owner_sub !== ownerSub) {
+      return sameEmail[0].org_id
+        ? (await sql(`select * from pilot_accounts where org_id=$1 limit 1`, [sameEmail[0].org_id]))[0]
+        : sameEmail[0];
+    }
+    const ownerLogins = await sql(
+      `select email from growth_login_accounts where role='owner'`,
+    );
+    const foreignLogin = ownerLogins.some(
+      (row) => String(row.email || "").trim().toLowerCase() !== email,
+    );
+    if (!sameEmail[0] && foreignLogin) {
+      throw exposeError("owner_setup_required", 403);
+    }
+  }
   const existing = await sql(`select * from pilot_accounts where owner_sub = $1`, [ownerSub]);
-  if (existing[0]) return existing[0];
+  if (existing[0]) {
+    if (
+      identity?.growth_role !== "customer" &&
+      email &&
+      allowlistConfigured &&
+      enrollmentAuthorizedForNewTenant({ email })
+    ) {
+      const mapped = await sql(
+        `select org_id from pilot_accounts
+         where lower(coalesce(owner_email, ''))=$1
+           and coalesce(account_role, 'owner')='owner'
+         limit 1`,
+        [email],
+      );
+      if (mapped[0] && mapped[0].org_id !== existing[0].org_id) {
+        throw exposeError("owner_tenant_mismatch", 403);
+      }
+    }
+    if (email && !existing[0].owner_email) {
+      await sql(
+        `update pilot_accounts set owner_email=$2 where owner_sub=$1 and (owner_email is null or owner_email='')`,
+        [ownerSub, email],
+      );
+    }
+    return existing[0];
+  }
+  if (identity?.growth_role === "customer") {
+    const org = identity.organization_id || orgIdFor(ownerSub);
+    const email = String(identity?.email || "")
+      .trim()
+      .toLowerCase();
+    const rows = await sql(
+      `insert into pilot_accounts (owner_sub, org_id, business_name, owner_email, account_role)
+       values ($1,$2,$3,$4,'customer')
+       on conflict (owner_sub) do update set business_name = excluded.business_name
+       returning *`,
+      [ownerSub, org, "Growth customer", email || null],
+    );
+    return rows[0];
+  }
   if (!enrollmentAuthorizedForNewTenant(identity)) {
     throw exposeError("enrollment_not_authorized", 403);
   }
   const org = orgIdFor(ownerSub);
+  const ownerEmail = String(identity?.email || "")
+    .trim()
+    .toLowerCase();
   const rows = await sql(
-    `insert into pilot_accounts (owner_sub, org_id, business_name)
-     values ($1,$2,$3)
+    `insert into pilot_accounts (owner_sub, org_id, business_name, owner_email, account_role)
+     values ($1,$2,$3,$4,'owner')
      on conflict (owner_sub) do update set business_name = excluded.business_name
      returning *`,
-    [ownerSub, org, "Supervised Growth Pilot"],
+    [ownerSub, org, "Supervised Growth Pilot", ownerEmail || null],
   );
   for (const kind of ["prospecting", "reply"]) {
     await sql(
@@ -2331,7 +2484,9 @@ export async function tickSchedulesForOrg(org, { force = false } = {}) {
  */
 export async function tickDueSchedulesAllOrgs({ force = false } = {}) {
   const orgs = await sql(
-    `select org_id from pilot_accounts where killed=false order by created_at asc limit 500`,
+    `select org_id from pilot_accounts
+     where killed=false and coalesce(account_role, 'owner') = 'owner'
+     order by created_at asc limit 500`,
   );
   const results = [];
   const failures = [];
@@ -2519,45 +2674,213 @@ export async function storeAcceptance(identity, { offerId, evidenceKey, scorecar
   };
 }
 
+async function resumeOpenLiveCheckout(identity, account, offerId, sessionId) {
+  let liveSession;
+  try {
+    liveSession = await retrieveLiveCheckoutSession(sessionId, {
+      expandSubscription: false,
+    });
+  } catch {
+    throw exposeError("stripe_live_retrieve_failed", 502);
+  }
+  if (
+    liveSession.payment_status === "paid" ||
+    liveSession.payment_status === "no_payment_required"
+  ) {
+    const reconciled = await reconcileCheckout(identity, { sessionId });
+    return {
+      ...reconciled,
+      offer_id: offerId,
+      session_id: sessionId,
+      checkout_url: null,
+      payment_status: "paid",
+      stripe_mode: "LIVE",
+      livemode: true,
+      simulation_only: false,
+      stripe_api_called: false,
+      billing_authorized: true,
+      stripe_live_authorized: true,
+      customer_charged: true,
+      duplicate: true,
+      reconciled: true,
+    };
+  }
+  if (liveSession.status === "complete") {
+    throw exposeError("checkout_payment_pending", 409);
+  }
+  if (liveSession.status === "expired") {
+    const expired = await sql(
+      `update pilot_checkouts
+       set status='expired', payment_status='unpaid'
+       where org_id=$1 and session_id=$2
+         and status in ('open','complete','reconciled')
+         and payment_status <> 'paid'
+       returning session_id`,
+      [account.org_id, sessionId],
+    );
+    if (!expired[0]) {
+      const again = await findLiveCheckoutGuard(account.org_id, offerId);
+      if (again?.payment_status === "paid") {
+        throw exposeError("Duplicate LIVE payment blocked for this offer", 409);
+      }
+      if (
+        again &&
+        again.session_id !== sessionId &&
+        again.payment_status === "unpaid"
+      ) {
+        return resumeOpenLiveCheckout(identity, account, offerId, again.session_id);
+      }
+    }
+    return null;
+  }
+  if (liveSession.status === "open" && liveSession.url) {
+    return {
+      offer_id: offerId,
+      session_id: sessionId,
+      checkout_url: liveSession.url,
+      amount_total: OFFER_PRICES[offerId],
+      stripe_mode: "LIVE",
+      livemode: true,
+      simulation_only: false,
+      stripe_api_called: true,
+      billing_authorized: true,
+      stripe_live_authorized: true,
+      customer_charged: false,
+      duplicate: true,
+      status: "open",
+    };
+  }
+  throw exposeError("live_checkout_resume_unavailable", 409);
+}
+
+async function markParkedLiveCheckoutExpired(rowId) {
+  await sql(
+    `update pilot_checkouts
+     set status='expired', payment_status='unpaid'
+     where id=$1 and payment_status <> 'paid'`,
+    [rowId],
+  );
+}
+
+async function settleParkedLiveCheckout(row) {
+  try {
+    await expireLiveCheckoutSession(row.session_id);
+    await markParkedLiveCheckoutExpired(row.id);
+    return;
+  } catch {
+    // A session that is already expired or complete cannot be expired again.
+  }
+  try {
+    const session = await retrieveLiveCheckoutSession(row.session_id, {
+      expandSubscription: false,
+    });
+    if (session.status === "expired") {
+      await markParkedLiveCheckoutExpired(row.id);
+    }
+  } catch {
+    // Keep the superseded row so the next LIVE checkout can retry Stripe expiry.
+  }
+}
+
+async function expireSupersededLiveCheckouts(orgId, offerId) {
+  const rows = await sql(
+    `select id, session_id from pilot_checkouts
+     where org_id=$1 and offer_id=$2 and stripe_mode='LIVE'
+       and status='superseded' and payment_status <> 'paid'
+       and session_id like 'cs_live_%'`,
+    [orgId, offerId],
+  );
+  for (const row of rows) {
+    await settleParkedLiveCheckout(row);
+  }
+}
+
+async function parkOtherUnpaidLiveCheckouts(orgId, offerId, keepSessionId) {
+  const rows = await sql(
+    `select id, session_id from pilot_checkouts
+     where org_id=$1 and offer_id=$2 and stripe_mode='LIVE'
+       and session_id <> $3
+       and payment_status <> 'paid'
+       and status in ('open', 'complete', 'reconciled')`,
+    [orgId, offerId, keepSessionId],
+  );
+  for (const row of rows) {
+    await sql(
+      `update pilot_checkouts
+       set status='superseded'
+       where id=$1 and payment_status <> 'paid'`,
+      [row.id],
+    );
+    await settleParkedLiveCheckout(row);
+  }
+}
+
+function duplicateLivePaymentResult(account, row, sessionId) {
+  return {
+    status: "duplicate",
+    reason: "duplicate_live_payment",
+    session_id: sessionId,
+    offer_id: row.offer_id,
+    organization_id: account.org_id,
+    payment_status: row.payment_status,
+    checkout_status: row.status,
+    stripe_mode: "LIVE",
+    livemode: true,
+    verified: true,
+    customer_charged: row.payment_status === "paid",
+    billing_authorized: true,
+    stripe_live_authorized: true,
+  };
+}
+
+async function findLiveCheckoutGuard(orgId, offerId) {
+  const paid = await sql(
+    `select session_id, status, payment_status from pilot_checkouts
+     where org_id=$1 and offer_id=$2 and stripe_mode='LIVE' and payment_status='paid'
+     order by created_at desc limit 1`,
+    [orgId, offerId],
+  );
+  if (paid[0]) return paid[0];
+  const unpaid = await sql(
+    `select session_id, status, payment_status from pilot_checkouts
+     where org_id=$1 and offer_id=$2 and stripe_mode='LIVE'
+       and payment_status='unpaid'
+       and status in ('open','complete','reconciled')
+     order by created_at desc limit 1`,
+    [orgId, offerId],
+  );
+  return unpaid[0] || null;
+}
+
 export async function createCheckout(identity, { offerId, successUrl, cancelUrl, livemode = false }) {
   const account = await requireLiveAccount(identity);
   if (!isKnownOffer(offerId)) throw exposeError("Unknown offer", 400);
-  await assertUnderLimit(account.org_id, "pilot_checkouts", LIMITS.checkouts);
   const requestId = id("req");
   const wantLive = Boolean(livemode);
+  if (wantLive && !liveBillingAuthorized()) {
+    throw exposeError("live_stripe_not_authorized", 403);
+  }
 
-  // Duplicate-payment protection: block a second open/paid LIVE checkout for same offer while one is unpaid/open or already paid.
+  // Duplicate-payment protection: any paid LIVE row for this offer blocks repurchase,
+  // even when a newer unpaid session also exists.
   if (wantLive) {
-    const existing = await sql(
-      `select session_id, status, payment_status from pilot_checkouts
-       where org_id=$1 and offer_id=$2 and stripe_mode='LIVE'
-         and (
-           (status in ('open','complete','reconciled') and payment_status in ('unpaid','paid'))
-         )
-       order by created_at desc limit 1`,
-      [account.org_id, offerId],
-    );
-    if (existing[0] && existing[0].payment_status === "paid") {
+    await expireSupersededLiveCheckouts(account.org_id, offerId);
+    const existing = await findLiveCheckoutGuard(account.org_id, offerId);
+    if (existing && existing.payment_status === "paid") {
       throw exposeError("Duplicate LIVE payment blocked for this offer", 409);
     }
-    if (existing[0] && existing[0].status === "open" && existing[0].payment_status === "unpaid") {
-      return {
-        offer_id: offerId,
-        session_id: existing[0].session_id,
-        checkout_url: null,
-        amount_total: OFFER_PRICES[offerId],
-        stripe_mode: "LIVE",
-        livemode: true,
-        simulation_only: false,
-        stripe_api_called: false,
-        billing_authorized: true,
-        stripe_live_authorized: true,
-        customer_charged: false,
-        duplicate: true,
-        status: "open",
-      };
+    if (existing && existing.payment_status === "unpaid") {
+      const resumed = await resumeOpenLiveCheckout(
+        identity,
+        account,
+        offerId,
+        existing.session_id,
+      );
+      if (resumed) return resumed;
     }
   }
+
+  await assertUnderLimit(account.org_id, "pilot_checkouts", LIMITS.checkouts);
 
   const session = wantLive
     ? await createLiveCheckoutSession({
@@ -2581,21 +2904,51 @@ export async function createCheckout(identity, { offerId, successUrl, cancelUrl,
     stripe_mode: stripeMode,
     stripe_live_authorized: wantLive ? "true" : "false",
   };
-  await sql(
-    `insert into pilot_checkouts
-      (id, org_id, offer_id, session_id, status, payment_status, amount_total, simulation_only, stripe_mode, metadata_json)
-     values ($1,$2,$3,$4,'open','unpaid',$5,$6,$7,$8::jsonb)`,
-    [
-      id("co"),
-      account.org_id,
-      offerId,
-      session.id,
-      session.amount_total ?? OFFER_PRICES[offerId],
-      simulationOnly,
-      stripeMode,
-      JSON.stringify(meta),
-    ],
-  );
+  try {
+    await sql(
+      `insert into pilot_checkouts
+        (id, org_id, offer_id, session_id, status, payment_status, amount_total, simulation_only, stripe_mode, metadata_json)
+       values ($1,$2,$3,$4,'open','unpaid',$5,$6,$7,$8::jsonb)`,
+      [
+        id("co"),
+        account.org_id,
+        offerId,
+        session.id,
+        session.amount_total ?? OFFER_PRICES[offerId],
+        simulationOnly,
+        stripeMode,
+        JSON.stringify(meta),
+      ],
+    );
+  } catch (error) {
+    const message = String(error?.message || error?.constraint || "");
+    if (
+      wantLive &&
+      (message.includes("uq_pilot_checkouts_live_open_offer") ||
+        message.includes("duplicate key"))
+    ) {
+      const winner = await findLiveCheckoutGuard(account.org_id, offerId);
+      try {
+        await expireLiveCheckoutSession(session.id);
+      } catch {
+        // The unused Stripe session is left to expire; do not store it.
+      }
+      if (winner?.payment_status === "paid") {
+        throw exposeError("Duplicate LIVE payment blocked for this offer", 409);
+      }
+      if (winner?.payment_status === "unpaid") {
+        const resumed = await resumeOpenLiveCheckout(
+          identity,
+          account,
+          offerId,
+          winner.session_id,
+        );
+        if (resumed) return resumed;
+      }
+      throw exposeError("live_checkout_conflict_retry", 409);
+    }
+    throw error;
+  }
   await addActivity(account.org_id, "checkout", `${stripeMode} checkout ${offerId}`, {
     session_id: session.id,
     amount_total: session.amount_total,
@@ -2634,6 +2987,34 @@ export async function applyWebhook(orgHint, { sessionId, eventId, status, paymen
   if (!row) throw exposeError("Checkout session not found", 404);
   if (row.webhook_event_id === eventId) {
     return { status: "duplicate", session_id: sessionId, offer_id: row.offer_id };
+  }
+  if (
+    row.stripe_mode === "LIVE" &&
+    ["superseded", "expired"].includes(row.status) &&
+    ["paid", "no_payment_required"].includes(String(paymentStatus || ""))
+  ) {
+    const otherPaid = await sql(
+      `select session_id from pilot_checkouts
+       where org_id=$1 and offer_id=$2 and stripe_mode='LIVE'
+         and payment_status='paid' and session_id <> $3
+       limit 1`,
+      [row.org_id, row.offer_id, sessionId],
+    );
+    if (otherPaid[0]) {
+      await sql(
+        `update pilot_checkouts
+         set status='duplicate_paid', payment_status='paid', webhook_event_id=$2
+         where id=$1`,
+        [row.id, eventId],
+      );
+      return {
+        status: "duplicate",
+        reason: "superseded_session_paid",
+        session_id: sessionId,
+        offer_id: row.offer_id,
+      };
+    }
+    await parkOtherUnpaidLiveCheckouts(row.org_id, row.offer_id, sessionId);
   }
   if (
     row.payment_status === "paid" &&
@@ -2753,6 +3134,36 @@ export async function reconcileCheckout(identity, { sessionId }) {
     [account.org_id, sid],
   );
   let row = rows[0];
+  if (row && isLiveSession && row.status === "duplicate_paid") {
+    return duplicateLivePaymentResult(account, row, sid);
+  }
+  if (
+    row &&
+    isLiveSession &&
+    row.payment_status === "paid" &&
+    ["superseded", "expired"].includes(row.status)
+  ) {
+    const otherPaid = await sql(
+      `select session_id from pilot_checkouts
+       where org_id=$1 and offer_id=$2 and stripe_mode='LIVE'
+         and payment_status='paid' and session_id <> $3
+       limit 1`,
+      [account.org_id, row.offer_id, sid],
+    );
+    if (otherPaid[0]) {
+      await sql(
+        `update pilot_checkouts
+         set status='duplicate_paid'
+         where id=$1`,
+        [row.id],
+      );
+      return duplicateLivePaymentResult(
+        account,
+        { ...row, status: "duplicate_paid" },
+        sid,
+      );
+    }
+  }
 
   // If the durable row is missing (webhook never landed / prior host gate),
   // import from Stripe when metadata tenant matches this signed-in org.
@@ -2858,6 +3269,34 @@ export async function reconcileCheckout(identity, { sessionId }) {
     expectedAmount: row.amount_total ?? OFFER_PRICES[row.offer_id],
     allowLive: isLiveSession,
   });
+
+  if (
+    isLiveSession &&
+    ["superseded", "expired"].includes(row.status) &&
+    ["paid", "no_payment_required"].includes(String(verified.paymentStatus || ""))
+  ) {
+    const otherPaid = await sql(
+      `select session_id from pilot_checkouts
+       where org_id=$1 and offer_id=$2 and stripe_mode='LIVE'
+         and payment_status='paid' and session_id <> $3
+       limit 1`,
+      [account.org_id, row.offer_id, sid],
+    );
+    if (otherPaid[0]) {
+      await sql(
+        `update pilot_checkouts
+         set status='duplicate_paid', payment_status=$2
+         where id=$1`,
+        [row.id, verified.paymentStatus],
+      );
+      return duplicateLivePaymentResult(
+        account,
+        { ...row, status: "duplicate_paid", payment_status: verified.paymentStatus },
+        sid,
+      );
+    }
+    await parkOtherUnpaidLiveCheckouts(account.org_id, row.offer_id, sid);
+  }
 
   const eventId = `reconcile_${sid}`;
   if (row.webhook_event_id === eventId) {
