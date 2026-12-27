@@ -241,6 +241,8 @@
             <option value="promo_video">promo_video</option>
             <option value="explainer">explainer</option>
             <option value="presentation_asset">presentation_asset</option>
+            <option value="animated_movie">animated movie · 2D</option>
+            <option value="music_video">music video · original score</option>
           </select>
         </label>
         <label>Production preset
@@ -264,9 +266,12 @@
         </label>
         <label>Duration
           <select id="project-duration">
+            <option value="10">10</option>
             <option value="15">15</option>
             <option value="30" selected>30</option>
             <option value="60">60</option>
+            <option value="90">90 · movie or music</option>
+            <option value="120">120 · movie or music</option>
           </select>
         </label>
         <label>Audience<input id="project-audience" maxlength="200" /></label>
@@ -345,7 +350,190 @@
     <label>Talking presenter script
           <textarea id="presenter-script" rows="6" maxlength="1600">Meet AMICOR Nova, your AI operations workspace for everyday business work. Busywork piles up fast for small business owners, and it steals focus from the work that matters. Nova helps with research, admin follow-ups, workflows, and data cleanup. Nova prepares AI-assisted drafts and next steps, then you review before anything moves forward. Keep ownership, clear the busywork, and make room for real business progress. Visit getamicor.com to explore AMICOR Nova.</textarea>
         </label>
-        <p class="hint">Use this exact text for the presenter voice. AMICOR Nova is written separately so the voice pronounces the brand correctly.</p>
+        <p class="hint">Use this exact text for the presenter voice. AMICOR is spoken as AH-mih-kor, and getamicor.com is spoken as get AH-mih-kor dot com. Captions keep the AMICOR spelling.</p>
+        <div class="presenter-job" aria-label="Ten second presenter job">
+          <label>10-second presenter script
+            <textarea id="presenter-job-script" rows="3" maxlength="400">Meet AMICOR. Discover smarter technology for your everyday business needs at getamicor.com.</textarea>
+          </label>
+          <p class="hint">The 10-second job uses this script. It must fit in 8 seconds of narration at the selected voice speed. The longer talking-presenter script above is not used for this job.</p>
+          <label>Job duration
+            <select id="presenter-job-duration">
+              <option value="10" selected>10 seconds</option>
+            </select>
+          </label>
+          <label>Authorized presenter footage
+            <select id="presenter-job-footage">
+              <option value="">No authorized presenter footage selected</option>
+            </select>
+          </label>
+          <button type="button" id="register-crystal-footage" class="secondary">Register recovered Crystal footage</button>
+          <label>Upload customer presenter footage
+            <input id="presenter-footage-file" type="file" accept="video/mp4,video/quicktime,video/webm">
+          </label>
+          <button type="button" id="upload-presenter-footage" class="secondary">Upload and authorize footage</button>
+          <label>Upload owner still image
+            <input id="presenter-still-file" type="file" accept="image/png,image/jpeg,image/webp">
+          </label>
+          <label class="consent-row"><input type="checkbox" id="presenter-still-authorized" /> I authorize this still image for this project</label>
+          <div class="actions wrap">
+            <button type="button" id="upload-presenter-still" class="secondary">Upload and authorize still</button>
+            <button type="button" id="animate-presenter-still" class="secondary">Make still-image video</button>
+            <button type="button" id="cancel-presenter-still" class="secondary">Cancel still video</button>
+            <button type="button" id="download-presenter-still" class="secondary">Download still video</button>
+          </div>
+          <p class="hint">A still-image video holds the uploaded picture for the project duration. It is not genuine animation, real motion, or synchronized speech.</p>
+          <p id="presenter-still-status" class="hint" role="status" aria-live="polite">No still image uploaded.</p>
+          <img id="presenter-still-preview" alt="Uploaded still preview" style="width:100%;max-width:360px;display:none;margin-top:8px;" />
+          <video id="presenter-still-video" controls playsinline style="width:100%;max-width:360px;display:none;margin-top:8px;"></video>
+          <label>Primary cartoon character
+            <select id="cartoon-character">
+              <option value="nova" selected>Nova · Jenny voice</option>
+              <option value="river">River · Guy voice</option>
+              <option value="custom">Custom character</option>
+            </select>
+          </label>
+          <label>Custom character name<input id="cartoon-custom-name" maxlength="40" placeholder="Optional custom name" /></label>
+          <label>Custom voice
+            <select id="cartoon-custom-voice">
+              <option value="jenny">Jenny</option>
+              <option value="guy">Guy</option>
+            </select>
+          </label>
+          <label>Custom shirt
+            <select id="cartoon-custom-shirt">
+              <option value="blue">Blue</option>
+              <option value="green">Green</option>
+              <option value="gold">Gold</option>
+              <option value="rose">Rose</option>
+            </select>
+          </label>
+          <label>Custom hair
+            <select id="cartoon-custom-hair">
+              <option value="dark">Dark</option>
+              <option value="black">Black</option>
+              <option value="auburn">Auburn</option>
+            </select>
+          </label>
+          <label>Custom skin
+            <select id="cartoon-custom-skin">
+              <option value="warm">Warm</option>
+              <option value="deep">Deep</option>
+              <option value="light">Light</option>
+            </select>
+          </label>
+          <label class="consent-row"><input type="checkbox" id="cartoon-second-character" /> Add a second character with its own voice</label>
+          <label>Second character
+            <select id="cartoon-second-preset">
+              <option value="river" selected>River · Guy voice</option>
+              <option value="nova">Nova · Jenny voice</option>
+            </select>
+          </label>
+          <label>Cartoon background
+            <select id="cartoon-background">
+              <option value="auto" selected>Automatic scene backgrounds</option>
+              <option value="office">Office</option>
+              <option value="street">Street</option>
+              <option value="studio">Studio</option>
+              <option value="stage">Stage</option>
+              <option value="park">Park</option>
+              <option value="night">Night</option>
+            </select>
+          </label>
+          <label>Scene 1 line<input id="cartoon-scene-1" maxlength="220" placeholder="Leave blank to use the default talking-cartoon script" /></label>
+          <label>Scene 1 background
+            <select id="cartoon-scene-1-background"><option value="auto" selected>Use cartoon background</option><option value="office">Office</option><option value="street">Street</option><option value="studio">Studio</option><option value="stage">Stage</option><option value="park">Park</option><option value="night">Night</option></select>
+          </label>
+          <label>Scene 1 speaker
+            <select id="cartoon-scene-1-speaker"><option value="primary">Primary</option><option value="second">Second</option></select>
+          </label>
+          <label>Scene 2 line<input id="cartoon-scene-2" maxlength="220" /></label>
+          <label>Scene 2 background
+            <select id="cartoon-scene-2-background"><option value="auto" selected>Use cartoon background</option><option value="office">Office</option><option value="street">Street</option><option value="studio">Studio</option><option value="stage">Stage</option><option value="park">Park</option><option value="night">Night</option></select>
+          </label>
+          <label>Scene 2 speaker
+            <select id="cartoon-scene-2-speaker"><option value="primary">Primary</option><option value="second" selected>Second</option></select>
+          </label>
+          <label>Scene 3 line<input id="cartoon-scene-3" maxlength="220" /></label>
+          <label>Scene 3 background
+            <select id="cartoon-scene-3-background"><option value="auto" selected>Use cartoon background</option><option value="office">Office</option><option value="street">Street</option><option value="studio">Studio</option><option value="stage">Stage</option><option value="park">Park</option><option value="night">Night</option></select>
+          </label>
+          <label>Scene 3 speaker
+            <select id="cartoon-scene-3-speaker"><option value="primary" selected>Primary</option><option value="second">Second</option></select>
+          </label>
+          <label>Scene 4 line<input id="cartoon-scene-4" maxlength="220" /></label>
+          <label>Scene 4 background
+            <select id="cartoon-scene-4-background"><option value="auto" selected>Use cartoon background</option><option value="office">Office</option><option value="street">Street</option><option value="studio">Studio</option><option value="stage">Stage</option><option value="park">Park</option><option value="night">Night</option></select>
+          </label>
+          <label>Scene 4 speaker
+            <select id="cartoon-scene-4-speaker"><option value="primary">Primary</option><option value="second" selected>Second</option></select>
+          </label>
+          <label>Soundtrack mood
+            <select id="cartoon-mood">
+              <option value="bright" selected>Bright</option>
+              <option value="warm">Warm</option>
+              <option value="night">Night</option>
+            </select>
+          </label>
+          <label>Music genre
+            <select id="music-genre">
+              <option value="instrumental" selected>Instrumental</option>
+              <option value="hiphop">Hip-hop</option>
+              <option value="rnb">R&amp;B</option>
+              <option value="gospel">Gospel</option>
+              <option value="cinematic">Cinematic</option>
+            </select>
+          </label>
+          <label>Tempo BPM<input id="music-tempo" type="number" min="60" max="140" value="100" /></label>
+          <label class="consent-row"><input type="checkbox" id="music-drums" checked /> Drums</label>
+          <label class="consent-row"><input type="checkbox" id="music-bass" checked /> Bass</label>
+          <label class="consent-row"><input type="checkbox" id="music-keys" checked /> Keys</label>
+          <label class="consent-row"><input type="checkbox" id="music-melody" checked /> Melody</label>
+          <label>Original lyrics<textarea id="music-lyrics" maxlength="800" rows="4" placeholder="Write or generate original lyrics"></textarea></label>
+          <label>Vocal source
+            <select id="music-vocal-mode">
+              <option value="none" selected>Instrumental only</option>
+              <option value="synthesis">Authorized vocal synthesis · commercially AMBER</option>
+              <option value="upload">Uploaded authorized vocal recording</option>
+            </select>
+          </label>
+          <label>Upload authorized vocal recording<input id="music-vocal-file" type="file" accept="audio/wav,audio/mpeg,audio/mp4" /></label>
+          <label class="consent-row"><input type="checkbox" id="music-vocal-authorized" /> I authorize this vocal recording for this project</label>
+          <label>Scene transition
+            <select id="cartoon-transition">
+              <option value="cut">Cut</option>
+              <option value="fade" selected>Fade</option>
+            </select>
+          </label>
+          <div class="actions wrap">
+            <button type="button" id="start-talking-cartoon">Make talking cartoon</button>
+            <button type="button" id="start-animated-movie" class="secondary">Make animated movie</button>
+            <button type="button" id="start-original-soundtrack" class="secondary">Make original soundtrack</button>
+            <button type="button" id="start-music-video" class="secondary">Make music video</button>
+            <button type="button" id="generate-music-lyrics" class="secondary">Generate original lyrics</button>
+            <button type="button" id="upload-music-vocal" class="secondary">Upload authorized vocal</button>
+            <button type="button" id="save-studio-draft" class="secondary">Save studio draft</button>
+            <button type="button" id="cancel-talking-cartoon" class="secondary">Cancel talking cartoon</button>
+            <button type="button" id="download-talking-cartoon" class="secondary">Download talking cartoon</button>
+            <button type="button" id="download-original-soundtrack" class="secondary">Download soundtrack</button>
+          </div>
+          <p class="hint">A talking cartoon uses original layered 2D art, timed mouth shapes, gestures, scene changes, and narration. Custom characters, backgrounds, and scene lines are optional. Leave the scene lines blank to keep the successful 15, 30, and 60 second default workflow. Movies, original scores, and music videos use the same local engine. None of these are photoreal image-to-video or photoreal lip sync. Talking cartoons use 15, 30, or 60 seconds. Movies, soundtracks, and music videos may also use 90 or 120 seconds. Narration and synthesized vocals stay commercially AMBER. Live microphone capture stays off.</p>
+          <p id="talking-cartoon-status" class="hint" role="status" aria-live="polite">No talking cartoon started.</p>
+          <video id="talking-cartoon-video" controls playsinline style="width:100%;max-width:360px;display:none;margin-top:8px;"></video>
+          <audio id="original-soundtrack-audio" controls style="width:100%;max-width:360px;display:none;margin-top:8px;"></audio>
+          <video id="presenter-job-preview" controls playsinline style="width:100%;max-width:360px;display:none;margin-top:8px;"></video>
+          <label>Background
+            <select id="presenter-job-background">
+              <option value="bright_executive_office" selected>Bright executive office</option>
+            </select>
+          </label>
+          <p class="hint">Each start creates a new job bound to this script, voice, footage, and background. Crystal is the acceptance-test presenter. Other customers use their own authorized footage. A finished job preview and download belong only to that job.</p>
+          <div class="actions wrap">
+            <button type="button" id="start-presenter-job">Start 10s presenter job</button>
+            <button type="button" id="cancel-presenter-job" class="secondary">Cancel job</button>
+            <button type="button" id="download-presenter-job" class="secondary">Download job output</button>
+          </div>
+          <p id="presenter-job-status" class="hint" role="status" aria-live="polite">No 10s presenter job started.</p>
+        </div>
         <div class="actions wrap">
           <button type="button" id="save-presenter-script">Save Presenter Script</button>
           <button type="button" id="generate-presenter-voice">Generate Presenter Voice</button>
@@ -420,7 +608,7 @@
 
   <script src="/static/ux/sessionManager.js"></script>
   <script src="/static/nova-creative/auth-session-guard.js"></script>
-  <script src="/static/nova-creative/creative.js?v=studio-visual-production-20261219"></script>
+  <script src="/static/nova-creative/creative.js?v=studio-music-movie-20261225"></script>
 </body>
 </html>
 
