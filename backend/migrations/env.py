@@ -20,6 +20,7 @@ import app.core.nova.freight.models  # noqa: F401, E402 — Nova freight shipmen
 import app.core.nova.work_revenue.models  # noqa: F401, E402 — Work & Revenue V1/V2
 import app.core.nova.v3.db_models  # noqa: F401, E402 — Nova V3 live infrastructure
 import app.core.nova.creative_studio.db_models  # noqa: F401, E402 — Creative Studio persistence
+import app.core.nova.execution_queue.models  # noqa: F401, E402 — independent execution queue
 
 # ── Alembic Config object ────────────────────────────────────────────────────
 config = context.config

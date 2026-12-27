@@ -95,3 +95,7 @@ services:
         sync: false
       - key: MONEYMAKER_CRON_SECRET
         sync: false
+      - key: AMICOR_EXECUTION_QUEUE_WORKER_ENABLED
+        value: "false"
+      - key: AMICOR_EXECUTION_KILL_SWITCH
+        value: "false"
