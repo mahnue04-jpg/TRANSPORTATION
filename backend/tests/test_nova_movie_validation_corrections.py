@@ -118,10 +118,11 @@ class ValidationCorrections(unittest.TestCase):
 
     def test_speaking_cast_keeps_the_speaker_in_every_segment(self):
         from app.core.nova.creative_studio.movie_render import _segments_for_scene
-        segments = _segments_for_scene(["a", "b", "c"], 2, "a", True)
+        segments = _segments_for_scene(["a", "b", "c", "d", "e"], 2, "a", True)
         self.assertTrue(segments)
         self.assertTrue(all("a" in segment for segment in segments))
-        self.assertEqual({item for segment in segments for item in segment}, {"a", "b", "c"})
+        self.assertTrue(all(len(segment) <= 2 for segment in segments))
+        self.assertEqual({item for segment in segments for item in segment}, {"a", "b", "c", "d", "e"})
 
     def test_segmentation_cannot_extend_validation_duration(self):
         cast = [{**self.cast[0], "id": key} for key in ("a", "b", "c")]

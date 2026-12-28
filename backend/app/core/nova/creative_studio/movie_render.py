@@ -380,16 +380,11 @@ def _camera_crop(frame: Image.Image, camera: str, frame_index: int, width: int, 
 def _segments_for_scene(character_ids: list[str], safe_count: int, speaker_id: str, speaking: bool) -> list[list[str]]:
     """Keep a speaking character visible in every cast segment."""
     segments = segment_cast(character_ids, safe_count)
-    if not speaking or not speaker_id or len(segments) <= 1 or safe_count <= 0:
+    if not speaking or not speaker_id or speaker_id not in character_ids or len(segments) <= 1 or safe_count <= 1:
         return segments
-    kept: list[list[str]] = []
-    for segment in segments:
-        if speaker_id in segment:
-            kept.append(segment)
-            continue
-        others = [character_id for character_id in segment if character_id != speaker_id]
-        kept.append([speaker_id, *others[: max(0, safe_count - 1)]])
-    return kept
+    others = [character_id for character_id in character_ids if character_id != speaker_id]
+    room = safe_count - 1
+    return [[speaker_id, *others[index : index + room]] for index in range(0, len(others), room)]
 
 
 def _active_cast(plan_scene: dict[str, Any], segment_index: int = 0) -> list[dict[str, Any]]:
