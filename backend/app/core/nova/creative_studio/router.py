@@ -3014,7 +3014,7 @@ async def import_movie_character_image(
     file: UploadFile = File(...),
     name: str = Form(...),
     authorized: str = Form("false"),
-    role: str = Form("main"),
+    role: str = Form(""),
     clothing: str = Form(""),
     user: UserContext = Depends(get_current_user_context),
     db: Session = Depends(get_db),

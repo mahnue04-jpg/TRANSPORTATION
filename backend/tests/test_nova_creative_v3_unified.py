@@ -386,6 +386,53 @@ def test_identity_and_production_kind_persist_across_scenes(tmp_path, monkeypatc
     assert segment_cast([str(index) for index in range(10)], 4) == [["0", "1", "2", "3"], ["4", "5", "6", "7"], ["8", "9"]]
 
 
+def test_character_reimport_keeps_saved_role_unless_role_is_sent(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    owner = "owner-reimport"
+    project_id = _project(svc, owner)
+    first = svc.import_movie_character_image(
+        owner,
+        project_id,
+        data=_png((20, 90, 140)),
+        filename="crowd.png",
+        name="Library Crowd",
+        authorized=True,
+        role="crowd",
+    )
+    assert first["character"]["role"] == "crowd"
+    again = svc.import_movie_character_image(
+        owner,
+        project_id,
+        data=_png((40, 90, 140)),
+        filename="crowd-again.png",
+        name="Library Crowd",
+        authorized=True,
+    )
+    assert again["character"]["id"] == first["character"]["id"]
+    assert again["character"]["role"] == "crowd"
+    changed = svc.import_movie_character_image(
+        owner,
+        project_id,
+        data=_png((60, 90, 140)),
+        filename="crowd-main.png",
+        name="Library Crowd",
+        authorized=True,
+        role="main",
+    )
+    assert changed["character"]["role"] == "main"
+
+
+def test_wrapped_role_rows_keep_separate_vertical_slots():
+    from app.core.nova.creative_studio.movie_render import _grid_row_y
+
+    first = _grid_row_y(100, 200, 60, 0, 3)
+    second = _grid_row_y(100, 200, 60, 1, 3)
+    third = _grid_row_y(100, 200, 60, 2, 3)
+    assert second - first >= 40
+    assert third - second >= 40
+
+
 def test_twenty_five_imported_characters_render_without_presets(tmp_path, monkeypatch):
     monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
     svc = _service()

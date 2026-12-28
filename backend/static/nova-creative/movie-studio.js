@@ -1,5 +1,8 @@
 (function () {
   var movieState = null;
+  var imageCache = {};
+  var kindDirty = false;
+  var kindProject = "";
 
   function $(id) { return document.getElementById(id); }
 
@@ -86,8 +89,9 @@
     });
   }
 
-  async function showImage(img, projectId, assetId) {
-    if (!img || !projectId || !assetId) return;
+  async function cachedImage(projectId, assetId) {
+    var key = projectId + ":" + assetId;
+    if (imageCache[key]) return imageCache[key];
     var path = "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/assets/" + encodeURIComponent(assetId) + "/file";
     var shared = window.AmiCorSession || null;
     var res;
@@ -99,7 +103,7 @@
       if (token()) headers.Authorization = "Bearer " + token();
       res = await fetch(path, { headers: headers });
     }
-    if (!res.ok) return;
+    if (!res.ok) return "";
     var blob = await res.blob();
     var dataUrl = await new Promise(function (resolve, reject) {
       var reader = new FileReader();
@@ -107,6 +111,14 @@
       reader.onerror = function () { reject(new Error("Character image could not be read.")); };
       reader.readAsDataURL(blob);
     });
+    imageCache[key] = dataUrl;
+    return dataUrl;
+  }
+
+  async function showImage(img, projectId, assetId) {
+    if (!img || !projectId || !assetId) return;
+    var dataUrl = await cachedImage(projectId, assetId);
+    if (!dataUrl) return;
     img.src = dataUrl;
     img.style.display = "block";
   }
@@ -122,7 +134,12 @@
     if (!library || !dialogue || !board || !missing) return;
 
     var kindSelect = $("movie-production-kind");
-    if (kindSelect && document.activeElement !== kindSelect) kindSelect.value = pack.production_kind || "";
+    var projectIdForKind = activeProjectId();
+    if (projectIdForKind !== kindProject) {
+      kindProject = projectIdForKind;
+      kindDirty = false;
+    }
+    if (kindSelect && !kindDirty) kindSelect.value = pack.production_kind || "";
     var characters = pack.characters || [];
     library.innerHTML = characters.length ? characters.map(function (row) {
       var artwork = row.image_asset_id ? "Artwork imported" : "Artwork missing";
@@ -179,9 +196,14 @@
     }
 
     var projectId = activeProjectId();
-    Array.prototype.forEach.call(library.querySelectorAll("img[data-asset-id]"), function (img) {
-      showImage(img, projectId, img.getAttribute("data-asset-id")).catch(function () {});
-    });
+    var pendingImages = Array.prototype.slice.call(library.querySelectorAll("img[data-asset-id]"));
+    var imageCursor = 0;
+    function loadNextImage() {
+      if (imageCursor >= pendingImages.length) return;
+      var img = pendingImages[imageCursor++];
+      showImage(img, projectId, img.getAttribute("data-asset-id")).catch(function () {}).then(loadNextImage);
+    }
+    for (var worker = 0; worker < 4; worker += 1) loadNextImage();
     setStatus(projectId ? "Movie Studio package loaded for the active project." : "Select a project to open Movie Studio.");
   }
 
@@ -254,9 +276,15 @@
         showBanner("Authorize the character reference image before importing it.", false);
         return;
       }
+      var roleSelect = $("movie-character-role");
+      var typedName = String(($("movie-character-name") && $("movie-character-name").value) || "").trim().toLowerCase();
+      var known = ((movieState && movieState.package && movieState.package.characters) || []).filter(function (row) {
+        return String(row.name || "").trim().toLowerCase() === typedName;
+      })[0];
+      if (known && roleSelect && roleSelect.dataset.touched !== "true") roleSelect.value = known.role || "main";
       await importFile("/movie-studio/characters/image", fileOf("movie-character-file"), {
         name: ($("movie-character-name") && $("movie-character-name").value) || "",
-        role: ($("movie-character-role") && $("movie-character-role").value) || "main",
+        role: (roleSelect && roleSelect.value) || "",
         clothing: ($("movie-character-clothing") && $("movie-character-clothing").value) || "",
         authorized: "true"
       });
@@ -373,6 +401,7 @@
         method: "POST",
         body: JSON.stringify(collectAssignments())
       });
+      kindDirty = false;
       renderMovieStudio(state);
       showBanner("Scene and dialogue assignments saved.", true);
     } catch (err) { showBanner(err.message || "Assignments could not be saved.", false); }
@@ -386,6 +415,7 @@
         body: JSON.stringify(collectAssignments())
       });
       var state = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio/save", { method: "POST", body: "{}" });
+      kindDirty = false;
       renderMovieStudio(state);
       showBanner("Movie Studio project saved. Imported assets stay on this project.", true);
     } catch (err) { showBanner(err.message || "Movie Studio project could not be saved.", false); }
@@ -395,6 +425,7 @@
     if (!projectId) return;
     try {
       var state = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio");
+      kindDirty = false;
       renderMovieStudio(state);
       showBanner("Movie Studio project reloaded. Imported assets were restored.", true);
     } catch (err) { showBanner(err.message || "Movie Studio project could not be reloaded.", false); }
@@ -471,4 +502,26 @@
       showBanner((detail && detail.message) || "Release STOP is active. No movie was rendered.", false);
     } catch (err) { showBanner(err.message || "Production stayed closed.", false); }
   });
+  var kindSelect = $("movie-production-kind");
+  if (kindSelect) {
+    kindSelect.addEventListener("change", function () { kindDirty = true; });
+  }
+  var roleSelect = $("movie-character-role");
+  if (roleSelect) {
+    roleSelect.addEventListener("change", function () { roleSelect.dataset.touched = "true"; });
+  }
+  var nameInput = $("movie-character-name");
+  if (nameInput) {
+    nameInput.addEventListener("change", function () {
+      if (!roleSelect) return;
+      roleSelect.dataset.touched = "";
+      var wanted = String(nameInput.value || "").trim().toLowerCase();
+      var characters = (movieState && movieState.package && movieState.package.characters) || [];
+      var match = null;
+      for (var index = 0; index < characters.length; index += 1) {
+        if (String(characters[index].name || "").trim().toLowerCase() === wanted) match = characters[index];
+      }
+      roleSelect.value = match ? (match.role || "main") : "main";
+    });
+  }
 })();

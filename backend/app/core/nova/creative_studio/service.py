@@ -6537,7 +6537,7 @@ class CreativeStudioService(ShortDramaMixin):
         filename: str,
         name: str,
         authorized: bool,
-        role: str = "main",
+        role: str = "",
         clothing: str = "",
     ) -> dict[str, Any]:
         from app.core.nova.creative_studio.movie_capacity import normalize_role
@@ -6595,7 +6595,7 @@ class CreativeStudioService(ShortDramaMixin):
                 "image_url": url,
                 "rig_id": "",
                 "voice_id": "",
-                "role": normalize_role(role),
+                "role": normalize_role(role or "main"),
                 "clothing": str(clothing or "").strip()[:80],
                 "source": "imported_reference_image",
                 "substitute": False,
@@ -6604,7 +6604,8 @@ class CreativeStudioService(ShortDramaMixin):
         else:
             existing["image_asset_id"] = image_asset.id
             existing["image_url"] = url
-            existing["role"] = normalize_role(role or existing.get("role") or "main")
+            if str(role or "").strip():
+                existing["role"] = normalize_role(role)
             if clothing:
                 existing["clothing"] = str(clothing).strip()[:80]
             existing["substitute"] = False
