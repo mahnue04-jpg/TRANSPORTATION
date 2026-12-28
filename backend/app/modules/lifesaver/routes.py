@@ -555,3 +555,13 @@ def get_v3_preview(
     if os.environ.get("AMICOR_HEALTH_V3_REVIEW_ENABLED") != "1":
         raise HTTPException(status_code=404, detail="Review preview disabled")
     return normalize_success(data=fictional_preview())
+
+
+@router.get("/v3/business-preview")
+def get_v3_business_preview(ctx: UserContext = Depends(get_current_user_context)):
+    import os
+    from fastapi import HTTPException
+    from app.modules.lifesaver.business_onboarding import fictional_business_preview
+    if os.environ.get("AMICOR_HEALTH_V3_REVIEW_ENABLED") != "1":
+        raise HTTPException(status_code=404, detail="Review preview disabled")
+    return normalize_success(data=fictional_business_preview())
