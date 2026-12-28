@@ -1,6 +1,7 @@
 (function () {
   var movieState = null;
   var imageCache = {};
+  var privatePreviewEpoch = 0;
   var kindDirty = false;
   var kindProject = "";
   var roleProject = null;
@@ -127,6 +128,8 @@
   }
 
   async function cachedImage(projectId, assetId) {
+    if (!token() || activeProjectId() !== projectId) return "";
+    var epoch = privatePreviewEpoch;
     var key = projectId + ":" + assetId;
     if (imageCache[key]) return imageCache[key];
     var path = "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/assets/" + encodeURIComponent(assetId) + "/file";
@@ -148,6 +151,7 @@
       reader.onerror = function () { reject(new Error("Character image could not be read.")); };
       reader.readAsDataURL(blob);
     });
+    if (epoch !== privatePreviewEpoch || !token() || activeProjectId() !== projectId) return "";
     imageCache[key] = dataUrl;
     return dataUrl;
   }
@@ -155,7 +159,7 @@
   async function showImage(img, projectId, assetId) {
     if (!img || !projectId || !assetId) return;
     var dataUrl = await cachedImage(projectId, assetId);
-    if (!dataUrl) return;
+    if (!dataUrl || !img.isConnected || !token() || activeProjectId() !== projectId) return;
     img.src = dataUrl;
     img.style.display = "block";
   }
@@ -272,6 +276,14 @@
     roleProject = nextProject;
     movieState = null;
     libraryProject = null;
+    privatePreviewEpoch += 1;
+    imageCache = {};
+    ["movie-character-library", "movie-dialogue-list", "movie-scene-board", "movie-missing-assets"].forEach(function (id) {
+      var node = $(id);
+      if (node) node.textContent = "";
+    });
+    var frame = $("movie-frame-preview");
+    if (frame) { frame.removeAttribute("src"); frame.hidden = true; }
     hideValidation();
     resetCharacterImportForm();
   };
@@ -486,11 +498,13 @@
   bind("movie-save-assignments", async function () {
     var projectId = requireProject();
     if (!projectId) return;
+    var epoch = privatePreviewEpoch;
     try {
       var state = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio/assign", {
         method: "POST",
         body: JSON.stringify(collectAssignments())
       });
+      if (epoch !== privatePreviewEpoch || !token() || activeProjectId() !== projectId) return;
       kindDirty = false;
       renderMovieStudio(state);
       showBanner("Scene and dialogue assignments saved.", true);
@@ -499,12 +513,14 @@
   bind("movie-save-project", async function () {
     var projectId = requireProject();
     if (!projectId) return;
+    var epoch = privatePreviewEpoch;
     try {
       await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio/assign", {
         method: "POST",
         body: JSON.stringify(collectAssignments())
       });
       var state = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio/save", { method: "POST", body: "{}" });
+      if (epoch !== privatePreviewEpoch || !token() || activeProjectId() !== projectId) return;
       kindDirty = false;
       renderMovieStudio(state);
       showBanner("Movie Studio project saved. Imported assets stay on this project.", true);
@@ -561,6 +577,7 @@
           reader.onerror = function () { reject(new Error("Imported scene frame could not be read.")); };
           reader.readAsDataURL(blob);
         });
+        if (!token() || activeProjectId() !== projectId) return;
         preview.src = dataUrl;
         preview.hidden = false;
       }
@@ -599,7 +616,7 @@
     }
     if (!res.ok) throw new Error("Validation MP4 could not be opened.");
     var blob = await res.blob();
-    if (playToken !== validationPlayToken || activeProjectId() !== projectId) return;
+    if (playToken !== validationPlayToken || !token() || activeProjectId() !== projectId) return;
     if (video.src && String(video.src).indexOf("blob:") === 0) URL.revokeObjectURL(video.src);
     video.src = URL.createObjectURL(blob);
     video.hidden = false;

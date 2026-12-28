@@ -635,3 +635,90 @@ def test_script_import_does_not_rename_a_locked_empty_cast(tmp_path, monkeypatch
     assert scene["character_ids"] == []
     assert scene.get("character") in {"", None}
     assert scene.get("characters") in ([], None)
+
+
+def test_private_movie_assets_are_owner_and_project_scoped(tmp_path, monkeypatch):
+    from app.core.nova.creative_studio.movie_private_media import PRIVATE_MOVIE_PREFIX, private_movie_root
+
+    media = tmp_path / "public"
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(media))
+    svc = _service()
+    owner = "owner-movie-private"
+    first = _project(svc, owner)["id"]
+    second = _project(svc, "different-owner")["id"]
+    uploaded = svc.import_movie_character_image(
+        owner, first, data=_png_bytes(), filename="test.png", name="Privacy fixture", authorized=True
+    )
+    asset = uploaded["asset"]
+    assert asset["url"].startswith(PRIVATE_MOVIE_PREFIX + "/")
+    private_file, mime, _ = svc.open_asset_file(owner, first, asset["id"])
+    assert private_file.parent == private_movie_root(media)
+    assert not list(media.glob("*.png"))
+    assert mime == "image/png" and private_file.read_bytes() == _png_bytes()
+
+    for caller, project_id, allow in (
+        ("different-owner", first, True), ("different-owner", second, True),
+        (owner, first, False),
+    ):
+        try:
+            svc.open_asset_file(caller, project_id, asset["id"], allow_private_movie=allow)
+        except CreativeStudioError as err:
+            assert err.http_status in {403, 404}
+        else:
+            raise AssertionError("Private Movie Studio media escaped its owner scope")
+    try:
+        svc.create_owner_preview_link(owner, first, asset["id"])
+    except CreativeStudioError as err:
+        assert err.http_status == 403
+    else:
+        raise AssertionError("Private Movie Studio media minted an unauthenticated preview link")
+
+    other = svc.import_movie_character_image(
+        "different-owner", second, data=_png_bytes(), filename="other.png",
+        name="Other fixture", authorized=True,
+    )
+    svc.import_movie_manifest(
+        "different-owner", second,
+        data=json.dumps({"name": "Other fixture", "parts": [
+            {"name": "left_arm", "image_url": asset["url"]},
+            {"name": "right_arm", "image_url": other["asset"]["url"]},
+        ]}).encode(),
+        filename="rig.json", kind="rig", name="Other fixture",
+    )
+    parts = svc.movie_studio_render_plan("different-owner", second)["identities"][0]["rig"]["parts"]
+    assert not parts[0]["resolved"]
+    assert parts[1]["resolved"]
+
+    # Exercise the actual asset-file HTTP route, with isolated fixture identities
+    # and no production DB/credentials. The owner role is checked by the router.
+    from fastapi import FastAPI, HTTPException, Request
+    from fastapi.testclient import TestClient
+    from types import SimpleNamespace
+    from importlib import import_module
+    studio_router = import_module("app.core.nova.creative_studio.router")
+
+    def fixture_identity(request: Request):
+        who = request.headers.get("X-Privacy-Test-User")
+        if not who:
+            raise HTTPException(status_code=401, detail="Fixture sign-in required")
+        return SimpleNamespace(user_id=who, email=who + "@fixture.invalid")
+
+    fixture_identity.__annotations__["request"] = Request
+    app = FastAPI()
+    app.include_router(studio_router.router)
+    app.dependency_overrides[studio_router.get_current_user_context] = fixture_identity
+    app.dependency_overrides[studio_router.require_nova_access] = lambda: None
+    app.dependency_overrides[studio_router.get_db] = lambda: None
+    monkeypatch.setattr(studio_router, "get_service", lambda db: svc)
+    monkeypatch.setattr(studio_router, "_owner_emails", lambda: {
+        owner + "@fixture.invalid", "different-owner@fixture.invalid"
+    })
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    url = f"/api/nova/creative/projects/{first}/assets/{asset['id']}/file"
+    with TestClient(app) as client:
+        assert client.get(url).status_code == 401
+        assert client.get(url, headers={"X-Privacy-Test-User": "regular-user"}).status_code == 403
+        assert client.get(url, headers={"X-Privacy-Test-User": "different-owner"}).status_code == 404
+        response = client.get(url, headers={"X-Privacy-Test-User": owner})
+        assert response.status_code == 200 and response.content == _png_bytes()
+        assert response.headers["cache-control"] == "private, no-store"

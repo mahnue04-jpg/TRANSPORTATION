@@ -75,6 +75,10 @@ def _resolve_creative_media_url(value: str | None) -> Path | None:
     if not raw:
         return None
     root, prefix = _creative_media_root_and_prefix()
+    from app.core.nova.creative_studio.movie_private_media import is_private_movie_url, private_movie_path
+
+    if is_private_movie_url(raw):
+        return private_movie_path(root, raw)
     if raw.startswith(prefix + "/"):
         return root / raw.rsplit("/", 1)[-1]
     if raw.startswith("/static/generated/nova-creative/"):

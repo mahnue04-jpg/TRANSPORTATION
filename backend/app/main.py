@@ -23,7 +23,6 @@ from zipfile import BadZipFile
 
 from fastapi import FastAPI, UploadFile, File, HTTPException, Depends, Request, Header
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse, Response
 from pydantic import BaseModel, Field
 
@@ -3008,11 +3007,12 @@ def assistant_confirm(
 
 
 # Serve static files from backend/static/
+from app.core.nova.creative_studio.movie_private_media import MoviePrivacyStaticFiles
 _static_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "static"))
 if os.path.isdir(_static_dir):
-    app.mount("/static", StaticFiles(directory=_static_dir), name="static")
+    app.mount("/static", MoviePrivacyStaticFiles(directory=_static_dir), name="static")
     # Keep an assets alias for SPA bundle compatibility.
-    app.mount("/assets", StaticFiles(directory=_static_dir), name="assets")
+    app.mount("/assets", MoviePrivacyStaticFiles(directory=_static_dir), name="assets")
 
 # Creative Studio media uses the Render persistent disk when available so
 # generated images/audio/video survive deploys and restarts.
@@ -3032,7 +3032,7 @@ try:
     os.makedirs(_nova_media_dir, exist_ok=True)
     app.mount(
         "/media/nova-creative",
-        StaticFiles(directory=_nova_media_dir),
+        MoviePrivacyStaticFiles(directory=_nova_media_dir),
         name="nova-creative-media",
     )
 except OSError:

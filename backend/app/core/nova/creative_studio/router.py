@@ -132,6 +132,7 @@ def serve_owner_preview(token: str, db: Session = Depends(get_db)) -> FileRespon
             str(claims["owner_id"]),
             str(claims["project_id"]),
             str(claims["asset_id"]),
+            allow_private_movie=False,
         )
     except CreativeStudioError as exc:
         raise HTTPException(status_code=exc.http_status or 404, detail=exc.message) from exc

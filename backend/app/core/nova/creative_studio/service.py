@@ -4200,7 +4200,7 @@ class CreativeStudioService(ShortDramaMixin):
         asset = next((a for a in self.store.list_assets(project_id, owner_id) if a.id == asset_id), None)
         if asset is None:
             raise CreativeStudioError("ASSET_NOT_FOUND", "Asset not found.", http_status=404)
-        path, _media_type, filename = self.open_asset_file(owner_id, project_id, asset_id)
+        path, _media_type, filename = self.open_asset_file(owner_id, project_id, asset_id, allow_private_movie=False)
         minted = mint_owner_preview_token(
             owner_id=owner_id,
             project_id=project_id,
@@ -5955,9 +5955,13 @@ class CreativeStudioService(ShortDramaMixin):
         asset_id: str,
         *,
         part: str | None = None,
+        allow_private_movie: bool = True,
     ) -> tuple[Path, str, str]:
         """Owner-scoped file for playback download. Another account gets not found."""
         from app.core.nova.creative_studio.providers import _creative_media_root_and_prefix, _resolve_creative_media_url
+        from app.core.nova.creative_studio.movie_private_media import (
+            is_movie_private_asset, is_private_movie_url, private_movie_root,
+        )
 
         wanted = str(part or "media").strip().lower()
         is_captions = wanted in {"captions", "caption", "srt", "subtitles"}
@@ -5967,7 +5971,12 @@ class CreativeStudioService(ShortDramaMixin):
         asset = next((row for row in self.store.list_assets(project_id, owner_id) if row.id == asset_id), None)
         if asset is None:
             raise CreativeStudioError("NOT_FOUND", "Asset not found", http_status=404)
-        base_path = _resolve_creative_media_url(asset.url)
+        if not allow_private_movie and is_movie_private_asset(asset):
+            raise CreativeStudioError("OWNER_SESSION_REQUIRED", "Movie Studio media requires an authenticated owner session.", http_status=403)
+        try:
+            base_path = _resolve_creative_media_url(asset.url)
+        except OSError as exc:
+            raise CreativeStudioError("PRIVATE_MEDIA_UNAVAILABLE", "Private Movie Studio storage is unavailable.", http_status=503) from exc
         if is_captions:
             meta = asset.metadata or {}
             caption_url = meta.get("subtitle_url") or meta.get("captions_url")
@@ -5985,6 +5994,8 @@ class CreativeStudioService(ShortDramaMixin):
             if path is None or not path.is_file():
                 raise CreativeStudioError("MEDIA_UNAVAILABLE", "This asset has no downloadable file.", http_status=404)
         root, _prefix = _creative_media_root_and_prefix()
+        if is_private_movie_url(asset.url):
+            root = private_movie_root(root)
         cursor = path
         while cursor != root and cursor != cursor.parent:
             if cursor.is_symlink():
@@ -6002,6 +6013,7 @@ class CreativeStudioService(ShortDramaMixin):
             ".webm": "video/webm",
             ".wav": "audio/wav",
             ".mp3": "audio/mpeg",
+            ".m4a": "audio/mp4",
             ".png": "image/png",
             ".jpg": "image/jpeg",
             ".jpeg": "image/jpeg",
@@ -6343,7 +6355,16 @@ class CreativeStudioService(ShortDramaMixin):
 
         self._project_or_404(owner_id, project_id)
         current = package if package is not None else self._movie_package(owner_id, project_id)
-        return build_render_plan(current, resolve_path=_resolve_creative_media_url)
+        # Rig manifests contain user-controlled URLs. Resolve only assets owned
+        # by this same project, including articulated part and foreground art.
+        owned_urls = {str(row.url) for row in self.store.list_assets(project_id, owner_id) if row.url}
+
+        def resolve_owned_movie_path(url: str) -> Path | None:
+            if url not in owned_urls:
+                return None
+            return _resolve_creative_media_url(url)
+
+        return build_render_plan(current, resolve_path=resolve_owned_movie_path)
 
     def preview_movie_studio_frame(self, owner_id: str, project_id: str, *, scene_index: int = 1) -> dict[str, Any]:
         from io import BytesIO
@@ -6607,11 +6628,18 @@ class CreativeStudioService(ShortDramaMixin):
         except Exception as exc:
             self._movie_studio_error(exc)
             raise
-        root, prefix = _creative_media_root_and_prefix()
-        root.mkdir(parents=True, exist_ok=True)
-        dest = root / f"{owner_id}-{project_id}-{prefix_name}-{new_id('imp')}{suffix}"
-        dest.write_bytes(data)
-        return f"{prefix}/{dest.name}", suffix, dest
+        from app.core.nova.creative_studio.movie_private_media import PRIVATE_MOVIE_PREFIX, private_movie_root
+
+        try:
+            public_root, _prefix = _creative_media_root_and_prefix()
+            root = private_movie_root(public_root)
+            root.mkdir(mode=0o700, parents=True, exist_ok=True)
+            dest = root / f"{new_id('imp')}{suffix}"
+            with dest.open("xb") as handle:
+                handle.write(data)
+        except OSError as exc:
+            raise CreativeStudioError("PRIVATE_MEDIA_UNAVAILABLE", "Private Movie Studio storage is unavailable.", http_status=503) from exc
+        return f"{PRIVATE_MOVIE_PREFIX}/{dest.name}", suffix, dest
 
     def _verify_movie_image(self, data: bytes) -> tuple[int, int]:
         from io import BytesIO
@@ -7076,9 +7104,16 @@ class CreativeStudioService(ShortDramaMixin):
                 "Import Character Library artwork and assign each scene before the owner validation encode.",
                 http_status=422,
             )
-        root, prefix = _creative_media_root_and_prefix()
-        root.mkdir(parents=True, exist_ok=True)
-        filename = f"{project_id}-movie-studio-validation-{new_id('val')}.mp4"
+        from app.core.nova.creative_studio.movie_private_media import PRIVATE_MOVIE_PREFIX, private_movie_root
+
+        try:
+            public_root, _prefix = _creative_media_root_and_prefix()
+            root = private_movie_root(public_root)
+            root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        except OSError as exc:
+            raise CreativeStudioError("PRIVATE_MEDIA_UNAVAILABLE", "Private Movie Studio storage is unavailable.", http_status=503) from exc
+        prefix = PRIVATE_MOVIE_PREFIX
+        filename = f"{new_id('val')}.mp4"
         output = root / filename
         try:
             encoded = encode_imported_movie(plan, output)

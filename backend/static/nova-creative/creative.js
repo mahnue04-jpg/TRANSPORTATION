@@ -6,9 +6,22 @@
   var projectRowsCache = [];
   var presenterUiGeneration = 0;
 
+  function clearPrivateMoviePreviews() {
+    Array.prototype.forEach.call(document.querySelectorAll("[data-private-movie-preview]"), function (element) {
+      if (element.src && element.src.indexOf("blob:") === 0) URL.revokeObjectURL(element.src);
+      if (element.pause) element.pause();
+      element.removeAttribute("src");
+      if (element.load) element.load();
+      element.style.display = "none";
+    });
+  }
+
   function setActiveProjectId(value) {
     var next = value || null;
     if (next !== activeProjectId) {
+      clearPrivateMoviePreviews();
+      var assetList = $("asset-list");
+      if (assetList) assetList.textContent = "";
       presenterUiGeneration += 1;
       activePresenterJobId = null;
       presenterRestoreQueued = null;
@@ -1341,10 +1354,26 @@
     refreshDrama(detail);
     renderProductionReadiness(detail);
     renderJobStrip(detail);
+    clearPrivateMoviePreviews();
     $("asset-list").innerHTML = (detail.assets || []).map(function (row) {
       var media = "";
       var mediaAvailable = row.media_available !== false;
-      if (row.kind === "image" && row.url && mediaAvailable) {
+      var moviePrivate = (row.metadata && (row.metadata.movie_studio_import || row.metadata.movie_studio_validation)) ||
+        String(row.url || "").indexOf("/private/nova-creative/movie-media/") === 0;
+      if (moviePrivate && row.url && row.id && mediaAvailable &&
+          ["image", "audio", "video", "presenter_video"].indexOf(row.kind) >= 0) {
+        var privateFile = "/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/assets/" + encodeURIComponent(row.id) + "/file";
+        var tag = row.kind === "image" ? "img" : row.kind === "audio" ? "audio" : "video";
+        var attrs = tag === "img" ? ' alt="Private Movie Studio artwork"' : ' controls preload="none"' + (tag === "video" ? " playsinline" : "");
+        media = '<div class="generated-media"><' + tag + attrs + ' data-private-movie-preview style="display:none">' +
+          (tag === "img" ? "" : "</" + tag + ">") + '</div>' +
+          '<button type="button" class="secondary private-movie-preview" data-private-file="' + escapeHtml(privateFile) +
+          '">Open private preview</button> <button type="button" class="secondary asset-auth-download" data-download-url="' +
+          escapeHtml(privateFile) + '" data-download-name="movie-studio-media">Download private media</button>';
+      } else if (moviePrivate) {
+        // Never fall through to a public URL, even if data is missing.
+        media = "";
+      } else if (row.kind === "image" && row.url && mediaAvailable) {
         var isAmicor = String(row.content || "").toUpperCase().indexOf("AMICOR") >= 0;
         media = "<figure class=\"generated-media\"><img src=\"" + escapeHtml(row.url) + "\" alt=\"" +
           escapeHtml(row.title || "Nova generated image") + "\" loading=\"lazy\" />" +
@@ -1450,6 +1479,37 @@
       video.addEventListener("timeupdate", updatePresenterCaption);
       video.addEventListener("play", updatePresenterCaption);
       video.addEventListener("ended", function () { caption.textContent = ""; });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll("#asset-list .private-movie-preview"), function (button) {
+      button.addEventListener("click", async function () {
+        button.disabled = true;
+        var projectId = activeProjectId;
+        var target = button.parentElement.querySelector("[data-private-movie-preview]");
+        try {
+          if (!token() || !target) throw new Error("Sign in to open private media.");
+          var path = button.getAttribute("data-private-file");
+          var shared = session();
+          var res;
+          if (shared && typeof shared.authFetch === "function") res = await shared.authFetch(path, { method: "GET" });
+          else res = await fetch(path, { headers: { Authorization: "Bearer " + token() } });
+          if (!res.ok) throw new Error("Private media could not be opened. (" + res.status + ")");
+          var blob = await res.blob();
+          if (!target.isConnected || !token() || activeProjectId !== projectId) return;
+          if (target.src && target.src.indexOf("blob:") === 0) URL.revokeObjectURL(target.src);
+          if (target.tagName === "IMG") {
+            var dataUrl = await new Promise(function (resolve, reject) {
+              var reader = new FileReader();
+              reader.onload = function () { resolve(String(reader.result || "")); };
+              reader.onerror = reject;
+              reader.readAsDataURL(blob);
+            });
+            if (!target.isConnected || !token() || activeProjectId !== projectId) return;
+            target.src = dataUrl;
+          } else target.src = URL.createObjectURL(blob);
+          target.style.display = "block";
+        } catch (err) { showBanner(err.message || "Private preview failed.", false); }
+        finally { button.disabled = false; }
+      });
     });
     Array.prototype.forEach.call(document.querySelectorAll("#asset-list .asset-auth-download"), function (button) {
       button.addEventListener("click", async function () {
