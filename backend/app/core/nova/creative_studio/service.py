@@ -1497,6 +1497,12 @@ class CreativeStudioService(ShortDramaMixin):
         job = job or self._start_job(owner_id, project_id, "video")
         brief = self._brief_for(owner_id, project)
         scenes = self.store.list_scenes(project_id, owner_id)
+        if project.project_type == "short_drama":
+            scenes = [
+                scene
+                for scene in scenes
+                if str(scene.transition_note or "") != "movie_studio_import"
+            ]
 
         if not scenes:
             raise CreativeStudioError(
@@ -6366,6 +6372,12 @@ class CreativeStudioService(ShortDramaMixin):
             for scene in self.store.list_scenes(project_id, owner_id)
             if scene.id in stored_scene_ids or str(scene.transition_note or "") == "movie_studio_import"
         }
+        retained_indexes = [
+            int(scene.index)
+            for scene in self.store.list_scenes(project_id, owner_id)
+            if scene.id not in previous_ids
+        ]
+        index_offset = max(retained_indexes) if retained_indexes else 0
         saved_scenes = []
         asset = None
         try:
@@ -6374,7 +6386,7 @@ class CreativeStudioService(ShortDramaMixin):
                     id=new_id("cscene"),
                     project_id=project_id,
                     owner_id=owner_id,
-                    index=int(raw["index"]),
+                    index=int(raw["index"]) + index_offset,
                     heading=raw["heading"],
                     description=raw["description"],
                     visual_prompt=raw["visual_prompt"],

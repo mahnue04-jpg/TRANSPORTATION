@@ -1125,6 +1125,23 @@
     });
     if ($("drama-extra-characters")) $("drama-extra-characters").value = extras.join("\n");
   }
+  function parseDramaExtraCharacter(line) {
+    var text = String(line || "").trim();
+    if (!text) return null;
+    if (text.charAt(0) === "{") {
+      try {
+        var parsed = JSON.parse(text);
+        if (parsed && parsed.name && parsed.description && parsed.voice) {
+          return {name: String(parsed.name), description: String(parsed.description), voice: String(parsed.voice)};
+        }
+      } catch (err) {}
+      return null;
+    }
+    var first = text.indexOf("|");
+    var last = text.lastIndexOf("|");
+    if (first < 0 || last <= first) return null;
+    return {name: text.slice(0, first).trim(), description: text.slice(first + 1, last).trim(), voice: text.slice(last + 1).trim()};
+  }
   function refreshDrama(detail) {
     var project = detail && detail.project;
     var plan = project && project.metadata && project.metadata.short_drama;
@@ -1143,13 +1160,18 @@
       $("drama-progress").textContent = "Create or select a Short drama project to begin.";
       return;
     }
-    var shots = (detail.scenes || []).length;
+    var dramaScenes = (detail.scenes || []).filter(function (scene) {
+      return String(scene.transition_note || "") !== "movie_studio_import";
+    });
+    var dramaIndexes = {};
+    dramaScenes.forEach(function (scene) { dramaIndexes[scene.index] = true; });
+    var shots = dramaScenes.length;
     var motion = {}, voices = {};
     (detail.assets || []).forEach(function (asset) {
       if (asset.status !== "GENERATED" || !asset.url || asset.media_available === false) return;
       var metadata = asset.metadata || {};
       var provider = metadata.provider_result || {};
-      if (asset.kind === "video" && provider.brief && provider.brief.scene_index) motion[provider.brief.scene_index] = true;
+      if (asset.kind === "video" && provider.brief && provider.brief.scene_index && dramaIndexes[provider.brief.scene_index]) motion[provider.brief.scene_index] = true;
       if (asset.kind === "audio" && plan && metadata.drama_revision === plan.revision) voices[metadata.line_index] = true;
     });
     $("drama-progress").textContent = shots ? Object.keys(motion).length + "/" + shots + " motion shots · " + Object.keys(voices).length + "/" + shots + " dialogue voices. Final output needs lip-sync review." : "Save cast and dialogue to create your shots.";
@@ -1192,20 +1214,7 @@
             setting: $("drama-setting").value.trim(), dialogue: $("drama-dialogue").value.trim(),
             characters: [1, 2].map(function (i) {
               return {name: $("drama-name-" + i).value.trim(), description: $("drama-description-" + i).value.trim(), voice: $("drama-voice-" + i).value};
-            }).concat(String(($("drama-extra-characters") && $("drama-extra-characters").value) || "").split(/\n/).map(function (line) {
-              var text = line.trim();
-              if (!text) return null;
-              if (text.charAt(0) === "{") {
-                try {
-                  var parsed = JSON.parse(text);
-                  if (parsed && parsed.name && parsed.description && parsed.voice) return {name: String(parsed.name), description: String(parsed.description), voice: String(parsed.voice)};
-                } catch (err) { return null; }
-              }
-              var first = text.indexOf("|");
-              var last = text.lastIndexOf("|");
-              if (first < 0 || last <= first) return null;
-              return {name: text.slice(0, first).trim(), description: text.slice(first + 1, last).trim(), voice: text.slice(last + 1).trim()};
-            }).filter(function (row) { return row && row.name && row.description && row.voice; }))
+            }).concat(String(($("drama-extra-characters") && $("drama-extra-characters").value) || "").split(/\n/).map(parseDramaExtraCharacter).filter(function (row) { return row && row.name && row.description && row.voice; }))
           });
         }
         showBanner("Short drama " + action + " in progress…", true);

@@ -1097,13 +1097,64 @@ def test_drama_plan_change_keeps_movie_studio_scenes(tmp_path, monkeypatch):
         data=json.dumps({"title": "Board", "scenes": [{"heading": "Dock", "character": "Maya", "duration_seconds": 2}]}).encode(),
         filename="board.json",
     )
-    before = [scene.id for scene in svc.store.list_scenes(project_id, owner) if scene.transition_note == "movie_studio_import"]
+    drama_scenes = [scene for scene in svc.store.list_scenes(project_id, owner) if scene.transition_note != "movie_studio_import"]
+    imported = [scene for scene in svc.store.list_scenes(project_id, owner) if scene.transition_note == "movie_studio_import"]
+    before = [scene.id for scene in imported]
     assert before
+    assert [scene.index for scene in drama_scenes] == list(range(1, len(drama_scenes) + 1))
+    assert [scene.index for scene in imported] == list(range(len(drama_scenes) + 1, len(drama_scenes) + 1 + len(imported)))
     changed = deepcopy(SAMPLE)
     changed["setting"] = "The lobby after the storyboard import."
     svc.save_drama_plan(owner, project_id, changed)
-    after = [scene.id for scene in svc.store.list_scenes(project_id, owner) if scene.transition_note == "movie_studio_import"]
+    after_scenes = svc.store.list_scenes(project_id, owner)
+    after = [scene.id for scene in after_scenes if scene.transition_note == "movie_studio_import"]
+    drama_after = [scene for scene in after_scenes if scene.transition_note != "movie_studio_import"]
+    imported_after = [scene for scene in after_scenes if scene.transition_note == "movie_studio_import"]
     assert after == before
+    assert [scene.index for scene in drama_after] == list(range(1, len(drama_after) + 1))
+    assert [scene.index for scene in imported_after] == list(range(len(drama_after) + 1, len(drama_after) + 1 + len(imported_after)))
+    assert len({scene.index for scene in after_scenes}) == len(after_scenes)
+
+
+def test_movie_storyboard_reimport_keeps_drama_shot_indexes(tmp_path, monkeypatch):
+    from copy import deepcopy
+
+    from app.core.nova.creative_studio.drama import SAMPLE
+
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    owner = "owner-drama-reimport"
+    project_id = svc.create_project(owner, {"title": "Drama reimport", "project_type": "short_drama", "platform": "TikTok", "duration_target": 30})["id"]
+    svc.save_drama_plan(owner, project_id, deepcopy(SAMPLE))
+    drama_count = len([scene for scene in svc.store.list_scenes(project_id, owner) if scene.transition_note != "movie_studio_import"])
+    first = svc.import_movie_storyboard(
+        owner,
+        project_id,
+        data=json.dumps({"title": "Board", "scenes": [{"heading": "Dock", "character": "Maya", "duration_seconds": 2}]}).encode(),
+        filename="board.json",
+    )
+    second = svc.import_movie_storyboard(
+        owner,
+        project_id,
+        data=json.dumps({"title": "Board 2", "scenes": [{"heading": "Hall", "character": "Eli", "duration_seconds": 2}, {"heading": "Door", "character": "Maya", "duration_seconds": 2}]}).encode(),
+        filename="board2.json",
+    )
+    scenes = svc.store.list_scenes(project_id, owner)
+    drama_scenes = [scene for scene in scenes if scene.transition_note != "movie_studio_import"]
+    imported = [scene for scene in scenes if scene.transition_note == "movie_studio_import"]
+    assert [scene.index for scene in drama_scenes] == list(range(1, drama_count + 1))
+    assert [scene.index for scene in imported] == [drama_count + 1, drama_count + 2]
+    assert first["package"]["scenes"][0]["index"] == 1
+    assert [row["index"] for row in second["package"]["scenes"]] == [1, 2]
+    movie_only = svc.create_project(owner, {"title": "Movie only", "project_type": "animated_movie", "platform": "YouTube", "duration_target": 30})["id"]
+    imported_only = svc.import_movie_storyboard(
+        owner,
+        movie_only,
+        data=json.dumps({"title": "Solo", "scenes": [{"heading": "Open", "character": "Maya", "duration_seconds": 2}]}).encode(),
+        filename="solo.json",
+    )
+    assert [scene.index for scene in svc.store.list_scenes(movie_only, owner)] == [1]
+    assert imported_only["package"]["scenes"][0]["index"] == 1
 
 
 def test_narration_smoke_builds_from_repository_root():

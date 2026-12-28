@@ -187,6 +187,17 @@ class ShortDramaMixin:
                 index=index, heading=f"{line['speaker']} — shot {index}", description=plan['setting'],
                 visual_prompt=prompt, voiceover_text=line['text'], subtitle_text=f"{line['speaker']}: {line['text']}",
                 duration_seconds=5, transition_note='Dialogue cut', music_mood_note='No music'))
+        retained = [
+            scene
+            for scene in self.store.list_scenes(project_id, owner_id)
+            if str(scene.transition_note or '') == 'movie_studio_import'
+        ]
+        retained.sort(key=lambda scene: (int(scene.index), scene.id))
+        for offset, scene in enumerate(retained):
+            desired = len(plan['lines']) + 1 + offset
+            if int(scene.index) != desired:
+                scene.index = desired
+                self.store.save_scene(scene)
         self._save_text_asset(owner_id=owner_id, project_id=project_id, kind='script',
             title='Short drama dialogue', content=plan['dialogue'], metadata={'drama_revision': plan['revision'], 'planning_only': True})
         return self.get_project(owner_id, project_id)
