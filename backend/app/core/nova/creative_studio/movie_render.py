@@ -68,6 +68,20 @@ def _resolved(url: str, resolve_path: PathResolver | None) -> str:
     return str(path)
 
 
+def _resolved_rig_parts(rig: dict[str, Any], resolve_path: PathResolver | None) -> list[dict[str, Any]]:
+    """Resolve rig part images through the project media resolver only."""
+    resolved: list[dict[str, Any]] = []
+    for part in rig.get("parts") or []:
+        if not isinstance(part, dict):
+            continue
+        item = dict(part)
+        reference = str(part.get("image_url") or part.get("url") or part.get("image_path") or "")
+        item["image_path"] = _resolved(reference, resolve_path)
+        item["resolved"] = bool(item["image_path"])
+        resolved.append(item)
+    return resolved
+
+
 def character_identity(package: dict[str, Any], character: dict[str, Any], resolve_path: PathResolver | None = None) -> dict[str, Any]:
     """Return the stable imported identity used by every scene."""
     name = str(character.get("name") or "").strip()
@@ -77,7 +91,9 @@ def character_identity(package: dict[str, Any], character: dict[str, Any], resol
         height = 1.0
     image_url = str(character.get("image_url") or "")
     face = rig.get("face") if isinstance(rig.get("face"), dict) else {}
-    parts = rig.get("parts") if isinstance(rig.get("parts"), list) else []
+    parts = _resolved_rig_parts(rig, resolve_path)
+    if parts:
+        rig = {**rig, "parts": parts}
     joints = rig.get("joints") if isinstance(rig.get("joints"), (dict, list)) else {}
     return {
         "id": str(character.get("id") or ""),
@@ -135,6 +151,9 @@ def build_render_plan(
         soundtrack = _named(list(package.get("soundtracks") or []), str(scene.get("soundtrack_id") or ""))
         sfx = _named(list(package.get("sfx") or []), str(scene.get("sfx_id") or ""))
         env_url = str((environment or {}).get("image_url") or "")
+        env_path = _resolved(env_url, resolve_path)
+        if str(scene.get("environment_id") or "") and resolve_path is not None and not env_path:
+            blockers.append(f"Scene {scene.get('index')} assigned environment image is missing.")
         scenes.append(
             {
                 "index": scene.get("index"),
@@ -150,7 +169,7 @@ def build_render_plan(
                 "environment_id": str(scene.get("environment_id") or ""),
                 "environment_name": str((environment or {}).get("name") or ""),
                 "environment_url": env_url,
-                "environment_path": _resolved(env_url, resolve_path),
+                "environment_path": env_path,
                 "foreground_url": str((environment or {}).get("foreground_url") or ""),
                 "movement": dict((movement or {}).get("manifest") or {}),
                 "movement_name": str((movement or {}).get("name") or scene.get("movement") or ""),
@@ -165,7 +184,12 @@ def build_render_plan(
                 "preset_substituted": False,
             }
         )
-    ready = bool(scenes) and not blockers and all(scene["cast"] and all(row["image_asset_id"] for row in scene["cast"]) for scene in scenes)
+    ready = (
+        bool(scenes)
+        and not blockers
+        and all(scene["cast"] and all(row["image_asset_id"] for row in scene["cast"]) for scene in scenes)
+        and all(not scene.get("environment_id") or scene.get("environment_path") or resolve_path is None for scene in scenes)
+    )
     return {
         "engine": "creative_studio_v3_unified",
         "capacity": UNIFIED_JOB_CAPACITY,
@@ -227,6 +251,29 @@ def _apply_face(sprite: Image.Image, rig: dict[str, Any], *, viseme: str, blink:
     return painted
 
 
+def _paste_rgba(canvas: Image.Image, piece: Image.Image, left: int, top: int) -> None:
+    if left >= 0 and top >= 0 and left + piece.width <= canvas.width and top + piece.height <= canvas.height:
+        canvas.alpha_composite(piece, (left, top))
+        return
+    cropped_left = max(0, -left)
+    cropped_top = max(0, -top)
+    cropped_right = min(piece.width, canvas.width - left)
+    cropped_bottom = min(piece.height, canvas.height - top)
+    if cropped_right <= cropped_left or cropped_bottom <= cropped_top:
+        return
+    canvas.alpha_composite(piece.crop((cropped_left, cropped_top, cropped_right, cropped_bottom)), (max(0, left), max(0, top)))
+
+
+def _rotate_around_pivot(piece: Image.Image, angle: float, pivot: tuple[int, int]) -> tuple[Image.Image, tuple[int, int]]:
+    if not angle:
+        return piece, pivot
+    px, py = pivot
+    radius = int(math.hypot(max(px, piece.width - px), max(py, piece.height - py))) + 2
+    canvas = Image.new("RGBA", (radius * 2, radius * 2), (0, 0, 0, 0))
+    canvas.alpha_composite(piece, (radius - px, radius - py))
+    return canvas.rotate(angle, resample=Image.Resampling.BICUBIC, expand=False), (radius, radius)
+
+
 def _articulate(sprite: Image.Image, rig: dict[str, Any], *, gesture: str, phase: float, speaking: bool) -> Image.Image:
     parts = rig.get("parts") if isinstance(rig.get("parts"), list) else []
     if parts:
@@ -235,18 +282,22 @@ def _articulate(sprite: Image.Image, rig: dict[str, Any], *, gesture: str, phase
             if not isinstance(part, dict):
                 continue
             path = str(part.get("image_path") or "")
-            if not path or not Path(path).is_file():
+            if not part.get("resolved") or not path or not Path(path).is_file():
                 continue
             piece = _open_rgba(path)
             pivot_x = int(_number(part.get("pivot_x"), 0.5) * canvas.width)
             pivot_y = int(_number(part.get("pivot_y"), 0.5) * canvas.height)
+            local_pivot = (
+                int(_number(part.get("pivot_x"), 0.5) * piece.width),
+                int(_number(part.get("pivot_y"), 0.5) * piece.height),
+            )
             angle = 0.0
             if gesture in {"wave", "point", "explain"} and str(part.get("name") or "") in {"left_arm", "right_arm", "arm"}:
                 angle = (18 if speaking else 6) * math.sin(phase)
             elif gesture == "walk" and str(part.get("name") or "") in {"left_leg", "right_leg", "leg"}:
                 angle = 12 * math.sin(phase)
-            rotated = piece.rotate(angle, resample=Image.Resampling.BICUBIC, expand=False)
-            canvas.alpha_composite(rotated, (max(0, pivot_x - rotated.width // 2), max(0, pivot_y - rotated.height // 2)))
+            rotated, pivot_in_piece = _rotate_around_pivot(piece, angle, local_pivot)
+            _paste_rgba(canvas, rotated, pivot_x - pivot_in_piece[0], pivot_y - pivot_in_piece[1])
         if canvas.getbbox():
             return canvas
     lean = int((6 if speaking else 2) * math.sin(phase))

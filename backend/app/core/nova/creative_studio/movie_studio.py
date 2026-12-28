@@ -264,6 +264,7 @@ def parse_storyboard(data: bytes, filename: str) -> dict[str, Any]:
         raise MovieStudioError("INVALID_INPUT", f"Storyboard import supports at most {MAX_SCENES} scenes.")
     scenes = sorted(scenes, key=lambda row: int(row["index"]))
     for offset, scene in enumerate(scenes, start=1):
+        scene["source_index"] = int(scene["index"])
         scene["index"] = offset
     return {
         "title": title,
@@ -427,7 +428,14 @@ def assign_dialogue(dialogue: list[dict[str, Any]], characters: list[dict[str, A
     for row in dialogue:
         item = dict(row)
         existing_id = str(item.get("character_id") or "")
-        library_ids = {str(row.get("id") or "") for row in characters}
+        library_ids = {str(entry.get("id") or "") for entry in characters}
+        if item.get("assignment_locked"):
+            if existing_id and existing_id not in library_ids:
+                existing_id = ""
+            item["character_id"] = existing_id
+            item["assigned"] = bool(existing_id)
+            assigned.append(item)
+            continue
         if existing_id and existing_id in library_ids:
             item["assigned"] = True
             assigned.append(item)
@@ -437,6 +445,19 @@ def assign_dialogue(dialogue: list[dict[str, Any]], characters: list[dict[str, A
         item["assigned"] = bool(match)
         assigned.append(item)
     return assigned
+
+
+def scene_index_for_script(scenes: list[dict[str, Any]], script_scene: int) -> int:
+    """Map an imported script scene number onto the renumbered storyboard index."""
+    if script_scene <= 0:
+        return 0
+    for scene in scenes:
+        if int(scene.get("source_index") or 0) == script_scene:
+            return int(scene.get("index") or 0)
+    for scene in scenes:
+        if int(scene.get("index") or 0) == script_scene:
+            return script_scene
+    return 0
 
 
 def default_scene_assignments(scenes: list[dict[str, Any]], package: dict[str, Any]) -> list[dict[str, Any]]:

@@ -281,3 +281,209 @@ def test_seventh_character_assignment_is_rejected(tmp_path, monkeypatch):
         raise AssertionError("seven characters must be rejected")
     except CreativeStudioError as exc:
         assert exc.code == "INVALID_INPUT"
+
+
+def test_storyboard_import_keeps_non_movie_project_scenes(tmp_path, monkeypatch):
+    from app.core.nova.creative_studio.models import CreativeScene
+
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    owner = "owner-keep-scenes"
+    project_id = _project(svc, owner)
+    kept = svc.store.save_scene(
+        CreativeScene(
+            id="scene-drama-keep",
+            project_id=project_id,
+            owner_id=owner,
+            index=1,
+            heading="Drama scene",
+            description="Keep this scene.",
+            visual_prompt="Keep this scene.",
+            voiceover_text="",
+            subtitle_text="",
+            duration_seconds=4,
+            transition_note="drama",
+        )
+    )
+    project = svc.store.get_project(project_id, owner)
+    project.status = "drama_planned"
+    svc.store.save_project(project)
+    svc.import_movie_storyboard(
+        owner,
+        project_id,
+        data=json.dumps({"title": "Movie", "scenes": [{"heading": "Dock", "duration_seconds": 4}]}).encode(),
+        filename="movie.json",
+    )
+    remaining = {scene.id: scene for scene in svc.store.list_scenes(project_id, owner)}
+    assert kept.id in remaining
+    assert remaining[kept.id].heading == "Drama scene"
+    assert svc.store.get_project(project_id, owner).status == "drama_planned"
+
+
+def test_script_scene_numbers_follow_storyboard_source_indexes(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    owner = "owner-source-index"
+    project_id = _project(svc, owner)
+    svc.import_movie_storyboard(
+        owner,
+        project_id,
+        data=json.dumps(
+            {
+                "title": "Gapped",
+                "scenes": [
+                    {"index": 2, "heading": "Dock", "character": "Mara", "dialogue": "Old dock.", "duration_seconds": 4},
+                    {"index": 4, "heading": "Road", "character": "Mara", "dialogue": "Old road.", "duration_seconds": 4},
+                ],
+            }
+        ).encode(),
+        filename="gapped.json",
+    )
+    scripted = svc.import_movie_script(
+        owner,
+        project_id,
+        data=b"Scene 2\nMara: Dock line.\nScene 4\nMara: Road line.\n",
+        filename="gapped.txt",
+    )
+    scenes = {int(row["index"]): row for row in scripted["package"]["scenes"]}
+    assert scenes[1]["source_index"] == 2
+    assert scenes[1]["dialogue"] == "Dock line."
+    assert scenes[2]["dialogue"] == "Road line."
+
+
+def test_unnumbered_dialogue_follows_later_scenes_for_the_same_speaker(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    owner = "owner-unnumbered"
+    project_id = _project(svc, owner)
+    svc.import_movie_storyboard(
+        owner,
+        project_id,
+        data=json.dumps(
+            {
+                "title": "Two Mara scenes",
+                "scenes": [
+                    {"heading": "Dock", "character": "Mara", "dialogue": "Old dock.", "duration_seconds": 4},
+                    {"heading": "Road", "character": "Mara", "dialogue": "Old road.", "duration_seconds": 4},
+                ],
+            }
+        ).encode(),
+        filename="mara.json",
+    )
+    scripted = svc.import_movie_script(owner, project_id, data=b"Mara: First line.\nMara: Second line.\n", filename="mara.txt")
+    scenes = {int(row["index"]): row for row in scripted["package"]["scenes"]}
+    assert scenes[1]["dialogue"] == "First line."
+    assert scenes[2]["dialogue"] == "Second line."
+
+
+def test_explicit_dialogue_unassignment_stays_unassigned(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    owner = "owner-unassign"
+    project_id = _project(svc, owner)
+    imported = svc.import_movie_character_image(
+        owner, project_id, data=_png((20, 40, 60)), filename="mara.png", name="Mara", authorized=True
+    )
+    svc.import_movie_script(owner, project_id, data=b"Mara: The tide is late.\n", filename="mara.txt")
+    cleared = svc.assign_movie_studio(
+        owner,
+        project_id,
+        dialogue=[{"character": "Mara", "line": "The tide is late.", "scene": 0, "character_id": ""}],
+    )
+    assert cleared["package"]["dialogue"][0]["character_id"] == ""
+    assert imported["character"]["id"]
+    assert any(row["kind"] == "dialogue_assignment" for row in cleared["missing_assets"])
+
+
+def test_missing_environment_file_keeps_render_plan_unready(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    owner = "owner-env"
+    project_id = _project(svc, owner)
+    svc.import_movie_storyboard(
+        owner,
+        project_id,
+        data=json.dumps({"title": "Room", "scenes": [{"heading": "Room", "character": "Library A", "duration_seconds": 4}]}).encode(),
+        filename="room.json",
+    )
+    character = svc.import_movie_character_image(
+        owner, project_id, data=_png((12, 24, 36)), filename="a.png", name="Library A", authorized=True
+    )
+    environment = svc.import_movie_environment(
+        owner, project_id, data=_png((30, 60, 90), (160, 90)), filename="room.png", name="Room", authorized=True
+    )
+    assigned = svc.assign_movie_studio(
+        owner,
+        project_id,
+        scenes=[
+            {
+                "index": 1,
+                "character_ids": [character["character"]["id"]],
+                "speaker_id": character["character"]["id"],
+                "environment_id": environment["environment"]["id"],
+            }
+        ],
+    )
+    assert assigned["render_plan"]["ready"] is True
+    env_path = Path(assigned["render_plan"]["scenes"][0]["environment_path"])
+    env_path.unlink()
+    plan = svc.movie_studio_render_plan(owner, project_id)
+    assert plan["ready"] is False
+    assert any("environment" in item.lower() for item in plan["blockers"])
+
+
+def test_rig_part_urls_resolve_and_outside_paths_are_ignored(tmp_path, monkeypatch):
+    from app.core.nova.creative_studio.movie_render import build_render_plan, render_imported_frame
+    from app.core.nova.creative_studio.providers import _resolve_creative_media_url
+
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    owner = "owner-rig-parts"
+    project_id = _project(svc, owner)
+    character = svc.import_movie_character_image(
+        owner, project_id, data=_png((200, 30, 30), (80, 160)), filename="body.png", name="Library A", authorized=True
+    )
+    part = svc.import_movie_character_image(
+        owner, project_id, data=_png((20, 180, 40), (64, 96)), filename="arm.png", name="Library Arm", authorized=True
+    )
+    outside = tmp_path / "outside.png"
+    Image.new("RGB", (64, 96), (10, 10, 220)).save(outside)
+    svc.import_movie_manifest(
+        owner,
+        project_id,
+        data=json.dumps(
+            {
+                "name": "Library A",
+                "parts": [
+                    {"name": "right_arm", "image_url": part["character"]["image_url"], "pivot_x": 0.2, "pivot_y": 0.1},
+                    {"name": "left_arm", "image_path": str(outside), "pivot_x": 0.8, "pivot_y": 0.1},
+                ],
+            }
+        ).encode(),
+        filename="parts.json",
+        kind="rig",
+        name="Library A",
+    )
+    package = svc.movie_studio_state(owner, project_id)["package"]
+    plan = build_render_plan(package, resolve_path=_resolve_creative_media_url)
+    rig_parts = plan["identities"][0]["rig"]["parts"]
+    resolved = [row for row in rig_parts if row.get("resolved")]
+    rejected = [row for row in rig_parts if not row.get("resolved")]
+    assert len(resolved) == 1
+    assert Path(resolved[0]["image_path"]).is_file()
+    assert rejected and rejected[0]["image_path"] == ""
+    scene = {
+        "cast": [{**plan["identities"][0], "image_path": plan["identities"][0]["image_path"]}],
+        "speaker_id": character["character"]["id"],
+        "camera": "static",
+        "movement": {"gesture": "wave"},
+    }
+    frame = render_imported_frame(scene, width=320, height=180, frame_index=3)
+    pixels = frame.get_flattened_data() if hasattr(frame, "get_flattened_data") else frame.getdata()
+    flat = list(pixels)
+    if flat and isinstance(flat[0], int):
+        triples = list(zip(flat[0::3], flat[1::3], flat[2::3]))
+    else:
+        triples = flat
+    assert any(pixel[1] > 140 and pixel[0] < 80 for pixel in triples)
+    assert not any(pixel[2] > 180 and pixel[0] < 40 and pixel[1] < 40 for pixel in triples)

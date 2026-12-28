@@ -6283,10 +6283,19 @@ class CreativeStudioService(ShortDramaMixin):
         safety = screen_creative_text(storyboard.get("title") or "", json.dumps(storyboard.get("scenes") or []))
         if safety["decision"] == BLOCK:
             raise CreativeStudioError("SAFETY_BLOCK", safety["message"], http_status=422)
-        previous_ids = {scene.id for scene in self.store.list_scenes(project_id, owner_id)}
         previous_project = self._project_or_404(owner_id, project_id)
         previous_package = dict((previous_project.metadata or {}).get("movie_studio") or {})
         previous_status = previous_project.status
+        stored_scene_ids = {
+            str(value)
+            for value in ((previous_package.get("storyboard") or {}).get("scene_ids") or [])
+            if str(value)
+        }
+        previous_ids = {
+            scene.id
+            for scene in self.store.list_scenes(project_id, owner_id)
+            if scene.id in stored_scene_ids or str(scene.transition_note or "") == "movie_studio_import"
+        }
         saved_scenes = []
         asset = None
         try:
@@ -6302,7 +6311,7 @@ class CreativeStudioService(ShortDramaMixin):
                     voiceover_text=raw.get("dialogue") or "",
                     subtitle_text=raw.get("dialogue") or "",
                     duration_seconds=float(raw["duration_seconds"]),
-                    transition_note="",
+                    transition_note="movie_studio_import",
                     music_mood_note=raw.get("soundtrack") or "",
                 )
                 saved_scenes.append(self.store.save_scene(scene).as_dict())
@@ -6316,11 +6325,29 @@ class CreativeStudioService(ShortDramaMixin):
                 metadata={"movie_studio_import": True, "imported": True, "generated": False, "format": storyboard["format"]},
             )
             package = self._movie_package(owner_id, project_id)
-            package["storyboard"] = {**storyboard, "asset_id": asset.id}
+            package["storyboard"] = {
+                **storyboard,
+                "asset_id": asset.id,
+                "scene_ids": [str(row.get("id") or "") for row in saved_scenes],
+            }
             package["scenes"] = list(storyboard["scenes"])
+            if package.get("dialogue"):
+                from app.core.nova.creative_studio.movie_studio import scene_index_for_script
+
+                remapped = []
+                for line in package.get("dialogue") or []:
+                    item = dict(line)
+                    mapped = scene_index_for_script(package["scenes"], int(item.get("scene") or 0))
+                    if mapped:
+                        item["scene"] = mapped
+                    remapped.append(item)
+                package["dialogue"] = remapped
             state = self._save_movie_package(owner_id, project_id, package)
             project = self._project_or_404(owner_id, project_id)
-            project.status = "storyboarded"
+            if str(previous_status or "") in {"", "draft", "storyboarded"}:
+                project.status = "storyboarded"
+            else:
+                project.status = previous_status
             project.updated_at = _now()
             self.store.save_project(project)
         except Exception:
@@ -6370,32 +6397,40 @@ class CreativeStudioService(ShortDramaMixin):
         )
         package = self._movie_package(owner_id, project_id)
         package["script"] = {k: v for k, v in script.items() if k != "text"} | {"asset_id": asset.id, "text": script.get("text") or ""}
+        from app.core.nova.creative_studio.movie_studio import scene_index_for_script
+
         package["dialogue"] = list(script.get("dialogue") or [])
         if package.get("scenes"):
             scenes = list(package["scenes"])
             scene_lines: dict[int, list[str]] = {}
             scene_speakers: dict[int, list[str]] = {}
+            speaker_turns: dict[str, int] = {}
             for line in package["dialogue"]:
-                scene_index = int(line.get("scene") or 0)
+                scene_index = scene_index_for_script(scenes, int(line.get("scene") or 0))
                 speaker = str(line.get("character") or "").strip().casefold()
                 if scene_index <= 0:
-                    matched = next(
-                        (
-                            scene
-                            for scene in scenes
-                            if speaker
-                            and (
-                                str(scene.get("character") or "").strip().casefold() == speaker
-                                or speaker in {str(name or "").strip().casefold() for name in (scene.get("characters") or [])}
-                            )
-                        ),
-                        None,
-                    )
-                    if matched is None and len(scenes) == 1:
+                    matches = [
+                        scene
+                        for scene in scenes
+                        if speaker
+                        and (
+                            str(scene.get("character") or "").strip().casefold() == speaker
+                            or speaker in {str(name or "").strip().casefold() for name in (scene.get("characters") or [])}
+                        )
+                    ]
+                    matched = None
+                    if len(matches) == 1:
+                        matched = matches[0]
+                    elif matches:
+                        turn = speaker_turns.get(speaker, 0)
+                        matched = matches[min(turn, len(matches) - 1)]
+                        speaker_turns[speaker] = turn + 1
+                    elif len(scenes) == 1:
                         matched = scenes[0]
                     if matched is not None:
                         scene_index = int(matched.get("index") or 0)
-                        line["scene"] = scene_index
+                if scene_index > 0:
+                    line["scene"] = scene_index
                 if scene_index <= 0:
                     continue
                 scene_lines.setdefault(scene_index, []).append(str(line.get("line") or ""))
@@ -6840,6 +6875,7 @@ class CreativeStudioService(ShortDramaMixin):
                         "line": str(raw.get("line") or ""),
                         "scene": int(raw.get("scene") or 0),
                         "character_id": character_id,
+                        "assignment_locked": True,
                     }
                 )
             package["dialogue"] = assigned
