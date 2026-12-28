@@ -513,7 +513,8 @@ def default_scene_assignments(scenes: list[dict[str, Any]], package: dict[str, A
         character = find_named(package.get("characters") or [], str(item.get("character") or ""))
         environment = find_named(package.get("environments") or [], str(item.get("environment") or ""))
         movement = find_named(package.get("movements") or [], str(item.get("movement") or ""))
-        voice = find_named(package.get("voices") or [], str(item.get("voice") or item.get("character") or ""))
+        voice_name = str(item.get("voice") or (item.get("character") if str(item.get("dialogue") or "").strip() else "") or "")
+        voice = find_named(package.get("voices") or [], voice_name)
         soundtrack = find_named(package.get("soundtracks") or [], str(item.get("soundtrack") or ""))
         sfx = find_named(package.get("sfx") or [], str(item.get("sfx") or ""))
         if not item.get("character_id"):

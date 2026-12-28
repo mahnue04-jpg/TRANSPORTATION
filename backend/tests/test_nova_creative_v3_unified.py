@@ -43,7 +43,7 @@ def _project(svc: CreativeStudioService, owner: str) -> str:
     )["id"]
 
 
-def test_unified_capacity_is_six_and_release_stop_stays_active():
+def test_imported_capacity_preserves_six_preset_cast_and_release_stop():
     assert UNIFIED_JOB_CAPACITY >= 500
     assert BRANCH_JOB_CAPACITY >= 500
     assert RELEASE_STOP_ACTIVE is True
@@ -254,7 +254,7 @@ def test_scene_audio_mix_includes_soundtrack_and_sound_effect(tmp_path):
     assert Path(mixed["output_wav"]).is_file()
 
 
-def test_seventh_character_assignment_is_rejected(tmp_path, monkeypatch):
+def test_seventh_imported_character_assignment_is_accepted(tmp_path, monkeypatch):
     monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
     svc = _service()
     owner = "owner-seven"
@@ -964,7 +964,6 @@ def test_validation_encode_draws_later_segments_and_keeps_scene_audio(tmp_path, 
                 "duration_seconds": 1.0,
                 "transition": "cut",
                 "camera": "static",
-                "dialogue": "Hello",
                 "speaker_id": "a",
                 "cast": [
                     {"id": "a", "name": "A", "image_path": str(first), "source": "imported_character_library", "role": "main", "production_role": "main", "relative_height": 1.0, "rig": {}},
@@ -1076,9 +1075,15 @@ def test_segment_budget_still_draws_every_segment(tmp_path):
             "segments": [["c0"], ["c1"], ["c2"]],
         }],
     }
-    encoded = encode_imported_movie(plan, tmp_path / "segments.mp4", width=160, height=90, fps=12, max_seconds=0.1)
+    from app.core.nova.creative_studio.movie_render import MovieRenderError
+    import pytest
+    with pytest.raises(MovieRenderError, match="cannot fit"):
+        encode_imported_movie(plan, tmp_path / "segments.mp4", width=160, height=90, fps=12, max_seconds=0.1)
+    plan["scenes"][0]["duration_seconds"] = 0.25
+    encoded = encode_imported_movie(plan, tmp_path / "segments.mp4", width=160, height=90, fps=12, max_seconds=0.25)
     assert encoded["character_count"] == 3
-    assert encoded["frame_count"] >= 3
+    assert encoded["frame_count"] == 3
+    assert encoded["duration_seconds"] <= 0.25
 
 
 def test_drama_plan_change_keeps_movie_studio_scenes(tmp_path, monkeypatch):
@@ -1280,8 +1285,12 @@ def _imported_pair(svc, owner, project_id, tmp_path):
         name="Fixture A",
     )
     voice = tmp_path / "fixture-a.wav"
-    _wav(voice, frames=12000, sample=4000)
+    from app.core.nova.creative_studio.soundtrack import write_synthetic_tone_wav
+    write_synthetic_tone_wav(voice, seconds=0.5, frequency=220, amplitude=0.25)
     svc.import_movie_audio(owner, project_id, data=voice.read_bytes(), filename="fixture-a.wav", name="Fixture A", kind="voice", authorized=True)
+    reply = tmp_path / "fixture-b.wav"
+    write_synthetic_tone_wav(reply, seconds=0.5, frequency=330, amplitude=0.25)
+    svc.import_movie_audio(owner, project_id, data=reply.read_bytes(), filename="fixture-b.wav", name="Fixture B", kind="voice", authorized=True)
     svc.assign_movie_studio(
         owner,
         project_id,
@@ -1353,6 +1362,9 @@ def test_continuous_imported_encode_keeps_dialogue_rig_and_transitions(tmp_path,
     encoded = svc.validation_encode_movie_studio(owner, project_id)["validation_encode"]
     output = Path(encoded["output"])
     assert encoded["scene_count"] == 2
+    assert encoded["timed_dialogue_scenes"] == 2
+    assert encoded["audio_timing"] == "waveform_activity"
+    assert encoded["phoneme_aligned_lip_sync"] is False
     assert encoded["frame_count"] >= 20
     raw = subprocess.check_output([_ffmpeg(), "-v", "error", "-i", str(output), "-vn", "-f", "s16le", "-ac", "1", "-ar", "24000", "-"])
     samples = array.array("h")

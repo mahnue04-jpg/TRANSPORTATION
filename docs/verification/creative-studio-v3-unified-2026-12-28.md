@@ -93,3 +93,11 @@ Rollback remains a redeploy of `amicor/creative-audio-offline-refinement` at `ee
 - Articulated part motion requires rig part images. A still image alone receives whole-sprite motion only.
 - Mahyen, Issa, and Yeawon production files were not in this repository. Those names stay missing until the owner imports the actual files.
 - The Crystal walking commercial path is unchanged.
+
+## Independent correction and owner-artwork component acceptance (December 28)
+
+The correction preserves Release STOP and the existing production prohibition. Validation exports are immutable and bounded to 24 seconds; missing, silent, mismatched or truncating dialogue fails closed. Waveform-derived mouth activity is approximate, not phoneme alignment. A speaker must remain visible for the assigned utterance; multiple voices need separate timed scenes. The renderer resolves assigned foregrounds, preserves the original image with incomplete rig assets, and applies character-specific translation and gestures without substituting preset artwork. The diagnostic workflow includes the dedicated Movie Studio, unified, short-drama and focused regression tests plus JavaScript role/drama tests.
+
+Local focused validation: eight Python regression tests and ten JavaScript role/drama tests passed. The full service/database test suite requires the repository runner and was not executed locally.
+
+With the actual owner-supplied Mahyen, Issa and Yeawon character sheet crops kept outside Git, the actual local Creative Studio import parser, scene assignment, render plan and encoder produced a 24-second visual-only MP4: 960x540, 12 fps, 288 frames, three scenes (The Adventure Begins, The Enchanted River, Finding the Star). Local decode succeeded. An assigned dialogue without recording was rejected. This is component-level evidence, not hosted UI or database acceptance. The preview is silent, uses existing local forest scenery, and shows whole-character movement, not natural articulated animation. No approved utterance recordings or complete rig assets were available. The actual artwork and privately saved MP4 are not committed. Full dialogue, articulated movement and signed-in playback acceptance remain open. Do not merge, deploy or incur paid provider charges.

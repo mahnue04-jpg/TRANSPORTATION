@@ -1902,7 +1902,9 @@
         await window.playMovieValidation(projectId, encoded.asset_id || (state.package && state.package.validation_asset_id));
       }
       if (activeProjectId !== projectId) return;
-      showBanner(readyMessage, true);
+      var note = encoded.timed_dialogue_scenes ? " Audio-clock mouth activity; not phoneme-aligned lip sync." : " Visual-only; no dialogue was assigned.";
+      if (encoded.truncated) note += " Preview limited to the validation duration.";
+      showBanner(readyMessage + note, true);
     } catch (err) {
       if (activeProjectId === projectId) showBanner(err.message || failMessage, false);
     }

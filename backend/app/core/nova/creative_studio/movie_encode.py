@@ -7,7 +7,11 @@ preset characters.
 
 from __future__ import annotations
 
+import array
+import math
+import os
 import shutil
+import sys
 import subprocess
 import tempfile
 import wave
@@ -17,29 +21,65 @@ from typing import Any
 from PIL import Image
 
 from app.core.nova.creative_studio.movie_render import MovieRenderError, mix_scene_audio, render_imported_frame
-from app.core.nova.creative_studio.soundtrack import _ffmpeg
+from app.core.nova.creative_studio.soundtrack import SoundtrackError, _ffmpeg
 
 FPS = 12
 VISEMES = ("rest", "closed", "narrow", "open", "round", "wide")
 
 
-def viseme_for_frame(dialogue: str, frame_index: int, *, speaking: bool) -> str:
-    if not speaking or not str(dialogue or "").strip():
-        return "rest"
-    letters = [char.lower() for char in dialogue if char.isalpha()]
-    if not letters:
-        return "rest"
-    letter = letters[frame_index % len(letters)]
-    if letter in {"a", "e"}:
-        return "open"
-    if letter in {"o", "u"}:
-        return "round"
-    if letter in {"m", "b", "p"}:
-        return "closed"
-    if letter in {"f", "v"}:
-        return "narrow"
-    return "wide" if frame_index % 3 == 0 else "narrow"
+def voice_activity_visemes(source: Path, work: Path, *, frames: int, fps: int) -> list[str]:
+    """Derive approximate mouth activity from the assigned utterance's PCM.
 
+    This follows the actual audio clock, not letters in a script. The coarse
+    RMS/zero-crossing shapes are not phoneme alignment or photoreal lip sync.
+    Fail closed on unreadable, silent or audibly truncated dialogue.
+    """
+    decoded = work / "voice-analysis.wav"
+    result = subprocess.run(
+        [_ffmpeg(), "-y", "-i", str(source), "-t", "25", "-ac", "1",
+         "-ar", "24000", "-c:a", "pcm_s16le", str(decoded)],
+        check=False, capture_output=True, text=True, timeout=60,
+    )
+    if result.returncode != 0 or not decoded.is_file():
+        raise MovieRenderError("DIALOGUE_DECODE_FAILED", "Assigned dialogue audio could not be decoded.")
+    with wave.open(str(decoded), "rb") as handle:
+        rate = handle.getframerate()
+        samples = array.array("h")
+        samples.frombytes(handle.readframes(handle.getnframes()))
+        if sys.byteorder != "little":
+            samples.byteswap()
+    if len(samples) >= 25 * rate:
+        raise MovieRenderError("DIALOGUE_TOO_LONG", "Use a scene-specific utterance shorter than 25 seconds for bounded validation.")
+    windows = []
+    for frame in range(max(frames, math.ceil(len(samples) * fps / rate))):
+        piece = samples[int(frame * rate / fps):int((frame + 1) * rate / fps)]
+        if not piece:
+            windows.append((0.0, 0.0))
+            continue
+        mean = sum(piece) / len(piece)
+        rms = math.sqrt(sum((sample - mean) ** 2 for sample in piece) / len(piece))
+        crossing = sum((piece[i-1] - mean < 0) != (piece[i] - mean < 0)
+                       for i in range(1, len(piece))) / max(1, len(piece) - 1)
+        windows.append((rms, crossing))
+    peak = max((value for value, _ in windows), default=0.0)
+    if peak < 70:
+        raise MovieRenderError("DIALOGUE_SILENT", "The assigned dialogue does not contain audible speech activity.")
+    gate = max(65.0, peak * 0.045)
+    if any(value > gate for value, _ in windows[frames:]):
+        raise MovieRenderError("DIALOGUE_TOO_LONG", "Assigned dialogue extends beyond the scene; increase its duration or supply the matching utterance.")
+    shapes = []
+    for rms, crossing in windows[:frames]:
+        if rms < gate:
+            shapes.append("rest")
+        elif crossing > 0.20:
+            shapes.append("narrow")
+        elif rms / peak > 0.70:
+            shapes.append("open")
+        elif rms / peak > 0.35:
+            shapes.append("round")
+        else:
+            shapes.append("closed")
+    return shapes
 
 def _silent_wav(path: Path, seconds: float) -> Path:
     rate = 24000
@@ -86,9 +126,16 @@ def _scene_audio(scene: dict[str, Any], work: Path, seconds: float) -> Path:
     dialogue = Path(str(scene.get("dialogue_path") or ""))
     soundtrack = Path(str(scene.get("soundtrack_path") or ""))
     sfx = Path(str(scene.get("sfx_path") or ""))
-    dialogue_wav = dialogue if dialogue.is_file() else None
-    soundtrack_path = soundtrack if soundtrack.is_file() else None
-    sfx_path = sfx if sfx.is_file() else None
+    if (str(scene.get("dialogue") or "").strip() or scene.get("voice_id")) and not dialogue.is_file():
+        raise MovieRenderError("DIALOGUE_AUDIO_REQUIRED", "Assign an actual dialogue recording to every speaking scene before validation.")
+    for identity_key, path, label in (("soundtrack_id", soundtrack, "soundtrack"), ("sfx_id", sfx, "sound effect")):
+        if scene.get(identity_key) and not path.is_file():
+            raise MovieRenderError("ASSIGNED_AUDIO_MISSING", f"The assigned {label} file is missing.")
+    # Normalize and pad each stem before mixing so an utterance's shorter
+    # duration cannot truncate a later scene sound effect.
+    dialogue_wav = _fit_wav(dialogue, work / f"voice-{scene.get('index') or 0}.wav", seconds) if dialogue.is_file() else None
+    soundtrack_path = _fit_wav(soundtrack, work / f"bed-{scene.get('index') or 0}.wav", seconds) if soundtrack.is_file() else None
+    sfx_path = _fit_wav(sfx, work / f"effect-{scene.get('index') or 0}.wav", seconds) if sfx.is_file() else None
     if dialogue_wav or soundtrack_path:
         mix_scene_audio(
             dialogue_wav=dialogue_wav,
@@ -124,8 +171,16 @@ def encode_imported_movie(
         raise MovieRenderError("SCENE_REQUIRED", "Import and assign a storyboard scene before encoding.")
     if plan.get("preset_substituted"):
         raise MovieRenderError("PRESET_REFUSED", "Movie Studio encodes imported Character Library assets only.")
+    if fps <= 0 or not math.isfinite(max_seconds) or max_seconds <= 0:
+        raise MovieRenderError("DURATION_INVALID", "Validation duration and frame rate must be positive.")
+    frame_limit = int(math.floor(min(max_seconds, 24.0) * fps + 1e-9))
+    if frame_limit < 1:
+        raise MovieRenderError("DURATION_INVALID", "Validation duration is shorter than one video frame.")
     output.parent.mkdir(parents=True, exist_ok=True)
+    if output.exists():
+        raise MovieRenderError("EXPORT_EXISTS", "Validation exports are immutable; use a new output path.")
     work = Path(tempfile.mkdtemp(prefix="movie-studio-encode-"))
+    staged = None
     frame_dir = work / "frames"
     frame_dir.mkdir()
     try:
@@ -134,29 +189,50 @@ def encode_imported_movie(
         audio_parts: list[Path] = []
         encoded_seconds = 0.0
         drawn = 0
+        timed_dialogue_scenes = 0
+        truncated = False
         for scene in scenes:
-            if encoded_seconds >= max_seconds:
+            remaining = frame_limit - frame_index
+            if remaining <= 0:
+                truncated = True
                 break
-            remaining = max_seconds - encoded_seconds
-            seconds = min(float(scene.get("duration_seconds") or 4), remaining)
-            if seconds <= 0:
-                break
+            seconds = float(scene.get("duration_seconds") or 4)
+            if not math.isfinite(seconds) or seconds <= 0:
+                raise MovieRenderError("DURATION_INVALID", "Each validation scene needs a positive duration.")
             segments = scene.get("segments") if isinstance(scene.get("segments"), list) else []
             segment_count = max(1, len(segments))
-            count = max(segment_count, int(round(seconds * fps)))
-            max_frames = max(1, int(remaining * fps))
-            if max_frames < segment_count:
-                count = segment_count
-            else:
-                count = min(count, max_frames)
+            intended_frames = max(1, int(round(seconds * fps)))
+            count = min(intended_frames, remaining)
+            if count < segment_count:
+                raise MovieRenderError("SEGMENT_DURATION_REQUIRED", "Increase scene duration or reduce the cast; all cast segments cannot fit within the validation limit.")
+            truncated = truncated or count < intended_frames
             seconds = count / float(fps)
-            dialogue = str(scene.get("dialogue") or "")
+            voice = Path(str(scene.get("dialogue_path") or ""))
+            dialogue = str(scene.get("dialogue") or "").strip()
             speaker = str(scene.get("speaker_id") or "")
+            declared_speakers = list(scene.get("dialogue_speaker_ids") or [])
+            if declared_speakers and (not speaker or any(value != speaker for value in declared_speakers)):
+                raise MovieRenderError("DIALOGUE_SPEAKER_MISMATCH", "Assign every line to its visible speaker; split multi-speaker dialogue into separately timed scenes.")
+            if dialogue or declared_speakers or scene.get("voice_id") or voice.is_file():
+                if scene.get("voice_speaker_matches") is False:
+                    raise MovieRenderError("DIALOGUE_VOICE_MISMATCH", "The voice recording belongs to a different Character Library entry.")
+                if not voice.is_file():
+                    raise MovieRenderError("DIALOGUE_AUDIO_REQUIRED", "Assign an actual dialogue recording to every speaking scene before validation.")
+                if not speaker or not any(str(row.get("id") or "") == speaker for row in scene.get("cast") or []):
+                    raise MovieRenderError("DIALOGUE_SPEAKER_REQUIRED", "Assign the dialogue recording to its speaker in the scene.")
+                if segments and len(segments) > 1 and any(speaker not in segment for segment in segments):
+                    raise MovieRenderError("DIALOGUE_SEGMENT_REQUIRED", "A speaking character must remain visible throughout the timed dialogue scene.")
+                visemes = voice_activity_visemes(voice, work, frames=count, fps=fps)
+                timed_dialogue_scenes += 1
+            else:
+                visemes = ["rest"] * count
+            # Validate and prepare audio before committing any rendered frames.
+            audio_part = _scene_audio(scene, work, seconds)
             scene_frames: list[Image.Image] = []
             drawn_ids: set[str] = set()
             for local in range(count):
                 segment_index = min(segment_count - 1, int(local * segment_count / count))
-                viseme = viseme_for_frame(dialogue, local, speaking=bool(speaker or dialogue))
+                viseme = visemes[local]
                 frame = render_imported_frame(
                     scene,
                     width=width,
@@ -165,6 +241,8 @@ def encode_imported_movie(
                     viseme=viseme,
                     blink=(frame_index + local) % 28 == 0,
                     segment_index=segment_index,
+                    scene_progress=local / max(1, count - 1),
+                    fps=fps,
                 )
                 scene_frames.append(frame)
                 if segments:
@@ -182,7 +260,7 @@ def encode_imported_movie(
                 frame.save(frame_dir / f"frame-{frame_index:04d}.png")
                 frame_index += 1
             previous_tail = scene_frames[-1]
-            audio_parts.append(_scene_audio(scene, work, len(scene_frames) / float(fps)))
+            audio_parts.append(audio_part)
             encoded_seconds += len(scene_frames) / float(fps)
 
         if frame_index <= 0:
@@ -218,6 +296,9 @@ def encode_imported_movie(
             )
             if joined.returncode != 0 or not audio.is_file():
                 raise MovieRenderError("AUDIO_CONCAT_FAILED", "Scene audio could not be sequenced.")
+        # Stage on the output filesystem, then publish without overwriting.
+        with tempfile.NamedTemporaryFile(prefix=".movie-validation-", suffix=".mp4", dir=output.parent, delete=False) as handle:
+            staged = Path(handle.name)
         command = [
             _ffmpeg(),
             "-y",
@@ -245,11 +326,15 @@ def encode_imported_movie(
             "aac",
             "-movflags",
             "+faststart",
-            str(output),
+            str(staged),
         ]
         rendered = subprocess.run(command, check=False, capture_output=True, text=True, timeout=180)
-        if rendered.returncode != 0 or not output.is_file() or output.stat().st_size < 1024:
+        if rendered.returncode != 0 or not staged.is_file() or staged.stat().st_size < 1024:
             raise MovieRenderError("ENCODE_FAILED", "Imported movie could not be encoded.")
+        try:
+            os.link(staged, output)
+        except FileExistsError as exc:
+            raise MovieRenderError("EXPORT_EXISTS", "Validation exports are immutable; use a new output path.") from exc
         return {
             "output": str(output),
             "fps": fps,
@@ -257,6 +342,11 @@ def encode_imported_movie(
             "scene_count": len(audio_parts),
             "duration_seconds": encoded_seconds,
             "character_count": drawn,
+            "timed_dialogue_scenes": timed_dialogue_scenes,
+            "audio_timing": "waveform_activity" if timed_dialogue_scenes else "no_dialogue",
+            "phoneme_aligned_lip_sync": False,
+            "truncated": truncated,
+            "planned_scene_count": len(scenes),
             "preset_substituted": False,
             "paid_provider_charges": False,
             "release_stop": True,
@@ -265,5 +355,11 @@ def encode_imported_movie(
             "photoreal_image_to_video": False,
             "photoreal_lip_sync": False,
         }
+    except SoundtrackError as exc:
+        raise MovieRenderError("AUDIO_MIX_FAILED", "Assigned audio could not be mixed.") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise MovieRenderError("VALIDATION_TIMEOUT", "Local validation exceeded its processing time limit.") from exc
     finally:
+        if staged is not None:
+            staged.unlink(missing_ok=True)
         shutil.rmtree(work, ignore_errors=True)

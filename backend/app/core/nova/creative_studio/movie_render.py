@@ -165,12 +165,21 @@ def build_render_plan(
         movement = _named(list(package.get("movements") or []), str(scene.get("movement_id") or ""))
         soundtrack = _named(list(package.get("soundtracks") or []), str(scene.get("soundtrack_id") or ""))
         sfx = _named(list(package.get("sfx") or []), str(scene.get("sfx_id") or ""))
+        speaker = identities.get(str(scene.get("speaker_id") or ""))
         voice = _named(list(package.get("voices") or []), str(scene.get("voice_id") or ""))
-        if voice is None:
-            speaker = identities.get(str(scene.get("speaker_id") or ""))
+        if voice is None and not scene.get("voice_id") and str(scene.get("dialogue") or "").strip():
             voice = _named(list(package.get("voices") or []), str((speaker or {}).get("voice_id") or ""))
+        dialogue_speakers = [
+            str(row.get("character_id") or "")
+            for row in package.get("dialogue") or []
+            if str(row.get("scene") or "") == str(scene.get("index") or "") and str(row.get("line") or "").strip()
+        ]
         env_url = str((environment or {}).get("image_url") or "")
         env_path = _resolved(env_url, resolve_path)
+        foreground_url = str((environment or {}).get("foreground_url") or "")
+        foreground_path = _resolved(foreground_url, resolve_path)
+        if foreground_url and resolve_path is not None and not foreground_path:
+            blockers.append(f"Scene {scene.get('index')} assigned foreground image is missing.")
         if str(scene.get("environment_id") or "") and resolve_path is not None and not env_path:
             blockers.append(f"Scene {scene.get('index')} assigned environment image is missing.")
         scenes.append(
@@ -183,13 +192,19 @@ def build_render_plan(
                 "image_asset_ids": [row["image_asset_id"] for row in cast],
                 "speaker_id": str(scene.get("speaker_id") or ""),
                 "dialogue": str(scene.get("dialogue") or ""),
+                "dialogue_speaker_ids": dialogue_speakers,
+                "voice_speaker_matches": (
+                    bool(speaker and voice and names_match(str(voice.get("name") or ""), str(speaker.get("name") or "")))
+                    if voice else None
+                ),
                 "interaction": str(scene.get("interaction") or ""),
                 "interaction_enabled": len(cast) >= 2 and bool(str(scene.get("interaction") or "").strip()),
                 "environment_id": str(scene.get("environment_id") or ""),
                 "environment_name": str((environment or {}).get("name") or ""),
                 "environment_url": env_url,
                 "environment_path": env_path,
-                "foreground_url": str((environment or {}).get("foreground_url") or ""),
+                "foreground_url": foreground_url,
+                "foreground_path": foreground_path,
                 "movement": dict((movement or {}).get("manifest") or {}),
                 "movement_name": str((movement or {}).get("name") or scene.get("movement") or ""),
                 "camera": str(scene.get("camera") or ((movement or {}).get("manifest") or {}).get("camera") or "pan"),
@@ -306,7 +321,12 @@ def _rotate_around_pivot(piece: Image.Image, angle: float, pivot: tuple[int, int
 def _articulate(sprite: Image.Image, rig: dict[str, Any], *, gesture: str, phase: float, speaking: bool) -> Image.Image:
     parts = rig.get("parts") if isinstance(rig.get("parts"), list) else []
     if parts:
-        canvas = Image.new("RGBA", sprite.size, (0, 0, 0, 0))
+        # Partial rigs add articulated parts without replacing the imported identity.
+        complete = rig.get("parts_complete") is True and all(
+            isinstance(part, dict) and part.get("resolved") and Path(str(part.get("image_path") or "")).is_file()
+            for part in parts
+        )
+        canvas = Image.new("RGBA", sprite.size, (0, 0, 0, 0)) if complete else sprite.copy()
         for part in parts:
             if not isinstance(part, dict):
                 continue
@@ -324,7 +344,7 @@ def _articulate(sprite: Image.Image, rig: dict[str, Any], *, gesture: str, phase
             if gesture in {"wave", "point", "explain"} and str(part.get("name") or "") in {"left_arm", "right_arm", "arm"}:
                 angle = (18 if speaking else 6) * math.sin(phase)
             elif gesture == "walk" and str(part.get("name") or "") in {"left_leg", "right_leg", "leg"}:
-                angle = 12 * math.sin(phase)
+                angle = 12 * math.sin(phase + (math.pi if str(part.get("name") or "") == "right_leg" else 0))
             rotated, pivot_in_piece = _rotate_around_pivot(piece, angle, local_pivot)
             _paste_rgba(canvas, rotated, pivot_x - pivot_in_piece[0], pivot_y - pivot_in_piece[1])
         if canvas.getbbox():
@@ -407,6 +427,8 @@ def render_imported_frame(
     viseme: str = "rest",
     blink: bool = False,
     segment_index: int = 0,
+    scene_progress: float = 0.0,
+    fps: int = 12,
 ) -> Image.Image:
     """Composite one frame from imported assets. Missing art fails closed."""
     cast = _active_cast(plan_scene, segment_index)
@@ -424,6 +446,9 @@ def render_imported_frame(
 
     movement = plan_scene.get("movement") if isinstance(plan_scene.get("movement"), dict) else {}
     gesture = str(movement.get("gesture") or plan_scene.get("movement_name") or "present").strip().lower()
+    actor_motion = movement.get("actors") if isinstance(movement.get("actors"), dict) else {}
+    progress = max(0.0, min(1.0, _number(scene_progress, 0.0)))
+    progress = progress * progress * (3.0 - 2.0 * progress)  # eased paths avoid abrupt jumps
     speaker_id = str(plan_scene.get("speaker_id") or "")
     interact = bool(plan_scene.get("interaction_enabled"))
     detail = str(plan_scene.get("detail") or resource_budget(len(cast))["detail"])
@@ -446,11 +471,18 @@ def render_imported_frame(
                 f"{character.get('name') or 'Character'} has no imported image. No substitute character was drawn.",
             )
         role = normalize_role(character.get("production_role") or character.get("role"))
-        speaking = str(character.get("id") or "") == speaker_id or (not speaker_id and index == 0)
+        speaking = bool(speaker_id) and str(character.get("id") or "") == speaker_id
+        actor = actor_motion.get(str(character.get("id") or "")) or actor_motion.get(str(character.get("name") or "")) or {}
+        actor = actor if isinstance(actor, dict) else {}
+        actor_gesture = str(actor.get("gesture") or (gesture if speaking or gesture == "walk" else "listen")).strip().lower()
+        def motion_offset(axis: str) -> float:
+            start = max(-0.25, min(0.25, _number(actor.get(f"start_{axis}"), 0.0)))
+            end = max(-0.25, min(0.25, _number(actor.get(f"end_{axis}"), start)))
+            return start + (end - start) * progress
         shared_dance = role in {"dancer", "performer"} and dance_requested
         if shared_dance:
             beat = tempo if tempo > 0 else 96.0
-            phase = frame_index / 12.0 * beat / 60.0 * math.tau
+            phase = frame_index / float(max(1, fps)) * beat / 60.0 * math.tau
         elif role in {"crowd", "background"}:
             phase = frame_index / 5.0 + index * 0.9
         else:
@@ -460,7 +492,7 @@ def render_imported_frame(
         sprite = _open_rgba(image_path)
         articulate = detail == "full" or speaking or (detail == "medium" and role in {"main", "supporting", "dancer", "performer"})
         if articulate:
-            motion = "wave" if shared_dance else (gesture if speaking else ("listen" if role not in {"crowd", "background"} else "present"))
+            motion = "wave" if shared_dance else actor_gesture
             sprite = _articulate(sprite, character.get("rig") or {}, gesture=motion, phase=phase, speaking=speaking or shared_dance)
             sprite = _apply_face(
                 sprite,
@@ -468,7 +500,8 @@ def render_imported_frame(
                 viseme=viseme if speaking else "rest",
                 blink=blink if speaking else (frame_index + 11 * index) % 28 == 0,
             )
-        target = _role_target_height(role, detail, height, _number(character.get("relative_height"), 1.0), len(cast))
+        sizing_role = "main" if len(cast) <= 6 and role in {"main", "supporting"} else role
+        target = _role_target_height(sizing_role, detail, height, _number(character.get("relative_height"), 1.0), len(cast))
         sprite = _fit_height(sprite, target)
         prepared.append(
             {
@@ -479,18 +512,21 @@ def render_imported_frame(
                 "phase": phase,
                 "draw_index": draw_index,
                 "source_index": index,
+                "motion_x": motion_offset("x"),
+                "motion_y": motion_offset("y"),
+                "gesture": actor_gesture,
             }
         )
 
-    speaker_x = width // 2
     rows: dict[str, list[dict[str, Any]]] = {}
     for item in prepared:
-        rows.setdefault(item["role"], []).append(item)
+        band = "principal" if len(cast) <= 6 and item["role"] in {"main", "supporting"} else item["role"]
+        rows.setdefault(band, []).append(item)
     role_rows = sorted(rows, key=lambda role: ROLE_ORDER.get(role, 5))
     placed: list[dict[str, Any]] = []
     for role in role_rows:
         members = rows[role]
-        band_top, band_bottom = ROLE_BANDS.get(role, (0.60, 0.90))
+        band_top, band_bottom = (0.25, 0.95) if role == "principal" else ROLE_BANDS.get(role, (0.60, 0.90))
         band_top_px = int(height * band_top)
         band_bottom_px = int(height * band_bottom)
         band_height = max(24, band_bottom_px - band_top_px)
@@ -515,16 +551,14 @@ def render_imported_frame(
             row = offset // columns
             column = offset % columns
             row_count = min(columns, len(members) - row * columns)
-            cx = int(width * ((column + 0.5) / max(1, row_count)))
+            cx = int(width * ((column + 0.5) / max(1, row_count))) + int(width * item["motion_x"])
             if role in {"crowd", "background"} and not item["speaking"]:
                 cx += int(4 * math.sin(item["phase"]))
             bob = int((8 if item["speaking"] or role in {"dancer", "performer"} else 3) * math.sin(item["phase"]))
-            y = _grid_row_y(band_top_px, band_height, sprite.height, row, grid_rows, bob)
+            y = _grid_row_y(band_top_px, band_height, sprite.height, row, grid_rows, bob) + int(height * item["motion_y"])
             y = max(band_top_px, min(y, height - sprite.height - 2))
             x = cx - sprite.width // 2
             placed.append({**item, "x": x, "y": y, "cx": x + sprite.width // 2})
-            if item["speaking"]:
-                speaker_x = x + sprite.width // 2
 
     placed.sort(key=lambda item: (ROLE_ORDER.get(item["role"], 5), item["source_index"]))
     occupied: list[tuple[int, int, int, int]] = []
@@ -538,11 +572,9 @@ def render_imported_frame(
             if overlap_x > sprite.width * 0.35 and overlap_y > sprite.height * 0.35:
                 shift = max(6, overlap_x // 2)
                 x += shift if x + sprite.width // 2 >= (left + right) // 2 else -shift
-        x = max(2 - sprite.width // 3, min(x, width - sprite.width // 2))
-        if interact and not item["speaking"] and item["cx"] > speaker_x:
-            sprite = ImageOps.mirror(sprite)
-            item["sprite"] = sprite
-        elif interact and not item["speaking"] and item["role"] in {"crowd", "background"}:
+        x = max(0, min(x, max(0, width - sprite.width)))
+        # Do not mirror approved asymmetric wardrobe/character art.
+        if interact and not item["speaking"] and item["role"] in {"crowd", "background"}:
             sprite = sprite.rotate(int(2 * math.sin(item["phase"])), resample=Image.Resampling.BICUBIC, expand=False)
             item["sprite"] = sprite
         _paste_rgba(canvas, sprite, x, y)
@@ -551,14 +583,14 @@ def render_imported_frame(
     foreground = str(plan_scene.get("foreground_path") or "")
     if foreground and Path(foreground).is_file():
         canvas.alpha_composite(ImageOps.fit(_open_rgba(foreground), (width, height), method=Image.Resampling.LANCZOS))
+    elif plan_scene.get("foreground_url"):
+        raise MovieRenderError("FOREGROUND_MISSING", "The assigned foreground image is missing.")
 
     framed = _camera_crop(canvas.convert("RGB"), str(plan_scene.get("camera") or "pan"), frame_index, width, height)
     return framed
 
 
 def _decode_wav(source: Path, dest: Path) -> Path:
-    if source.suffix.lower() == ".wav":
-        return source
     decoded = subprocess.run(
         [_ffmpeg(), "-y", "-i", str(source), "-ac", "1", "-ar", "24000", "-c:a", "pcm_s16le", str(dest)],
         check=False,

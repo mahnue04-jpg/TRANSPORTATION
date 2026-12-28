@@ -1,0 +1,144 @@
+"""Focused offline regression checks for Movie Studio validation corrections.
+
+These use synthetic geometry/PCM only; no production art, real voices or provider calls.
+"""
+from __future__ import annotations
+
+import array
+import math
+import tempfile
+import unittest
+import wave
+from pathlib import Path
+
+from PIL import Image
+
+from app.core.nova.creative_studio.movie_encode import encode_imported_movie, voice_activity_visemes
+from app.core.nova.creative_studio.movie_render import MovieRenderError, build_render_plan, render_imported_frame
+from app.core.nova.creative_studio.movie_studio import RELEASE_STOP_ACTIVE, production_gate
+
+
+class ValidationCorrections(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.work = Path(self.temp.name)
+        self.art = self.work / "actor.png"
+        Image.new("RGBA", (64, 96), (220, 20, 20, 255)).save(self.art)
+        self.cast = [{"id": "a", "name": "Fixture A", "source": "imported_character_library",
+                      "image_path": str(self.art), "role": "main", "relative_height": 1.0, "rig": {}}]
+        self.scene = {"index": 1, "cast": self.cast, "duration_seconds": 1.0,
+                      "camera": "static", "speaker_id": "a"}
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def encode(self, **changes):
+        return encode_imported_movie({"scenes": [{**self.scene, **changes}]},
+                                     self.work / "test.mp4", width=160, height=90, fps=12)
+
+    def voice(self, *, active_start=0.25, active_end=0.75, length=1.0):
+        path = self.work / "voice.wav"
+        rate = 24000
+        samples = array.array("h", (int(6000 * math.sin(2 * math.pi * 220 * n / rate))
+                                     if active_start <= n / rate < active_end else 0
+                                     for n in range(round(rate * length))))
+        with wave.open(str(path), "wb") as handle:
+            handle.setnchannels(1)
+            handle.setsampwidth(2)
+            handle.setframerate(rate)
+            handle.writeframes(samples.tobytes())
+        return path
+
+    def test_audio_clock_rests_in_silent_windows(self):
+        voice = self.voice()
+        shapes = voice_activity_visemes(voice, self.work, frames=12, fps=12)
+        self.assertEqual(shapes[:3], ["rest"] * 3)
+        self.assertTrue(all(shape != "rest" for shape in shapes[3:9]))
+        self.assertEqual(shapes[9:], ["rest"] * 3)
+        result = self.encode(dialogue="Synthetic utterance fixture", dialogue_path=str(voice), voice_id="v")
+        self.assertTrue(result["movie_encoded"] if "movie_encoded" in result else Path(result["output"]).is_file())
+        self.assertEqual(result["timed_dialogue_scenes"], 1)
+        self.assertEqual(result["audio_timing"], "waveform_activity")
+        self.assertFalse(result["phoneme_aligned_lip_sync"])
+        self.assertTrue(RELEASE_STOP_ACTIVE)
+        self.assertFalse(production_gate({})["production_allowed"])
+
+    def test_missing_voice_is_not_silent_success(self):
+        with self.assertRaises(MovieRenderError) as caught:
+            self.encode(dialogue="Actual voice is missing")
+        self.assertEqual(caught.exception.code, "DIALOGUE_AUDIO_REQUIRED")
+        self.assertFalse((self.work / "test.mp4").exists())
+
+    def test_silent_audio_and_audible_truncation_are_rejected(self):
+        with self.assertRaises(MovieRenderError) as caught:
+            self.encode(dialogue="Silent", dialogue_path=str(self.voice(active_start=2, active_end=3)))
+        self.assertEqual(caught.exception.code, "DIALOGUE_SILENT")
+        with self.assertRaises(MovieRenderError) as caught:
+            self.encode(dialogue="Too long", duration_seconds=0.25, dialogue_path=str(self.voice()))
+        self.assertEqual(caught.exception.code, "DIALOGUE_TOO_LONG")
+
+    def test_mismatched_speaker_and_voice_fail_closed(self):
+        voice = self.voice()
+        with self.assertRaises(MovieRenderError) as caught:
+            self.encode(dialogue="Wrong speaker", dialogue_path=str(voice), dialogue_speaker_ids=["a", "b"])
+        self.assertEqual(caught.exception.code, "DIALOGUE_SPEAKER_MISMATCH")
+        with self.assertRaises(MovieRenderError) as caught:
+            self.encode(dialogue="Wrong voice", dialogue_path=str(voice), voice_speaker_matches=False)
+        self.assertEqual(caught.exception.code, "DIALOGUE_VOICE_MISMATCH")
+
+    def test_export_is_immutable_and_exactly_bounded(self):
+        plan = {"scenes": [self.scene, {**self.scene, "index": 2}]}
+        output = self.work / "frozen.mp4"
+        result = encode_imported_movie(plan, output, width=160, height=90, max_seconds=1.25)
+        prior = output.read_bytes()
+        self.assertEqual(result["frame_count"], 15)
+        self.assertLessEqual(result["duration_seconds"], 1.25)
+        self.assertTrue(result["truncated"])
+        with self.assertRaises(MovieRenderError) as caught:
+            encode_imported_movie(plan, output, width=160, height=90, max_seconds=1.25)
+        self.assertEqual(caught.exception.code, "EXPORT_EXISTS")
+        self.assertEqual(output.read_bytes(), prior)
+
+    def test_segmentation_cannot_extend_validation_duration(self):
+        cast = [{**self.cast[0], "id": key} for key in ("a", "b", "c")]
+        with self.assertRaises(MovieRenderError) as caught:
+            self.encode(cast=cast, segments=[["a"], ["b"], ["c"]], duration_seconds=0.1)
+        self.assertEqual(caught.exception.code, "SEGMENT_DURATION_REQUIRED")
+
+    def test_foreground_resolves_and_composites(self):
+        bg = self.work / "bg.png"
+        fg = self.work / "fg.png"
+        Image.new("RGB", (160, 90), (10, 40, 10)).save(bg)
+        overlay = Image.new("RGBA", (160, 90), (0, 0, 0, 0))
+        overlay.paste((10, 230, 10, 255), (0, 0, 160, 10))
+        overlay.save(fg)
+        pkg = {"characters": [{"id": "a", "name": "Fixture A", "image_asset_id": "image", "image_url": "art"}],
+               "environments": [{"id": "e", "image_url": "bg", "foreground_url": "fg"}],
+               "scenes": [{"index": 1, "character_ids": ["a"], "environment_id": "e", "camera": "static"}]}
+        files = {"art": self.art, "bg": bg, "fg": fg}
+        plan = build_render_plan(pkg, resolve_path=files.get)
+        self.assertTrue(plan["ready"])
+        self.assertEqual(plan["scenes"][0]["foreground_path"], str(fg))
+        frame = render_imported_frame(plan["scenes"][0], width=160, height=90)
+        self.assertEqual(frame.getpixel((15, 5)), (10, 230, 10))
+        fg.unlink()
+        self.assertFalse(build_render_plan(pkg, resolve_path=files.get)["ready"])
+
+    def test_partial_rig_preserves_original_and_actor_travels(self):
+        piece = self.work / "part.png"
+        Image.new("RGBA", (12, 16), (0, 200, 0, 255)).save(piece)
+        cast = [{**self.cast[0], "rig": {"parts": [{"name": "right_arm", "resolved": True,
+                                                       "image_path": str(piece), "pivot_x": 0.65, "pivot_y": 0.35}]}}]
+        scene = {**self.scene, "cast": cast, "movement": {"actors": {"a": {"gesture": "walk", "start_x": -0.12, "end_x": 0.12}}}}
+        first = render_imported_frame(scene, width=320, height=180, frame_index=0, scene_progress=0)
+        last = render_imported_frame(scene, width=320, height=180, frame_index=12, scene_progress=1)
+        def red_x(frame):
+            coords = [(x, y) for y in range(frame.height) for x in range(frame.width)
+                      if (lambda rgb: rgb[0] > 160 and rgb[1] < 60 and rgb[2] < 60)(frame.getpixel((x, y)))]
+            self.assertGreater(len(coords), 200)
+            return sum(x for x, _ in coords) / len(coords)
+        self.assertGreater(red_x(last) - red_x(first), 40)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -609,16 +609,25 @@
   bind("movie-validation-encode", async function () {
     var projectId = requireProject();
     if (!projectId) return;
+    var button = $("movie-validation-encode");
+    if (button && button.disabled) return;
+    if (button) button.disabled = true;
     try {
       var state = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio/validation-encode", {
         method: "POST",
         body: "{}"
       });
+      if (activeProjectId() !== projectId) return;
       renderMovieStudio(state);
       var encoded = state.validation_encode || {};
       await playValidation(projectId, encoded.asset_id || (state.package && state.package.validation_asset_id));
-      showBanner("Owner validation MP4 encoded inside Creative Studio. Release STOP stays active.", true);
-    } catch (err) { showBanner(err.message || "Validation encode failed.", false); }
+      if (activeProjectId() !== projectId) return;
+      var note = encoded.timed_dialogue_scenes ? " Audio-clock mouth activity, not phoneme-aligned lip sync." : " Visual-only; no dialogue was assigned.";
+      if (encoded.truncated) note += " Preview limited to the validation duration.";
+      showBanner("Owner validation MP4 encoded inside Creative Studio. Release STOP stays active." + note, true);
+    } catch (err) {
+      if (activeProjectId() === projectId) showBanner(err.message || "Validation encode failed.", false);
+    } finally { if (button) button.disabled = false; }
   });
   bind("movie-produce", async function () {
     var projectId = requireProject();

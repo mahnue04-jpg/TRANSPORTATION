@@ -5254,7 +5254,11 @@ class CreativeStudioService(ShortDramaMixin):
         duration = int(meta.get("duration_seconds") or 15)
         mode = str(meta.get("mode") or "cartoon")
         if str(meta.get("engine") or "") == "imported_character_library":
-            encoded_state = self.validation_encode_movie_studio(owner_id, project_id)
+            try:
+                encoded_state = self.validation_encode_movie_studio(owner_id, project_id)
+            except CreativeStudioError as exc:
+                self._finish_job(job, status="ERROR", message=exc.message, asset_ids=[binding.id])
+                return self.get_generation_job(owner_id, project_id, job_id)
             asset_id = str((encoded_state.get("validation_encode") or {}).get("asset_id") or "")
             self._finish_job(
                 job,
@@ -7054,7 +7058,7 @@ class CreativeStudioService(ShortDramaMixin):
             )
         root, prefix = _creative_media_root_and_prefix()
         root.mkdir(parents=True, exist_ok=True)
-        filename = f"{project_id}-movie-studio-validation.mp4"
+        filename = f"{project_id}-movie-studio-validation-{new_id('val')}.mp4"
         output = root / filename
         try:
             encoded = encode_imported_movie(plan, output)
@@ -7075,7 +7079,7 @@ class CreativeStudioService(ShortDramaMixin):
                 "validation_only": True,
                 "preset_substituted": False,
                 "paid_provider_charges": False,
-                **{key: encoded[key] for key in ("fps", "frame_count", "scene_count", "duration_seconds", "character_count")},
+                **{key: encoded[key] for key in ("fps", "frame_count", "scene_count", "duration_seconds", "character_count", "timed_dialogue_scenes", "audio_timing", "phoneme_aligned_lip_sync", "truncated", "planned_scene_count")},
             },
         )
         package = self._movie_package(owner_id, project_id)
