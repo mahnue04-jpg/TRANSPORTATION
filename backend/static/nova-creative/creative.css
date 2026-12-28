@@ -436,3 +436,63 @@ button.btn-primary {
   margin-top: 0.5rem;
   background: #fff;
 }
+
+
+/* Studio workspace shell; preserved production controls use existing styles. */
+:root { --bg:#f4f7f8; --ink:#17293b; --muted:#536677; --card:#fff; --line:#dce5e8; --accent:#087f73; }
+body {background:var(--bg); font-family: "Segoe UI", system-ui, sans-serif;}
+.studio-header {max-width:none; padding:1rem 2rem; background:#fff; border-bottom:1px solid var(--line); display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap;}
+.studio-header .amicor-brand-lockup {display:flex;align-items:center;gap:.75rem;}
+.studio-header .amicor-logo-full {width:112px;max-height:55px;object-fit:contain;}
+.studio-header .brand-kicker {margin:0;font-size:.7rem;letter-spacing:.11em;color:var(--accent);font-weight:700;}
+.studio-header h1 {margin:0;font-size:1.45rem;line-height:1.2;}
+.studio-nav {margin:0;gap:.65rem;font-size:.82rem;}
+.studio-main {max-width:1440px;padding:1.25rem;}
+.studio-layout {display:grid;grid-template-columns:230px minmax(0,1fr);gap:1.4rem;align-items:start;}
+.studio-sidebar {position:sticky;top:1rem;min-width:0;background:#142b3e;color:white;border-radius:16px;padding:.8rem;box-shadow:0 10px 28px #17293b14;}
+.workspace-nav {display:grid;gap:.35rem;}
+.workspace-nav a {display:flex;align-items:center;gap:.65rem;color:#d9e5eb;padding:.85rem .7rem;text-decoration:none;border-radius:9px;font-size:.94rem;font-weight:600;}
+.workspace-nav a:hover {background:#254558;color:#fff;}
+.workspace-nav a[aria-current=page] {background:#e2f5f0;color:#075e56;}
+.workspace-symbol {display:grid;place-items:center;width:2rem;height:2rem;flex:0 0 auto;border-radius:8px;background:#ffffff19;font-weight:700;font-size:1.1rem;}
+.studio-content {min-width:0;}
+.studio-content > .disclaimer {font-size:.82rem;margin:0 0 .65rem;}
+.studio-content > .card {padding:1.15rem 1.3rem;margin:.85rem 0;box-shadow:0 3px 12px #17293b08;border-radius:14px;}
+.studio-content .card h2 {font-size:1.12rem;margin:0 0 .7rem;line-height:1.35;}
+.studio-content .card p {line-height:1.5;}
+.studio-content .session-card {display:flex;gap:.75rem;align-items:center;flex-wrap:wrap;}
+.session-card > #session-meta {flex:1;min-width:200px;margin:0;}
+.session-card > form,.session-card > #staging-register-panel {flex:1 0 100%;}
+.active-workspace-project {display:flex;align-items:center;padding:.65rem .9rem;background:#e4f2ef;border-left:3px solid #087f73;border-radius:8px;margin:.75rem 0;}
+.active-workspace-project p {margin:0;font-size:.88rem;overflow-wrap:anywhere;}
+.workspace-heading {display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;margin:1.45rem 0 1rem;}
+.workspace-heading h2 {margin:0;font-size:clamp(1.6rem,2.6vw,2.2rem);letter-spacing:-.03em;scroll-margin-top:1.1rem;}
+.workspace-heading p {margin:.35rem 0 0;color:var(--muted);font-size:.95rem;}
+.workspace-project-link {text-decoration:none;color:#fff;background:#087f73;padding:.7rem .9rem;border-radius:9px;font-weight:600;font-size:.88rem;}
+.workspace-launch {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.8rem;margin:0 0 1.25rem;}
+.workspace-tile {position:relative;display:flex;flex-direction:column;gap:.5rem;min-height:120px;padding:1rem 1rem .9rem;border:1px solid var(--line);background:white;text-decoration:none;color:var(--ink);border-radius:12px;transition:border-color .2s,box-shadow .2s;}
+.workspace-tile:hover {border-color:var(--accent);box-shadow:0 4px 12px #087f731a;}
+.workspace-tile .workspace-symbol {background:#e1f4ef;color:#087f73;}
+.workspace-tile > span:not(.workspace-symbol):not(.workspace-arrow) {font-size:.83rem;color:var(--muted);padding-right:.6rem;}
+.workspace-arrow {position:absolute;top:1rem;right:1rem;color:var(--accent);}
+.workspace-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem;align-items:start;}
+.workspace-fields > .hint,.workspace-fields > label:has(textarea) {grid-column:1/-1;}
+.workspace-fields label,.presenter-job label {min-width:0;}
+.workspace-fields input,.workspace-fields select,.workspace-fields textarea,.presenter-job input,.presenter-job textarea,.presenter-job select {max-width:100%;width:100%;}
+.workspace-fields input[type=checkbox] {width:auto;}
+.studio-content input,.studio-content textarea,.studio-content select {min-width:0;background:#fff;color:var(--ink);}
+.studio-content .image-controls {display:grid;}
+.studio-content .presenter-job {display:grid;gap:.7rem;}
+.studio-content .presenter-controls {border-top:none;margin-top:0;padding-top:0;}
+.studio-content .output {min-height:0;}
+.workspace-output summary {cursor:pointer;font-weight:600;}
+.studio-content .banner {position:sticky;top:0;z-index:10;}
+.studio-content .card[hidden],.workspace-launch[hidden] {display:none!important;}
+.studio-content .list .item[data-id] {cursor:pointer;}
+.studio-content a:focus-visible,.studio-content button:focus-visible,.studio-sidebar a:focus-visible {outline:3px solid #24c2b1;outline-offset:3px;}
+@media(max-width:900px){.studio-header{padding:.85rem 1rem}.studio-main{padding:.8rem}.studio-layout{grid-template-columns:178px minmax(0,1fr);gap:.8rem}.workspace-nav a{font-size:.82rem;gap:.35rem;padding:.6rem .4rem}.workspace-launch{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:650px){.studio-layout{display:block}.studio-sidebar{position:static;padding:.55rem;margin-bottom:.9rem}.workspace-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.25rem}.workspace-nav a{padding:.5rem;min-height:44px}.workspace-symbol{width:1.65rem;height:1.65rem}.studio-content>.card{padding:.85rem}.workspace-fields{grid-template-columns:1fr}.workspace-tile{padding:.8rem;min-height:125px}.workspace-heading{margin:1rem 0}.studio-nav{font-size:.75rem}.studio-header .amicor-logo-full{width:80px}.studio-content .grid{grid-template-columns:1fr}.studio-main{padding:.65rem}}
+.scene-fields {grid-column:1/-1;min-width:0;display:grid;grid-template-columns: minmax(0,2fr) minmax(0,1fr) minmax(0,.85fr);align-items:start;gap:.7rem;border:1px solid var(--line);border-radius:10px;padding:.8rem;}
+.scene-fields legend {color:var(--accent);font-weight:650;padding:0 .3rem;}
+.scene-fields label {font-size:.85rem;}
+@media(max-width:650px){.scene-fields {grid-template-columns:1fr}}
