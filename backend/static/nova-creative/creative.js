@@ -1859,6 +1859,7 @@
   }
 
   async function ensureShortDramaProject() {
+    await refreshProjects();
     var activeRow = projectRowsCache.find(function (row) { return row.id === activeProjectId; }) || null;
     if (activeRow && activeRow.project_type === "short_drama") return activeProjectId;
     var dramaProject = projectRowsCache.find(function (row) { return row.project_type === "short_drama"; });
@@ -1878,6 +1879,8 @@
     return dramaProject.id;
   }
   async function encodeImportedValidation(button, readyMessage, failMessage, requireShortDrama) {
+    button.disabled = true;
+    try {
     if (requireShortDrama) {
       var dramaId = await ensureShortDramaProject();
       if (!dramaId) return;
@@ -1886,7 +1889,6 @@
       showBanner("Create or select a project first.", false);
       return;
     }
-    button.disabled = true;
     var projectId = activeProjectId;
     try {
       var state = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio/validation-encode", {
@@ -1903,6 +1905,7 @@
       showBanner(readyMessage, true);
     } catch (err) {
       if (activeProjectId === projectId) showBanner(err.message || failMessage, false);
+    }
     } finally {
       button.disabled = false;
     }

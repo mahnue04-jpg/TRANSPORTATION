@@ -567,7 +567,9 @@
       showBanner("Previewed one imported scene frame inside Creative Studio. No movie was encoded.", true);
     } catch (err) { showBanner(err.message || "Imported scene frame could not be previewed.", false); }
   });
+  var validationPlayToken = 0;
   function hideValidation() {
+    validationPlayToken += 1;
     var video = $("movie-validation-video");
     if (!video) return;
     if (video.src && String(video.src).indexOf("blob:") === 0) URL.revokeObjectURL(video.src);
@@ -584,6 +586,7 @@
       hideValidation();
       return;
     }
+    var playToken = ++validationPlayToken;
     var path = "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/assets/" + encodeURIComponent(assetId) + "/file";
     var shared = window.AmiCorSession || null;
     var res;
@@ -596,7 +599,7 @@
     }
     if (!res.ok) throw new Error("Validation MP4 could not be opened.");
     var blob = await res.blob();
-    if (activeProjectId() !== projectId) return;
+    if (playToken !== validationPlayToken || activeProjectId() !== projectId) return;
     if (video.src && String(video.src).indexOf("blob:") === 0) URL.revokeObjectURL(video.src);
     video.src = URL.createObjectURL(blob);
     video.hidden = false;
