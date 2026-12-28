@@ -16,6 +16,7 @@ RUN apt-get update \
     && command -v ffprobe \
     && ffmpeg -version >/dev/null \
     && ffprobe -version >/dev/null \
+    && ffmpeg -hide_banner -filters 2>&1 | grep -q "flite" \
     && command -v espeak-ng \
     && espeak-ng --voices >/dev/null \
     && espeak-ng -w /tmp/studio-voice-smoke.wav 'Nova Studio offline voice verification' \
@@ -30,3 +31,4 @@ COPY apps/nova-growth-customer-pilot/lib/prospect-policy.js /apps/nova-growth-cu
 RUN PYTHONPATH=/:/app python -c 'from moneymaker.decision_engine import qualify; from moneymaker.website_inspection import inspect_html'
 
 CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-10000}"]
+
