@@ -58,6 +58,8 @@ DATA_QUALITY = frozenset({"unknown", "good", "degraded", "stale"})
 
 HOME_TEST_CATEGORIES = frozenset({
     "urine_collection_placeholder",
+    "blood_fingerstick_collection_placeholder",
+    "provider_arranged_blood_collection_placeholder",
     "oral_swab_placeholder",
     "saliva_collection_placeholder",
     "specimen_collection_placeholder",
