@@ -129,6 +129,34 @@
     return "<ul class='list'>" + items.map(formatter).join("") + "</ul>";
   }
 
+  async function loadBusinessReview() {
+    const host = document.getElementById("view-today");
+    if (!host || host.querySelector("#business-review-card")) return;
+    const card = document.createElement("section");
+    card.id = "business-review-card";
+    card.className = "card";
+    card.innerHTML = '<h2>Business onboarding — staging review</h2><p>Fictional business scope only. No patient information, payment or activation.</p><label>Business category <select><option value="clinic">Clinic</option><option value="dental">Dental</option><option value="hospital">Hospital</option><option value="home_care">Home care</option><option value="senior_living">Senior living</option><option value="laboratory">Laboratory</option><option value="maternal_care">Maternal care</option></select></label><fieldset><legend>Pilot services</legend><label><input type="checkbox" value="receptionist"> AI Receptionist</label><label><input type="checkbox" value="appointments"> Appointments</label><label><input type="checkbox" value="recovery"> Recovery coordination</label><label><input type="checkbox" value="patient_engagement"> Patient engagement</label></fieldset><button type="button">Register review scope and load draft proposal</button><p role="status" aria-live="polite"></p>';
+    const button = card.querySelector("button");
+    const status = card.querySelector('[role="status"]');
+    let key = null, lastScope = null;
+    button.addEventListener("click", async function () {
+      const segment = card.querySelector("select").value;
+      const services = Array.from(card.querySelectorAll("input:checked"), n => n.value);
+      if (!services.length) { status.textContent = "Select at least one service."; return; }
+      const scope = JSON.stringify({segment, services});
+      if (scope !== lastScope) { key = crypto.randomUUID(); lastScope = scope; }
+      button.disabled = true;
+      try {
+        const record = await api("/api/lifesaver/v3/business/register", {method:"POST",body:JSON.stringify({request_key:key,segment,services})});
+        const proposal = await api("/api/lifesaver/v3/business/proposal/" + encodeURIComponent(record.id));
+        if (proposal.release_stop !== true || proposal.payment_enabled !== false || proposal.customer_activated !== false) throw new Error("Unsafe proposal");
+        status.textContent = "Draft proposal: " + proposal.segment + " — " + proposal.services.join(", ") + ". Proposed $" + (proposal.proposed_cents / 100).toFixed(2) + ". Not approved; no payment or activation.";
+      } catch (_) { status.textContent = "Business review unavailable. No payment was requested."; }
+      finally { button.disabled = false; }
+    });
+    host.prepend(card);
+  }
+
   async function loadUnifiedHealthPreview() {
     const host = document.getElementById("view-today");
     const card = document.createElement("section");
@@ -210,6 +238,7 @@
       "</section>"
     ].join("");
     await loadUnifiedHealthPreview();
+    await loadBusinessReview();
   }
 
   async function loadCare() {
