@@ -3,7 +3,7 @@
   var imageCache = {};
   var kindDirty = false;
   var kindProject = "";
-  var roleProject = "";
+  var roleProject = null;
 
   function resetCharacterRoleChoice() {
     var roleSelect = $("movie-character-role");
@@ -111,8 +111,9 @@
   }
 
   function libraryMatch(name) {
+    if (!movieState || roleProject !== activeProjectId()) return null;
     var wanted = normalizedName(name);
-    var characters = (movieState && movieState.package && movieState.package.characters) || [];
+    var characters = (movieState.package && movieState.package.characters) || [];
     for (var index = 0; index < characters.length; index += 1) {
       if (normalizedName(characters[index].name) === wanted) return characters[index];
     }
@@ -235,12 +236,29 @@
     }
     for (var worker = 0; worker < 4; worker += 1) loadNextImage();
     setStatus(projectId ? "Movie Studio package loaded for the active project." : "Select a project to open Movie Studio.");
+    var pendingName = $("movie-character-name");
+    if (pendingName && pendingName.value && roleSelectReady() && $("movie-character-role").dataset.touched !== "true") {
+      var loadedMatch = libraryMatch(pendingName.value);
+      if (loadedMatch) {
+        $("movie-character-role").dataset.copied = "true";
+        $("movie-character-role").value = loadedMatch.role || "main";
+      }
+    }
+  }
+
+  function roleSelectReady() {
+    return !!$("movie-character-role");
   }
 
   window.noteMovieStudioProject = function (projectId) {
     var nextProject = projectId || "";
+    if (roleProject === null) {
+      roleProject = nextProject;
+      return;
+    }
     if (nextProject === roleProject) return;
     roleProject = nextProject;
+    movieState = null;
     resetCharacterImportForm();
   };
 
