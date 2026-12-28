@@ -565,3 +565,6 @@ def get_v3_business_preview(ctx: UserContext = Depends(get_current_user_context)
     if os.environ.get("AMICOR_HEALTH_V3_REVIEW_ENABLED") != "1":
         raise HTTPException(status_code=404, detail="Review preview disabled")
     return normalize_success(data=fictional_business_preview())
+
+from .business_review_routes import router as business_review_router
+router.include_router(business_review_router)
