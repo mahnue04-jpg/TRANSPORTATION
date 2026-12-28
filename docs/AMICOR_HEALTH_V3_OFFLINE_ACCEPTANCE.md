@@ -1,0 +1,3 @@
+# V3 preliminary offline acceptance
+
+Four unittest cases passed in 0.001 seconds: composition, cross-tenant lab, duplicate slot, missing consent. Six workflow modules were manually reconstructed from connector-retrieved source with formatting and equivalent expression changes; the four committed test cases were copied. This is not byte-identical checkout validation or hosted acceptance. No historical tests rerun. No external services or patient data used. Release STOP remains active. Next: authenticated portal wiring, exact checkout validation, Enterprise adapter and clinical partner readiness. No production readiness claim.
