@@ -37,8 +37,9 @@ No paid providers, credential changes, production deployment, or automated monit
 - `backend/tests/test_nova_creative_movie_studio.py` and `backend/tests/test_nova_creative_v3_unified.py`: passed, including owner validation encode and imported movie-job binding
 - `backend/tests/test_nova_short_drama.py`: 13 passed
 - `node --test static/nova-creative/movie-studio-role.test.cjs`: 5 passed
-- Short-drama plan edits keep Movie Studio storyboard scenes on separate indexes, and incomplete JSON extra-character lines are rejected instead of being split on `|`.
+- Short-drama plan edits keep Movie Studio storyboard scenes on separate indexes. Incomplete JSON extra-character lines block the save with a visible error instead of being split on `|`.
 - `node --test static/nova-creative/creative-drama-extra.test.cjs` covers that extra-character parser.
+- Local signed-in check: after a storyboard import and drama plan edit, progress stayed `0/6 motion shots · 0/6 dialogue voices`, and drama shots stayed indexes 1-6 with the imported scene at index 7.
 - Local signed-in check encoded a 2-second owner validation MP4, played it in Movie Studio, and kept produce at HTTP 409 `RELEASE_STOP`
 - The validation MP4 is H.264 960x540 at 12 fps with AAC audio. Encode time for that 24-frame clip was 2.23 seconds.
 - Single-frame compositing succeeded again at 12 characters in 0.101 s and 600 characters in 0.684 s. Peak process RSS was about 128 MB. These stills are not Mahyen, Issa, or Yeawon.

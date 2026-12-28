@@ -1142,6 +1142,18 @@
     if (first < 0 || last <= first) return null;
     return {name: text.slice(0, first).trim(), description: text.slice(first + 1, last).trim(), voice: text.slice(last + 1).trim()};
   }
+  function dramaExtraCharacters() {
+    var extras = [];
+    String(($("drama-extra-characters") && $("drama-extra-characters").value) || "").split(/\n/).forEach(function (line) {
+      if (!String(line || "").trim()) return;
+      var row = parseDramaExtraCharacter(line);
+      if (!row || !row.name || !row.description || !row.voice) {
+        throw new Error("Each additional character line must include name, description, and voice.");
+      }
+      extras.push(row);
+    });
+    return extras;
+  }
   function refreshDrama(detail) {
     var project = detail && detail.project;
     var plan = project && project.metadata && project.metadata.short_drama;
@@ -1214,7 +1226,7 @@
             setting: $("drama-setting").value.trim(), dialogue: $("drama-dialogue").value.trim(),
             characters: [1, 2].map(function (i) {
               return {name: $("drama-name-" + i).value.trim(), description: $("drama-description-" + i).value.trim(), voice: $("drama-voice-" + i).value};
-            }).concat(String(($("drama-extra-characters") && $("drama-extra-characters").value) || "").split(/\n/).map(parseDramaExtraCharacter).filter(function (row) { return row && row.name && row.description && row.voice; }))
+            }).concat(dramaExtraCharacters())
           });
         }
         showBanner("Short drama " + action + " in progress…", true);

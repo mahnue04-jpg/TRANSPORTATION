@@ -31,3 +31,8 @@ test('drama progress counts only short-drama shots', () => {
   assert.match(source, /transition_note \|\| ""\) !== "movie_studio_import"/);
   assert.match(source, /dramaIndexes\[provider\.brief\.scene_index\]/);
 });
+
+test('an incomplete extra-character line blocks the drama save', () => {
+  assert.match(source, /Each additional character line must include name, description, and voice/);
+  assert.match(source, /dramaExtraCharacters\(\)/);
+});
