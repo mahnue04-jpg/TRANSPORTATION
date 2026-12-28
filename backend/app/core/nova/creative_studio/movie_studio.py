@@ -177,7 +177,7 @@ def _scene_from_mapping(raw: dict[str, Any], index: int) -> dict[str, Any]:
     character = _clip(raw.get("character") or raw.get("speaker") or "", MAX_NAME)
     raw_characters = raw.get("characters") or raw.get("cast") or character
     if isinstance(raw_characters, str):
-        character_names = [part.strip() for part in re.split(r"[,;/]| and ", raw_characters) if part.strip()]
+        character_names = [part.strip() for part in re.split(r"[,;/]|\s+and\s+", raw_characters, flags=re.I) if part.strip()]
     elif isinstance(raw_characters, list):
         character_names = [_clip(part, MAX_NAME) for part in raw_characters if _clip(part, MAX_NAME)]
     else:
@@ -443,11 +443,10 @@ def default_scene_assignments(scenes: list[dict[str, Any]], package: dict[str, A
         if not item.get("soundtrack_id"):
             item["soundtrack_id"] = str((soundtrack or {}).get("id") or "")
         ids = [str(value) for value in (item.get("character_ids") or []) if str(value)]
-        if not ids:
-            for name in item.get("characters") or ([item.get("character")] if item.get("character") else []):
-                match = find_named(package.get("characters") or [], str(name or ""))
-                if match and match.get("id") not in ids:
-                    ids.append(str(match.get("id")))
+        for name in item.get("characters") or ([item.get("character")] if item.get("character") else []):
+            match = find_named(package.get("characters") or [], str(name or ""))
+            if match and str(match.get("id")) not in ids:
+                ids.append(str(match.get("id")))
         if item.get("character_id") and item.get("character_id") not in ids:
             ids.insert(0, str(item.get("character_id")))
         item["character_ids"] = ids

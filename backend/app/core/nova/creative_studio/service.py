@@ -6242,6 +6242,9 @@ class CreativeStudioService(ShortDramaMixin):
         if safety["decision"] == BLOCK:
             raise CreativeStudioError("SAFETY_BLOCK", safety["message"], http_status=422)
         previous_ids = {scene.id for scene in self.store.list_scenes(project_id, owner_id)}
+        previous_project = self._project_or_404(owner_id, project_id)
+        previous_package = dict((previous_project.metadata or {}).get("movie_studio") or {})
+        previous_status = previous_project.status
         saved_scenes = []
         try:
             for raw in storyboard["scenes"]:
@@ -6279,6 +6282,16 @@ class CreativeStudioService(ShortDramaMixin):
             self.store.save_project(project)
         except Exception:
             self.store.delete_scene_ids(project_id, owner_id, {str(row.get("id") or "") for row in saved_scenes})
+            restored = self._project_or_404(owner_id, project_id)
+            metadata = dict(restored.metadata or {})
+            if previous_package:
+                metadata["movie_studio"] = previous_package
+            else:
+                metadata.pop("movie_studio", None)
+            restored.metadata = metadata
+            restored.status = previous_status
+            restored.updated_at = _now()
+            self.store.save_project(restored)
             raise
         self.store.delete_scene_ids(project_id, owner_id, previous_ids)
         state["scenes"] = saved_scenes
@@ -6313,6 +6326,7 @@ class CreativeStudioService(ShortDramaMixin):
         if package.get("scenes"):
             scenes = list(package["scenes"])
             scene_lines: dict[int, list[str]] = {}
+            scene_speakers: dict[int, list[str]] = {}
             for line in package["dialogue"]:
                 scene_index = int(line.get("scene") or 0)
                 speaker = str(line.get("character") or "").strip().casefold()
@@ -6337,9 +6351,21 @@ class CreativeStudioService(ShortDramaMixin):
                 if scene_index <= 0:
                     continue
                 scene_lines.setdefault(scene_index, []).append(str(line.get("line") or ""))
+                speaker_name = str(line.get("character") or "").strip()
+                if speaker_name:
+                    scene_speakers.setdefault(scene_index, [])
+                    if speaker_name not in scene_speakers[scene_index]:
+                        scene_speakers[scene_index].append(speaker_name)
             for scene in scenes:
                 index = int(scene.get("index") or 0)
+                if index not in scene_lines:
+                    continue
                 scene["dialogue"] = " ".join(part for part in scene_lines.get(index, []) if part).strip()
+                if not scene.get("character") and not scene.get("characters"):
+                    names = list(scene_speakers.get(index) or [])
+                    if names:
+                        scene["character"] = names[0]
+                        scene["characters"] = names
             package["scenes"] = scenes
         state = self._save_movie_package(owner_id, project_id, package)
         state["asset"] = asset.as_dict()

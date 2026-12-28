@@ -307,7 +307,9 @@
         if (box.checked) row.character_ids.push(box.getAttribute("data-scene-character") || "");
       });
       row.character_id = row.character_ids[0] || "";
-      if (row.speaker_id && row.character_ids.indexOf(row.speaker_id) < 0) row.speaker_id = row.character_id;
+      if (row.speaker_id && row.character_ids.indexOf(row.speaker_id) < 0) {
+        throw new Error("Scene " + row.index + " speaker must be one of the characters assigned to that scene.");
+      }
       scenes.push(row);
     });
     var dialogue = ((movieState && movieState.package && movieState.package.dialogue) || []).map(function (row, index) {
