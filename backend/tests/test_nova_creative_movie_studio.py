@@ -93,6 +93,12 @@ def test_storyboard_parsers_accept_json_csv_and_text():
         "board.json",
     )
     assert split_board["scenes"][0]["characters"] == ["Mara", "Jon"]
+    combined = parse_storyboard(
+        json.dumps({"scenes": [{"heading": "Dock", "character": "Mara And Jon", "duration_seconds": 6}]}).encode(),
+        "board.json",
+    )
+    assert combined["scenes"][0]["characters"] == ["Mara", "Jon"]
+    assert combined["scenes"][0]["character"] == "Mara"
 
 
 def test_script_parser_reads_named_and_fountain_dialogue():
@@ -562,3 +568,30 @@ def test_storyboard_status_failure_restores_previous_package(tmp_path, monkeypat
     monkeypatch.setattr(svc.store, "save_project", original)
     assert [scene.id for scene in svc.store.list_scenes(project_id, owner)] == before
     assert svc.movie_studio_state(owner, project_id)["package"]["storyboard"]["title"] == "First"
+    leftover = [
+        row
+        for row in svc.store.list_assets(project_id, owner)
+        if row.kind == "storyboard" and "Second" in (row.title or "")
+    ]
+    assert leftover == []
+
+
+def test_script_import_does_not_rename_a_locked_empty_cast(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    project = _project(svc, "owner-locked")
+    owner = "owner-locked"
+    project_id = project["id"]
+    svc.import_movie_storyboard(
+        owner,
+        project_id,
+        data=json.dumps({"title": "Locked", "scenes": [{"heading": "Dock", "description": "Empty cast.", "duration_seconds": 6}]}).encode(),
+        filename="locked.json",
+    )
+    svc.assign_movie_studio(owner, project_id, scenes=[{"index": 1, "character_ids": [], "speaker_id": ""}])
+    scripted = svc.import_movie_script(owner, project_id, data=b"Scene 1\nMara: The tide is late.\n", filename="locked.txt")
+    scene = scripted["package"]["scenes"][0]
+    assert scene["assignment_locked"] is True
+    assert scene["character_ids"] == []
+    assert scene.get("character") in {"", None}
+    assert scene.get("characters") in ([], None)

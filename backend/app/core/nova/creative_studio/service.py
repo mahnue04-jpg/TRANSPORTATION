@@ -6246,6 +6246,7 @@ class CreativeStudioService(ShortDramaMixin):
         previous_package = dict((previous_project.metadata or {}).get("movie_studio") or {})
         previous_status = previous_project.status
         saved_scenes = []
+        asset = None
         try:
             for raw in storyboard["scenes"]:
                 scene = CreativeScene(
@@ -6281,7 +6282,12 @@ class CreativeStudioService(ShortDramaMixin):
             project.updated_at = _now()
             self.store.save_project(project)
         except Exception:
+            session = getattr(self.store, "db", None)
+            if session is not None:
+                session.rollback()
             self.store.delete_scene_ids(project_id, owner_id, {str(row.get("id") or "") for row in saved_scenes})
+            if asset is not None:
+                self.store.delete_assets_by_ids(project_id, owner_id, {asset.id})
             restored = self._project_or_404(owner_id, project_id)
             metadata = dict(restored.metadata or {})
             if previous_package:
@@ -6361,7 +6367,7 @@ class CreativeStudioService(ShortDramaMixin):
                 if index not in scene_lines:
                     continue
                 scene["dialogue"] = " ".join(part for part in scene_lines.get(index, []) if part).strip()
-                if not scene.get("character") and not scene.get("characters"):
+                if not scene.get("assignment_locked") and not scene.get("character") and not scene.get("characters"):
                     names = list(scene_speakers.get(index) or [])
                     if names:
                         scene["character"] = names[0]

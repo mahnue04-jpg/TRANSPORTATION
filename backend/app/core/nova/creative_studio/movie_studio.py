@@ -182,7 +182,8 @@ def _scene_from_mapping(raw: dict[str, Any], index: int) -> dict[str, Any]:
         character_names = [_clip(part, MAX_NAME) for part in raw_characters if _clip(part, MAX_NAME)]
     else:
         character_names = [character] if character else []
-    if character and character not in character_names:
+    character_parts = [part.strip() for part in re.split(r"[,;/]|\s+and\s+", character, flags=re.I) if part.strip()] if character else []
+    if character and len(character_parts) == 1 and character not in character_names:
         character_names.insert(0, character)
     return {
         "index": index,

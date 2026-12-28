@@ -40,7 +40,7 @@ An active project must be selected. Existing Creative Studio sections remain on 
 
 ## Verification
 
-- Focused tests: `backend/tests/test_nova_creative_movie_studio.py` — 12 passed.
+- Focused tests: `backend/tests/test_nova_creative_movie_studio.py` — 13 passed.
 - Local signed-in review: a storyboard named Mahyen, Issa, and Yeawon on one scene. The Character Library stayed empty. Missing artwork, rigging, and voice stayed listed. Production check returned HTTP 409 with Release STOP. No substitute character and no movie were rendered.
 - Local signed-in UI: storyboard, character image, script, environment, voice, soundtrack, movement, and rigging imported; assignments saved and restored after reload.
 - Character Library preview restored after reload.
