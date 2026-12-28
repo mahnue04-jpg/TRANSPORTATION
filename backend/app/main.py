@@ -27,6 +27,9 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse, Response
 from pydantic import BaseModel, Field
 
+from app.modules.lifesaver.review_auth_runtime import activate as activate_v3_review_auth
+activate_v3_review_auth()
+
 from app.deployment.release_version import resolve_app_version
 
 # Guard against Python 3.13 Windows WMI stalls during platform.machine() at import time.
@@ -379,6 +382,8 @@ async def lifespan(app: FastAPI):
     from app.deployment.background_startup import deferred_startup_status
 
     deferred_startup_status()["scheduled"] = True
+    from app.modules.lifesaver.review_auth_runtime import run_acceptance as run_v3_hosted_acceptance
+    await run_v3_hosted_acceptance(app)
     deferred_task = asyncio.create_task(_deferred_startup_runner())
 
     yield  # ── APPLICATION RUNNING ──────────────────────────────────────────
