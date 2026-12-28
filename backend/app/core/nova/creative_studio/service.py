@@ -5034,7 +5034,7 @@ class CreativeStudioService(ShortDramaMixin):
         from app.core.nova.creative_studio.talking_cartoon import (
             TalkingCartoonError,
             build_production_scenes,
-            resolve_character,
+            resolve_cast,
         )
 
         chosen = str(mode or "cartoon").strip().lower()
@@ -5058,10 +5058,9 @@ class CreativeStudioService(ShortDramaMixin):
             )
         payload = dict(options or {})
         try:
-            primary = resolve_character(payload.get("character") or payload.get("primary_character") or "nova")
-            second = None
-            if payload.get("second_character"):
-                second = resolve_character(payload.get("second_character"), fallback="river")
+            characters = resolve_cast(payload)
+            primary = characters[0]
+            second = characters[1] if len(characters) > 1 else None
             scenes = []
             if chosen != "soundtrack":
                 scenes = build_production_scenes(
@@ -5070,6 +5069,7 @@ class CreativeStudioService(ShortDramaMixin):
                     background=str(payload.get("background") or "auto"),
                     custom_scenes=payload.get("scenes") or None,
                     second_character=second is not None,
+                    character_count=len(characters),
                 )
         except TalkingCartoonError as exc:
             raise CreativeStudioError(exc.code, exc.message, http_status=422) from exc
@@ -5105,6 +5105,8 @@ class CreativeStudioService(ShortDramaMixin):
                 "mode": chosen,
                 "character": primary,
                 "second_character": second,
+                "characters": characters,
+                "movie_soundtrack": bool(payload.get("movie_soundtrack")),
                 "background": str(payload.get("background") or "auto"),
                 "mood": str(payload.get("mood") or "bright"),
                 "genre": str(payload.get("genre") or ""),
@@ -5136,9 +5138,11 @@ class CreativeStudioService(ShortDramaMixin):
             mix_narration_with_ducked_bed,
             pad_wav_to_seconds,
             write_original_score,
+            write_movie_score,
         )
         from app.core.nova.creative_studio.talking_cartoon import (
             TalkingCartoonError,
+            CAST_ROLES,
             VOICES,
             concat_scene_wavs,
             render_talking_cartoon,
@@ -5174,9 +5178,7 @@ class CreativeStudioService(ShortDramaMixin):
             scenes = build_production_scenes(duration, mode=mode)
         primary = dict(meta.get("character") or {})
         second = meta.get("second_character")
-        characters = [primary] if primary else None
-        if second:
-            characters = [primary, dict(second)]
+        characters = list(meta.get("characters") or []) or ([primary, dict(second)] if second else [primary] if primary else None)
         root, prefix = _creative_media_root_and_prefix()
         root.mkdir(parents=True, exist_ok=True)
         script = " ".join(str(scene.get("script") or "") for scene in scenes).strip()
@@ -5188,6 +5190,7 @@ class CreativeStudioService(ShortDramaMixin):
         width, height = (720, 1280) if vertical else (1280, 720)
         narration = None
         score_meta = None
+        audio_mix_wav = None
 
         def cancelled() -> bool:
             current = next((row for row in self.store.list_jobs(project_id, owner_id) if row.id == job_id), None)
@@ -5302,7 +5305,10 @@ class CreativeStudioService(ShortDramaMixin):
                         raise TalkingCartoonError("CANCELLED", "Studio production cancelled.")
                     line = str(scene.get("script") or "").strip()
                     speaker = str(scene.get("speaker") or "primary")
-                    voice_key = (second or {}).get("voice") if speaker == "second" and second else (primary or {}).get("voice") or "jenny"
+                    cast = characters or [primary]
+                    if speaker not in CAST_ROLES[:len(cast)]:
+                        raise TalkingCartoonError("SPEAKER_INVALID", "The scene speaker must be present in the cast.")
+                    voice_key = cast[CAST_ROLES.index(speaker)].get("voice") or "jenny"
                     voice = VOICES.get(str(voice_key), VOICES["jenny"])
                     if not line:
                         silent = root / f"{owner_id}-{project_id}-{job_id}-cartoon-scene-{scene['index']}.wav"
@@ -5341,6 +5347,14 @@ class CreativeStudioService(ShortDramaMixin):
                 else:
                     narration_wav = score_wav
 
+            if mode == "movie" and meta.get("movie_soundtrack"):
+                self._progress_job(job, progress=0.4, message="Preparing original offline music under dialogue.")
+                score_meta = write_movie_score(score_wav, seconds=float(duration))
+                padded_voice = root / f"{owner_id}-{project_id}-{job_id}-movie-voice-padded.wav"
+                pad_wav_to_seconds(narration_wav, padded_voice, float(duration))
+                audio_mix_wav = root / f"{owner_id}-{project_id}-{job_id}-movie-mix.wav"
+                mix_narration_with_ducked_bed(narration_wav=padded_voice, output_wav=audio_mix_wav, bed_wav=score_wav, bed_source="original_local")
+
             if mode == "music_video" and score_meta and score_meta.get("tempo"):
                 timed_scenes = [
                     {**scene, "music_tempo": float(score_meta["tempo"])}
@@ -5358,6 +5372,7 @@ class CreativeStudioService(ShortDramaMixin):
                 output=output,
                 duration_seconds=duration,
                 narration_wav=narration_wav,
+                audio_mix_wav=audio_mix_wav,
                 width=width,
                 height=height,
                 cancel_check=cancelled,
@@ -5411,7 +5426,7 @@ class CreativeStudioService(ShortDramaMixin):
                 "preview_only": True,
                 "paid_provider_charges": False,
                 "narration": narration,
-                "original_music_generated": mode == "music_video",
+                "original_music_generated": mode == "music_video" or audio_mix_wav is not None,
             },
         )
         finished = self._finish_job(
@@ -6176,3 +6191,4 @@ def get_service(db=None) -> CreativeStudioService:
     if db is not None:
         return CreativeStudioService(get_db_store(db))
     return CreativeStudioService()
+
