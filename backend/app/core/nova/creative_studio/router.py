@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
@@ -3014,6 +3014,8 @@ async def import_movie_character_image(
     file: UploadFile = File(...),
     name: str = Form(...),
     authorized: str = Form("false"),
+    role: str = Form("main"),
+    clothing: str = Form(""),
     user: UserContext = Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
@@ -3028,6 +3030,8 @@ async def import_movie_character_image(
             filename=file.filename or "character.png",
             name=name,
             authorized=_authorized_flag(authorized),
+            role=role,
+            clothing=clothing,
         )
     except CreativeStudioError as exc:
         _raise(exc)
@@ -3167,6 +3171,7 @@ async def import_movie_movement(
 class MovieStudioAssignIn(BaseModel):
     scenes: list[dict[str, Any]] | None = None
     dialogue: list[dict[str, Any]] | None = None
+    production_kind: str | None = None
 
 
 @router.post("/projects/{project_id}/movie-studio/assign")
@@ -3184,6 +3189,7 @@ def assign_movie_studio(
             project_id,
             scenes=payload.scenes,
             dialogue=payload.dialogue,
+            production_kind=payload.production_kind,
         )
     except CreativeStudioError as exc:
         _raise(exc)
@@ -3272,6 +3278,32 @@ def movie_studio_render_plan(
     except CreativeStudioError as exc:
         _raise(exc)
         raise
+
+
+@router.post("/projects/{project_id}/movie-studio/preview-frame")
+def preview_movie_studio_frame(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Render one imported-character frame inside Creative Studio. Does not encode a movie."""
+    _require_owner(user)
+    try:
+        preview = get_service(db).preview_movie_studio_frame(user.user_id, project_id)
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+    return Response(
+        content=preview["png"],
+        media_type="image/png",
+        headers={
+            "X-Movie-Studio-Character-Count": str(preview["character_count"]),
+            "X-Movie-Studio-Drawn-Count": str(preview.get("drawn_character_count") or preview["character_count"]),
+            "X-Movie-Studio-Preset-Substituted": "false",
+            "X-Movie-Studio-Movie-Encoded": "false",
+            "X-Movie-Studio-Segmented": "true" if preview.get("segmented") else "false",
+        },
+    )
 
 
 @router.post("/projects/{project_id}/export")

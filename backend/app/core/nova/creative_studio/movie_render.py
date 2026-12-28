@@ -16,9 +16,18 @@ from typing import Any, Callable
 
 from PIL import Image, ImageDraw, ImageOps
 
-from app.core.nova.creative_studio.movie_studio import UNIFIED_JOB_CAPACITY, names_match
+from app.core.nova.creative_studio.movie_capacity import (
+    ARCHITECTURAL_CHARACTER_CEILING,
+    ROLE_BANDS,
+    ROLE_ORDER,
+    normalize_production_kind,
+    normalize_role,
+    resource_budget,
+    segment_cast,
+)
+from app.core.nova.creative_studio.movie_studio import names_match
 from app.core.nova.creative_studio.soundtrack import _ffmpeg, mix_narration_with_ducked_bed
-from app.core.nova.creative_studio.talking_cartoon import CAST_ROLES, PRESET_CHARACTERS
+from app.core.nova.creative_studio.talking_cartoon import PRESET_CHARACTERS
 
 PathResolver = Callable[[str], Path | None]
 
@@ -87,6 +96,8 @@ def character_identity(package: dict[str, Any], character: dict[str, Any], resol
     name = str(character.get("name") or "").strip()
     rig = _rig_for(package, character)
     height = _number(character.get("relative_height"), _number(rig.get("relative_height"), 1.0))
+    role = normalize_role(character.get("role") or rig.get("role") or "main")
+    clothing = str(character.get("clothing") or rig.get("clothing") or rig.get("wardrobe") or "")
     if height <= 0:
         height = 1.0
     image_url = str(character.get("image_url") or "")
@@ -102,6 +113,9 @@ def character_identity(package: dict[str, Any], character: dict[str, Any], resol
         "image_url": image_url,
         "image_path": _resolved(image_url, resolve_path),
         "relative_height": height,
+        "role": role,
+        "clothing": clothing,
+        "appearance_asset_id": str(character.get("image_asset_id") or ""),
         "rig_id": str(character.get("rig_id") or ""),
         "voice_id": str(character.get("voice_id") or ""),
         "source": "imported_character_library",
@@ -131,10 +145,11 @@ def build_render_plan(
         ids = [str(value) for value in (scene.get("character_ids") or []) if str(value)]
         if scene.get("character_id") and str(scene.get("character_id")) not in ids:
             ids.insert(0, str(scene.get("character_id")))
-        if len(ids) > UNIFIED_JOB_CAPACITY:
-            blockers.append(f"Scene {scene.get('index')} assigns more than {UNIFIED_JOB_CAPACITY} characters.")
+        budget = resource_budget(len(ids))
+        if len(ids) > ARCHITECTURAL_CHARACTER_CEILING:
+            blockers.append(f"Scene {scene.get('index')} assigns more than {ARCHITECTURAL_CHARACTER_CEILING} characters.")
         cast = []
-        for slot, character_id in enumerate(ids[:UNIFIED_JOB_CAPACITY]):
+        for slot, character_id in enumerate(ids[:ARCHITECTURAL_CHARACTER_CEILING]):
             identity = identities.get(character_id)
             if identity is None:
                 blockers.append(f"Scene {scene.get('index')} references a character that is not in the Character Library.")
@@ -145,7 +160,7 @@ def build_render_plan(
                 blockers.append(f"{identity['name']} has no imported Character Library image.")
             if resolve_path is not None and identity["image_url"] and not identity["image_path"]:
                 blockers.append(f"{identity['name']} imported image file is missing.")
-            cast.append({**identity, "role": CAST_ROLES[slot]})
+            cast.append({**identity, "slot": slot, "production_role": identity.get("role") or "main"})
         environment = _named(list(package.get("environments") or []), str(scene.get("environment_id") or ""))
         movement = _named(list(package.get("movements") or []), str(scene.get("movement_id") or ""))
         soundtrack = _named(list(package.get("soundtracks") or []), str(scene.get("soundtrack_id") or ""))
@@ -182,6 +197,11 @@ def build_render_plan(
                 "sfx_path": _resolved(str((sfx or {}).get("url") or ""), resolve_path),
                 "voice_id": str(scene.get("voice_id") or ""),
                 "preset_substituted": False,
+                "detail": budget["detail"],
+                "segments": segment_cast([row["id"] for row in cast], int(budget["safe_character_count"])),
+                "resource_budget": budget,
+                "production_kind": normalize_production_kind(package.get("production_kind")),
+                "needs_segmentation": bool(budget.get("needs_segmentation")),
             }
         )
     ready = (
@@ -192,7 +212,9 @@ def build_render_plan(
     )
     return {
         "engine": "creative_studio_v3_unified",
-        "capacity": UNIFIED_JOB_CAPACITY,
+        "capacity": ARCHITECTURAL_CHARACTER_CEILING,
+        "production_kind": normalize_production_kind(package.get("production_kind")),
+        "resource_budget": resource_budget(max((len(scene.get("cast") or []) for scene in scenes), default=0)),
         "identities": list(identities.values()),
         "scenes": scenes,
         "dialogue": list(package.get("dialogue") or []),
@@ -327,6 +349,29 @@ def _camera_crop(frame: Image.Image, camera: str, frame_index: int, width: int, 
     return wide.crop((left, top, left + width, top + height))
 
 
+def _active_cast(plan_scene: dict[str, Any], segment_index: int = 0) -> list[dict[str, Any]]:
+    cast = list(plan_scene.get("cast") or [])
+    segments = plan_scene.get("segments") if isinstance(plan_scene.get("segments"), list) else []
+    if len(segments) <= 1:
+        return cast
+    chosen = segments[max(0, min(segment_index, len(segments) - 1))]
+    allowed = {str(value) for value in chosen}
+    return [row for row in cast if str(row.get("id") or "") in allowed]
+
+
+def _role_target_height(role: str, detail: str, height: int, relative_height: float, count: int) -> int:
+    scale = {"full": 0.58, "medium": 0.42, "crowd": 0.28}[detail if detail in {"full", "medium", "crowd"} else "medium"]
+    if role == "main":
+        scale = max(scale, 0.46) + 0.08
+    elif role == "supporting":
+        scale = max(scale * 0.92, 0.34)
+    elif role in {"dancer", "performer"}:
+        scale = max(scale * 0.88, 0.30)
+    elif role in {"crowd", "background"}:
+        scale = 0.22 if count <= 50 else (0.14 if count <= 120 else 0.08)
+    return max(16, int(height * scale * relative_height))
+
+
 def render_imported_frame(
     plan_scene: dict[str, Any],
     *,
@@ -335,13 +380,14 @@ def render_imported_frame(
     frame_index: int = 0,
     viseme: str = "rest",
     blink: bool = False,
+    segment_index: int = 0,
 ) -> Image.Image:
     """Composite one frame from imported assets. Missing art fails closed."""
-    cast = list(plan_scene.get("cast") or [])
+    cast = _active_cast(plan_scene, segment_index)
     if not cast:
         raise MovieRenderError("CAST_REQUIRED", "A Movie Studio frame needs imported Character Library assets.")
-    if len(cast) > UNIFIED_JOB_CAPACITY:
-        raise MovieRenderError("CAST_INVALID", f"Use one to {UNIFIED_JOB_CAPACITY} imported characters.")
+    if len(cast) > ARCHITECTURAL_CHARACTER_CEILING:
+        raise MovieRenderError("CAST_INVALID", f"Use one to {ARCHITECTURAL_CHARACTER_CEILING} imported characters.")
     canvas = Image.new("RGBA", (width, height), (18, 22, 30, 255))
     env_path = str(plan_scene.get("environment_path") or "")
     if env_path and Path(env_path).is_file():
@@ -354,9 +400,17 @@ def render_imported_frame(
     gesture = str(movement.get("gesture") or plan_scene.get("movement_name") or "present").strip().lower()
     speaker_id = str(plan_scene.get("speaker_id") or "")
     interact = bool(plan_scene.get("interaction_enabled"))
-    base_height = int(height * 0.62)
-    columns = len(cast)
-    for index, character in enumerate(cast):
+    detail = str(plan_scene.get("detail") or resource_budget(len(cast))["detail"])
+    choreography = str(movement.get("choreography") or movement.get("dance") or "").strip().lower()
+    tempo = _number(movement.get("tempo"), 0.0)
+    production_kind = normalize_production_kind(plan_scene.get("production_kind"))
+    dance_requested = choreography in {"dance", "choreography", "synchronized"} or gesture == "dance" or production_kind == "music_video"
+    ordered = sorted(
+        enumerate(cast),
+        key=lambda item: (ROLE_ORDER.get(normalize_role(item[1].get("production_role") or item[1].get("role")), 5), item[0]),
+    )
+    prepared: list[dict[str, Any]] = []
+    for draw_index, (index, character) in enumerate(ordered):
         if character.get("substitute") or character.get("preset") or str(character.get("source") or "") != "imported_character_library":
             raise MovieRenderError("PRESET_REFUSED", "Movie Studio renders imported Character Library assets only.")
         image_path = str(character.get("image_path") or "")
@@ -365,28 +419,108 @@ def render_imported_frame(
                 "ARTWORK_MISSING",
                 f"{character.get('name') or 'Character'} has no imported image. No substitute character was drawn.",
             )
-        sprite = _open_rgba(image_path)
+        role = normalize_role(character.get("production_role") or character.get("role"))
         speaking = str(character.get("id") or "") == speaker_id or (not speaker_id and index == 0)
-        phase = frame_index / 3.5 + index * 1.7
-        sprite = _articulate(sprite, character.get("rig") or {}, gesture=gesture if speaking else "listen", phase=phase, speaking=speaking)
-        sprite = _apply_face(
-            sprite,
-            character.get("rig") or {},
-            viseme=viseme if speaking else "rest",
-            blink=blink if speaking else (frame_index + 11 * index) % 28 == 0,
-        )
-        target = int(base_height * _number(character.get("relative_height"), 1.0))
+        shared_dance = role in {"dancer", "performer"} and dance_requested
+        if shared_dance:
+            beat = tempo if tempo > 0 else 96.0
+            phase = frame_index / 12.0 * beat / 60.0 * math.tau
+        elif role in {"crowd", "background"}:
+            phase = frame_index / 5.0 + index * 0.9
+        else:
+            phase = frame_index / 3.5 + index * 1.7
+        sprite = _open_rgba(image_path)
+        articulate = detail == "full" or speaking or (detail == "medium" and role in {"main", "supporting", "dancer", "performer"})
+        if articulate:
+            motion = "wave" if shared_dance else (gesture if speaking else ("listen" if role not in {"crowd", "background"} else "present"))
+            sprite = _articulate(sprite, character.get("rig") or {}, gesture=motion, phase=phase, speaking=speaking or shared_dance)
+            sprite = _apply_face(
+                sprite,
+                character.get("rig") or {},
+                viseme=viseme if speaking else "rest",
+                blink=blink if speaking else (frame_index + 11 * index) % 28 == 0,
+            )
+        target = _role_target_height(role, detail, height, _number(character.get("relative_height"), 1.0), len(cast))
         sprite = _fit_height(sprite, target)
-        if interact and not speaking:
+        prepared.append(
+            {
+                "id": str(character.get("id") or ""),
+                "sprite": sprite,
+                "role": role,
+                "speaking": speaking,
+                "phase": phase,
+                "draw_index": draw_index,
+                "source_index": index,
+            }
+        )
+
+    speaker_x = width // 2
+    rows: dict[str, list[dict[str, Any]]] = {}
+    for item in prepared:
+        rows.setdefault(item["role"], []).append(item)
+    role_rows = sorted(rows, key=lambda role: ROLE_ORDER.get(role, 5))
+    placed: list[dict[str, Any]] = []
+    for role in role_rows:
+        members = rows[role]
+        band_top, band_bottom = ROLE_BANDS.get(role, (0.60, 0.90))
+        band_top_px = int(height * band_top)
+        band_bottom_px = int(height * band_bottom)
+        band_height = max(24, band_bottom_px - band_top_px)
+        if role in {"crowd", "background"} and len(members) > 12:
+            columns = max(1, int(math.ceil(math.sqrt(len(members) * (width / max(1.0, height))))))
+            columns = min(len(members), max(columns, 8))
+            grid_rows = max(1, math.ceil(len(members) / float(columns)))
+            fit_h = max(16, int((band_height / grid_rows) * 0.92))
+            for item in members:
+                if item["sprite"].height > fit_h:
+                    item["sprite"] = _fit_height(item["sprite"], fit_h)
+        else:
+            max_sprite_h = max(item["sprite"].height for item in members)
+            if max_sprite_h > band_height:
+                shrink = band_height / float(max_sprite_h)
+                for item in members:
+                    item["sprite"] = _fit_height(item["sprite"], max(16, int(item["sprite"].height * shrink)))
+            avg_width = max(12, int(sum(item["sprite"].width for item in members) / max(1, len(members))))
+            columns = max(1, min(len(members), max(1, (width - 16) // max(14, avg_width + 8))))
+            grid_rows = max(1, math.ceil(len(members) / float(columns)))
+        for offset, item in enumerate(members):
+            sprite = item["sprite"]
+            row = offset // columns
+            column = offset % columns
+            row_count = min(columns, len(members) - row * columns)
+            cx = int(width * ((column + 0.5) / max(1, row_count)))
+            if role in {"crowd", "background"} and not item["speaking"]:
+                cx += int(4 * math.sin(item["phase"]))
+            bob = int((8 if item["speaking"] or role in {"dancer", "performer"} else 3) * math.sin(item["phase"]))
+            if grid_rows == 1:
+                y = band_bottom_px - sprite.height + bob
+            else:
+                row_span = max(1, band_height - sprite.height)
+                y = band_top_px + int(row * (row_span / max(1, grid_rows - 1))) + bob
+            y = max(band_top_px, min(y, height - sprite.height - 2))
+            x = cx - sprite.width // 2
+            placed.append({**item, "x": x, "y": y, "cx": x + sprite.width // 2})
+            if item["speaking"]:
+                speaker_x = x + sprite.width // 2
+
+    placed.sort(key=lambda item: (ROLE_ORDER.get(item["role"], 5), item["source_index"]))
+    occupied: list[tuple[int, int, int, int]] = []
+    for item in placed:
+        sprite = item["sprite"]
+        x = int(item["x"])
+        y = int(item["y"])
+        for left, top, right, bottom in occupied:
+            overlap_x = min(x + sprite.width, right) - max(x, left)
+            overlap_y = min(y + sprite.height, bottom) - max(y, top)
+            if overlap_x > sprite.width * 0.35 and overlap_y > sprite.height * 0.35:
+                shift = max(6, overlap_x // 2)
+                x += shift if x + sprite.width // 2 >= (left + right) // 2 else -shift
+        x = max(2 - sprite.width // 3, min(x, width - sprite.width // 2))
+        if interact and not item["speaking"] and item["cx"] > speaker_x:
             sprite = ImageOps.mirror(sprite)
-        slot = (index + 0.5) / columns
-        cx = int(width * slot)
-        if interact:
-            cx += int((18 if index < columns / 2 else -18))
-        bob = int((7 if speaking else 3) * math.sin(phase))
-        x = cx - sprite.width // 2
-        y = int(height * 0.86) - sprite.height + bob
-        canvas.alpha_composite(sprite, (x, y))
+            item["sprite"] = sprite
+        _paste_rgba(canvas, sprite, x, y)
+        occupied.append((x, y, x + sprite.width, y + sprite.height))
 
     foreground = str(plan_scene.get("foreground_path") or "")
     if foreground and Path(foreground).is_file():

@@ -121,12 +121,14 @@
     var gate = $("movie-production-gate");
     if (!library || !dialogue || !board || !missing) return;
 
+    var kindSelect = $("movie-production-kind");
+    if (kindSelect && document.activeElement !== kindSelect) kindSelect.value = pack.production_kind || "";
     var characters = pack.characters || [];
     library.innerHTML = characters.length ? characters.map(function (row) {
       var artwork = row.image_asset_id ? "Artwork imported" : "Artwork missing";
       var rig = row.rig_id ? "Rigging imported" : "Rigging missing";
       var voice = row.voice_id ? "Voice imported" : "Voice missing";
-      return '<article class="movie-library-card" data-character-id="' + escapeHtml(row.id || "") + '"><h4>' + escapeHtml(row.name || "Character") + "</h4><p class=\"hint\">" + artwork + " · " + rig + " · " + voice + "</p>" + (row.image_asset_id ? '<img alt="' + escapeHtml(row.name || "Character") + ' reference" data-asset-id="' + escapeHtml(row.image_asset_id) + '" />' : "<p class=\"hint\">No reference image is registered for this character.</p>") + "</article>";
+      return '<article class="movie-library-card" data-character-id="' + escapeHtml(row.id || "") + '"><h4>' + escapeHtml(row.name || "Character") + "</h4><p class=\"hint\">" + escapeHtml(row.role || "main") + " · " + artwork + " · " + rig + " · " + voice + (row.clothing ? " · " + escapeHtml(row.clothing) : "") + "</p>" + (row.image_asset_id ? '<img alt="' + escapeHtml(row.name || "Character") + ' reference" data-asset-id="' + escapeHtml(row.image_asset_id) + '" />' : "<p class=\"hint\">No reference image is registered for this character.</p>") + "</article>";
     }).join("") : '<p class="hint">Character Library is empty. Import a named reference image. No substitute character is created.</p>';
 
     var dialogueRows = pack.dialogue || [];
@@ -167,7 +169,10 @@
       if (plan.preset_substituted) {
         planEl.textContent = "Renderer binding refused a preset substitution.";
       } else if (bound.length) {
-        planEl.textContent = "Renderer plan bound imported identities: " + bound.join(", ") + ". No preset character was substituted. Render stays closed.";
+        var budget = plan.resource_budget || {};
+        var detail = budget.detail ? (" Detail " + budget.detail + ".") : "";
+        var safe = budget.safe_character_count ? (" Resource budget on this machine allows up to " + budget.safe_character_count + " characters at that detail.") : "";
+        planEl.textContent = "Renderer plan bound imported identities: " + bound.join(", ") + ". No preset character was substituted." + detail + safe + " Render stays closed.";
       } else {
         planEl.textContent = "Renderer binding waits for imported Character Library images. Preset characters are not used as substitutes.";
       }
@@ -251,6 +256,8 @@
       }
       await importFile("/movie-studio/characters/image", fileOf("movie-character-file"), {
         name: ($("movie-character-name") && $("movie-character-name").value) || "",
+        role: ($("movie-character-role") && $("movie-character-role").value) || "main",
+        clothing: ($("movie-character-clothing") && $("movie-character-clothing").value) || "",
         authorized: "true"
       });
       showBanner("Character reference image registered in the Character Library.", true);
@@ -351,7 +358,11 @@
         character_id: select ? select.value : (row.character_id || "")
       };
     });
-    return { scenes: scenes, dialogue: dialogue };
+    return {
+      scenes: scenes,
+      dialogue: dialogue,
+      production_kind: ($("movie-production-kind") && $("movie-production-kind").value) || ""
+    };
   }
 
   bind("movie-save-assignments", async function () {
@@ -397,6 +408,41 @@
       renderMovieStudio(movieState || { package: {}, render_plan: plan, missing_assets: [] });
       showBanner(plan.ready ? "Imported Character Library assets are bound to the renderer. No movie was rendered." : "Renderer binding is incomplete. Missing imported assets stay listed.", !!plan.ready);
     } catch (err) { showBanner(err.message || "Renderer binding failed.", false); }
+  });
+  bind("movie-preview-frame", async function () {
+    var projectId = requireProject();
+    if (!projectId) return;
+    try {
+      var shared = window.AmiCorSession || null;
+      var res;
+      if (shared && typeof shared.authFetch === "function") {
+        res = await shared.authFetch("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio/preview-frame", { method: "POST" });
+      } else {
+        var headers = {};
+        if (token()) headers.Authorization = "Bearer " + token();
+        res = await fetch("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio/preview-frame", { method: "POST", headers: headers });
+      }
+      if (!res.ok) {
+        var body = null;
+        try { body = await res.json(); } catch (err) { body = null; }
+        var detail = body && (body.detail || body.message);
+        if (detail && typeof detail === "object") detail = detail.message || JSON.stringify(detail);
+        throw new Error(detail || "Imported scene frame could not be previewed.");
+      }
+      var blob = await res.blob();
+      var preview = $("movie-frame-preview");
+      if (preview) {
+        var dataUrl = await new Promise(function (resolve, reject) {
+          var reader = new FileReader();
+          reader.onload = function () { resolve(String(reader.result || "")); };
+          reader.onerror = function () { reject(new Error("Imported scene frame could not be read.")); };
+          reader.readAsDataURL(blob);
+        });
+        preview.src = dataUrl;
+        preview.hidden = false;
+      }
+      showBanner("Previewed one imported scene frame inside Creative Studio. No movie was encoded.", true);
+    } catch (err) { showBanner(err.message || "Imported scene frame could not be previewed.", false); }
   });
   bind("movie-produce", async function () {
     var projectId = requireProject();

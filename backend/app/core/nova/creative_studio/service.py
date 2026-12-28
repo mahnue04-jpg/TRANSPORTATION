@@ -6270,6 +6270,34 @@ class CreativeStudioService(ShortDramaMixin):
         current = package if package is not None else self._movie_package(owner_id, project_id)
         return build_render_plan(current, resolve_path=_resolve_creative_media_url)
 
+    def preview_movie_studio_frame(self, owner_id: str, project_id: str, *, scene_index: int = 1) -> dict[str, Any]:
+        from io import BytesIO
+
+        from app.core.nova.creative_studio.movie_render import MovieRenderError, render_imported_frame
+
+        plan = self.movie_studio_render_plan(owner_id, project_id)
+        scene = next((row for row in plan.get("scenes") or [] if int(row.get("index") or 0) == int(scene_index)), None)
+        if scene is None:
+            raise CreativeStudioError("SCENE_REQUIRED", "Import and assign a storyboard scene before previewing a frame.", http_status=422)
+        try:
+            frame = render_imported_frame(scene, width=960, height=540, frame_index=4, viseme="open", segment_index=0)
+        except MovieRenderError as exc:
+            raise CreativeStudioError(exc.code, exc.message, http_status=422) from exc
+        buffer = BytesIO()
+        frame.save(buffer, format="PNG")
+        return {
+            "scene_index": scene_index,
+            "character_count": len(scene.get("cast") or []),
+            "drawn_character_count": len((scene.get("segments") or [[]])[0] or scene.get("cast") or []),
+            "character_names": list(scene.get("character_names") or []),
+            "preset_substituted": False,
+            "render_started": False,
+            "movie_encoded": False,
+            "segmented": bool(scene.get("needs_segmentation")),
+            "png": buffer.getvalue(),
+            "resource_budget": scene.get("resource_budget") or plan.get("resource_budget"),
+        }
+
     def import_movie_storyboard(self, owner_id: str, project_id: str, *, data: bytes, filename: str) -> dict[str, Any]:
         from app.core.nova.creative_studio.movie_studio import parse_storyboard
         from app.core.nova.creative_studio.safety import BLOCK, screen_creative_text
@@ -6509,7 +6537,10 @@ class CreativeStudioService(ShortDramaMixin):
         filename: str,
         name: str,
         authorized: bool,
+        role: str = "main",
+        clothing: str = "",
     ) -> dict[str, Any]:
+        from app.core.nova.creative_studio.movie_capacity import normalize_role
         from app.core.nova.creative_studio.movie_studio import IMAGE_FORMATS, MAX_IMAGE_BYTES, clean_name, find_named
 
         self._project_or_404(owner_id, project_id)
@@ -6564,6 +6595,8 @@ class CreativeStudioService(ShortDramaMixin):
                 "image_url": url,
                 "rig_id": "",
                 "voice_id": "",
+                "role": normalize_role(role),
+                "clothing": str(clothing or "").strip()[:80],
                 "source": "imported_reference_image",
                 "substitute": False,
             }
@@ -6571,6 +6604,9 @@ class CreativeStudioService(ShortDramaMixin):
         else:
             existing["image_asset_id"] = image_asset.id
             existing["image_url"] = url
+            existing["role"] = normalize_role(role or existing.get("role") or "main")
+            if clothing:
+                existing["clothing"] = str(clothing).strip()[:80]
             existing["substitute"] = False
         package["characters"] = characters
         library_asset = self._save_text_asset(
@@ -6793,6 +6829,12 @@ class CreativeStudioService(ShortDramaMixin):
                     character["relative_height"] = float(payload.get("relative_height") or character.get("relative_height") or 1.0)
                 except (TypeError, ValueError):
                     character["relative_height"] = 1.0
+                if payload.get("clothing") or payload.get("wardrobe"):
+                    character["clothing"] = str(payload.get("clothing") or payload.get("wardrobe") or "")
+                if payload.get("role"):
+                    from app.core.nova.creative_studio.movie_capacity import normalize_role
+
+                    character["role"] = normalize_role(payload.get("role"))
             package["characters"] = characters
         state = self._save_movie_package(owner_id, project_id, package)
         state[kind] = row
@@ -6806,8 +6848,13 @@ class CreativeStudioService(ShortDramaMixin):
         *,
         scenes: list[dict[str, Any]] | None = None,
         dialogue: list[dict[str, Any]] | None = None,
+        production_kind: str | None = None,
     ) -> dict[str, Any]:
+        from app.core.nova.creative_studio.movie_capacity import normalize_production_kind
+
         package = self._movie_package(owner_id, project_id)
+        if production_kind is not None:
+            package["production_kind"] = normalize_production_kind(production_kind)
         characters = {str(row.get("id") or ""): row for row in package.get("characters") or []}
         environments = {str(row.get("id") or ""): row for row in package.get("environments") or []}
         movements = {str(row.get("id") or ""): row for row in package.get("movements") or []}
@@ -6854,8 +6901,14 @@ class CreativeStudioService(ShortDramaMixin):
                             raise CreativeStudioError("INVALID_INPUT", f"Scene {index} character is not an imported production asset.", http_status=422)
                         if character_id and character_id not in ids:
                             ids.append(character_id)
-                    if len(ids) > 6:
-                        raise CreativeStudioError("INVALID_INPUT", f"Scene {index} can assign at most six characters.", http_status=422)
+                    from app.core.nova.creative_studio.movie_capacity import ARCHITECTURAL_CHARACTER_CEILING
+
+                    if len(ids) > ARCHITECTURAL_CHARACTER_CEILING:
+                        raise CreativeStudioError(
+                            "INVALID_INPUT",
+                            f"Scene {index} can assign at most {ARCHITECTURAL_CHARACTER_CEILING} characters.",
+                            http_status=422,
+                        )
                     item["character_ids"] = ids
                     item["character_id"] = ids[0] if ids else ""
                     item["characters"] = [str((characters.get(character_id) or {}).get("name") or "") for character_id in ids]

@@ -1,4 +1,4 @@
-"""Unified Movie Studio binding to the six-character V3 renderer."""
+"""Unified Movie Studio binding to the imported-character V3 renderer."""
 
 from __future__ import annotations
 
@@ -44,8 +44,8 @@ def _project(svc: CreativeStudioService, owner: str) -> str:
 
 
 def test_unified_capacity_is_six_and_release_stop_stays_active():
-    assert UNIFIED_JOB_CAPACITY == 6
-    assert BRANCH_JOB_CAPACITY == 6
+    assert UNIFIED_JOB_CAPACITY >= 500
+    assert BRANCH_JOB_CAPACITY >= 500
     assert RELEASE_STOP_ACTIVE is True
     cast = resolve_cast(
         {
@@ -150,7 +150,7 @@ def test_movie_studio_binds_imported_identities_not_presets(tmp_path, monkeypatc
         ],
     )
     plan = assigned["render_plan"]
-    assert plan["capacity"] == 6
+    assert plan["capacity"] >= 500
     assert plan["preset_substituted"] is False
     assert plan["render_started"] is False
     assert plan["scenes"][0]["character_names"] == names
@@ -276,11 +276,146 @@ def test_seventh_character_assignment_is_rejected(tmp_path, monkeypatch):
             authorized=True,
         )
         ids.append(imported["character"]["id"])
-    try:
-        svc.assign_movie_studio(owner, project_id, scenes=[{"index": 1, "character_ids": ids, "speaker_id": ids[0]}])
-        raise AssertionError("seven characters must be rejected")
-    except CreativeStudioError as exc:
-        assert exc.code == "INVALID_INPUT"
+    assigned = svc.assign_movie_studio(owner, project_id, scenes=[{"index": 1, "character_ids": ids, "speaker_id": ids[0]}])
+    assert assigned["package"]["scenes"][0]["character_ids"] == ids
+    assert len(assigned["render_plan"]["scenes"][0]["cast"]) == 7
+
+
+def test_progressive_imported_scenes_render_without_presets(tmp_path, monkeypatch):
+    import time
+
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    owner = "owner-scale"
+    project_id = _project(svc, owner)
+    count = 12
+    names = [f"Library {index:02d}" for index in range(count)]
+    svc.import_movie_storyboard(
+        owner,
+        project_id,
+        data=json.dumps({"title": "Scale", "scenes": [{"heading": "Stage", "characters": names, "interaction": "The lead speaks.", "duration_seconds": 4}]}).encode(),
+        filename="scale.json",
+    )
+    ids = []
+    for index, name in enumerate(names):
+        imported = svc.import_movie_character_image(
+            owner,
+            project_id,
+            data=_png((20 + index * 8, 40, 160 - index * 4)),
+            filename=f"c{index}.png",
+            name=name,
+            authorized=True,
+            role="main" if index == 0 else ("dancer" if index < 4 else "crowd"),
+        )
+        ids.append(imported["character"]["id"])
+        assert imported["character"]["substitute"] is False
+    assigned = svc.assign_movie_studio(
+        owner,
+        project_id,
+        scenes=[{"index": 1, "character_ids": ids, "speaker_id": ids[0], "interaction": "The lead speaks."}],
+    )
+    plan = assigned["render_plan"]
+    assert len(plan["scenes"][0]["cast"]) == 12
+    assert plan["preset_substituted"] is False
+    assert all(row["source"] == "imported_character_library" for row in plan["scenes"][0]["cast"])
+    started = time.perf_counter()
+    frame = render_imported_frame(plan["scenes"][0], width=640, height=360, frame_index=3, viseme="open")
+    elapsed = time.perf_counter() - started
+    assert frame.size == (640, 360)
+    assert elapsed < 8
+    preview = svc.preview_movie_studio_frame(owner, project_id)
+    assert preview["character_count"] == 12
+    assert preview["movie_encoded"] is False
+    assert preview["png"][:8] == b"\x89PNG\r\n\x1a\n"
+    blocked = svc.produce_movie_studio(owner, project_id)
+    assert blocked["render_started"] is False
+    assert svc.store.list_jobs(project_id, owner) == []
+
+
+def test_identity_and_production_kind_persist_across_scenes(tmp_path, monkeypatch):
+    from app.core.nova.creative_studio.movie_capacity import resource_budget, segment_cast
+
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    owner = "owner-identity"
+    project_id = _project(svc, owner)
+    svc.import_movie_storyboard(
+        owner,
+        project_id,
+        data=json.dumps(
+            {
+                "title": "Identity",
+                "scenes": [
+                    {"heading": "One", "characters": ["Library Lead"], "duration_seconds": 4},
+                    {"heading": "Two", "characters": ["Library Lead"], "duration_seconds": 4},
+                ],
+            }
+        ).encode(),
+        filename="identity.json",
+    )
+    imported = svc.import_movie_character_image(
+        owner,
+        project_id,
+        data=_png((30, 80, 140)),
+        filename="lead.png",
+        name="Library Lead",
+        authorized=True,
+        role="main",
+        clothing="Blue wrap",
+    )
+    character_id = imported["character"]["id"]
+    assigned = svc.assign_movie_studio(
+        owner,
+        project_id,
+        scenes=[
+            {"index": 1, "character_ids": [character_id], "speaker_id": character_id},
+            {"index": 2, "character_ids": [character_id], "speaker_id": character_id},
+        ],
+        production_kind="african_movie",
+    )
+    reopened = svc.movie_studio_state(owner, project_id)
+    assert reopened["package"]["production_kind"] == "african_movie"
+    first = assigned["render_plan"]["scenes"][0]["cast"][0]
+    second = assigned["render_plan"]["scenes"][1]["cast"][0]
+    assert first["id"] == second["id"] == character_id
+    assert first["clothing"] == second["clothing"] == "Blue wrap"
+    assert first["image_asset_id"] == second["image_asset_id"]
+    assert first["role"] == second["role"] == "main"
+    budget = resource_budget(25, available_mb=2048)
+    assert budget["detail"] == "medium"
+    assert segment_cast([str(index) for index in range(10)], 4) == [["0", "1", "2", "3"], ["4", "5", "6", "7"], ["8", "9"]]
+
+
+def test_twenty_five_imported_characters_render_without_presets(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    owner = "owner-twenty-five"
+    project_id = _project(svc, owner)
+    names = [f"Cast {index:02d}" for index in range(25)]
+    svc.import_movie_storyboard(
+        owner,
+        project_id,
+        data=json.dumps({"title": "Twenty five", "scenes": [{"heading": "Hall", "characters": names, "duration_seconds": 4}]}).encode(),
+        filename="twenty-five.json",
+    )
+    ids = []
+    for index, name in enumerate(names):
+        imported = svc.import_movie_character_image(
+            owner,
+            project_id,
+            data=_png((40 + index, 70, 120)),
+            filename=f"c{index}.png",
+            name=name,
+            authorized=True,
+            role="supporting" if index < 5 else "crowd",
+        )
+        ids.append(imported["character"]["id"])
+    assigned = svc.assign_movie_studio(owner, project_id, scenes=[{"index": 1, "character_ids": ids, "speaker_id": ids[0]}])
+    plan = assigned["render_plan"]
+    assert len(plan["scenes"][0]["cast"]) == 25
+    assert plan["preset_substituted"] is False
+    frame = render_imported_frame(plan["scenes"][0], width=640, height=360, frame_index=2)
+    assert frame.size == (640, 360)
 
 
 def test_storyboard_import_keeps_non_movie_project_scenes(tmp_path, monkeypatch):

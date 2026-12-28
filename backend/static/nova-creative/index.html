@@ -6,7 +6,7 @@
   <title>AMICOR Creative Studio</title>
   <link rel="icon" href="/static/branding/favicon.ico" sizes="any" />
   <link rel="stylesheet" href="/static/branding/brand.css" />
-  <link rel="stylesheet" href="/static/nova-creative/creative.css?v=workspace-20261228" />
+  <link rel="stylesheet" href="/static/nova-creative/creative.css?v=workspace-scale-20261228" />
 </head>
 <body>
   <a class="skip-link" href="#studio-main">Skip to Creative Studio content</a>
@@ -285,6 +285,18 @@
       <p id="movie-studio-status" class="hint" role="status" aria-live="polite">Select a project to open Movie Studio.</p>
 
       <div class="grid">
+        <label>Production kind
+          <select id="movie-production-kind">
+            <option value="">Choose a production kind</option>
+            <option value="african_movie">African movie</option>
+            <option value="animated_cartoon">Animated cartoon</option>
+            <option value="childrens_movie">Children's movie</option>
+            <option value="music_video">Music video</option>
+            <option value="commercial">Commercial</option>
+            <option value="television_series">Television series</option>
+            <option value="full_length_movie">Full-length movie</option>
+          </select>
+        </label>
         <label>Import storyboard
           <input id="movie-storyboard-file" type="file" accept=".json,.csv,.txt,.md,application/json,text/csv,text/plain,text/markdown" />
         </label>
@@ -299,9 +311,20 @@
 
       <h3>Character Library</h3>
       <p class="hint">Each character is registered from an imported reference image and a required name. Required production cast: Mahyen, Issa, and Yeawon. A missing image stays missing. No stand-in character is created.</p>
-      <p class="hint">A scene can assign up to six Character Library entries, including Mahyen, Issa, and Yeawon together, with a speaker and an interaction note. The unified engine keeps each imported identity and relative height across scenes. Production stays closed until those imported assets are present.</p>
+      <p class="hint">A scene can assign imported Character Library entries for main, supporting, background, dancer, performer, and crowd roles. Progressive scene sizes are 12, 25, 50, 100, and 500, limited by available memory. Mahyen, Issa, and Yeawon can share a scene after their actual artwork is imported. The engine keeps each imported identity, voice, clothing note, proportion, and appearance across scenes. Production stays closed until those imported assets are present.</p>
       <div class="grid">
         <label>Character name<input id="movie-character-name" maxlength="40" /></label>
+        <label>Clothing note<input id="movie-character-clothing" maxlength="80" placeholder="Optional wardrobe note" /></label>
+        <label>Character role
+          <select id="movie-character-role">
+            <option value="main" selected>Main</option>
+            <option value="supporting">Supporting</option>
+            <option value="background">Background</option>
+            <option value="dancer">Dancer</option>
+            <option value="performer">Performer</option>
+            <option value="crowd">Crowd</option>
+          </select>
+        </label>
         <label>Character reference image
           <input id="movie-character-file" type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" />
         </label>
@@ -367,8 +390,10 @@
         <button type="button" id="movie-save-project" class="secondary">Save Movie Studio project</button>
         <button type="button" id="movie-reload-project" class="secondary">Reload Movie Studio project</button>
         <button type="button" id="movie-bind-renderer" class="secondary">Bind imported assets to renderer</button>
+        <button type="button" id="movie-preview-frame" class="secondary">Preview imported scene frame</button>
         <button type="button" id="movie-produce" class="secondary">Check production controls</button>
       </div>
+      <img id="movie-frame-preview" alt="Imported scene frame preview" hidden />
       <p id="movie-production-gate" class="hint" role="status" aria-live="polite">Release STOP is active. Production stays closed.</p>
     </section>
     <section data-workspaces="movie" class="card" aria-label="Short drama creator">
@@ -715,7 +740,7 @@
   <script src="/static/ux/sessionManager.js"></script>
   <script src="/static/nova-creative/auth-session-guard.js"></script>
   <script src="/static/nova-creative/creative.js?v=workspace-20261228"></script>
-  <script src="/static/nova-creative/movie-studio.js?v=v3-unified-20261228"></script>
+  <script src="/static/nova-creative/movie-studio.js?v=v3-scale-budget-20261228"></script>
 </body>
 </html>
 

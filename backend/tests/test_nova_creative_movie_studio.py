@@ -372,7 +372,8 @@ def test_required_cast_stays_missing_until_owner_imports_actual_art(tmp_path, mo
     assert handoff["imported_reference_images_used_by_engine"] is True
     assert handoff["preset_substitution"] is False
     assert handoff["staging_engine_capacity"] == 6
-    assert handoff["branch_job_capacity"] == 6
+    assert handoff["branch_job_capacity"] >= 500
+    assert handoff["preset_cartoon_capacity"] == 6
     assert handoff["render_started"] is False
     blocked = svc.produce_movie_studio(owner, project_id)
     assert blocked["render_started"] is False

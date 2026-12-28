@@ -2,9 +2,9 @@
 
 This module stores owner-supplied storyboards, scripts, character reference
 images, and scene assignments. It does not invent characters, start a render,
-or call a paid provider. The unified V3 engine can place up to six imported
-Character Library identities in one scene. Preset cartoon characters are not
-substitutes for those imported identities.
+or call a paid provider. The imported-character renderer is not capped at two
+or six characters. Safe simultaneous capacity depends on available memory.
+Preset cartoon characters are not substitutes for imported identities.
 """
 
 from __future__ import annotations
@@ -16,11 +16,20 @@ import re
 from pathlib import Path
 from typing import Any
 
+from app.core.nova.creative_studio.movie_capacity import (
+    ARCHITECTURAL_CHARACTER_CEILING,
+    CAPACITY_TIERS,
+    PRODUCTION_KINDS,
+    normalize_production_kind,
+)
+
 RELEASE_STOP_ACTIVE = True
 REQUIRED_PRODUCTION_CAST = ("Mahyen", "Issa", "Yeawon")
-UNIFIED_JOB_CAPACITY = 6
+
+UNIFIED_JOB_CAPACITY = ARCHITECTURAL_CHARACTER_CEILING
 BRANCH_JOB_CAPACITY = UNIFIED_JOB_CAPACITY
 STAGING_ENGINE_CAPACITY = 6
+PRESET_CARTOON_CAPACITY = 6
 ROLLBACK_STAGING_BRANCH = "amicor/creative-audio-offline-refinement"
 ROLLBACK_STAGING_COMMIT = "eeccf61812dbb29462ac4ac23b8e4308188cf7b0"
 
@@ -115,6 +124,7 @@ def empty_package() -> dict[str, Any]:
         "sfx": [],
         "rigs": [],
         "scenes": [],
+        "production_kind": "",
         "missing_assets": [],
         "release_stop": True,
         "production_allowed": False,
@@ -771,6 +781,10 @@ def animation_engine_handoff(package: dict[str, Any]) -> dict[str, Any]:
         "branch_job_capacity": BRANCH_JOB_CAPACITY,
         "staging_engine_capacity": STAGING_ENGINE_CAPACITY,
         "unified_job_capacity": UNIFIED_JOB_CAPACITY,
+        "capacity_tiers": list(CAPACITY_TIERS),
+        "production_kinds": list(PRODUCTION_KINDS),
+        "production_kind": normalize_production_kind(package.get("production_kind")),
+        "preset_cartoon_capacity": PRESET_CARTOON_CAPACITY,
         "imported_reference_images_used_by_engine": True,
         "preset_substitution": False,
         "required_cast": list(package.get("required_cast") or REQUIRED_PRODUCTION_CAST),
@@ -782,7 +796,8 @@ def animation_engine_handoff(package: dict[str, Any]) -> dict[str, Any]:
             "staging_commit": ROLLBACK_STAGING_COMMIT,
         },
         "compatibility_notes": [
-            "The unified engine starts a Movie Studio job plan with one to six imported characters.",
+            "The imported-character renderer accepts progressive scene sizes of 12, 25, 50, 100, and 500, and larger casts when available memory allows.",
+            "The existing preset talking-cartoon job remains a separate one-to-six character path.",
             "Imported Character Library images are the renderer source. Preset cartoon characters are not substituted.",
             "Mahyen, Issa, and Yeawon stay unbound until the owner imports their actual artwork.",
             "Release STOP keeps production closed. Binding a render plan does not start a movie render.",
