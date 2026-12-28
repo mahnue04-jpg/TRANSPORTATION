@@ -65,7 +65,9 @@ def voice_activity_visemes(source: Path, work: Path, *, frames: int, fps: int) -
     if peak < 70:
         raise MovieRenderError("DIALOGUE_SILENT", "The assigned dialogue does not contain audible speech activity.")
     gate = max(65.0, peak * 0.045)
-    if any(value > gate for value, _ in windows[frames:]):
+    # One extra analysis window covers a partial trailing frame. Speech that
+    # fits the declared scene duration must not fail because rounding shortened it.
+    if any(value > gate for value, _ in windows[frames + 1:]):
         raise MovieRenderError("DIALOGUE_TOO_LONG", "Assigned dialogue extends beyond the scene; increase its duration or supply the matching utterance.")
     shapes = []
     for rms, crossing in windows[:frames]:
@@ -201,7 +203,14 @@ def encode_imported_movie(
                 raise MovieRenderError("DURATION_INVALID", "Each validation scene needs a positive duration.")
             segments = scene.get("segments") if isinstance(scene.get("segments"), list) else []
             segment_count = max(1, len(segments))
-            intended_frames = max(1, int(round(seconds * fps)))
+            intended_frames = max(1, int(math.ceil(seconds * fps - 1e-9)))
+            if intended_frames < segment_count:
+                raise MovieRenderError("SEGMENT_DURATION_REQUIRED", "Increase scene duration or reduce the cast; all cast segments cannot fit within the validation limit.")
+            if remaining < segment_count:
+                if frame_index > 0:
+                    truncated = True
+                    break
+                raise MovieRenderError("SEGMENT_DURATION_REQUIRED", "Increase scene duration or reduce the cast; all cast segments cannot fit within the validation limit.")
             count = min(intended_frames, remaining)
             if count < segment_count:
                 raise MovieRenderError("SEGMENT_DURATION_REQUIRED", "Increase scene duration or reduce the cast; all cast segments cannot fit within the validation limit.")
@@ -222,7 +231,16 @@ def encode_imported_movie(
                     raise MovieRenderError("DIALOGUE_SPEAKER_REQUIRED", "Assign the dialogue recording to its speaker in the scene.")
                 if segments and len(segments) > 1 and any(speaker not in segment for segment in segments):
                     raise MovieRenderError("DIALOGUE_SEGMENT_REQUIRED", "A speaking character must remain visible throughout the timed dialogue scene.")
-                visemes = voice_activity_visemes(voice, work, frames=count, fps=fps)
+                try:
+                    visemes = voice_activity_visemes(voice, work, frames=count, fps=fps)
+                except MovieRenderError as exc:
+                    if exc.code != "DIALOGUE_TOO_LONG" or count >= intended_frames:
+                        raise
+                    voice_activity_visemes(voice, work, frames=intended_frames, fps=fps)
+                    if frame_index > 0:
+                        truncated = True
+                        break
+                    raise
                 timed_dialogue_scenes += 1
             else:
                 visemes = ["rest"] * count

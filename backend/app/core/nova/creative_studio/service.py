@@ -6468,6 +6468,26 @@ class CreativeStudioService(ShortDramaMixin):
                         item["scene"] = 0
                     remapped.append(item)
                 package["dialogue"] = place_unnumbered_dialogue(package["scenes"], remapped)
+                scene_lines: dict[int, list[str]] = {}
+                scene_speakers: dict[int, list[str]] = {}
+                for line in package["dialogue"]:
+                    scene_index = int(line.get("scene") or 0)
+                    if scene_index <= 0 or not str(line.get("line") or "").strip():
+                        continue
+                    scene_lines.setdefault(scene_index, []).append(str(line.get("line") or ""))
+                    speaker_name = str(line.get("character") or "").strip()
+                    if speaker_name and speaker_name not in scene_speakers.setdefault(scene_index, []):
+                        scene_speakers[scene_index].append(speaker_name)
+                for scene in package["scenes"]:
+                    index = int(scene.get("index") or 0)
+                    if index not in scene_lines or str(scene.get("dialogue") or "").strip():
+                        continue
+                    scene["dialogue"] = " ".join(scene_lines[index]).strip()
+                    if not scene.get("assignment_locked") and not scene.get("character") and not scene.get("characters"):
+                        names = list(scene_speakers.get(index) or [])
+                        if names:
+                            scene["character"] = names[0]
+                            scene["characters"] = names
             state = self._save_movie_package(owner_id, project_id, package)
             project = self._project_or_404(owner_id, project_id)
             if str(previous_status or "") in {"", "draft", "storyboarded"}:

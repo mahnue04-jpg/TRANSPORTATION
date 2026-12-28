@@ -516,6 +516,29 @@ def test_storyboard_import_keeps_non_movie_project_scenes(tmp_path, monkeypatch)
     assert svc.store.get_project(project_id, owner).status == "drama_planned"
 
 
+def test_storyboard_after_script_binds_mapped_dialogue_voice(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    owner = "owner-script-first"
+    project_id = _project(svc, owner)
+    svc.import_movie_script(owner, project_id, data=b"Fixture A: We start together.\n", filename="line.txt")
+    svc.import_movie_storyboard(
+        owner,
+        project_id,
+        data=json.dumps({"title": "Board", "scenes": [{"heading": "Meet", "character": "Fixture A", "duration_seconds": 1}]}).encode(),
+        filename="board.json",
+    )
+    imported = svc.import_movie_character_image(owner, project_id, data=_png((30, 90, 160)), filename="a.png", name="Fixture A", authorized=True)
+    voice = _wav(tmp_path / "fixture-a.wav", frames=12000, sample=4000)
+    svc.import_movie_audio(owner, project_id, data=voice.read_bytes(), filename="fixture-a.wav", name="Fixture A", kind="voice", authorized=True)
+    state = svc.movie_studio_state(owner, project_id)
+    scene = state["package"]["scenes"][0]
+    assert "We start together." in str(scene.get("dialogue") or "")
+    plan = state["render_plan"]
+    assert plan["scenes"][0]["dialogue_path"]
+    assert plan["scenes"][0]["speaker_id"] == imported["character"]["id"]
+
+
 def test_script_scene_numbers_follow_storyboard_source_indexes(tmp_path, monkeypatch):
     monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
     svc = _service()

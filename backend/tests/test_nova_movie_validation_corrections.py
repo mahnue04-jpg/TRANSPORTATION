@@ -99,6 +99,30 @@ class ValidationCorrections(unittest.TestCase):
         self.assertEqual(caught.exception.code, "EXPORT_EXISTS")
         self.assertEqual(output.read_bytes(), prior)
 
+    def test_fractional_duration_keeps_dialogue_that_fits_the_scene(self):
+        voice = self.voice(active_start=0.1, active_end=1.0, length=1.02)
+        shapes = voice_activity_visemes(voice, self.work, frames=12, fps=12)
+        self.assertEqual(len(shapes), 12)
+        result = self.encode(duration_seconds=1.04, dialogue="Fits the scene", dialogue_path=str(voice), voice_id="v")
+        self.assertGreaterEqual(result["frame_count"], 13)
+
+    def test_validation_cap_keeps_earlier_scenes_when_later_dialogue_cannot_finish(self):
+        voice = self.voice(active_start=0.1, active_end=0.9, length=1.0)
+        plan = {"scenes": [
+            self.scene,
+            {**self.scene, "index": 2, "duration_seconds": 1.0, "dialogue": "Later line", "dialogue_path": str(voice), "voice_id": "v"},
+        ]}
+        result = encode_imported_movie(plan, self.work / "capped.mp4", width=160, height=90, fps=12, max_seconds=1.25)
+        self.assertEqual(result["frame_count"], 12)
+        self.assertTrue(result["truncated"])
+
+    def test_speaking_cast_keeps_the_speaker_in_every_segment(self):
+        from app.core.nova.creative_studio.movie_render import _segments_for_scene
+        segments = _segments_for_scene(["a", "b", "c"], 2, "a", True)
+        self.assertTrue(segments)
+        self.assertTrue(all("a" in segment for segment in segments))
+        self.assertEqual({item for segment in segments for item in segment}, {"a", "b", "c"})
+
     def test_segmentation_cannot_extend_validation_duration(self):
         cast = [{**self.cast[0], "id": key} for key in ("a", "b", "c")]
         with self.assertRaises(MovieRenderError) as caught:

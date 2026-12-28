@@ -167,13 +167,14 @@ def build_render_plan(
         sfx = _named(list(package.get("sfx") or []), str(scene.get("sfx_id") or ""))
         speaker = identities.get(str(scene.get("speaker_id") or ""))
         voice = _named(list(package.get("voices") or []), str(scene.get("voice_id") or ""))
-        if voice is None and not scene.get("voice_id") and str(scene.get("dialogue") or "").strip():
-            voice = _named(list(package.get("voices") or []), str((speaker or {}).get("voice_id") or ""))
         dialogue_speakers = [
             str(row.get("character_id") or "")
             for row in package.get("dialogue") or []
             if str(row.get("scene") or "") == str(scene.get("index") or "") and str(row.get("line") or "").strip()
         ]
+        speaking = bool(str(scene.get("dialogue") or "").strip() or dialogue_speakers)
+        if voice is None and not scene.get("voice_id") and speaking:
+            voice = _named(list(package.get("voices") or []), str((speaker or {}).get("voice_id") or ""))
         env_url = str((environment or {}).get("image_url") or "")
         env_path = _resolved(env_url, resolve_path)
         foreground_url = str((environment or {}).get("foreground_url") or "")
@@ -220,7 +221,7 @@ def build_render_plan(
                 "dialogue_path": _resolved(str((voice or {}).get("url") or ""), resolve_path),
                 "preset_substituted": False,
                 "detail": budget["detail"],
-                "segments": segment_cast([row["id"] for row in cast], int(budget["safe_character_count"])),
+                "segments": _segments_for_scene([row["id"] for row in cast], int(budget["safe_character_count"]), str(scene.get("speaker_id") or ""), speaking),
                 "resource_budget": budget,
                 "production_kind": normalize_production_kind(package.get("production_kind")),
                 "needs_segmentation": bool(budget.get("needs_segmentation")),
@@ -374,6 +375,21 @@ def _camera_crop(frame: Image.Image, camera: str, frame_index: int, width: int, 
     left = int(max_x * travel) if move != "pan_left" else int(max_x * (1 - travel))
     top = max_y // 2
     return wide.crop((left, top, left + width, top + height))
+
+
+def _segments_for_scene(character_ids: list[str], safe_count: int, speaker_id: str, speaking: bool) -> list[list[str]]:
+    """Keep a speaking character visible in every cast segment."""
+    segments = segment_cast(character_ids, safe_count)
+    if not speaking or not speaker_id or len(segments) <= 1 or safe_count <= 0:
+        return segments
+    kept: list[list[str]] = []
+    for segment in segments:
+        if speaker_id in segment:
+            kept.append(segment)
+            continue
+        others = [character_id for character_id in segment if character_id != speaker_id]
+        kept.append([speaker_id, *others[: max(0, safe_count - 1)]])
+    return kept
 
 
 def _active_cast(plan_scene: dict[str, Any], segment_index: int = 0) -> list[dict[str, Any]]:
