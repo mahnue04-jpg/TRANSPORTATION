@@ -423,6 +423,20 @@ def test_character_reimport_keeps_saved_role_unless_role_is_sent(tmp_path, monke
     assert changed["character"]["role"] == "main"
 
 
+def test_group_fit_preserves_relative_height():
+    from PIL import Image
+
+    from app.core.nova.creative_studio.movie_render import _fit_group_height
+
+    members = [
+        {"sprite": Image.new("RGBA", (40, 100), (20, 40, 80, 255))},
+        {"sprite": Image.new("RGBA", (28, 70), (80, 40, 20, 255))},
+    ]
+    _fit_group_height(members, 50)
+    assert members[0]["sprite"].height == 50
+    assert members[1]["sprite"].height == 35
+
+
 def test_wrapped_role_rows_keep_separate_vertical_slots():
     from app.core.nova.creative_studio.movie_render import _grid_row_y
 

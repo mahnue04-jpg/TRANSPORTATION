@@ -89,6 +89,19 @@
     });
   }
 
+  function normalizedName(value) {
+    return String(value || "").split(/\s+/).filter(Boolean).join(" ").toLowerCase();
+  }
+
+  function libraryMatch(name) {
+    var wanted = normalizedName(name);
+    var characters = (movieState && movieState.package && movieState.package.characters) || [];
+    for (var index = 0; index < characters.length; index += 1) {
+      if (normalizedName(characters[index].name) === wanted) return characters[index];
+    }
+    return null;
+  }
+
   async function cachedImage(projectId, assetId) {
     var key = projectId + ":" + assetId;
     if (imageCache[key]) return imageCache[key];
@@ -277,10 +290,7 @@
         return;
       }
       var roleSelect = $("movie-character-role");
-      var typedName = String(($("movie-character-name") && $("movie-character-name").value) || "").trim().toLowerCase();
-      var known = ((movieState && movieState.package && movieState.package.characters) || []).filter(function (row) {
-        return String(row.name || "").trim().toLowerCase() === typedName;
-      })[0];
+      var known = libraryMatch(($("movie-character-name") && $("movie-character-name").value) || "");
       if (known && roleSelect && roleSelect.dataset.touched !== "true") roleSelect.value = known.role || "main";
       await importFile("/movie-studio/characters/image", fileOf("movie-character-file"), {
         name: ($("movie-character-name") && $("movie-character-name").value) || "",
@@ -514,14 +524,10 @@
   if (nameInput) {
     nameInput.addEventListener("change", function () {
       if (!roleSelect) return;
+      var match = libraryMatch(nameInput.value);
+      if (!match) return;
       roleSelect.dataset.touched = "";
-      var wanted = String(nameInput.value || "").trim().toLowerCase();
-      var characters = (movieState && movieState.package && movieState.package.characters) || [];
-      var match = null;
-      for (var index = 0; index < characters.length; index += 1) {
-        if (String(characters[index].name || "").trim().toLowerCase() === wanted) match = characters[index];
-      }
-      roleSelect.value = match ? (match.role || "main") : "main";
+      roleSelect.value = match.role || "main";
     });
   }
 })();

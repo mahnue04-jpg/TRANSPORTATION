@@ -359,6 +359,16 @@ def _active_cast(plan_scene: dict[str, Any], segment_index: int = 0) -> list[dic
     return [row for row in cast if str(row.get("id") or "") in allowed]
 
 
+def _fit_group_height(members: list[dict[str, Any]], fit_h: int) -> None:
+    """Shrink a role group together so relative heights stay intact."""
+    tallest = max((int(item["sprite"].height) for item in members), default=0)
+    if tallest <= fit_h or tallest <= 0:
+        return
+    scale = fit_h / float(tallest)
+    for item in members:
+        item["sprite"] = _fit_height(item["sprite"], max(16, int(item["sprite"].height * scale)))
+
+
 def _grid_row_y(band_top: int, band_height: int, sprite_height: int, row: int, grid_rows: int, bob: int = 0) -> int:
     """Place each wrapped row on its own vertical slot inside the role band."""
     if grid_rows <= 1:
@@ -475,6 +485,7 @@ def render_imported_frame(
         band_top_px = int(height * band_top)
         band_bottom_px = int(height * band_bottom)
         band_height = max(24, band_bottom_px - band_top_px)
+        _fit_group_height(members, band_height)
         if role in {"crowd", "background"} and len(members) > 12:
             columns = max(1, int(math.ceil(math.sqrt(len(members) * (width / max(1.0, height))))))
             columns = min(len(members), max(columns, 8))
@@ -483,12 +494,13 @@ def render_imported_frame(
             columns = max(1, min(len(members), max(1, (width - 16) // max(14, avg_width + 8))))
         grid_rows = max(1, math.ceil(len(members) / float(columns)))
         if grid_rows > 1:
-            fit_h = max(16, int((band_height / float(grid_rows)) * 0.90))
-        else:
-            fit_h = band_height
-        for item in members:
-            if item["sprite"].height > fit_h:
-                item["sprite"] = _fit_height(item["sprite"], fit_h)
+            _fit_group_height(members, max(16, int((band_height / float(grid_rows)) * 0.90)))
+            if role not in {"crowd", "background"} or len(members) <= 12:
+                avg_width = max(12, int(sum(item["sprite"].width for item in members) / max(1, len(members))))
+                columns = max(1, min(len(members), max(1, (width - 16) // max(14, avg_width + 8))))
+                grid_rows = max(1, math.ceil(len(members) / float(columns)))
+                if grid_rows > 1:
+                    _fit_group_height(members, max(16, int((band_height / float(grid_rows)) * 0.90)))
         for offset, item in enumerate(members):
             sprite = item["sprite"]
             row = offset // columns
