@@ -6,7 +6,7 @@
   <title>AMICOR Creative Studio</title>
   <link rel="icon" href="/static/branding/favicon.ico" sizes="any" />
   <link rel="stylesheet" href="/static/branding/brand.css" />
-  <link rel="stylesheet" href="/static/nova-creative/creative.css" />
+  <link rel="stylesheet" href="/static/nova-creative/creative.css?v=workspace-20261228" />
 </head>
 <body>
   <a class="skip-link" href="#studio-main">Skip to Creative Studio content</a>
@@ -31,7 +31,16 @@
   </header>
 
   <main id="studio-main" class="studio-main" tabindex="-1">
-    <p class="disclaimer">Creative Studio supports planning, scripts, storyboards, owner-enabled image generation, provider-backed true text-to-video and voice generation, plus a separate local branded image-animation fallback. Cost-bearing media providers remain owner-gated. Generated AMICOR previews use the official brand mark instead of asking the image model to recreate it. External publishing, submission, and financial execution remain OFF.</p>
+    <div class="studio-layout">
+    <aside class="studio-sidebar"><nav aria-label="Creative Studio workspaces" class="workspace-nav"><a href="#workspace-dashboard" data-workspace-link="dashboard"><span class="workspace-symbol" aria-hidden="true">⌂</span><span>Dashboard</span></a>
+<a href="#workspace-movie" data-workspace-link="movie"><span class="workspace-symbol" aria-hidden="true">▶</span><span>Movie Studio</span></a>
+<a href="#workspace-commercial" data-workspace-link="commercial"><span class="workspace-symbol" aria-hidden="true">◉</span><span>Commercial Studio</span></a>
+<a href="#workspace-music" data-workspace-link="music"><span class="workspace-symbol" aria-hidden="true">♫</span><span>Music Studio</span></a>
+<a href="#workspace-image" data-workspace-link="image"><span class="workspace-symbol" aria-hidden="true">▧</span><span>Image Studio</span></a>
+<a href="#workspace-media" data-workspace-link="media"><span class="workspace-symbol" aria-hidden="true">▤</span><span>Media Library</span></a>
+<a href="#workspace-production" data-workspace-link="production"><span class="workspace-symbol" aria-hidden="true">✓</span><span>Production Manager</span></a></nav></aside>
+    <div class="studio-content">
+    <p class="disclaimer">External publishing and financial execution remain off. Paid media requires owner approval.</p>
     <div id="staging-environment-warning" role="status" style="display:none; padding:16px; margin:12px 0; border:2px solid #976b14; border-radius:12px; background:#fff6db; color:#3f3215;">
       <strong>Creative Studio test environment</strong>
       <p>This website has its own separate test accounts. Your regular AMICOR production password will not sign you in here. Do not reset your production password or enter sensitive customer data on this test site.</p>
@@ -44,20 +53,14 @@
     </script>
     <div id="banner" class="banner hidden" role="status" aria-live="polite"></div>
 
-    <section class="card" aria-label="Approved 60-second AMICOR Nova demo">
-      <h2>Approved 60-second full-body AMICOR Nova demo</h2>
-      <p class="hint">Full-body Genova · Coral female narration · synchronized captions · live Nova product screens.</p>
-      <div class="actions"><a class="button" href="/nova/one-minute-demo">Open the 60-second full-body demo</a></div>
-    </section>
-
-    <section class="card" aria-label="Sign in">
+    <section class="card session-card" aria-label="Sign in">
       <p id="session-meta" class="hint">Sign in to use Creative Studio.</p>
       <div class="actions">
         <button type="button" id="sign-in-toggle" class="secondary">Sign in</button>
         <button type="button" id="sign-out" class="secondary hidden">Sign out</button>
       </div>
       <div id="staging-register-panel" style="display:none; margin-top:16px;">
-        <p><strong>New test account required.</strong> Use a separate test email and a NEW password, not your regular AMICOR password. Test accounts may be lost when this free staging server restarts.</p>
+        <p><strong>New test account required.</strong> Use a separate test email and a NEW password, not your regular AMICOR password. Staging test accounts are separate from production accounts.</p>
         <button type="button" id="staging-register-toggle" class="secondary">Create test account</button>
         <form id="staging-register-form" class="grid hidden" autocomplete="off">
           <label>Test email<input id="staging-register-email" type="email" required autocomplete="off" /></label>
@@ -70,165 +73,13 @@
         <label>Password<input id="login-password" type="password" autocomplete="current-password" required /></label>
         <button type="submit">Sign in</button>
       </form>
-    </section>
-
-    <section class="card path-card" aria-label="Second commercial path">
-      <p class="path-kicker">Second commercial · 15 / 30 / 60 seconds</p>
-      <h2>Presenter preview commercial</h2>
-      <p class="hint"><strong>AMICOR Creative Studio</strong> free assemble: stable Genova still plate (or illustrated preview) + free edge-tts narration + captions. This is <strong>not</strong> genuine photoreal walking or lip synthesis. Paid Kling/D-ID motion stays owner-gated and off by default. Creative Studio sales remain disabled. TEST checkout scaffolding may still show $49 — LIVE Stripe stays blocked.</p>
-      <p id="active-project-label" class="hint path-active" role="status">No project selected yet.</p>
-      <ol class="path-steps">
-        <li>Select <strong>AMICOR Second Commercial</strong> (or create a 15/30/60s project + storyboard)</li>
-        <li>Accept the voice license</li>
-        <li>Build the free presenter preview and open the owner-preview link</li>
-        <li>Do not treat preview MP4s as commercially complete genuine motion</li>
-      </ol>
-      <div class="actions wrap path-actions">
-        <button type="button" id="select-second-commercial" class="secondary">Select Second Commercial</button>
-        <button type="button" id="accept-voice-license" class="secondary">Accept voice license</button>
-        <button type="button" id="build-walking-commercial-15s" class="secondary">Build 15s preview</button>
-        <button type="button" id="build-walking-commercial-30s" class="btn-primary">Build 30s presenter preview</button>
-        <button type="button" id="build-walking-commercial-60s" class="secondary">Build 60s preview</button>
-      </div>
-      <p id="owner-preview-status" class="hint" role="status" aria-live="polite"></p>
-      <details class="studio-details">
-        <summary>Optional · 5s preview &amp; montage fallback</summary>
-        <p class="hint">PREVIEW_ONLY fallback. Presenter NOT USED. Title cards and local eSpeak narration only. This is not the 30s presenter pipeline and cannot be marked commercially complete. Put a verified first-party link in the TikTok/Instagram profile Website field. Captions are not clickable.</p>
-        <div class="actions wrap">
-          <button type="button" id="build-walking-presenter" class="secondary">Build 5s static/illustrated preview</button>
-          <button type="button" id="build-offline-montage" class="secondary">Offline 30s montage (preview only)</button>
-          <button type="button" id="prepare-nova-links" class="secondary">Prepare website CTAs</button>
-        </div>
-      </details>
-    </section>
-
-    <section class="card" aria-label="Interactive commercial player">
-      <h2>Interactive commercial player</h2>
-      <p class="hint">First-party overlays open HTTPS destinations (default getamicor.com). Burned-in MP4 text is not clickable. No auto-publish and no unauthorized checkout.</p>
-      <div id="interactive-player" class="interactive-player" aria-live="polite">
-        <div class="interactive-player-stage">
-          <video id="interactive-video" controls playsinline preload="metadata"></video>
-          <div id="interactive-overlays" class="interactive-overlays" hidden></div>
-        </div>
-        <div class="interactive-player-side">
-          <label class="consent-row"><input type="checkbox" id="conversion-consent" /> I consent to click and conversion tracking for Growth / Enterprise reporting</label>
-          <div id="interactive-qr" class="interactive-qr hint">Prepare CTAs to show a scannable destination QR.</div>
-          <div id="social-caption-pack" class="hint">Platform captions stay non-clickable; use the profile Website field.</div>
-          <div class="actions wrap">
-            <button type="button" id="load-interactive-player" class="secondary">Load newest video + CTAs</button>
-            <button type="button" id="refresh-conversion-summary" class="secondary">Conversion summary</button>
-          </div>
-          <div id="conversion-summary" class="hint"></div>
-        </div>
-      </div>
-    </section>
-
-    <section class="card" aria-label="AMICOR Studio checkout">
-      <h2>Checkout <span class="badge mode-badge">TEST</span></h2>
-      <p class="hint">Branded Stripe Checkout for the 30s commercial. Live billing stays off until you enable it. No automatic billing and no third-party vendor checkout.</p>
-      <div id="studio-pricing" class="hint">Sign in to load pricing.</div>
-      <div id="studio-orders" class="hint"></div>
-      <div class="actions wrap path-actions">
-        <button type="button" id="start-studio-checkout" class="btn-primary">Start checkout</button>
-        <button type="button" id="load-studio-pricing" class="secondary">Show price</button>
-        <button type="button" id="refresh-studio-orders" class="secondary">Refresh orders</button>
-      </div>
-      <details class="studio-details">
-        <summary>Owner · simulated payment</summary>
-        <div class="actions wrap">
-          <button type="button" id="complete-studio-test-checkout" class="secondary">Complete TEST payment (simulated)</button>
-        </div>
-      </details>
-    </section>
-
-    <details class="card studio-details readiness-panel" aria-label="Studio readiness">
-      <summary>Studio readiness <span class="badge mode-badge">TEST details</span></summary>
-      <p class="hint">Presenter preview and Stripe Checkout are in TEST mode. Live billing, paid Genova providers, and public ad publish stay OFF. Free assemble is preview-only — not genuine Kling motion.</p>
-      <div id="studio-test-readiness" class="hint">Sign in to load readiness.</div>
-    </details>
-
-    <section class="card" aria-label="Provider status">
-      <h2>Provider status</h2>
-      <div id="provider-status" class="hint">Sign in to load provider status.</div>
-      <p class="hint">Image generate / edit / restore routes exist. Live OpenAI spend stays OFF until <code>NOVA_CREATIVE_IMAGE_LIVE_ENABLED</code> + owner budget confirm. Free walking assemble does not use paid image/video providers.</p>
-    </section>
-
-    <section class="card" aria-label="Unified visual production">
-      <h2>Unified visual production</h2>
-      <p class="hint">One workflow for photorealistic or cartoon planning, character identity, storyboard scenes, narration, captions, soundtrack mix, 15/30/60 preview export, and authenticated download. Paid original stills and genuine image-to-video stay blocked until owner spend authorization. Preview files are not genuine generation.</p>
-      <form id="visual-production-form" class="grid">
-        <label>Visual style
-          <select id="visual-style">
-            <option value="photorealistic" selected>Photorealistic</option>
-            <option value="cartoon">Cartoon</option>
-          </select>
-        </label>
-        <label>Duration
-          <select id="visual-duration">
-            <option value="15" selected>15</option>
-            <option value="30">30</option>
-            <option value="60">60</option>
-          </select>
-        </label>
-        <label>Character name<input id="visual-character-name" maxlength="40" value="Genova" /></label>
-        <label>Character voice<input id="visual-character-voice" maxlength="30" value="coral" /></label>
-        <label class="wide">Character appearance
-          <textarea id="visual-character-description" rows="3" maxlength="600">Adult professional presenter, late twenties, warm confident expression, contemporary business outfit, consistent face and wardrobe.</textarea>
-        </label>
-        <div class="actions wide wrap">
-          <button type="button" id="run-visual-production">Run unified workflow</button>
-          <button type="button" id="load-visual-status" class="secondary">Load sandbox visual status</button>
-        </div>
-        <p id="visual-production-status" class="hint wide" role="status" aria-live="polite"></p>
-      </form>
-      <div id="enterprise-sandbox-status" class="hint">Enterprise sandbox status loads after sign-in.</div>
-    </section>
-
-    <section class="card" aria-label="Studio jobs and Central sync">
-      <h2>Studio jobs · Central sync</h2>
-      <p class="hint">Prepare-only Growth / Central Intelligence assignment import. Does not start paid jobs or authorize LIVE Stripe / outreach.</p>
-      <div id="job-strip" class="hint">Select a project to load jobs.</div>
-      <form id="director-import-form" class="grid">
-        <label class="wide">Growth / Central bridge package (JSON)
-          <textarea id="director-import-json" rows="4" maxlength="20000" placeholder='{"owner_approved": true, ...}'></textarea>
-        </label>
-        <div class="actions wide wrap">
-          <button type="button" id="import-growth-plan" class="secondary">Import Growth plan</button>
-          <button type="button" id="import-central-assignment" class="secondary">Import Central assignment</button>
-        </div>
-        <p id="director-import-status" class="hint wide" role="status" aria-live="polite"></p>
-      </form>
-    </section>
-
-    <section class="card" aria-label="Render preflight">
-      <h2>Render preflight (no purchase)</h2>
-      <p class="hint">Estimates credits for the active project. Nova never auto-top-ups or buys provider credit. Paid fal/Kling/D-ID/OpenAI renders stay blocked until owner budget confirmation after preflight. Local motion fallback does not call paid video providers.</p>
-      <div id="preflight-status" class="hint">Select a project, then run preflight.</div>
-      <div class="actions wrap">
-        <button type="button" id="run-preflight" class="secondary">Run preflight quote</button>
-        <button type="button" id="confirm-budget" disabled>Confirm owner budget for this quote</button>
-      </div>
-    </section>
-
-    <section class="card" aria-label="Brand profile">
-      <h2>Brand profile</h2>
-      <form id="brand-form" class="grid">
-        <label>Business name<input id="brand-name" required maxlength="200" /></label>
-        <label>Tagline<input id="brand-tagline" maxlength="200" /></label>
-        <label>Tone<input id="brand-tone" maxlength="120" /></label>
-        <label>Audience<input id="brand-audience" maxlength="200" /></label>
-        <label>Preferred CTA<input id="brand-cta" maxlength="200" /></label>
-        <label class="wide">Brand description<textarea id="brand-description" rows="3"></textarea></label>
-        <div class="actions wide">
-          <button type="button" id="load-amicor-brand-defaults" class="secondary">Load AMICOR Nova defaults</button>
-          <button type="submit">Save brand</button>
-        </div>
-      </form>
-      <div id="brand-list" class="list"></div>
-    </section>
-
-    <section class="card" aria-label="New project">
-      <h2>1. New Project</h2>
+    </section><div class="active-workspace-project">      <p id="active-project-label" class="hint path-active" role="status">No project selected yet.</p></div><div class="workspace-heading"><div><h2 id="workspace-title" tabindex="-1">Dashboard</h2><p id="workspace-description">Projects and brand profiles</p></div><a class="workspace-project-link" href="#workspace-dashboard" data-workspace-link="dashboard">New / select project</a></div><section class="workspace-launch" data-workspaces="dashboard" aria-label="Choose a workspace"><a class="workspace-tile" href="#workspace-movie" data-workspace-link="movie"><span class="workspace-symbol" aria-hidden="true">▶</span><strong>Movie Studio</strong><span>Cartoons and multi-character movies</span><span class="workspace-arrow" aria-hidden="true">→</span></a>
+<a class="workspace-tile" href="#workspace-commercial" data-workspace-link="commercial"><span class="workspace-symbol" aria-hidden="true">◉</span><strong>Commercial Studio</strong><span>Presenter videos and promotions</span><span class="workspace-arrow" aria-hidden="true">→</span></a>
+<a class="workspace-tile" href="#workspace-music" data-workspace-link="music"><span class="workspace-symbol" aria-hidden="true">♫</span><strong>Music Studio</strong><span>Soundtracks, vocals and music videos</span><span class="workspace-arrow" aria-hidden="true">→</span></a>
+<a class="workspace-tile" href="#workspace-image" data-workspace-link="image"><span class="workspace-symbol" aria-hidden="true">▧</span><strong>Image Studio</strong><span>Image generation and editing</span><span class="workspace-arrow" aria-hidden="true">→</span></a>
+<a class="workspace-tile" href="#workspace-media" data-workspace-link="media"><span class="workspace-symbol" aria-hidden="true">▤</span><strong>Media Library</strong><span>Uploaded and completed media</span><span class="workspace-arrow" aria-hidden="true">→</span></a>
+<a class="workspace-tile" href="#workspace-production" data-workspace-link="production"><span class="workspace-symbol" aria-hidden="true">✓</span><strong>Production Manager</strong><span>Readiness, jobs, export and delivery</span><span class="workspace-arrow" aria-hidden="true">→</span></a></section>    <section data-workspaces="dashboard" class="card" aria-label="New project">
+      <h2>New project</h2>
       <form id="project-form" class="grid" novalidate>
         <label>Title<input id="project-title" name="title" maxlength="200" autocomplete="off" /></label>
         <label>Type
@@ -282,35 +133,198 @@
           <button type="button" id="project-save-settings" class="secondary">Save active project settings</button>
         </div>
       </form>
-    </section>
-
-    <section class="card" aria-label="Content brief">
-      <h2>2. Content Brief</h2>
+    </section>    <section data-workspaces="dashboard" class="card" aria-label="Project history">
+      <h2>Project history</h2>
+      <div id="project-list" class="list"></div>
+    </section>    <section data-workspaces="dashboard" class="card" aria-label="Content brief">
+      <h2>Content brief</h2>
       <form id="brief-form" class="grid">
         <label class="wide">Topic<input id="brief-topic" required maxlength="300" /></label>
         <label>CTA<input id="brief-cta" maxlength="200" value="Visit getamicor.com to explore AMICOR Nova." /></label>
         <label>Style<input id="brief-style" maxlength="120" /></label>
         <button type="submit">Save brief on active project</button>
       </form>
-    </section>
+    </section>    <section data-workspaces="dashboard" class="card" aria-label="Brand profile">
+      <h2>Brand profile</h2>
+      <form id="brand-form" class="grid">
+        <label>Business name<input id="brand-name" required maxlength="200" /></label>
+        <label>Tagline<input id="brand-tagline" maxlength="200" /></label>
+        <label>Tone<input id="brand-tone" maxlength="120" /></label>
+        <label>Audience<input id="brand-audience" maxlength="200" /></label>
+        <label>Preferred CTA<input id="brand-cta" maxlength="200" /></label>
+        <label class="wide">Brand description<textarea id="brand-description" rows="3"></textarea></label>
+        <div class="actions wide">
+          <button type="button" id="load-amicor-brand-defaults" class="secondary">Load AMICOR Nova defaults</button>
+          <button type="submit">Save brand</button>
+        </div>
+      </form>
+      <div id="brand-list" class="list"></div>
+    </section>    <section class="card workspace-panel " aria-label="Cast and scenes" data-workspaces="movie">
+      <h2>Cast and scenes</h2>
+<div class="workspace-fields">          <label>Primary cartoon character
+            <select id="cartoon-character">
+              <option value="nova" selected>Nova · Jenny voice</option>
+              <option value="river">River · Guy voice</option>
+              <option value="custom">Custom character</option>
+            </select>
+          </label>
+          <label>Custom character name<input id="cartoon-custom-name" maxlength="40" placeholder="Optional custom name" /></label>
+          <label>Custom voice
+            <select id="cartoon-custom-voice">
+              <option value="jenny">Jenny</option>
+              <option value="guy">Guy</option>
+            </select>
+          </label>
+          <label>Custom shirt
+            <select id="cartoon-custom-shirt">
+              <option value="blue">Blue</option>
+              <option value="green">Green</option>
+              <option value="gold">Gold</option>
+              <option value="rose">Rose</option>
+            </select>
+          </label>
+          <label>Custom hair
+            <select id="cartoon-custom-hair">
+              <option value="dark">Dark</option>
+              <option value="black">Black</option>
+              <option value="auburn">Auburn</option>
+            </select>
+          </label>
+          <label>Custom skin
+            <select id="cartoon-custom-skin">
+              <option value="warm">Warm</option>
+              <option value="deep">Deep</option>
+              <option value="light">Light</option>
+            </select>
+          </label>
+          <label class="consent-row"><input type="checkbox" id="cartoon-second-character" /> Add a second character with its own voice</label>
+          <label>Second character
+            <select id="cartoon-second-preset">
+              <option value="river" selected>River · Guy voice</option>
+              <option value="nova">Nova · Jenny voice</option>
+            </select>
+          </label>
+          <label>Animated cast
+            <select id="cartoon-cast">
+              <option value="legacy">Existing one or two characters</option>
+              <option value="four">Four-character forest friends</option>
+              <option value="six">Six-character forest friends</option>
+            </select>
+          </label>
+          <p class="hint">Forest friends use local synthetic voices. No paid generation.</p>
+          <label>Cartoon background
+            <select id="cartoon-background">
+              <option value="auto" selected>Automatic scene backgrounds</option>
+              <option value="office">Office</option>
+              <option value="street">Street</option>
+              <option value="studio">Studio</option>
+              <option value="stage">Stage</option>
+              <option value="park">Park</option>
+              <option value="night">Night</option>
+            <option value="forest">Forest entrance</option><option value="forest_path">Forest path</option><option value="forest_bridge">Forest bridge</option><option value="forest_twilight">Forest twilight</option><option value="forest_clearing">Magical clearing</option></select>
+          </label>
+          <fieldset class="scene-fields"><legend>Scene 1</legend>
+          <label>Scene 1 line<input id="cartoon-scene-1" maxlength="220" placeholder="Leave blank to use the default talking-cartoon script" /></label>
+          <label>Scene 1 background
+            <select id="cartoon-scene-1-background"><option value="auto" selected>Use cartoon background</option><option value="office">Office</option><option value="street">Street</option><option value="studio">Studio</option><option value="stage">Stage</option><option value="park">Park</option><option value="night">Night</option><option value="forest">Forest entrance</option><option value="forest_path">Forest path</option><option value="forest_bridge">Forest bridge</option><option value="forest_twilight">Forest twilight</option><option value="forest_clearing">Magical clearing</option></select>
+          </label>
+          <label>Scene 1 speaker
+            <select id="cartoon-scene-1-speaker"><option value="primary">Primary</option><option value="second">Second</option><option value="third">Third</option><option value="fourth">Fourth</option><option value="fifth">Fifth</option><option value="sixth">Sixth</option></select>
+          </label>
+          </fieldset>
+          <fieldset class="scene-fields"><legend>Scene 2</legend>
+          <label>Scene 2 line<input id="cartoon-scene-2" maxlength="220" /></label>
+          <label>Scene 2 background
+            <select id="cartoon-scene-2-background"><option value="auto" selected>Use cartoon background</option><option value="office">Office</option><option value="street">Street</option><option value="studio">Studio</option><option value="stage">Stage</option><option value="park">Park</option><option value="night">Night</option><option value="forest">Forest entrance</option><option value="forest_path">Forest path</option><option value="forest_bridge">Forest bridge</option><option value="forest_twilight">Forest twilight</option><option value="forest_clearing">Magical clearing</option></select>
+          </label>
+          <label>Scene 2 speaker
+            <select id="cartoon-scene-2-speaker"><option value="primary">Primary</option><option value="second" selected>Second</option><option value="third">Third</option><option value="fourth">Fourth</option><option value="fifth">Fifth</option><option value="sixth">Sixth</option></select>
+          </label>
+          </fieldset>
+          <fieldset class="scene-fields"><legend>Scene 3</legend>
+          <label>Scene 3 line<input id="cartoon-scene-3" maxlength="220" /></label>
+          <label>Scene 3 background
+            <select id="cartoon-scene-3-background"><option value="auto" selected>Use cartoon background</option><option value="office">Office</option><option value="street">Street</option><option value="studio">Studio</option><option value="stage">Stage</option><option value="park">Park</option><option value="night">Night</option><option value="forest">Forest entrance</option><option value="forest_path">Forest path</option><option value="forest_bridge">Forest bridge</option><option value="forest_twilight">Forest twilight</option><option value="forest_clearing">Magical clearing</option></select>
+          </label>
+          <label>Scene 3 speaker
+            <select id="cartoon-scene-3-speaker"><option value="primary" selected>Primary</option><option value="second">Second</option><option value="third">Third</option><option value="fourth">Fourth</option><option value="fifth">Fifth</option><option value="sixth">Sixth</option></select>
+          </label>
+          </fieldset>
+          <fieldset class="scene-fields"><legend>Scene 4</legend>
+          <label>Scene 4 line<input id="cartoon-scene-4" maxlength="220" /></label>
+          <label>Scene 4 background
+            <select id="cartoon-scene-4-background"><option value="auto" selected>Use cartoon background</option><option value="office">Office</option><option value="street">Street</option><option value="studio">Studio</option><option value="stage">Stage</option><option value="park">Park</option><option value="night">Night</option><option value="forest">Forest entrance</option><option value="forest_path">Forest path</option><option value="forest_bridge">Forest bridge</option><option value="forest_twilight">Forest twilight</option><option value="forest_clearing">Magical clearing</option></select>
+          </label>
+          <label>Scene 4 speaker
+            <select id="cartoon-scene-4-speaker"><option value="primary">Primary</option><option value="second" selected>Second</option><option value="third">Third</option><option value="fourth">Fourth</option><option value="fifth">Fifth</option><option value="sixth">Sixth</option></select>
+          </label>
+          </fieldset>
+          <fieldset class="scene-fields"><legend>Scene 5</legend>
+          <label>Scene 5 line<input id="cartoon-scene-5" maxlength="220" /></label>
+          <label>Scene 5 background
+            <select id="cartoon-scene-5-background"><option value="auto">Use cartoon background</option><option value="office">Office</option><option value="street">Street</option><option value="studio">Studio</option><option value="stage">Stage</option><option value="park">Park</option><option value="night">Night</option><option value="forest">Forest entrance</option><option value="forest_path">Forest path</option><option value="forest_bridge">Forest bridge</option><option value="forest_twilight">Forest twilight</option><option value="forest_clearing">Magical clearing</option></select>
+          </label>
+          <label>Scene 5 speaker<select id="cartoon-scene-5-speaker"><option value="primary">Primary</option><option value="second">Second</option><option value="third">Third</option><option value="fourth">Fourth</option><option value="fifth" selected>Fifth</option><option value="sixth">Sixth</option></select></label>
+          </fieldset>
+          <fieldset class="scene-fields"><legend>Scene 6</legend>
+          <label>Scene 6 line<input id="cartoon-scene-6" maxlength="220" /></label>
+          <label>Scene 6 background
+            <select id="cartoon-scene-6-background"><option value="auto">Use cartoon background</option><option value="office">Office</option><option value="street">Street</option><option value="studio">Studio</option><option value="stage">Stage</option><option value="park">Park</option><option value="night">Night</option><option value="forest">Forest entrance</option><option value="forest_path">Forest path</option><option value="forest_bridge">Forest bridge</option><option value="forest_twilight">Forest twilight</option><option value="forest_clearing">Magical clearing</option></select>
+          </label>
+          <label>Scene 6 speaker<select id="cartoon-scene-6-speaker"><option value="primary">Primary</option><option value="second">Second</option><option value="third">Third</option><option value="fourth">Fourth</option><option value="fifth">Fifth</option><option value="sixth" selected>Sixth</option></select></label>
+          </fieldset>
+          <label class="consent-row"><input type="checkbox" id="cartoon-movie-soundtrack" /> Add original instrumental music under movie dialogue</label>
+</div><div class="actions wrap"><button type="button" id="start-talking-cartoon">Make talking cartoon</button><button type="button" id="start-animated-movie" class="secondary">Make animated movie</button></div>          <p class="hint">A talking cartoon uses original layered 2D art, timed mouth shapes, gestures, scene changes, and narration. Custom characters, backgrounds, and scene lines are optional. Leave the scene lines blank to keep the successful 15, 30, and 60 second default workflow. Movies, original scores, and music videos use the same local engine. None of these are photoreal image-to-video or photoreal lip sync. Talking cartoons use 15, 30, or 60 seconds. Movies, soundtracks, and music videos may also use 90 or 120 seconds. Narration and synthesized vocals stay commercially AMBER. Live microphone capture stays off.</p>
 
-    <section class="card" aria-label="Generate">
-      <h2>Generate</h2>
-      <div class="image-controls">
-        <label>Custom image prompt (optional)
-          <textarea id="custom-image-prompt" rows="3" maxlength="4000">Genova presenter v3. Photorealistic full-body, head-to-toe view of a professional young Black/African American woman in her late twenties, standing naturally in a polished contemporary business setting, confident welcoming expression, professional outfit and shoes fully visible, natural hand gestures suitable for explaining products, camera-facing three-quarter stance, realistic skin texture, soft studio lighting, enough clear space beside her for product-screen overlays, no text, no logos, no watermarks, no provider marks.</textarea>
-        </label>
-        <p class="hint">Generate Image uses this description when provided. Leave it blank to use the project’s marketing artwork prompt.</p>
-        <label>Image aspect ratio
-          <select id="image-aspect">
-            <option value="1:1">1:1 square</option>
-            <option value="4:5">4:5 portrait</option>
-            <option value="9:16" selected>9:16 vertical</option>
-            <option value="16:9">16:9 landscape</option>
-          </select>
-        </label>
-        <span class="hint">AMICOR previews use the official logo overlay.</span>
+    </section>
+    <section data-workspaces="movie" class="card" aria-label="Short drama creator">
+      <h2>Short drama creator · two-character internal testing</h2>
+      <p class="hint">Internal movie-production workflow: create a <strong>Short drama · two characters</strong> project above, save cast and dialogue, generate each motion shot, then voices and a captioned preview. Photoreal lip-sync and cross-shot character continuity still need owner review. Paid providers stay off by default — dry-run planning is free. No public publish.</p>
+      <button type="button" id="drama-sample" class="secondary">Load “The Envelope” sample</button>
+      <label>Setting<textarea id="drama-setting" rows="3" maxlength="1000"></textarea></label>
+      <div class="grid">
+<fieldset><legend>Character 1</legend><label>Name<input id="drama-name-1" maxlength="40" value="Maya" /></label><label>Appearance<textarea id="drama-description-1" maxlength="600" rows="3"></textarea></label><label>Voice<select id="drama-voice-1"><option value="nova" selected>nova</option><option value="onyx">onyx</option><option value="alloy">alloy</option><option value="ash">ash</option><option value="ballad">ballad</option><option value="coral">coral</option><option value="echo">echo</option><option value="fable">fable</option><option value="sage">sage</option><option value="shimmer">shimmer</option></select></label></fieldset>
+<fieldset><legend>Character 2</legend><label>Name<input id="drama-name-2" maxlength="40" value="Eli" /></label><label>Appearance<textarea id="drama-description-2" maxlength="600" rows="3"></textarea></label><label>Voice<select id="drama-voice-2"><option value="nova">nova</option><option value="onyx" selected>onyx</option><option value="alloy">alloy</option><option value="ash">ash</option><option value="ballad">ballad</option><option value="coral">coral</option><option value="echo">echo</option><option value="fable">fable</option><option value="sage">sage</option><option value="shimmer">shimmer</option></select></label></fieldset>
       </div>
+      <label>Dialogue · one Name: line per shot<textarea id="drama-dialogue" rows="8" maxlength="3500" placeholder="Eli: Someone told me to leave this at midnight.&#10;Maya: That envelope was supposed to disappear."></textarea></label>
+      <p id="drama-progress" class="hint" role="status">Select a Short drama project to begin.</p>
+      <div class="actions wrap">
+        <button type="button" id="drama-plan">1. Save cast &amp; dialogue</button>
+        <button type="button" id="drama-motion">2. Generate next motion shot</button>
+        <button type="button" id="drama-voices">3. Generate character voices</button>
+        <button type="button" id="drama-render">4. Render captioned preview</button>
+      </div>
+      <p class="hint">Saving the plan is free. Motion and voice generation use the configured providers and may consume credits. A failed motion request stays failed. The rendered video is a preview for review before publishing.</p>
+    </section>    <section data-workspaces="commercial" class="card path-card" aria-label="Second commercial path">
+      <p class="path-kicker">Second commercial · 15 / 30 / 60 seconds</p>
+      <h2>Presenter preview commercial</h2>
+      <p class="hint"><strong>AMICOR Creative Studio</strong> free assemble: stable Genova still plate (or illustrated preview) + free edge-tts narration + captions. This is <strong>not</strong> genuine photoreal walking or lip synthesis. Paid Kling/D-ID motion stays owner-gated and off by default. Creative Studio sales remain disabled. TEST checkout scaffolding may still show $49 — LIVE Stripe stays blocked.</p>
+
+      <ol class="path-steps">
+        <li>Select <strong>AMICOR Second Commercial</strong> (or create a 15/30/60s project + storyboard)</li>
+        <li>Accept the voice license</li>
+        <li>Build the free presenter preview and open the owner-preview link</li>
+        <li>Do not treat preview MP4s as commercially complete genuine motion</li>
+      </ol>
+      <div class="actions wrap path-actions">
+        <button type="button" id="select-second-commercial" class="secondary">Select Second Commercial</button>
+        <button type="button" id="accept-voice-license" class="secondary">Accept voice license</button>
+        <button type="button" id="build-walking-commercial-15s" class="secondary">Build 15s preview</button>
+        <button type="button" id="build-walking-commercial-30s" class="btn-primary">Build 30s presenter preview</button>
+        <button type="button" id="build-walking-commercial-60s" class="secondary">Build 60s preview</button>
+      </div>
+      <p id="owner-preview-status" class="hint" role="status" aria-live="polite"></p>
+      <details class="studio-details">
+        <summary>Optional · 5s preview &amp; montage fallback</summary>
+        <p class="hint">PREVIEW_ONLY fallback. Presenter NOT USED. Title cards and local eSpeak narration only. This is not the 30s presenter pipeline and cannot be marked commercially complete. Put a verified first-party link in the TikTok/Instagram profile Website field. Captions are not clickable.</p>
+        <div class="actions wrap">
+          <button type="button" id="build-walking-presenter" class="secondary">Build 5s static/illustrated preview</button>
+          <button type="button" id="build-offline-montage" class="secondary">Offline 30s montage (preview only)</button>
+          <button type="button" id="prepare-nova-links" class="secondary">Prepare website CTAs</button>
+        </div>
+      </details>
+    </section>    <section class="card workspace-panel " aria-label="Presenter production" data-workspaces="commercial">
+      <h2>Presenter production</h2>
       <div class="presenter-controls">
         <div class="presenter-settings">
           <label>Presenter mode
@@ -385,108 +399,54 @@
           <p id="presenter-still-status" class="hint" role="status" aria-live="polite">No still image uploaded.</p>
           <img id="presenter-still-preview" alt="Uploaded still preview" style="width:100%;max-width:360px;display:none;margin-top:8px;" />
           <video id="presenter-still-video" controls playsinline style="width:100%;max-width:360px;display:none;margin-top:8px;"></video>
-          <label>Primary cartoon character
-            <select id="cartoon-character">
-              <option value="nova" selected>Nova · Jenny voice</option>
-              <option value="river">River · Guy voice</option>
-              <option value="custom">Custom character</option>
+          <video id="presenter-job-preview" controls playsinline style="width:100%;max-width:360px;display:none;margin-top:8px;"></video>
+          <label>Background
+            <select id="presenter-job-background">
+              <option value="bright_executive_office" selected>Bright executive office</option>
             </select>
           </label>
-          <label>Custom character name<input id="cartoon-custom-name" maxlength="40" placeholder="Optional custom name" /></label>
-          <label>Custom voice
-            <select id="cartoon-custom-voice">
-              <option value="jenny">Jenny</option>
-              <option value="guy">Guy</option>
-            </select>
-          </label>
-          <label>Custom shirt
-            <select id="cartoon-custom-shirt">
-              <option value="blue">Blue</option>
-              <option value="green">Green</option>
-              <option value="gold">Gold</option>
-              <option value="rose">Rose</option>
-            </select>
-          </label>
-          <label>Custom hair
-            <select id="cartoon-custom-hair">
-              <option value="dark">Dark</option>
-              <option value="black">Black</option>
-              <option value="auburn">Auburn</option>
-            </select>
-          </label>
-          <label>Custom skin
-            <select id="cartoon-custom-skin">
-              <option value="warm">Warm</option>
-              <option value="deep">Deep</option>
-              <option value="light">Light</option>
-            </select>
-          </label>
-          <label class="consent-row"><input type="checkbox" id="cartoon-second-character" /> Add a second character with its own voice</label>
-          <label>Second character
-            <select id="cartoon-second-preset">
-              <option value="river" selected>River · Guy voice</option>
-              <option value="nova">Nova · Jenny voice</option>
-            </select>
-          </label>
-          <label>Animated cast
-            <select id="cartoon-cast">
-              <option value="legacy">Existing one or two characters</option>
-              <option value="four">Four-character forest friends</option>
-              <option value="six">Six-character forest friends</option>
-            </select>
-          </label>
-          <p class="hint">Forest friends use local synthetic voices. No paid generation.</p>
-          <label>Cartoon background
-            <select id="cartoon-background">
-              <option value="auto" selected>Automatic scene backgrounds</option>
-              <option value="office">Office</option>
-              <option value="street">Street</option>
-              <option value="studio">Studio</option>
-              <option value="stage">Stage</option>
-              <option value="park">Park</option>
-              <option value="night">Night</option>
-            <option value="forest">Forest entrance</option><option value="forest_path">Forest path</option><option value="forest_bridge">Forest bridge</option><option value="forest_twilight">Forest twilight</option><option value="forest_clearing">Magical clearing</option></select>
-          </label>
-          <label>Scene 1 line<input id="cartoon-scene-1" maxlength="220" placeholder="Leave blank to use the default talking-cartoon script" /></label>
-          <label>Scene 1 background
-            <select id="cartoon-scene-1-background"><option value="auto" selected>Use cartoon background</option><option value="office">Office</option><option value="street">Street</option><option value="studio">Studio</option><option value="stage">Stage</option><option value="park">Park</option><option value="night">Night</option><option value="forest">Forest entrance</option><option value="forest_path">Forest path</option><option value="forest_bridge">Forest bridge</option><option value="forest_twilight">Forest twilight</option><option value="forest_clearing">Magical clearing</option></select>
-          </label>
-          <label>Scene 1 speaker
-            <select id="cartoon-scene-1-speaker"><option value="primary">Primary</option><option value="second">Second</option><option value="third">Third</option><option value="fourth">Fourth</option><option value="fifth">Fifth</option><option value="sixth">Sixth</option></select>
-          </label>
-          <label>Scene 2 line<input id="cartoon-scene-2" maxlength="220" /></label>
-          <label>Scene 2 background
-            <select id="cartoon-scene-2-background"><option value="auto" selected>Use cartoon background</option><option value="office">Office</option><option value="street">Street</option><option value="studio">Studio</option><option value="stage">Stage</option><option value="park">Park</option><option value="night">Night</option><option value="forest">Forest entrance</option><option value="forest_path">Forest path</option><option value="forest_bridge">Forest bridge</option><option value="forest_twilight">Forest twilight</option><option value="forest_clearing">Magical clearing</option></select>
-          </label>
-          <label>Scene 2 speaker
-            <select id="cartoon-scene-2-speaker"><option value="primary">Primary</option><option value="second" selected>Second</option><option value="third">Third</option><option value="fourth">Fourth</option><option value="fifth">Fifth</option><option value="sixth">Sixth</option></select>
-          </label>
-          <label>Scene 3 line<input id="cartoon-scene-3" maxlength="220" /></label>
-          <label>Scene 3 background
-            <select id="cartoon-scene-3-background"><option value="auto" selected>Use cartoon background</option><option value="office">Office</option><option value="street">Street</option><option value="studio">Studio</option><option value="stage">Stage</option><option value="park">Park</option><option value="night">Night</option><option value="forest">Forest entrance</option><option value="forest_path">Forest path</option><option value="forest_bridge">Forest bridge</option><option value="forest_twilight">Forest twilight</option><option value="forest_clearing">Magical clearing</option></select>
-          </label>
-          <label>Scene 3 speaker
-            <select id="cartoon-scene-3-speaker"><option value="primary" selected>Primary</option><option value="second">Second</option><option value="third">Third</option><option value="fourth">Fourth</option><option value="fifth">Fifth</option><option value="sixth">Sixth</option></select>
-          </label>
-          <label>Scene 4 line<input id="cartoon-scene-4" maxlength="220" /></label>
-          <label>Scene 4 background
-            <select id="cartoon-scene-4-background"><option value="auto" selected>Use cartoon background</option><option value="office">Office</option><option value="street">Street</option><option value="studio">Studio</option><option value="stage">Stage</option><option value="park">Park</option><option value="night">Night</option><option value="forest">Forest entrance</option><option value="forest_path">Forest path</option><option value="forest_bridge">Forest bridge</option><option value="forest_twilight">Forest twilight</option><option value="forest_clearing">Magical clearing</option></select>
-          </label>
-          <label>Scene 4 speaker
-            <select id="cartoon-scene-4-speaker"><option value="primary">Primary</option><option value="second" selected>Second</option><option value="third">Third</option><option value="fourth">Fourth</option><option value="fifth">Fifth</option><option value="sixth">Sixth</option></select>
-          </label>
-          <label>Scene 5 line<input id="cartoon-scene-5" maxlength="220" /></label>
-          <label>Scene 5 background
-            <select id="cartoon-scene-5-background"><option value="auto">Use cartoon background</option><option value="office">Office</option><option value="street">Street</option><option value="studio">Studio</option><option value="stage">Stage</option><option value="park">Park</option><option value="night">Night</option><option value="forest">Forest entrance</option><option value="forest_path">Forest path</option><option value="forest_bridge">Forest bridge</option><option value="forest_twilight">Forest twilight</option><option value="forest_clearing">Magical clearing</option></select>
-          </label>
-          <label>Scene 5 speaker<select id="cartoon-scene-5-speaker"><option value="primary">Primary</option><option value="second">Second</option><option value="third">Third</option><option value="fourth">Fourth</option><option value="fifth" selected>Fifth</option><option value="sixth">Sixth</option></select></label>
-          <label>Scene 6 line<input id="cartoon-scene-6" maxlength="220" /></label>
-          <label>Scene 6 background
-            <select id="cartoon-scene-6-background"><option value="auto">Use cartoon background</option><option value="office">Office</option><option value="street">Street</option><option value="studio">Studio</option><option value="stage">Stage</option><option value="park">Park</option><option value="night">Night</option><option value="forest">Forest entrance</option><option value="forest_path">Forest path</option><option value="forest_bridge">Forest bridge</option><option value="forest_twilight">Forest twilight</option><option value="forest_clearing">Magical clearing</option></select>
-          </label>
-          <label>Scene 6 speaker<select id="cartoon-scene-6-speaker"><option value="primary">Primary</option><option value="second">Second</option><option value="third">Third</option><option value="fourth">Fourth</option><option value="fifth">Fifth</option><option value="sixth" selected>Sixth</option></select></label>
-          <label class="consent-row"><input type="checkbox" id="cartoon-movie-soundtrack" /> Add original instrumental music under movie dialogue</label>
-          <label>Soundtrack mood
+          <p class="hint">Each start creates a new job bound to this script, voice, footage, and background. Crystal is the acceptance-test presenter. Other customers use their own authorized footage. A finished job preview and download belong only to that job.</p>
+          <div class="actions wrap">
+            <button type="button" id="start-presenter-job">Start 10s presenter job</button>
+            <button type="button" id="cancel-presenter-job" class="secondary">Cancel job</button>
+            <button type="button" id="download-presenter-job" class="secondary">Download job output</button>
+          </div>
+          <p id="presenter-job-status" class="hint" role="status" aria-live="polite">No 10s presenter job started.</p>
+        </div>
+        <div class="actions wrap">
+          <button type="button" id="save-presenter-script">Save Presenter Script</button>
+          <button type="button" id="generate-presenter-voice">Generate Presenter Voice</button>
+          <button type="button" id="preview-talking-presenter">Talking Presenter Preview</button>
+        </div>
+      </div>
+
+    </section>
+    <section data-workspaces="commercial" class="card" aria-label="Approved 60-second AMICOR Nova demo">
+      <h2>Approved 60-second full-body AMICOR Nova demo</h2>
+      <p class="hint">Full-body Genova · Coral female narration · synchronized captions · live Nova product screens.</p>
+      <div class="actions"><a class="button" href="/nova/one-minute-demo">Open the 60-second full-body demo</a></div>
+    </section>    <section data-workspaces="commercial" class="card" aria-label="Interactive commercial player">
+      <h2>Interactive commercial player</h2>
+      <p class="hint">First-party overlays open HTTPS destinations (default getamicor.com). Burned-in MP4 text is not clickable. No auto-publish and no unauthorized checkout.</p>
+      <div id="interactive-player" class="interactive-player" aria-live="polite">
+        <div class="interactive-player-stage">
+          <video id="interactive-video" controls playsinline preload="metadata"></video>
+          <div id="interactive-overlays" class="interactive-overlays" hidden></div>
+        </div>
+        <div class="interactive-player-side">
+          <label class="consent-row"><input type="checkbox" id="conversion-consent" /> I consent to click and conversion tracking for Growth / Enterprise reporting</label>
+          <div id="interactive-qr" class="interactive-qr hint">Prepare CTAs to show a scannable destination QR.</div>
+          <div id="social-caption-pack" class="hint">Platform captions stay non-clickable; use the profile Website field.</div>
+          <div class="actions wrap">
+            <button type="button" id="load-interactive-player" class="secondary">Load newest video + CTAs</button>
+            <button type="button" id="refresh-conversion-summary" class="secondary">Conversion summary</button>
+          </div>
+          <div id="conversion-summary" class="hint"></div>
+        </div>
+      </div>
+    </section>    <section class="card workspace-panel " aria-label="Music and vocals" data-workspaces="music">
+      <h2>Music and vocals</h2>
+<p class="hint">For music videos, configure the cast and scenes in <a href="#workspace-movie" data-workspace-link="movie">Movie Studio</a>. Settings remain available when you switch workspaces.</p><div class="workspace-fields">          <label>Soundtrack mood
             <select id="cartoon-mood">
               <option value="bright" selected>Bright</option>
               <option value="warm">Warm</option>
@@ -517,97 +477,42 @@
           </label>
           <label>Upload authorized vocal recording<input id="music-vocal-file" type="file" accept="audio/wav,audio/mpeg,audio/mp4" /></label>
           <label class="consent-row"><input type="checkbox" id="music-vocal-authorized" /> I authorize this vocal recording for this project</label>
-          <label>Scene transition
+</div><div class="actions wrap"><button type="button" id="start-original-soundtrack" class="secondary">Make original soundtrack</button><button type="button" id="start-music-video" class="secondary">Make music video</button><button type="button" id="generate-music-lyrics" class="secondary">Generate original lyrics</button><button type="button" id="upload-music-vocal" class="secondary">Upload authorized vocal</button></div>
+    </section>
+    <section class="card workspace-panel " aria-label="Draft, transitions and preview" data-workspaces="movie music">
+      <h2>Draft, transitions and preview</h2>
+<div class="workspace-fields">          <label>Scene transition
             <select id="cartoon-transition">
               <option value="cut">Cut</option>
               <option value="fade" selected>Fade</option>
             </select>
           </label>
-          <div class="actions wrap">
-            <button type="button" id="start-talking-cartoon">Make talking cartoon</button>
-            <button type="button" id="start-animated-movie" class="secondary">Make animated movie</button>
-            <button type="button" id="start-original-soundtrack" class="secondary">Make original soundtrack</button>
-            <button type="button" id="start-music-video" class="secondary">Make music video</button>
-            <button type="button" id="generate-music-lyrics" class="secondary">Generate original lyrics</button>
-            <button type="button" id="upload-music-vocal" class="secondary">Upload authorized vocal</button>
-            <button type="button" id="save-studio-draft" class="secondary">Save studio draft</button>
-            <button type="button" id="cancel-talking-cartoon" class="secondary">Cancel talking cartoon</button>
-            <button type="button" id="download-talking-cartoon" class="secondary">Download talking cartoon</button>
-            <button type="button" id="download-original-soundtrack" class="secondary">Download soundtrack</button>
-          </div>
-          <p class="hint">A talking cartoon uses original layered 2D art, timed mouth shapes, gestures, scene changes, and narration. Custom characters, backgrounds, and scene lines are optional. Leave the scene lines blank to keep the successful 15, 30, and 60 second default workflow. Movies, original scores, and music videos use the same local engine. None of these are photoreal image-to-video or photoreal lip sync. Talking cartoons use 15, 30, or 60 seconds. Movies, soundtracks, and music videos may also use 90 or 120 seconds. Narration and synthesized vocals stay commercially AMBER. Live microphone capture stays off.</p>
-          <p id="talking-cartoon-status" class="hint" role="status" aria-live="polite">No talking cartoon started.</p>
+</div><div class="actions wrap"><button type="button" id="save-studio-draft" class="secondary">Save studio draft</button><button type="button" id="cancel-talking-cartoon" class="secondary">Cancel talking cartoon</button><button type="button" id="download-talking-cartoon" class="secondary">Download talking cartoon</button><button type="button" id="download-original-soundtrack" class="secondary">Download soundtrack</button></div>          <p id="talking-cartoon-status" class="hint" role="status" aria-live="polite">No talking cartoon started.</p>
           <video id="talking-cartoon-video" controls playsinline style="width:100%;max-width:360px;display:none;margin-top:8px;"></video>
           <audio id="original-soundtrack-audio" controls style="width:100%;max-width:360px;display:none;margin-top:8px;"></audio>
-          <video id="presenter-job-preview" controls playsinline style="width:100%;max-width:360px;display:none;margin-top:8px;"></video>
-          <label>Background
-            <select id="presenter-job-background">
-              <option value="bright_executive_office" selected>Bright executive office</option>
-            </select>
-          </label>
-          <p class="hint">Each start creates a new job bound to this script, voice, footage, and background. Crystal is the acceptance-test presenter. Other customers use their own authorized footage. A finished job preview and download belong only to that job.</p>
-          <div class="actions wrap">
-            <button type="button" id="start-presenter-job">Start 10s presenter job</button>
-            <button type="button" id="cancel-presenter-job" class="secondary">Cancel job</button>
-            <button type="button" id="download-presenter-job" class="secondary">Download job output</button>
-          </div>
-          <p id="presenter-job-status" class="hint" role="status" aria-live="polite">No 10s presenter job started.</p>
-        </div>
-        <div class="actions wrap">
-          <button type="button" id="save-presenter-script">Save Presenter Script</button>
-          <button type="button" id="generate-presenter-voice">Generate Presenter Voice</button>
-          <button type="button" id="preview-talking-presenter">Talking Presenter Preview</button>
-        </div>
-      </div>
-      <div class="actions wrap actions-dense" aria-label="Project generate steps">
-        <button type="button" data-action="script" class="secondary">3. Script</button>
-        <button type="button" data-action="caption" class="secondary">4. Caption</button>
-        <button type="button" data-action="storyboard" class="secondary">5. Storyboard</button>
-        <button type="button" data-action="image-prompt" class="secondary">6. Image prompt</button>
-        <button type="button" data-action="image" class="secondary">7. Image</button>
-        <button type="button" data-action="video" class="secondary">8. Generate Next AI Scene</button>
-        <button type="button" data-action="voice" class="secondary">9. Generate Voice</button>
-        <button type="button" id="build-final-promo" class="secondary">10. Final promo</button>
-        <button type="button" data-action="export" class="secondary">13. Export</button>
-      </div>
-      <pre id="output" class="output" aria-live="polite"></pre>
-    </section>
 
-    <section class="card" aria-label="Short drama creator">
-      <h2>Short drama creator · two-character internal testing</h2>
-      <p class="hint">Internal movie-production workflow: create a <strong>Short drama · two characters</strong> project above, save cast and dialogue, generate each motion shot, then voices and a captioned preview. Photoreal lip-sync and cross-shot character continuity still need owner review. Paid providers stay off by default — dry-run planning is free. No public publish.</p>
-      <button type="button" id="drama-sample" class="secondary">Load “The Envelope” sample</button>
-      <label>Setting<textarea id="drama-setting" rows="3" maxlength="1000"></textarea></label>
-      <div class="grid">
-<fieldset><legend>Character 1</legend><label>Name<input id="drama-name-1" maxlength="40" value="Maya" /></label><label>Appearance<textarea id="drama-description-1" maxlength="600" rows="3"></textarea></label><label>Voice<select id="drama-voice-1"><option value="nova" selected>nova</option><option value="onyx">onyx</option><option value="alloy">alloy</option><option value="ash">ash</option><option value="ballad">ballad</option><option value="coral">coral</option><option value="echo">echo</option><option value="fable">fable</option><option value="sage">sage</option><option value="shimmer">shimmer</option></select></label></fieldset>
-<fieldset><legend>Character 2</legend><label>Name<input id="drama-name-2" maxlength="40" value="Eli" /></label><label>Appearance<textarea id="drama-description-2" maxlength="600" rows="3"></textarea></label><label>Voice<select id="drama-voice-2"><option value="nova">nova</option><option value="onyx" selected>onyx</option><option value="alloy">alloy</option><option value="ash">ash</option><option value="ballad">ballad</option><option value="coral">coral</option><option value="echo">echo</option><option value="fable">fable</option><option value="sage">sage</option><option value="shimmer">shimmer</option></select></label></fieldset>
-      </div>
-      <label>Dialogue · one Name: line per shot<textarea id="drama-dialogue" rows="8" maxlength="3500" placeholder="Eli: Someone told me to leave this at midnight.&#10;Maya: That envelope was supposed to disappear."></textarea></label>
-      <p id="drama-progress" class="hint" role="status">Select a Short drama project to begin.</p>
-      <div class="actions wrap">
-        <button type="button" id="drama-plan">1. Save cast &amp; dialogue</button>
-        <button type="button" id="drama-motion">2. Generate next motion shot</button>
-        <button type="button" id="drama-voices">3. Generate character voices</button>
-        <button type="button" id="drama-render">4. Render captioned preview</button>
-      </div>
-      <p class="hint">Saving the plan is free. Motion and voice generation use the configured providers and may consume credits. A failed motion request stays failed. The rendered video is a preview for review before publishing.</p>
     </section>
-
-    <section class="card" aria-label="Project history">
-      <h2>11. Project history</h2>
-      <div id="project-list" class="list"></div>
-    </section>
-
-    <section class="card" aria-label="Production readiness">
-      <h2>12. Production readiness</h2>
-      <p class="hint">Shows whether the active project is ready for social media, website/demo, or YouTube use. External publishing remains owner-controlled.</p>
-      <div id="production-readiness" class="readiness-grid">
-        <div class="readiness-empty">Select a project to check readiness.</div>
+    <section class="card workspace-panel " aria-label="Image production" data-workspaces="image">
+      <h2>Image production</h2>
+      <div class="image-controls">
+        <label>Custom image prompt (optional)
+          <textarea id="custom-image-prompt" rows="3" maxlength="4000">Genova presenter v3. Photorealistic full-body, head-to-toe view of a professional young Black/African American woman in her late twenties, standing naturally in a polished contemporary business setting, confident welcoming expression, professional outfit and shoes fully visible, natural hand gestures suitable for explaining products, camera-facing three-quarter stance, realistic skin texture, soft studio lighting, enough clear space beside her for product-screen overlays, no text, no logos, no watermarks, no provider marks.</textarea>
+        </label>
+        <p class="hint">Generate Image uses this description when provided. Leave it blank to use the project’s marketing artwork prompt.</p>
+        <label>Image aspect ratio
+          <select id="image-aspect">
+            <option value="1:1">1:1 square</option>
+            <option value="4:5">4:5 portrait</option>
+            <option value="9:16" selected>9:16 vertical</option>
+            <option value="16:9">16:9 landscape</option>
+          </select>
+        </label>
+        <span class="hint">AMICOR previews use the official logo overlay.</span>
       </div>
+<div class="actions wrap"><button type="button" data-action="image-prompt" class="secondary">6. Image prompt</button><button type="button" data-action="image" class="secondary">7. Image</button></div><p class="hint">Edit or restore an existing image from the <a href="#workspace-media" data-workspace-link="media">Media Library</a>.</p>
     </section>
-
-    <section class="card" aria-label="Assets">
-      <h2>13. Asset list</h2>
+    <section data-workspaces="media" class="card" aria-label="Assets">
+      <h2>Media and assets</h2>
       <form id="finished-video-import-form" class="grid">
         <label class="wide">Finished commercial MP4
           <input id="finished-video-file" type="file" accept="video/mp4,.mp4" required />
@@ -622,12 +527,100 @@
         <button type="button" id="clear-failed-video-assets" class="secondary">Clear failed video attempts</button>
       </div>
       <div id="asset-list" class="list"></div>
+    </section>    <section class="card workspace-panel " aria-label="Project production steps" data-workspaces="production">
+      <h2>Project production steps</h2>
+<div class="actions wrap"><button type="button" data-action="script" class="secondary">3. Script</button><button type="button" data-action="caption" class="secondary">4. Caption</button><button type="button" data-action="storyboard" class="secondary">5. Storyboard</button><button type="button" data-action="video" class="secondary">8. Generate Next AI Scene</button><button type="button" data-action="voice" class="secondary">9. Generate Voice</button><button type="button" id="build-final-promo" class="secondary">10. Final promo</button><button type="button" data-action="export" class="secondary">13. Export</button></div><p class="hint">Configure images in <a href="#workspace-image" data-workspace-link="image">Image Studio</a> and video or presenter settings in the appropriate workspace before running these steps.</p>
     </section>
+    <section data-workspaces="production image" class="card" aria-label="Unified visual production">
+      <h2>Unified visual production</h2>
+      <p class="hint">One workflow for photorealistic or cartoon planning, character identity, storyboard scenes, narration, captions, soundtrack mix, 15/30/60 preview export, and authenticated download. Paid original stills and genuine image-to-video stay blocked until owner spend authorization. Preview files are not genuine generation.</p>
+      <form id="visual-production-form" class="grid">
+        <label>Visual style
+          <select id="visual-style">
+            <option value="photorealistic" selected>Photorealistic</option>
+            <option value="cartoon">Cartoon</option>
+          </select>
+        </label>
+        <label>Duration
+          <select id="visual-duration">
+            <option value="15" selected>15</option>
+            <option value="30">30</option>
+            <option value="60">60</option>
+          </select>
+        </label>
+        <label>Character name<input id="visual-character-name" maxlength="40" value="Genova" /></label>
+        <label>Character voice<input id="visual-character-voice" maxlength="30" value="coral" /></label>
+        <label class="wide">Character appearance
+          <textarea id="visual-character-description" rows="3" maxlength="600">Adult professional presenter, late twenties, warm confident expression, contemporary business outfit, consistent face and wardrobe.</textarea>
+        </label>
+        <div class="actions wide wrap">
+          <button type="button" id="run-visual-production">Run unified workflow</button>
+          <button type="button" id="load-visual-status" class="secondary">Load sandbox visual status</button>
+        </div>
+        <p id="visual-production-status" class="hint wide" role="status" aria-live="polite"></p>
+      </form>
+      <div id="enterprise-sandbox-status" class="hint">Enterprise sandbox status loads after sign-in.</div>
+    </section>    <section data-workspaces="production" class="card" aria-label="Studio jobs and Central sync">
+      <h2>Studio jobs · Central sync</h2>
+      <p class="hint">Prepare-only Growth / Central Intelligence assignment import. Does not start paid jobs or authorize LIVE Stripe / outreach.</p>
+      <div id="job-strip" class="hint">Select a project to load jobs.</div>
+      <form id="director-import-form" class="grid">
+        <label class="wide">Growth / Central bridge package (JSON)
+          <textarea id="director-import-json" rows="4" maxlength="20000" placeholder='{"owner_approved": true, ...}'></textarea>
+        </label>
+        <div class="actions wide wrap">
+          <button type="button" id="import-growth-plan" class="secondary">Import Growth plan</button>
+          <button type="button" id="import-central-assignment" class="secondary">Import Central assignment</button>
+        </div>
+        <p id="director-import-status" class="hint wide" role="status" aria-live="polite"></p>
+      </form>
+    </section>    <section data-workspaces="production" class="card" aria-label="Render preflight">
+      <h2>Render preflight (no purchase)</h2>
+      <p class="hint">Estimates credits for the active project. Nova never auto-top-ups or buys provider credit. Paid fal/Kling/D-ID/OpenAI renders stay blocked until owner budget confirmation after preflight. Local motion fallback does not call paid video providers.</p>
+      <div id="preflight-status" class="hint">Select a project, then run preflight.</div>
+      <div class="actions wrap">
+        <button type="button" id="run-preflight" class="secondary">Run preflight quote</button>
+        <button type="button" id="confirm-budget" disabled>Confirm owner budget for this quote</button>
+      </div>
+    </section>    <section data-workspaces="production" class="card" aria-label="Provider status">
+      <h2>Provider status</h2>
+      <div id="provider-status" class="hint">Sign in to load provider status.</div>
+      <p class="hint">Image generate / edit / restore routes exist. Live OpenAI spend stays OFF until <code>NOVA_CREATIVE_IMAGE_LIVE_ENABLED</code> + owner budget confirm. Free walking assemble does not use paid image/video providers.</p>
+    </section>    <details data-workspaces="production" class="card studio-details readiness-panel" aria-label="Studio readiness">
+      <summary>Studio readiness <span class="badge mode-badge">TEST details</span></summary>
+      <p class="hint">Presenter preview and Stripe Checkout are in TEST mode. Live billing, paid Genova providers, and public ad publish stay OFF. Free assemble is preview-only — not genuine Kling motion.</p>
+      <div id="studio-test-readiness" class="hint">Sign in to load readiness.</div>
+    </details>    <section data-workspaces="production" class="card" aria-label="Production readiness">
+      <h2>Production readiness</h2>
+      <p class="hint">Shows whether the active project is ready for social media, website/demo, or YouTube use. External publishing remains owner-controlled.</p>
+      <div id="production-readiness" class="readiness-grid">
+        <div class="readiness-empty">Select a project to check readiness.</div>
+      </div>
+    </section>    <section data-workspaces="production" class="card" aria-label="AMICOR Studio checkout">
+      <h2>Checkout <span class="badge mode-badge">TEST</span></h2>
+      <p class="hint">Branded Stripe Checkout for the 30s commercial. Live billing stays off until you enable it. No automatic billing and no third-party vendor checkout.</p>
+      <div id="studio-pricing" class="hint">Sign in to load pricing.</div>
+      <div id="studio-orders" class="hint"></div>
+      <div class="actions wrap path-actions">
+        <button type="button" id="start-studio-checkout" class="btn-primary">Start checkout</button>
+        <button type="button" id="load-studio-pricing" class="secondary">Show price</button>
+        <button type="button" id="refresh-studio-orders" class="secondary">Refresh orders</button>
+      </div>
+      <details class="studio-details">
+        <summary>Owner · simulated payment</summary>
+        <div class="actions wrap">
+          <button type="button" id="complete-studio-test-checkout" class="secondary">Complete TEST payment (simulated)</button>
+        </div>
+      </details>
+    </section>    <details class="card workspace-output" id="workspace-output"><summary>Operation output</summary><pre id="output" class="output" aria-live="polite"></pre></details>
+    </div>
+    </div>
   </main>
+
 
   <script src="/static/ux/sessionManager.js"></script>
   <script src="/static/nova-creative/auth-session-guard.js"></script>
-  <script src="/static/nova-creative/creative.js?v=studio-music-movie-20261225"></script>
+  <script src="/static/nova-creative/creative.js?v=workspace-20261228"></script>
 </body>
 </html>
 
