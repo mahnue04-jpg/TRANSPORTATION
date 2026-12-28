@@ -1259,6 +1259,7 @@
       refreshDrama(null);
       renderProductionReadiness(null);
       renderJobStrip(null);
+      if (typeof window !== "undefined" && typeof window.restoreMovieStudio === "function") window.restoreMovieStudio(null);
       return;
     }
     var projectId = activeProjectId;
@@ -1292,6 +1293,7 @@
     refreshDrama(detail);
     renderProductionReadiness(detail);
     renderJobStrip(detail);
+    if (typeof window !== "undefined" && typeof window.restoreMovieStudio === "function") window.restoreMovieStudio(detail);
     $("asset-list").innerHTML = (detail.assets || []).map(function (row) {
       var media = "";
       var mediaAvailable = row.media_available !== false;

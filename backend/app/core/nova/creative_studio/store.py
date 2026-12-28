@@ -151,6 +151,12 @@ class CreativeStudioStore:
         ]:
             self.scenes.pop(scene_id, None)
 
+    def delete_scene_ids(self, project_id: str, owner_id: str, scene_ids: set[str]) -> None:
+        for scene_id in list(scene_ids):
+            row = self.scenes.get(scene_id)
+            if row is not None and row.project_id == project_id and row.owner_id == owner_id:
+                self.scenes.pop(scene_id, None)
+
     def save_brand(self, row: BrandProfile) -> BrandProfile:
         self.brands[row.id] = row
         return row
@@ -381,6 +387,20 @@ class DbCreativeStudioStore:
         (
             self.db.query(NovaCreativeScene)
             .filter(NovaCreativeScene.project_id == project_id, NovaCreativeScene.owner_id == owner_id)
+            .delete(synchronize_session=False)
+        )
+        self.db.commit()
+
+    def delete_scene_ids(self, project_id: str, owner_id: str, scene_ids: set[str]) -> None:
+        if not scene_ids:
+            return
+        (
+            self.db.query(NovaCreativeScene)
+            .filter(
+                NovaCreativeScene.project_id == project_id,
+                NovaCreativeScene.owner_id == owner_id,
+                NovaCreativeScene.id.in_(list(scene_ids)),
+            )
             .delete(synchronize_session=False)
         )
         self.db.commit()

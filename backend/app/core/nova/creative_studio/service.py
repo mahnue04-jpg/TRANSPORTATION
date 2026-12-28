@@ -557,6 +557,7 @@ class CreativeStudioService(ShortDramaMixin):
                 if row.brand_profile_id and self.store.get_brand(row.brand_profile_id, owner_id)
                 else None
             ),
+            "movie_studio": self.movie_studio_state(owner_id, project_id),
         }
 
     def create_brand(self, owner_id: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -1399,7 +1400,18 @@ class CreativeStudioService(ShortDramaMixin):
     def reset_project_media(self, owner_id: str, project_id: str) -> dict[str, Any]:
         self._project_or_404(owner_id, project_id)
         removable_kinds = {"image_prompt", "image", "video", "audio", "presenter_video"}
-        rows = self.store.delete_assets_by_kinds(project_id, owner_id, removable_kinds)
+        preserved_imports = [
+            asset
+            for asset in self.store.list_assets(project_id, owner_id)
+            if asset.kind in removable_kinds and (asset.metadata or {}).get("movie_studio_import") is True
+        ]
+        rows = [
+            asset
+            for asset in self.store.delete_assets_by_kinds(project_id, owner_id, removable_kinds)
+            if (asset.metadata or {}).get("movie_studio_import") is not True
+        ]
+        for asset in preserved_imports:
+            self.store.save_asset(asset)
 
         removed_files = 0
         for asset in rows:
@@ -1419,7 +1431,15 @@ class CreativeStudioService(ShortDramaMixin):
             "status": "MEDIA_RESET",
             "deleted_asset_records": len(rows),
             "deleted_media_files": removed_files,
-            "preserved": ["script", "voiceover", "subtitle", "caption", "hashtags", "storyboard"],
+            "preserved": [
+                "script",
+                "voiceover",
+                "subtitle",
+                "caption",
+                "hashtags",
+                "storyboard",
+                "movie_studio_imports",
+            ],
         }
 
     def clear_legacy_preview_videos(self, owner_id: str, project_id: str) -> dict[str, Any]:
@@ -2095,6 +2115,8 @@ class CreativeStudioService(ShortDramaMixin):
         audio: CreativeAsset | None = None
         for candidate in reversed(all_assets):
             if candidate.kind != "audio" or str(candidate.status or "").upper() != "GENERATED" or not candidate.url:
+                continue
+            if (candidate.metadata or {}).get("movie_studio_import") is True:
                 continue
             candidate_path = _resolve_creative_media_url(candidate.url)
             if candidate_path is None or candidate_path.is_file():
@@ -5881,6 +5903,7 @@ class CreativeStudioService(ShortDramaMixin):
             ".jpg": "image/jpeg",
             ".jpeg": "image/jpeg",
             ".webp": "image/webp",
+            ".m4a": "audio/mp4",
             ".srt": "application/x-subrip",
         }
         media_type = media_types.get(resolved.suffix.lower(), "application/octet-stream")
@@ -6062,7 +6085,7 @@ class CreativeStudioService(ShortDramaMixin):
                 (
                     row
                     for row in self.store.list_assets(project_id, owner_id)
-                    if row.kind == "audio" and row.url
+                    if row.kind == "audio" and row.url and (row.metadata or {}).get("movie_studio_import") is not True
                 ),
                 None,
             )
@@ -6142,6 +6165,648 @@ class CreativeStudioService(ShortDramaMixin):
         )
         self._finish_job(job, status="GENERATED", message="Export package ready for download.", asset_ids=[asset.id])
         return {"job": job.as_dict(), "export": exported, "asset": asset.as_dict()}
+
+    def _movie_studio_error(self, exc: Exception) -> None:
+        from app.core.nova.creative_studio.movie_studio import MovieStudioError
+
+        if isinstance(exc, MovieStudioError):
+            raise CreativeStudioError(exc.code, exc.message, http_status=422) from exc
+        raise exc
+
+    def _movie_package(self, owner_id: str, project_id: str) -> dict[str, Any]:
+        from app.core.nova.creative_studio.movie_studio import empty_package
+
+        project = self._project_or_404(owner_id, project_id)
+        stored = (project.metadata or {}).get("movie_studio")
+        package = empty_package()
+        if isinstance(stored, dict):
+            package.update(stored)
+        return package
+
+    def _save_movie_package(self, owner_id: str, project_id: str, package: dict[str, Any]) -> dict[str, Any]:
+        from app.core.nova.creative_studio.movie_studio import (
+            assign_dialogue,
+            default_scene_assignments,
+            production_gate,
+        )
+
+        project = self._project_or_404(owner_id, project_id)
+        package = dict(package)
+        package["dialogue"] = assign_dialogue(list(package.get("dialogue") or []), list(package.get("characters") or []))
+        package["scenes"] = default_scene_assignments(list(package.get("scenes") or []), package)
+        gate = production_gate(package)
+        package["missing_assets"] = gate["missing_assets"]
+        package["release_stop"] = True
+        package["production_allowed"] = False
+        package["substitute_characters"] = False
+        package["render_started"] = False
+        metadata = dict(project.metadata or {})
+        metadata["movie_studio"] = package
+        project.metadata = metadata
+        project.updated_at = _now()
+        self.store.save_project(project)
+        return self.movie_studio_state(owner_id, project_id)
+
+    def movie_studio_state(self, owner_id: str, project_id: str) -> dict[str, Any]:
+        from app.core.nova.creative_studio.movie_studio import INTERFACE, SUPPORTED_FORMATS, production_gate
+
+        from app.core.nova.creative_studio.movie_studio import REQUIRED_PRODUCTION_CAST, animation_engine_handoff
+
+        package = self._movie_package(owner_id, project_id)
+        if not package.get("required_cast"):
+            package["required_cast"] = list(REQUIRED_PRODUCTION_CAST)
+        gate = production_gate(package)
+        package["missing_assets"] = gate["missing_assets"]
+        return {
+            "package": package,
+            "missing_assets": gate["missing_assets"],
+            "production": gate,
+            "animation_engine": animation_engine_handoff(package),
+            "interface": INTERFACE,
+            "supported_formats": SUPPORTED_FORMATS,
+            "release_stop": True,
+            "production_allowed": False,
+        }
+
+    def import_movie_storyboard(self, owner_id: str, project_id: str, *, data: bytes, filename: str) -> dict[str, Any]:
+        from app.core.nova.creative_studio.movie_studio import parse_storyboard
+        from app.core.nova.creative_studio.safety import BLOCK, screen_creative_text
+
+        self._project_or_404(owner_id, project_id)
+        try:
+            storyboard = parse_storyboard(data, filename)
+        except Exception as exc:
+            self._movie_studio_error(exc)
+            raise
+        safety = screen_creative_text(storyboard.get("title") or "", json.dumps(storyboard.get("scenes") or []))
+        if safety["decision"] == BLOCK:
+            raise CreativeStudioError("SAFETY_BLOCK", safety["message"], http_status=422)
+        previous_ids = {scene.id for scene in self.store.list_scenes(project_id, owner_id)}
+        previous_project = self._project_or_404(owner_id, project_id)
+        previous_package = dict((previous_project.metadata or {}).get("movie_studio") or {})
+        previous_status = previous_project.status
+        saved_scenes = []
+        asset = None
+        try:
+            for raw in storyboard["scenes"]:
+                scene = CreativeScene(
+                    id=new_id("cscene"),
+                    project_id=project_id,
+                    owner_id=owner_id,
+                    index=int(raw["index"]),
+                    heading=raw["heading"],
+                    description=raw["description"],
+                    visual_prompt=raw["visual_prompt"],
+                    voiceover_text=raw.get("dialogue") or "",
+                    subtitle_text=raw.get("dialogue") or "",
+                    duration_seconds=float(raw["duration_seconds"]),
+                    transition_note="",
+                    music_mood_note=raw.get("soundtrack") or "",
+                )
+                saved_scenes.append(self.store.save_scene(scene).as_dict())
+            asset = self._save_text_asset(
+                owner_id=owner_id,
+                project_id=project_id,
+                kind="storyboard",
+                title=f"Imported storyboard · {storyboard['title']}",
+                content=json.dumps(storyboard, sort_keys=True),
+                status="GENERATED",
+                metadata={"movie_studio_import": True, "imported": True, "generated": False, "format": storyboard["format"]},
+            )
+            package = self._movie_package(owner_id, project_id)
+            package["storyboard"] = {**storyboard, "asset_id": asset.id}
+            package["scenes"] = list(storyboard["scenes"])
+            state = self._save_movie_package(owner_id, project_id, package)
+            project = self._project_or_404(owner_id, project_id)
+            project.status = "storyboarded"
+            project.updated_at = _now()
+            self.store.save_project(project)
+        except Exception:
+            session = getattr(self.store, "db", None)
+            if session is not None:
+                session.rollback()
+            self.store.delete_scene_ids(project_id, owner_id, {str(row.get("id") or "") for row in saved_scenes})
+            if asset is not None:
+                self.store.delete_assets_by_ids(project_id, owner_id, {asset.id})
+            restored = self._project_or_404(owner_id, project_id)
+            metadata = dict(restored.metadata or {})
+            if previous_package:
+                metadata["movie_studio"] = previous_package
+            else:
+                metadata.pop("movie_studio", None)
+            restored.metadata = metadata
+            restored.status = previous_status
+            restored.updated_at = _now()
+            self.store.save_project(restored)
+            raise
+        self.store.delete_scene_ids(project_id, owner_id, previous_ids)
+        state["scenes"] = saved_scenes
+        state["asset"] = asset.as_dict()
+        return state
+
+    def import_movie_script(self, owner_id: str, project_id: str, *, data: bytes, filename: str) -> dict[str, Any]:
+        from app.core.nova.creative_studio.movie_studio import parse_script
+        from app.core.nova.creative_studio.safety import BLOCK, screen_creative_text
+
+        self._project_or_404(owner_id, project_id)
+        try:
+            script = parse_script(data, filename)
+        except Exception as exc:
+            self._movie_studio_error(exc)
+            raise
+        safety = screen_creative_text(script.get("text") or "")
+        if safety["decision"] == BLOCK:
+            raise CreativeStudioError("SAFETY_BLOCK", safety["message"], http_status=422)
+        asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="script",
+            title=f"Imported script · {script['title']}",
+            content=script.get("text") or "",
+            status="GENERATED",
+            metadata={"movie_studio_import": True, "imported": True, "generated": False, "format": script["format"]},
+        )
+        package = self._movie_package(owner_id, project_id)
+        package["script"] = {k: v for k, v in script.items() if k != "text"} | {"asset_id": asset.id, "text": script.get("text") or ""}
+        package["dialogue"] = list(script.get("dialogue") or [])
+        if package.get("scenes"):
+            scenes = list(package["scenes"])
+            scene_lines: dict[int, list[str]] = {}
+            scene_speakers: dict[int, list[str]] = {}
+            for line in package["dialogue"]:
+                scene_index = int(line.get("scene") or 0)
+                speaker = str(line.get("character") or "").strip().casefold()
+                if scene_index <= 0:
+                    matched = next(
+                        (
+                            scene
+                            for scene in scenes
+                            if speaker
+                            and (
+                                str(scene.get("character") or "").strip().casefold() == speaker
+                                or speaker in {str(name or "").strip().casefold() for name in (scene.get("characters") or [])}
+                            )
+                        ),
+                        None,
+                    )
+                    if matched is None and len(scenes) == 1:
+                        matched = scenes[0]
+                    if matched is not None:
+                        scene_index = int(matched.get("index") or 0)
+                        line["scene"] = scene_index
+                if scene_index <= 0:
+                    continue
+                scene_lines.setdefault(scene_index, []).append(str(line.get("line") or ""))
+                speaker_name = str(line.get("character") or "").strip()
+                if speaker_name:
+                    scene_speakers.setdefault(scene_index, [])
+                    if speaker_name not in scene_speakers[scene_index]:
+                        scene_speakers[scene_index].append(speaker_name)
+            for scene in scenes:
+                index = int(scene.get("index") or 0)
+                if index not in scene_lines:
+                    continue
+                scene["dialogue"] = " ".join(part for part in scene_lines.get(index, []) if part).strip()
+                if not scene.get("assignment_locked") and not scene.get("character") and not scene.get("characters"):
+                    names = list(scene_speakers.get(index) or [])
+                    if names:
+                        scene["character"] = names[0]
+                        scene["characters"] = names
+            package["scenes"] = scenes
+        state = self._save_movie_package(owner_id, project_id, package)
+        state["asset"] = asset.as_dict()
+        return state
+
+    def _store_movie_file(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        data: bytes,
+        filename: str,
+        allowed: tuple[str, ...],
+        limit: int,
+        label: str,
+        prefix_name: str,
+    ) -> tuple[str, str, Path]:
+        from app.core.nova.creative_studio.movie_studio import require_bytes, suffix_of
+        from app.core.nova.creative_studio.providers import _creative_media_root_and_prefix
+
+        try:
+            suffix = suffix_of(filename, allowed, label=label)
+            require_bytes(data, limit=limit, label=label)
+        except Exception as exc:
+            self._movie_studio_error(exc)
+            raise
+        root, prefix = _creative_media_root_and_prefix()
+        root.mkdir(parents=True, exist_ok=True)
+        dest = root / f"{owner_id}-{project_id}-{prefix_name}-{new_id('imp')}{suffix}"
+        dest.write_bytes(data)
+        return f"{prefix}/{dest.name}", suffix, dest
+
+    def _verify_movie_image(self, data: bytes) -> tuple[int, int]:
+        from io import BytesIO
+
+        from PIL import Image
+
+        try:
+            with Image.open(BytesIO(data)) as image:
+                image.verify()
+            with Image.open(BytesIO(data)) as image:
+                width, height = image.size
+        except Exception as exc:
+            raise CreativeStudioError("INVALID_INPUT", "Image could not be read.", http_status=422) from exc
+        if width < 64 or height < 64:
+            raise CreativeStudioError("INVALID_INPUT", "Image must be at least 64 by 64 pixels.", http_status=422)
+        return width, height
+
+    def import_movie_character_image(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        data: bytes,
+        filename: str,
+        name: str,
+        authorized: bool,
+    ) -> dict[str, Any]:
+        from app.core.nova.creative_studio.movie_studio import IMAGE_FORMATS, MAX_IMAGE_BYTES, clean_name, find_named
+
+        self._project_or_404(owner_id, project_id)
+        if not authorized:
+            raise CreativeStudioError(
+                "CHARACTER_IMAGE_NOT_AUTHORIZED",
+                "Authorize the character reference image before importing it.",
+                http_status=422,
+            )
+        try:
+            character_name = clean_name(name, label="Character name")
+        except Exception as exc:
+            self._movie_studio_error(exc)
+            raise
+        width, height = self._verify_movie_image(data)
+        url, suffix, _dest = self._store_movie_file(
+            owner_id,
+            project_id,
+            data=data,
+            filename=filename,
+            allowed=IMAGE_FORMATS,
+            limit=MAX_IMAGE_BYTES,
+            label="Character reference image",
+            prefix_name="character",
+        )
+        image_asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="image",
+            title=f"Character reference image · {character_name}",
+            content="",
+            status="GENERATED",
+            url=url,
+            metadata={
+                "movie_studio_import": True,
+                "character_reference_image": True,
+                "character_name": character_name,
+                "width": width,
+                "height": height,
+                "authorized": True,
+                "substitute": False,
+            },
+        )
+        package = self._movie_package(owner_id, project_id)
+        characters = list(package.get("characters") or [])
+        existing = find_named(characters, character_name)
+        if existing is None:
+            existing = {
+                "id": new_id("mlib"),
+                "name": character_name,
+                "image_asset_id": image_asset.id,
+                "image_url": url,
+                "rig_id": "",
+                "voice_id": "",
+                "source": "imported_reference_image",
+                "substitute": False,
+            }
+            characters.append(existing)
+        else:
+            existing["image_asset_id"] = image_asset.id
+            existing["image_url"] = url
+            existing["substitute"] = False
+        package["characters"] = characters
+        library_asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="character_reference",
+            title=f"Character Library · {character_name}",
+            content=json.dumps(existing, sort_keys=True),
+            status="GENERATED",
+            url=url,
+            metadata={"movie_studio_import": True, "character_library": True, **existing},
+        )
+        state = self._save_movie_package(owner_id, project_id, package)
+        state["character"] = existing
+        state["asset"] = image_asset.as_dict()
+        state["library_asset"] = library_asset.as_dict()
+        return state
+
+    def import_movie_environment(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        data: bytes,
+        filename: str,
+        name: str,
+        authorized: bool,
+    ) -> dict[str, Any]:
+        from app.core.nova.creative_studio.movie_studio import IMAGE_FORMATS, MAX_IMAGE_BYTES, clean_name, find_named
+
+        self._project_or_404(owner_id, project_id)
+        if not authorized:
+            raise CreativeStudioError("ENVIRONMENT_NOT_AUTHORIZED", "Authorize the environment image before importing it.", http_status=422)
+        try:
+            environment_name = clean_name(name, label="Environment name")
+        except Exception as exc:
+            self._movie_studio_error(exc)
+            raise
+        width, height = self._verify_movie_image(data)
+        url, _suffix, _dest = self._store_movie_file(
+            owner_id,
+            project_id,
+            data=data,
+            filename=filename,
+            allowed=IMAGE_FORMATS,
+            limit=MAX_IMAGE_BYTES,
+            label="Environment image",
+            prefix_name="environment",
+        )
+        asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="image",
+            title=f"Environment · {environment_name}",
+            content="",
+            status="GENERATED",
+            url=url,
+            metadata={
+                "movie_studio_import": True,
+                "environment_image": True,
+                "environment_name": environment_name,
+                "width": width,
+                "height": height,
+            },
+        )
+        package = self._movie_package(owner_id, project_id)
+        environments = list(package.get("environments") or [])
+        existing = find_named(environments, environment_name)
+        row = existing or {"id": new_id("menv"), "name": environment_name}
+        row["image_asset_id"] = asset.id
+        row["image_url"] = url
+        if existing is None:
+            environments.append(row)
+        package["environments"] = environments
+        state = self._save_movie_package(owner_id, project_id, package)
+        state["environment"] = row
+        state["asset"] = asset.as_dict()
+        return state
+
+    def import_movie_audio(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        data: bytes,
+        filename: str,
+        name: str,
+        kind: str,
+        authorized: bool,
+    ) -> dict[str, Any]:
+        from app.core.nova.creative_studio.movie_studio import AUDIO_FORMATS, MAX_AUDIO_BYTES, clean_name, find_named
+
+        self._project_or_404(owner_id, project_id)
+        if kind not in {"voice", "soundtrack"}:
+            raise CreativeStudioError("INVALID_INPUT", "Audio import must be a voice or soundtrack.", http_status=422)
+        if not authorized:
+            raise CreativeStudioError("AUDIO_NOT_AUTHORIZED", "Authorize the audio file before importing it.", http_status=422)
+        try:
+            item_name = clean_name(name, label="Voice name" if kind == "voice" else "Soundtrack name")
+        except Exception as exc:
+            self._movie_studio_error(exc)
+            raise
+        if kind == "voice":
+            package = self._movie_package(owner_id, project_id)
+            if find_named(list(package.get("characters") or []), item_name) is None:
+                raise CreativeStudioError(
+                    "CHARACTER_REQUIRED",
+                    "Import the character reference image before attaching a voice. No substitute character was created.",
+                    http_status=422,
+                )
+        url, _suffix, _dest = self._store_movie_file(
+            owner_id,
+            project_id,
+            data=data,
+            filename=filename,
+            allowed=AUDIO_FORMATS,
+            limit=MAX_AUDIO_BYTES,
+            label="Voice" if kind == "voice" else "Soundtrack",
+            prefix_name=kind,
+        )
+        asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="audio",
+            title=f"{'Voice' if kind == 'voice' else 'Soundtrack'} · {item_name}",
+            content="",
+            status="GENERATED",
+            url=url,
+            metadata={"movie_studio_import": True, "movie_studio_kind": kind, "name": item_name},
+        )
+        package = self._movie_package(owner_id, project_id)
+        collection_key = "voices" if kind == "voice" else "soundtracks"
+        rows = list(package.get(collection_key) or [])
+        existing = find_named(rows, item_name)
+        row = existing or {"id": new_id("mvoi" if kind == "voice" else "mtrk"), "name": item_name}
+        row["asset_id"] = asset.id
+        row["url"] = url
+        if existing is None:
+            rows.append(row)
+        package[collection_key] = rows
+        if kind == "voice":
+            characters = list(package.get("characters") or [])
+            character = find_named(characters, item_name)
+            if character is not None:
+                character["voice_id"] = row["id"]
+            package["characters"] = characters
+        state = self._save_movie_package(owner_id, project_id, package)
+        state[kind] = row
+        state["asset"] = asset.as_dict()
+        return state
+
+    def import_movie_manifest(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        data: bytes,
+        filename: str,
+        kind: str,
+        name: str = "",
+    ) -> dict[str, Any]:
+        from app.core.nova.creative_studio.movie_studio import (
+            MOVEMENT_FORMATS,
+            RIG_FORMATS,
+            clean_name,
+            find_named,
+            parse_json_manifest,
+        )
+
+        self._project_or_404(owner_id, project_id)
+        if kind not in {"rig", "movement"}:
+            raise CreativeStudioError("INVALID_INPUT", "Manifest import must be rigging or movement.", http_status=422)
+        try:
+            payload = parse_json_manifest(
+                data,
+                filename,
+                allowed=RIG_FORMATS if kind == "rig" else MOVEMENT_FORMATS,
+                label="Rigging" if kind == "rig" else "Movement",
+            )
+            item_name = clean_name(name or payload.get("name") or payload.get("character") or "", label="Rigging character" if kind == "rig" else "Movement name")
+        except Exception as exc:
+            self._movie_studio_error(exc)
+            raise
+        package = self._movie_package(owner_id, project_id)
+        if kind == "rig":
+            character = find_named(list(package.get("characters") or []), item_name)
+            if character is None:
+                raise CreativeStudioError(
+                    "CHARACTER_REQUIRED",
+                    "Import the character reference image before attaching rigging. No substitute character was created.",
+                    http_status=422,
+                )
+        asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="character_reference" if kind == "rig" else "scene",
+            title=f"{'Rigging' if kind == 'rig' else 'Movement'} · {item_name}",
+            content=json.dumps(payload, sort_keys=True),
+            status="GENERATED",
+            metadata={"movie_studio_import": True, "movie_studio_kind": kind, "name": item_name},
+        )
+        collection_key = "rigs" if kind == "rig" else "movements"
+        rows = list(package.get(collection_key) or [])
+        existing = find_named(rows, item_name)
+        row = existing or {"id": new_id("mrig" if kind == "rig" else "mmov"), "name": item_name}
+        row["asset_id"] = asset.id
+        row["manifest"] = payload
+        if existing is None:
+            rows.append(row)
+        package[collection_key] = rows
+        if kind == "rig":
+            characters = list(package.get("characters") or [])
+            character = find_named(characters, item_name)
+            if character is not None:
+                character["rig_id"] = row["id"]
+            package["characters"] = characters
+        state = self._save_movie_package(owner_id, project_id, package)
+        state[kind] = row
+        state["asset"] = asset.as_dict()
+        return state
+
+    def assign_movie_studio(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        scenes: list[dict[str, Any]] | None = None,
+        dialogue: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        package = self._movie_package(owner_id, project_id)
+        characters = {str(row.get("id") or ""): row for row in package.get("characters") or []}
+        environments = {str(row.get("id") or ""): row for row in package.get("environments") or []}
+        movements = {str(row.get("id") or ""): row for row in package.get("movements") or []}
+        voices = {str(row.get("id") or ""): row for row in package.get("voices") or []}
+        soundtracks = {str(row.get("id") or ""): row for row in package.get("soundtracks") or []}
+        if scenes is not None:
+            current = {int(row.get("index") or 0): dict(row) for row in package.get("scenes") or []}
+            for raw in scenes:
+                index = int(raw.get("index") or 0)
+                if index not in current:
+                    raise CreativeStudioError("INVALID_INPUT", f"Scene {index} is not on the imported storyboard.", http_status=422)
+                item = current[index]
+                for field, catalog in (
+                    ("character_id", characters),
+                    ("environment_id", environments),
+                    ("movement_id", movements),
+                    ("voice_id", voices),
+                    ("soundtrack_id", soundtracks),
+                ):
+                    value = str(raw.get(field) or "").strip()
+                    if value and value not in catalog:
+                        raise CreativeStudioError("INVALID_INPUT", f"Scene {index} {field} is not an imported production asset.", http_status=422)
+                    if field in raw:
+                        item[field] = value
+                if "character_ids" not in raw and item.get("character_id"):
+                    item["character_ids"] = [str(item.get("character_id"))]
+                    item["characters"] = [str((characters.get(str(item.get("character_id"))) or {}).get("name") or "")]
+                if "dialogue" in raw:
+                    item["dialogue"] = str(raw.get("dialogue") or "")
+                if "interaction" in raw:
+                    item["interaction"] = str(raw.get("interaction") or "")
+                if "speaker_id" in raw:
+                    speaker_id = str(raw.get("speaker_id") or "").strip()
+                    if speaker_id and speaker_id not in characters:
+                        raise CreativeStudioError("INVALID_INPUT", f"Scene {index} speaker is not an imported production asset.", http_status=422)
+                    item["speaker_id"] = speaker_id
+                if "character_ids" in raw:
+                    ids = []
+                    for value in raw.get("character_ids") or []:
+                        character_id = str(value or "").strip()
+                        if character_id and character_id not in characters:
+                            raise CreativeStudioError("INVALID_INPUT", f"Scene {index} character is not an imported production asset.", http_status=422)
+                        if character_id and character_id not in ids:
+                            ids.append(character_id)
+                    if len(ids) > 6:
+                        raise CreativeStudioError("INVALID_INPUT", f"Scene {index} can assign at most six characters.", http_status=422)
+                    item["character_ids"] = ids
+                    item["character_id"] = ids[0] if ids else ""
+                    item["characters"] = [str((characters.get(character_id) or {}).get("name") or "") for character_id in ids]
+                assigned_ids = [str(value) for value in (item.get("character_ids") or []) if str(value)]
+                speaker_id = str(item.get("speaker_id") or "").strip()
+                if speaker_id and assigned_ids and speaker_id not in assigned_ids:
+                    raise CreativeStudioError("INVALID_INPUT", f"Scene {index} speaker must be one of the characters assigned to that scene.", http_status=422)
+                item["assignment_locked"] = True
+                current[index] = item
+            package["scenes"] = [current[index] for index in sorted(current)]
+        if dialogue is not None:
+            assigned = []
+            for raw in dialogue:
+                character_id = str(raw.get("character_id") or "").strip()
+                if character_id and character_id not in characters:
+                    raise CreativeStudioError("INVALID_INPUT", "Dialogue can only be assigned to a Character Library entry.", http_status=422)
+                assigned.append(
+                    {
+                        "character": str(raw.get("character") or (characters.get(character_id) or {}).get("name") or ""),
+                        "line": str(raw.get("line") or ""),
+                        "scene": int(raw.get("scene") or 0),
+                        "character_id": character_id,
+                    }
+                )
+            package["dialogue"] = assigned
+        return self._save_movie_package(owner_id, project_id, package)
+
+    def save_movie_studio(self, owner_id: str, project_id: str) -> dict[str, Any]:
+        return self._save_movie_package(owner_id, project_id, self._movie_package(owner_id, project_id))
+
+    def produce_movie_studio(self, owner_id: str, project_id: str) -> dict[str, Any]:
+        state = self.movie_studio_state(owner_id, project_id)
+        return {
+            **state,
+            "status": "BLOCKED",
+            "code": "RELEASE_STOP",
+            "message": "Release STOP is active. Movie Studio production stays closed. Missing assets are listed and no stand-in movie was rendered.",
+            "render_started": False,
+            "production_allowed": False,
+        }
 
 
 def _download_filename(title: str, suffix: str, *, captions: bool = False) -> str:

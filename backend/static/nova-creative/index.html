@@ -554,6 +554,93 @@
       <pre id="output" class="output" aria-live="polite"></pre>
     </section>
 
+    <section class="card" id="movie-studio" aria-label="Movie Studio">
+      <h2>Movie Studio</h2>
+      <p class="hint">Import a storyboard and script, register character reference images in the Character Library, then assign characters, environments, movements, voices, and soundtracks to each scene. Missing artwork, rigging, voices, and other required production assets stay listed. This panel does not invent substitute characters and does not render a stand-in movie. Release STOP stays active.</p>
+      <p class="hint"><strong>Interface location:</strong> Creative Studio → Movie Studio, at <code>/nova/creative#movie-studio</code> after sign-in, with an active project selected.</p>
+      <p class="hint"><strong>Supported import formats:</strong> storyboard JSON, CSV, TXT, MD · script TXT, JSON, MD, Fountain · character and environment images PNG, JPG, JPEG, WEBP · voices and soundtracks WAV, MP3, M4A · rigging and movement JSON.</p>
+      <p id="movie-studio-status" class="hint" role="status" aria-live="polite">Select a project to open Movie Studio.</p>
+
+      <div class="grid">
+        <label>Import storyboard
+          <input id="movie-storyboard-file" type="file" accept=".json,.csv,.txt,.md,application/json,text/csv,text/plain,text/markdown" />
+        </label>
+        <label>Import script
+          <input id="movie-script-file" type="file" accept=".txt,.json,.md,.fountain,text/plain,application/json,text/markdown" />
+        </label>
+      </div>
+      <div class="actions wrap">
+        <button type="button" id="movie-import-storyboard">Import storyboard</button>
+        <button type="button" id="movie-import-script" class="secondary">Import script</button>
+      </div>
+
+      <h3>Character Library</h3>
+      <p class="hint">Each character is registered from an imported reference image and a required name. Required production cast: Mahyen, Issa, and Yeawon. A missing image stays missing. No stand-in character is created.</p>
+      <p class="hint">A scene can assign Mahyen, Issa, and Yeawon together, with a speaker and an interaction note. The staging layered engine can place up to six characters in one scene. Imported reference images stay in the Character Library and are not replaced with stand-in art. Production stays closed until those imported assets are present.</p>
+      <div class="grid">
+        <label>Character name<input id="movie-character-name" maxlength="40" /></label>
+        <label>Character reference image
+          <input id="movie-character-file" type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" />
+        </label>
+        <label class="consent-row wide"><input type="checkbox" id="movie-character-authorized" /> I authorize this character reference image for this project</label>
+      </div>
+      <div class="actions wrap">
+        <button type="button" id="movie-import-character">Import character image</button>
+      </div>
+      <div id="movie-character-library" class="movie-library"></div>
+
+      <h3>Production assets</h3>
+      <div class="grid">
+        <label>Environment name<input id="movie-environment-name" maxlength="40" /></label>
+        <label>Environment image
+          <input id="movie-environment-file" type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" />
+        </label>
+        <label class="consent-row wide"><input type="checkbox" id="movie-environment-authorized" /> I authorize this environment image for this project</label>
+        <label>Voice character name<input id="movie-voice-name" maxlength="40" placeholder="Must match a Character Library name" /></label>
+        <label>Voice file
+          <input id="movie-voice-file" type="file" accept="audio/wav,audio/mpeg,audio/mp4,.wav,.mp3,.m4a" />
+        </label>
+        <label class="consent-row wide"><input type="checkbox" id="movie-voice-authorized" /> I authorize this voice file for this project</label>
+        <label>Soundtrack name<input id="movie-soundtrack-name" maxlength="40" /></label>
+        <label>Soundtrack file
+          <input id="movie-soundtrack-file" type="file" accept="audio/wav,audio/mpeg,audio/mp4,.wav,.mp3,.m4a" />
+        </label>
+        <label class="consent-row wide"><input type="checkbox" id="movie-soundtrack-authorized" /> I authorize this soundtrack for this project</label>
+        <label>Rigging character name<input id="movie-rig-name" maxlength="40" /></label>
+        <label>Rigging JSON
+          <input id="movie-rig-file" type="file" accept=".json,application/json" />
+        </label>
+        <label>Movement name<input id="movie-movement-name" maxlength="40" /></label>
+        <label>Movement JSON
+          <input id="movie-movement-file" type="file" accept=".json,application/json" />
+        </label>
+      </div>
+      <div class="actions wrap">
+        <button type="button" id="movie-import-environment" class="secondary">Import environment</button>
+        <button type="button" id="movie-import-voice" class="secondary">Import voice</button>
+        <button type="button" id="movie-import-soundtrack" class="secondary">Import soundtrack</button>
+        <button type="button" id="movie-import-rig" class="secondary">Import rigging</button>
+        <button type="button" id="movie-import-movement" class="secondary">Import movement</button>
+      </div>
+
+      <h3>Dialogue assignment</h3>
+      <div id="movie-dialogue-list" class="movie-assign-list"></div>
+
+      <h3>Scene assignment</h3>
+      <div id="movie-scene-board" class="movie-scene-board"></div>
+
+      <h3>Missing production assets</h3>
+      <div id="movie-missing-assets" class="movie-missing"></div>
+
+      <div class="actions wrap">
+        <button type="button" id="movie-save-assignments">Save scene and dialogue assignments</button>
+        <button type="button" id="movie-save-project" class="secondary">Save Movie Studio project</button>
+        <button type="button" id="movie-reload-project" class="secondary">Reload Movie Studio project</button>
+        <button type="button" id="movie-produce" class="secondary">Check production controls</button>
+      </div>
+      <p id="movie-production-gate" class="hint" role="status" aria-live="polite">Release STOP is active. Production stays closed.</p>
+    </section>
+
     <section class="card" aria-label="Short drama creator">
       <h2>Short drama creator · two-character internal testing</h2>
       <p class="hint">Internal movie-production workflow: create a <strong>Short drama · two characters</strong> project above, save cast and dialogue, generate each motion shot, then voices and a captioned preview. Photoreal lip-sync and cross-shot character continuity still need owner review. Paid providers stay off by default — dry-run planning is free. No public publish.</p>
@@ -609,6 +696,7 @@
   <script src="/static/ux/sessionManager.js"></script>
   <script src="/static/nova-creative/auth-session-guard.js"></script>
   <script src="/static/nova-creative/creative.js?v=studio-music-movie-20261225"></script>
+  <script src="/static/nova-creative/movie-studio.js?v=movie-studio-cast-20261228c"></script>
 </body>
 </html>
 
