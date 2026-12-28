@@ -1406,6 +1406,8 @@ class CartoonCharacterIn(BaseModel):
 class TalkingCartoonIn(BaseModel):
     character: CartoonCharacterIn | str | None = None
     second_character: CartoonCharacterIn | str | None = None
+    characters: list[CartoonCharacterIn | str] | None = Field(default=None, min_length=1, max_length=6)
+    movie_soundtrack: bool = False
     background: str = Field(default="auto", max_length=40)
     mood: str = Field(default="bright", max_length=20)
     genre: str = Field(default="", max_length=20)
@@ -2947,3 +2949,4 @@ def export_project(
         raise
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
