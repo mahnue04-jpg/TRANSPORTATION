@@ -16,6 +16,16 @@
     });
   }
 
+  function isPrivateMovieAsset(row) {
+    if (!row) return false;
+    var metadata = row.metadata || {};
+    if (metadata.movie_studio_import || metadata.movie_studio_validation) return true;
+    var url = String(row.url || "");
+    if (url.indexOf("/private/nova-creative/movie-media/") === 0) return true;
+    var name = url.split("/").pop() || "";
+    return /(?:-(?:character|environment|voice|soundtrack|sfx)-imp_[0-9a-f]{12}\.(?:png|jpg|jpeg|webp|wav|mp3|m4a)|-movie-studio-validation-val_[0-9a-f]{12}\.mp4)$/i.test(name);
+  }
+
   function setActiveProjectId(value) {
     var next = value || null;
     if (next !== activeProjectId) {
@@ -486,12 +496,12 @@
 
     var assets = detail.assets || [];
     var clips = assets.filter(function (row) {
-      return row.kind === "video" && row.url && String(row.status || "").toUpperCase() === "GENERATED";
+      return row.kind === "video" && row.url && String(row.status || "").toUpperCase() === "GENERATED" && !isPrivateMovieAsset(row);
     }).sort(function (a, b) {
       return sceneIndexFromAsset(a) - sceneIndexFromAsset(b);
     });
     var artwork = assets.filter(function (row) {
-      return row.kind === "image" && row.url && String(row.status || "").toUpperCase() === "GENERATED";
+      return row.kind === "image" && row.url && String(row.status || "").toUpperCase() === "GENERATED" && !isPrivateMovieAsset(row);
     });
 
     if (!clips.length && !artwork.length) {
@@ -499,7 +509,7 @@
     }
 
     var audioAssets = assets.filter(function (row) {
-      return row.kind === "audio" && row.url && String(row.status || "").toUpperCase() === "GENERATED";
+      return row.kind === "audio" && row.url && String(row.status || "").toUpperCase() === "GENERATED" && !isPrivateMovieAsset(row);
     });
     var voiceAsset = audioAssets.length ? audioAssets[audioAssets.length - 1] : null;
 
@@ -1358,8 +1368,7 @@
     $("asset-list").innerHTML = (detail.assets || []).map(function (row) {
       var media = "";
       var mediaAvailable = row.media_available !== false;
-      var moviePrivate = (row.metadata && (row.metadata.movie_studio_import || row.metadata.movie_studio_validation)) ||
-        String(row.url || "").indexOf("/private/nova-creative/movie-media/") === 0;
+      var moviePrivate = isPrivateMovieAsset(row);
       if (moviePrivate && row.url && row.id && mediaAvailable &&
           ["image", "audio", "video", "presenter_video"].indexOf(row.kind) >= 0) {
         var privateFile = "/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/assets/" + encodeURIComponent(row.id) + "/file";

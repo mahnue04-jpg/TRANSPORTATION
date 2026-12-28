@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync(__dirname + '/creative.js', 'utf8');
 const polling = source.slice(source.indexOf('  async function waitForScene('), source.indexOf('  async function waitForFinalPromo('));
+const privateMovieHelpers = source.slice(source.indexOf('  function clearPrivateMoviePreviews('), source.indexOf('  function setActiveProjectId('));
 
 test('saved motion failures render the provider reason safely after a project reload', async () => {
   const elements = {'asset-list': {innerHTML: ''}};
@@ -16,6 +17,7 @@ test('saved motion failures render the provider reason safely after a project re
     ]}),
     refreshDrama: () => {}, renderProductionReadiness: () => {},
     document: {querySelectorAll: () => []},
+    URL: {revokeObjectURL: () => {}},
   });
   const escape = source.slice(source.indexOf('  function escapeHtml('), source.indexOf('  function loadImage('));
   const memoryNotice = source.slice(source.indexOf('  function memoryHeadroomNotice('), source.indexOf('  function assetFailureHtml('));
@@ -23,7 +25,7 @@ test('saved motion failures render the provider reason safely after a project re
   const refresh = source.slice(source.indexOf('  function assetTypeLabel('), source.indexOf('  async function waitForScene('));
   // refreshAssets is followed by event registration; isolate its declaration.
   const end = refresh.indexOf('\n  $("reset-project-media")');
-  vm.runInContext(escape + memoryNotice + failure + (end >= 0 ? refresh.slice(0, end) : refresh), ctx);
+  vm.runInContext(privateMovieHelpers + escape + memoryNotice + failure + (end >= 0 ? refresh.slice(0, end) : refresh), ctx);
   await ctx.refreshAssets();
   const html = elements['asset-list'].innerHTML;
   assert.match(html, /insufficient credits/);
@@ -317,6 +319,35 @@ test('offline montage readiness stays preview-only and does not false-green the 
   assert.match(item(html, "Brand profile"), /readiness-item missing/);
 });
 
+test('private Movie Studio assets stay off public media URLs in the asset list', async () => {
+  const elements = {'asset-list': {innerHTML: ''}};
+  const ctx = vm.createContext({
+    activeProjectId: 'selected',
+    $: id => elements[id],
+    api: async () => ({assets: [
+      {id: 'img-1', title: 'Character art', kind: 'image', status: 'GENERATED', url: '/private/nova-creative/movie-media/imp_a123456789ab.png', metadata: {movie_studio_import: true}},
+      {id: 'val-1', title: 'Validation', kind: 'video', status: 'GENERATED', url: '/private/nova-creative/movie-media/val_a123456789ab.mp4', metadata: {movie_studio_validation: true}},
+      {id: 'legacy-1', title: 'Legacy voice', kind: 'audio', status: 'GENERATED', url: '/media/nova-creative/owner-cproj_123456789abc-voice-imp_123456789abc.wav'},
+    ]}),
+    refreshDrama: () => {}, renderProductionReadiness: () => {},
+    document: {querySelectorAll: () => []},
+    URL: {revokeObjectURL: () => {}},
+  });
+  const escape = source.slice(source.indexOf('  function escapeHtml('), source.indexOf('  function loadImage('));
+  const memoryNotice = source.slice(source.indexOf('  function memoryHeadroomNotice('), source.indexOf('  function assetFailureHtml('));
+  const failure = source.slice(source.indexOf('  function assetFailureHtml('), source.indexOf('  async function downloadBrandedImage('));
+  const refresh = source.slice(source.indexOf('  function assetTypeLabel('), source.indexOf('  async function waitForScene('));
+  const end = refresh.indexOf('\n  $("reset-project-media")');
+  vm.runInContext(privateMovieHelpers + escape + memoryNotice + failure + (end >= 0 ? refresh.slice(0, end) : refresh), ctx);
+  await ctx.refreshAssets();
+  const html = elements['asset-list'].innerHTML;
+  assert.match(html, /Open private preview/);
+  assert.match(html, /\/api\/nova\/creative\/projects\/selected\/assets\/img-1\/file/);
+  assert.doesNotMatch(html, /src="\/private\/nova-creative\/movie-media\//);
+  assert.doesNotMatch(html, /src="\/media\/nova-creative\/owner-cproj_123456789abc-voice-imp_123456789abc\.wav"/);
+  assert.match(source.slice(source.indexOf('  async function buildFinalPromo('), source.indexOf('  function showFinalPromoDownload(')), /!isPrivateMovieAsset\(row\)/);
+});
+
 test('offline asset markup downloads through a button and never puts the file API in an href', async () => {
   const escape = source.slice(source.indexOf('  function escapeHtml('), source.indexOf('  function loadImage('));
   const memoryNotice = source.slice(source.indexOf('  function memoryHeadroomNotice('), source.indexOf('  function clickVerified('));
@@ -331,6 +362,7 @@ test('offline asset markup downloads through a button and never puts the file AP
     refreshDrama: () => {},
     renderProductionReadiness: () => {},
     document: {querySelectorAll: () => []},
+    URL: {revokeObjectURL: () => {}},
     api: async () => ({
       project: {title: "Validation", metadata: {production_settings: {}}},
       assets: [{
@@ -352,7 +384,7 @@ test('offline asset markup downloads through a button and never puts the file AP
       }],
     }),
   });
-  vm.runInContext(escape + memoryNotice + failure + labels.slice(0, end), ctx);
+  vm.runInContext(privateMovieHelpers + escape + memoryNotice + failure + labels.slice(0, end), ctx);
   await ctx.refreshAssets();
   const html = elements["asset-list"].innerHTML;
   assert.match(html, /asset-auth-download/);
