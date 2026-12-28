@@ -1121,7 +1121,7 @@
         if ($("drama-voice-" + suffix)) $("drama-voice-" + suffix).value = character.voice || "";
         return;
       }
-      extras.push([character.name || "", character.description || "", character.voice || ""].join(" | "));
+      extras.push(JSON.stringify({name: character.name || "", description: character.description || "", voice: character.voice || ""}));
     });
     if ($("drama-extra-characters")) $("drama-extra-characters").value = extras.join("\n");
   }
@@ -1193,10 +1193,19 @@
             characters: [1, 2].map(function (i) {
               return {name: $("drama-name-" + i).value.trim(), description: $("drama-description-" + i).value.trim(), voice: $("drama-voice-" + i).value};
             }).concat(String(($("drama-extra-characters") && $("drama-extra-characters").value) || "").split(/\n/).map(function (line) {
-              var parts = line.split("|").map(function (part) { return part.trim(); });
-              if (parts.length < 3 || !parts[0]) return null;
-              return {name: parts[0], description: parts[1], voice: parts[2]};
-            }).filter(Boolean))
+              var text = line.trim();
+              if (!text) return null;
+              if (text.charAt(0) === "{") {
+                try {
+                  var parsed = JSON.parse(text);
+                  if (parsed && parsed.name && parsed.description && parsed.voice) return {name: String(parsed.name), description: String(parsed.description), voice: String(parsed.voice)};
+                } catch (err) { return null; }
+              }
+              var first = text.indexOf("|");
+              var last = text.lastIndexOf("|");
+              if (first < 0 || last <= first) return null;
+              return {name: text.slice(0, first).trim(), description: text.slice(first + 1, last).trim(), voice: text.slice(last + 1).trim()};
+            }).filter(function (row) { return row && row.name && row.description && row.voice; }))
           });
         }
         showBanner("Short drama " + action + " in progress…", true);

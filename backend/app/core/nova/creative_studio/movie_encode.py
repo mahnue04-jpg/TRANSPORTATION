@@ -43,7 +43,7 @@ def viseme_for_frame(dialogue: str, frame_index: int, *, speaking: bool) -> str:
 
 def _silent_wav(path: Path, seconds: float) -> Path:
     rate = 24000
-    frames = max(1, int(rate * max(0.2, seconds)))
+    frames = max(1, int(round(rate * max(seconds, 1.0 / rate))))
     with wave.open(str(path), "wb") as handle:
         handle.setnchannels(1)
         handle.setsampwidth(2)
@@ -67,7 +67,7 @@ def _fit_wav(source: Path, dest: Path, seconds: float) -> Path:
             "-c:a",
             "pcm_s16le",
             "-af",
-            f"apad,atrim=0:{max(0.2, seconds):.3f}",
+            f"apad,atrim=0:{max(seconds, 1.0 / 24000):.6f}",
             str(dest),
         ],
         check=False,
@@ -145,7 +145,10 @@ def encode_imported_movie(
             segment_count = max(1, len(segments))
             count = max(segment_count, int(round(seconds * fps)))
             max_frames = max(1, int(remaining * fps))
-            count = min(count, max_frames)
+            if max_frames < segment_count:
+                count = segment_count
+            else:
+                count = min(count, max_frames)
             seconds = count / float(fps)
             dialogue = str(scene.get("dialogue") or "")
             speaker = str(scene.get("speaker_id") or "")

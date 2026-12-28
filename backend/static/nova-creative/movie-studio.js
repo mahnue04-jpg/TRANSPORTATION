@@ -595,6 +595,7 @@
     }
     if (!res.ok) throw new Error("Validation MP4 could not be opened.");
     var blob = await res.blob();
+    if (activeProjectId() !== projectId) return;
     if (video.src && String(video.src).indexOf("blob:") === 0) URL.revokeObjectURL(video.src);
     video.src = URL.createObjectURL(blob);
     video.hidden = false;

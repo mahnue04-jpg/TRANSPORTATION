@@ -1019,6 +1019,93 @@ def test_drama_plan_can_change_after_validation_video(tmp_path, monkeypatch):
     assert saved["project"]["metadata"]["short_drama"]["setting"] == changed["setting"]
 
 
+def test_short_scene_audio_matches_rendered_duration(tmp_path):
+    from app.core.nova.creative_studio.movie_encode import encode_imported_movie
+
+    image = tmp_path / "short.png"
+    Image.new("RGB", (48, 72), (30, 70, 110)).save(image)
+    plan = {
+        "preset_substituted": False,
+        "scenes": [
+            {
+                "index": 1,
+                "duration_seconds": 0.1,
+                "transition": "cut",
+                "camera": "static",
+                "cast": [{"id": "a", "name": "A", "image_path": str(image), "source": "imported_character_library", "role": "main", "production_role": "main", "relative_height": 1.0, "rig": {}}],
+            },
+            {
+                "index": 2,
+                "duration_seconds": 0.1,
+                "transition": "cut",
+                "camera": "static",
+                "cast": [{"id": "a", "name": "A", "image_path": str(image), "source": "imported_character_library", "role": "main", "production_role": "main", "relative_height": 1.0, "rig": {}}],
+            },
+        ],
+    }
+    output = tmp_path / "short.mp4"
+    encoded = encode_imported_movie(plan, output, width=160, height=90, fps=12, max_seconds=2)
+    assert encoded["duration_seconds"] < 0.4
+    probe = __import__("subprocess").run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(output)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert abs(float(probe.stdout.strip()) - encoded["duration_seconds"]) < 0.15
+
+
+def test_segment_budget_still_draws_every_segment(tmp_path):
+    from app.core.nova.creative_studio.movie_encode import encode_imported_movie
+
+    images = []
+    cast = []
+    for index, color in enumerate(((20, 40, 80), (80, 40, 20), (20, 120, 40))):
+        path = tmp_path / f"seg{index}.png"
+        Image.new("RGB", (40, 60), color).save(path)
+        images.append(path)
+        cast.append({"id": f"c{index}", "name": f"C{index}", "image_path": str(path), "source": "imported_character_library", "role": "crowd", "production_role": "crowd", "relative_height": 1.0, "rig": {}})
+    plan = {
+        "preset_substituted": False,
+        "scenes": [{
+            "index": 1,
+            "duration_seconds": 0.1,
+            "transition": "cut",
+            "camera": "static",
+            "cast": cast,
+            "segments": [["c0"], ["c1"], ["c2"]],
+        }],
+    }
+    encoded = encode_imported_movie(plan, tmp_path / "segments.mp4", width=160, height=90, fps=12, max_seconds=0.1)
+    assert encoded["character_count"] == 3
+    assert encoded["frame_count"] >= 3
+
+
+def test_drama_plan_change_keeps_movie_studio_scenes(tmp_path, monkeypatch):
+    from copy import deepcopy
+
+    from app.core.nova.creative_studio.drama import SAMPLE
+
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    owner = "owner-drama-scenes"
+    project_id = svc.create_project(owner, {"title": "Drama scenes", "project_type": "short_drama", "platform": "TikTok", "duration_target": 30})["id"]
+    svc.save_drama_plan(owner, project_id, deepcopy(SAMPLE))
+    svc.import_movie_storyboard(
+        owner,
+        project_id,
+        data=json.dumps({"title": "Board", "scenes": [{"heading": "Dock", "character": "Maya", "duration_seconds": 2}]}).encode(),
+        filename="board.json",
+    )
+    before = [scene.id for scene in svc.store.list_scenes(project_id, owner) if scene.transition_note == "movie_studio_import"]
+    assert before
+    changed = deepcopy(SAMPLE)
+    changed["setting"] = "The lobby after the storyboard import."
+    svc.save_drama_plan(owner, project_id, changed)
+    after = [scene.id for scene in svc.store.list_scenes(project_id, owner) if scene.transition_note == "movie_studio_import"]
+    assert after == before
+
+
 def test_narration_smoke_builds_from_repository_root():
     workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/studio-native-narration-smoke.yml").read_text(encoding="utf-8")
     assert "docker build --progress=plain -f backend/Dockerfile -t nova-studio-narration-smoke ." in workflow

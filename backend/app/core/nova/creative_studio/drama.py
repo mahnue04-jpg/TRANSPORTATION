@@ -171,7 +171,12 @@ class ShortDramaMixin:
         project.metadata = {**(project.metadata or {}), 'short_drama': plan}
         project.status = 'storyboarded'
         self.store.save_project(project)
-        self.store.delete_scenes(project_id, owner_id)
+        drama_scene_ids = {
+            scene.id
+            for scene in self.store.list_scenes(project_id, owner_id)
+            if str(scene.transition_note or '') != 'movie_studio_import'
+        }
+        self.store.delete_scene_ids(project_id, owner_id, drama_scene_ids)
         cast = '; '.join(f"{r['name']}: {r['description']}" for r in plan['characters'])
         for index, line in enumerate(plan['lines'], 1):
             prompt = (f"Cinematic realistic live-action short drama. {plan['setting']} Cast: {cast}. "
