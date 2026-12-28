@@ -487,3 +487,49 @@ def test_rig_part_urls_resolve_and_outside_paths_are_ignored(tmp_path, monkeypat
         triples = flat
     assert any(pixel[1] > 140 and pixel[0] < 80 for pixel in triples)
     assert not any(pixel[2] > 180 and pixel[0] < 40 and pixel[1] < 40 for pixel in triples)
+
+
+def test_storyboard_reimport_keeps_dialogue_on_source_scenes(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    owner = "owner-reimport"
+    project_id = _project(svc, owner)
+    board = {
+        "title": "Gapped",
+        "scenes": [
+            {"index": 2, "heading": "Dock", "character": "Mara", "duration_seconds": 4},
+            {"index": 4, "heading": "Road", "character": "Mara", "duration_seconds": 4},
+        ],
+    }
+    svc.import_movie_storyboard(owner, project_id, data=json.dumps(board).encode(), filename="gapped.json")
+    svc.import_movie_script(
+        owner,
+        project_id,
+        data=b"Scene 2\nMara: Dock line.\nScene 4\nMara: Road line.\n",
+        filename="gapped.txt",
+    )
+    reimported = svc.import_movie_storyboard(owner, project_id, data=json.dumps(board).encode(), filename="gapped-again.json")
+    dialogue = {int(row.get("source_scene") or 0): row for row in reimported["package"]["dialogue"]}
+    assert dialogue[2]["scene"] == 1
+    assert dialogue[2]["line"] == "Dock line."
+    assert dialogue[4]["scene"] == 2
+    assert dialogue[4]["line"] == "Road line."
+
+
+def test_saved_blank_dialogue_assigns_after_character_import(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    owner = "owner-later-assign"
+    project_id = _project(svc, owner)
+    svc.import_movie_script(owner, project_id, data=b"Mara: The tide is late.\n", filename="mara.txt")
+    saved = svc.assign_movie_studio(
+        owner,
+        project_id,
+        dialogue=[{"character": "Mara", "line": "The tide is late.", "scene": 0, "character_id": ""}],
+    )
+    assert saved["package"]["dialogue"][0]["character_id"] == ""
+    assert saved["package"]["dialogue"][0]["assignment_locked"] is False
+    imported = svc.import_movie_character_image(
+        owner, project_id, data=_png((20, 40, 60)), filename="mara.png", name="Mara", authorized=True
+    )
+    assert imported["package"]["dialogue"][0]["character_id"] == imported["character"]["id"]

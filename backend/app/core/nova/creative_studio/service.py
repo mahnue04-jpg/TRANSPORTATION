@@ -6334,10 +6334,19 @@ class CreativeStudioService(ShortDramaMixin):
             if package.get("dialogue"):
                 from app.core.nova.creative_studio.movie_studio import scene_index_for_script
 
+                previous_scenes = {
+                    int(scene.get("index") or 0): scene
+                    for scene in (previous_package.get("scenes") or [])
+                }
                 remapped = []
                 for line in package.get("dialogue") or []:
                     item = dict(line)
-                    mapped = scene_index_for_script(package["scenes"], int(item.get("scene") or 0))
+                    source_scene = int(item.get("source_scene") or 0)
+                    if source_scene <= 0:
+                        previous = previous_scenes.get(int(item.get("scene") or 0)) or {}
+                        source_scene = int(previous.get("source_index") or item.get("scene") or 0)
+                    item["source_scene"] = source_scene
+                    mapped = scene_index_for_script(package["scenes"], source_scene)
                     if mapped:
                         item["scene"] = mapped
                     remapped.append(item)
@@ -6406,7 +6415,9 @@ class CreativeStudioService(ShortDramaMixin):
             scene_speakers: dict[int, list[str]] = {}
             speaker_turns: dict[str, int] = {}
             for line in package["dialogue"]:
-                scene_index = scene_index_for_script(scenes, int(line.get("scene") or 0))
+                source_scene = int(line.get("scene") or 0)
+                line["source_scene"] = source_scene
+                scene_index = scene_index_for_script(scenes, source_scene)
                 speaker = str(line.get("character") or "").strip().casefold()
                 if scene_index <= 0:
                     matches = [
@@ -6864,18 +6875,28 @@ class CreativeStudioService(ShortDramaMixin):
                 current[index] = item
             package["scenes"] = [current[index] for index in sorted(current)]
         if dialogue is not None:
+            from app.core.nova.creative_studio.movie_studio import find_named
+
             assigned = []
-            for raw in dialogue:
+            previous_dialogue = list(package.get("dialogue") or [])
+            library = list(package.get("characters") or [])
+            for offset, raw in enumerate(dialogue):
                 character_id = str(raw.get("character_id") or "").strip()
                 if character_id and character_id not in characters:
                     raise CreativeStudioError("INVALID_INPUT", "Dialogue can only be assigned to a Character Library entry.", http_status=422)
+                prior = previous_dialogue[offset] if offset < len(previous_dialogue) else {}
+                speaker = str(raw.get("character") or (characters.get(character_id) or {}).get("name") or "")
+                # A blank stays locked only when the matching character already exists.
+                # Otherwise a later Character Library import can still assign the line.
+                locked = bool(character_id) or find_named(library, speaker) is not None
                 assigned.append(
                     {
-                        "character": str(raw.get("character") or (characters.get(character_id) or {}).get("name") or ""),
+                        "character": speaker,
                         "line": str(raw.get("line") or ""),
                         "scene": int(raw.get("scene") or 0),
+                        "source_scene": int(raw.get("source_scene") or prior.get("source_scene") or 0),
                         "character_id": character_id,
-                        "assignment_locked": True,
+                        "assignment_locked": locked,
                     }
                 )
             package["dialogue"] = assigned
