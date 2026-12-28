@@ -652,7 +652,7 @@ def test_missing_environment_file_keeps_render_plan_unready(tmp_path, monkeypatc
 
 
 def test_rig_part_urls_resolve_and_outside_paths_are_ignored(tmp_path, monkeypatch):
-    from app.core.nova.creative_studio.movie_render import build_render_plan, render_imported_frame
+    from app.core.nova.creative_studio.movie_render import render_imported_frame
     from app.core.nova.creative_studio.providers import _resolve_creative_media_url
 
     monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
@@ -684,7 +684,11 @@ def test_rig_part_urls_resolve_and_outside_paths_are_ignored(tmp_path, monkeypat
         name="Library A",
     )
     package = svc.movie_studio_state(owner, project_id)["package"]
-    plan = build_render_plan(package, resolve_path=_resolve_creative_media_url)
+    # Private Movie Studio files resolve only through the owned render plan.
+    assert _resolve_creative_media_url(part["character"]["image_url"]) is None
+    plan = svc.movie_studio_render_plan(owner, project_id)
+    assert plan["identities"][0]["image_path"]
+    assert package["characters"][0]["image_url"] == character["character"]["image_url"]
     rig_parts = plan["identities"][0]["rig"]["parts"]
     resolved = [row for row in rig_parts if row.get("resolved")]
     rejected = [row for row in rig_parts if not row.get("resolved")]
