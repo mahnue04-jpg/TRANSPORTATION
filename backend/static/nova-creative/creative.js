@@ -73,7 +73,7 @@
     var el = $("active-project-label");
     if (!el) return;
     if (!activeProjectId) {
-      el.textContent = "No project selected yet. Click Select Second Commercial, or Build will pick it for you.";
+      el.textContent = "No project selected. Create or select one from Dashboard.";
       return;
     }
     var row = (typeof projectRowsCache !== "undefined" ? projectRowsCache : []).find(function (item) {
@@ -680,6 +680,7 @@
     wrap.appendChild(video);
     wrap.appendChild(link);
     $("asset-list").prepend(wrap);
+    revealWorkspace(wrap);
     link.focus();
 
     setTimeout(function () {
@@ -878,11 +879,14 @@
     if (listEl) {
       listEl.innerHTML = rows.map(function (row) {
         var active = row.id === activeProjectId ? " · ACTIVE" : "";
-        return "<div class=\"item\" data-id=\"" + escapeHtml(row.id) + "\"><strong>" + escapeHtml(row.title) + "</strong>" +
+        return "<div class=\"item\" role=\"button\" tabindex=\"0\" data-id=\"" + escapeHtml(row.id) + "\"><strong>" + escapeHtml(row.title) + "</strong>" +
           "<span class=\"badge\">" + escapeHtml(row.status) + "</span>" + active +
           "<div class=\"muted\">" + escapeHtml(row.project_type) + " · " + escapeHtml(row.platform) + "</div></div>";
       }).join("") || "<p class=\"hint\">No projects yet.</p>";
       Array.prototype.forEach.call(document.querySelectorAll("#project-list .item"), function (el) {
+        el.addEventListener("keydown", function (event) {
+          if (event.key === "Enter" || event.key === " ") { event.preventDefault(); el.click(); }
+        });
         el.addEventListener("click", function () {
           setActiveProjectId(el.getAttribute("data-id"));
           refreshProjects();
@@ -1087,6 +1091,7 @@
         else if (action === "generate-caption") targetButton = document.querySelector('[data-action="caption"]');
         else if (action === "brand-profile") {
           var brandForm = $("brand-form");
+          revealWorkspace(brandForm);
           if (brandForm && brandForm.scrollIntoView) brandForm.scrollIntoView({ behavior: "smooth", block: "center" });
           var defaults = $("load-amicor-brand-defaults");
           if (defaults) defaults.focus();
@@ -1094,6 +1099,7 @@
           return;
         }
         if (targetButton) {
+          revealWorkspace(targetButton);
           if (targetButton.scrollIntoView) targetButton.scrollIntoView({ behavior: "smooth", block: "center" });
           targetButton.click();
         }
@@ -1160,6 +1166,7 @@
           $("project-title").value = $("project-title").value.trim() || "Nova Short Drama";
           showBanner("No Short drama project exists yet. I selected Short drama above; click Create project, then use this button again.", false);
           var createButton = $("project-create-btn");
+          revealWorkspace(createButton);
           if (createButton && createButton.scrollIntoView) createButton.scrollIntoView({ behavior: "smooth", block: "center" });
           return;
         }
@@ -2168,7 +2175,8 @@
         showBanner("Final AMICOR Nova promo created successfully. Scrolling to the finished video now.", true);
         await refreshAssets();
         var assetList = $("asset-list");
-        if (assetList && assetList.scrollIntoView) {
+        revealWorkspace(assetList);
+          if (assetList && assetList.scrollIntoView) {
           assetList.scrollIntoView({ behavior: "smooth", block: "start" });
         }
       } catch (err) {
@@ -2190,7 +2198,8 @@
               showBanner("Final promo was built, but Nova could not save it to the project yet. Use the Download final promo link below. " + (saveErr.message || ""), false);
             }
             if (savedResult) await refreshAssets();
-            if (downloadLink && downloadLink.scrollIntoView) {
+            revealWorkspace(downloadLink);
+          if (downloadLink && downloadLink.scrollIntoView) {
               downloadLink.scrollIntoView({ behavior: "smooth", block: "center" });
             }
             if (savedResult) {
@@ -3788,6 +3797,63 @@
       }
     });
   }
+
+  // Navigation only: original project state and production handlers remain mounted.
+  var workspaceInfo = {
+    dashboard: ["Dashboard", "Manage projects and brand profiles."],
+    movie: ["Movie Studio", "Build cartoons, cast scenes and animated movies."],
+    commercial: ["Commercial Studio", "Create presenter videos, commercials and interactive previews."],
+    music: ["Music Studio", "Create original soundtracks, authorized vocals and music videos."],
+    image: ["Image Studio", "Prepare and generate images; edit or restore project assets in Media Library."],
+    media: ["Media Library", "Manage uploaded media, finished videos and secure downloads."],
+    production: ["Production Manager", "Review jobs, readiness, provider safeguards, export and delivery."]
+  };
+  var currentWorkspace = "dashboard";
+  function showWorkspace(name, writeHash, focusHeading) {
+    if (!Object.prototype.hasOwnProperty.call(workspaceInfo, name)) name = "dashboard";
+    currentWorkspace = name;
+    document.querySelectorAll("[data-workspaces]").forEach(function (panel) {
+      panel.hidden = panel.getAttribute("data-workspaces").split(/\s+/).indexOf(name) < 0;
+    });
+    document.querySelectorAll(".workspace-nav [data-workspace-link]").forEach(function (link) {
+      if (link.getAttribute("data-workspace-link") === name) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    });
+    $("workspace-title").textContent = workspaceInfo[name][0];
+    $("workspace-description").textContent = workspaceInfo[name][1];
+    if (writeHash && location.hash !== "#workspace-" + name) {
+      history.pushState(null, "", "#workspace-" + name);
+    }
+    if (focusHeading) {
+      $("workspace-title").focus({preventScroll: true});
+      $("workspace-title").scrollIntoView({block: "start"});
+    }
+  }
+  function revealWorkspace(target) {
+    if (!target || !target.closest) return;
+    var panel = target.closest("[data-workspaces]");
+    if (!panel || !panel.hidden) return;
+    var names = panel.getAttribute("data-workspaces").split(/\s+/);
+    showWorkspace(names[0], true, false);
+  }
+  function workspaceFromHash() {
+    var match = /^#workspace-([a-z]+)$/.exec(location.hash);
+    return match ? match[1] : "dashboard";
+  }
+  function initializeWorkspaces() {
+    if (!$("workspace-title")) return;
+    document.querySelectorAll("[data-workspace-link]").forEach(function (link) {
+      link.addEventListener("click", function (event) {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        showWorkspace(link.getAttribute("data-workspace-link"), true, true);
+      });
+    });
+    window.addEventListener("hashchange", function () { showWorkspace(workspaceFromHash(), false, false); });
+    window.addEventListener("popstate", function () { showWorkspace(workspaceFromHash(), false, false); });
+    showWorkspace(workspaceFromHash(), false, false);
+  }
+  initializeWorkspaces();
 
   boot();
 })();
