@@ -193,7 +193,7 @@ def build_render_plan(
                 "movement": dict((movement or {}).get("manifest") or {}),
                 "movement_name": str((movement or {}).get("name") or scene.get("movement") or ""),
                 "camera": str(scene.get("camera") or ((movement or {}).get("manifest") or {}).get("camera") or "pan"),
-                "duration_seconds": max(1, int(scene.get("duration_seconds") or scene.get("duration") or 4)),
+                "duration_seconds": max(0.1, _number(scene.get("duration_seconds") or scene.get("duration"), 4.0)),
                 "transition": str(scene.get("transition") or "fade"),
                 "soundtrack_id": str(scene.get("soundtrack_id") or ""),
                 "soundtrack_url": str((soundtrack or {}).get("url") or ""),

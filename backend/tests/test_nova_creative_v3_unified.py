@@ -918,6 +918,107 @@ def test_drama_plan_accepts_more_than_two_characters():
     assert [row["name"] for row in plan["characters"]] == ["Maya", "Eli", "Nia"]
 
 
+def test_render_plan_keeps_fractional_scene_duration(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    owner = "owner-fraction"
+    project_id = _project(svc, owner)
+    svc.import_movie_storyboard(
+        owner,
+        project_id,
+        data=json.dumps({"title": "Fraction", "scenes": [{"heading": "Dock", "character": "Mara", "duration_seconds": 2.5}]}).encode(),
+        filename="fraction.json",
+    )
+    imported = svc.import_movie_character_image(owner, project_id, data=_png((20, 40, 80)), filename="mara.png", name="Mara", authorized=True)
+    assigned = svc.assign_movie_studio(owner, project_id, scenes=[{"index": 1, "character_ids": [imported["character"]["id"]], "speaker_id": imported["character"]["id"]}])
+    assert assigned["render_plan"]["scenes"][0]["duration_seconds"] == 2.5
+
+
+def test_validation_encode_draws_later_segments_and_keeps_scene_audio(tmp_path, monkeypatch):
+    import wave
+
+    from app.core.nova.creative_studio.movie_encode import encode_imported_movie
+
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    first = tmp_path / "one.png"
+    second = tmp_path / "two.png"
+    Image.new("RGB", (64, 96), (20, 80, 140)).save(first)
+    Image.new("RGB", (64, 96), (180, 40, 20)).save(second)
+    stereo = tmp_path / "stereo.wav"
+    with wave.open(str(stereo), "wb") as handle:
+        handle.setnchannels(2)
+        handle.setsampwidth(2)
+        handle.setframerate(48000)
+        handle.writeframes(b"\x00\x10\x00\x10" * 48000)
+    sfx = tmp_path / "hit.wav"
+    with wave.open(str(sfx), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(24000)
+        handle.writeframes(b"\x00\x20" * 2400)
+    plan = {
+        "preset_substituted": False,
+        "scenes": [
+            {
+                "index": 1,
+                "duration_seconds": 1.0,
+                "transition": "cut",
+                "camera": "static",
+                "dialogue": "Hello",
+                "speaker_id": "a",
+                "cast": [
+                    {"id": "a", "name": "A", "image_path": str(first), "source": "imported_character_library", "role": "main", "production_role": "main", "relative_height": 1.0, "rig": {}},
+                    {"id": "b", "name": "B", "image_path": str(second), "source": "imported_character_library", "role": "supporting", "production_role": "supporting", "relative_height": 1.0, "rig": {}},
+                ],
+                "segments": [["a"], ["b"]],
+                "soundtrack_path": str(stereo),
+            },
+            {
+                "index": 2,
+                "duration_seconds": 1.0,
+                "transition": "cut",
+                "camera": "static",
+                "cast": [
+                    {"id": "a", "name": "A", "image_path": str(first), "source": "imported_character_library", "role": "main", "production_role": "main", "relative_height": 1.0, "rig": {}},
+                ],
+                "segments": [["a"]],
+                "sfx_path": str(sfx),
+            },
+        ],
+    }
+    output = tmp_path / "segmented.mp4"
+    encoded = encode_imported_movie(plan, output, width=320, height=180, max_seconds=4)
+    assert encoded["character_count"] == 2
+    assert encoded["frame_count"] >= 24
+    assert output.is_file() and output.stat().st_size > 1024
+
+
+def test_drama_plan_can_change_after_validation_video(tmp_path, monkeypatch):
+    from copy import deepcopy
+
+    from app.core.nova.creative_studio.drama import SAMPLE
+
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    owner = "owner-drama-validation"
+    project = svc.create_project(owner, {"title": "Drama validation", "project_type": "short_drama", "platform": "TikTok", "duration_target": 30})
+    project_id = project["id"]
+    svc.save_drama_plan(owner, project_id, deepcopy(SAMPLE))
+    svc._save_text_asset(
+        owner_id=owner,
+        project_id=project_id,
+        kind="video",
+        title="Movie Studio validation encode",
+        content="",
+        status="GENERATED",
+        metadata={"movie_studio_validation": True},
+    )
+    changed = deepcopy(SAMPLE)
+    changed["setting"] = "A quieter lobby after the validation preview."
+    saved = svc.save_drama_plan(owner, project_id, changed)
+    assert saved["project"]["metadata"]["short_drama"]["setting"] == changed["setting"]
+
+
 def test_narration_smoke_builds_from_repository_root():
     workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/studio-native-narration-smoke.yml").read_text(encoding="utf-8")
     assert "docker build --progress=plain -f backend/Dockerfile -t nova-studio-narration-smoke ." in workflow

@@ -245,6 +245,8 @@
     setStatus(projectId ? "Movie Studio package loaded for the active project." : "Select a project to open Movie Studio.");
     if (projectId && pack.validation_asset_id) {
       playValidation(projectId, pack.validation_asset_id).catch(function () {});
+    } else {
+      hideValidation();
     }
     var pendingName = $("movie-character-name");
     if (pendingName && pendingName.value && roleSelectReady() && $("movie-character-role").dataset.touched !== "true") {
@@ -270,6 +272,7 @@
     roleProject = nextProject;
     movieState = null;
     libraryProject = null;
+    hideValidation();
     resetCharacterImportForm();
   };
 
@@ -563,9 +566,23 @@
       showBanner("Previewed one imported scene frame inside Creative Studio. No movie was encoded.", true);
     } catch (err) { showBanner(err.message || "Imported scene frame could not be previewed.", false); }
   });
+  function hideValidation() {
+    var video = $("movie-validation-video");
+    if (!video) return;
+    if (video.src && String(video.src).indexOf("blob:") === 0) URL.revokeObjectURL(video.src);
+    video.pause();
+    video.removeAttribute("src");
+    video.src = "";
+    video.load();
+    video.hidden = true;
+  }
+
   async function playValidation(projectId, assetId) {
     var video = $("movie-validation-video");
-    if (!video || !assetId) return;
+    if (!video || !assetId) {
+      hideValidation();
+      return;
+    }
     var path = "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/assets/" + encodeURIComponent(assetId) + "/file";
     var shared = window.AmiCorSession || null;
     var res;
@@ -578,6 +595,7 @@
     }
     if (!res.ok) throw new Error("Validation MP4 could not be opened.");
     var blob = await res.blob();
+    if (video.src && String(video.src).indexOf("blob:") === 0) URL.revokeObjectURL(video.src);
     video.src = URL.createObjectURL(blob);
     video.hidden = false;
   }

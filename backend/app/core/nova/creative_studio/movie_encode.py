@@ -52,7 +52,36 @@ def _silent_wav(path: Path, seconds: float) -> Path:
     return path
 
 
+def _fit_wav(source: Path, dest: Path, seconds: float) -> Path:
+    """Normalize scene audio to mono 24 kHz and the rendered scene duration."""
+    fitted = subprocess.run(
+        [
+            _ffmpeg(),
+            "-y",
+            "-i",
+            str(source),
+            "-ac",
+            "1",
+            "-ar",
+            "24000",
+            "-c:a",
+            "pcm_s16le",
+            "-af",
+            f"apad,atrim=0:{max(0.2, seconds):.3f}",
+            str(dest),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    if fitted.returncode != 0 or not dest.is_file():
+        raise MovieRenderError("AUDIO_FIT_FAILED", "Scene audio could not be matched to the rendered duration.")
+    return dest
+
+
 def _scene_audio(scene: dict[str, Any], work: Path, seconds: float) -> Path:
+    raw = work / f"scene-{scene.get('index') or 0}-raw.wav"
     output = work / f"scene-{scene.get('index') or 0}.wav"
     dialogue = Path(str(scene.get("dialogue_path") or ""))
     soundtrack = Path(str(scene.get("soundtrack_path") or ""))
@@ -65,10 +94,19 @@ def _scene_audio(scene: dict[str, Any], work: Path, seconds: float) -> Path:
             dialogue_wav=dialogue_wav,
             soundtrack_path=soundtrack_path,
             sfx_path=sfx_path,
-            output_wav=output,
+            output_wav=raw,
         )
-        return output
-    return _silent_wav(output, seconds)
+    elif sfx_path:
+        silent = _silent_wav(work / f"scene-{scene.get('index') or 0}-silence.wav", seconds)
+        mix_scene_audio(
+            dialogue_wav=silent,
+            soundtrack_path=None,
+            sfx_path=sfx_path,
+            output_wav=raw,
+        )
+    else:
+        _silent_wav(raw, seconds)
+    return _fit_wav(raw, output, seconds)
 
 
 def encode_imported_movie(
@@ -101,12 +139,20 @@ def encode_imported_movie(
                 break
             remaining = max_seconds - encoded_seconds
             seconds = min(float(scene.get("duration_seconds") or 4), remaining)
-            seconds = max(1.0, seconds) if remaining >= 1 else remaining
-            count = max(1, int(round(seconds * fps)))
+            if seconds <= 0:
+                break
+            segments = scene.get("segments") if isinstance(scene.get("segments"), list) else []
+            segment_count = max(1, len(segments))
+            count = max(segment_count, int(round(seconds * fps)))
+            max_frames = max(1, int(remaining * fps))
+            count = min(count, max_frames)
+            seconds = count / float(fps)
             dialogue = str(scene.get("dialogue") or "")
             speaker = str(scene.get("speaker_id") or "")
             scene_frames: list[Image.Image] = []
+            drawn_ids: set[str] = set()
             for local in range(count):
+                segment_index = min(segment_count - 1, int(local * segment_count / count))
                 viseme = viseme_for_frame(dialogue, local, speaking=bool(speaker or dialogue))
                 frame = render_imported_frame(
                     scene,
@@ -115,10 +161,14 @@ def encode_imported_movie(
                     frame_index=frame_index + local,
                     viseme=viseme,
                     blink=(frame_index + local) % 28 == 0,
-                    segment_index=0,
+                    segment_index=segment_index,
                 )
                 scene_frames.append(frame)
-                drawn = max(drawn, len(scene.get("cast") or []))
+                if segments:
+                    drawn_ids.update(str(value) for value in segments[segment_index])
+                else:
+                    drawn_ids.update(str(row.get("id") or "") for row in scene.get("cast") or [])
+            drawn = max(drawn, len([value for value in drawn_ids if value]))
             transition = str(scene.get("transition") or "fade").strip().lower()
             if previous_tail is not None and transition in {"fade", "dissolve", "crossfade"}:
                 fade = min(4, len(scene_frames))
@@ -141,7 +191,23 @@ def encode_imported_movie(
             concat = work / "audio.txt"
             concat.write_text("".join(f"file '{part}'\n" for part in audio_parts), encoding="utf-8")
             joined = subprocess.run(
-                [_ffmpeg(), "-y", "-f", "concat", "-safe", "0", "-i", str(concat), "-c", "copy", str(audio)],
+                [
+                    _ffmpeg(),
+                    "-y",
+                    "-f",
+                    "concat",
+                    "-safe",
+                    "0",
+                    "-i",
+                    str(concat),
+                    "-ac",
+                    "1",
+                    "-ar",
+                    "24000",
+                    "-c:a",
+                    "pcm_s16le",
+                    str(audio),
+                ],
                 check=False,
                 capture_output=True,
                 text=True,

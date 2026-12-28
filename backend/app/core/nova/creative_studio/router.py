@@ -300,8 +300,8 @@ class DramaCharacterIn(BaseModel):
 
 class DramaIn(BaseModel):
     setting: str = Field(min_length=1, max_length=1000)
-    characters: list[DramaCharacterIn] = Field(min_length=2, max_length=2)
-    dialogue: str = Field(min_length=1, max_length=3500)
+    characters: list[DramaCharacterIn] = Field(min_length=2, max_length=2000)
+    dialogue: str = Field(min_length=1, max_length=20000)
 
 
 _drama_lock = threading.Lock()

@@ -1112,12 +1112,18 @@
   function fillDrama(plan) {
     $("drama-setting").value = plan.setting || "";
     $("drama-dialogue").value = plan.dialogue || "";
+    var extras = [];
     (plan.characters || []).forEach(function (character, index) {
-      var suffix = String(index + 1);
-      $("drama-name-" + suffix).value = character.name;
-      $("drama-description-" + suffix).value = character.description;
-      $("drama-voice-" + suffix).value = character.voice;
+      if (index < 2) {
+        var suffix = String(index + 1);
+        if ($("drama-name-" + suffix)) $("drama-name-" + suffix).value = character.name || "";
+        if ($("drama-description-" + suffix)) $("drama-description-" + suffix).value = character.description || "";
+        if ($("drama-voice-" + suffix)) $("drama-voice-" + suffix).value = character.voice || "";
+        return;
+      }
+      extras.push([character.name || "", character.description || "", character.voice || ""].join(" | "));
     });
+    if ($("drama-extra-characters")) $("drama-extra-characters").value = extras.join("\n");
   }
   function refreshDrama(detail) {
     var project = detail && detail.project;

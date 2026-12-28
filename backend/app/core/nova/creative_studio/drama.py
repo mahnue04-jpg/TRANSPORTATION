@@ -159,7 +159,12 @@ class ShortDramaMixin:
         previous = (project.metadata or {}).get('short_drama') or {}
         if previous.get('revision') == plan['revision']:
             return self.get_project(owner_id, project_id)
-        if any(r.kind in {'audio', 'video', 'image'} and (r.metadata or {}).get('movie_studio_import') is not True for r in self.store.list_assets(project_id, owner_id)) or any(
+        if any(
+            r.kind in {'audio', 'video', 'image'}
+            and (r.metadata or {}).get('movie_studio_import') is not True
+            and (r.metadata or {}).get('movie_studio_validation') is not True
+            for r in self.store.list_assets(project_id, owner_id)
+        ) or any(
             r.status in {'QUEUED', 'RUNNING'} for r in self.store.list_jobs(project_id, owner_id)
         ):
             fail('DRAMA_MEDIA_EXISTS', 'Create a new project to change a drama after media generation has started.')
