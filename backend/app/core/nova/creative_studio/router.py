@@ -1406,7 +1406,8 @@ class CartoonCharacterIn(BaseModel):
 class TalkingCartoonIn(BaseModel):
     character: CartoonCharacterIn | str | None = None
     second_character: CartoonCharacterIn | str | None = None
-    characters: list[CartoonCharacterIn | str] | None = Field(default=None, min_length=1, max_length=6)
+    characters: list[CartoonCharacterIn | str] | None = Field(default=None, min_length=1, max_length=2000)
+    cast_source: str = Field(default="", max_length=40)
     movie_soundtrack: bool = False
     background: str = Field(default="auto", max_length=40)
     mood: str = Field(default="bright", max_length=20)
@@ -3206,6 +3207,21 @@ def save_movie_studio(
     _require_owner(user)
     try:
         return get_service(db).save_movie_studio(user.user_id, project_id)
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/validation-encode")
+def validation_encode_movie_studio(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Encode a local owner validation MP4. Release STOP stays active."""
+    _require_owner(user)
+    try:
+        return get_service(db).validation_encode_movie_studio(user.user_id, project_id)
     except CreativeStudioError as exc:
         _raise(exc)
         raise

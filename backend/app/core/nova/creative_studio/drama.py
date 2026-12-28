@@ -69,7 +69,7 @@ def drama_identity_continuity(plan: dict, timeline: list[dict] | None = None) ->
     return {
         'characters': characters,
         'timeline': annotated,
-        'identity_continuity_ok': not issues and len(characters) == 2,
+        'identity_continuity_ok': not issues and len(characters) >= 2,
         'identity_issues': issues,
         'lip_sync_verified': False,
         'preview_only': True,
@@ -80,8 +80,10 @@ def drama_identity_continuity(plan: dict, timeline: list[dict] | None = None) ->
 def parse_plan(payload):
     setting = str(payload.get('setting') or '').strip()
     characters = payload.get('characters') or []
-    if not setting or len(setting) > 1000 or len(characters) != 2:
-        fail('INVALID_DRAMA', 'Provide a setting and exactly two adult fictional characters.')
+    if not setting or len(setting) > 1000 or len(characters) < 2:
+        fail('INVALID_DRAMA', 'Provide a setting and at least two adult fictional characters.')
+    if len(characters) > 2000:
+        fail('INVALID_DRAMA', 'A drama cast cannot exceed 2000 characters.')
     cast = []
     for row in characters:
         name = str(row.get('name') or '').strip()
@@ -90,7 +92,10 @@ def parse_plan(payload):
         if not name or len(name) > 40 or any(c in name for c in ':\n\r') or not description or len(description) > 600 or voice not in VOICES:
             fail('INVALID_CAST', 'Each character needs a name, appearance, and supported voice.')
         cast.append({'name': name, 'description': description, 'voice': voice})
-    if cast[0]['name'].casefold() == cast[1]['name'].casefold() or cast[0]['voice'] == cast[1]['voice']:
+    names = [row['name'].casefold() for row in cast]
+    if len(set(names)) != len(names):
+        fail('INVALID_CAST', 'Use different character names.')
+    if len(cast) == 2 and cast[0]['voice'] == cast[1]['voice']:
         fail('INVALID_CAST', 'Use different character names and different voices.')
     dialogue = str(payload.get('dialogue') or '').strip()
     lines = []
@@ -102,8 +107,8 @@ def parse_plan(payload):
         if not separator or not match or not text.strip() or len(text.strip()) > 240:
             fail('INVALID_DIALOGUE', 'Use one Name: dialogue line per shot (up to 240 characters each).')
         lines.append({'speaker': match['name'], 'text': text.strip(), 'voice': match['voice']})
-    if not 2 <= len(lines) <= 12 or len({r['speaker'] for r in lines}) != 2:
-        fail('INVALID_DIALOGUE', 'Provide 2–12 dialogue lines with both characters speaking.')
+    if not 2 <= len(lines) <= 48 or len({r['speaker'] for r in lines}) < 2:
+        fail('INVALID_DIALOGUE', 'Provide 2–48 dialogue lines with at least two characters speaking.')
     safety = screen_creative_text(setting, dialogue, *(r['description'] for r in cast))
     if safety['decision'] == BLOCK:
         fail('SAFETY_BLOCK', safety['message'])
@@ -165,7 +170,7 @@ class ShortDramaMixin:
         cast = '; '.join(f"{r['name']}: {r['description']}" for r in plan['characters'])
         for index, line in enumerate(plan['lines'], 1):
             prompt = (f"Cinematic realistic live-action short drama. {plan['setting']} Cast: {cast}. "
-                f"Full-body two-person shot, {line['speaker']} gestures naturally while the other listens. "
+                f"Full-body shot of the saved cast, {line['speaker']} gestures naturally while the others listen. "
                 'Subtle body movement, grounded feet, natural hands, slow camera push-in. '
                 'Consistent wardrobe and setting. No text, logos, subtitles or watermark.')
             self.store.save_scene(CreativeScene(id=new_id('cscene'), project_id=project_id, owner_id=owner_id,

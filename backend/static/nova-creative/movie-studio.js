@@ -243,6 +243,9 @@
     }
     for (var worker = 0; worker < 4; worker += 1) loadNextImage();
     setStatus(projectId ? "Movie Studio package loaded for the active project." : "Select a project to open Movie Studio.");
+    if (projectId && pack.validation_asset_id) {
+      playValidation(projectId, pack.validation_asset_id).catch(function () {});
+    }
     var pendingName = $("movie-character-name");
     if (pendingName && pendingName.value && roleSelectReady() && $("movie-character-role").dataset.touched !== "true") {
       var loadedMatch = libraryMatch(pendingName.value);
@@ -559,6 +562,39 @@
       }
       showBanner("Previewed one imported scene frame inside Creative Studio. No movie was encoded.", true);
     } catch (err) { showBanner(err.message || "Imported scene frame could not be previewed.", false); }
+  });
+  async function playValidation(projectId, assetId) {
+    var video = $("movie-validation-video");
+    if (!video || !assetId) return;
+    var path = "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/assets/" + encodeURIComponent(assetId) + "/file";
+    var shared = window.AmiCorSession || null;
+    var res;
+    if (shared && typeof shared.authFetch === "function") {
+      res = await shared.authFetch(path, { method: "GET" });
+    } else {
+      var headers = {};
+      if (token()) headers.Authorization = "Bearer " + token();
+      res = await fetch(path, { headers: headers });
+    }
+    if (!res.ok) throw new Error("Validation MP4 could not be opened.");
+    var blob = await res.blob();
+    video.src = URL.createObjectURL(blob);
+    video.hidden = false;
+  }
+
+  bind("movie-validation-encode", async function () {
+    var projectId = requireProject();
+    if (!projectId) return;
+    try {
+      var state = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio/validation-encode", {
+        method: "POST",
+        body: "{}"
+      });
+      renderMovieStudio(state);
+      var encoded = state.validation_encode || {};
+      await playValidation(projectId, encoded.asset_id || (state.package && state.package.validation_asset_id));
+      showBanner("Owner validation MP4 encoded inside Creative Studio. Release STOP stays active.", true);
+    } catch (err) { showBanner(err.message || "Validation encode failed.", false); }
   });
   bind("movie-produce", async function () {
     var projectId = requireProject();

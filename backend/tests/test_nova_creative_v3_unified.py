@@ -838,3 +838,87 @@ def test_numbered_script_saved_before_storyboard_keeps_scene_mapping(tmp_path, m
     assert dialogue["Dock line."]["scene"] == 1
     assert dialogue["Road line."]["source_scene"] == 4
     assert dialogue["Road line."]["scene"] == 2
+
+
+def test_owner_validation_encode_writes_mp4_and_keeps_release_stop(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    owner = "owner-encode"
+    project_id = _project(svc, owner)
+    svc.import_movie_storyboard(
+        owner,
+        project_id,
+        data=json.dumps(
+            {
+                "title": "Encode",
+                "scenes": [
+                    {"heading": "Dock", "character": "Mara", "duration_seconds": 1, "camera": "pan"},
+                    {"heading": "Road", "character": "Jon", "duration_seconds": 1, "camera": "push"},
+                ],
+            }
+        ).encode(),
+        filename="encode.json",
+    )
+    mara = svc.import_movie_character_image(owner, project_id, data=_png((20, 80, 140)), filename="mara.png", name="Mara", authorized=True, role="main")
+    jon = svc.import_movie_character_image(owner, project_id, data=_png((140, 80, 20)), filename="jon.png", name="Jon", authorized=True, role="supporting")
+    svc.assign_movie_studio(
+        owner,
+        project_id,
+        scenes=[
+            {"index": 1, "character_ids": [mara["character"]["id"]], "speaker_id": mara["character"]["id"]},
+            {"index": 2, "character_ids": [jon["character"]["id"]], "speaker_id": jon["character"]["id"]},
+        ],
+    )
+    state = svc.validation_encode_movie_studio(owner, project_id)
+    encoded = state["validation_encode"]
+    assert encoded["movie_encoded"] is True
+    assert encoded["release_stop"] is True
+    assert encoded["production_allowed"] is False
+    assert encoded["preset_substituted"] is False
+    assert encoded["scene_count"] == 2
+    assert encoded["frame_count"] >= 12
+    output = Path(encoded["output"])
+    assert output.is_file() and output.stat().st_size > 1024
+    blocked = svc.produce_movie_studio(owner, project_id)
+    assert blocked["code"] == "RELEASE_STOP"
+    assert blocked["render_started"] is False
+
+
+def test_imported_movie_job_uses_character_library_not_presets(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    owner = "owner-imported-job"
+    project_id = _project(svc, owner)
+    svc.import_movie_storyboard(
+        owner,
+        project_id,
+        data=json.dumps({"title": "Imported", "scenes": [{"heading": "Hall", "character": "Mara", "duration_seconds": 1}]}).encode(),
+        filename="imported.json",
+    )
+    imported = svc.import_movie_character_image(owner, project_id, data=_png((30, 90, 50)), filename="mara.png", name="Mara", authorized=True)
+    svc.assign_movie_studio(owner, project_id, scenes=[{"index": 1, "character_ids": [imported["character"]["id"]], "speaker_id": imported["character"]["id"]}])
+    started = svc.start_studio_production_job(owner, project_id, mode="movie", options={})
+    binding = next(row for row in svc.store.list_assets(project_id, owner) if row.kind == "presenter_job_binding")
+    assert binding.metadata["engine"] == "imported_character_library"
+    assert started["job"]["kind"] == "animated_movie"
+    finished = svc.run_studio_production_job(owner, project_id, started["job"]["id"])
+    assert finished["job"]["status"] == "GENERATED"
+    assert finished["download_asset_id"]
+
+
+def test_drama_plan_accepts_more_than_two_characters():
+    from copy import deepcopy
+
+    from app.core.nova.creative_studio.drama import SAMPLE, parse_plan
+
+    payload = deepcopy(SAMPLE)
+    payload["characters"].append({"name": "Nia", "description": "Adult neighbor in a green coat", "voice": "sage"})
+    payload["dialogue"] += "\nNia: The driver never came upstairs."
+    plan = parse_plan(payload)
+    assert [row["name"] for row in plan["characters"]] == ["Maya", "Eli", "Nia"]
+
+
+def test_narration_smoke_builds_from_repository_root():
+    workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/studio-native-narration-smoke.yml").read_text(encoding="utf-8")
+    assert "docker build --progress=plain -f backend/Dockerfile -t nova-studio-narration-smoke ." in workflow
+    assert "docker build --progress=plain -t nova-studio-narration-smoke ./backend" not in workflow

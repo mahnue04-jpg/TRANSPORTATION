@@ -1186,7 +1186,11 @@
             setting: $("drama-setting").value.trim(), dialogue: $("drama-dialogue").value.trim(),
             characters: [1, 2].map(function (i) {
               return {name: $("drama-name-" + i).value.trim(), description: $("drama-description-" + i).value.trim(), voice: $("drama-voice-" + i).value};
-            })
+            }).concat(String(($("drama-extra-characters") && $("drama-extra-characters").value) || "").split(/\n/).map(function (line) {
+              var parts = line.split("|").map(function (part) { return part.trim(); });
+              if (parts.length < 3 || !parts[0]) return null;
+              return {name: parts[0], description: parts[1], voice: parts[2]};
+            }).filter(Boolean))
           });
         }
         showBanner("Short drama " + action + " in progress…", true);
@@ -1815,6 +1819,29 @@
         "Rendering the 5–6s static/illustrated preview. No paid provider is charged. This is not walking or lip sync.",
         "5s presenter preview ready. Download the MP4 from assets. Preview only — not genuine walking or lip sync."
       );
+    });
+  }
+
+  var commercialImportedButton = $("commercial-imported-encode");
+  if (commercialImportedButton) {
+    commercialImportedButton.addEventListener("click", async function () {
+      if (!activeProjectId) {
+        showBanner("Create or select a project first.", false);
+        return;
+      }
+      commercialImportedButton.disabled = true;
+      try {
+        var state = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/movie-studio/validation-encode", {
+          method: "POST",
+          body: "{}"
+        });
+        if (typeof window.restoreMovieStudio === "function") window.restoreMovieStudio({ project: { id: activeProjectId }, movie_studio: state });
+        showBanner("Imported-character commercial validation MP4 encoded. Release STOP stays active.", true);
+      } catch (err) {
+        showBanner(err.message || "Imported-character commercial validation failed.", false);
+      } finally {
+        commercialImportedButton.disabled = false;
+      }
     });
   }
 
@@ -3212,6 +3239,7 @@
     var castMode = ($("cartoon-cast") && $("cartoon-cast").value) || "legacy";
     var cast = castMode === "four" ? ["leo", "bella", "ellie", "oliver"] :
                castMode === "six" ? ["leo", "bella", "ellie", "oliver", "milo", "luna"] : null;
+    var castSource = castMode === "imported" ? "imported" : "";
     var roles = ["primary", "second", "third", "fourth", "fifth", "sixth"];
     var scenes = [];
     var anyLine = false;
@@ -3234,6 +3262,7 @@
       character: character,
       second_character: second,
       characters: cast,
+      cast_source: castSource,
       movie_soundtrack: !!($("cartoon-movie-soundtrack") && $("cartoon-movie-soundtrack").checked),
       background: ($("cartoon-background") && $("cartoon-background").value) || "auto",
       mood: ($("cartoon-mood") && $("cartoon-mood").value) || "bright",

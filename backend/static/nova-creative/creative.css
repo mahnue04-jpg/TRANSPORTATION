@@ -549,3 +549,14 @@ body {background:var(--bg); font-family: "Segoe UI", system-ui, sans-serif;}
 #movie-frame-preview[hidden] {
   display: none;
 }
+
+#movie-validation-video {
+  display: block;
+  width: 100%;
+  max-width: 960px;
+  margin: 0.75rem 0;
+}
+
+#movie-validation-video[hidden] {
+  display: none;
+}

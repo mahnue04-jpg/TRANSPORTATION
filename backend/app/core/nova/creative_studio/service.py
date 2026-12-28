@@ -5079,22 +5079,50 @@ class CreativeStudioService(ShortDramaMixin):
                 http_status=422,
             )
         payload = dict(options or {})
-        try:
-            characters = resolve_cast(payload)
+        package = self._movie_package(owner_id, project_id)
+        imported_cast = [
+            row for row in (package.get("characters") or [])
+            if str(row.get("image_asset_id") or "") and not row.get("substitute")
+        ]
+        use_imported = str(payload.get("cast_source") or "") == "imported" or (
+            chosen in {"movie", "music_video"} and bool(imported_cast) and bool(package.get("scenes"))
+        )
+        characters: list[dict[str, Any]] = []
+        primary: dict[str, Any] = {}
+        second = None
+        scenes = []
+        if use_imported:
+            if not imported_cast:
+                raise CreativeStudioError(
+                    "CHARACTER_REQUIRED",
+                    "Import Character Library artwork before using the imported-character engine. No preset character was substituted.",
+                    http_status=422,
+                )
+            if not package.get("scenes"):
+                raise CreativeStudioError(
+                    "SCENE_REQUIRED",
+                    "Import and assign a Movie Studio storyboard before the imported-character encode.",
+                    http_status=422,
+                )
+            characters = [{"id": row.get("id"), "name": row.get("name"), "source": "imported_character_library"} for row in imported_cast]
             primary = characters[0]
             second = characters[1] if len(characters) > 1 else None
-            scenes = []
-            if chosen != "soundtrack":
-                scenes = build_production_scenes(
-                    duration,
-                    mode=chosen,
-                    background=str(payload.get("background") or "auto"),
-                    custom_scenes=payload.get("scenes") or None,
-                    second_character=second is not None,
-                    character_count=len(characters),
-                )
-        except TalkingCartoonError as exc:
-            raise CreativeStudioError(exc.code, exc.message, http_status=422) from exc
+        else:
+            try:
+                characters = resolve_cast(payload)
+                primary = characters[0]
+                second = characters[1] if len(characters) > 1 else None
+                if chosen != "soundtrack":
+                    scenes = build_production_scenes(
+                        duration,
+                        mode=chosen,
+                        background=str(payload.get("background") or "auto"),
+                        custom_scenes=payload.get("scenes") or None,
+                        second_character=second is not None,
+                        character_count=len(characters),
+                    )
+            except TalkingCartoonError as exc:
+                raise CreativeStudioError(exc.code, exc.message, http_status=422) from exc
         self.recover_interrupted_studio_jobs(owner_id, project_id)
         with _PRESENTER_START_LOCK:
             active = next(
@@ -5138,6 +5166,9 @@ class CreativeStudioService(ShortDramaMixin):
                 "vocal_mode": str(payload.get("vocal_mode") or "none"),
                 "vocal_asset_id": str(payload.get("vocal_asset_id") or ""),
                 "scenes": scenes,
+                "engine": "imported_character_library" if use_imported else "preset_cartoon",
+                "release_stop": True,
+                "production_allowed": False,
             },
         )
         job.result_asset_ids = [binding.id]
@@ -5193,6 +5224,17 @@ class CreativeStudioService(ShortDramaMixin):
         meta = dict(binding.metadata or {})
         duration = int(meta.get("duration_seconds") or 15)
         mode = str(meta.get("mode") or "cartoon")
+        if str(meta.get("engine") or "") == "imported_character_library":
+            encoded_state = self.validation_encode_movie_studio(owner_id, project_id)
+            asset_id = str((encoded_state.get("validation_encode") or {}).get("asset_id") or "")
+            self._finish_job(
+                job,
+                status="GENERATED",
+                message="Imported-character validation encode ready. Release STOP stays active. No preset character was substituted.",
+                asset_ids=[binding.id, asset_id] if asset_id else [binding.id],
+                provider="nova_imported_character_engine",
+            )
+            return self.get_generation_job(owner_id, project_id, job_id)
         scenes = list(meta.get("scenes") or [])
         if not scenes and mode != "soundtrack":
             from app.core.nova.creative_studio.talking_cartoon import build_production_scenes
@@ -6961,6 +7003,60 @@ class CreativeStudioService(ShortDramaMixin):
 
     def save_movie_studio(self, owner_id: str, project_id: str) -> dict[str, Any]:
         return self._save_movie_package(owner_id, project_id, self._movie_package(owner_id, project_id))
+
+    def validation_encode_movie_studio(self, owner_id: str, project_id: str) -> dict[str, Any]:
+        """Owner-only local validation encode. Release STOP stays active."""
+        from app.core.nova.creative_studio.movie_encode import encode_imported_movie
+        from app.core.nova.creative_studio.movie_render import MovieRenderError
+        from app.core.nova.creative_studio.providers import _creative_media_root_and_prefix
+
+        plan = self.movie_studio_render_plan(owner_id, project_id)
+        if not plan.get("ready"):
+            raise CreativeStudioError(
+                "ASSETS_REQUIRED",
+                "Import Character Library artwork and assign each scene before the owner validation encode.",
+                http_status=422,
+            )
+        root, prefix = _creative_media_root_and_prefix()
+        root.mkdir(parents=True, exist_ok=True)
+        filename = f"{project_id}-movie-studio-validation.mp4"
+        output = root / filename
+        try:
+            encoded = encode_imported_movie(plan, output)
+        except MovieRenderError as exc:
+            raise CreativeStudioError(exc.code, exc.message, http_status=422) from exc
+        asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="video",
+            title="Movie Studio validation encode",
+            content="Owner-only local validation MP4. Release STOP stays active. Not a production release.",
+            status="GENERATED",
+            url=f"{prefix}/{filename}",
+            metadata={
+                "movie_studio_validation": True,
+                "release_stop": True,
+                "production_allowed": False,
+                "validation_only": True,
+                "preset_substituted": False,
+                "paid_provider_charges": False,
+                **{key: encoded[key] for key in ("fps", "frame_count", "scene_count", "duration_seconds", "character_count")},
+            },
+        )
+        package = self._movie_package(owner_id, project_id)
+        package["validation_asset_id"] = asset.id
+        package["validation_url"] = asset.url
+        state = self._save_movie_package(owner_id, project_id, package)
+        state["validation_encode"] = {
+            **encoded,
+            "asset_id": asset.id,
+            "url": asset.url,
+            "render_started": True,
+            "movie_encoded": True,
+            "release_stop": True,
+            "production_allowed": False,
+        }
+        return state
 
     def produce_movie_studio(self, owner_id: str, project_id: str) -> dict[str, Any]:
         state = self.movie_studio_state(owner_id, project_id)

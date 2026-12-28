@@ -769,7 +769,7 @@ def animation_engine_handoff(package: dict[str, Any]) -> dict[str, Any]:
                 "speaker": str((characters.get(str(scene.get("speaker_id") or "")) or {}).get("name") or ""),
                 "interaction": str(scene.get("interaction") or ""),
                 "same_scene": len(names) >= 2,
-                "within_staging_capacity": len(names) <= STAGING_ENGINE_CAPACITY,
+                "within_staging_capacity": len(names) <= UNIFIED_JOB_CAPACITY,
                 "within_branch_job_capacity": len(names) <= BRANCH_JOB_CAPACITY,
                 "preset_substituted": False,
             }
@@ -797,7 +797,8 @@ def animation_engine_handoff(package: dict[str, Any]) -> dict[str, Any]:
         },
         "compatibility_notes": [
             "The imported-character renderer accepts progressive scene sizes of 12, 25, 50, 100, and 500, and larger casts when available memory allows.",
-            "The existing preset talking-cartoon job remains a separate one-to-six character path.",
+            "Preset talking-cartoon designs stay limited to the original preset cast. Imported Character Library workflows are not capped at two or six characters.",
+            "Owner validation encoding writes a local MP4 and does not lift Release STOP.",
             "Imported Character Library images are the renderer source. Preset cartoon characters are not substituted.",
             "Mahyen, Issa, and Yeawon stay unbound until the owner imports their actual artwork.",
             "Release STOP keeps production closed. Binding a render plan does not start a movie render.",

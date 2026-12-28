@@ -87,7 +87,7 @@
             <option value="social_post">social_post</option>
             <option value="social_image">social_image</option>
             <option value="short_video" selected>short_video</option>
-            <option value="short_drama">Short drama · two characters</option>
+            <option value="short_drama">Short drama</option>
             <option value="ad_creative">ad_creative</option>
             <option value="promo_video">promo_video</option>
             <option value="explainer">explainer</option>
@@ -209,6 +209,7 @@
               <option value="legacy">Existing one or two characters</option>
               <option value="four">Four-character forest friends</option>
               <option value="six">Six-character forest friends</option>
+              <option value="imported">Imported Character Library</option>
             </select>
           </label>
           <p class="hint">Forest friends use local synthetic voices. No paid generation.</p>
@@ -391,19 +392,22 @@
         <button type="button" id="movie-reload-project" class="secondary">Reload Movie Studio project</button>
         <button type="button" id="movie-bind-renderer" class="secondary">Bind imported assets to renderer</button>
         <button type="button" id="movie-preview-frame" class="secondary">Preview imported scene frame</button>
+        <button type="button" id="movie-validation-encode" class="secondary">Encode owner validation MP4</button>
         <button type="button" id="movie-produce" class="secondary">Check production controls</button>
       </div>
       <img id="movie-frame-preview" alt="Imported scene frame preview" hidden />
+      <video id="movie-validation-video" controls playsinline hidden></video>
       <p id="movie-production-gate" class="hint" role="status" aria-live="polite">Release STOP is active. Production stays closed.</p>
     </section>
     <section data-workspaces="movie" class="card" aria-label="Short drama creator">
-      <h2>Short drama creator · two-character internal testing</h2>
-      <p class="hint">Internal movie-production workflow: create a <strong>Short drama · two characters</strong> project above, save cast and dialogue, generate each motion shot, then voices and a captioned preview. Photoreal lip-sync and cross-shot character continuity still need owner review. Paid providers stay off by default — dry-run planning is free. No public publish.</p>
+      <h2>Short drama creator</h2>
+      <p class="hint">Internal movie-production workflow: create a <strong>Short drama</strong> project above, save a cast of two or more characters and dialogue, generate each motion shot, then voices and a captioned preview. Imported Character Library artwork can be validated through Movie Studio. Photoreal lip-sync and cross-shot character continuity still need owner review. Paid providers stay off by default — dry-run planning is free. No public publish.</p>
       <button type="button" id="drama-sample" class="secondary">Load “The Envelope” sample</button>
       <label>Setting<textarea id="drama-setting" rows="3" maxlength="1000"></textarea></label>
       <div class="grid">
 <fieldset><legend>Character 1</legend><label>Name<input id="drama-name-1" maxlength="40" value="Maya" /></label><label>Appearance<textarea id="drama-description-1" maxlength="600" rows="3"></textarea></label><label>Voice<select id="drama-voice-1"><option value="nova" selected>nova</option><option value="onyx">onyx</option><option value="alloy">alloy</option><option value="ash">ash</option><option value="ballad">ballad</option><option value="coral">coral</option><option value="echo">echo</option><option value="fable">fable</option><option value="sage">sage</option><option value="shimmer">shimmer</option></select></label></fieldset>
 <fieldset><legend>Character 2</legend><label>Name<input id="drama-name-2" maxlength="40" value="Eli" /></label><label>Appearance<textarea id="drama-description-2" maxlength="600" rows="3"></textarea></label><label>Voice<select id="drama-voice-2"><option value="nova">nova</option><option value="onyx" selected>onyx</option><option value="alloy">alloy</option><option value="ash">ash</option><option value="ballad">ballad</option><option value="coral">coral</option><option value="echo">echo</option><option value="fable">fable</option><option value="sage">sage</option><option value="shimmer">shimmer</option></select></label></fieldset>
+<fieldset><legend>Additional characters</legend><label>One name | appearance | voice per line<textarea id="drama-extra-characters" rows="3" maxlength="4000" placeholder="Optional. Example: Nia | Adult neighbor, green coat | sage"></textarea></label></fieldset>
       </div>
       <label>Dialogue · one Name: line per shot<textarea id="drama-dialogue" rows="8" maxlength="3500" placeholder="Eli: Someone told me to leave this at midnight.&#10;Maya: That envelope was supposed to disappear."></textarea></label>
       <p id="drama-progress" class="hint" role="status">Select a Short drama project to begin.</p>
@@ -431,7 +435,9 @@
         <button type="button" id="build-walking-commercial-15s" class="secondary">Build 15s preview</button>
         <button type="button" id="build-walking-commercial-30s" class="btn-primary">Build 30s presenter preview</button>
         <button type="button" id="build-walking-commercial-60s" class="secondary">Build 60s preview</button>
+        <button type="button" id="commercial-imported-encode" class="secondary">Encode imported-character commercial validation</button>
       </div>
+      <p class="hint">Imported-character commercial validation uses Movie Studio artwork on the active project. It does not replace the presenter preview and does not lift Release STOP.</p>
       <p id="owner-preview-status" class="hint" role="status" aria-live="polite"></p>
       <details class="studio-details">
         <summary>Optional · 5s preview &amp; montage fallback</summary>
@@ -739,8 +745,8 @@
 
   <script src="/static/ux/sessionManager.js"></script>
   <script src="/static/nova-creative/auth-session-guard.js"></script>
-  <script src="/static/nova-creative/creative.js?v=workspace-scale-20261228"></script>
-  <script src="/static/nova-creative/movie-studio.js?v=v3-scale-review8-20261228"></script>
+  <script src="/static/nova-creative/creative.js?v=workspace-encode-20261228"></script>
+  <script src="/static/nova-creative/movie-studio.js?v=v3-encode-20261228"></script>
 </body>
 </html>
 

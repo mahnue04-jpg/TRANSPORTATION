@@ -165,6 +165,10 @@ def build_render_plan(
         movement = _named(list(package.get("movements") or []), str(scene.get("movement_id") or ""))
         soundtrack = _named(list(package.get("soundtracks") or []), str(scene.get("soundtrack_id") or ""))
         sfx = _named(list(package.get("sfx") or []), str(scene.get("sfx_id") or ""))
+        voice = _named(list(package.get("voices") or []), str(scene.get("voice_id") or ""))
+        if voice is None:
+            speaker = identities.get(str(scene.get("speaker_id") or ""))
+            voice = _named(list(package.get("voices") or []), str((speaker or {}).get("voice_id") or ""))
         env_url = str((environment or {}).get("image_url") or "")
         env_path = _resolved(env_url, resolve_path)
         if str(scene.get("environment_id") or "") and resolve_path is not None and not env_path:
@@ -189,13 +193,16 @@ def build_render_plan(
                 "movement": dict((movement or {}).get("manifest") or {}),
                 "movement_name": str((movement or {}).get("name") or scene.get("movement") or ""),
                 "camera": str(scene.get("camera") or ((movement or {}).get("manifest") or {}).get("camera") or "pan"),
+                "duration_seconds": max(1, int(scene.get("duration_seconds") or scene.get("duration") or 4)),
+                "transition": str(scene.get("transition") or "fade"),
                 "soundtrack_id": str(scene.get("soundtrack_id") or ""),
                 "soundtrack_url": str((soundtrack or {}).get("url") or ""),
                 "soundtrack_path": _resolved(str((soundtrack or {}).get("url") or ""), resolve_path),
                 "sfx_id": str(scene.get("sfx_id") or ""),
                 "sfx_url": str((sfx or {}).get("url") or ""),
                 "sfx_path": _resolved(str((sfx or {}).get("url") or ""), resolve_path),
-                "voice_id": str(scene.get("voice_id") or ""),
+                "voice_id": str((voice or {}).get("id") or scene.get("voice_id") or ""),
+                "dialogue_path": _resolved(str((voice or {}).get("url") or ""), resolve_path),
                 "preset_substituted": False,
                 "detail": budget["detail"],
                 "segments": segment_cast([row["id"] for row in cast], int(budget["safe_character_count"])),
@@ -448,6 +455,8 @@ def render_imported_frame(
             phase = frame_index / 5.0 + index * 0.9
         else:
             phase = frame_index / 3.5 + index * 1.7
+        if shared_dance:
+            phase += (index % 4) * 0.18
         sprite = _open_rgba(image_path)
         articulate = detail == "full" or speaking or (detail == "medium" and role in {"main", "supporting", "dancer", "performer"})
         if articulate:
@@ -532,6 +541,9 @@ def render_imported_frame(
         x = max(2 - sprite.width // 3, min(x, width - sprite.width // 2))
         if interact and not item["speaking"] and item["cx"] > speaker_x:
             sprite = ImageOps.mirror(sprite)
+            item["sprite"] = sprite
+        elif interact and not item["speaking"] and item["role"] in {"crowd", "background"}:
+            sprite = sprite.rotate(int(2 * math.sin(item["phase"])), resample=Image.Resampling.BICUBIC, expand=False)
             item["sprite"] = sprite
         _paste_rgba(canvas, sprite, x, y)
         occupied.append((x, y, x + sprite.width, y + sprite.height))
