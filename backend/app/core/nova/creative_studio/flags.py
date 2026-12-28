@@ -15,6 +15,7 @@ EXTERNAL_SUBMISSION_ENABLED = False
 FINANCIAL_EXECUTION_ENABLED = False
 EXTERNAL_PUBLISHING_ENABLED = False
 CLIENT_CONTACT_ENABLED = False
+RELEASE_STOP_ACTIVE = True
 
 
 def image_provider_configured() -> bool:
@@ -85,6 +86,7 @@ def creative_guardrails() -> dict[str, bool | str | dict]:
         "FINANCIAL_EXECUTION_ENABLED": FINANCIAL_EXECUTION_ENABLED,
         "EXTERNAL_PUBLISHING_ENABLED": EXTERNAL_PUBLISHING_ENABLED,
         "CLIENT_CONTACT_ENABLED": CLIENT_CONTACT_ENABLED,
+        "RELEASE_STOP_ACTIVE": RELEASE_STOP_ACTIVE,
         "IMAGE_PROVIDER_CONFIGURED": image_provider_configured(),
         "IMAGE_PROVIDER_LIVE_ENABLED": image_live,
         "VIDEO_PROVIDER_CONFIGURED": video_provider_configured(),

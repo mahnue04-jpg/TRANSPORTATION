@@ -436,3 +436,43 @@ button.btn-primary {
   margin-top: 0.5rem;
   background: #fff;
 }
+
+.movie-library,
+.movie-assign-list,
+.movie-scene-board,
+.movie-missing {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0.75rem 0 1rem;
+}
+
+.movie-library-card,
+.movie-scene-card,
+.movie-dialogue-row,
+.movie-missing-item {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.85rem;
+  background: #fff;
+}
+
+.movie-library-card img {
+  display: block;
+  width: 100%;
+  max-width: 180px;
+  border-radius: 8px;
+  margin-top: 0.5rem;
+}
+
+.movie-scene-card h4,
+.movie-library-card h4 {
+  margin: 0 0 0.4rem;
+}
+
+.movie-missing-item strong {
+  color: #8a2b12;
+}
+
+.movie-scene-card .grid {
+  margin-top: 0.5rem;
+}

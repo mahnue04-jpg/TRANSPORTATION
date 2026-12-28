@@ -1,0 +1,366 @@
+(function () {
+  var movieState = null;
+
+  function $(id) { return document.getElementById(id); }
+
+  function token() {
+    var shared = window.AmiCorSession || null;
+    if (shared && typeof shared.getAccessToken === "function") {
+      var current = shared.getAccessToken();
+      if (current) return current;
+    }
+    try { return localStorage.getItem("amicor_nova_creative_token") || ""; } catch (err) { return ""; }
+  }
+
+  function activeProjectId() {
+    try { return localStorage.getItem("amicor_nova_creative_active_project") || ""; } catch (err) { return ""; }
+  }
+
+  function setStatus(text) {
+    var el = $("movie-studio-status");
+    if (el) el.textContent = text;
+  }
+
+  function showBanner(message, ok) {
+    var banner = $("banner");
+    if (!banner) return;
+    banner.textContent = message;
+    banner.classList.remove("hidden");
+    banner.classList.toggle("ok", !!ok);
+  }
+
+  async function api(path, options) {
+    options = options || {};
+    var headers = Object.assign({ "Content-Type": "application/json" }, options.headers || {});
+    var shared = window.AmiCorSession || null;
+    var res;
+    if (shared && typeof shared.ensureReady === "function") await shared.ensureReady();
+    if (shared && typeof shared.authFetch === "function") {
+      res = await shared.authFetch(path, Object.assign({}, options, { headers: headers }));
+    } else {
+      if (token()) headers.Authorization = "Bearer " + token();
+      res = await fetch(path, Object.assign({}, options, { headers: headers }));
+    }
+    var body = null;
+    try { body = await res.json(); } catch (err) { body = null; }
+    if (!res.ok) {
+      var detail = body && (body.detail || body.message);
+      if (detail && typeof detail === "object") detail = detail.message || JSON.stringify(detail);
+      throw new Error(detail || ("Movie Studio request failed. (" + res.status + ")"));
+    }
+    return body;
+  }
+
+  async function formPost(path, form) {
+    var shared = window.AmiCorSession || null;
+    var res;
+    if (shared && typeof shared.ensureReady === "function") await shared.ensureReady();
+    if (shared && typeof shared.authFetch === "function") {
+      res = await shared.authFetch(path, { method: "POST", body: form });
+    } else {
+      var headers = {};
+      if (token()) headers.Authorization = "Bearer " + token();
+      res = await fetch(path, { method: "POST", body: form, headers: headers });
+    }
+    var body = null;
+    try { body = await res.json(); } catch (err) { body = null; }
+    if (!res.ok) {
+      var detail = body && (body.detail || body.message);
+      if (detail && typeof detail === "object") detail = detail.message || JSON.stringify(detail);
+      throw new Error(detail || ("Movie Studio import failed. (" + res.status + ")"));
+    }
+    return body;
+  }
+
+  function optionList(rows, selected) {
+    var html = '<option value="">Unassigned</option>';
+    (rows || []).forEach(function (row) {
+      html += '<option value="' + escapeHtml(row.id || "") + '"' + (row.id === selected ? " selected" : "") + ">" + escapeHtml(row.name || row.id || "") + "</option>";
+    });
+    return html;
+  }
+
+  function escapeHtml(value) {
+    return String(value || "").replace(/[&<>"']/g, function (char) {
+      return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char];
+    });
+  }
+
+  async function showImage(img, projectId, assetId) {
+    if (!img || !projectId || !assetId) return;
+    var headers = {};
+    if (token()) headers.Authorization = "Bearer " + token();
+    var res = await fetch("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/assets/" + encodeURIComponent(assetId) + "/file", { headers: headers });
+    if (!res.ok) return;
+    var blob = await res.blob();
+    var dataUrl = await new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () { resolve(String(reader.result || "")); };
+      reader.onerror = function () { reject(new Error("Character image could not be read.")); };
+      reader.readAsDataURL(blob);
+    });
+    img.src = dataUrl;
+    img.style.display = "block";
+  }
+
+  function renderMovieStudio(state) {
+    movieState = state;
+    var pack = (state && state.package) || {};
+    var library = $("movie-character-library");
+    var dialogue = $("movie-dialogue-list");
+    var board = $("movie-scene-board");
+    var missing = $("movie-missing-assets");
+    var gate = $("movie-production-gate");
+    if (!library || !dialogue || !board || !missing) return;
+
+    var characters = pack.characters || [];
+    library.innerHTML = characters.length ? characters.map(function (row) {
+      var artwork = row.image_asset_id ? "Artwork imported" : "Artwork missing";
+      var rig = row.rig_id ? "Rigging imported" : "Rigging missing";
+      var voice = row.voice_id ? "Voice imported" : "Voice missing";
+      return '<article class="movie-library-card" data-character-id="' + escapeHtml(row.id || "") + '"><h4>' + escapeHtml(row.name || "Character") + "</h4><p class=\"hint\">" + artwork + " · " + rig + " · " + voice + "</p>" + (row.image_asset_id ? '<img alt="' + escapeHtml(row.name || "Character") + ' reference" data-asset-id="' + escapeHtml(row.image_asset_id) + '" />' : "<p class=\"hint\">No reference image is registered for this character.</p>") + "</article>";
+    }).join("") : '<p class="hint">Character Library is empty. Import a named reference image. No substitute character is created.</p>';
+
+    var dialogueRows = pack.dialogue || [];
+    dialogue.innerHTML = dialogueRows.length ? dialogueRows.map(function (row, index) {
+      var sceneLabel = Number(row.scene || 0) > 0 ? ("Scene " + row.scene) : "Scene not numbered";
+      return '<div class="movie-dialogue-row"><p><strong>' + escapeHtml(row.character || "Unassigned") + "</strong> · " + escapeHtml(sceneLabel) + "</p><p>" + escapeHtml(row.line || "") + '</p><label>Assign character<select data-dialogue-index="' + index + '">' + optionList(characters, row.character_id || "") + "</select></label></div>";
+    }).join("") : '<p class="hint">Import a script to assign dialogue to Character Library entries.</p>';
+
+    var scenes = pack.scenes || [];
+    board.innerHTML = scenes.length ? scenes.map(function (scene) {
+      return '<article class="movie-scene-card" data-scene-index="' + escapeHtml(String(scene.index || "")) + '"><h4>Scene ' + escapeHtml(String(scene.index || "")) + " · " + escapeHtml(scene.heading || "") + "</h4><p class=\"hint\">" + escapeHtml(scene.description || "") + "</p><p>" + escapeHtml(scene.dialogue || "No dialogue assigned yet.") + '</p><div class="grid"><label>Character<select data-scene-field="character_id">' + optionList(characters, scene.character_id || "") + '</select></label><label>Environment<select data-scene-field="environment_id">' + optionList(pack.environments || [], scene.environment_id || "") + '</select></label><label>Movement<select data-scene-field="movement_id">' + optionList(pack.movements || [], scene.movement_id || "") + '</select></label><label>Voice<select data-scene-field="voice_id">' + optionList(pack.voices || [], scene.voice_id || "") + '</select></label><label>Soundtrack<select data-scene-field="soundtrack_id">' + optionList(pack.soundtracks || [], scene.soundtrack_id || "") + "</select></label></div></article>";
+    }).join("") : '<p class="hint">Import a storyboard to assign characters, environments, movements, voices, and soundtracks to each scene.</p>';
+
+    var missingRows = (state && state.missing_assets) || pack.missing_assets || [];
+    missing.innerHTML = missingRows.length ? missingRows.map(function (row) {
+      return '<div class="movie-missing-item"><strong>' + escapeHtml(row.kind || "asset") + " · " + escapeHtml(row.name || "") + "</strong><p>" + escapeHtml(row.detail || "") + "</p></div>";
+    }).join("") : '<p class="hint">No missing Movie Studio assets are listed for the current package. Production still stays closed while Release STOP is active.</p>';
+
+    if (gate) {
+      var blockers = ((state && state.production && state.production.blockers) || []).join(" ");
+      gate.textContent = blockers || "Release STOP is active. Production stays closed.";
+    }
+
+    var projectId = activeProjectId();
+    Array.prototype.forEach.call(library.querySelectorAll("img[data-asset-id]"), function (img) {
+      showImage(img, projectId, img.getAttribute("data-asset-id")).catch(function () {});
+    });
+    setStatus(projectId ? "Movie Studio package loaded for the active project." : "Select a project to open Movie Studio.");
+  }
+
+  window.restoreMovieStudio = function (detail) {
+    if (!detail) {
+      movieState = null;
+      renderMovieStudio({ package: {}, missing_assets: [] });
+      setStatus("Select a project to open Movie Studio.");
+      return;
+    }
+    if (detail.movie_studio) {
+      renderMovieStudio(detail.movie_studio);
+      return;
+    }
+    var projectId = (detail.project && detail.project.id) || activeProjectId();
+    if (!projectId) return;
+    api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio").then(renderMovieStudio).catch(function (err) {
+      setStatus(err.message || "Movie Studio could not be loaded.");
+    });
+  };
+
+  function requireProject() {
+    var projectId = activeProjectId();
+    if (!projectId) {
+      showBanner("Create or select a project first.", false);
+      return "";
+    }
+    return projectId;
+  }
+
+  function fileOf(id) {
+    var input = $(id);
+    return input && input.files && input.files[0] ? input.files[0] : null;
+  }
+
+  async function importFile(path, file, extra) {
+    var projectId = requireProject();
+    if (!projectId || !file) {
+      if (!file) showBanner("Choose a file to import.", false);
+      return;
+    }
+    var form = new FormData();
+    form.append("file", file);
+    Object.keys(extra || {}).forEach(function (key) { form.append(key, extra[key]); });
+    var state = await formPost("/api/nova/creative/projects/" + encodeURIComponent(projectId) + path, form);
+    renderMovieStudio(state);
+    return state;
+  }
+
+  function bind(id, handler) {
+    var el = $(id);
+    if (el) el.addEventListener("click", handler);
+  }
+
+  bind("movie-import-storyboard", async function () {
+    try {
+      await importFile("/movie-studio/storyboard", fileOf("movie-storyboard-file"));
+      showBanner("Storyboard imported into Movie Studio. No scenes were generated.", true);
+    } catch (err) { showBanner(err.message || "Storyboard import failed.", false); }
+  });
+  bind("movie-import-script", async function () {
+    try {
+      await importFile("/movie-studio/script", fileOf("movie-script-file"));
+      showBanner("Script imported. Assign each dialogue line to a Character Library entry.", true);
+    } catch (err) { showBanner(err.message || "Script import failed.", false); }
+  });
+  bind("movie-import-character", async function () {
+    try {
+      if (!$("movie-character-authorized") || !$("movie-character-authorized").checked) {
+        showBanner("Authorize the character reference image before importing it.", false);
+        return;
+      }
+      await importFile("/movie-studio/characters/image", fileOf("movie-character-file"), {
+        name: ($("movie-character-name") && $("movie-character-name").value) || "",
+        authorized: "true"
+      });
+      showBanner("Character reference image registered in the Character Library.", true);
+    } catch (err) { showBanner(err.message || "Character image import failed.", false); }
+  });
+  bind("movie-import-environment", async function () {
+    try {
+      if (!$("movie-environment-authorized") || !$("movie-environment-authorized").checked) {
+        showBanner("Authorize the environment image before importing it.", false);
+        return;
+      }
+      await importFile("/movie-studio/environments", fileOf("movie-environment-file"), {
+        name: ($("movie-environment-name") && $("movie-environment-name").value) || "",
+        authorized: "true"
+      });
+      showBanner("Environment image imported.", true);
+    } catch (err) { showBanner(err.message || "Environment import failed.", false); }
+  });
+  bind("movie-import-voice", async function () {
+    try {
+      if (!$("movie-voice-authorized") || !$("movie-voice-authorized").checked) {
+        showBanner("Authorize the voice file before importing it.", false);
+        return;
+      }
+      await importFile("/movie-studio/voices", fileOf("movie-voice-file"), {
+        name: ($("movie-voice-name") && $("movie-voice-name").value) || "",
+        authorized: "true"
+      });
+      showBanner("Voice imported for the named Character Library entry.", true);
+    } catch (err) { showBanner(err.message || "Voice import failed.", false); }
+  });
+  bind("movie-import-soundtrack", async function () {
+    try {
+      if (!$("movie-soundtrack-authorized") || !$("movie-soundtrack-authorized").checked) {
+        showBanner("Authorize the soundtrack before importing it.", false);
+        return;
+      }
+      await importFile("/movie-studio/soundtracks", fileOf("movie-soundtrack-file"), {
+        name: ($("movie-soundtrack-name") && $("movie-soundtrack-name").value) || "",
+        authorized: "true"
+      });
+      showBanner("Soundtrack imported.", true);
+    } catch (err) { showBanner(err.message || "Soundtrack import failed.", false); }
+  });
+  bind("movie-import-rig", async function () {
+    try {
+      await importFile("/movie-studio/rigs", fileOf("movie-rig-file"), {
+        name: ($("movie-rig-name") && $("movie-rig-name").value) || ""
+      });
+      showBanner("Rigging manifest imported for the named character.", true);
+    } catch (err) { showBanner(err.message || "Rigging import failed.", false); }
+  });
+  bind("movie-import-movement", async function () {
+    try {
+      await importFile("/movie-studio/movements", fileOf("movie-movement-file"), {
+        name: ($("movie-movement-name") && $("movie-movement-name").value) || ""
+      });
+      showBanner("Movement manifest imported.", true);
+    } catch (err) { showBanner(err.message || "Movement import failed.", false); }
+  });
+
+  function collectAssignments() {
+    var scenes = [];
+    Array.prototype.forEach.call(document.querySelectorAll("#movie-scene-board .movie-scene-card"), function (card) {
+      var row = { index: Number(card.getAttribute("data-scene-index") || 0) };
+      Array.prototype.forEach.call(card.querySelectorAll("[data-scene-field]"), function (select) {
+        row[select.getAttribute("data-scene-field")] = select.value || "";
+      });
+      scenes.push(row);
+    });
+    var dialogue = ((movieState && movieState.package && movieState.package.dialogue) || []).map(function (row, index) {
+      var select = document.querySelector('#movie-dialogue-list [data-dialogue-index="' + index + '"]');
+      return {
+        character: row.character || "",
+        line: row.line || "",
+        scene: row.scene || 0,
+        character_id: select ? select.value : (row.character_id || "")
+      };
+    });
+    return { scenes: scenes, dialogue: dialogue };
+  }
+
+  bind("movie-save-assignments", async function () {
+    var projectId = requireProject();
+    if (!projectId) return;
+    try {
+      var state = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio/assign", {
+        method: "POST",
+        body: JSON.stringify(collectAssignments())
+      });
+      renderMovieStudio(state);
+      showBanner("Scene and dialogue assignments saved.", true);
+    } catch (err) { showBanner(err.message || "Assignments could not be saved.", false); }
+  });
+  bind("movie-save-project", async function () {
+    var projectId = requireProject();
+    if (!projectId) return;
+    try {
+      await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio/assign", {
+        method: "POST",
+        body: JSON.stringify(collectAssignments())
+      });
+      var state = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio/save", { method: "POST", body: "{}" });
+      renderMovieStudio(state);
+      showBanner("Movie Studio project saved. Imported assets stay on this project.", true);
+    } catch (err) { showBanner(err.message || "Movie Studio project could not be saved.", false); }
+  });
+  bind("movie-reload-project", async function () {
+    var projectId = requireProject();
+    if (!projectId) return;
+    try {
+      var state = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio");
+      renderMovieStudio(state);
+      showBanner("Movie Studio project reloaded. Imported assets were restored.", true);
+    } catch (err) { showBanner(err.message || "Movie Studio project could not be reloaded.", false); }
+  });
+  bind("movie-produce", async function () {
+    var projectId = requireProject();
+    if (!projectId) return;
+    try {
+      var shared = window.AmiCorSession || null;
+      var headers = { "Content-Type": "application/json" };
+      var res;
+      if (shared && typeof shared.authFetch === "function") {
+        res = await shared.authFetch("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio/produce", { method: "POST", body: "{}" });
+      } else {
+        if (token()) headers.Authorization = "Bearer " + token();
+        res = await fetch("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio/produce", { method: "POST", headers: headers, body: "{}" });
+      }
+      var body = await res.json();
+      var detail = body && body.detail ? body.detail : body;
+      var missing = (detail && detail.missing_assets) || [];
+      var gate = $("movie-production-gate");
+      if (gate) {
+        gate.textContent = (detail && detail.message) || "Release STOP is active. Production stays closed.";
+      }
+      if (missing.length && movieState) {
+        movieState.missing_assets = missing;
+        renderMovieStudio(movieState);
+      }
+      showBanner((detail && detail.message) || "Release STOP is active. No movie was rendered.", false);
+    } catch (err) { showBanner(err.message || "Production stayed closed.", false); }
+  });
+})();
