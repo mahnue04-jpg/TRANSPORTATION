@@ -3198,22 +3198,32 @@
     if ($("cartoon-second-character") && $("cartoon-second-character").checked) {
       second = ($("cartoon-second-preset") && $("cartoon-second-preset").value) || "river";
     }
+    var castMode = ($("cartoon-cast") && $("cartoon-cast").value) || "legacy";
+    var cast = castMode === "four" ? ["leo", "bella", "ellie", "oliver"] :
+               castMode === "six" ? ["leo", "bella", "ellie", "oliver", "milo", "luna"] : null;
+    var roles = ["primary", "second", "third", "fourth", "fifth", "sixth"];
     var scenes = [];
     var anyLine = false;
-    for (var index = 1; index <= 4; index += 1) {
+    for (var index = 1; index <= (cast ? 6 : 4); index += 1) {
       var line = (($("cartoon-scene-" + index) && $("cartoon-scene-" + index).value) || "").trim();
       if (line) anyLine = true;
       scenes.push({
         script: line,
         background: ($("cartoon-scene-" + index + "-background") && $("cartoon-scene-" + index + "-background").value !== "auto" && $("cartoon-scene-" + index + "-background").value) || (($("cartoon-background") && $("cartoon-background").value) || "auto"),
-        gesture: ["present", "point", "explain", "close"][index - 1],
-        speaker: second ? (($("cartoon-scene-" + index + "-speaker") && $("cartoon-scene-" + index + "-speaker").value) || "primary") : "primary",
+        gesture: cast ? ["wave", "walk", "point", "walk", "explain", "present"][index - 1] : ["present", "point", "explain", "close", "wave", "present"][index - 1],
+        speaker: (function () {
+          var selected = ($("cartoon-scene-" + index + "-speaker") && $("cartoon-scene-" + index + "-speaker").value) || "primary";
+          var allowed = roles.slice(0, cast ? cast.length : second ? 2 : 1);
+          return allowed.indexOf(selected) >= 0 ? selected : allowed[(index - 1) % allowed.length];
+        })(),
         transition: ($("cartoon-transition") && $("cartoon-transition").value) || "cut"
       });
     }
     return {
       character: character,
       second_character: second,
+      characters: cast,
+      movie_soundtrack: !!($("cartoon-movie-soundtrack") && $("cartoon-movie-soundtrack").checked),
       background: ($("cartoon-background") && $("cartoon-background").value) || "auto",
       mood: ($("cartoon-mood") && $("cartoon-mood").value) || "bright",
       genre: ($("music-genre") && $("music-genre").value) || "instrumental",
@@ -3230,6 +3240,16 @@
       scenes: anyLine ? scenes.filter(function (row) { return row.script; }) : null
     };
   }
+
+  var animatedCast = $("cartoon-cast");
+  if (animatedCast) animatedCast.addEventListener("change", function () {
+    var roles = ["primary", "second", "third", "fourth", "fifth", "sixth"];
+    var count = animatedCast.value === "six" ? 6 : animatedCast.value === "four" ? 4 : 2;
+    for (var n = 1; n <= 6; n += 1) {
+      var select = $("cartoon-scene-" + n + "-speaker");
+      if (select) select.value = roles[(n-1) % count];
+    }
+  });
 
   async function showStudioOutput(projectId, jobId, polled) {
     var job = (polled && polled.job) || {};
@@ -3378,7 +3398,12 @@
     if ($("music-vocal-mode") && draft.vocal_mode) $("music-vocal-mode").value = draft.vocal_mode;
     if (draft.vocal_asset_id) window.studioVocalAssetId = draft.vocal_asset_id;
     if (draft.character && typeof draft.character === "string" && $("cartoon-character")) $("cartoon-character").value = draft.character;
-    if (draft.second_character && $("cartoon-second-character")) $("cartoon-second-character").checked = true;
+    if ($("cartoon-second-character")) $("cartoon-second-character").checked = !!draft.second_character;
+    if ($("cartoon-movie-soundtrack")) $("cartoon-movie-soundtrack").checked = !!draft.movie_soundtrack;
+    if ($("cartoon-cast")) {
+      var saved = draft.characters || [];
+      $("cartoon-cast").value = saved.length === 4 ? "four" : saved.length === 6 ? "six" : "legacy";
+    }
     (draft.scenes || []).forEach(function (scene, index) {
       var slot = index + 1;
       if ($("cartoon-scene-" + slot) && scene.script) $("cartoon-scene-" + slot).value = scene.script;
@@ -3766,4 +3791,5 @@
 
   boot();
 })();
+
 
