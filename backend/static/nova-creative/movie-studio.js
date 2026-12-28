@@ -291,7 +291,10 @@
       }
       var roleSelect = $("movie-character-role");
       var known = libraryMatch(($("movie-character-name") && $("movie-character-name").value) || "");
-      if (known && roleSelect && roleSelect.dataset.touched !== "true") roleSelect.value = known.role || "main";
+      if (roleSelect && roleSelect.dataset.touched !== "true") {
+        if (known) roleSelect.value = known.role || "main";
+        else if (roleSelect.dataset.copied === "true") roleSelect.value = "main";
+      }
       await importFile("/movie-studio/characters/image", fileOf("movie-character-file"), {
         name: ($("movie-character-name") && $("movie-character-name").value) || "",
         role: (roleSelect && roleSelect.value) || "",
@@ -518,16 +521,26 @@
   }
   var roleSelect = $("movie-character-role");
   if (roleSelect) {
-    roleSelect.addEventListener("change", function () { roleSelect.dataset.touched = "true"; });
+    roleSelect.addEventListener("change", function () {
+      roleSelect.dataset.touched = "true";
+      roleSelect.dataset.copied = "";
+    });
   }
   var nameInput = $("movie-character-name");
   if (nameInput) {
     nameInput.addEventListener("change", function () {
       if (!roleSelect) return;
       var match = libraryMatch(nameInput.value);
-      if (!match) return;
-      roleSelect.dataset.touched = "";
-      roleSelect.value = match.role || "main";
+      if (match) {
+        if (roleSelect.dataset.touched === "true") return;
+        roleSelect.dataset.copied = "true";
+        roleSelect.value = match.role || "main";
+        return;
+      }
+      if (roleSelect.dataset.touched !== "true" && roleSelect.dataset.copied === "true") {
+        roleSelect.dataset.copied = "";
+        roleSelect.value = "main";
+      }
     });
   }
 })();
