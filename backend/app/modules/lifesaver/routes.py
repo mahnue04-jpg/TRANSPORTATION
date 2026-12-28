@@ -568,3 +568,48 @@ def get_v3_business_preview(ctx: UserContext = Depends(get_current_user_context)
 
 from .business_review_routes import router as business_review_router
 router.include_router(business_review_router)
+
+
+@router.get("/v3/enterprise-demo-report")
+def get_v3_enterprise_demo_report():
+    """Public synthetic-only bridge. No patient, business, account or database data."""
+    import os
+    from fastapi import HTTPException
+    from .staging import environment_name, lifesaver_staging_isolated, validate_isolated_runtime
+    from .enterprise_reporting import fictional_enterprise_report
+    if (os.getenv("AMICOR_HEALTH_V3_REVIEW_ENABLED") != "1"
+            or environment_name() != "lifesaver_staging"
+            or not lifesaver_staging_isolated()
+            or validate_isolated_runtime()):
+        raise HTTPException(404, "Staging demonstration unavailable")
+    return {"contract_version": 1, "product_version": "3.0", "report": fictional_enterprise_report()}
+
+
+@router.get("/v3/owner-demo", response_class=__import__("fastapi.responses", fromlist=["HTMLResponse"]).HTMLResponse)
+def get_v3_owner_demo():
+    """Read-only synthetic demonstration, not an authenticated account or clinical portal."""
+    from fastapi.responses import HTMLResponse
+    get_v3_enterprise_demo_report()  # enforce staging-only gates and validate synthetic contract
+    from .unified_preview import fictional_preview
+    from .business_onboarding import fictional_business_preview
+    from html import escape
+    preview = fictional_preview()
+    business = fictional_business_preview()
+    cards = [
+        ("AI Receptionist", "Fictional appointment availability and booking requests.", "booking"),
+        ("Laboratory coordination", "Synthetic order, specimen and result matching.", "laboratory"),
+        ("Clinician review", "Simulated acknowledgment, review and follow-up.", "review"),
+        ("Telehealth", "Fictional consultation and follow-up.", "consultation"),
+        ("Home recovery", "Synthetic recovery tasks and care coordination.", "recovery"),
+    ]
+    rendered = "".join(f"<article><h2>{escape(title)}</h2><p>{escape(description)}</p><small>Simulation only • {'workflow prepared' if key in preview else 'unavailable'}</small></article>" for title,description,key in cards)
+    stages = " → ".join(escape(str(stage)) for stage in business["stages"])
+    return HTMLResponse(
+        '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>AMICOR Health V3.0 | Owner demonstration</title>'
+        '<style>body{margin:0;background:#f4f7fb;color:#102c46;font:16px system-ui,sans-serif}main{max-width:1020px;margin:auto;padding:32px 20px}header{background:#102c46;color:white;border-radius:18px;padding:26px}h1{font-size:clamp(1.8rem,4vw,3rem);margin:.4rem 0}h2{font-size:1.15rem;margin:.2rem 0}p{line-height:1.55}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin:18px 0}article,section{background:white;border:1px solid #dbe5ef;border-radius:14px;padding:18px}small{color:#456477}.stop{color:#ffd8d8;font-weight:700}a{color:#075e87;font-weight:600}header a{color:white}footer{padding:14px 0}</style></head>'
+        '<body><main><header><strong>AMICOR HEALTH • V3.0</strong><h1>Unified healthcare demonstration</h1><p>Fictional, read-only staging walkthrough. No clinical service, patient data, live booking, payments or device connections.</p><p class="stop">RELEASE STOP ACTIVE</p></header>'
+        '<div class="grid">' + rendered + '</div>'
+        '<section><h2>Business onboarding and proposal</h2><p>' + stages + '</p><p>Illustrative proposed pilot: $299. Not approved; payment, activation and outreach disabled.</p></section>'
+        '<section><h2>Enterprise Dashboard</h2><p>Read-only demonstration aggregate: zero configured clinics, zero subscriptions and $0 actual revenue. No external clinic reports.</p><p><a href="https://nova-central-intelligence-staging.onrender.com/">Open Enterprise staging</a> · <a href="/api/lifesaver/v3/enterprise-demo-report">View synthetic report</a></p></section>'
+        '<footer>Staging only. Clinical safety, partner integration and production release are not established.</footer></main></body></html>',
+        headers={"Cache-Control":"no-store"})
