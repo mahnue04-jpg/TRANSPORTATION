@@ -1155,6 +1155,45 @@ def test_movie_storyboard_reimport_keeps_drama_shot_indexes(tmp_path, monkeypatc
     )
     assert [scene.index for scene in svc.store.list_scenes(movie_only, owner)] == [1]
     assert imported_only["package"]["scenes"][0]["index"] == 1
+    assert [scene.transition_note for scene in svc._production_scenes(owner, movie_only, "animated_movie")] == ["movie_studio_import"]
+
+
+def test_imported_storyboard_stays_out_of_existing_promo_production(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    owner = "owner-promo-import"
+    project_id = svc.create_project(owner, {"title": "Promo import", "project_type": "promo_video", "platform": "YouTube", "duration_target": 30})["id"]
+    board = svc.generate_storyboard(owner, project_id)
+    storyboard_indexes = [int(scene["index"]) for scene in board["scenes"]]
+    assert storyboard_indexes
+    svc.import_movie_storyboard(
+        owner,
+        project_id,
+        data=json.dumps({"title": "Board", "scenes": [{"heading": "Dock", "character": "Maya", "duration_seconds": 2}]}).encode(),
+        filename="board.json",
+    )
+    production = svc._production_scenes(owner, project_id, "promo_video")
+    assert [scene.index for scene in production] == storyboard_indexes
+    assert all(scene.transition_note != "movie_studio_import" for scene in production)
+    imported = [scene for scene in svc.store.list_scenes(project_id, owner) if scene.transition_note == "movie_studio_import"]
+    assert imported and imported[0].index > max(storyboard_indexes)
+
+    for index in storyboard_indexes:
+        svc._save_text_asset(
+            owner_id=owner,
+            project_id=project_id,
+            kind="video",
+            title=f"Scene {index}",
+            content="",
+            url=f"/media/scene-{index}.mp4",
+            metadata={"provider_result": {"brief": {"scene_index": index}}},
+        )
+    video = svc.request_video_generation(owner, project_id)
+    assert video["provider"]["all_scenes_generated"] is True
+    assert video["provider"]["completed_scene_indexes"] == storyboard_indexes
+    source = Path(__file__).resolve().parents[1].joinpath("app/core/nova/creative_studio/service.py").read_text(encoding="utf-8")
+    assemble = source.split("def assemble_final_promo", 1)[1].split("\n    def ", 1)[0]
+    assert "scenes = self._production_scenes(owner_id, project_id, project.project_type)" in assemble
 
 
 def test_narration_smoke_builds_from_repository_root():

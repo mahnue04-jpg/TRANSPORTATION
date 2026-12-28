@@ -863,6 +863,23 @@ class CreativeStudioService(ShortDramaMixin):
             raise CreativeStudioError("NOT_FOUND", "Project not found", http_status=404)
         return row
 
+    def _production_scenes(self, owner_id: str, project_id: str, project_type: str) -> list[CreativeScene]:
+        """Storyboard scenes for generation and assembly.
+
+        Movie Studio imports stay planning scenes when the project already has
+        its own storyboard. A project whose only scenes are imports can still
+        use those imported scenes.
+        """
+        scenes = self.store.list_scenes(project_id, owner_id)
+        storyboard = [
+            scene
+            for scene in scenes
+            if str(scene.transition_note or "") != "movie_studio_import"
+        ]
+        if project_type == "short_drama" or storyboard:
+            return storyboard
+        return scenes
+
     def _brand_for(self, owner_id: str, project: CreativeProject) -> BrandProfile | None:
         if not project.brand_profile_id:
             return None
@@ -1496,13 +1513,7 @@ class CreativeStudioService(ShortDramaMixin):
         self.store.delete_failed_video_assets(project_id, owner_id)
         job = job or self._start_job(owner_id, project_id, "video")
         brief = self._brief_for(owner_id, project)
-        scenes = self.store.list_scenes(project_id, owner_id)
-        if project.project_type == "short_drama":
-            scenes = [
-                scene
-                for scene in scenes
-                if str(scene.transition_note or "") != "movie_studio_import"
-            ]
+        scenes = self._production_scenes(owner_id, project_id, project.project_type)
 
         if not scenes:
             raise CreativeStudioError(
@@ -1908,7 +1919,7 @@ class CreativeStudioService(ShortDramaMixin):
         project = self._project_or_404(owner_id, project_id)
         if project.project_type == "short_drama":
             return self.assemble_drama(owner_id, project_id)
-        scenes = self.store.list_scenes(project_id, owner_id)
+        scenes = self._production_scenes(owner_id, project_id, project.project_type)
         if not scenes:
             raise CreativeStudioError("STORYBOARD_REQUIRED", "Generate the storyboard first.", http_status=422)
 
@@ -2523,7 +2534,7 @@ class CreativeStudioService(ShortDramaMixin):
         from app.core.nova.creative_studio.preflight import quote_project_render
 
         project = self._project_or_404(owner_id, project_id)
-        scenes = self.store.list_scenes(project_id, owner_id)
+        scenes = self._production_scenes(owner_id, project_id, project.project_type)
         scene_count = len(scenes) or (6 if int(project.duration_target or 30) == 30 else 4)
         quote = quote_project_render(
             scene_count=scene_count,
@@ -3956,7 +3967,7 @@ class CreativeStudioService(ShortDramaMixin):
             raise CreativeStudioError("DURATION_INVALID", "Duration must be 15, 30, or 60.", http_status=422)
 
         project = self._project_or_404(owner_id, project_id)
-        scenes = self.store.list_scenes(project_id, owner_id)
+        scenes = self._production_scenes(owner_id, project_id, project.project_type)
         if not scenes:
             raise CreativeStudioError("STORYBOARD_REQUIRED", "Generate the storyboard first.", http_status=422)
         script_selection = self._resolve_walking_commercial_script(owner_id, project_id, scenes)
@@ -4485,7 +4496,7 @@ class CreativeStudioService(ShortDramaMixin):
         from app.core.nova.creative_studio.offline_commercial import OfflineCommercialError, render_offline_montage
 
         project = self._project_or_404(owner_id, project_id)
-        scenes = self.store.list_scenes(project_id, owner_id)
+        scenes = self._production_scenes(owner_id, project_id, project.project_type)
         if not scenes:
             raise CreativeStudioError("STORYBOARD_REQUIRED", "Generate the storyboard first.", http_status=422)
         vertical = str(project.platform or "").strip().lower() in {"tiktok", "instagram", "youtube shorts"}
