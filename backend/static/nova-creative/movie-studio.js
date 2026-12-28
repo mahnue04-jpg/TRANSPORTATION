@@ -4,6 +4,7 @@
   var kindDirty = false;
   var kindProject = "";
   var roleProject = null;
+  var libraryProject = null;
 
   function resetCharacterRoleChoice() {
     var roleSelect = $("movie-character-role");
@@ -110,8 +111,13 @@
     return String(value || "").split(/\s+/).filter(Boolean).join(" ").toLowerCase();
   }
 
+  function libraryBelongsToActiveProject() {
+    var current = activeProjectId();
+    return !!current && !!movieState && libraryProject === current;
+  }
+
   function libraryMatch(name) {
-    if (!movieState || roleProject !== activeProjectId()) return null;
+    if (!libraryBelongsToActiveProject()) return null;
     var wanted = normalizedName(name);
     var characters = (movieState.package && movieState.package.characters) || [];
     for (var index = 0; index < characters.length; index += 1) {
@@ -156,6 +162,7 @@
 
   function renderMovieStudio(state) {
     movieState = state;
+    libraryProject = activeProjectId();
     var pack = (state && state.package) || {};
     var library = $("movie-character-library");
     var dialogue = $("movie-dialogue-list");
@@ -259,6 +266,7 @@
     if (nextProject === roleProject) return;
     roleProject = nextProject;
     movieState = null;
+    libraryProject = null;
     resetCharacterImportForm();
   };
 
@@ -268,6 +276,7 @@
     window.noteMovieStudioProject(nextProject);
     if (!detail) {
       movieState = null;
+      libraryProject = null;
       renderMovieStudio({ package: {}, missing_assets: [] });
       setStatus("Select a project to open Movie Studio.");
       return;
@@ -278,7 +287,10 @@
     }
     var projectId = (detail.project && detail.project.id) || activeProjectId();
     if (!projectId) return;
-    api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio").then(renderMovieStudio).catch(function (err) {
+    api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio").then(function (state) {
+      if (activeProjectId() !== projectId) return;
+      renderMovieStudio(state);
+    }).catch(function (err) {
       setStatus(err.message || "Movie Studio could not be loaded.");
     });
   };
@@ -338,13 +350,22 @@
       var roleSelect = $("movie-character-role");
       var known = libraryMatch(($("movie-character-name") && $("movie-character-name").value) || "");
       if (roleSelect && roleSelect.dataset.touched !== "true") {
-        if (known) roleSelect.value = known.role || "main";
-        else if (roleSelect.dataset.copied === "true") roleSelect.value = "main";
+        if (known) {
+          roleSelect.dataset.copied = "true";
+          roleSelect.value = known.role || "main";
+        } else if (roleSelect.dataset.copied === "true") {
+          roleSelect.dataset.copied = "";
+          roleSelect.value = "main";
+        }
+      }
+      var roleToSend = "";
+      if (roleSelect && (roleSelect.dataset.touched === "true" || roleSelect.dataset.copied === "true")) {
+        roleToSend = roleSelect.value || "";
       }
       var startedProject = activeProjectId();
       var imported = await importFile("/movie-studio/characters/image", fileOf("movie-character-file"), {
         name: ($("movie-character-name") && $("movie-character-name").value) || "",
-        role: (roleSelect && roleSelect.value) || "",
+        role: roleToSend,
         clothing: ($("movie-character-clothing") && $("movie-character-clothing").value) || "",
         authorized: "true"
       });
@@ -487,6 +508,7 @@
     if (!projectId) return;
     try {
       var state = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio");
+      if (activeProjectId() !== projectId) return;
       kindDirty = false;
       resetCharacterRoleChoice();
       renderMovieStudio(state);

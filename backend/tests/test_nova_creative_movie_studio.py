@@ -61,6 +61,8 @@ def test_supported_formats_and_interface_location():
     assert "Supported import formats" in html
     assert "restoreMovieStudio" in creative
     assert "/movie-studio/storyboard" in js
+    assert "libraryBelongsToActiveProject" in js
+    assert "roleToSend" in js
     assert "Make talking cartoon" in html
     assert "Approved 60-second full-body AMICOR Nova demo" in html
     assert 'data-workspace-link="dashboard"' in html
