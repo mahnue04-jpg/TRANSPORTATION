@@ -13,7 +13,7 @@ import wave
 from pathlib import Path
 from typing import Any
 
-ALLOWED_BED_SOURCES = {"synthetic_test", "user_supplied", "licensed"}
+ALLOWED_BED_SOURCES = {"synthetic_test", "user_supplied", "licensed", "original_local"}
 MAX_BED_SECONDS = 120.0
 MAX_AUDIO_BYTES = 12 * 1024 * 1024
 
@@ -26,8 +26,11 @@ class SoundtrackError(RuntimeError):
 
 
 def _ffmpeg() -> str:
+    import shutil
+    system = shutil.which("ffmpeg")
+    if system:
+        return system
     import imageio_ffmpeg
-
     return imageio_ffmpeg.get_ffmpeg_exe()
 
 
@@ -84,7 +87,7 @@ def mix_narration_with_ducked_bed(
     if source not in ALLOWED_BED_SOURCES:
         raise SoundtrackError(
             "BED_SOURCE_NOT_ALLOWED",
-            "Soundtrack beds must be synthetic_test, user_supplied, or licensed.",
+            "Soundtrack beds must be synthetic_test, user_supplied, licensed, or original_local.",
         )
     if bed_seconds is not None:
         try:
@@ -126,7 +129,7 @@ def mix_narration_with_ducked_bed(
         "-i",
         str(work_bed),
         "-filter_complex",
-        "[1:a]aformat=sample_fmts=fltp:channel_layouts=mono,volume=0.35[bed];"
+        "[1:a]aformat=sample_fmts=fltp:channel_layouts=mono,volume=0.22[bed];"
         "[0:a]aformat=sample_fmts=fltp:channel_layouts=mono,asplit=2[narr][side0];"
         "[side0]apad[side];"
         "[bed][side]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=280:makeup=1[ducked];"
@@ -175,7 +178,7 @@ def mix_narration_with_ducked_bed(
         "ducking_applied": True,
         "narration_priority": ducked,
         "paid_provider_charges": False,
-        "original_music_generated": False,
+        "original_music_generated": source == "original_local",
         "output_name": output_wav.name,
         "hiphop_or_vocal_production": False,
         "mastering": False,
@@ -295,6 +298,37 @@ def write_original_score(
     }
 
 
+def write_movie_score(path: Path, *, seconds: float) -> dict[str, Any]:
+    """Original light orchestral-style synthesized bed, using the existing no-cost audio workflow."""
+    duration = float(seconds)
+    if not math.isfinite(duration) or not 0 < duration <= MAX_BED_SECONDS:
+        raise SoundtrackError("BED_DURATION_INVALID", "Movie score duration must be up to 120 seconds.")
+    rate = 24000
+    chords = ((130.81,164.81,196.00,246.94),(110.00,130.81,164.81,220.00),
+              (146.83,174.61,220.00,261.63),(98.00,146.83,196.00,246.94))
+    beat = 60/84
+    path.parent.mkdir(parents=True,exist_ok=True)
+    payload = bytearray()
+    for i in range(int(duration * rate)):
+        t=i/rate
+        chord=chords[int(t/(beat*8))%len(chords)]
+        measure=(t%(beat*8))/(beat*8)
+        pad_envelope=min(1.0,measure*8,(1-measure)*8)
+        pad=sum(math.sin(2*math.pi*f*t)+.12*math.sin(4*math.pi*f*t) for f in chord[:3])*.027*pad_envelope
+        step=int(t/(beat/2)); rel=t%(beat/2)
+        tone=chord[(step*3+step//7)%4]*2
+        pluck=.075*min(1,rel/.018)*math.exp(-rel*8)*(math.sin(2*math.pi*tone*rel)+.2*math.sin(4*math.pi*tone*rel))
+        bass=.045*math.sin(2*math.pi*chord[0]/2*t)*pad_envelope
+        fade=min(1,t/1.5,(duration-t)/2.5)
+        sample=max(-.95,min(.95,(pad+pluck+bass)*max(0,fade)))
+        payload.extend(struct.pack("<h",int(sample*32767)))
+    with wave.open(str(path),"wb") as handle:
+        handle.setnchannels(1);handle.setsampwidth(2);handle.setframerate(rate);handle.writeframes(payload)
+    return {"ok": True, "output_wav": str(path), "duration_seconds": duration,
+            "genre": "cinematic", "tempo": 84, "original_music_generated": True,
+            "sample_library_used": False, "paid_provider_charges": False, "preview_only": True}
+
+
 def write_original_lyrics(*, genre: str, theme: str = "the studio") -> dict[str, Any]:
     """Write original lyric lines in process. This does not call a paid lyric model."""
     chosen = str(genre or "instrumental").strip().lower()
@@ -398,3 +432,4 @@ def master_soundtrack(source_wav: Path, output_wav: Path) -> dict[str, Any]:
         "commercial_master_certified": False,
         "paid_provider_charges": False,
     }
+
