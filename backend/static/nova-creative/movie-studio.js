@@ -3,6 +3,15 @@
   var imageCache = {};
   var kindDirty = false;
   var kindProject = "";
+  var roleProject = "";
+
+  function resetCharacterRoleChoice() {
+    var roleSelect = $("movie-character-role");
+    if (!roleSelect) return;
+    roleSelect.value = "main";
+    roleSelect.dataset.touched = "";
+    roleSelect.dataset.copied = "";
+  }
 
   function $(id) { return document.getElementById(id); }
 
@@ -151,6 +160,10 @@
     if (projectIdForKind !== kindProject) {
       kindProject = projectIdForKind;
       kindDirty = false;
+    }
+    if (projectIdForKind !== roleProject) {
+      roleProject = projectIdForKind;
+      resetCharacterRoleChoice();
     }
     if (kindSelect && !kindDirty) kindSelect.value = pack.production_kind || "";
     var characters = pack.characters || [];
@@ -301,6 +314,9 @@
         clothing: ($("movie-character-clothing") && $("movie-character-clothing").value) || "",
         authorized: "true"
       });
+      if ($("movie-character-name")) $("movie-character-name").value = "";
+      if ($("movie-character-clothing")) $("movie-character-clothing").value = "";
+      resetCharacterRoleChoice();
       showBanner("Character reference image registered in the Character Library.", true);
     } catch (err) { showBanner(err.message || "Character image import failed.", false); }
   });
@@ -439,6 +455,7 @@
     try {
       var state = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio");
       kindDirty = false;
+      resetCharacterRoleChoice();
       renderMovieStudio(state);
       showBanner("Movie Studio project reloaded. Imported assets were restored.", true);
     } catch (err) { showBanner(err.message || "Movie Studio project could not be reloaded.", false); }
