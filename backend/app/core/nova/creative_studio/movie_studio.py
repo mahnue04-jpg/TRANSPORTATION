@@ -15,6 +15,9 @@ from pathlib import Path
 from typing import Any
 
 RELEASE_STOP_ACTIVE = True
+REQUIRED_PRODUCTION_CAST = ("Mahyen", "Issa", "Yeawon")
+BRANCH_JOB_CAPACITY = 2
+STAGING_ENGINE_CAPACITY = 6
 
 STORYBOARD_FORMATS = (".json", ".csv", ".txt", ".md")
 SCRIPT_FORMATS = (".txt", ".json", ".md", ".fountain")
@@ -95,6 +98,7 @@ def empty_package() -> dict[str, Any]:
         "script": None,
         "dialogue": [],
         "characters": [],
+        "required_cast": list(REQUIRED_PRODUCTION_CAST),
         "environments": [],
         "movements": [],
         "voices": [],
@@ -171,19 +175,32 @@ def _scene_from_mapping(raw: dict[str, Any], index: int) -> dict[str, Any]:
     if duration <= 0 or duration > 600:
         raise MovieStudioError("INVALID_INPUT", f"Scene {index} duration must be between 0 and 600 seconds.")
     character = _clip(raw.get("character") or raw.get("speaker") or "", MAX_NAME)
+    raw_characters = raw.get("characters") or raw.get("cast") or character
+    if isinstance(raw_characters, str):
+        character_names = [part.strip() for part in re.split(r"[,;/]| and ", raw_characters) if part.strip()]
+    elif isinstance(raw_characters, list):
+        character_names = [_clip(part, MAX_NAME) for part in raw_characters if _clip(part, MAX_NAME)]
+    else:
+        character_names = [character] if character else []
+    if character and character not in character_names:
+        character_names.insert(0, character)
     return {
         "index": index,
         "heading": heading or f"Scene {index}",
         "description": description,
         "visual_prompt": visual,
         "dialogue": dialogue,
-        "character": character,
+        "character": character_names[0] if character_names else character,
+        "characters": character_names,
+        "interaction": _clip(raw.get("interaction") or "", 240),
         "environment": _clip(raw.get("environment") or raw.get("location") or raw.get("background") or "", 80),
         "movement": _clip(raw.get("movement") or raw.get("gesture") or raw.get("action_move") or "", 80),
         "voice": _clip(raw.get("voice") or "", 80),
         "soundtrack": _clip(raw.get("soundtrack") or raw.get("music") or "", 80),
         "duration_seconds": duration,
         "character_id": "",
+        "character_ids": [],
+        "speaker_id": "",
         "environment_id": "",
         "movement_id": "",
         "voice_id": "",
@@ -209,7 +226,11 @@ def parse_storyboard(data: bytes, filename: str) -> dict[str, Any]:
         for offset, raw in enumerate(rows, start=1):
             if not isinstance(raw, dict):
                 raise MovieStudioError("INVALID_INPUT", f"Storyboard scene {offset} must be an object.")
-            scenes.append(_scene_from_mapping(raw, int(raw.get("index") or offset)))
+            try:
+                scene_index = int(raw.get("index") or offset)
+            except (TypeError, ValueError) as exc:
+                raise MovieStudioError("INVALID_INPUT", f"Storyboard scene {offset} index must be a number.") from exc
+            scenes.append(_scene_from_mapping(raw, scene_index))
     elif suffix == ".csv":
         reader = csv.DictReader(io.StringIO(text))
         if not reader.fieldnames:
@@ -240,7 +261,7 @@ def _parse_storyboard_text(text: str) -> list[dict[str, Any]]:
     current: dict[str, Any] | None = None
     scene_header = re.compile(r"^(?:scene\s+)?(\d+)[\).:\-]\s*(.*)$", re.I)
     field_line = re.compile(
-        r"^(heading|title|description|visual|visual_prompt|dialogue|line|character|speaker|environment|location|movement|gesture|voice|soundtrack|music|duration|duration_seconds)\s*[:\-]\s*(.*)$",
+        r"^(heading|title|description|visual|visual_prompt|dialogue|line|character|characters|cast|speaker|interaction|environment|location|movement|gesture|voice|soundtrack|music|duration|duration_seconds)\s*[:\-]\s*(.*)$",
         re.I,
     )
     for raw_line in text.splitlines():
@@ -325,9 +346,14 @@ def _dialogue_from_text(text: str) -> list[dict[str, Any]]:
     scene_header = re.compile(r"^(?:scene\s+)(\d+)\b", re.I)
     named_line = re.compile(r"^([A-Za-z][A-Za-z0-9 .'\-]{0,38})\s*:\s+(.+)$")
     fountain_cue = re.compile(r"^[A-Z][A-Z0-9 .'\-]{0,38}$")
+    fountain_heading = re.compile(r"^(?:INT|EXT|EST|INT\./EXT|I/E)[\.\s]", re.I)
+    title_key = re.compile(r"^(?:title|credit|author|authors|source|draft date|contact|copyright)\s*:", re.I)
     for raw_line in text.splitlines():
         line = raw_line.strip()
         if not line:
+            pending_character = ""
+            continue
+        if title_key.match(line) or fountain_heading.match(line):
             pending_character = ""
             continue
         scene_match = scene_header.match(line)
@@ -351,15 +377,17 @@ def _dialogue_from_text(text: str) -> list[dict[str, Any]]:
             pending_character = clean_name(line.title() if line.isupper() else line, label="Dialogue character")
             continue
         if pending_character:
-            dialogue.append(
-                {
-                    "character": pending_character,
-                    "line": _clip(line),
-                    "scene": current_scene,
-                    "character_id": "",
-                }
-            )
-            pending_character = ""
+            if dialogue and dialogue[-1]["character"] == pending_character and dialogue[-1]["scene"] == current_scene:
+                dialogue[-1]["line"] = _clip(f"{dialogue[-1]['line']} {line}")
+            else:
+                dialogue.append(
+                    {
+                        "character": pending_character,
+                        "line": _clip(line),
+                        "scene": current_scene,
+                        "character_id": "",
+                    }
+                )
     return dialogue
 
 
@@ -379,6 +407,12 @@ def assign_dialogue(dialogue: list[dict[str, Any]], characters: list[dict[str, A
     assigned = []
     for row in dialogue:
         item = dict(row)
+        existing_id = str(item.get("character_id") or "")
+        library_ids = {str(row.get("id") or "") for row in characters}
+        if existing_id and existing_id in library_ids:
+            item["assigned"] = True
+            assigned.append(item)
+            continue
         match = find_named(characters, str(item.get("character") or ""))
         item["character_id"] = str(match.get("id") or "") if match else ""
         item["assigned"] = bool(match)
@@ -390,16 +424,35 @@ def default_scene_assignments(scenes: list[dict[str, Any]], package: dict[str, A
     assigned = []
     for scene in scenes:
         item = dict(scene)
+        if item.get("assignment_locked"):
+            assigned.append(item)
+            continue
         character = find_named(package.get("characters") or [], str(item.get("character") or ""))
         environment = find_named(package.get("environments") or [], str(item.get("environment") or ""))
         movement = find_named(package.get("movements") or [], str(item.get("movement") or ""))
         voice = find_named(package.get("voices") or [], str(item.get("voice") or item.get("character") or ""))
         soundtrack = find_named(package.get("soundtracks") or [], str(item.get("soundtrack") or ""))
-        item["character_id"] = str((character or {}).get("id") or item.get("character_id") or "")
-        item["environment_id"] = str((environment or {}).get("id") or item.get("environment_id") or "")
-        item["movement_id"] = str((movement or {}).get("id") or item.get("movement_id") or "")
-        item["voice_id"] = str((voice or {}).get("id") or item.get("voice_id") or "")
-        item["soundtrack_id"] = str((soundtrack or {}).get("id") or item.get("soundtrack_id") or "")
+        if not item.get("character_id"):
+            item["character_id"] = str((character or {}).get("id") or "")
+        if not item.get("environment_id"):
+            item["environment_id"] = str((environment or {}).get("id") or "")
+        if not item.get("movement_id"):
+            item["movement_id"] = str((movement or {}).get("id") or "")
+        if not item.get("voice_id"):
+            item["voice_id"] = str((voice or {}).get("id") or "")
+        if not item.get("soundtrack_id"):
+            item["soundtrack_id"] = str((soundtrack or {}).get("id") or "")
+        ids = [str(value) for value in (item.get("character_ids") or []) if str(value)]
+        if not ids:
+            for name in item.get("characters") or ([item.get("character")] if item.get("character") else []):
+                match = find_named(package.get("characters") or [], str(name or ""))
+                if match and match.get("id") not in ids:
+                    ids.append(str(match.get("id")))
+        if item.get("character_id") and item.get("character_id") not in ids:
+            ids.insert(0, str(item.get("character_id")))
+        item["character_ids"] = ids
+        if not item.get("speaker_id"):
+            item["speaker_id"] = str(item.get("character_id") or (ids[0] if ids else ""))
         assigned.append(item)
     return assigned
 
@@ -418,10 +471,18 @@ def missing_assets(package: dict[str, Any]) -> list[dict[str, str]]:
         missing.append({"kind": "storyboard", "name": "Storyboard scenes", "detail": "The imported storyboard has no scenes."})
 
     expected_names: list[str] = []
+    for name in package.get("required_cast") or REQUIRED_PRODUCTION_CAST:
+        cleaned = str(name or "").strip()
+        if cleaned and cleaned not in expected_names:
+            expected_names.append(cleaned)
     for scene in scenes:
-        name = str(scene.get("character") or "").strip()
-        if name and name not in expected_names:
-            expected_names.append(name)
+        names = list(scene.get("characters") or [])
+        if scene.get("character"):
+            names.append(scene.get("character"))
+        for name in names:
+            cleaned = str(name or "").strip()
+            if cleaned and cleaned not in expected_names:
+                expected_names.append(cleaned)
     for row in package.get("dialogue") or []:
         name = str(row.get("character") or "").strip()
         if name and name not in expected_names:
@@ -435,7 +496,7 @@ def missing_assets(package: dict[str, Any]) -> list[dict[str, str]]:
                 {
                     "kind": "artwork",
                     "name": name,
-                    "detail": f"Character {name} is named in the storyboard or script and has no Character Library artwork. No substitute character was created.",
+                    "detail": f"Character {name} has no imported Character Library artwork. No substitute character was created.",
                 }
             )
             missing.append(
@@ -492,13 +553,23 @@ def missing_assets(package: dict[str, Any]) -> list[dict[str, str]]:
 
     for scene in scenes:
         index = scene.get("index")
-        character_id = str(scene.get("character_id") or "")
-        if not character_id or character_id not in library_by_id:
+        assigned_ids = [str(value) for value in (scene.get("character_ids") or []) if str(value)]
+        if scene.get("character_id") and scene.get("character_id") not in assigned_ids:
+            assigned_ids.append(str(scene.get("character_id")))
+        if not assigned_ids or any(character_id not in library_by_id for character_id in assigned_ids):
             missing.append(
                 {
                     "kind": "character_assignment",
                     "name": f"Scene {index}",
                     "detail": f"Scene {index} has no Character Library assignment.",
+                }
+            )
+        if len(assigned_ids) >= 2 and not str(scene.get("interaction") or "").strip():
+            missing.append(
+                {
+                    "kind": "interaction",
+                    "name": f"Scene {index}",
+                    "detail": f"Scene {index} is missing an interaction note for the characters assigned together.",
                 }
             )
         if not scene.get("environment_id"):
@@ -576,6 +647,42 @@ def production_gate(package: dict[str, Any]) -> dict[str, Any]:
         "blockers": blockers,
         "interface": INTERFACE,
         "supported_formats": SUPPORTED_FORMATS,
+    }
+
+
+def animation_engine_handoff(package: dict[str, Any]) -> dict[str, Any]:
+    characters = {str(row.get("id") or ""): row for row in package.get("characters") or []}
+    scenes = []
+    for scene in package.get("scenes") or []:
+        ids = [str(value) for value in (scene.get("character_ids") or []) if str(value)]
+        names = [str((characters.get(character_id) or {}).get("name") or "") for character_id in ids]
+        present = [name for name in names if name]
+        scenes.append(
+            {
+                "index": scene.get("index"),
+                "characters": present,
+                "speaker": str((characters.get(str(scene.get("speaker_id") or "")) or {}).get("name") or ""),
+                "interaction": str(scene.get("interaction") or ""),
+                "same_scene": len(present) >= 2,
+                "within_staging_capacity": len(present) <= STAGING_ENGINE_CAPACITY,
+                "within_branch_job_capacity": len(present) <= BRANCH_JOB_CAPACITY,
+            }
+        )
+    return {
+        "engine": "creative_studio_layered_2d",
+        "branch_job_capacity": BRANCH_JOB_CAPACITY,
+        "staging_engine_capacity": STAGING_ENGINE_CAPACITY,
+        "imported_reference_images_used_by_engine": False,
+        "required_cast": list(package.get("required_cast") or REQUIRED_PRODUCTION_CAST),
+        "scenes": scenes,
+        "render_started": False,
+        "compatible": False,
+        "compatibility_notes": [
+            "This branch starts layered 2D jobs with at most two characters.",
+            "The staging engine can place up to six layered characters in one scene.",
+            "Neither engine draws imported Character Library reference images.",
+            "Mahyen, Issa, and Yeawon stay unassigned until the owner imports their actual artwork.",
+        ],
     }
 
 

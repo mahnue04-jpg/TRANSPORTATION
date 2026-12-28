@@ -88,9 +88,17 @@
 
   async function showImage(img, projectId, assetId) {
     if (!img || !projectId || !assetId) return;
-    var headers = {};
-    if (token()) headers.Authorization = "Bearer " + token();
-    var res = await fetch("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/assets/" + encodeURIComponent(assetId) + "/file", { headers: headers });
+    var path = "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/assets/" + encodeURIComponent(assetId) + "/file";
+    var shared = window.AmiCorSession || null;
+    var res;
+    if (shared && typeof shared.ensureReady === "function") await shared.ensureReady();
+    if (shared && typeof shared.authFetch === "function") {
+      res = await shared.authFetch(path, { method: "GET" });
+    } else {
+      var headers = {};
+      if (token()) headers.Authorization = "Bearer " + token();
+      res = await fetch(path, { headers: headers });
+    }
     if (!res.ok) return;
     var blob = await res.blob();
     var dataUrl = await new Promise(function (resolve, reject) {
@@ -129,7 +137,13 @@
 
     var scenes = pack.scenes || [];
     board.innerHTML = scenes.length ? scenes.map(function (scene) {
-      return '<article class="movie-scene-card" data-scene-index="' + escapeHtml(String(scene.index || "")) + '"><h4>Scene ' + escapeHtml(String(scene.index || "")) + " · " + escapeHtml(scene.heading || "") + "</h4><p class=\"hint\">" + escapeHtml(scene.description || "") + "</p><p>" + escapeHtml(scene.dialogue || "No dialogue assigned yet.") + '</p><div class="grid"><label>Character<select data-scene-field="character_id">' + optionList(characters, scene.character_id || "") + '</select></label><label>Environment<select data-scene-field="environment_id">' + optionList(pack.environments || [], scene.environment_id || "") + '</select></label><label>Movement<select data-scene-field="movement_id">' + optionList(pack.movements || [], scene.movement_id || "") + '</select></label><label>Voice<select data-scene-field="voice_id">' + optionList(pack.voices || [], scene.voice_id || "") + '</select></label><label>Soundtrack<select data-scene-field="soundtrack_id">' + optionList(pack.soundtracks || [], scene.soundtrack_id || "") + "</select></label></div></article>";
+      var selected = scene.character_ids || (scene.character_id ? [scene.character_id] : []);
+      var checks = (characters || []).map(function (row) {
+        var checked = selected.indexOf(row.id) >= 0 ? " checked" : "";
+        return '<label class="consent-row"><input type="checkbox" data-scene-character="' + escapeHtml(row.id || "") + '"' + checked + " /> " + escapeHtml(row.name || "") + "</label>";
+      }).join("") || '<p class="hint">Import Character Library images before assigning this scene.</p>';
+      var planned = (scene.characters || []).filter(Boolean).join(", ") || scene.character || "No characters named yet";
+      return '<article class="movie-scene-card" data-scene-index="' + escapeHtml(String(scene.index || "")) + '"><h4>Scene ' + escapeHtml(String(scene.index || "")) + " · " + escapeHtml(scene.heading || "") + "</h4><p class=\"hint\">" + escapeHtml(scene.description || "") + "</p><p>Scene cast: " + escapeHtml(planned) + "</p><p>" + escapeHtml(scene.dialogue || "No dialogue assigned yet.") + '</p><div class="movie-scene-cast">' + checks + '</div><div class="grid"><label>Speaker<select data-scene-field="speaker_id">' + optionList(characters, scene.speaker_id || scene.character_id || "") + '</select></label><label class="wide">Interaction<input data-scene-field="interaction" maxlength="240" value="' + escapeHtml(scene.interaction || "") + '" /></label><label>Environment<select data-scene-field="environment_id">' + optionList(pack.environments || [], scene.environment_id || "") + '</select></label><label>Movement<select data-scene-field="movement_id">' + optionList(pack.movements || [], scene.movement_id || "") + '</select></label><label>Voice<select data-scene-field="voice_id">' + optionList(pack.voices || [], scene.voice_id || "") + '</select></label><label>Soundtrack<select data-scene-field="soundtrack_id">' + optionList(pack.soundtracks || [], scene.soundtrack_id || "") + "</select></label></div></article>";
     }).join("") : '<p class="hint">Import a storyboard to assign characters, environments, movements, voices, and soundtracks to each scene.</p>';
 
     var missingRows = (state && state.missing_assets) || pack.missing_assets || [];
@@ -288,6 +302,12 @@
       Array.prototype.forEach.call(card.querySelectorAll("[data-scene-field]"), function (select) {
         row[select.getAttribute("data-scene-field")] = select.value || "";
       });
+      row.character_ids = [];
+      Array.prototype.forEach.call(card.querySelectorAll("[data-scene-character]"), function (box) {
+        if (box.checked) row.character_ids.push(box.getAttribute("data-scene-character") || "");
+      });
+      row.character_id = row.character_ids[0] || "";
+      if (row.speaker_id && row.character_ids.indexOf(row.speaker_id) < 0) row.speaker_id = row.character_id;
       scenes.push(row);
     });
     var dialogue = ((movieState && movieState.package && movieState.package.dialogue) || []).map(function (row, index) {

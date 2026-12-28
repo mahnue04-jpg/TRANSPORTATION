@@ -95,6 +95,12 @@ def test_script_parser_reads_named_and_fountain_dialogue():
     assert [row["character"] for row in named["dialogue"]] == ["Mara", "Jon"]
     fountain = parse_script(b"MARA\nThe tide is late.\n\nJON\nThen we wait.\n", "script.fountain")
     assert fountain["dialogue"][0]["line"] == "The tide is late."
+    continued = parse_script(
+        b"Title: Harbor\n\nINT. DOCK - NIGHT\n\nMARA\nThe tide is late.\nWe should wait.\n\nJON\nThen we wait.\n",
+        "script.fountain",
+    )
+    assert [row["character"] for row in continued["dialogue"]] == ["Mara", "Jon"]
+    assert continued["dialogue"][0]["line"] == "The tide is late. We should wait."
 
 
 def test_movie_studio_import_library_assignment_persistence_and_missing_assets(tmp_path, monkeypatch):
@@ -281,6 +287,155 @@ def test_unsupported_storyboard_format_is_rejected():
         raise AssertionError("unsupported storyboard format must fail closed")
     except CreativeStudioError as exc:
         assert exc.code == "UNSUPPORTED_FORMAT"
+
+
+def test_required_cast_stays_missing_until_owner_imports_actual_art(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    project = _project(svc, "owner-cast")
+    owner = "owner-cast"
+    project_id = project["id"]
+    empty = svc.movie_studio_state(owner, project_id)
+    for name in ("Mahyen", "Issa", "Yeawon"):
+        assert any(row["kind"] == "artwork" and row["name"] == name for row in empty["missing_assets"])
+    assert empty["package"]["characters"] == []
+
+    imported = svc.import_movie_storyboard(
+        owner,
+        project_id,
+        data=json.dumps(
+            {
+                "title": "Shared scene",
+                "scenes": [
+                    {
+                        "heading": "Table",
+                        "description": "Three characters meet.",
+                        "characters": ["Mahyen", "Issa", "Yeawon"],
+                        "interaction": "Mahyen speaks while Issa and Yeawon answer.",
+                        "duration_seconds": 8,
+                    }
+                ],
+            }
+        ).encode(),
+        filename="cast.json",
+    )
+    assert imported["package"]["characters"] == []
+    assert imported["package"]["scenes"][0]["characters"] == ["Mahyen", "Issa", "Yeawon"]
+    for name in ("Mahyen", "Issa", "Yeawon"):
+        assert any(row["kind"] == "artwork" and row["name"] == name for row in imported["missing_assets"])
+    handoff = imported["animation_engine"]
+    assert handoff["compatible"] is False
+    assert handoff["imported_reference_images_used_by_engine"] is False
+    assert handoff["staging_engine_capacity"] == 6
+    assert handoff["branch_job_capacity"] == 2
+    assert handoff["render_started"] is False
+    blocked = svc.produce_movie_studio(owner, project_id)
+    assert blocked["render_started"] is False
+    assert svc.store.list_jobs(project_id, owner) == []
+
+
+def test_three_imported_library_entries_can_share_one_scene(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    project = _project(svc, "owner-share")
+    owner = "owner-share"
+    project_id = project["id"]
+    svc.import_movie_storyboard(
+        owner,
+        project_id,
+        data=json.dumps(
+            {
+                "title": "Shared scene",
+                "scenes": [{"heading": "Table", "description": "Three library entries meet.", "duration_seconds": 8}],
+            }
+        ).encode(),
+        filename="share.json",
+    )
+    ids = []
+    for name in ("Library A", "Library B", "Library C"):
+        imported = svc.import_movie_character_image(
+            owner,
+            project_id,
+            data=_png_bytes(),
+            filename=f"{name[-1].lower()}.png",
+            name=name,
+            authorized=True,
+        )
+        ids.append(imported["character"]["id"])
+        assert imported["character"]["substitute"] is False
+
+    assigned = svc.assign_movie_studio(
+        owner,
+        project_id,
+        scenes=[
+            {
+                "index": 1,
+                "character_ids": ids,
+                "speaker_id": ids[0],
+                "interaction": "Library A speaks while Library B and Library C answer.",
+            }
+        ],
+    )
+    scene = assigned["package"]["scenes"][0]
+    assert scene["character_ids"] == ids
+    saved = svc.save_movie_studio(owner, project_id)
+    reopened = svc.get_project(owner, project_id)["movie_studio"]
+    assert reopened["package"]["scenes"][0]["character_ids"] == ids
+    handoff = reopened["animation_engine"]
+    assert handoff["scenes"][0]["characters"] == ["Library A", "Library B", "Library C"]
+    assert handoff["scenes"][0]["same_scene"] is True
+    assert handoff["scenes"][0]["within_staging_capacity"] is True
+    assert handoff["scenes"][0]["within_branch_job_capacity"] is False
+    assert saved["production_allowed"] is False
+    assert svc.store.list_jobs(project_id, owner) == []
+
+
+def test_failed_storyboard_replace_keeps_existing_scenes(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    project = _project(svc, "owner-board")
+    owner = "owner-board"
+    project_id = project["id"]
+    svc.import_movie_storyboard(
+        owner,
+        project_id,
+        data=json.dumps({"title": "First", "scenes": [{"heading": "Dock", "description": "Keep this scene."}]}).encode(),
+        filename="first.json",
+    )
+    before = [scene.id for scene in svc.store.list_scenes(project_id, owner)]
+    assert len(before) == 1
+
+    calls = {"count": 0}
+    original = svc.store.save_scene
+
+    def fail_second(scene):
+        calls["count"] += 1
+        if calls["count"] > 1:
+            raise RuntimeError("scene write failed")
+        return original(scene)
+
+    monkeypatch.setattr(svc.store, "save_scene", fail_second)
+    try:
+        svc.import_movie_storyboard(
+            owner,
+            project_id,
+            data=json.dumps(
+                {
+                    "title": "Second",
+                    "scenes": [
+                        {"heading": "One", "description": "Replacement one."},
+                        {"heading": "Two", "description": "Replacement two."},
+                    ],
+                }
+            ).encode(),
+            filename="second.json",
+        )
+        raise AssertionError("failed storyboard replace must not succeed")
+    except RuntimeError:
+        pass
+    remaining = svc.store.list_scenes(project_id, owner)
+    assert [scene.id for scene in remaining] == before
+    assert svc.movie_studio_state(owner, project_id)["package"]["storyboard"]["title"] == "First"
 
 
 def test_voice_import_does_not_create_a_substitute_character(tmp_path, monkeypatch):
