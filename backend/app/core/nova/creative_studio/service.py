@@ -5034,7 +5034,7 @@ class CreativeStudioService(ShortDramaMixin):
         from app.core.nova.creative_studio.talking_cartoon import (
             TalkingCartoonError,
             build_production_scenes,
-            resolve_character,
+            resolve_cast,
         )
 
         chosen = str(mode or "cartoon").strip().lower()
@@ -5058,10 +5058,9 @@ class CreativeStudioService(ShortDramaMixin):
             )
         payload = dict(options or {})
         try:
-            primary = resolve_character(payload.get("character") or payload.get("primary_character") or "nova")
-            second = None
-            if payload.get("second_character"):
-                second = resolve_character(payload.get("second_character"), fallback="river")
+            characters = resolve_cast(payload)
+            primary = characters[0]
+            second = characters[1] if len(characters) > 1 else None
             scenes = []
             if chosen != "soundtrack":
                 scenes = build_production_scenes(
@@ -5070,6 +5069,7 @@ class CreativeStudioService(ShortDramaMixin):
                     background=str(payload.get("background") or "auto"),
                     custom_scenes=payload.get("scenes") or None,
                     second_character=second is not None,
+                    character_count=len(characters),
                 )
         except TalkingCartoonError as exc:
             raise CreativeStudioError(exc.code, exc.message, http_status=422) from exc
@@ -5105,6 +5105,7 @@ class CreativeStudioService(ShortDramaMixin):
                 "mode": chosen,
                 "character": primary,
                 "second_character": second,
+                "characters": characters,
                 "background": str(payload.get("background") or "auto"),
                 "mood": str(payload.get("mood") or "bright"),
                 "genre": str(payload.get("genre") or ""),
@@ -5139,6 +5140,7 @@ class CreativeStudioService(ShortDramaMixin):
         )
         from app.core.nova.creative_studio.talking_cartoon import (
             TalkingCartoonError,
+            CAST_ROLES,
             VOICES,
             concat_scene_wavs,
             render_talking_cartoon,
@@ -5174,9 +5176,7 @@ class CreativeStudioService(ShortDramaMixin):
             scenes = build_production_scenes(duration, mode=mode)
         primary = dict(meta.get("character") or {})
         second = meta.get("second_character")
-        characters = [primary] if primary else None
-        if second:
-            characters = [primary, dict(second)]
+        characters = list(meta.get("characters") or []) or ([primary, dict(second)] if second else [primary] if primary else None)
         root, prefix = _creative_media_root_and_prefix()
         root.mkdir(parents=True, exist_ok=True)
         script = " ".join(str(scene.get("script") or "") for scene in scenes).strip()
@@ -5298,7 +5298,10 @@ class CreativeStudioService(ShortDramaMixin):
                         raise TalkingCartoonError("CANCELLED", "Studio production cancelled.")
                     line = str(scene.get("script") or "").strip()
                     speaker = str(scene.get("speaker") or "primary")
-                    voice_key = (second or {}).get("voice") if speaker == "second" and second else (primary or {}).get("voice") or "jenny"
+                    cast = characters or [primary]
+                    if speaker not in CAST_ROLES[:len(cast)]:
+                        raise TalkingCartoonError("SPEAKER_INVALID", "The scene speaker must be present in the cast.")
+                    voice_key = cast[CAST_ROLES.index(speaker)].get("voice") or "jenny"
                     voice = VOICES.get(str(voice_key), VOICES["jenny"])
                     if not line:
                         silent = root / f"{owner_id}-{project_id}-{job_id}-cartoon-scene-{scene['index']}.wav"
@@ -6163,3 +6166,4 @@ def get_service(db=None) -> CreativeStudioService:
     if db is not None:
         return CreativeStudioService(get_db_store(db))
     return CreativeStudioService()
+
