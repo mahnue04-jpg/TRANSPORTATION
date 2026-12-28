@@ -67,6 +67,7 @@
     if (activeProjectId) localStorage.setItem(activeProjectKey, activeProjectId);
     else localStorage.removeItem(activeProjectKey);
     updateActiveProjectLabel();
+    if (typeof window.noteMovieStudioProject === "function") window.noteMovieStudioProject(activeProjectId || "");
   }
 
   function updateActiveProjectLabel() {

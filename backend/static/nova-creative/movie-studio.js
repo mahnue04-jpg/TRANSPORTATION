@@ -13,6 +13,14 @@
     roleSelect.dataset.copied = "";
   }
 
+  function resetCharacterImportForm() {
+    if ($("movie-character-name")) $("movie-character-name").value = "";
+    if ($("movie-character-clothing")) $("movie-character-clothing").value = "";
+    if ($("movie-character-file")) $("movie-character-file").value = "";
+    if ($("movie-character-authorized")) $("movie-character-authorized").checked = false;
+    resetCharacterRoleChoice();
+  }
+
   function $(id) { return document.getElementById(id); }
 
   function token() {
@@ -229,13 +237,17 @@
     setStatus(projectId ? "Movie Studio package loaded for the active project." : "Select a project to open Movie Studio.");
   }
 
+  window.noteMovieStudioProject = function (projectId) {
+    var nextProject = projectId || "";
+    if (nextProject === roleProject) return;
+    roleProject = nextProject;
+    resetCharacterImportForm();
+  };
+
   window.restoreMovieStudio = function (detail) {
     var nextProject = "";
     if (detail) nextProject = (detail.project && detail.project.id) || activeProjectId();
-    if (nextProject !== roleProject) {
-      roleProject = nextProject;
-      resetCharacterRoleChoice();
-    }
+    window.noteMovieStudioProject(nextProject);
     if (!detail) {
       movieState = null;
       renderMovieStudio({ package: {}, missing_assets: [] });
@@ -277,6 +289,7 @@
     form.append("file", file);
     Object.keys(extra || {}).forEach(function (key) { form.append(key, extra[key]); });
     var state = await formPost("/api/nova/creative/projects/" + encodeURIComponent(projectId) + path, form);
+    if (activeProjectId() !== projectId) return { stale: true };
     renderMovieStudio(state);
     return state;
   }
@@ -310,18 +323,15 @@
         if (known) roleSelect.value = known.role || "main";
         else if (roleSelect.dataset.copied === "true") roleSelect.value = "main";
       }
+      var startedProject = activeProjectId();
       var imported = await importFile("/movie-studio/characters/image", fileOf("movie-character-file"), {
         name: ($("movie-character-name") && $("movie-character-name").value) || "",
         role: (roleSelect && roleSelect.value) || "",
         clothing: ($("movie-character-clothing") && $("movie-character-clothing").value) || "",
         authorized: "true"
       });
-      if (!imported) return;
-      if ($("movie-character-name")) $("movie-character-name").value = "";
-      if ($("movie-character-clothing")) $("movie-character-clothing").value = "";
-      if ($("movie-character-file")) $("movie-character-file").value = "";
-      if ($("movie-character-authorized")) $("movie-character-authorized").checked = false;
-      resetCharacterRoleChoice();
+      if (!imported || imported.stale || activeProjectId() !== startedProject) return;
+      resetCharacterImportForm();
       showBanner("Character reference image registered in the Character Library.", true);
     } catch (err) { showBanner(err.message || "Character image import failed.", false); }
   });
