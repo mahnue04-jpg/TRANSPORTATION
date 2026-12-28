@@ -1191,6 +1191,45 @@ def test_imported_storyboard_stays_out_of_existing_promo_production(tmp_path, mo
     video = svc.request_video_generation(owner, project_id)
     assert video["provider"]["all_scenes_generated"] is True
     assert video["provider"]["completed_scene_indexes"] == storyboard_indexes
+
+    pending = svc.create_project(owner, {"title": "Pending import", "project_type": "promo_video", "platform": "YouTube", "duration_target": 30})["id"]
+    pending_board = svc.generate_storyboard(owner, pending)
+    svc.import_movie_storyboard(
+        owner,
+        pending,
+        data=json.dumps({"title": "Board", "scenes": [{"heading": "Dock", "character": "Maya", "duration_seconds": 2}]}).encode(),
+        filename="board.json",
+    )
+    imported_index = next(scene.index for scene in svc.store.list_scenes(pending, owner) if scene.transition_note == "movie_studio_import")
+    svc._save_text_asset(
+        owner_id=owner,
+        project_id=pending,
+        kind="video",
+        title="Pending import scene",
+        content="",
+        status="PROCESSING",
+        url=None,
+        metadata={"provider_result": {"status": "PROCESSING", "task_id": "import-task", "brief": {"scene_index": imported_index}}},
+    )
+    source = tmp_path / "source.png"
+    Image.new("RGB", (32, 32), (20, 40, 80)).save(source)
+    resumed = []
+
+    def video_generate(*, brief):
+        resumed.append((brief.get("resume_task_id"), brief.get("scene_index")))
+        return {"status": "ERROR", "message": "provider stopped", "brief": brief, "asset_generated": False}
+
+    monkeypatch.setattr(
+        "app.core.nova.creative_studio.service.video_provider",
+        lambda: type("Provider", (), {"provider_id": "mock", "status": staticmethod(lambda: type("State", (), {"status": "AVAILABLE", "message": ""})()), "generate": staticmethod(video_generate)})(),
+    )
+    monkeypatch.setattr(
+        svc,
+        "request_image_generation",
+        lambda *args, **kwargs: {"url": "/media/nova-creative/source.png"},
+    )
+    svc.request_video_generation(owner, pending)
+    assert resumed == [(None, int(pending_board["scenes"][0]["index"]))]
     source = Path(__file__).resolve().parents[1].joinpath("app/core/nova/creative_studio/service.py").read_text(encoding="utf-8")
     assemble = source.split("def assemble_final_promo", 1)[1].split("\n    def ", 1)[0]
     assert "scenes = self._production_scenes(owner_id, project_id, project.project_type)" in assemble

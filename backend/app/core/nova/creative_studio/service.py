@@ -1526,6 +1526,9 @@ class CreativeStudioService(ShortDramaMixin):
         provider_unavailable = provider_state.status != "AVAILABLE"
 
         # Resume an unfinished provider task before advancing to the next scene.
+        # Movie Studio import scenes are planning records when the project already
+        # has its own storyboard, so a pending task for one of those scenes is left alone.
+        production_indexes = {int(scene.index) for scene in scenes}
         resume_task_id = None
         resume_asset = None
         scene_index = None
@@ -1537,6 +1540,13 @@ class CreativeStudioService(ShortDramaMixin):
                 str(provider_result.get("status") or "").upper() == "PROCESSING"
                 and provider_result.get("task_id")
             ):
+                brief_meta = provider_result.get("brief") or {}
+                try:
+                    pending_index = int(brief_meta.get("scene_index"))
+                except (TypeError, ValueError):
+                    pending_index = None
+                if pending_index is not None and pending_index not in production_indexes:
+                    continue
                 pending_provider = provider_result.get("provider")
                 active_provider = video_provider().provider_id
                 legacy_foreign = not pending_provider and active_provider == "fal_kling_video" and not str(provider_result["task_id"]).startswith("fal-kling25:")
@@ -1546,11 +1556,7 @@ class CreativeStudioService(ShortDramaMixin):
                     return {"job": job.as_dict(), "asset": candidate.as_dict(), "provider": {"status": "ERROR", "message": message}, "url": None}
                 resume_task_id = str(provider_result["task_id"])
                 resume_asset = candidate
-                brief_meta = provider_result.get("brief") or {}
-                try:
-                    scene_index = int(brief_meta.get("scene_index"))
-                except (TypeError, ValueError):
-                    scene_index = None
+                scene_index = pending_index
                 break
 
         completed_scene_indexes: set[int] = set()
@@ -1592,7 +1598,13 @@ class CreativeStudioService(ShortDramaMixin):
                 }
             scene_index = int(remaining[0])
 
-        scene = next((row for row in scenes if int(row.index) == int(scene_index)), scenes[0])
+        scene = next((row for row in scenes if int(row.index) == int(scene_index)), None)
+        if scene is None:
+            raise CreativeStudioError(
+                "STORYBOARD_REQUIRED",
+                "Generate the storyboard before generating scene videos.",
+                http_status=422,
+            )
         prompt_text = str(scene.visual_prompt or scene.description or "").strip()
         if not prompt_text:
             prompt_text = " ".join(
