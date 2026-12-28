@@ -601,3 +601,44 @@ def test_cleared_dialogue_stays_clear_after_speaker_import(tmp_path, monkeypatch
         owner, project_id, data=_png((30, 50, 70)), filename="mara.png", name="Mara", authorized=True
     )
     assert imported["package"]["dialogue"][0]["character_id"] == ""
+
+
+def test_numbered_script_saved_before_storyboard_keeps_scene_mapping(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    owner = "owner-script-first"
+    project_id = _project(svc, owner)
+    scripted = svc.import_movie_script(
+        owner,
+        project_id,
+        data=b"Scene 2\nMara: Dock line.\nScene 4\nJon: Road line.\n",
+        filename="first.txt",
+    )
+    assert [row["source_scene"] for row in scripted["package"]["dialogue"]] == [2, 4]
+    svc.assign_movie_studio(
+        owner,
+        project_id,
+        dialogue=[
+            {"character": "Mara", "line": "Dock line.", "scene": 2, "character_id": ""},
+            {"character": "Jon", "line": "Road line.", "scene": 4, "character_id": ""},
+        ],
+    )
+    boarded = svc.import_movie_storyboard(
+        owner,
+        project_id,
+        data=json.dumps(
+            {
+                "title": "Gapped",
+                "scenes": [
+                    {"index": 2, "heading": "Dock", "character": "Jon", "duration_seconds": 4},
+                    {"index": 4, "heading": "Road", "character": "Mara", "duration_seconds": 4},
+                ],
+            }
+        ).encode(),
+        filename="gapped.json",
+    )
+    dialogue = {row["line"]: row for row in boarded["package"]["dialogue"]}
+    assert dialogue["Dock line."]["source_scene"] == 2
+    assert dialogue["Dock line."]["scene"] == 1
+    assert dialogue["Road line."]["source_scene"] == 4
+    assert dialogue["Road line."]["scene"] == 2

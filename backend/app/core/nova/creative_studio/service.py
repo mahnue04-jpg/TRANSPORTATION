@@ -6343,6 +6343,10 @@ class CreativeStudioService(ShortDramaMixin):
                     item = dict(line)
                     if "source_scene" in item:
                         source_scene = int(item.get("source_scene") or 0)
+                        # A script imported before any storyboard keeps its scene number
+                        # on `scene`. A later save used to write source_scene 0 and drop it.
+                        if source_scene <= 0 and not previous_scenes and int(item.get("scene") or 0) > 0:
+                            source_scene = int(item.get("scene") or 0)
                     else:
                         previous = previous_scenes.get(int(item.get("scene") or 0)) or {}
                         source_scene = int(previous.get("source_index") or item.get("scene") or 0)
@@ -6413,14 +6417,15 @@ class CreativeStudioService(ShortDramaMixin):
         from app.core.nova.creative_studio.movie_studio import place_unnumbered_dialogue, scene_index_for_script
 
         package["dialogue"] = list(script.get("dialogue") or [])
+        for line in package["dialogue"]:
+            line["source_scene"] = int(line.get("scene") or 0)
         if package.get("scenes"):
             scenes = list(package["scenes"])
             scene_lines: dict[int, list[str]] = {}
             scene_speakers: dict[int, list[str]] = {}
             numbered = []
             for line in package["dialogue"]:
-                source_scene = int(line.get("scene") or 0)
-                line["source_scene"] = source_scene
+                source_scene = int(line.get("source_scene") or 0)
                 if source_scene > 0:
                     mapped = scene_index_for_script(scenes, source_scene)
                     if mapped:
@@ -6887,7 +6892,12 @@ class CreativeStudioService(ShortDramaMixin):
                         "character": speaker,
                         "line": str(raw.get("line") or ""),
                         "scene": int(raw.get("scene") or 0),
-                        "source_scene": int(raw.get("source_scene") or prior.get("source_scene") or 0),
+                        "source_scene": int(
+                            raw.get("source_scene")
+                            or prior.get("source_scene")
+                            or (prior.get("scene") if "source_scene" not in prior else 0)
+                            or 0
+                        ),
                         "character_id": character_id,
                         "assignment_locked": locked,
                     }
