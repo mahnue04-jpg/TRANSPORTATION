@@ -40,7 +40,7 @@
 <a href="#workspace-media" data-workspace-link="media"><span class="workspace-symbol" aria-hidden="true">▤</span><span>Media Library</span></a>
 <a href="#workspace-production" data-workspace-link="production"><span class="workspace-symbol" aria-hidden="true">✓</span><span>Production Manager</span></a></nav></aside>
     <div class="studio-content">
-    <p class="disclaimer">External publishing and financial execution remain off. Paid media requires owner approval.</p>
+    <p class="disclaimer">Creative Studio supports planning, scripts, storyboards, owner-enabled image generation, provider-backed true text-to-video and voice generation, plus a separate local branded image-animation fallback. Cost-bearing media providers remain owner-gated. Generated AMICOR previews use the official brand mark instead of asking the image model to recreate it. External publishing, submission, and financial execution remain OFF.</p>
     <div id="staging-environment-warning" role="status" style="display:none; padding:16px; margin:12px 0; border:2px solid #976b14; border-radius:12px; background:#fff6db; color:#3f3215;">
       <strong>Creative Studio test environment</strong>
       <p>This website has its own separate test accounts. Your regular AMICOR production password will not sign you in here. Do not reset your production password or enter sensitive customer data on this test site.</p>
@@ -312,6 +312,7 @@
 
       <h3>Character Library</h3>
       <p class="hint">Each character is registered from an imported reference image and a required name. Required production cast: Mahyen, Issa, and Yeawon. A missing image stays missing. No stand-in character is created.</p>
+      <p class="hint">Import order: create or select the project, import the storyboard, import the script, import each character image with the exact name Mahyen, Issa, or Yeawon, then import that character's voice, rigging JSON, and movement JSON. Assign the imported characters to each scene, save the project, and encode the owner validation MP4. Production stays closed while Release STOP is active.</p>
       <p class="hint">A scene can assign imported Character Library entries for main, supporting, background, dancer, performer, and crowd roles. Progressive scene sizes are 12, 25, 50, 100, and 500, limited by available memory. Mahyen, Issa, and Yeawon can share a scene after their actual artwork is imported. The engine keeps each imported identity, voice, clothing note, proportion, and appearance across scenes. Production stays closed until those imported assets are present.</p>
       <div class="grid">
         <label>Character name<input id="movie-character-name" maxlength="40" /></label>
@@ -416,7 +417,9 @@
         <button type="button" id="drama-motion">2. Generate next motion shot</button>
         <button type="button" id="drama-voices">3. Generate character voices</button>
         <button type="button" id="drama-render">4. Render captioned preview</button>
+        <button type="button" id="drama-imported-encode" class="secondary">Encode imported-character drama validation</button>
       </div>
+      <p class="hint">Imported-character drama validation uses Movie Studio artwork on the active short-drama project. It does not call paid motion or voice providers and does not lift Release STOP.</p>
       <p class="hint">Saving the plan is free. Motion and voice generation use the configured providers and may consume credits. A failed motion request stays failed. The rendered video is a preview for review before publishing.</p>
     </section>    <section data-workspaces="commercial" class="card path-card" aria-label="Second commercial path">
       <p class="path-kicker">Second commercial · 15 / 30 / 60 seconds</p>
@@ -745,8 +748,8 @@
 
   <script src="/static/ux/sessionManager.js"></script>
   <script src="/static/nova-creative/auth-session-guard.js"></script>
-  <script src="/static/nova-creative/creative.js?v=workspace-encode-review4-20261228"></script>
-  <script src="/static/nova-creative/movie-studio.js?v=v3-encode-review2-20261228"></script>
+  <script src="/static/nova-creative/creative.js?v=workspace-readiness-20261228"></script>
+  <script src="/static/nova-creative/movie-studio.js?v=v3-readiness-20261228"></script>
 </body>
 </html>
 

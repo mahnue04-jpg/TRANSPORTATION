@@ -1235,6 +1235,181 @@ def test_imported_storyboard_stays_out_of_existing_promo_production(tmp_path, mo
     assert "scenes = self._production_scenes(owner_id, project_id, project.project_type)" in assemble
 
 
+def test_creative_page_keeps_branded_fallback_and_imported_workflow_controls():
+    root = Path(__file__).resolve().parents[1] / "static" / "nova-creative"
+    html = (root / "index.html").read_text(encoding="utf-8")
+    js = (root / "creative.js").read_text(encoding="utf-8")
+    assert "local branded image-animation fallback" in html
+    assert "drama-imported-encode" in html
+    assert "Encode imported-character drama validation" in html
+    assert 'draft.cast_source === "imported"' in js
+    assert "playMovieValidation" in js
+
+
+def _imported_pair(svc, owner, project_id, tmp_path):
+    svc.import_movie_storyboard(
+        owner,
+        project_id,
+        data=json.dumps(
+            {
+                "title": "Acceptance",
+                "scenes": [
+                    {"heading": "Meet", "character": "Fixture A", "duration_seconds": 1, "camera": "pan", "transition": "fade", "dialogue": "We start together."},
+                    {"heading": "Turn", "character": "Fixture B", "duration_seconds": 1, "camera": "push", "transition": "fade", "dialogue": "Then we answer."},
+                ],
+            }
+        ).encode(),
+        filename="acceptance.json",
+    )
+    first = svc.import_movie_character_image(owner, project_id, data=_png((30, 90, 160)), filename="a.png", name="Fixture A", authorized=True, role="main")
+    second = svc.import_movie_character_image(owner, project_id, data=_png((160, 80, 30)), filename="b.png", name="Fixture B", authorized=True, role="supporting")
+    arm = svc.import_movie_character_image(owner, project_id, data=_png((20, 180, 40), (64, 96)), filename="arm.png", name="Fixture Arm", authorized=True)
+    svc.import_movie_manifest(
+        owner,
+        project_id,
+        data=json.dumps({"name": "Fixture A", "parts": [{"name": "right_arm", "image_url": arm["character"]["image_url"], "pivot_x": 0.7, "pivot_y": 0.2}]}).encode(),
+        filename="rig.json",
+        kind="rig",
+        name="Fixture A",
+    )
+    voice = tmp_path / "fixture-a.wav"
+    _wav(voice, frames=12000, sample=4000)
+    svc.import_movie_audio(owner, project_id, data=voice.read_bytes(), filename="fixture-a.wav", name="Fixture A", kind="voice", authorized=True)
+    svc.assign_movie_studio(
+        owner,
+        project_id,
+        production_kind="african_movie",
+        scenes=[
+            {
+                "index": 1,
+                "character_ids": [first["character"]["id"], second["character"]["id"]],
+                "speaker_id": first["character"]["id"],
+                "interaction": "Fixture A turns toward Fixture B",
+                "transition": "fade",
+            },
+            {
+                "index": 2,
+                "character_ids": [first["character"]["id"], second["character"]["id"]],
+                "speaker_id": second["character"]["id"],
+                "interaction": "Fixture B answers",
+                "transition": "fade",
+            },
+        ],
+    )
+    return first, second
+
+
+def test_imported_workflows_use_character_library_engine(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    owner = "owner-workflows"
+    cartoon = svc.create_project(owner, {"title": "Cartoon", "project_type": "animated_movie", "platform": "YouTube", "duration_target": 15})["id"]
+    _imported_pair(svc, owner, cartoon, tmp_path)
+    started = svc.start_studio_production_job(owner, cartoon, mode="cartoon", options={"cast_source": "imported"})
+    binding = next(row for row in svc.store.list_assets(cartoon, owner) if row.kind == "presenter_job_binding")
+    assert binding.metadata["engine"] == "imported_character_library"
+    assert started["job"]["kind"] == "talking_cartoon"
+
+    music = svc.create_project(owner, {"title": "Music", "project_type": "music_video", "platform": "YouTube", "duration_target": 90})["id"]
+    _imported_pair(svc, owner, music, tmp_path)
+    music_job = svc.start_studio_production_job(owner, music, mode="music_video", options={})
+    music_binding = next(row for row in svc.store.list_assets(music, owner) if row.kind == "presenter_job_binding")
+    assert music_binding.metadata["engine"] == "imported_character_library"
+    assert music_job["job"]["kind"] == "music_video"
+
+    drama = svc.create_project(owner, {"title": "Drama", "project_type": "short_drama", "platform": "TikTok", "duration_target": 30})["id"]
+    _imported_pair(svc, owner, drama, tmp_path)
+    encoded = svc.validation_encode_movie_studio(owner, drama)["validation_encode"]
+    assert encoded["movie_encoded"] is True
+    assert encoded["preset_substituted"] is False
+    assert encoded["release_stop"] is True
+    plan = svc.movie_studio_render_plan(owner, drama)
+    assert plan["production_kind"] == "african_movie"
+
+
+def test_continuous_imported_encode_keeps_dialogue_rig_and_transitions(tmp_path, monkeypatch):
+    import array
+    import subprocess
+
+    from app.core.nova.creative_studio.soundtrack import _ffmpeg
+
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    owner = "owner-continuous"
+    project_id = _project(svc, owner)
+    _imported_pair(svc, owner, project_id, tmp_path)
+    plan = svc.movie_studio_render_plan(owner, project_id)
+    assert plan["ready"] is True
+    assert plan["scenes"][0]["interaction_enabled"] is True
+    assert any(part.get("resolved") for part in (plan["scenes"][0]["cast"][0].get("rig") or {}).get("parts") or [])
+    assert plan["scenes"][0]["dialogue_path"]
+    encoded = svc.validation_encode_movie_studio(owner, project_id)["validation_encode"]
+    output = Path(encoded["output"])
+    assert encoded["scene_count"] == 2
+    assert encoded["frame_count"] >= 20
+    raw = subprocess.check_output([_ffmpeg(), "-v", "error", "-i", str(output), "-vn", "-f", "s16le", "-ac", "1", "-ar", "24000", "-"])
+    samples = array.array("h")
+    samples.frombytes(raw)
+    assert max(abs(sample) for sample in samples) > 500
+    blocked = svc.produce_movie_studio(owner, project_id)
+    assert blocked["code"] == "RELEASE_STOP"
+    assert blocked["render_started"] is False
+
+
+def test_progressive_group_casts_encode_within_resource_limits(tmp_path, monkeypatch):
+    from app.core.nova.creative_studio.movie_capacity import resource_budget
+    from app.core.nova.creative_studio.movie_encode import encode_imported_movie
+
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    owner = "owner-groups"
+    for count in (12, 25, 50):
+        budget = resource_budget(count)
+        assert budget["within_safe_capacity"] is True
+        project_id = svc.create_project(owner, {"title": f"Group {count}", "project_type": "music_video", "platform": "YouTube", "duration_target": 90})["id"]
+        ids = []
+        for index in range(count):
+            imported = svc.import_movie_character_image(
+                owner,
+                project_id,
+                data=_png((20 + index, 40, 80 + (index % 50)), (64, 96)),
+                filename=f"g{index}.png",
+                name=f"Group {index}",
+                authorized=True,
+                role="dancer" if index else "main",
+            )
+            ids.append(imported["character"]["id"])
+        svc.import_movie_storyboard(
+            owner,
+            project_id,
+            data=json.dumps({"title": "Group", "scenes": [{"heading": "Stage", "duration_seconds": 0.5, "camera": "static"}]}).encode(),
+            filename="group.json",
+        )
+        svc.import_movie_manifest(
+            owner,
+            project_id,
+            data=json.dumps({"name": "Group dance", "gesture": "dance", "choreography": "synchronized", "tempo": 100}).encode(),
+            filename="dance.json",
+            kind="movement",
+            name="Group dance",
+        )
+        movement_id = svc.movie_studio_state(owner, project_id)["package"]["movements"][0]["id"]
+        svc.assign_movie_studio(
+            owner,
+            project_id,
+            production_kind="music_video",
+            scenes=[{"index": 1, "character_ids": ids, "speaker_id": ids[0], "movement_id": movement_id}],
+        )
+        plan = svc.movie_studio_render_plan(owner, project_id)
+        assert plan["ready"] is True
+        assert len(plan["scenes"][0]["cast"]) == count
+        output = tmp_path / f"group-{count}.mp4"
+        encoded = encode_imported_movie(plan, output, width=320, height=180, fps=12, max_seconds=0.5)
+        assert encoded["character_count"] == count
+        assert encoded["preset_substituted"] is False
+        assert output.is_file() and output.stat().st_size > 1024
+
+
 def test_narration_smoke_builds_from_repository_root():
     workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/studio-native-narration-smoke.yml").read_text(encoding="utf-8")
     assert "docker build --progress=plain -f backend/Dockerfile -t nova-studio-narration-smoke ." in workflow

@@ -601,6 +601,7 @@
     video.hidden = false;
   }
 
+  window.playMovieValidation = playValidation;
   bind("movie-validation-encode", async function () {
     var projectId = requireProject();
     if (!projectId) return;

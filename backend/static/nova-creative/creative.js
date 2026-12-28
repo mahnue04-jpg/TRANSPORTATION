@@ -1858,26 +1858,48 @@
     });
   }
 
+  async function encodeImportedValidation(button, readyMessage, failMessage) {
+    if (!activeProjectId) {
+      showBanner("Create or select a project first.", false);
+      return;
+    }
+    button.disabled = true;
+    try {
+      var projectId = activeProjectId;
+      var state = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio/validation-encode", {
+        method: "POST",
+        body: "{}"
+      });
+      if (typeof window.restoreMovieStudio === "function") window.restoreMovieStudio({ project: { id: projectId }, movie_studio: state });
+      var encoded = state.validation_encode || {};
+      if (typeof window.playMovieValidation === "function") {
+        await window.playMovieValidation(projectId, encoded.asset_id || (state.package && state.package.validation_asset_id));
+      }
+      showBanner(readyMessage, true);
+    } catch (err) {
+      showBanner(err.message || failMessage, false);
+    } finally {
+      button.disabled = false;
+    }
+  }
   var commercialImportedButton = $("commercial-imported-encode");
   if (commercialImportedButton) {
-    commercialImportedButton.addEventListener("click", async function () {
-      if (!activeProjectId) {
-        showBanner("Create or select a project first.", false);
-        return;
-      }
-      commercialImportedButton.disabled = true;
-      try {
-        var state = await api("/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/movie-studio/validation-encode", {
-          method: "POST",
-          body: "{}"
-        });
-        if (typeof window.restoreMovieStudio === "function") window.restoreMovieStudio({ project: { id: activeProjectId }, movie_studio: state });
-        showBanner("Imported-character commercial validation MP4 encoded. Release STOP stays active.", true);
-      } catch (err) {
-        showBanner(err.message || "Imported-character commercial validation failed.", false);
-      } finally {
-        commercialImportedButton.disabled = false;
-      }
+    commercialImportedButton.addEventListener("click", function () {
+      return encodeImportedValidation(
+        commercialImportedButton,
+        "Imported-character commercial validation MP4 encoded. Release STOP stays active.",
+        "Imported-character commercial validation failed."
+      );
+    });
+  }
+  var dramaImportedButton = $("drama-imported-encode");
+  if (dramaImportedButton) {
+    dramaImportedButton.addEventListener("click", function () {
+      return encodeImportedValidation(
+        dramaImportedButton,
+        "Imported-character drama validation MP4 encoded. Release STOP stays active.",
+        "Imported-character drama validation failed."
+      );
     });
   }
 
@@ -3478,7 +3500,7 @@
     if ($("cartoon-movie-soundtrack")) $("cartoon-movie-soundtrack").checked = !!draft.movie_soundtrack;
     if ($("cartoon-cast")) {
       var saved = draft.characters || [];
-      $("cartoon-cast").value = saved.length === 4 ? "four" : saved.length === 6 ? "six" : "legacy";
+      $("cartoon-cast").value = draft.cast_source === "imported" ? "imported" : saved.length === 4 ? "four" : saved.length === 6 ? "six" : "legacy";
     }
     (draft.scenes || []).forEach(function (scene, index) {
       var slot = index + 1;

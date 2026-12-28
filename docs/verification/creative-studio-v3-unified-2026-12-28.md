@@ -51,6 +51,38 @@ The Render staging service is a Python service and does not build `backend/Docke
 The narration smoke workflow previously built that Dockerfile with context `./backend`, while the Dockerfile copies repository-root paths. The workflow now builds from the repository root with `-f backend/Dockerfile`.
 Docker was not available in this environment, so the image build itself was not re-run here.
 
+## Production readiness
+
+- Restored the Creative Studio disclaimer that names the local branded image-animation fallback. The existing acceptance test was left unchanged.
+- Talking-cartoon jobs with `cast_source` imported, music-video jobs with an imported cast and storyboard, and short-drama owner validation encodes use the imported-character engine. African movie is a Movie Studio production kind on that same engine. Commercial validation uses the same owner encode.
+- A saved cartoon draft restores the Imported Character Library cast choice.
+- Short drama has an imported-character validation encode control. Paid drama motion and voice generation stay off unless separately authorized.
+- Continuous validation encode covered two interacting fixture characters, an imported voice, a rig part, fade transitions, and an audible AAC track. Fixture names were used because Mahyen, Issa, and Yeawon artwork is not in this repository.
+- Progressive group encodes of 12, 25, 50, and 100 imported characters stayed within the local resource budget. Six-frame 320x180 encodes took 0.503 s, 0.586 s, 0.903 s, and 1.027 s. Peak process RSS stayed about 111 MB.
+- Signed-in Creative Studio check created a project, imported a storyboard and script, registered fixture characters, saved, reopened, encoded a 2-second 960x540 H.264/AAC validation MP4, played it, and kept produce at Release STOP.
+
+## Import Mahyen, Issa, and Yeawon
+
+The actual artwork, voices, rigs, scripts, and storyboards are not in this repository. Import them in Creative Studio. Do not rename fixture images to those names.
+
+1. Sign in and open Creative Studio → Movie Studio at `/nova/creative#movie-studio`.
+2. Create or select the project.
+3. Import the storyboard, then import the script.
+4. For Mahyen, then Issa, then Yeawon: enter the exact name, choose the role, choose the reference image, check the authorization box, and click Import character image. The image must be PNG, JPG, JPEG, or WEBP and at least 64 by 64 pixels.
+5. Import each character voice. The voice character name must match the Character Library name. Authorize the file. WAV, MP3, and M4A are accepted.
+6. Import each character rigging JSON and any movement JSON.
+7. Assign the imported characters, speakers, environments, movements, voices, sound effects, and soundtracks to each scene.
+8. Save scene and dialogue assignments, then save the Movie Studio project.
+9. Encode the owner validation MP4 and play it in Movie Studio. Check production controls to confirm Release STOP is still active.
+
+A missing file stays missing. Creative Studio does not create a stand-in for Mahyen, Issa, or Yeawon.
+
+## Staging candidate
+
+This branch is the staging candidate for the existing paid Render staging service. It is not deployed.
+After owners authorize deployment, deploy this branch only to that existing staging service.
+Rollback remains a redeploy of `amicor/creative-audio-offline-refinement` at `eeccf61812dbb29462ac4ac23b8e4308188cf7b0`.
+
 ## Limits
 
 - Full Movie Studio production stays closed while Release STOP is active.
