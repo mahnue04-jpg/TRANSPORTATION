@@ -161,10 +161,6 @@
       kindProject = projectIdForKind;
       kindDirty = false;
     }
-    if (projectIdForKind !== roleProject) {
-      roleProject = projectIdForKind;
-      resetCharacterRoleChoice();
-    }
     if (kindSelect && !kindDirty) kindSelect.value = pack.production_kind || "";
     var characters = pack.characters || [];
     library.innerHTML = characters.length ? characters.map(function (row) {
@@ -234,6 +230,12 @@
   }
 
   window.restoreMovieStudio = function (detail) {
+    var nextProject = "";
+    if (detail) nextProject = (detail.project && detail.project.id) || activeProjectId();
+    if (nextProject !== roleProject) {
+      roleProject = nextProject;
+      resetCharacterRoleChoice();
+    }
     if (!detail) {
       movieState = null;
       renderMovieStudio({ package: {}, missing_assets: [] });
@@ -308,14 +310,17 @@
         if (known) roleSelect.value = known.role || "main";
         else if (roleSelect.dataset.copied === "true") roleSelect.value = "main";
       }
-      await importFile("/movie-studio/characters/image", fileOf("movie-character-file"), {
+      var imported = await importFile("/movie-studio/characters/image", fileOf("movie-character-file"), {
         name: ($("movie-character-name") && $("movie-character-name").value) || "",
         role: (roleSelect && roleSelect.value) || "",
         clothing: ($("movie-character-clothing") && $("movie-character-clothing").value) || "",
         authorized: "true"
       });
+      if (!imported) return;
       if ($("movie-character-name")) $("movie-character-name").value = "";
       if ($("movie-character-clothing")) $("movie-character-clothing").value = "";
+      if ($("movie-character-file")) $("movie-character-file").value = "";
+      if ($("movie-character-authorized")) $("movie-character-authorized").checked = false;
       resetCharacterRoleChoice();
       showBanner("Character reference image registered in the Character Library.", true);
     } catch (err) { showBanner(err.message || "Character image import failed.", false); }
