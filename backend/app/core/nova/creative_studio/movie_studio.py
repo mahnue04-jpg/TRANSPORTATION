@@ -174,22 +174,22 @@ def _scene_from_mapping(raw: dict[str, Any], index: int) -> dict[str, Any]:
         raise MovieStudioError("INVALID_INPUT", f"Scene {index} duration must be a number.") from exc
     if duration <= 0 or duration > 600:
         raise MovieStudioError("INVALID_INPUT", f"Scene {index} duration must be between 0 and 600 seconds.")
-    character = _clip(raw.get("character") or raw.get("speaker") or "", MAX_NAME)
-    raw_characters = raw.get("characters") or raw.get("cast") or character
+    raw_character = " ".join(str(raw.get("character") or raw.get("speaker") or "").split())
+    character = _clip(raw_character, MAX_NAME)
+    raw_characters = raw.get("characters") or raw.get("cast") or raw_character
     if isinstance(raw_characters, str):
-        character_names = [part.strip() for part in re.split(r"[,;/]|\s+and\s+", raw_characters, flags=re.I) if part.strip()]
+        character_names = [_clip(part, MAX_NAME) for part in re.split(r"[,;/]|\s+and\s+", raw_characters, flags=re.I) if part.strip()]
     elif isinstance(raw_characters, list):
         character_names = [_clip(part, MAX_NAME) for part in raw_characters if _clip(part, MAX_NAME)]
     else:
         character_names = [character] if character else []
-    character_parts = [part.strip() for part in re.split(r"[,;/]|\s+and\s+", character, flags=re.I) if part.strip()] if character else []
-    if character and len(character_parts) == 1 and character not in character_names:
-        character_names.insert(0, character)
+    character_parts = [_clip(part, MAX_NAME) for part in re.split(r"[,;/]|\s+and\s+", raw_character, flags=re.I) if part.strip()] if raw_character else []
+    if raw_character and len(character_parts) == 1 and not any(names_match(existing, character_parts[0]) for existing in character_names):
+        character_names.insert(0, character_parts[0])
     elif len(character_parts) > 1:
         for name in character_parts:
-            clipped = _clip(name, MAX_NAME)
-            if clipped and clipped not in character_names:
-                character_names.append(clipped)
+            if name and not any(names_match(existing, name) for existing in character_names):
+                character_names.append(name)
     return {
         "index": index,
         "heading": heading or f"Scene {index}",

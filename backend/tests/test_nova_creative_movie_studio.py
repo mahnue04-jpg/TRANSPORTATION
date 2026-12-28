@@ -104,6 +104,27 @@ def test_storyboard_parsers_accept_json_csv_and_text():
         "board.json",
     )
     assert merged["scenes"][0]["characters"] == ["Yeawon", "Mara", "Jon"]
+    long_cast = parse_storyboard(
+        json.dumps(
+            {
+                "scenes": [
+                    {
+                        "heading": "Dock",
+                        "character": "Mahyen and Issa and Yeawon and Extra Name",
+                        "characters": ["Mahyen", "Issa", "Yeawon", "Extra Name"],
+                        "duration_seconds": 6,
+                    }
+                ]
+            }
+        ).encode(),
+        "board.json",
+    )
+    assert long_cast["scenes"][0]["characters"] == ["Mahyen", "Issa", "Yeawon", "Extra Name"]
+    cased = parse_storyboard(
+        json.dumps({"scenes": [{"heading": "Dock", "character": "mara and jon", "characters": ["Mara"], "duration_seconds": 6}]}).encode(),
+        "board.json",
+    )
+    assert cased["scenes"][0]["characters"] == ["Mara", "jon"]
 
 
 def test_script_parser_reads_named_and_fountain_dialogue():
