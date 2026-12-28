@@ -2934,6 +2934,346 @@ def assemble_final_promo(
     }
 
 
+def _authorized_flag(value: str) -> bool:
+    return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+@router.get("/movie-studio/formats")
+def movie_studio_formats(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    """List Movie Studio interface location and supported import formats."""
+    _require_owner(user)
+    from app.core.nova.creative_studio.movie_studio import public_formats
+
+    return public_formats()
+
+
+@router.get("/projects/{project_id}/movie-studio")
+def get_movie_studio(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Reload saved Movie Studio imports, assignments, and missing assets."""
+    _require_owner(user)
+    try:
+        return get_service(db).movie_studio_state(user.user_id, project_id)
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/storyboard")
+async def import_movie_storyboard(
+    project_id: str,
+    file: UploadFile = File(...),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Import a storyboard into Movie Studio. This does not generate scenes or render a movie."""
+    _require_owner(user)
+    try:
+        payload = await file.read(1 * 1024 * 1024 + 1)
+        return get_service(db).import_movie_storyboard(
+            user.user_id,
+            project_id,
+            data=payload,
+            filename=file.filename or "storyboard.json",
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/script")
+async def import_movie_script(
+    project_id: str,
+    file: UploadFile = File(...),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Import a script and keep dialogue available for Character Library assignment."""
+    _require_owner(user)
+    try:
+        payload = await file.read(1 * 1024 * 1024 + 1)
+        return get_service(db).import_movie_script(
+            user.user_id,
+            project_id,
+            data=payload,
+            filename=file.filename or "script.txt",
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/characters/image")
+async def import_movie_character_image(
+    project_id: str,
+    file: UploadFile = File(...),
+    name: str = Form(...),
+    authorized: str = Form("false"),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Import one character reference image and register it in the Character Library."""
+    _require_owner(user)
+    try:
+        payload = await file.read(15 * 1024 * 1024 + 1)
+        return get_service(db).import_movie_character_image(
+            user.user_id,
+            project_id,
+            data=payload,
+            filename=file.filename or "character.png",
+            name=name,
+            authorized=_authorized_flag(authorized),
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/environments")
+async def import_movie_environment(
+    project_id: str,
+    file: UploadFile = File(...),
+    name: str = Form(...),
+    authorized: str = Form("false"),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Import one environment image for later scene assignment."""
+    _require_owner(user)
+    try:
+        payload = await file.read(15 * 1024 * 1024 + 1)
+        return get_service(db).import_movie_environment(
+            user.user_id,
+            project_id,
+            data=payload,
+            filename=file.filename or "environment.png",
+            name=name,
+            authorized=_authorized_flag(authorized),
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/voices")
+async def import_movie_voice(
+    project_id: str,
+    file: UploadFile = File(...),
+    name: str = Form(...),
+    authorized: str = Form("false"),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Import a character voice file. The character must already be in the Character Library."""
+    _require_owner(user)
+    try:
+        payload = await file.read(12 * 1024 * 1024 + 1)
+        return get_service(db).import_movie_audio(
+            user.user_id,
+            project_id,
+            data=payload,
+            filename=file.filename or "voice.wav",
+            name=name,
+            kind="voice",
+            authorized=_authorized_flag(authorized),
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/soundtracks")
+async def import_movie_soundtrack(
+    project_id: str,
+    file: UploadFile = File(...),
+    name: str = Form(...),
+    authorized: str = Form("false"),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Import a soundtrack file for scene assignment."""
+    _require_owner(user)
+    try:
+        payload = await file.read(12 * 1024 * 1024 + 1)
+        return get_service(db).import_movie_audio(
+            user.user_id,
+            project_id,
+            data=payload,
+            filename=file.filename or "soundtrack.wav",
+            name=name,
+            kind="soundtrack",
+            authorized=_authorized_flag(authorized),
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/rigs")
+async def import_movie_rig(
+    project_id: str,
+    file: UploadFile = File(...),
+    name: str = Form(""),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Import a JSON rig manifest for an existing Character Library entry."""
+    _require_owner(user)
+    try:
+        payload = await file.read(1 * 1024 * 1024 + 1)
+        return get_service(db).import_movie_manifest(
+            user.user_id,
+            project_id,
+            data=payload,
+            filename=file.filename or "rig.json",
+            kind="rig",
+            name=name,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/movements")
+async def import_movie_movement(
+    project_id: str,
+    file: UploadFile = File(...),
+    name: str = Form(""),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Import a JSON movement manifest for scene assignment."""
+    _require_owner(user)
+    try:
+        payload = await file.read(1 * 1024 * 1024 + 1)
+        return get_service(db).import_movie_manifest(
+            user.user_id,
+            project_id,
+            data=payload,
+            filename=file.filename or "movement.json",
+            kind="movement",
+            name=name,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+class MovieStudioAssignIn(BaseModel):
+    scenes: list[dict[str, Any]] | None = None
+    dialogue: list[dict[str, Any]] | None = None
+
+
+@router.post("/projects/{project_id}/movie-studio/assign")
+def assign_movie_studio(
+    project_id: str,
+    payload: MovieStudioAssignIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Save scene and dialogue assignments. Missing assets stay listed."""
+    _require_owner(user)
+    try:
+        return get_service(db).assign_movie_studio(
+            user.user_id,
+            project_id,
+            scenes=payload.scenes,
+            dialogue=payload.dialogue,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/save")
+def save_movie_studio(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Persist the current Movie Studio package on the project."""
+    _require_owner(user)
+    try:
+        return get_service(db).save_movie_studio(user.user_id, project_id)
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/produce")
+def produce_movie_studio(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Fail closed. Release STOP blocks production and no stand-in movie is rendered."""
+    _require_owner(user)
+    try:
+        blocked = get_service(db).produce_movie_studio(user.user_id, project_id)
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+    raise HTTPException(
+        status_code=409,
+        detail={
+            "code": blocked.get("code") or "RELEASE_STOP",
+            "message": blocked.get("message"),
+            "missing_assets": blocked.get("missing_assets") or [],
+            "production_allowed": False,
+            "render_started": False,
+            "release_stop": True,
+        },
+    )
+
+
+
+@router.post("/projects/{project_id}/movie-studio/sfx")
+async def import_movie_sfx(
+    project_id: str,
+    file: UploadFile = File(...),
+    name: str = Form(...),
+    authorized: str = Form("false"),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Import a sound-effect file for scene assignment."""
+    _require_owner(user)
+    try:
+        payload = await file.read(12 * 1024 * 1024 + 1)
+        return get_service(db).import_movie_audio(
+            user.user_id,
+            project_id,
+            data=payload,
+            filename=file.filename or "sfx.wav",
+            name=name,
+            kind="sfx",
+            authorized=_authorized_flag(authorized),
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.get("/projects/{project_id}/movie-studio/render-plan")
+def movie_studio_render_plan(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Bind imported Character Library assets to the renderer without starting a render."""
+    _require_owner(user)
+    try:
+        return get_service(db).movie_studio_render_plan(user.user_id, project_id)
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
 @router.post("/projects/{project_id}/export")
 def export_project(
     project_id: str,

@@ -1287,6 +1287,7 @@
     if (typeof restorePresenterJob === "function") restorePresenterJob(detail);
     if (typeof restoreStillState === "function" && stillEpoch === stillUiEpoch) restoreStillState(detail);
     if (typeof restoreCartoonState === "function" && cartoonEpoch === cartoonUiEpoch) restoreCartoonState(detail);
+    if (typeof window !== "undefined" && typeof window.restoreMovieStudio === "function") window.restoreMovieStudio(detail);
     if ($("project-audience")) $("project-audience").value = project.audience || "";
     if ($("project-tone")) $("project-tone").value = project.tone || "";
     if ($("project-objective")) $("project-objective").value = project.objective || "";

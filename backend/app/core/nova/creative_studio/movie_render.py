@@ -1,0 +1,427 @@
+"""Unified Movie Studio renderer for imported Character Library assets.
+
+This path draws owner-imported images, rigs, environments, and audio. It does
+not substitute preset cartoon characters, invent missing artwork, or start a
+production render while Release STOP is active. It is not photoreal
+image-to-video and not photoreal lip sync.
+"""
+
+from __future__ import annotations
+
+import math
+import subprocess
+import wave
+from pathlib import Path
+from typing import Any, Callable
+
+from PIL import Image, ImageDraw, ImageOps
+
+from app.core.nova.creative_studio.movie_studio import UNIFIED_JOB_CAPACITY, names_match
+from app.core.nova.creative_studio.soundtrack import _ffmpeg, mix_narration_with_ducked_bed
+from app.core.nova.creative_studio.talking_cartoon import CAST_ROLES, PRESET_CHARACTERS
+
+PathResolver = Callable[[str], Path | None]
+
+PRESET_NAMES = {str(row["name"]).casefold() for row in PRESET_CHARACTERS.values()}
+PRESET_IDS = {key.casefold() for key in PRESET_CHARACTERS}
+
+
+class MovieRenderError(ValueError):
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def _number(value: Any, default: float) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return default
+    if number != number or number in {float("inf"), float("-inf")}:
+        return default
+    return number
+
+
+def _rig_for(package: dict[str, Any], character: dict[str, Any]) -> dict[str, Any]:
+    rig_id = str(character.get("rig_id") or "")
+    for row in package.get("rigs") or []:
+        if str(row.get("id") or "") == rig_id or names_match(str(row.get("name") or ""), str(character.get("name") or "")):
+            manifest = row.get("manifest")
+            return dict(manifest) if isinstance(manifest, dict) else {}
+    return {}
+
+
+def _named(rows: list[dict[str, Any]], item_id: str) -> dict[str, Any] | None:
+    for row in rows:
+        if str(row.get("id") or "") == item_id:
+            return row
+    return None
+
+
+def _resolved(url: str, resolve_path: PathResolver | None) -> str:
+    if not url or resolve_path is None:
+        return ""
+    path = resolve_path(url)
+    if path is None or not path.is_file():
+        return ""
+    return str(path)
+
+
+def character_identity(package: dict[str, Any], character: dict[str, Any], resolve_path: PathResolver | None = None) -> dict[str, Any]:
+    """Return the stable imported identity used by every scene."""
+    name = str(character.get("name") or "").strip()
+    rig = _rig_for(package, character)
+    height = _number(character.get("relative_height"), _number(rig.get("relative_height"), 1.0))
+    if height <= 0:
+        height = 1.0
+    image_url = str(character.get("image_url") or "")
+    face = rig.get("face") if isinstance(rig.get("face"), dict) else {}
+    parts = rig.get("parts") if isinstance(rig.get("parts"), list) else []
+    joints = rig.get("joints") if isinstance(rig.get("joints"), (dict, list)) else {}
+    return {
+        "id": str(character.get("id") or ""),
+        "name": name,
+        "image_asset_id": str(character.get("image_asset_id") or ""),
+        "image_url": image_url,
+        "image_path": _resolved(image_url, resolve_path),
+        "relative_height": height,
+        "rig_id": str(character.get("rig_id") or ""),
+        "voice_id": str(character.get("voice_id") or ""),
+        "source": "imported_character_library",
+        "substitute": False,
+        "preset": False,
+        "articulated": bool(parts) or bool(joints),
+        "facial_animation": bool(face.get("left_eye") or face.get("right_eye") or face.get("mouth")),
+        "lip_sync": bool(face.get("mouth")),
+        "rig": rig,
+    }
+
+
+def build_render_plan(
+    package: dict[str, Any],
+    *,
+    resolve_path: PathResolver | None = None,
+) -> dict[str, Any]:
+    """Bind imported identities and files into a renderer plan. Does not render."""
+    identities = {
+        str(row.get("id") or ""): character_identity(package, row, resolve_path)
+        for row in package.get("characters") or []
+        if str(row.get("id") or "")
+    }
+    blockers: list[str] = []
+    scenes: list[dict[str, Any]] = []
+    for scene in package.get("scenes") or []:
+        ids = [str(value) for value in (scene.get("character_ids") or []) if str(value)]
+        if scene.get("character_id") and str(scene.get("character_id")) not in ids:
+            ids.insert(0, str(scene.get("character_id")))
+        if len(ids) > UNIFIED_JOB_CAPACITY:
+            blockers.append(f"Scene {scene.get('index')} assigns more than {UNIFIED_JOB_CAPACITY} characters.")
+        cast = []
+        for slot, character_id in enumerate(ids[:UNIFIED_JOB_CAPACITY]):
+            identity = identities.get(character_id)
+            if identity is None:
+                blockers.append(f"Scene {scene.get('index')} references a character that is not in the Character Library.")
+                continue
+            if identity["name"].casefold() in PRESET_NAMES and not identity["image_asset_id"]:
+                blockers.append(f"{identity['name']} has no imported artwork. A preset character was not substituted.")
+            if not identity["image_asset_id"]:
+                blockers.append(f"{identity['name']} has no imported Character Library image.")
+            if resolve_path is not None and identity["image_url"] and not identity["image_path"]:
+                blockers.append(f"{identity['name']} imported image file is missing.")
+            cast.append({**identity, "role": CAST_ROLES[slot]})
+        environment = _named(list(package.get("environments") or []), str(scene.get("environment_id") or ""))
+        movement = _named(list(package.get("movements") or []), str(scene.get("movement_id") or ""))
+        soundtrack = _named(list(package.get("soundtracks") or []), str(scene.get("soundtrack_id") or ""))
+        sfx = _named(list(package.get("sfx") or []), str(scene.get("sfx_id") or ""))
+        env_url = str((environment or {}).get("image_url") or "")
+        scenes.append(
+            {
+                "index": scene.get("index"),
+                "heading": scene.get("heading") or "",
+                "cast": cast,
+                "character_ids": [row["id"] for row in cast],
+                "character_names": [row["name"] for row in cast],
+                "image_asset_ids": [row["image_asset_id"] for row in cast],
+                "speaker_id": str(scene.get("speaker_id") or ""),
+                "dialogue": str(scene.get("dialogue") or ""),
+                "interaction": str(scene.get("interaction") or ""),
+                "interaction_enabled": len(cast) >= 2 and bool(str(scene.get("interaction") or "").strip()),
+                "environment_id": str(scene.get("environment_id") or ""),
+                "environment_name": str((environment or {}).get("name") or ""),
+                "environment_url": env_url,
+                "environment_path": _resolved(env_url, resolve_path),
+                "foreground_url": str((environment or {}).get("foreground_url") or ""),
+                "movement": dict((movement or {}).get("manifest") or {}),
+                "movement_name": str((movement or {}).get("name") or scene.get("movement") or ""),
+                "camera": str(scene.get("camera") or ((movement or {}).get("manifest") or {}).get("camera") or "pan"),
+                "soundtrack_id": str(scene.get("soundtrack_id") or ""),
+                "soundtrack_url": str((soundtrack or {}).get("url") or ""),
+                "soundtrack_path": _resolved(str((soundtrack or {}).get("url") or ""), resolve_path),
+                "sfx_id": str(scene.get("sfx_id") or ""),
+                "sfx_url": str((sfx or {}).get("url") or ""),
+                "sfx_path": _resolved(str((sfx or {}).get("url") or ""), resolve_path),
+                "voice_id": str(scene.get("voice_id") or ""),
+                "preset_substituted": False,
+            }
+        )
+    ready = bool(scenes) and not blockers and all(scene["cast"] and all(row["image_asset_id"] for row in scene["cast"]) for scene in scenes)
+    return {
+        "engine": "creative_studio_v3_unified",
+        "capacity": UNIFIED_JOB_CAPACITY,
+        "identities": list(identities.values()),
+        "scenes": scenes,
+        "dialogue": list(package.get("dialogue") or []),
+        "ready": ready,
+        "blockers": blockers,
+        "preset_substituted": False,
+        "render_started": False,
+        "photoreal_image_to_video": False,
+        "photoreal_lip_sync": False,
+    }
+
+
+def _open_rgba(path: str) -> Image.Image:
+    with Image.open(path) as image:
+        return image.convert("RGBA")
+
+
+def _fit_height(image: Image.Image, target_height: int) -> Image.Image:
+    target_height = max(1, int(target_height))
+    ratio = target_height / max(1, image.height)
+    width = max(1, int(image.width * ratio))
+    return image.resize((width, target_height), Image.Resampling.LANCZOS)
+
+
+def _region_box(region: Any, width: int, height: int) -> tuple[int, int, int, int] | None:
+    if not isinstance(region, dict):
+        return None
+    x = _number(region.get("x"), -1)
+    y = _number(region.get("y"), -1)
+    if x < 0 or y < 0:
+        return None
+    box_w = max(2, int(_number(region.get("w"), 0.08) * width))
+    box_h = max(2, int(_number(region.get("h"), 0.04) * height))
+    left = int(x * width) - box_w // 2
+    top = int(y * height) - box_h // 2
+    return left, top, left + box_w, top + box_h
+
+
+def _apply_face(sprite: Image.Image, rig: dict[str, Any], *, viseme: str, blink: bool) -> Image.Image:
+    face = rig.get("face") if isinstance(rig.get("face"), dict) else {}
+    if not face:
+        return sprite
+    painted = sprite.copy()
+    draw = ImageDraw.Draw(painted)
+    if blink:
+        for key in ("left_eye", "right_eye"):
+            box = _region_box(face.get(key), painted.width, painted.height)
+            if box:
+                draw.line((box[0], (box[1] + box[3]) // 2, box[2], (box[1] + box[3]) // 2), fill=(20, 16, 16, 230), width=max(2, painted.height // 80))
+    mouth = _region_box(face.get("mouth"), painted.width, painted.height)
+    if mouth and viseme and viseme != "rest":
+        open_scale = {"closed": 0.25, "narrow": 0.45, "open": 0.85, "round": 0.7, "wide": 1.0}.get(viseme, 0.55)
+        mid_y = (mouth[1] + mouth[3]) // 2
+        half = max(1, int((mouth[3] - mouth[1]) * open_scale / 2))
+        draw.ellipse((mouth[0], mid_y - half, mouth[2], mid_y + half), fill=(90, 32, 40, 220))
+    return painted
+
+
+def _articulate(sprite: Image.Image, rig: dict[str, Any], *, gesture: str, phase: float, speaking: bool) -> Image.Image:
+    parts = rig.get("parts") if isinstance(rig.get("parts"), list) else []
+    if parts:
+        canvas = Image.new("RGBA", sprite.size, (0, 0, 0, 0))
+        for part in parts:
+            if not isinstance(part, dict):
+                continue
+            path = str(part.get("image_path") or "")
+            if not path or not Path(path).is_file():
+                continue
+            piece = _open_rgba(path)
+            pivot_x = int(_number(part.get("pivot_x"), 0.5) * canvas.width)
+            pivot_y = int(_number(part.get("pivot_y"), 0.5) * canvas.height)
+            angle = 0.0
+            if gesture in {"wave", "point", "explain"} and str(part.get("name") or "") in {"left_arm", "right_arm", "arm"}:
+                angle = (18 if speaking else 6) * math.sin(phase)
+            elif gesture == "walk" and str(part.get("name") or "") in {"left_leg", "right_leg", "leg"}:
+                angle = 12 * math.sin(phase)
+            rotated = piece.rotate(angle, resample=Image.Resampling.BICUBIC, expand=False)
+            canvas.alpha_composite(rotated, (max(0, pivot_x - rotated.width // 2), max(0, pivot_y - rotated.height // 2)))
+        if canvas.getbbox():
+            return canvas
+    lean = int((6 if speaking else 2) * math.sin(phase))
+    if gesture == "walk":
+        lean = int(8 * math.sin(phase))
+    return sprite.rotate(lean, resample=Image.Resampling.BICUBIC, expand=False)
+
+
+def _camera_crop(frame: Image.Image, camera: str, frame_index: int, width: int, height: int) -> Image.Image:
+    move = str(camera or "pan").strip().lower()
+    if move in {"", "static", "hold"}:
+        return frame.resize((width, height), Image.Resampling.LANCZOS) if frame.size != (width, height) else frame
+    scale = 1.08 if move in {"push", "push_in", "zoom"} else 1.06
+    wide = frame.resize((int(width * scale), int(height * scale)), Image.Resampling.LANCZOS)
+    max_x = max(0, wide.width - width)
+    max_y = max(0, wide.height - height)
+    travel = (math.sin(frame_index / 18.0) + 1) / 2
+    if move in {"push", "push_in", "zoom"}:
+        travel = min(1.0, frame_index / 48.0)
+        crop_w = int(wide.width - (wide.width - width) * travel)
+        crop_h = int(wide.height - (wide.height - height) * travel)
+        left = (wide.width - crop_w) // 2
+        top = (wide.height - crop_h) // 2
+        return wide.crop((left, top, left + crop_w, top + crop_h)).resize((width, height), Image.Resampling.LANCZOS)
+    left = int(max_x * travel) if move != "pan_left" else int(max_x * (1 - travel))
+    top = max_y // 2
+    return wide.crop((left, top, left + width, top + height))
+
+
+def render_imported_frame(
+    plan_scene: dict[str, Any],
+    *,
+    width: int = 1280,
+    height: int = 720,
+    frame_index: int = 0,
+    viseme: str = "rest",
+    blink: bool = False,
+) -> Image.Image:
+    """Composite one frame from imported assets. Missing art fails closed."""
+    cast = list(plan_scene.get("cast") or [])
+    if not cast:
+        raise MovieRenderError("CAST_REQUIRED", "A Movie Studio frame needs imported Character Library assets.")
+    if len(cast) > UNIFIED_JOB_CAPACITY:
+        raise MovieRenderError("CAST_INVALID", f"Use one to {UNIFIED_JOB_CAPACITY} imported characters.")
+    canvas = Image.new("RGBA", (width, height), (18, 22, 30, 255))
+    env_path = str(plan_scene.get("environment_path") or "")
+    if env_path and Path(env_path).is_file():
+        background = ImageOps.fit(_open_rgba(env_path), (width, height), method=Image.Resampling.LANCZOS)
+        canvas.alpha_composite(background)
+    elif plan_scene.get("environment_id"):
+        raise MovieRenderError("ENVIRONMENT_MISSING", "The assigned environment image is missing. No preset background was substituted.")
+
+    movement = plan_scene.get("movement") if isinstance(plan_scene.get("movement"), dict) else {}
+    gesture = str(movement.get("gesture") or plan_scene.get("movement_name") or "present").strip().lower()
+    speaker_id = str(plan_scene.get("speaker_id") or "")
+    interact = bool(plan_scene.get("interaction_enabled"))
+    base_height = int(height * 0.62)
+    columns = len(cast)
+    for index, character in enumerate(cast):
+        if character.get("substitute") or character.get("preset") or str(character.get("source") or "") != "imported_character_library":
+            raise MovieRenderError("PRESET_REFUSED", "Movie Studio renders imported Character Library assets only.")
+        image_path = str(character.get("image_path") or "")
+        if not image_path or not Path(image_path).is_file():
+            raise MovieRenderError(
+                "ARTWORK_MISSING",
+                f"{character.get('name') or 'Character'} has no imported image. No substitute character was drawn.",
+            )
+        sprite = _open_rgba(image_path)
+        speaking = str(character.get("id") or "") == speaker_id or (not speaker_id and index == 0)
+        phase = frame_index / 3.5 + index * 1.7
+        sprite = _articulate(sprite, character.get("rig") or {}, gesture=gesture if speaking else "listen", phase=phase, speaking=speaking)
+        sprite = _apply_face(
+            sprite,
+            character.get("rig") or {},
+            viseme=viseme if speaking else "rest",
+            blink=blink if speaking else (frame_index + 11 * index) % 28 == 0,
+        )
+        target = int(base_height * _number(character.get("relative_height"), 1.0))
+        sprite = _fit_height(sprite, target)
+        if interact and not speaking:
+            sprite = ImageOps.mirror(sprite)
+        slot = (index + 0.5) / columns
+        cx = int(width * slot)
+        if interact:
+            cx += int((18 if index < columns / 2 else -18))
+        bob = int((7 if speaking else 3) * math.sin(phase))
+        x = cx - sprite.width // 2
+        y = int(height * 0.86) - sprite.height + bob
+        canvas.alpha_composite(sprite, (x, y))
+
+    foreground = str(plan_scene.get("foreground_path") or "")
+    if foreground and Path(foreground).is_file():
+        canvas.alpha_composite(ImageOps.fit(_open_rgba(foreground), (width, height), method=Image.Resampling.LANCZOS))
+
+    framed = _camera_crop(canvas.convert("RGB"), str(plan_scene.get("camera") or "pan"), frame_index, width, height)
+    return framed
+
+
+def _decode_wav(source: Path, dest: Path) -> Path:
+    if source.suffix.lower() == ".wav":
+        return source
+    decoded = subprocess.run(
+        [_ffmpeg(), "-y", "-i", str(source), "-ac", "1", "-ar", "24000", "-c:a", "pcm_s16le", str(dest)],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    if decoded.returncode != 0 or not dest.is_file():
+        raise MovieRenderError("AUDIO_DECODE_FAILED", "Imported audio could not be decoded.")
+    return dest
+
+
+def mix_scene_audio(
+    *,
+    dialogue_wav: Path | None,
+    soundtrack_path: Path | None,
+    sfx_path: Path | None,
+    output_wav: Path,
+) -> dict[str, Any]:
+    """Mix assigned dialogue, soundtrack, and sound effects with local ffmpeg."""
+    output_wav.parent.mkdir(parents=True, exist_ok=True)
+    work = output_wav.parent
+    dialogue = _decode_wav(dialogue_wav, work / f"{output_wav.stem}-dialogue.wav") if dialogue_wav else None
+    bed = _decode_wav(soundtrack_path, work / f"{output_wav.stem}-bed.wav") if soundtrack_path else None
+    sfx = _decode_wav(sfx_path, work / f"{output_wav.stem}-sfx.wav") if sfx_path else None
+    if dialogue and bed:
+        mix_narration_with_ducked_bed(
+            narration_wav=dialogue,
+            output_wav=output_wav,
+            bed_wav=bed,
+            bed_source="user_supplied",
+        )
+    elif dialogue:
+        output_wav.write_bytes(dialogue.read_bytes())
+    elif bed:
+        output_wav.write_bytes(bed.read_bytes())
+    else:
+        raise MovieRenderError("AUDIO_REQUIRED", "A dialogue or soundtrack file is required for the scene mix.")
+
+    mixed_sfx = False
+    if sfx is not None:
+        staged = output_wav.with_name(output_wav.stem + "-with-sfx.wav")
+        command = [
+            _ffmpeg(),
+            "-y",
+            "-i",
+            str(output_wav),
+            "-i",
+            str(sfx),
+            "-filter_complex",
+            "[0:a]aformat=sample_fmts=fltp:channel_layouts=mono[base];"
+            "[1:a]aformat=sample_fmts=fltp:channel_layouts=mono,volume=0.55[sfx];"
+            "[base][sfx]amix=inputs=2:duration=first:dropout_transition=0,alimiter=limit=0.95[mix]",
+            "-map",
+            "[mix]",
+            "-ac",
+            "1",
+            "-ar",
+            "24000",
+            str(staged),
+        ]
+        run = subprocess.run(command, check=False, capture_output=True, text=True, timeout=60)
+        if run.returncode != 0 or not staged.is_file():
+            raise MovieRenderError("SFX_MIX_FAILED", "Sound effect could not be mixed into the scene.")
+        staged.replace(output_wav)
+        mixed_sfx = True
+    with wave.open(str(output_wav), "rb") as handle:
+        frames = handle.getnframes()
+        rate = handle.getframerate() or 1
+    return {
+        "output_wav": str(output_wav),
+        "dialogue_mixed": dialogue is not None,
+        "soundtrack_mixed": bed is not None,
+        "sfx_mixed": mixed_sfx,
+        "duration_seconds": frames / float(rate),
+        "paid_provider_charges": False,
+    }
