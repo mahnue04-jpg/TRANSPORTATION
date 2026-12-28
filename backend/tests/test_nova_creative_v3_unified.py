@@ -533,3 +533,71 @@ def test_saved_blank_dialogue_assigns_after_character_import(tmp_path, monkeypat
         owner, project_id, data=_png((20, 40, 60)), filename="mara.png", name="Mara", authorized=True
     )
     assert imported["package"]["dialogue"][0]["character_id"] == imported["character"]["id"]
+
+
+def test_unnumbered_dialogue_is_replaced_from_the_new_storyboard(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    owner = "owner-unnumbered-reimport"
+    project_id = _project(svc, owner)
+    svc.import_movie_storyboard(
+        owner,
+        project_id,
+        data=json.dumps(
+            {
+                "title": "First board",
+                "scenes": [
+                    {"index": 2, "heading": "Dock", "character": "Mara", "duration_seconds": 4},
+                    {"index": 4, "heading": "Road", "character": "Jon", "duration_seconds": 4},
+                ],
+            }
+        ).encode(),
+        filename="first.json",
+    )
+    svc.import_movie_script(owner, project_id, data=b"Mara: Dock line.\n", filename="mara.txt")
+    assert svc.movie_studio_state(owner, project_id)["package"]["dialogue"][0]["source_scene"] == 0
+    reimported = svc.import_movie_storyboard(
+        owner,
+        project_id,
+        data=json.dumps(
+            {
+                "title": "Second board",
+                "scenes": [
+                    {"index": 8, "heading": "Road", "character": "Jon", "duration_seconds": 4},
+                    {"index": 9, "heading": "Dock", "character": "Mara", "duration_seconds": 4},
+                ],
+            }
+        ).encode(),
+        filename="second.json",
+    )
+    line = reimported["package"]["dialogue"][0]
+    assert line["source_scene"] == 0
+    assert line["scene"] == 2
+
+
+def test_cleared_dialogue_stays_clear_after_speaker_import(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    owner = "owner-clear-later"
+    project_id = _project(svc, owner)
+    other = svc.import_movie_character_image(
+        owner, project_id, data=_png((20, 40, 60)), filename="other.png", name="Library A", authorized=True
+    )
+    svc.import_movie_script(owner, project_id, data=b"Mara: The tide is late.\n", filename="mara.txt")
+    assigned = svc.assign_movie_studio(
+        owner,
+        project_id,
+        dialogue=[{"character": "Mara", "line": "The tide is late.", "scene": 0, "character_id": other["character"]["id"]}],
+    )
+    assert assigned["package"]["dialogue"][0]["character_id"] == other["character"]["id"]
+    cleared = svc.assign_movie_studio(
+        owner,
+        project_id,
+        dialogue=[{"character": "Mara", "line": "The tide is late.", "scene": 0, "character_id": ""}],
+    )
+    assert cleared["package"]["dialogue"][0]["character_id"] == ""
+    assert cleared["package"]["dialogue"][0]["assignment_locked"] is True
+    imported = svc.import_movie_character_image(
+        owner, project_id, data=_png((30, 50, 70)), filename="mara.png", name="Mara", authorized=True
+    )
+    assert imported["package"]["dialogue"][0]["character_id"] == ""

@@ -6332,7 +6332,7 @@ class CreativeStudioService(ShortDramaMixin):
             }
             package["scenes"] = list(storyboard["scenes"])
             if package.get("dialogue"):
-                from app.core.nova.creative_studio.movie_studio import scene_index_for_script
+                from app.core.nova.creative_studio.movie_studio import place_unnumbered_dialogue, scene_index_for_script
 
                 previous_scenes = {
                     int(scene.get("index") or 0): scene
@@ -6341,16 +6341,20 @@ class CreativeStudioService(ShortDramaMixin):
                 remapped = []
                 for line in package.get("dialogue") or []:
                     item = dict(line)
-                    source_scene = int(item.get("source_scene") or 0)
-                    if source_scene <= 0:
+                    if "source_scene" in item:
+                        source_scene = int(item.get("source_scene") or 0)
+                    else:
                         previous = previous_scenes.get(int(item.get("scene") or 0)) or {}
                         source_scene = int(previous.get("source_index") or item.get("scene") or 0)
                     item["source_scene"] = source_scene
-                    mapped = scene_index_for_script(package["scenes"], source_scene)
-                    if mapped:
-                        item["scene"] = mapped
+                    if source_scene > 0:
+                        mapped = scene_index_for_script(package["scenes"], source_scene)
+                        if mapped:
+                            item["scene"] = mapped
+                    else:
+                        item["scene"] = 0
                     remapped.append(item)
-                package["dialogue"] = remapped
+                package["dialogue"] = place_unnumbered_dialogue(package["scenes"], remapped)
             state = self._save_movie_package(owner_id, project_id, package)
             project = self._project_or_404(owner_id, project_id)
             if str(previous_status or "") in {"", "draft", "storyboarded"}:
@@ -6406,42 +6410,25 @@ class CreativeStudioService(ShortDramaMixin):
         )
         package = self._movie_package(owner_id, project_id)
         package["script"] = {k: v for k, v in script.items() if k != "text"} | {"asset_id": asset.id, "text": script.get("text") or ""}
-        from app.core.nova.creative_studio.movie_studio import scene_index_for_script
+        from app.core.nova.creative_studio.movie_studio import place_unnumbered_dialogue, scene_index_for_script
 
         package["dialogue"] = list(script.get("dialogue") or [])
         if package.get("scenes"):
             scenes = list(package["scenes"])
             scene_lines: dict[int, list[str]] = {}
             scene_speakers: dict[int, list[str]] = {}
-            speaker_turns: dict[str, int] = {}
+            numbered = []
             for line in package["dialogue"]:
                 source_scene = int(line.get("scene") or 0)
                 line["source_scene"] = source_scene
-                scene_index = scene_index_for_script(scenes, source_scene)
-                speaker = str(line.get("character") or "").strip().casefold()
-                if scene_index <= 0:
-                    matches = [
-                        scene
-                        for scene in scenes
-                        if speaker
-                        and (
-                            str(scene.get("character") or "").strip().casefold() == speaker
-                            or speaker in {str(name or "").strip().casefold() for name in (scene.get("characters") or [])}
-                        )
-                    ]
-                    matched = None
-                    if len(matches) == 1:
-                        matched = matches[0]
-                    elif matches:
-                        turn = speaker_turns.get(speaker, 0)
-                        matched = matches[min(turn, len(matches) - 1)]
-                        speaker_turns[speaker] = turn + 1
-                    elif len(scenes) == 1:
-                        matched = scenes[0]
-                    if matched is not None:
-                        scene_index = int(matched.get("index") or 0)
-                if scene_index > 0:
-                    line["scene"] = scene_index
+                if source_scene > 0:
+                    mapped = scene_index_for_script(scenes, source_scene)
+                    if mapped:
+                        line["scene"] = mapped
+                numbered.append(line)
+            package["dialogue"] = place_unnumbered_dialogue(scenes, numbered)
+            for line in package["dialogue"]:
+                scene_index = int(line.get("scene") or 0)
                 if scene_index <= 0:
                     continue
                 scene_lines.setdefault(scene_index, []).append(str(line.get("line") or ""))
@@ -6886,9 +6873,15 @@ class CreativeStudioService(ShortDramaMixin):
                     raise CreativeStudioError("INVALID_INPUT", "Dialogue can only be assigned to a Character Library entry.", http_status=422)
                 prior = previous_dialogue[offset] if offset < len(previous_dialogue) else {}
                 speaker = str(raw.get("character") or (characters.get(character_id) or {}).get("name") or "")
-                # A blank stays locked only when the matching character already exists.
-                # Otherwise a later Character Library import can still assign the line.
-                locked = bool(character_id) or find_named(library, speaker) is not None
+                prior_id = str(prior.get("character_id") or "")
+                # Keep an explicit clear locked, including a line that was assigned
+                # to a character whose name does not match the script speaker.
+                locked = (
+                    bool(character_id)
+                    or bool(prior_id)
+                    or bool(prior.get("assignment_locked"))
+                    or find_named(library, speaker) is not None
+                )
                 assigned.append(
                     {
                         "character": speaker,

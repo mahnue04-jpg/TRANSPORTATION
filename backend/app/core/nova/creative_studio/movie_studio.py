@@ -447,6 +447,39 @@ def assign_dialogue(dialogue: list[dict[str, Any]], characters: list[dict[str, A
     return assigned
 
 
+def place_unnumbered_dialogue(scenes: list[dict[str, Any]], dialogue: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Place script lines that had no scene number onto matching storyboard scenes."""
+    speaker_turns: dict[str, int] = {}
+    placed = []
+    for line in dialogue:
+        item = dict(line)
+        if int(item.get("source_scene") or 0) > 0:
+            placed.append(item)
+            continue
+        speaker = str(item.get("character") or "").strip().casefold()
+        matches = [
+            scene
+            for scene in scenes
+            if speaker
+            and (
+                str(scene.get("character") or "").strip().casefold() == speaker
+                or speaker in {str(name or "").strip().casefold() for name in (scene.get("characters") or [])}
+            )
+        ]
+        matched = None
+        if len(matches) == 1:
+            matched = matches[0]
+        elif matches:
+            turn = speaker_turns.get(speaker, 0)
+            matched = matches[min(turn, len(matches) - 1)]
+            speaker_turns[speaker] = turn + 1
+        elif len(scenes) == 1:
+            matched = scenes[0]
+        item["scene"] = int((matched or {}).get("index") or 0)
+        placed.append(item)
+    return placed
+
+
 def scene_index_for_script(scenes: list[dict[str, Any]], script_scene: int) -> int:
     """Map an imported script scene number onto the renumbered storyboard index."""
     if script_scene <= 0:
