@@ -129,6 +129,56 @@
     return "<ul class='list'>" + items.map(formatter).join("") + "</ul>";
   }
 
+  async function loadUnifiedHealthPreview() {
+    const host = document.getElementById("view-today");
+    const card = document.createElement("section");
+    card.className = "card";
+    const heading = document.createElement("h2");
+    heading.textContent = "AMICOR Health V3.0";
+    card.appendChild(heading);
+    const notice = document.createElement("p");
+    notice.textContent = "Fictional review only. No real appointments, laboratory processing, clinical review or device connections.";
+    card.appendChild(notice);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Load unified healthcare demonstration";
+    card.appendChild(button);
+    const output = document.createElement("div");
+    output.setAttribute("role", "status");
+    card.appendChild(output);
+    button.addEventListener("click", async function () {
+      button.disabled = true;
+      output.textContent = "Loading fictional demonstration...";
+      try {
+        const data = await api("/api/lifesaver/v3/preview");
+        if (!data || data.simulation !== true || data.release_stop !== true) throw new Error("Unsafe preview");
+        output.textContent = "";
+        const list = document.createElement("ul");
+        const sections = [
+          ["Home laboratory", "laboratory"], ["Provider review", "review"],
+          ["AI Receptionist scheduling", "booking"], ["Telehealth", "consultation"],
+          ["Hospital-to-home recovery", "recovery"]
+        ];
+        sections.forEach(function (entry) {
+          const li = document.createElement("li");
+          li.textContent = entry[0] + ": " + (data[entry[1]] ? "Fictional workflow available" : "Unavailable");
+          list.appendChild(li);
+        });
+        ["Maternal and newborn care", "Connected devices and Home Hub"].forEach(function (label) {
+          const li = document.createElement("li");
+          li.textContent = label + ": Integration pending";
+          list.appendChild(li);
+        });
+        output.appendChild(list);
+      } catch (_) {
+        output.textContent = "Review preview unavailable. No healthcare action was performed.";
+      } finally {
+        button.disabled = false;
+      }
+    });
+    host.prepend(card);
+  }
+
   async function loadToday() {
     const data = await api("/api/lifesaver/today" + memberQuery());
     const caring = await api("/api/lifesaver/circle/caring-for");
@@ -159,6 +209,7 @@
       }),
       "</section>"
     ].join("");
+    await loadUnifiedHealthPreview();
   }
 
   async function loadCare() {
