@@ -428,6 +428,14 @@
               <option value="nova">Nova · Jenny voice</option>
             </select>
           </label>
+          <label>Animated cast
+            <select id="cartoon-cast">
+              <option value="legacy">Existing one or two characters</option>
+              <option value="four">Four-character forest friends</option>
+              <option value="six">Six-character forest friends</option>
+            </select>
+          </label>
+          <p class="hint">Forest friends use local synthetic voices. No paid generation.</p>
           <label>Cartoon background
             <select id="cartoon-background">
               <option value="auto" selected>Automatic scene backgrounds</option>
@@ -437,36 +445,47 @@
               <option value="stage">Stage</option>
               <option value="park">Park</option>
               <option value="night">Night</option>
-            </select>
+            <option value="forest">Forest entrance</option><option value="forest_path">Forest path</option><option value="forest_bridge">Forest bridge</option><option value="forest_twilight">Forest twilight</option><option value="forest_clearing">Magical clearing</option></select>
           </label>
           <label>Scene 1 line<input id="cartoon-scene-1" maxlength="220" placeholder="Leave blank to use the default talking-cartoon script" /></label>
           <label>Scene 1 background
-            <select id="cartoon-scene-1-background"><option value="auto" selected>Use cartoon background</option><option value="office">Office</option><option value="street">Street</option><option value="studio">Studio</option><option value="stage">Stage</option><option value="park">Park</option><option value="night">Night</option></select>
+            <select id="cartoon-scene-1-background"><option value="auto" selected>Use cartoon background</option><option value="office">Office</option><option value="street">Street</option><option value="studio">Studio</option><option value="stage">Stage</option><option value="park">Park</option><option value="night">Night</option><option value="forest">Forest entrance</option><option value="forest_path">Forest path</option><option value="forest_bridge">Forest bridge</option><option value="forest_twilight">Forest twilight</option><option value="forest_clearing">Magical clearing</option></select>
           </label>
           <label>Scene 1 speaker
-            <select id="cartoon-scene-1-speaker"><option value="primary">Primary</option><option value="second">Second</option></select>
+            <select id="cartoon-scene-1-speaker"><option value="primary">Primary</option><option value="second">Second</option><option value="third">Third</option><option value="fourth">Fourth</option><option value="fifth">Fifth</option><option value="sixth">Sixth</option></select>
           </label>
           <label>Scene 2 line<input id="cartoon-scene-2" maxlength="220" /></label>
           <label>Scene 2 background
-            <select id="cartoon-scene-2-background"><option value="auto" selected>Use cartoon background</option><option value="office">Office</option><option value="street">Street</option><option value="studio">Studio</option><option value="stage">Stage</option><option value="park">Park</option><option value="night">Night</option></select>
+            <select id="cartoon-scene-2-background"><option value="auto" selected>Use cartoon background</option><option value="office">Office</option><option value="street">Street</option><option value="studio">Studio</option><option value="stage">Stage</option><option value="park">Park</option><option value="night">Night</option><option value="forest">Forest entrance</option><option value="forest_path">Forest path</option><option value="forest_bridge">Forest bridge</option><option value="forest_twilight">Forest twilight</option><option value="forest_clearing">Magical clearing</option></select>
           </label>
           <label>Scene 2 speaker
-            <select id="cartoon-scene-2-speaker"><option value="primary">Primary</option><option value="second" selected>Second</option></select>
+            <select id="cartoon-scene-2-speaker"><option value="primary">Primary</option><option value="second" selected>Second</option><option value="third">Third</option><option value="fourth">Fourth</option><option value="fifth">Fifth</option><option value="sixth">Sixth</option></select>
           </label>
           <label>Scene 3 line<input id="cartoon-scene-3" maxlength="220" /></label>
           <label>Scene 3 background
-            <select id="cartoon-scene-3-background"><option value="auto" selected>Use cartoon background</option><option value="office">Office</option><option value="street">Street</option><option value="studio">Studio</option><option value="stage">Stage</option><option value="park">Park</option><option value="night">Night</option></select>
+            <select id="cartoon-scene-3-background"><option value="auto" selected>Use cartoon background</option><option value="office">Office</option><option value="street">Street</option><option value="studio">Studio</option><option value="stage">Stage</option><option value="park">Park</option><option value="night">Night</option><option value="forest">Forest entrance</option><option value="forest_path">Forest path</option><option value="forest_bridge">Forest bridge</option><option value="forest_twilight">Forest twilight</option><option value="forest_clearing">Magical clearing</option></select>
           </label>
           <label>Scene 3 speaker
-            <select id="cartoon-scene-3-speaker"><option value="primary" selected>Primary</option><option value="second">Second</option></select>
+            <select id="cartoon-scene-3-speaker"><option value="primary" selected>Primary</option><option value="second">Second</option><option value="third">Third</option><option value="fourth">Fourth</option><option value="fifth">Fifth</option><option value="sixth">Sixth</option></select>
           </label>
           <label>Scene 4 line<input id="cartoon-scene-4" maxlength="220" /></label>
           <label>Scene 4 background
-            <select id="cartoon-scene-4-background"><option value="auto" selected>Use cartoon background</option><option value="office">Office</option><option value="street">Street</option><option value="studio">Studio</option><option value="stage">Stage</option><option value="park">Park</option><option value="night">Night</option></select>
+            <select id="cartoon-scene-4-background"><option value="auto" selected>Use cartoon background</option><option value="office">Office</option><option value="street">Street</option><option value="studio">Studio</option><option value="stage">Stage</option><option value="park">Park</option><option value="night">Night</option><option value="forest">Forest entrance</option><option value="forest_path">Forest path</option><option value="forest_bridge">Forest bridge</option><option value="forest_twilight">Forest twilight</option><option value="forest_clearing">Magical clearing</option></select>
           </label>
           <label>Scene 4 speaker
-            <select id="cartoon-scene-4-speaker"><option value="primary">Primary</option><option value="second" selected>Second</option></select>
+            <select id="cartoon-scene-4-speaker"><option value="primary">Primary</option><option value="second" selected>Second</option><option value="third">Third</option><option value="fourth">Fourth</option><option value="fifth">Fifth</option><option value="sixth">Sixth</option></select>
           </label>
+          <label>Scene 5 line<input id="cartoon-scene-5" maxlength="220" /></label>
+          <label>Scene 5 background
+            <select id="cartoon-scene-5-background"><option value="auto">Use cartoon background</option><option value="office">Office</option><option value="street">Street</option><option value="studio">Studio</option><option value="stage">Stage</option><option value="park">Park</option><option value="night">Night</option><option value="forest">Forest entrance</option><option value="forest_path">Forest path</option><option value="forest_bridge">Forest bridge</option><option value="forest_twilight">Forest twilight</option><option value="forest_clearing">Magical clearing</option></select>
+          </label>
+          <label>Scene 5 speaker<select id="cartoon-scene-5-speaker"><option value="primary">Primary</option><option value="second">Second</option><option value="third">Third</option><option value="fourth">Fourth</option><option value="fifth" selected>Fifth</option><option value="sixth">Sixth</option></select></label>
+          <label>Scene 6 line<input id="cartoon-scene-6" maxlength="220" /></label>
+          <label>Scene 6 background
+            <select id="cartoon-scene-6-background"><option value="auto">Use cartoon background</option><option value="office">Office</option><option value="street">Street</option><option value="studio">Studio</option><option value="stage">Stage</option><option value="park">Park</option><option value="night">Night</option><option value="forest">Forest entrance</option><option value="forest_path">Forest path</option><option value="forest_bridge">Forest bridge</option><option value="forest_twilight">Forest twilight</option><option value="forest_clearing">Magical clearing</option></select>
+          </label>
+          <label>Scene 6 speaker<select id="cartoon-scene-6-speaker"><option value="primary">Primary</option><option value="second">Second</option><option value="third">Third</option><option value="fourth">Fourth</option><option value="fifth">Fifth</option><option value="sixth" selected>Sixth</option></select></label>
+          <label class="consent-row"><input type="checkbox" id="cartoon-movie-soundtrack" /> Add original instrumental music under movie dialogue</label>
           <label>Soundtrack mood
             <select id="cartoon-mood">
               <option value="bright" selected>Bright</option>
@@ -611,4 +630,5 @@
   <script src="/static/nova-creative/creative.js?v=studio-music-movie-20261225"></script>
 </body>
 </html>
+
 
