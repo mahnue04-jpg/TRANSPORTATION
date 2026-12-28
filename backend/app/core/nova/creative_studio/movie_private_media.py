@@ -56,13 +56,18 @@ def private_movie_path(public_root: Path, url: str | None) -> Path | None:
     return path
 
 
+def is_private_movie_filename(url: str | None) -> bool:
+    name = str(url or "").rsplit("/", 1)[-1]
+    return bool(_LEGACY_NAME.search(name) or _FILE_NAME.fullmatch(name))
+
+
 def is_movie_private_asset(asset) -> bool:
     metadata = asset.metadata or {}
     return bool(
         metadata.get("movie_studio_import")
         or metadata.get("movie_studio_validation")
         or is_private_movie_url(asset.url)
-        or _LEGACY_NAME.search(str(asset.url or "").rsplit("/", 1)[-1])
+        or is_private_movie_filename(asset.url)
     )
 
 

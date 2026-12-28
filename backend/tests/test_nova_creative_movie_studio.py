@@ -655,6 +655,11 @@ def test_private_movie_assets_are_owner_and_project_scoped(tmp_path, monkeypatch
     assert private_file.parent == private_movie_root(media)
     assert not list(media.glob("*.png"))
     assert mime == "image/png" and private_file.read_bytes() == _png_bytes()
+    from app.core.nova.creative_studio.providers import _resolve_creative_media_url
+    assert _resolve_creative_media_url(asset["url"]) is None
+    assert _resolve_creative_media_url(asset["url"], allow_private_movie=True) == private_file
+    assert _resolve_creative_media_url("/media/nova-creative/owner-cproj_123456789abc-character-imp_123456789abc.png") is None
+    assert next(row for row in svc.get_project(owner, first)["assets"] if row["id"] == asset["id"])["media_available"]
 
     for caller, project_id, allow in (
         ("different-owner", first, True), ("different-owner", second, True),

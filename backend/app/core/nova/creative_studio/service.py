@@ -46,6 +46,7 @@ from app.core.nova.creative_studio.providers import (
     _creative_media_root_and_prefix,
     _resolve_creative_media_url,
 )
+from app.core.nova.creative_studio.movie_private_media import is_movie_private_asset
 from app.core.nova.creative_studio.safety import BLOCK, screen_creative_text
 from app.core.nova.creative_studio.store import CreativeStudioStore, DbCreativeStudioStore, get_db_store, get_store
 
@@ -533,7 +534,10 @@ class CreativeStudioService(ShortDramaMixin):
         def asset_payload(asset: CreativeAsset) -> dict[str, Any]:
             payload = asset.as_dict()
             if asset.url and asset.kind in {"image", "video", "audio"}:
-                local_path = _resolve_creative_media_url(asset.url)
+                if is_movie_private_asset(asset):
+                    local_path = _resolve_creative_media_url(asset.url, allow_private_movie=True)
+                else:
+                    local_path = _resolve_creative_media_url(asset.url)
                 if local_path is not None:
                     payload["media_available"] = local_path.is_file()
                 else:
@@ -1434,7 +1438,8 @@ class CreativeStudioService(ShortDramaMixin):
         for asset in rows:
             if not asset.url:
                 continue
-            path = _resolve_creative_media_url(asset.url)
+            path = (_resolve_creative_media_url(asset.url, allow_private_movie=True)
+                    if is_movie_private_asset(asset) else _resolve_creative_media_url(asset.url))
             if path is None or not path.is_file():
                 continue
             try:
@@ -1490,7 +1495,8 @@ class CreativeStudioService(ShortDramaMixin):
         for asset in rows:
             if not asset.url:
                 continue
-            path = _resolve_creative_media_url(asset.url)
+            path = (_resolve_creative_media_url(asset.url, allow_private_movie=True)
+                    if is_movie_private_asset(asset) else _resolve_creative_media_url(asset.url))
             if path is None or not path.is_file():
                 continue
             try:
@@ -1941,7 +1947,7 @@ class CreativeStudioService(ShortDramaMixin):
         fps = 25
         scene_duration = 5
 
-        all_assets = self.store.list_assets(project_id, owner_id)
+        all_assets = [item for item in self.store.list_assets(project_id, owner_id) if not is_movie_private_asset(item)]
 
         # A publish-ready talking presenter is already a complete narrated promo.
         # Re-encoding that MP4 on the small web service only burns memory and can
@@ -2137,10 +2143,10 @@ class CreativeStudioService(ShortDramaMixin):
                             f"Nova could not create usable artwork for scene {scene.index}.",
                             http_status=422,
                         )
-                    all_assets = self.store.list_assets(project_id, owner_id)
+                    all_assets = [item for item in self.store.list_assets(project_id, owner_id) if not is_movie_private_asset(item)]
                 image_paths.append(image_path)
     
-        all_assets = self.store.list_assets(project_id, owner_id)
+        all_assets = [item for item in self.store.list_assets(project_id, owner_id) if not is_movie_private_asset(item)]
         audio: CreativeAsset | None = None
         for candidate in reversed(all_assets):
             if candidate.kind != "audio" or str(candidate.status or "").upper() != "GENERATED" or not candidate.url:
@@ -2162,7 +2168,7 @@ class CreativeStudioService(ShortDramaMixin):
                     str((voice_result.get("provider") or {}).get("message") or "Nova could not generate voice narration."),
                     http_status=422,
                 )
-            all_assets = self.store.list_assets(project_id, owner_id)
+            all_assets = [item for item in self.store.list_assets(project_id, owner_id) if not is_movie_private_asset(item)]
             audio = next(
                 (
                     item for item in reversed(all_assets)
@@ -5974,7 +5980,8 @@ class CreativeStudioService(ShortDramaMixin):
         if not allow_private_movie and is_movie_private_asset(asset):
             raise CreativeStudioError("OWNER_SESSION_REQUIRED", "Movie Studio media requires an authenticated owner session.", http_status=403)
         try:
-            base_path = _resolve_creative_media_url(asset.url)
+            base_path = (_resolve_creative_media_url(asset.url, allow_private_movie=True)
+                         if is_movie_private_asset(asset) else _resolve_creative_media_url(asset.url))
         except OSError as exc:
             raise CreativeStudioError("PRIVATE_MEDIA_UNAVAILABLE", "Private Movie Studio storage is unavailable.", http_status=503) from exc
         if is_captions:
@@ -6362,7 +6369,7 @@ class CreativeStudioService(ShortDramaMixin):
         def resolve_owned_movie_path(url: str) -> Path | None:
             if url not in owned_urls:
                 return None
-            return _resolve_creative_media_url(url)
+            return _resolve_creative_media_url(url, allow_private_movie=True)
 
         return build_render_plan(current, resolve_path=resolve_owned_movie_path)
 

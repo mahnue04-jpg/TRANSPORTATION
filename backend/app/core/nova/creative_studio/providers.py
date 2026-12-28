@@ -70,15 +70,19 @@ def _creative_media_root_and_prefix() -> tuple[Path, str]:
     return root, prefix
 
 
-def _resolve_creative_media_url(value: str | None) -> Path | None:
+def _resolve_creative_media_url(value: str | None, *, allow_private_movie: bool = False) -> Path | None:
     raw = str(value or "").strip()
     if not raw:
         return None
     root, prefix = _creative_media_root_and_prefix()
-    from app.core.nova.creative_studio.movie_private_media import is_private_movie_url, private_movie_path
+    from app.core.nova.creative_studio.movie_private_media import (
+        is_private_movie_filename, is_private_movie_url, private_movie_path,
+    )
 
     if is_private_movie_url(raw):
-        return private_movie_path(root, raw)
+        return private_movie_path(root, raw) if allow_private_movie else None
+    if is_private_movie_filename(raw) and not allow_private_movie:
+        return None
     if raw.startswith(prefix + "/"):
         return root / raw.rsplit("/", 1)[-1]
     if raw.startswith("/static/generated/nova-creative/"):
