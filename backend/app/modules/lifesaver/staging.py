@@ -190,6 +190,11 @@ async def staging_isolation_middleware(request, call_next):
             status_code=404,
         )
 
+    if os.getenv("AMICOR_HEALTH_V3_AUTH_RECOVERY") == "1" and (
+        path.rstrip("/") == "/api/auth/register" or path.startswith("/api/auth/deployment/")
+    ):
+        return JSONResponse({"detail": "Staging account provisioning disabled"}, status_code=404)
+
     runtime_errors = validate_isolated_runtime()
     if runtime_errors:
         return JSONResponse(
