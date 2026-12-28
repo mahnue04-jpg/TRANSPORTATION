@@ -542,3 +542,16 @@ def get_audit(
     db: Session = Depends(_db),
 ):
     return normalize_success(data=service.list_audit(db, ctx))
+
+
+@router.get("/v3/preview")
+def get_v3_preview(
+    ctx: UserContext = Depends(get_current_user_context),
+):
+    """Authenticated fictional demonstration only; never reads patient records."""
+    from app.modules.lifesaver.unified_preview import fictional_preview
+    from fastapi import HTTPException
+    import os
+    if os.environ.get("AMICOR_HEALTH_V3_REVIEW_ENABLED") != "1":
+        raise HTTPException(status_code=404, detail="Review preview disabled")
+    return normalize_success(data=fictional_preview())
