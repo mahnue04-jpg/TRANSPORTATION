@@ -99,6 +99,11 @@ def test_storyboard_parsers_accept_json_csv_and_text():
     )
     assert combined["scenes"][0]["characters"] == ["Mara", "Jon"]
     assert combined["scenes"][0]["character"] == "Mara"
+    merged = parse_storyboard(
+        json.dumps({"scenes": [{"heading": "Dock", "character": "Mara And Jon", "characters": ["Yeawon"], "duration_seconds": 6}]}).encode(),
+        "board.json",
+    )
+    assert merged["scenes"][0]["characters"] == ["Yeawon", "Mara", "Jon"]
 
 
 def test_script_parser_reads_named_and_fountain_dialogue():
