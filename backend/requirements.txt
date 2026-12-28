@@ -8,7 +8,7 @@ python-multipart
 pypdf
 python-docx
 openpyxl
-sqlalchemy>=2.0
+sqlalchemy>=2.0,<2.1
 psycopg2-binary
 alembic
 psutil
