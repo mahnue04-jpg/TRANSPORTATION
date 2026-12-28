@@ -1858,26 +1858,51 @@
     });
   }
 
-  async function encodeImportedValidation(button, readyMessage, failMessage) {
+  async function ensureShortDramaProject() {
+    var activeRow = projectRowsCache.find(function (row) { return row.id === activeProjectId; }) || null;
+    if (activeRow && activeRow.project_type === "short_drama") return activeProjectId;
+    var dramaProject = projectRowsCache.find(function (row) { return row.project_type === "short_drama"; });
+    if (!dramaProject) {
+      $("project-type").value = "short_drama";
+      $("project-title").value = $("project-title").value.trim() || "Nova Short Drama";
+      showBanner("No Short drama project exists yet. I selected Short drama above; click Create project, then use this button again.", false);
+      var createButton = $("project-create-btn");
+      revealWorkspace(createButton);
+      if (createButton && createButton.scrollIntoView) createButton.scrollIntoView({ behavior: "smooth", block: "center" });
+      return "";
+    }
+    setActiveProjectId(dramaProject.id);
+    await refreshProjects();
+    await refreshAssets();
+    showBanner("Switched to Short drama project: " + dramaProject.title + ".", true);
+    return dramaProject.id;
+  }
+  async function encodeImportedValidation(button, readyMessage, failMessage, requireShortDrama) {
+    if (requireShortDrama) {
+      var dramaId = await ensureShortDramaProject();
+      if (!dramaId) return;
+    }
     if (!activeProjectId) {
       showBanner("Create or select a project first.", false);
       return;
     }
     button.disabled = true;
+    var projectId = activeProjectId;
     try {
-      var projectId = activeProjectId;
       var state = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio/validation-encode", {
         method: "POST",
         body: "{}"
       });
+      if (activeProjectId !== projectId) return;
       if (typeof window.restoreMovieStudio === "function") window.restoreMovieStudio({ project: { id: projectId }, movie_studio: state });
       var encoded = state.validation_encode || {};
       if (typeof window.playMovieValidation === "function") {
         await window.playMovieValidation(projectId, encoded.asset_id || (state.package && state.package.validation_asset_id));
       }
+      if (activeProjectId !== projectId) return;
       showBanner(readyMessage, true);
     } catch (err) {
-      showBanner(err.message || failMessage, false);
+      if (activeProjectId === projectId) showBanner(err.message || failMessage, false);
     } finally {
       button.disabled = false;
     }
@@ -1898,7 +1923,8 @@
       return encodeImportedValidation(
         dramaImportedButton,
         "Imported-character drama validation MP4 encoded. Release STOP stays active.",
-        "Imported-character drama validation failed."
+        "Imported-character drama validation failed.",
+        true
       );
     });
   }

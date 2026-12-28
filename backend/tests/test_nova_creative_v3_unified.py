@@ -1244,6 +1244,10 @@ def test_creative_page_keeps_branded_fallback_and_imported_workflow_controls():
     assert "Encode imported-character drama validation" in html
     assert 'draft.cast_source === "imported"' in js
     assert "playMovieValidation" in js
+    assert "ensureShortDramaProject" in js
+    assert "if (activeProjectId !== projectId) return;" in js
+    movie_js = (root / "movie-studio.js").read_text(encoding="utf-8")
+    assert "nextProject !== activeProjectId()" in movie_js
 
 
 def _imported_pair(svc, owner, project_id, tmp_path):

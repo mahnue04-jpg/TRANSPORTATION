@@ -279,6 +279,7 @@
   window.restoreMovieStudio = function (detail) {
     var nextProject = "";
     if (detail) nextProject = (detail.project && detail.project.id) || activeProjectId();
+    if (nextProject && activeProjectId() && nextProject !== activeProjectId()) return;
     window.noteMovieStudioProject(nextProject);
     if (!detail) {
       movieState = null;
