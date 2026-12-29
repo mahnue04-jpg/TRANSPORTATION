@@ -80,7 +80,7 @@ def ask_today(
                 status_code=429,
                 detail=(
                     "Free AMICOR AI includes 5 Ask AMICOR requests per day. "
-                    "Upgrade to continue with full Nova access."
+                    "Upgrade to continue with full AMICOR AI access."
                 ),
             )
         return service.ask_today(

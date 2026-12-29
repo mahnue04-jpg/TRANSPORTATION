@@ -106,7 +106,7 @@ def _preserve_brands(text: str) -> str:
     out = re.sub(r"\bA\.I\.\b", "AI", out)
     # Brand phrases (longest first).
     for raw, fixed in _BRAND_TOKENS:
-        out = re.sub(re.escape(raw), fixed, out, flags=re.IGNORECASE)
+        out = re.sub(r"\b" + re.escape(raw) + r"\b", fixed, out, flags=re.IGNORECASE)
     return out
 
 

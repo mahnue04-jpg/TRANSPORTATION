@@ -347,6 +347,17 @@ def provision_isolated_nova_tenant(
             raise TenantProvisionError("Existing user is not the tenant owner/admin", status_code=409)
         if rename_legacy_demo_org:
             existing_org.name = DEMO_ORGANIZATION_NAME
+        if (
+            owner_email == DEMO_OWNER_EMAIL.strip().lower()
+            and str(existing_org.name or "").strip() == DEMO_ORGANIZATION_NAME
+        ):
+            legacy_owner_labels = {"nova demo owner", "amicor nova demo owner"}
+            if str(existing_user.display_name or "").strip().lower() in legacy_owner_labels:
+                existing_user.display_name = DEMO_OWNER_DISPLAY_NAME
+            legacy_org_labels = {name.strip().lower() for name in LEGACY_DEMO_ORGANIZATION_NAMES}
+            current_org_label = str(existing_user.organization_name or "").strip().lower()
+            if current_org_label in legacy_org_labels or current_org_label == "":
+                existing_user.organization_name = DEMO_ORGANIZATION_NAME
         flag = _ensure_phase2_off(db, str(existing_org.id))
         db.commit()
         logger.info(

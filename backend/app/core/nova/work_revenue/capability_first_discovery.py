@@ -798,7 +798,7 @@ _FAMILY_REQUEST_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         r"anonymous operations agent|anonymous operation agent|"
         r"autonomous operations agent|autonomous operation agent|"
         r"amicor anonymous operations agent|amicor operations agent|"
-        r"nova operations agent"
+        r"amicor ai operations agent|nova operations agent"
         r")\b",
         re.I,
     )),
