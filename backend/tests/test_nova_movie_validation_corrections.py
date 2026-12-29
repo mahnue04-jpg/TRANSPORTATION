@@ -313,6 +313,36 @@ class MovieDialogueLinesTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, code)
         return str(caught.exception)
 
+    def test_movie_pcm_preserves_active_bed_with_silent_sidechain_and_effect(self):
+        from app.core.nova.creative_studio.movie_render import mix_scene_audio
+        def stem(name, count, frequency, audible):
+            dest = self.root / name
+            with wave.open(str(dest), "wb") as handle:
+                handle.setnchannels(1)
+                handle.setsampwidth(2)
+                handle.setframerate(24000)
+                raw = array.array("h", (
+                    int(18000 * math.sin(2 * math.pi * frequency * i / 24000))
+                    if audible(i) else 0 for i in range(count)
+                ))
+                handle.writeframes(raw.tobytes())
+            return dest
+        voice = stem("quiet-voice.wav", 24000, 220, lambda i: i < 4800)
+        bed = stem("delayed-bed.wav", 24000, 1000, lambda i: i >= 12000)
+        effect = stem("silent-effect.wav", 24000, 3000, lambda i: False)
+        originals = [p.read_bytes() for p in (voice, bed, effect)]
+        output = self.root / "pcm-mix.wav"
+        result = mix_scene_audio(dialogue_wav=voice, soundtrack_path=bed,
+                                 sfx_path=effect, output_wav=output)
+        self.assertTrue(result["soundtrack_mixed"])
+        self.assertEqual(result["duration_seconds"], 1.0)
+        with wave.open(str(output), "rb") as handle:
+            samples = array.array("h", handle.readframes(handle.getnframes()))
+        self.assertGreater(max(map(abs, samples[:4800])), 10000)
+        self.assertGreater(max(map(abs, samples[18000:])), 2000)
+        self.assertLessEqual(max(map(abs, samples)), 31129)
+        self.assertEqual([p.read_bytes() for p in (voice, bed, effect)], originals)
+
     def test_scene_audio_continues_across_its_lines(self):
         def tone(name, seconds, hertz, start, end):
             with wave.open(str(self.root / name), "wb") as w:
