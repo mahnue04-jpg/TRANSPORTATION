@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build Studio backend image and exercise native voice in Dockerfile
-        run: docker build --progress=plain -t nova-studio-narration-smoke ./backend
+        run: docker build --progress=plain -f backend/Dockerfile -t nova-studio-narration-smoke .
       - name: Verify native voice and WAV inside built image
         run: |
           docker run --rm --entrypoint sh nova-studio-narration-smoke -ec '

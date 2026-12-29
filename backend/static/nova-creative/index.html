@@ -6,7 +6,7 @@
   <title>AMICOR Creative Studio</title>
   <link rel="icon" href="/static/branding/favicon.ico" sizes="any" />
   <link rel="stylesheet" href="/static/branding/brand.css" />
-  <link rel="stylesheet" href="/static/nova-creative/creative.css?v=workspace-20261228" />
+  <link rel="stylesheet" href="/static/nova-creative/creative.css?v=character-library-hidden-20261228" />
 </head>
 <body>
   <a class="skip-link" href="#studio-main">Skip to Creative Studio content</a>
@@ -40,7 +40,7 @@
 <a href="#workspace-media" data-workspace-link="media"><span class="workspace-symbol" aria-hidden="true">▤</span><span>Media Library</span></a>
 <a href="#workspace-production" data-workspace-link="production"><span class="workspace-symbol" aria-hidden="true">✓</span><span>Production Manager</span></a></nav></aside>
     <div class="studio-content">
-    <p class="disclaimer">External publishing and financial execution remain off. Paid media requires owner approval.</p>
+    <p class="disclaimer">Creative Studio supports planning, scripts, storyboards, owner-enabled image generation, provider-backed true text-to-video and voice generation, plus a separate local branded image-animation fallback. Cost-bearing media providers remain owner-gated. Generated AMICOR previews use the official brand mark instead of asking the image model to recreate it. External publishing, submission, and financial execution remain OFF.</p>
     <div id="staging-environment-warning" role="status" style="display:none; padding:16px; margin:12px 0; border:2px solid #976b14; border-radius:12px; background:#fff6db; color:#3f3215;">
       <strong>Creative Studio test environment</strong>
       <p>This website has its own separate test accounts. Your regular AMICOR production password will not sign you in here. Do not reset your production password or enter sensitive customer data on this test site.</p>
@@ -87,7 +87,7 @@
             <option value="social_post">social_post</option>
             <option value="social_image">social_image</option>
             <option value="short_video" selected>short_video</option>
-            <option value="short_drama">Short drama · two characters</option>
+            <option value="short_drama">Short drama</option>
             <option value="ad_creative">ad_creative</option>
             <option value="promo_video">promo_video</option>
             <option value="explainer">explainer</option>
@@ -209,6 +209,7 @@
               <option value="legacy">Existing one or two characters</option>
               <option value="four">Four-character forest friends</option>
               <option value="six">Six-character forest friends</option>
+              <option value="imported">Imported Character Library</option>
             </select>
           </label>
           <p class="hint">Forest friends use local synthetic voices. No paid generation.</p>
@@ -277,23 +278,153 @@
 </div><div class="actions wrap"><button type="button" id="start-talking-cartoon">Make talking cartoon</button><button type="button" id="start-animated-movie" class="secondary">Make animated movie</button></div>          <p class="hint">A talking cartoon uses original layered 2D art, timed mouth shapes, gestures, scene changes, and narration. Custom characters, backgrounds, and scene lines are optional. Leave the scene lines blank to keep the successful 15, 30, and 60 second default workflow. Movies, original scores, and music videos use the same local engine. None of these are photoreal image-to-video or photoreal lip sync. Talking cartoons use 15, 30, or 60 seconds. Movies, soundtracks, and music videos may also use 90 or 120 seconds. Narration and synthesized vocals stay commercially AMBER. Live microphone capture stays off.</p>
 
     </section>
+    <section class="card" id="movie-studio" data-workspaces="movie" aria-label="Movie Studio import">
+      <h2>Movie Studio</h2>
+      <p class="hint">Import a storyboard and script, register character reference images in the Character Library, then assign characters, environments, movements, voices, sound effects, and soundtracks to each scene. Missing artwork, rigging, voices, and other required production assets stay listed. Imported Character Library identities are passed to the unified renderer. Preset cartoon characters are not substituted. This panel does not invent substitute characters and does not render a stand-in movie. Release STOP stays active.</p>
+      <p class="hint"><strong>Interface location:</strong> Creative Studio → Movie Studio, at <code>/nova/creative#movie-studio</code> after sign-in, with an active project selected.</p>
+      <p class="hint"><strong>Supported import formats:</strong> storyboard JSON, CSV, TXT, MD · script TXT, JSON, MD, Fountain · character and environment images PNG, JPG, JPEG, WEBP · voices, sound effects, and soundtracks WAV, MP3, M4A · rigging and movement JSON.</p>
+      <p id="movie-studio-status" class="hint" role="status" aria-live="polite">Select a project to open Movie Studio.</p>
+
+      <div class="grid">
+        <label>Production kind
+          <select id="movie-production-kind">
+            <option value="">Choose a production kind</option>
+            <option value="african_movie">African movie</option>
+            <option value="animated_cartoon">Animated cartoon</option>
+            <option value="childrens_movie">Children's movie</option>
+            <option value="music_video">Music video</option>
+            <option value="commercial">Commercial</option>
+            <option value="television_series">Television series</option>
+            <option value="full_length_movie">Full-length movie</option>
+          </select>
+        </label>
+        <label>Import storyboard
+          <input id="movie-storyboard-file" type="file" accept=".json,.csv,.txt,.md,application/json,text/csv,text/plain,text/markdown" />
+        </label>
+        <label>Import script
+          <input id="movie-script-file" type="file" accept=".txt,.json,.md,.fountain,text/plain,application/json,text/markdown" />
+        </label>
+      </div>
+      <div class="actions wrap">
+        <button type="button" id="movie-import-storyboard">Import storyboard</button>
+        <button type="button" id="movie-import-script" class="secondary">Import script</button>
+      </div>
+
+      <h3>Character Library</h3>
+      <p class="hint">Each character is registered from an imported reference image and a required name. Required production cast: Mahyen, Issa, and Yeawon. A missing image stays missing. No stand-in character is created.</p>
+      <p class="hint">Import order: create or select the project, import the storyboard, import the script, import each character image with the exact name Mahyen, Issa, or Yeawon, then import that character's voice, rigging JSON, and movement JSON. Assign the imported characters to each scene, save the project, and encode the owner validation MP4. Production stays closed while Release STOP is active.</p>
+      <p class="hint">A scene can assign imported Character Library entries for main, supporting, background, dancer, performer, and crowd roles. Progressive scene sizes are 12, 25, 50, 100, and 500, limited by available memory. Mahyen, Issa, and Yeawon can share a scene after their actual artwork is imported. The engine keeps each imported identity, voice, clothing note, proportion, and appearance across scenes. Production stays closed until those imported assets are present.</p>
+      <div class="grid">
+        <label>Character name<input id="movie-character-name" maxlength="40" /></label>
+        <label>Clothing note<input id="movie-character-clothing" maxlength="80" placeholder="Optional wardrobe note" /></label>
+        <label class="wide">Character profile<textarea id="movie-character-profile" maxlength="240" placeholder="Optional identity, expression, and outfit notes"></textarea></label>
+        <label>Character role
+          <select id="movie-character-role">
+            <option value="main" selected>Main</option>
+            <option value="supporting">Supporting</option>
+            <option value="background">Background</option>
+            <option value="dancer">Dancer</option>
+            <option value="performer">Performer</option>
+            <option value="crowd">Crowd</option>
+          </select>
+        </label>
+        <label>Character reference image
+          <input id="movie-character-file" type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" />
+        </label>
+        <label class="consent-row wide"><input type="checkbox" id="movie-character-authorized" /> I authorize this character reference image for this project</label>
+      </div>
+      <div class="actions wrap">
+        <button type="button" id="movie-import-character">Import character image</button>
+      </div>
+      <div id="movie-character-library" class="movie-library"></div>
+      <div id="movie-removed-characters" class="movie-library"></div>
+
+      <h3>Production assets</h3>
+      <div class="grid">
+        <label>Environment name<input id="movie-environment-name" maxlength="40" /></label>
+        <label>Environment image
+          <input id="movie-environment-file" type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" />
+        </label>
+        <label class="consent-row wide"><input type="checkbox" id="movie-environment-authorized" /> I authorize this environment image for this project</label>
+        <label>Voice character name<input id="movie-voice-name" maxlength="40" placeholder="Must match a Character Library name" /></label>
+        <label>Voice file
+          <input id="movie-voice-file" type="file" accept="audio/wav,audio/mpeg,audio/mp4,.wav,.mp3,.m4a" />
+        </label>
+        <label>Dialogue line number (optional)<input id="movie-voice-line" type="number" min="1" step="1" placeholder="Blank for default voice" /></label>
+        <label>Line duration (seconds)<input id="movie-voice-duration" type="number" min="0.1" max="24" step="0.1" /></label>
+        <label class="consent-row wide"><input type="checkbox" id="movie-voice-offscreen" /> I approve this unassigned speaker as off-screen dialogue for owner validation only</label>
+        <label class="consent-row wide"><input type="checkbox" id="movie-voice-authorized" /> I authorize this voice file for this project</label>
+        <label>Soundtrack name<input id="movie-soundtrack-name" maxlength="40" /></label>
+        <label>Soundtrack file
+          <input id="movie-soundtrack-file" type="file" accept="audio/wav,audio/mpeg,audio/mp4,.wav,.mp3,.m4a" />
+        </label>
+        <label class="consent-row wide"><input type="checkbox" id="movie-soundtrack-authorized" /> I authorize this soundtrack for this project</label>
+        <label>Sound effect name<input id="movie-sfx-name" maxlength="40" /></label>
+        <label>Sound effect file
+          <input id="movie-sfx-file" type="file" accept="audio/wav,audio/mpeg,audio/mp4,.wav,.mp3,.m4a" />
+        </label>
+        <label class="consent-row wide"><input type="checkbox" id="movie-sfx-authorized" /> I authorize this sound effect for this project</label>
+        <label>Rigging character name<input id="movie-rig-name" maxlength="40" /></label>
+        <label>Rigging JSON
+          <input id="movie-rig-file" type="file" accept=".json,application/json" />
+        </label>
+        <label>Movement name<input id="movie-movement-name" maxlength="40" /></label>
+        <label>Movement JSON
+          <input id="movie-movement-file" type="file" accept=".json,application/json" />
+        </label>
+      </div>
+      <div class="actions wrap">
+        <button type="button" id="movie-import-environment" class="secondary">Import environment</button>
+        <button type="button" id="movie-import-voice" class="secondary">Import voice</button>
+        <button type="button" id="movie-import-soundtrack" class="secondary">Import soundtrack</button>
+        <button type="button" id="movie-import-sfx" class="secondary">Import sound effect</button>
+        <button type="button" id="movie-import-rig" class="secondary">Import rigging</button>
+        <button type="button" id="movie-import-movement" class="secondary">Import movement</button>
+      </div>
+
+      <h3>Dialogue assignment</h3>
+      <div id="movie-dialogue-list" class="movie-assign-list"></div>
+
+      <h3>Scene assignment</h3>
+      <div id="movie-scene-board" class="movie-scene-board"></div>
+
+      <h3>Missing production assets</h3>
+      <div id="movie-missing-assets" class="movie-missing"></div>
+      <p id="movie-render-plan" class="hint" role="status">Renderer binding waits for imported Character Library images. Preset characters are not used as substitutes.</p>
+
+      <div class="actions wrap">
+        <button type="button" id="movie-save-assignments">Save scene and dialogue assignments</button>
+        <button type="button" id="movie-save-project" class="secondary">Save Movie Studio project</button>
+        <button type="button" id="movie-reload-project" class="secondary">Reload Movie Studio project</button>
+        <button type="button" id="movie-bind-renderer" class="secondary">Bind imported assets to renderer</button>
+        <button type="button" id="movie-preview-frame" class="secondary">Preview imported scene frame</button>
+        <button type="button" id="movie-validation-encode" class="secondary">Encode owner validation MP4</button>
+        <button type="button" id="movie-produce" class="secondary">Check production controls</button>
+      </div>
+      <img id="movie-frame-preview" alt="Imported scene frame preview" hidden />
+      <video id="movie-validation-video" controls playsinline hidden></video>
+      <p id="movie-production-gate" class="hint" role="status" aria-live="polite">Release STOP is active. Production stays closed.</p>
+    </section>
     <section data-workspaces="movie" class="card" aria-label="Short drama creator">
-      <h2>Short drama creator · two-character internal testing</h2>
-      <p class="hint">Internal movie-production workflow: create a <strong>Short drama · two characters</strong> project above, save cast and dialogue, generate each motion shot, then voices and a captioned preview. Photoreal lip-sync and cross-shot character continuity still need owner review. Paid providers stay off by default — dry-run planning is free. No public publish.</p>
+      <h2>Short drama creator</h2>
+      <p class="hint">Internal movie-production workflow: create a <strong>Short drama</strong> project above, save a cast of two or more characters and dialogue, generate each motion shot, then voices and a captioned preview. Imported Character Library artwork can be validated through Movie Studio. Photoreal lip-sync and cross-shot character continuity still need owner review. Paid providers stay off by default — dry-run planning is free. No public publish.</p>
       <button type="button" id="drama-sample" class="secondary">Load “The Envelope” sample</button>
       <label>Setting<textarea id="drama-setting" rows="3" maxlength="1000"></textarea></label>
       <div class="grid">
 <fieldset><legend>Character 1</legend><label>Name<input id="drama-name-1" maxlength="40" value="Maya" /></label><label>Appearance<textarea id="drama-description-1" maxlength="600" rows="3"></textarea></label><label>Voice<select id="drama-voice-1"><option value="nova" selected>nova</option><option value="onyx">onyx</option><option value="alloy">alloy</option><option value="ash">ash</option><option value="ballad">ballad</option><option value="coral">coral</option><option value="echo">echo</option><option value="fable">fable</option><option value="sage">sage</option><option value="shimmer">shimmer</option></select></label></fieldset>
 <fieldset><legend>Character 2</legend><label>Name<input id="drama-name-2" maxlength="40" value="Eli" /></label><label>Appearance<textarea id="drama-description-2" maxlength="600" rows="3"></textarea></label><label>Voice<select id="drama-voice-2"><option value="nova">nova</option><option value="onyx" selected>onyx</option><option value="alloy">alloy</option><option value="ash">ash</option><option value="ballad">ballad</option><option value="coral">coral</option><option value="echo">echo</option><option value="fable">fable</option><option value="sage">sage</option><option value="shimmer">shimmer</option></select></label></fieldset>
+<fieldset><legend>Additional characters</legend><label>One JSON character per line<textarea id="drama-extra-characters" rows="3" maxlength="8000" placeholder="Optional. Example: {&quot;name&quot;:&quot;Nia&quot;,&quot;description&quot;:&quot;Adult neighbor&quot;,&quot;voice&quot;:&quot;sage&quot;}"></textarea></label></fieldset>
       </div>
-      <label>Dialogue · one Name: line per shot<textarea id="drama-dialogue" rows="8" maxlength="3500" placeholder="Eli: Someone told me to leave this at midnight.&#10;Maya: That envelope was supposed to disappear."></textarea></label>
+      <label>Dialogue · one Name: line per shot<textarea id="drama-dialogue" rows="8" maxlength="20000" placeholder="Eli: Someone told me to leave this at midnight.&#10;Maya: That envelope was supposed to disappear."></textarea></label>
       <p id="drama-progress" class="hint" role="status">Select a Short drama project to begin.</p>
       <div class="actions wrap">
         <button type="button" id="drama-plan">1. Save cast &amp; dialogue</button>
         <button type="button" id="drama-motion">2. Generate next motion shot</button>
         <button type="button" id="drama-voices">3. Generate character voices</button>
         <button type="button" id="drama-render">4. Render captioned preview</button>
+        <button type="button" id="drama-imported-encode" class="secondary">Encode imported-character drama validation</button>
       </div>
+      <p class="hint">Imported-character drama validation uses Movie Studio artwork on the active short-drama project. It does not call paid motion or voice providers and does not lift Release STOP.</p>
       <p class="hint">Saving the plan is free. Motion and voice generation use the configured providers and may consume credits. A failed motion request stays failed. The rendered video is a preview for review before publishing.</p>
     </section>    <section data-workspaces="commercial" class="card path-card" aria-label="Second commercial path">
       <p class="path-kicker">Second commercial · 15 / 30 / 60 seconds</p>
@@ -312,7 +443,9 @@
         <button type="button" id="build-walking-commercial-15s" class="secondary">Build 15s preview</button>
         <button type="button" id="build-walking-commercial-30s" class="btn-primary">Build 30s presenter preview</button>
         <button type="button" id="build-walking-commercial-60s" class="secondary">Build 60s preview</button>
+        <button type="button" id="commercial-imported-encode" class="secondary">Encode imported-character commercial validation</button>
       </div>
+      <p class="hint">Imported-character commercial validation uses Movie Studio artwork on the active project. It does not replace the presenter preview and does not lift Release STOP.</p>
       <p id="owner-preview-status" class="hint" role="status" aria-live="polite"></p>
       <details class="studio-details">
         <summary>Optional · 5s preview &amp; montage fallback</summary>
@@ -620,7 +753,8 @@
 
   <script src="/static/ux/sessionManager.js"></script>
   <script src="/static/nova-creative/auth-session-guard.js"></script>
-  <script src="/static/nova-creative/creative.js?v=workspace-20261228"></script>
+  <script src="/static/nova-creative/creative.js?v=workspace-private-movie-20261228"></script>
+  <script src="/static/nova-creative/movie-studio.js?v=line-voices-review-20261229"></script>
 </body>
 </html>
 

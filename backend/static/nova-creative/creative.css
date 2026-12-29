@@ -496,3 +496,94 @@ body {background:var(--bg); font-family: "Segoe UI", system-ui, sans-serif;}
 .scene-fields legend {color:var(--accent);font-weight:650;padding:0 .3rem;}
 .scene-fields label {font-size:.85rem;}
 @media(max-width:650px){.scene-fields {grid-template-columns:1fr}}
+
+.movie-library,
+.movie-assign-list,
+.movie-scene-board,
+.movie-missing {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0.75rem 0 1rem;
+}
+
+.movie-library-card,
+.movie-scene-card,
+.movie-dialogue-row,
+.movie-missing-item {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.85rem;
+  background: #fff;
+}
+
+.movie-library-card img {
+  display: block;
+  width: 100%;
+  max-width: 180px;
+  border-radius: 8px;
+  margin-top: 0.5rem;
+}
+
+.movie-library-actions,
+.movie-library-edit,
+.movie-library-replace,
+.movie-library-remove {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.65rem;
+}
+
+.movie-library-actions {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.movie-library-edit[hidden],
+.movie-library-remove[hidden],
+.movie-character-usage-ack[hidden] {
+  display: none !important;
+}
+
+.movie-removed-card {
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  padding: 0.85rem;
+  background: #fff;
+}
+
+.movie-scene-card h4,
+.movie-library-card h4 {
+  margin: 0 0 0.4rem;
+}
+
+.movie-missing-item strong {
+  color: #8a2b12;
+}
+
+.movie-scene-card .grid {
+  margin-top: 0.5rem;
+}
+
+#movie-frame-preview {
+  display: block;
+  width: 100%;
+  max-width: 960px;
+  margin: 0.75rem 0;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+}
+
+#movie-frame-preview[hidden] {
+  display: none;
+}
+
+#movie-validation-video {
+  display: block;
+  width: 100%;
+  max-width: 960px;
+  margin: 0.75rem 0;
+}
+
+#movie-validation-video[hidden] {
+  display: none;
+}
