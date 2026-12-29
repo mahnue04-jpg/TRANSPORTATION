@@ -111,7 +111,9 @@ def resource_budget(character_count: int = 0, available_mb: float | None = None)
     bytes_per_character = {"full": 900_000, "medium": 280_000, "crowd": 48_000}[detail]
     usable = max(0.0, memory - 384.0)
     safe = int((usable * 1024.0 * 1024.0) / bytes_per_character) if bytes_per_character else 0
-    safe = max(1, min(ARCHITECTURAL_CHARACTER_CEILING, safe))
+    # Low memory must not split a small cast: a speaker has to share the frame with the others,
+    # and a dozen prepared sprites need only about 10 MB.
+    safe = max(CAPACITY_TIERS[0], min(ARCHITECTURAL_CHARACTER_CEILING, safe))
     return {
         "available_memory_mb": round(memory, 1),
         "detail": detail,

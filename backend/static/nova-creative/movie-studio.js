@@ -438,14 +438,17 @@
         showBanner("Authorize the voice file before importing it.", false);
         return;
       }
-      await importFile("/movie-studio/voices", fileOf("movie-voice-file"), {
+      var importedLine = ($("movie-voice-line") && $("movie-voice-line").value) || "";
+      var importedVoice = await importFile("/movie-studio/voices", fileOf("movie-voice-file"), {
         name: ($("movie-voice-name") && $("movie-voice-name").value) || "",
-        dialogue_line: ($("movie-voice-line") && $("movie-voice-line").value) || "0",
+        dialogue_line: importedLine || "0",
         duration_seconds: ($("movie-voice-duration") && $("movie-voice-duration").value) || "0",
         offscreen: $("movie-voice-offscreen") && $("movie-voice-offscreen").checked ? "true" : "false",
         authorized: "true"
       });
-      var importedLine = $("movie-voice-line") && $("movie-voice-line").value;
+      if (!importedVoice || importedVoice.stale) return;
+      // Left filled in, these would send the next default voice to this line instead.
+      ["movie-voice-line", "movie-voice-duration", "movie-voice-file"].forEach(function (id) { if ($(id)) $(id).value = ""; });
       if ($("movie-voice-offscreen")) $("movie-voice-offscreen").checked = false;
       showBanner(importedLine ? "Recording imported for dialogue line " + importedLine + "." : "Voice imported for the named Character Library entry.", true);
     } catch (err) { showBanner(err.message || "Voice import failed.", false); }

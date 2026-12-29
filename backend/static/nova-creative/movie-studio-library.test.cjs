@@ -51,3 +51,18 @@ test('replacing an image warns only when a selected pose belonged to the old ima
   assert.equal(ctx.poseNeedsReselection(state({ source_crop: {}, source_image_asset_id: 'new' }), 'c'), false);
   assert.equal(ctx.poseNeedsReselection(state({ parts: [] }), 'c'), false);
 });
+
+test('a line recording import clears its line so the next default voice cannot replace it', async () => {
+  const start = source.indexOf('  bind("movie-import-voice"');
+  const fields = { 'movie-voice-authorized': { checked: true }, 'movie-voice-name': { value: 'A' }, 'movie-voice-line': { value: '3' }, 'movie-voice-duration': { value: '2' }, 'movie-voice-file': { value: 'a.wav' }, 'movie-voice-offscreen': { checked: true } };
+  let click; let result = {}; const sent = []; const banners = [];
+  const ctx = vm.createContext({ $: (id) => fields[id], bind: (id, fn) => { click = fn; }, fileOf: () => ({}), showBanner: (text) => banners.push(text), importFile: async (path, file, extra) => { sent.push(extra.dialogue_line); return result; } });
+  vm.runInContext(source.slice(start, source.indexOf('  bind("movie-import-sfx"')), ctx);
+  await click();
+  assert.match(banners[0], /dialogue line 3/);
+  assert.deepEqual(['line', 'duration', 'file'].map((name) => fields['movie-voice-' + name].value), ['', '', '']);
+  result = undefined;
+  await click();
+  assert.deepEqual(sent, ['3', '0']);
+  assert.equal(banners.length, 1, 'no success message when nothing was imported');
+});

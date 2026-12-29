@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import array
 import math
+import subprocess
 import tempfile
 import unittest
 import wave
@@ -224,6 +225,7 @@ class ValidationCorrections(unittest.TestCase):
 
 from app.core.nova.creative_studio.movie_dialogue import line_binding, prepare_dialogue_validation
 from app.core.nova.creative_studio.movie_studio import MovieStudioError
+from app.core.nova.creative_studio.soundtrack import _ffmpeg
 
 class MovieDialogueLinesTests(unittest.TestCase):
     def setUp(self):
@@ -287,6 +289,95 @@ class MovieDialogueLinesTests(unittest.TestCase):
         with self.assertRaises(MovieRenderError) as caught:
             prepare_dialogue_validation(self.package, self.plan, Path)
         self.assertEqual(caught.exception.code, "DIALOGUE_SPEAKER_REQUIRED")
+
+    def small(self, lines, scenes=1, cast=None, **scene):
+        """Record lines of (speaker, seconds[, scene]) in a new project."""
+        cast = cast or self.cast
+        ids = {row["name"]: row["id"] for row in cast}
+        self.package.update(characters=[{"id": row["id"], "name": row["name"]} for row in cast], voices=[])
+        self.package["dialogue"] = [
+            {"line": f"line {n}", "character": who, "scene": (rest or [1])[0], "character_id": ids[who]}
+            for n, (who, _, *rest) in enumerate(lines, 1)]
+        for n, (who, seconds, *_) in enumerate(lines, 1):
+            self.package["voices"].append({"id": f"v{n}", "url": str(self.root / "1.wav"),
+                                           "line_binding": line_binding(self.package, n, who, seconds, False)})
+        self.plan = {"scenes": [{"index": i, "cast": cast, "speaker_id": cast[0]["id"], "duration_seconds": 1, **scene}
+                                for i in range(1, scenes + 1)]}
+        return self.package, self.plan
+
+    def refused(self, code, *args):
+        with self.assertRaises((MovieRenderError, MovieStudioError)) as caught:
+            prepare_dialogue_validation(*args, Path)
+        self.assertEqual(caught.exception.code, code)
+        return str(caught.exception)
+
+    def test_scene_audio_continues_across_its_lines(self):
+        def tone(name, seconds, hertz, start, end):
+            with wave.open(str(self.root / name), "wb") as w:
+                w.setnchannels(1); w.setsampwidth(2); w.setframerate(24000)
+                w.writeframes(array.array("h", (
+                    int(20000 * math.sin(2 * math.pi * hertz * n / 24000)) if start <= n / 24000 < end else 0
+                    for n in range(int(seconds * 24000)))).tobytes())
+            return str(self.root / name)
+        package, plan = self.small(
+            [("A", 1), ("A", 1)], transition="cut",
+            soundtrack_id="m", soundtrack_path=tone("bed.wav", 2, 1000, 1.5, 2),
+            sfx_id="s", sfx_path=tone("fx.wav", 0.4, 3000, 0, 0.4))
+        output = self.root / "audio.mp4"
+        encode_imported_movie(prepare_dialogue_validation(package, plan, Path), output, width=160, height=90, max_seconds=90)
+        decoded = self.root / "out.wav"
+        subprocess.run([_ffmpeg(), "-y", "-i", str(output), "-ac", "1", "-ar", "24000", str(decoded)], check=True, capture_output=True)
+        with wave.open(str(decoded)) as handle:
+            samples = array.array("h", handle.readframes(handle.getnframes()))
+
+        def level(hertz, start, end):
+            part = samples[int(start * 24000):int(end * 24000)]
+            real = sum(v * math.cos(2 * math.pi * hertz * n / 24000) for n, v in enumerate(part))
+            imaginary = sum(v * math.sin(2 * math.pi * hertz * n / 24000) for n, v in enumerate(part))
+            return math.hypot(real, imaginary) / len(part)
+        self.assertGreater(level(3000, 0.05, 0.35), 20 * level(3000, 1.05, 1.35))
+        self.assertGreater(level(1000, 1.6, 1.95), 20 * level(1000, 0.6, 0.95))
+
+    def test_ninety_second_limit_counts_whole_frames(self):
+        exact = prepare_dialogue_validation(*self.small([("A", 5)] * 18), Path)
+        self.assertEqual(len(exact["scenes"]), 18)
+        # 90.0 seconds as typed, but every line rounds up to the next frame.
+        self.refused("DIALOGUE_LIMIT", *self.small([("A", 4.99), ("A", 5.01)] * 9))
+
+    def test_storyboard_dialogue_can_use_the_scene_voice(self):
+        package, plan = self.small([("A", 1)], scenes=2)
+        plan["scenes"][1].update(dialogue="Storyboard only.", dialogue_path="")
+        self.assertIn("Scene 2", self.refused("DIALOGUE_AUDIO_REQUIRED", package, plan))
+        plan["scenes"][1]["dialogue_path"] = str(self.root / "1.wav")
+        self.assertEqual(len(prepare_dialogue_validation(package, plan, Path)["scenes"]), 2)
+
+    def test_recording_uses_the_assigned_characters_name(self):
+        package, _ = self.small([("A", 1)])
+        package["dialogue"][0]["character"] = "Narrator"
+        self.assertEqual(line_binding(package, 1, "A", 1, False)["character"], "Narrator")
+        with self.assertRaises(MovieStudioError):
+            line_binding(package, 1, "Narrator", 1, False)
+
+    def test_lines_out_of_storyboard_order_are_refused_before_recording(self):
+        with self.assertRaises(MovieStudioError) as caught:
+            self.small([("A", 1, 2), ("A", 1, 1)], scenes=2)
+        self.assertEqual(caught.exception.code, "DIALOGUE_ORDER")
+        self.assertIn("Line 2 is in scene 1", str(caught.exception))
+
+    def test_short_lines_share_a_large_cast(self):
+        cast = [{**self.cast[0], "id": f"c{n}", "name": f"C{n}"} for n in range(7)]
+        budget = {"resource_budget": {"safe_character_count": 2}}  # the speaker plus one of six others
+        lines = prepare_dialogue_validation(*self.small([("C0", 0.25), ("C0", 0.25)], cast=cast, **budget), Path)["scenes"]
+        self.assertEqual([len(shot["segments"]) for shot in lines], [3, 3])
+        seen = [set().union(*shot["segments"]) for shot in lines]
+        self.assertEqual(seen[0] | seen[1], {row["id"] for row in cast})
+        self.assertTrue(all("c0" in group for shot in lines for group in shot["segments"]))
+        self.refused("SEGMENT_DURATION_REQUIRED", *self.small([("C0", 0.25)], cast=cast, **budget))
+
+    def test_low_memory_keeps_a_small_cast_together(self):
+        from app.core.nova.creative_studio.movie_capacity import resource_budget
+        for memory in (128, 384):
+            self.assertGreaterEqual(resource_budget(3, memory)["safe_character_count"], 12)
 
     def test_legacy_scene_limit_is_unchanged(self):
         self.assertIs(prepare_dialogue_validation({"voices":[]}, self.plan, Path), self.plan)

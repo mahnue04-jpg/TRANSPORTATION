@@ -99,8 +99,9 @@ def _silent_wav(path: Path, seconds: float) -> Path:
     return path
 
 
-def _fit_wav(source: Path, dest: Path, seconds: float) -> Path:
+def _fit_wav(source: Path, dest: Path, seconds: float, start: float = 0.0) -> Path:
     """Normalize scene audio to mono 24 kHz and the rendered scene duration."""
+    length = max(seconds, 1.0 / 24000)
     fitted = subprocess.run(
         [
             _ffmpeg(),
@@ -114,7 +115,7 @@ def _fit_wav(source: Path, dest: Path, seconds: float) -> Path:
             "-c:a",
             "pcm_s16le",
             "-af",
-            f"apad,atrim=0:{max(seconds, 1.0 / 24000):.6f}",
+            f"apad,atrim={start:.6f}:{start + length:.6f},asetpts=PTS-STARTPTS",
             str(dest),
         ],
         check=False,
@@ -127,7 +128,8 @@ def _fit_wav(source: Path, dest: Path, seconds: float) -> Path:
     return dest
 
 
-def _scene_audio(scene: dict[str, Any], work: Path, seconds: float) -> Path:
+def _scene_audio(scene: dict[str, Any], work: Path, seconds: float, start: float = 0.0) -> Path:
+    """Mix one shot. start is how far into its storyboard scene the shot begins."""
     raw = work / f"scene-{scene.get('index') or 0}-raw.wav"
     output = work / f"scene-{scene.get('index') or 0}.wav"
     dialogue = Path(str(scene.get("dialogue_path") or ""))
@@ -141,8 +143,8 @@ def _scene_audio(scene: dict[str, Any], work: Path, seconds: float) -> Path:
     # Normalize and pad each stem before mixing so an utterance's shorter
     # duration cannot truncate a later scene sound effect.
     dialogue_wav = _fit_wav(dialogue, work / f"voice-{scene.get('index') or 0}.wav", seconds) if dialogue.is_file() else None
-    soundtrack_path = _fit_wav(soundtrack, work / f"bed-{scene.get('index') or 0}.wav", seconds) if soundtrack.is_file() else None
-    sfx_path = _fit_wav(sfx, work / f"effect-{scene.get('index') or 0}.wav", seconds) if sfx.is_file() else None
+    soundtrack_path = _fit_wav(soundtrack, work / f"bed-{scene.get('index') or 0}.wav", seconds, start) if soundtrack.is_file() else None
+    sfx_path = _fit_wav(sfx, work / f"effect-{scene.get('index') or 0}.wav", seconds, start) if sfx.is_file() else None
     if dialogue_wav or soundtrack_path:
         mix_scene_audio(
             dialogue_wav=dialogue_wav,
@@ -196,6 +198,8 @@ def encode_imported_movie(
         previous_tail: Image.Image | None = None
         audio_parts: list[Path] = []
         encoded_seconds = 0.0
+        audio_scene: Any = None
+        scene_start = 0.0
         drawn = 0
         timed_dialogue_scenes = 0
         truncated = False
@@ -252,7 +256,11 @@ def encode_imported_movie(
             else:
                 visemes = ["rest"] * count
             # Validate and prepare audio before committing any rendered frames.
-            audio_part = _scene_audio(scene, work, seconds)
+            # Lines of one scene share its soundtrack and effect, so those continue instead of restarting.
+            source_scene = scene.get("source_scene")
+            if source_scene is None or source_scene != audio_scene:
+                audio_scene, scene_start = source_scene, encoded_seconds
+            audio_part = _scene_audio(scene, work, seconds, encoded_seconds - scene_start)
             drawn_ids: set[str] = set()
             transition = str(scene.get("transition") or "fade").strip().lower()
             fading = previous_tail is not None and transition in {"fade", "dissolve", "crossfade"}
