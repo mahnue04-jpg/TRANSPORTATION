@@ -210,7 +210,15 @@
     var dialogueRows = pack.dialogue || [];
     dialogue.innerHTML = dialogueRows.length ? dialogueRows.map(function (row, index) {
       var sceneLabel = Number(row.scene || 0) > 0 ? ("Scene " + row.scene) : "Scene not numbered";
-      return '<div class="movie-dialogue-row"><p><strong>' + escapeHtml(row.character || "Unassigned") + "</strong> · " + escapeHtml(sceneLabel) + "</p><p>" + escapeHtml(row.line || "") + '</p><label>Assign character<select data-dialogue-index="' + index + '">' + optionList(characters, row.character_id || "") + "</select></label></div>";
+      var lineVoice = (pack.voices || []).find(function (voice) {
+        var binding = voice.line_binding || {};
+        return binding.number === index + 1 && binding.line === row.line &&
+          binding.character === row.character && binding.scene === row.scene &&
+          (binding.character_id || "") === (row.character_id || "");
+      });
+      var clipLabel = lineVoice ? "Recording imported · " + lineVoice.line_binding.duration_seconds + "s" +
+        (lineVoice.line_binding.offscreen ? " · Off-screen (owner validation only)" : "") : "Line recording not imported";
+      return '<div class="movie-dialogue-row"><p><strong>'  + escapeHtml(String(index + 1) + ". " + (row.character || "Unassigned")) + "</strong> · " + escapeHtml(sceneLabel) + "</p><p>" + escapeHtml(row.line || "") + '</p><p class="hint">' + escapeHtml(clipLabel) + '</p><label>Assign character<select data-dialogue-index="' + index + '">' + optionList(characters, row.character_id || "") + "</select></label></div>";
     }).join("") : '<p class="hint">Import a script to assign dialogue to Character Library entries.</p>';
 
     var scenes = pack.scenes || [];
@@ -221,7 +229,7 @@
         return '<label class="consent-row"><input type="checkbox" data-scene-character="' + escapeHtml(row.id || "") + '"' + checked + " /> " + escapeHtml(row.name || "") + "</label>";
       }).join("") || '<p class="hint">Import Character Library images before assigning this scene.</p>';
       var planned = (scene.characters || []).filter(Boolean).join(", ") || scene.character || "No characters named yet";
-      return '<article class="movie-scene-card" data-scene-index="' + escapeHtml(String(scene.index || "")) + '"><h4>Scene ' + escapeHtml(String(scene.index || "")) + " · " + escapeHtml(scene.heading || "") + "</h4><p class=\"hint\">" + escapeHtml(scene.description || "") + "</p><p>Scene cast: " + escapeHtml(planned) + "</p><p>" + escapeHtml(scene.dialogue || "No dialogue assigned yet.") + '</p><div class="movie-scene-cast">' + checks + '</div><div class="grid"><label>Speaker<select data-scene-field="speaker_id">' + optionList(characters, scene.speaker_id || (scene.assignment_locked ? "" : scene.character_id) || "") + '</select></label><label class="wide">Interaction<input data-scene-field="interaction" maxlength="240" value="' + escapeHtml(scene.interaction || "") + '" /></label><label>Environment<select data-scene-field="environment_id">' + optionList(pack.environments || [], scene.environment_id || "") + '</select></label><label>Movement<select data-scene-field="movement_id">' + optionList(pack.movements || [], scene.movement_id || "") + '</select></label><label>Voice<select data-scene-field="voice_id">' + optionList(pack.voices || [], scene.voice_id || "") + '</select></label><label>Soundtrack<select data-scene-field="soundtrack_id">' + optionList(pack.soundtracks || [], scene.soundtrack_id || "") + '</select></label><label>Sound effect<select data-scene-field="sfx_id">' + optionList(pack.sfx || [], scene.sfx_id || "") + "</select></label></div></article>";
+      return '<article class="movie-scene-card" data-scene-index="' + escapeHtml(String(scene.index || "")) + '"><h4>Scene ' + escapeHtml(String(scene.index || "")) + " · " + escapeHtml(scene.heading || "") + "</h4><p class=\"hint\">" + escapeHtml(scene.description || "") + "</p><p>Scene cast: " + escapeHtml(planned) + "</p><p>" + escapeHtml(scene.dialogue || "No dialogue assigned yet.") + '</p><div class="movie-scene-cast">' + checks + '</div><div class="grid"><label>Speaker<select data-scene-field="speaker_id">' + optionList(characters, scene.speaker_id || (scene.assignment_locked ? "" : scene.character_id) || "") + '</select></label><label class="wide">Interaction<input data-scene-field="interaction" maxlength="240" value="' + escapeHtml(scene.interaction || "") + '" /></label><label>Environment<select data-scene-field="environment_id">' + optionList(pack.environments || [], scene.environment_id || "") + '</select></label><label>Movement<select data-scene-field="movement_id">' + optionList(pack.movements || [], scene.movement_id || "") + '</select></label><label>Voice<select data-scene-field="voice_id">' + optionList((pack.voices || []).filter(function (voice) { return !voice.line_binding; }), scene.voice_id || "") + '</select></label><label>Soundtrack<select data-scene-field="soundtrack_id">' + optionList(pack.soundtracks || [], scene.soundtrack_id || "") + '</select></label><label>Sound effect<select data-scene-field="sfx_id">' + optionList(pack.sfx || [], scene.sfx_id || "") + "</select></label></div></article>";
     }).join("") : '<p class="hint">Import a storyboard to assign characters, environments, movements, voices, and soundtracks to each scene.</p>';
 
     var missingRows = (state && state.missing_assets) || pack.missing_assets || [];
@@ -432,9 +440,14 @@
       }
       await importFile("/movie-studio/voices", fileOf("movie-voice-file"), {
         name: ($("movie-voice-name") && $("movie-voice-name").value) || "",
+        dialogue_line: ($("movie-voice-line") && $("movie-voice-line").value) || "0",
+        duration_seconds: ($("movie-voice-duration") && $("movie-voice-duration").value) || "0",
+        offscreen: $("movie-voice-offscreen") && $("movie-voice-offscreen").checked ? "true" : "false",
         authorized: "true"
       });
-      showBanner("Voice imported for the named Character Library entry.", true);
+      var importedLine = $("movie-voice-line") && $("movie-voice-line").value;
+      if ($("movie-voice-offscreen")) $("movie-voice-offscreen").checked = false;
+      showBanner(importedLine ? "Recording imported for dialogue line " + importedLine + "." : "Voice imported for the named Character Library entry.", true);
     } catch (err) { showBanner(err.message || "Voice import failed.", false); }
   });
   bind("movie-import-sfx", async function () {

@@ -3192,6 +3192,9 @@ async def import_movie_voice(
     file: UploadFile = File(...),
     name: str = Form(...),
     authorized: str = Form("false"),
+    dialogue_line: int = Form(0),
+    duration_seconds: float = Form(0),
+    offscreen: str = Form("false"),
     user: UserContext = Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
@@ -3205,6 +3208,9 @@ async def import_movie_voice(
             data=payload,
             filename=file.filename or "voice.wav",
             name=name,
+            dialogue_line=dialogue_line,
+            duration_seconds=duration_seconds,
+            offscreen=_authorized_flag(offscreen),
             kind="voice",
             authorized=_authorized_flag(authorized),
         )

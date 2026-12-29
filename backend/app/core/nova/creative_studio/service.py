@@ -7161,6 +7161,9 @@ class CreativeStudioService(ShortDramaMixin):
         name: str,
         kind: str,
         authorized: bool,
+        dialogue_line: int = 0,
+        duration_seconds: float = 0,
+        offscreen: bool = False,
     ) -> dict[str, Any]:
         from app.core.nova.creative_studio.movie_studio import AUDIO_FORMATS, MAX_AUDIO_BYTES, clean_name, find_named
 
@@ -7177,7 +7180,17 @@ class CreativeStudioService(ShortDramaMixin):
         except Exception as exc:
             self._movie_studio_error(exc)
             raise
-        if kind == "voice":
+        binding = None
+        if dialogue_line:
+            if kind != "voice":
+                raise CreativeStudioError("INVALID_INPUT", "Only voice imports can target a dialogue line.", http_status=422)
+            from app.core.nova.creative_studio.movie_dialogue import line_binding
+            try:
+                binding = line_binding(self._movie_package(owner_id, project_id), dialogue_line, item_name, duration_seconds, offscreen)
+            except Exception as exc:
+                self._movie_studio_error(exc)
+                raise
+        if kind == "voice" and binding is None:
             package = self._movie_package(owner_id, project_id)
             if find_named(list(package.get("characters") or []), item_name) is None:
                 raise CreativeStudioError(
@@ -7208,14 +7221,18 @@ class CreativeStudioService(ShortDramaMixin):
         package = self._movie_package(owner_id, project_id)
         collection_key = "voices" if kind == "voice" else "sfx" if kind == "sfx" else "soundtracks"
         rows = list(package.get(collection_key) or [])
-        existing = find_named(rows, item_name)
+        existing = (next((v for v in rows if (v.get("line_binding") or {}).get("number") == dialogue_line), None)
+                    if binding is not None else find_named([v for v in rows if not v.get("line_binding")], item_name))
         row = existing or {"id": new_id("mvoi" if kind == "voice" else "msfx" if kind == "sfx" else "mtrk"), "name": item_name}
+        if binding is not None:
+            row["line_binding"] = binding
+            row["name"] = f"{item_name} · line {dialogue_line}"
         row["asset_id"] = asset.id
         row["url"] = url
         if existing is None:
             rows.append(row)
         package[collection_key] = rows
-        if kind == "voice":
+        if kind == "voice" and binding is None:
             characters = list(package.get("characters") or [])
             character = find_named(characters, item_name)
             if character is not None:
@@ -7470,7 +7487,12 @@ class CreativeStudioService(ShortDramaMixin):
         filename = f"{new_id('val')}.mp4"
         output = root / filename
         try:
-            encoded = encode_imported_movie(plan, output)
+            from app.core.nova.creative_studio.movie_dialogue import prepare_dialogue_validation
+            owned_urls = {str(row.url) for row in self.store.list_assets(project_id, owner_id) if row.url}
+            def resolve_owned_voice(url):
+                return _resolve_creative_media_url(url, allow_private_movie=True) if url in owned_urls else None
+            plan = prepare_dialogue_validation(self._movie_package(owner_id, project_id), plan, resolve_owned_voice)
+            encoded = encode_imported_movie(plan, output, max_seconds=90 if plan.get("full_dialogue_validation") else 24)
         except MovieRenderError as exc:
             raise CreativeStudioError(exc.code, exc.message, http_status=422) from exc
         asset = self._save_text_asset(

@@ -175,7 +175,8 @@ def encode_imported_movie(
         raise MovieRenderError("PRESET_REFUSED", "Movie Studio encodes imported Character Library assets only.")
     if fps <= 0 or not math.isfinite(max_seconds) or max_seconds <= 0:
         raise MovieRenderError("DURATION_INVALID", "Validation duration and frame rate must be positive.")
-    frame_limit = int(math.floor(min(max_seconds, 24.0) * fps + 1e-9))
+    full_dialogue = plan.get("full_dialogue_validation") is True
+    frame_limit = int(math.floor(min(max_seconds, 90.0 if full_dialogue else 24.0) * fps + 1e-9))
     if frame_limit < 1:
         raise MovieRenderError("DURATION_INVALID", "Validation duration is shorter than one video frame.")
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -227,9 +228,10 @@ def encode_imported_movie(
                     raise MovieRenderError("DIALOGUE_VOICE_MISMATCH", "The voice recording belongs to a different Character Library entry.")
                 if not voice.is_file():
                     raise MovieRenderError("DIALOGUE_AUDIO_REQUIRED", "Assign an actual dialogue recording to every speaking scene before validation.")
-                if not speaker or not any(str(row.get("id") or "") == speaker for row in scene.get("cast") or []):
+                offscreen = full_dialogue and scene.get("offscreen_dialogue") is True and not speaker and not declared_speakers
+                if not offscreen and (not speaker or not any(str(row.get("id") or "") == speaker for row in scene.get("cast") or [])):
                     raise MovieRenderError("DIALOGUE_SPEAKER_REQUIRED", "Assign the dialogue recording to its speaker in the scene.")
-                if segments and len(segments) > 1 and any(speaker not in segment for segment in segments):
+                if not offscreen and segments and len(segments) > 1 and any(speaker not in segment for segment in segments):
                     raise MovieRenderError("DIALOGUE_SEGMENT_REQUIRED", "A speaking character must remain visible throughout the timed dialogue scene.")
                 try:
                     visemes = voice_activity_visemes(voice, work, frames=count, fps=fps)
@@ -281,6 +283,8 @@ def encode_imported_movie(
             audio_parts.append(audio_part)
             encoded_seconds += len(scene_frames) / float(fps)
 
+        if full_dialogue and (truncated or len(audio_parts) != len(scenes)):
+            raise MovieRenderError("DIALOGUE_LIMIT", "Full dialogue validation did not fit; no partial movie was saved.")
         if frame_index <= 0:
             raise MovieRenderError("ENCODE_FAILED", "No imported frames were rendered.")
         audio = work / "mix.wav"

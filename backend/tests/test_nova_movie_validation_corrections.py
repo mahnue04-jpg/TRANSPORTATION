@@ -200,5 +200,77 @@ class ValidationCorrections(unittest.TestCase):
         self.assertGreater(red_x(last) - red_x(first), 40)
 
 
+
+from app.core.nova.creative_studio.movie_dialogue import line_binding, prepare_dialogue_validation
+from app.core.nova.creative_studio.movie_studio import MovieStudioError
+
+class MovieDialogueLinesTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        art = self.root / "actor.png"
+        Image.new("RGBA", (64, 96), (200, 20, 20, 255)).save(art)
+        self.cast = [{"id": "a", "name": "A", "image_path": str(art), "relative_height": 1.0,
+                      "rig": {}, "role": "main", "source": "imported_character_library"}]
+        self.package = {"characters": [{"id":"a","name":"A"}], "voices": [], "dialogue": []}
+        self.plan = {"scenes": [{"index": i, "cast": self.cast, "speaker_id":"a",
+                                 "duration_seconds": 15, "environment_name": f"scene {i}"}
+                                for i in range(1, 7)]}
+        for number in range(1, 17):
+            offscreen = number in (4, 10, 16)
+            speaker = "Offscreen" if offscreen else "A"
+            row = {"line": f"line {number}", "character": speaker, "scene": min((number-1)//3+1, 6),
+                   "character_id": "" if offscreen else "a"}
+            self.package["dialogue"].append(row)
+            voice = self.root / f"{number}.wav"
+            with wave.open(str(voice), "wb") as w:
+                w.setnchannels(1); w.setsampwidth(2); w.setframerate(24000)
+                w.writeframes(array.array("h", (int(4000*math.sin(2*math.pi*220*n/24000))
+                                                 for n in range(9600))).tobytes())
+            binding=line_binding(self.package, number, speaker, 2, offscreen)
+            self.package["voices"].append({"id":f"v{number}", "url":str(voice), "line_binding":binding})
+        # 16 lines / 6 scene groups. Four repeated speakers retain individual clips.
+
+    def test_distinct_recordings_and_full_private_encode(self):
+        prepared = prepare_dialogue_validation(self.package, self.plan, Path)
+        self.assertEqual(len(self.plan["scenes"]), 6)
+        self.assertEqual(len(prepared["scenes"]), 16)
+        self.assertEqual([s["voice_id"] for s in prepared["scenes"]], [f"v{i}" for i in range(1,17)])
+        self.assertEqual(sum(s["offscreen_dialogue"] for s in prepared["scenes"]), 3)
+        self.assertEqual(prepared["scenes"][3]["speaker_id"], "")
+        result = encode_imported_movie(prepared, self.root/"validation.mp4", width=160, height=90, fps=6, max_seconds=90)
+        self.assertEqual(result["timed_dialogue_scenes"], 16)
+        self.assertEqual(result["duration_seconds"], 32)
+        self.assertFalse(result["truncated"])
+        self.assertTrue(result["release_stop"])
+        self.assertFalse(result["production_allowed"])
+        self.assertFalse(production_gate(self.package)["production_allowed"])
+
+    def test_missing_and_stale_line_fail_closed(self):
+        self.package["dialogue"][2]["line"] = "changed"
+        with self.assertRaises(MovieRenderError) as caught:
+            prepare_dialogue_validation(self.package, self.plan, Path)
+        self.assertEqual(caught.exception.code, "DIALOGUE_AUDIO_REQUIRED")
+
+    def test_offscreen_requires_explicit_consent_and_matching_speaker(self):
+        with self.assertRaises(MovieStudioError):
+            line_binding(self.package, 4, "A", 2, True)
+        with self.assertRaises(MovieStudioError):
+            line_binding(self.package, 4, "Offscreen", 2, False)
+        with self.assertRaises(MovieStudioError):
+            line_binding(self.package, 1, "A", 2, True)
+
+    def test_wrong_cast_rejected(self):
+        self.plan["scenes"][0]["cast"] = []
+        with self.assertRaises(MovieRenderError) as caught:
+            prepare_dialogue_validation(self.package, self.plan, Path)
+        self.assertEqual(caught.exception.code, "DIALOGUE_SPEAKER_REQUIRED")
+
+    def test_legacy_scene_limit_is_unchanged(self):
+        self.assertIs(prepare_dialogue_validation({"voices":[]}, self.plan, Path), self.plan)
+
+
 if __name__ == "__main__":
     unittest.main()
+
