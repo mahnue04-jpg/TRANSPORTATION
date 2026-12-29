@@ -66,3 +66,52 @@ test('a line recording import clears its line so the next default voice cannot r
   assert.deepEqual(sent, ['3', '0']);
   assert.equal(banners.length, 1, 'no success message when nothing was imported');
 });
+
+test('validation queue returns before render and polls the existing saved job', async () => {
+  const calls = [], banners = [], timers = [];
+  const button = {disabled:false};
+  let click, project = 'p';
+  const ctx = vm.createContext({
+    $: () => button, requireProject: () => project, activeProjectId: () => project,
+    token: () => 't', bind: (id, handler) => { click = handler; }, window: {},
+    playValidation: () => {}, setStatus: () => {}, showBanner: (text) => banners.push(text),
+    movieState: {package:{validation_asset_id:'old'}},
+    renderMovieStudio: state => { ctx.movieState = state; },
+    api: async (path, options) => { calls.push([path, options && options.method]); return options
+      ? {job:{status:'QUEUED',message:'queued'}}
+      : path.endsWith('/jobs') ? {job:{status:'GENERATED',result_asset_ids:['new']}}
+      : {package:{validation_asset_id:'new'}}; },
+    setTimeout: fn => { timers.push(fn); return timers.length; }, clearTimeout: () => {},
+  });
+  vm.runInContext(source.slice(source.indexOf('  var validationWatch = null;'), source.indexOf('  bind("movie-produce"')), ctx);
+  await click();
+  assert.equal(button.disabled, true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][1], 'POST');
+  assert.match(calls[0][0], /validation-encode\/jobs$/);
+  await ctx.pollValidation(ctx.validationWatch);
+  assert.equal(calls[1][1], undefined);
+  assert.equal(ctx.movieState.package.validation_asset_id, 'new');
+  assert.equal(button.disabled, false);
+  assert.match(banners.at(-1), /ready/);
+});
+
+test('reload resumes pending validation with GET and project switches ignore stale status', async () => {
+  let project = 'p', calls = 0, response;
+  const button = {disabled:false}, banners = [];
+  const ctx = vm.createContext({
+    $: () => button, activeProjectId: () => project, token: () => 't',
+    bind: () => {}, window: {}, playValidation: () => {}, setStatus: () => {},
+    showBanner: text => banners.push(text), movieState: {},
+    api: () => { calls++; return new Promise(resolve => {response = resolve;}); },
+    setTimeout: () => 1, clearTimeout: () => {}
+  });
+  vm.runInContext(source.slice(source.indexOf('  var validationWatch = null;'), source.indexOf('  bind("movie-produce"')), ctx);
+  ctx.resumeValidationJob('p');
+  assert.equal(calls, 1);
+  project = 'q'; ctx.stopValidationWatch();
+  response({job:{status:'RUNNING'}});
+  await Promise.resolve(); await Promise.resolve();
+  assert.equal(button.disabled, false);
+  assert.equal(banners.length, 0);
+});

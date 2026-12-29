@@ -313,6 +313,36 @@ class MovieDialogueLinesTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, code)
         return str(caught.exception)
 
+    def test_movie_pcm_preserves_active_bed_with_silent_sidechain_and_effect(self):
+        from app.core.nova.creative_studio.movie_render import mix_scene_audio
+        def stem(name, count, frequency, audible):
+            dest = self.root / name
+            with wave.open(str(dest), "wb") as handle:
+                handle.setnchannels(1)
+                handle.setsampwidth(2)
+                handle.setframerate(24000)
+                raw = array.array("h", (
+                    int(18000 * math.sin(2 * math.pi * frequency * i / 24000))
+                    if audible(i) else 0 for i in range(count)
+                ))
+                handle.writeframes(raw.tobytes())
+            return dest
+        voice = stem("quiet-voice.wav", 24000, 220, lambda i: i < 4800)
+        bed = stem("delayed-bed.wav", 24000, 1000, lambda i: i >= 12000)
+        effect = stem("silent-effect.wav", 24000, 3000, lambda i: False)
+        originals = [p.read_bytes() for p in (voice, bed, effect)]
+        output = self.root / "pcm-mix.wav"
+        result = mix_scene_audio(dialogue_wav=voice, soundtrack_path=bed,
+                                 sfx_path=effect, output_wav=output)
+        self.assertTrue(result["soundtrack_mixed"])
+        self.assertEqual(result["duration_seconds"], 1.0)
+        with wave.open(str(output), "rb") as handle:
+            samples = array.array("h", handle.readframes(handle.getnframes()))
+        self.assertGreater(max(map(abs, samples[:4800])), 10000)
+        self.assertGreater(max(map(abs, samples[18000:])), 2000)
+        self.assertLessEqual(max(map(abs, samples)), 31129)
+        self.assertEqual([p.read_bytes() for p in (voice, bed, effect)], originals)
+
     def test_scene_audio_continues_across_its_lines(self):
         def tone(name, seconds, hertz, start, end):
             with wave.open(str(self.root / name), "wb") as w:
@@ -397,6 +427,57 @@ class MovieDialogueLinesTests(unittest.TestCase):
     def test_legacy_scene_limit_is_unchanged(self):
         self.assertIs(prepare_dialogue_validation({"voices":[]}, self.plan, Path), self.plan)
 
+
+
+class ValidationJobQueueTests(unittest.TestCase):
+    """The HTTP queue does not hold a request open for the encoder."""
+
+    def test_queue_and_reload_deduplicate_without_running_encoder(self):
+        from types import SimpleNamespace
+        from fastapi import BackgroundTasks
+        from importlib import import_module
+        routes = import_module('app.core.nova.creative_studio.router')
+        job = SimpleNamespace(id="job-test", kind="movie_validation_encode", status="QUEUED",
+                              created_at="2026-12-29T00:00:00Z", result_asset_ids=[])
+        job.as_dict = lambda: {"id": job.id, "status": job.status}
+        service = mock.Mock()
+        service.store.list_jobs.return_value = []
+        service.movie_studio_render_plan.return_value = {"ready": True}
+        service._start_job.return_value = job
+        service._finish_job.return_value = job
+        user = SimpleNamespace(user_id="owner-test")
+        tasks = BackgroundTasks()
+        with mock.patch.object(routes, "get_service", return_value=service), mock.patch.object(routes, "_require_owner"), mock.patch.object(routes, "_movie_validation_workers", set()):
+            result = routes.queue_movie_validation("project-test", tasks, user, None)
+            self.assertEqual(result["job"]["status"], "QUEUED")
+            self.assertTrue(result["release_stop"])
+            self.assertFalse(result["production_allowed"])
+            self.assertEqual(len(tasks.tasks), 1)
+            service.validation_encode_movie_studio.assert_not_called()
+            service.store.list_jobs.return_value = [job]
+            again = routes.queue_movie_validation("project-test", tasks, user, None)
+            self.assertTrue(again["already_running"])
+            self.assertEqual(len(tasks.tasks), 1)
+            status = routes.movie_validation_job_status("project-test", user, None)
+            self.assertEqual(status["job"]["id"], job.id)
+            service._start_job.assert_called_once()
+            service.validation_encode_movie_studio.assert_not_called()
+
+    def test_stale_job_is_reported_without_automatically_restarting(self):
+        from types import SimpleNamespace
+        from importlib import import_module
+        routes = import_module('app.core.nova.creative_studio.router')
+        job = SimpleNamespace(id="stale-test", kind="movie_validation_encode", status="RUNNING",
+                              created_at="2026-12-29T00:00:00Z", result_asset_ids=[])
+        service = mock.Mock()
+        service.store.list_jobs.return_value = [job]
+        service._studio_job_is_stale.return_value = True
+        failed = SimpleNamespace(status="ERROR")
+        service._finish_job.return_value = failed
+        with mock.patch.object(routes, "_movie_validation_workers", set()):
+            self.assertIs(routes._latest_movie_validation_job(service, "owner-test", "project-test"), failed)
+        service._start_job.assert_not_called()
+        service.validation_encode_movie_studio.assert_not_called()
 
 if __name__ == "__main__":
     unittest.main()

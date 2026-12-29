@@ -3339,6 +3339,121 @@ def save_movie_studio(
         raise
 
 
+# Owner-validation jobs use existing owner-scoped job storage and a bounded local
+# worker; no paid provider, new service, or production gate is involved.
+_MOVIE_VALIDATION_KIND = "movie_validation_encode"
+_movie_validation_lock = threading.Lock()
+_movie_validation_workers: set[str] = set()
+_movie_validation_capacity = threading.Semaphore(1)
+
+
+def _latest_movie_validation_job(service, owner_id: str, project_id: str):
+    service._project_or_404(owner_id, project_id)
+    rows = [row for row in service.store.list_jobs(project_id, owner_id)
+            if row.kind == _MOVIE_VALIDATION_KIND]
+    job = max(rows, key=lambda row: (row.created_at, row.id), default=None)
+    if job and job.status in {"QUEUED", "RUNNING"} and job.id not in _movie_validation_workers:
+        if service._studio_job_is_stale(job):
+            job = service._finish_job(
+                job, status="ERROR",
+                message="Owner validation was interrupted. Reload your saved movie or explicitly start a new encode.",
+                asset_ids=list(job.result_asset_ids or []),
+            )
+    return job
+
+
+def _run_movie_validation_background(owner_id: str, project_id: str, job_id: str) -> None:
+    stop = threading.Event()
+    heartbeat = threading.Thread(
+        target=_heartbeat_presenter_job, args=(owner_id, project_id, job_id, stop), daemon=True,
+    )
+    db = None
+    try:
+        heartbeat.start()
+        with _movie_validation_capacity:
+            db = SessionLocal()
+            service = get_service(db)
+            job = next((row for row in service.store.list_jobs(project_id, owner_id)
+                        if row.id == job_id and row.kind == _MOVIE_VALIDATION_KIND), None)
+            if not job or job.status not in {"QUEUED", "RUNNING"}:
+                return
+            service._finish_job(job, status="RUNNING", message="Encoding private owner validation MP4.", asset_ids=[])
+            state = service.validation_encode_movie_studio(owner_id, project_id)
+            asset_id = str((state.get("validation_encode") or {}).get("asset_id") or "")
+            if not asset_id:
+                raise RuntimeError("Validation result did not include an asset")
+            service._finish_job(
+                job, status="GENERATED",
+                message="Owner validation MP4 ready. Release STOP stays active.",
+                asset_ids=[asset_id], provider="nova_imported_character_engine",
+            )
+    except Exception as exc:
+        logger.exception("Owner validation job failed: job=%s", job_id)
+        if db is not None:
+            db.rollback()
+        failure_db = SessionLocal()
+        try:
+            service = get_service(failure_db)
+            job = next((row for row in service.store.list_jobs(project_id, owner_id)
+                        if row.id == job_id and row.kind == _MOVIE_VALIDATION_KIND), None)
+            if job and job.status in {"QUEUED", "RUNNING"}:
+                message = exc.message if isinstance(exc, CreativeStudioError) else "Owner validation failed. Saved project and prior MP4 are preserved."
+                service._finish_job(job, status="ERROR", message=message, asset_ids=[])
+        finally:
+            failure_db.close()
+    finally:
+        stop.set()
+        if db is not None:
+            db.close()
+        with _movie_validation_lock:
+            _movie_validation_workers.discard(job_id)
+
+
+@router.get("/projects/{project_id}/movie-studio/validation-encode/jobs")
+def movie_validation_job_status(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Read saved status; never launch work from a GET."""
+    _require_owner(user)
+    try:
+        service = get_service(db)
+        with _movie_validation_lock:
+            job = _latest_movie_validation_job(service, user.user_id, project_id)
+        return {"job": job.as_dict() if job else None, "release_stop": True, "production_allowed": False}
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/validation-encode/jobs", status_code=202)
+def queue_movie_validation(
+    project_id: str,
+    background_tasks: BackgroundTasks,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Persist the job before responding; render outside the HTTP request."""
+    _require_owner(user)
+    try:
+        service = get_service(db)
+        with _movie_validation_lock:
+            job = _latest_movie_validation_job(service, user.user_id, project_id)
+            if job and job.status in {"QUEUED", "RUNNING"}:
+                return {"job": job.as_dict(), "already_running": True, "release_stop": True, "production_allowed": False}
+            if not service.movie_studio_render_plan(user.user_id, project_id).get("ready"):
+                raise CreativeStudioError("ASSETS_REQUIRED", "Import Character Library artwork and assign each scene before the owner validation encode.", http_status=422)
+            job = service._start_job(user.user_id, project_id, _MOVIE_VALIDATION_KIND)
+            job = service._finish_job(job, status="QUEUED", message="Private owner validation queued.", asset_ids=[])
+            _movie_validation_workers.add(job.id)
+            background_tasks.add_task(_run_movie_validation_background, user.user_id, project_id, job.id)
+        return {"job": job.as_dict(), "already_running": False, "release_stop": True, "production_allowed": False}
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
 @router.post("/projects/{project_id}/movie-studio/validation-encode")
 def validation_encode_movie_studio(
     project_id: str,
