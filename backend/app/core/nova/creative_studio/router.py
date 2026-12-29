@@ -3378,7 +3378,7 @@ def _run_movie_validation_background(owner_id: str, project_id: str, job_id: str
             if not job or job.status not in {"QUEUED", "RUNNING"}:
                 return
             service._finish_job(job, status="RUNNING", message="Encoding private owner validation MP4.", asset_ids=[])
-            state = service.validation_encode_movie_studio(owner_id, project_id)
+            state = service.validation_encode_movie_studio(owner_id, project_id, allow_long_form=True)
             asset_id = str((state.get("validation_encode") or {}).get("asset_id") or "")
             if not asset_id:
                 raise RuntimeError("Validation result did not include an asset")
@@ -3579,4 +3579,5 @@ def export_project(
         raise
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
 

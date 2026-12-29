@@ -16,6 +16,8 @@ from app.core.nova.creative_studio.movie_render import MovieRenderError, _segmen
 
 MAX_DIALOGUE_VALIDATION_SECONDS = 90.0
 MAX_DIALOGUE_VALIDATION_LINES = 24
+MAX_LONG_FORM_SECONDS = 1800.0
+MAX_LONG_FORM_LINES = 500
 
 
 def check_line_order(rows: list[dict[str, Any]]) -> None:
@@ -82,14 +84,15 @@ def _segments_that_fit(segments: list[list[str]], frames: int, shown: set[str]) 
 
 
 def prepare_dialogue_validation(package: dict[str, Any], plan: dict[str, Any],
-                                resolve_path) -> dict[str, Any]:
+                                resolve_path, *, long_form: bool = False) -> dict[str, Any]:
     """Expand only the validation render, never overwrite the saved storyboard."""
     rows = package.get("dialogue") or []
     voices = {str(v.get("id") or ""): v for v in package.get("voices") or []}
     if not any(v.get("line_binding") for v in voices.values()):
         return plan  # preserve legacy behavior
-    if not rows or len(rows) > MAX_DIALOGUE_VALIDATION_LINES:
-        raise MovieRenderError("DIALOGUE_LIMIT", "Line validation supports at most 24 dialogue lines.")
+    line_limit = MAX_LONG_FORM_LINES if long_form else MAX_DIALOGUE_VALIDATION_LINES
+    if not rows or len(rows) > line_limit:
+        raise MovieRenderError("DIALOGUE_LIMIT", f"Line validation supports at most {line_limit} dialogue lines.")
     try:
         check_line_order(rows)
     except MovieStudioError as exc:
@@ -153,6 +156,8 @@ def prepare_dialogue_validation(package: dict[str, Any], plan: dict[str, Any],
         raise MovieRenderError("DIALOGUE_ORDER", "Dialogue lines must follow storyboard order.")
     # Count whole frames, as the encoder does, so a movie that cannot fit is refused before rendering.
     total = sum(_frames(float(s.get("duration_seconds") or 4)) for s in shots) / FPS
-    if total > MAX_DIALOGUE_VALIDATION_SECONDS:
-        raise MovieRenderError("DIALOGUE_LIMIT", f"Full owner validation is limited to 90 seconds. This movie needs {total:.2f}.")
+    limit = MAX_LONG_FORM_SECONDS if long_form else MAX_DIALOGUE_VALIDATION_SECONDS
+    if total > limit:
+        raise MovieRenderError("DIALOGUE_LIMIT", f"Full owner validation is limited to {limit:g} seconds. This movie needs {total:.2f}.")
     return {**plan, "scenes": shots, "full_dialogue_validation": True}
+
