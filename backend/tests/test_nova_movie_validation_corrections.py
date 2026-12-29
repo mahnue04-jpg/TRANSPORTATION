@@ -84,6 +84,27 @@ class ValidationCorrections(unittest.TestCase):
                 _source_sprite(bad)
             self.assertEqual(caught.exception.code, "SPRITE_SELECTION_INVALID")
 
+    def test_full_size_artwork_is_read_once_and_parts_keep_their_proportion(self):
+        from unittest import mock
+        from app.core.nova.creative_studio import movie_render
+        Image.new("RGB", (900, 1200), (250, 0, 0)).save(self.art)
+        part = self.work / "arm.png"
+        Image.new("RGBA", (300, 300), (0, 0, 250, 255)).save(part)
+        actor = {**self.cast[0], "rig": {"parts": [
+            {"name": "badge", "image_path": str(part), "resolved": True, "pivot_x": 0.5, "pivot_y": 0.5}]}}
+        movie_render.release_sprite_cache()
+        self.addCleanup(movie_render.release_sprite_cache)
+        opened = movie_render._open_rgba
+        with mock.patch.object(movie_render, "_open_rgba", side_effect=opened) as reads:
+            for index in range(5):
+                frame = render_imported_frame(
+                    {**self.scene, "cast": [actor], "camera": "static"}, width=320, height=180, frame_index=index)
+        self.assertEqual(reads.call_count, 2)
+        red = sum(r > 200 and b < 60 for r, g, b in frame.getdata())
+        blue = sum(b > 200 and r < 60 for r, g, b in frame.getdata())
+        # The part covers 300x300 of the 900x1200 artwork.
+        self.assertAlmostEqual(blue / (red + blue), 1 / 12, delta=0.02)
+
     def test_audio_clock_rests_in_silent_windows(self):
         voice = self.voice()
         shapes = voice_activity_visemes(voice, self.work, frames=12, fps=12)

@@ -20,7 +20,12 @@ from typing import Any
 
 from PIL import Image
 
-from app.core.nova.creative_studio.movie_render import MovieRenderError, mix_scene_audio, render_imported_frame
+from app.core.nova.creative_studio.movie_render import (
+    MovieRenderError,
+    mix_scene_audio,
+    release_sprite_cache,
+    render_imported_frame,
+)
 from app.core.nova.creative_studio.soundtrack import SoundtrackError, _ffmpeg
 
 FPS = 12
@@ -248,8 +253,11 @@ def encode_imported_movie(
                 visemes = ["rest"] * count
             # Validate and prepare audio before committing any rendered frames.
             audio_part = _scene_audio(scene, work, seconds)
-            scene_frames: list[Image.Image] = []
             drawn_ids: set[str] = set()
+            transition = str(scene.get("transition") or "fade").strip().lower()
+            fading = previous_tail is not None and transition in {"fade", "dissolve", "crossfade"}
+            fade = min(4, count) if fading else 0
+            fade_from = previous_tail
             for local in range(count):
                 segment_index = min(segment_count - 1, int(local * segment_count / count))
                 viseme = visemes[local]
@@ -264,24 +272,19 @@ def encode_imported_movie(
                     scene_progress=local / max(1, count - 1),
                     fps=fps,
                 )
-                scene_frames.append(frame)
+                if local < fade:
+                    frame = Image.blend(fade_from, frame, (local + 1) / float(fade + 1))
+                # Written as drawn: a long scene held in memory can exhaust a small server.
+                frame.save(frame_dir / f"frame-{frame_index + local:04d}.png", compress_level=1)
+                previous_tail = frame
                 if segments:
                     drawn_ids.update(str(value) for value in segments[segment_index])
                 else:
                     drawn_ids.update(str(row.get("id") or "") for row in scene.get("cast") or [])
             drawn = max(drawn, len([value for value in drawn_ids if value]))
-            transition = str(scene.get("transition") or "fade").strip().lower()
-            if previous_tail is not None and transition in {"fade", "dissolve", "crossfade"}:
-                fade = min(4, len(scene_frames))
-                for offset in range(fade):
-                    progress = (offset + 1) / float(fade + 1)
-                    scene_frames[offset] = Image.blend(previous_tail, scene_frames[offset], progress)
-            for frame in scene_frames:
-                frame.save(frame_dir / f"frame-{frame_index:04d}.png")
-                frame_index += 1
-            previous_tail = scene_frames[-1]
+            frame_index += count
             audio_parts.append(audio_part)
-            encoded_seconds += len(scene_frames) / float(fps)
+            encoded_seconds += count / float(fps)
 
         if full_dialogue and (truncated or len(audio_parts) != len(scenes)):
             raise MovieRenderError("DIALOGUE_LIMIT", "Full dialogue validation did not fit; no partial movie was saved.")
@@ -382,6 +385,7 @@ def encode_imported_movie(
     except subprocess.TimeoutExpired as exc:
         raise MovieRenderError("VALIDATION_TIMEOUT", "Local validation exceeded its processing time limit.") from exc
     finally:
+        release_sprite_cache()
         if staged is not None:
             staged.unlink(missing_ok=True)
         shutil.rmtree(work, ignore_errors=True)

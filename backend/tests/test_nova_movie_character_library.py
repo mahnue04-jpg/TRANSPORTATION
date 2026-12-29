@@ -404,6 +404,33 @@ def test_rejected_reimport_writes_no_file_or_asset(tmp_path, monkeypatch):
     assert before[0] and stored() == before
 
 
+def test_rename_keeps_line_recordings_and_a_restore_recovers_them(tmp_path, monkeypatch):
+    from app.core.nova.creative_studio.movie_dialogue import binding_matches
+
+    script = [{"character": name, "line": f"Line {name}.", "scene": 1} for name in ("A", "B")]
+    svc, owner, project_id, ids = _cast(tmp_path, monkeypatch, [SCENE], script)
+    for number, name in enumerate(("A", "B"), 1):
+        svc.import_movie_audio(
+            owner, project_id, data=_wav(), filename="v.wav", name=name, kind="voice", authorized=True,
+            dialogue_line=number, duration_seconds=1,
+        )
+
+    def recorded():
+        package = _package(svc, owner, project_id)
+        return [
+            [voice["name"] for voice in package["voices"] if binding_matches(row, voice["line_binding"], number)]
+            for number, row in enumerate(package["dialogue"], 1)
+        ]
+
+    assert recorded() == [["A · line 1"], ["B · line 2"]]
+    svc.update_movie_character(owner, project_id, ids["A"], name="Ada", role="main", clothing="", profile="")
+    assert recorded() == [["Ada · line 1"], ["B · line 2"]]
+    _remove(svc, owner, project_id, ids["A"])
+    assert recorded() == [[], ["B · line 2"]]
+    svc.restore_movie_character(owner, project_id, ids["A"])
+    assert recorded() == [["Ada · line 1"], ["B · line 2"]]
+
+
 def _wav() -> bytes:
     import wave
 

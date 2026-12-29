@@ -6864,8 +6864,16 @@ class CreativeStudioService(ShortDramaMixin):
                     new_name if names_match(str(value or ""), old_name) else value
                     for value in (scene.get("characters") or [])
                 ]
-            for row in package.get("dialogue") or []:
+            from app.core.nova.creative_studio.movie_dialogue import binding_matches
+
+            for number, row in enumerate(package.get("dialogue") or [], 1):
                 if str(row.get("character_id") or "") == character_id and names_match(str(row.get("character") or ""), old_name):
+                    # A line recording is bound to the speaker's name, so it has to follow the rename.
+                    for voice in package.get("voices") or []:
+                        binding = voice.get("line_binding")
+                        if isinstance(binding, dict) and binding_matches(row, binding, number):
+                            binding["character"] = new_name
+                            voice["name"] = f"{new_name} · line {number}"
                     row["character"] = new_name
             for collection in ("voices", "rigs"):
                 for row in package.get(collection) or []:

@@ -8,9 +8,11 @@ image-to-video and not photoreal lip sync.
 
 from __future__ import annotations
 
+import json
 import math
 import subprocess
 import wave
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable
 
@@ -311,6 +313,49 @@ def _source_sprite(character: dict[str, Any]) -> Image.Image:
     return sprite
 
 
+def _limit_height(image: Image.Image, scale: float) -> Image.Image:
+    if scale >= 1:
+        return image
+    size = (max(1, round(image.width * scale)), max(1, round(image.height * scale)))
+    return image.resize(size, Image.Resampling.LANCZOS)
+
+
+@lru_cache(maxsize=16)
+def _cached_sprite(path: str, modified: int, asset_id: str, name: str, selection: str, limit: int) -> tuple[Image.Image, float]:
+    sprite = _source_sprite({"image_path": path, "image_asset_id": asset_id, "name": name, "rig": json.loads(selection)})
+    scale = min(1.0, limit / sprite.height)
+    return _limit_height(sprite, scale), scale
+
+
+@lru_cache(maxsize=32)
+def _cached_part(path: str, modified: int, scale: float) -> Image.Image:
+    return _limit_height(_open_rgba(path), scale)
+
+
+def release_sprite_cache() -> None:
+    _cached_sprite.cache_clear()
+    _cached_part.cache_clear()
+
+
+def _working_sprite(character: dict[str, Any], frame_height: int) -> tuple[Image.Image, float]:
+    """Artwork near its drawn size, plus the scale applied. Callers must not modify the image.
+
+    Full-size artwork was decoded and rotated again for every frame, which made
+    longer validation movies impractical.
+    """
+    path = str(character["image_path"])
+    rig = character.get("rig") or {}
+    selection = {key: rig[key] for key in ("source_crop", "source_outline", "source_image_asset_id") if key in rig}
+    return _cached_sprite(
+        path,
+        Path(path).stat().st_mtime_ns,
+        str(character.get("image_asset_id") or ""),
+        str(character.get("name") or ""),
+        json.dumps(selection, sort_keys=True),
+        max(64, frame_height),
+    )
+
+
 def _fit_height(image: Image.Image, target_height: int) -> Image.Image:
     target_height = max(1, int(target_height))
     ratio = target_height / max(1, image.height)
@@ -375,7 +420,7 @@ def _rotate_around_pivot(piece: Image.Image, angle: float, pivot: tuple[int, int
     return canvas.rotate(angle, resample=Image.Resampling.BICUBIC, expand=False), (radius, radius)
 
 
-def _articulate(sprite: Image.Image, rig: dict[str, Any], *, gesture: str, phase: float, speaking: bool) -> Image.Image:
+def _articulate(sprite: Image.Image, rig: dict[str, Any], *, gesture: str, phase: float, speaking: bool, scale: float = 1.0) -> Image.Image:
     parts = rig.get("parts") if isinstance(rig.get("parts"), list) else []
     if parts:
         # Partial rigs add articulated parts without replacing the imported identity.
@@ -390,7 +435,7 @@ def _articulate(sprite: Image.Image, rig: dict[str, Any], *, gesture: str, phase
             path = str(part.get("image_path") or "")
             if not part.get("resolved") or not path or not Path(path).is_file():
                 continue
-            piece = _open_rgba(path)
+            piece = _cached_part(path, Path(path).stat().st_mtime_ns, scale)
             pivot_x = int(_number(part.get("pivot_x"), 0.5) * canvas.width)
             pivot_y = int(_number(part.get("pivot_y"), 0.5) * canvas.height)
             local_pivot = (
@@ -556,11 +601,11 @@ def render_imported_frame(
             phase = frame_index / 3.5 + index * 1.7
         if shared_dance:
             phase += (index % 4) * 0.18
-        sprite = _source_sprite(character)
+        sprite, sprite_scale = _working_sprite(character, height)
         articulate = detail == "full" or speaking or (detail == "medium" and role in {"main", "supporting", "dancer", "performer"})
         if articulate:
             motion = "wave" if shared_dance else actor_gesture
-            sprite = _articulate(sprite, character.get("rig") or {}, gesture=motion, phase=phase, speaking=speaking or shared_dance)
+            sprite = _articulate(sprite, character.get("rig") or {}, gesture=motion, phase=phase, speaking=speaking or shared_dance, scale=sprite_scale)
             sprite = _apply_face(
                 sprite,
                 character.get("rig") or {},
