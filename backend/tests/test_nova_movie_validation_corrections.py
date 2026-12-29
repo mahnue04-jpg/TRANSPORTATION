@@ -398,6 +398,57 @@ class MovieDialogueLinesTests(unittest.TestCase):
         self.assertIs(prepare_dialogue_validation({"voices":[]}, self.plan, Path), self.plan)
 
 
+
+class ValidationJobQueueTests(unittest.TestCase):
+    """The HTTP queue does not hold a request open for the encoder."""
+
+    def test_queue_and_reload_deduplicate_without_running_encoder(self):
+        from types import SimpleNamespace
+        from fastapi import BackgroundTasks
+        from importlib import import_module
+        routes = import_module('app.core.nova.creative_studio.router')
+        job = SimpleNamespace(id="job-test", kind="movie_validation_encode", status="QUEUED",
+                              created_at="2026-12-29T00:00:00Z", result_asset_ids=[])
+        job.as_dict = lambda: {"id": job.id, "status": job.status}
+        service = mock.Mock()
+        service.store.list_jobs.return_value = []
+        service.movie_studio_render_plan.return_value = {"ready": True}
+        service._start_job.return_value = job
+        service._finish_job.return_value = job
+        user = SimpleNamespace(user_id="owner-test")
+        tasks = BackgroundTasks()
+        with mock.patch.object(routes, "get_service", return_value=service), mock.patch.object(routes, "_require_owner"), mock.patch.object(routes, "_movie_validation_workers", set()):
+            result = routes.queue_movie_validation("project-test", tasks, user, None)
+            self.assertEqual(result["job"]["status"], "QUEUED")
+            self.assertTrue(result["release_stop"])
+            self.assertFalse(result["production_allowed"])
+            self.assertEqual(len(tasks.tasks), 1)
+            service.validation_encode_movie_studio.assert_not_called()
+            service.store.list_jobs.return_value = [job]
+            again = routes.queue_movie_validation("project-test", tasks, user, None)
+            self.assertTrue(again["already_running"])
+            self.assertEqual(len(tasks.tasks), 1)
+            status = routes.movie_validation_job_status("project-test", user, None)
+            self.assertEqual(status["job"]["id"], job.id)
+            service._start_job.assert_called_once()
+            service.validation_encode_movie_studio.assert_not_called()
+
+    def test_stale_job_is_reported_without_automatically_restarting(self):
+        from types import SimpleNamespace
+        from importlib import import_module
+        routes = import_module('app.core.nova.creative_studio.router')
+        job = SimpleNamespace(id="stale-test", kind="movie_validation_encode", status="RUNNING",
+                              created_at="2026-12-29T00:00:00Z", result_asset_ids=[])
+        service = mock.Mock()
+        service.store.list_jobs.return_value = [job]
+        service._studio_job_is_stale.return_value = True
+        failed = SimpleNamespace(status="ERROR")
+        service._finish_job.return_value = failed
+        with mock.patch.object(routes, "_movie_validation_workers", set()):
+            self.assertIs(routes._latest_movie_validation_job(service, "owner-test", "project-test"), failed)
+        service._start_job.assert_not_called()
+        service.validation_encode_movie_studio.assert_not_called()
+
 if __name__ == "__main__":
     unittest.main()
 
