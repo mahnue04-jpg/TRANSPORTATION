@@ -6973,15 +6973,19 @@ class CreativeStudioService(ShortDramaMixin):
             was_speaker = str(scene.get("speaker_id") or "") == character_id
             had_voice = bool(character_voice) and str(scene.get("voice_id") or "") == character_voice
             had_label = names_match(str(scene.get("character") or ""), character_name)
+            # An earlier removal may have passed the lead or label to this character.
+            earlier = scene.get("removed_cast") or {}
             scene["removed_cast"] = {
-                **(scene.get("removed_cast") or {}),
+                **earlier,
                 character_id: {
-                    "ids": ids,
-                    "names": names,
+                    "ids": self._original_order(ids, [row["ids"] for row in earlier.values()]),
+                    "names": self._original_order(names, [row["names"] for row in earlier.values()]),
                     "lead": was_lead,
                     "speaker": was_speaker,
                     "voice_id": character_voice if had_voice else "",
                     "label": had_label,
+                    "original_lead": was_lead and not any(row["lead"] for row in earlier.values()),
+                    "original_label": had_label and not any(row["label"] for row in earlier.values()),
                 },
             }
             remaining = [value for value in ids if value != character_id]
@@ -7016,6 +7020,11 @@ class CreativeStudioService(ShortDramaMixin):
         state["removed_character"] = {"id": character_id, "name": character_name, "recoverable": True}
         state["usage"] = usage
         return state
+
+    @staticmethod
+    def _original_order(current: list[str], earlier: list[list[str]]) -> list[str]:
+        """Reuse the order from before an earlier removal, unless the owner has since changed the cast."""
+        return next((order for order in earlier if [item for item in order if item in current] == current), current)
 
     @staticmethod
     def _reinsert(current: list[str], original: list[str], value: str) -> list[str]:
@@ -7053,20 +7062,22 @@ class CreativeStudioService(ShortDramaMixin):
             for value in taken["names"]:
                 if names_match(value, name):
                     scene["characters"] = self._reinsert(list(scene.get("characters") or []), taken["names"], value)
-            if taken["lead"]:
-                scene["character_id"] = (scene.get("character_ids") or [wanted])[0]
-            if taken["label"] and str(scene.get("character_id") or "") == wanted:
+            # With everyone removed, whoever returns first stands in until the original does.
+            records = [taken, *pending.values()]
+            if taken["original_lead"] or (not scene.get("character_id") and any(row["lead"] for row in records)):
+                scene["character_id"] = wanted
+            if taken["original_label"] or (not scene.get("character") and any(row["label"] for row in records)):
                 scene["character"] = name
             if taken["speaker"] and not scene.get("speaker_id"):
                 scene["speaker_id"] = wanted
-            if taken["voice_id"] and not scene.get("voice_id") and str(scene.get("speaker_id") or "") in {"", wanted}:
+            if taken["voice_id"] and not scene.get("voice_id"):
                 scene["voice_id"] = taken["voice_id"]
             if pending:
                 scene["removed_cast"] = pending
             else:
                 scene.pop("removed_cast", None)
                 if scene.pop("locked_by_removal", False):
-                    scene["assignment_locked"] = False
+                    scene.pop("assignment_locked", None)
         for row in package.get("dialogue") or []:
             taken = row.get("removed_assignment") or {}
             if str(taken.get("character_id") or "") != wanted:
@@ -7346,6 +7357,11 @@ class CreativeStudioService(ShortDramaMixin):
                     speaker_id = str(raw.get("speaker_id") or "").strip()
                     if speaker_id and speaker_id not in characters:
                         raise CreativeStudioError("INVALID_INPUT", f"Scene {index} speaker is not an imported production asset.", http_status=422)
+                    if speaker_id and speaker_id != str(item.get("speaker_id") or "") and item.get("removed_cast"):
+                        # A new speaker needs their own voice, so a restore must not bring the old one back.
+                        item["removed_cast"] = {
+                            key: {**row, "voice_id": ""} for key, row in item["removed_cast"].items()
+                        }
                     item["speaker_id"] = speaker_id
                 if "character_ids" in raw:
                     ids = []

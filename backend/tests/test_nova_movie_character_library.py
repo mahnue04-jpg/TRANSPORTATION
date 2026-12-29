@@ -325,18 +325,57 @@ def test_restore_keeps_later_scene_edits(tmp_path, monkeypatch):
     assert scene["assignment_locked"] is True
 
 
-def test_two_removals_restore_in_any_order(tmp_path, monkeypatch):
-    for index, order in enumerate((("A", "B"), ("B", "A"))):
-        svc, owner, project_id, ids = _cast(tmp_path / str(index), monkeypatch, [SCENE])
-        before = _package(svc, owner, project_id)["scenes"][0]
-        _remove(svc, owner, project_id, ids["A"])
-        _remove(svc, owner, project_id, ids["B"])
-        svc.restore_movie_character(owner, project_id, ids[order[0]])
-        scene = _package(svc, owner, project_id)["scenes"][0]
-        assert scene["character_ids"] == [ids[order[0]], ids["C"]]
-        svc.restore_movie_character(owner, project_id, ids[order[1]])
-        after = _package(svc, owner, project_id)["scenes"][0]
-        assert {key: after.get(key) for key in before} == before
+def test_removals_restore_the_original_scene_in_any_order(tmp_path, monkeypatch):
+    from itertools import permutations
+
+    svc, owner, project_id, ids = _cast(tmp_path, monkeypatch, [SCENE, SCENE, {**SCENE, "dialogue": "Hello."}])
+    svc.import_movie_audio(owner, project_id, data=_wav(), filename="a.wav", name="A", kind="voice", authorized=True)
+    voice_id = _package(svc, owner, project_id)["voices"][0]["id"]
+    recast = [ids["B"], ids["A"], ids["C"]]
+    # Scene 2 is led by B but still labelled A. Scene 3 also uses A's voice while B speaks.
+    svc.assign_movie_studio(
+        owner,
+        project_id,
+        scenes=[
+            {"index": 2, "character_ids": recast, "speaker_id": ids["C"]},
+            {"index": 3, "character_ids": recast, "speaker_id": ids["B"], "voice_id": voice_id},
+        ],
+    )
+    before = _package(svc, owner, project_id)["scenes"]
+    assert [scene["character"] for scene in before] == ["A", "A", "A"]
+    assert [scene["character_id"] for scene in before] == [ids["A"], ids["B"], ids["B"]]
+    for count in (1, 2, 3):
+        for removed in permutations("ABC", count):
+            for restored in permutations(removed):
+                for name in removed:
+                    _remove(svc, owner, project_id, ids[name])
+                for name in restored:
+                    svc.restore_movie_character(owner, project_id, ids[name])
+                    for scene in _package(svc, owner, project_id)["scenes"]:
+                        assert scene["character_id"] in scene["character_ids"]
+                        assert scene["character"] in scene["characters"]
+                after = _package(svc, owner, project_id)["scenes"]
+                changed = [
+                    (new["index"], key, old.get(key), new.get(key))
+                    for old, new in zip(before, after)
+                    for key in {*old, *new}
+                    if old.get(key) != new.get(key)
+                ]
+                assert changed == [], (removed, restored)
+
+
+def test_restore_does_not_return_a_voice_after_a_new_speaker_was_chosen(tmp_path, monkeypatch):
+    svc, owner, project_id, ids = _cast(tmp_path, monkeypatch, [{**SCENE, "character": "A", "dialogue": "Hello."}])
+    svc.import_movie_audio(owner, project_id, data=_wav(), filename="a.wav", name="A", kind="voice", authorized=True)
+    _remove(svc, owner, project_id, ids["A"])
+    svc.assign_movie_studio(
+        owner,
+        project_id,
+        scenes=[{"index": 1, "character_ids": [ids["B"], ids["C"]], "speaker_id": ids["C"], "voice_id": ""}],
+    )
+    svc.restore_movie_character(owner, project_id, ids["A"])
+    scene = _package(svc, owner, project_id)["scenes"][0]
+    assert scene["speaker_id"] == ids["C"] and scene["voice_id"] == ""
 
 
 def test_restore_does_not_replay_onto_a_reimported_storyboard(tmp_path, monkeypatch):
