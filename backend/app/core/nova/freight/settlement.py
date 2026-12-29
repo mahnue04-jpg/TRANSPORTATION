@@ -442,7 +442,7 @@ def _remittance_text(
     completed_at,
 ) -> str:
     return (
-        "AMICOR Nova remittance (SIMULATED / TEST — no money moved)\n"
+        "AMICOR AI remittance (SIMULATED / TEST — no money moved)\n"
         f"Settlement/remittance ID: {settlement.settlement_id}\n"
         f"Remittance reference: {settlement.remittance_reference}\n"
         f"Shipment ID: {payout.shipment_id}\n"
@@ -583,7 +583,7 @@ def remittance_view(db: Session, payout_id: str, *, organization_id: str) -> dic
     settlement = get_settlement_for_payout(db, payout_id, organization_id=organization_id)
     shipment = get_shipment(db, payout.shipment_id, organization_id=organization_id)
     return {
-        "brand": "AMICOR Nova",
+        "brand": "AMICOR AI",
         "mode": "SIMULATED_TEST",
         "money_moved": False,
         "settlement_id": settlement.settlement_id,

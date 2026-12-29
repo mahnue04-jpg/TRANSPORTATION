@@ -1,4 +1,4 @@
-"""Nova Freight V1 Phase 5 — rates, invoices, and Stripe TEST customer charges."""
+"""AMICOR Freight V1 Phase 5 — rates, invoices, and Stripe TEST customer charges."""
 from __future__ import annotations
 
 from decimal import Decimal

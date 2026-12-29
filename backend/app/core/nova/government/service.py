@@ -99,7 +99,7 @@ def _require_workspace_project(
     )
     query = _owner_filter(query, NovaWorkspaceProject, user)
     if query.first() is None:
-        raise NovaGovernmentError("Associated Nova Workspace project not found", status_code=404)
+        raise NovaGovernmentError("Associated AMICOR Workspace project not found", status_code=404)
 
 
 def _require_workspace_file(
@@ -117,7 +117,7 @@ def _require_workspace_file(
     )
     query = _owner_filter(query, NovaWorkspaceFile, user)
     if query.first() is None:
-        raise NovaGovernmentError("Associated Nova Workspace file not found", status_code=404)
+        raise NovaGovernmentError("Associated AMICOR Workspace file not found", status_code=404)
 
 
 def work_out(row: NovaGovernmentWorkItem) -> NovaGovWorkOut:
@@ -928,7 +928,7 @@ def ask_government(
 ) -> NovaGovBrainOut:
     items = list_items(db, organization_id=organization_id, user=user)
 
-    # Ask Nova is conversational. Do not bury a simple personal/session question
+    # Ask AMICOR is conversational. Do not bury a simple personal/session question
     # inside government workflow boilerplate.
     raw_question = (payload.question or "").strip()
     lowered_question = raw_question.lower()
@@ -1232,7 +1232,7 @@ def ask_government(
         "ask": payload.question or "Help organize this government work without filing anything.",
     }
     question = (
-        "You are Mrs. Nova Brain assisting with Nova Government organization only. "
+        "You are AMICOR AI assisting with Nova Government organization only. "
         "Never claim a filing was submitted. Never impersonate the user. "
         "Always separate VERIFIED DATA, USER-SAVED INFORMATION, and AI SUGGESTION. Government sources may be OFFICIAL SOURCE, CONFIRMED IN WRITING, or EXPIRED OR SUPERSEDED.\n\n"
         + prompts[payload.action]

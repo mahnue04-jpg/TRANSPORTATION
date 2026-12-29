@@ -21,7 +21,7 @@ CAPABILITIES: tuple[dict[str, str], ...] = (
         "capability_id": "CALENDAR_PREPARATION",
         "label": "Calendar preparation",
         "availability": AVAILABLE_WITH_OWNER_REVIEW,
-        "evidence": "Nova Business/Communications can store local meeting records.",
+        "evidence": "AMICOR Business/Communications can store local meeting records.",
         "notes": "Does not book external calendars autonomously.",
     },
     {
@@ -35,7 +35,7 @@ CAPABILITIES: tuple[dict[str, str], ...] = (
         "capability_id": "LEAD_TRACKING",
         "label": "Lead tracking",
         "availability": AVAILABLE,
-        "evidence": "Nova Business OS tracks customers and opportunities.",
+        "evidence": "AMICOR Business OS tracks customers and opportunities.",
         "notes": "Operational tracking only, not booked revenue.",
     },
     {
@@ -63,14 +63,14 @@ CAPABILITIES: tuple[dict[str, str], ...] = (
         "capability_id": "SCHEDULING_SUPPORT",
         "label": "Scheduling support",
         "availability": AVAILABLE_WITH_OWNER_REVIEW,
-        "evidence": "Local meeting/task records in Nova Business.",
+        "evidence": "Local meeting/task records in AMICOR Business.",
         "notes": "Does not confirm external appointments without owner action.",
     },
     {
         "capability_id": "CRM_DATA_ORGANIZATION",
         "label": "CRM data organization",
         "availability": AVAILABLE,
-        "evidence": "Nova Business customers, tasks, and notes.",
+        "evidence": "AMICOR Business customers, tasks, and notes.",
         "notes": "Tenant-scoped operational records only.",
     },
     {

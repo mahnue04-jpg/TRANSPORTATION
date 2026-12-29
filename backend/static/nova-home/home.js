@@ -58,8 +58,8 @@
     $("login-form").classList.add("hidden");
     var ident = identity();
     $("session-meta").textContent = on
-      ? ((ident && (ident.name || ident.email)) || "Signed in") + " · Mrs. Nova Brain"
-      : "Sign in to ask Mrs. Nova Brain.";
+      ? ((ident && (ident.name || ident.email)) || "Signed in") + " · AMICOR AI"
+      : "Sign in to ask AMICOR AI.";
   }
   function setTodayCountCopy(text) {
     var el = $("today-attention-count");
@@ -77,12 +77,12 @@
           if ($("upgrade-nova")) $("upgrade-nova").classList.remove("hidden");
           var ends = access.trial_ends_at ? new Date(access.trial_ends_at) : null;
           var days = ends ? Math.max(1, Math.ceil((ends.getTime() - Date.now()) / 86400000)) : 7;
-          $("session-meta").textContent += " · Free trial · " + days + " day" + (days === 1 ? "" : "s") + " remaining · Ask Nova + Operations Agent";
+          $("session-meta").textContent += " · Free trial · " + days + " day" + (days === 1 ? "" : "s") + " remaining · Ask AMICOR + Operations Agent";
         } else if (access.tier === "trial_expired") {
           document.querySelectorAll('[data-paid-nova="true"]').forEach(function (el) { el.classList.add("hidden"); });
           if ($("upgrade-nova")) $("upgrade-nova").classList.remove("hidden");
           $("session-meta").textContent += " · Free trial ended · upgrade to continue new Nova work";
-          showBanner("Your 7-day Nova trial has ended. Your account remains available; upgrade to continue new Ask Nova or Operations Agent work.");
+          showBanner("Your 7-day AMICOR AI trial has ended. Your account remains available; upgrade to continue new Ask AMICOR or Operations Agent work.");
         } else if (access.tier === "free") {
           if ($("upgrade-nova")) $("upgrade-nova").classList.remove("hidden");
           $("session-meta").textContent += " · Legacy free plan";
@@ -105,7 +105,7 @@
   }
   async function refreshBrain() {
     if (!token()) {
-      $("brain-output").textContent = "Mrs. Nova Brain is ready when you are signed in.";
+      $("brain-output").textContent = "AMICOR AI is ready when you are signed in.";
       setSignedIn(false);
       await refreshTodayCount();
       return;
@@ -115,7 +115,7 @@
       var orgId = organizationId();
       var statusPath = "/api/nova/status" + (orgId ? ("?organization_id=" + encodeURIComponent(String(orgId))) : "");
       var status = await api(statusPath);
-      $("brain-output").textContent = "Mrs. Nova Brain is connected.\n" +
+      $("brain-output").textContent = "AMICOR AI is connected.\n" +
         (status.next_recommended_action || status.status || "Ready.");
     } catch (err) {
       $("brain-output").textContent = err.message;
@@ -125,7 +125,7 @@
   }
   async function askBrain(question) {
     if (!token()) {
-      showBanner("Sign in to ask Mrs. Nova Brain.");
+      showBanner("Sign in to ask AMICOR AI.");
       $("login-form").classList.remove("hidden");
       return;
     }
@@ -137,11 +137,11 @@
       body: JSON.stringify(body)
     });
     var trust = result.fact_label || "AI SUGGESTION";
-    $("brain-output").textContent = trust + "\n\n" + (result.answer || "No response from Mrs. Nova Brain.");
+    $("brain-output").textContent = trust + "\n\n" + (result.answer || "No response from AMICOR AI.");
     if (result.source_href) {
       $("brain-output").textContent += "\n\nSource: " + result.source_href;
     }
-    showBanner("Mrs. Nova Brain answered through the live Nova Today intelligence path.", true);
+    showBanner("AMICOR AI answered through the live AMICOR Today intelligence path.", true);
   }
   function renderSearch(data) {
     var sources = (data && data.sources) || [];
@@ -200,7 +200,7 @@
     event.preventDefault();
     var question = $("command-input").value.trim();
     if (question.length < 3) {
-      showBanner("Ask Mrs. Nova Brain at least 3 characters, or use Search the web.");
+      showBanner("Ask AMICOR at least 3 characters, or use Search the web.");
       return;
     }
     try { await askBrain(question); } catch (err) { showBanner(err.message); }
@@ -240,7 +240,7 @@
       });
     }
     await refreshBrain();
-    showBanner("Signed in. Mrs. Nova Brain is available.", true);
+    showBanner("Signed in. AMICOR AI is available.", true);
   });
   if ($("upgrade-nova")) {
     $("upgrade-nova").addEventListener("click", async function () {

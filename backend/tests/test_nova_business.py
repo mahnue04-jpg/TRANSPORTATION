@@ -63,7 +63,7 @@ def test_nova_business_route_loads(client: TestClient) -> None:
     response = client.get("/nova/business")
     assert response.status_code == 200
     assert "Business OS" in response.text
-    assert "Mrs. Nova Brain" in response.text
+    assert "AMICOR AI" in response.text
     assert "ops-shell.js" not in response.text
     assert 'src="/static/nova-business/business.js"' in response.text
     assert "Health ISF Workspace" not in response.text
@@ -414,7 +414,7 @@ def test_nova_business_navigation_and_responsive() -> None:
     assert 'href="/nova/business">Business' in WS_HTML
     assert 'href="/nova/business">Business' in COMMS_HTML
     assert 'href="/nova/business">Business' in GOV_HTML
-    assert 'href="/nova">Nova Home' in BIZ_HTML
+    assert 'href="/nova">AMICOR Home' in BIZ_HTML
     assert 'href="/nova/workspace">Workspace' in BIZ_HTML
     assert 'href="/nova/communications">Communications' in BIZ_HTML
     assert 'href="/nova/government">Government' in BIZ_HTML

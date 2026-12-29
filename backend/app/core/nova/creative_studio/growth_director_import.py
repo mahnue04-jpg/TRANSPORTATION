@@ -79,7 +79,7 @@ def validate_growth_bridge_package(bridge_package: Any) -> dict[str, Any]:
     if compatible is None:
         compatible = COMPATIBLE_WITH
     elif compatible != COMPATIBLE_WITH:
-        raise GrowthDirectorImportError("INCOMPATIBLE_DIRECTOR", "Package is not compatible with Nova AI Creative Director")
+        raise GrowthDirectorImportError("INCOMPATIBLE_DIRECTOR", "Package is not compatible with AMICOR Creative Studio")
 
     handoff = bridge_package.get("handoff") if isinstance(bridge_package.get("handoff"), dict) else {}
     if handoff.get("create_brief_authorized") is True and bridge_package.get("requires_creative_owner_acceptance") is not True:

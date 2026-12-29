@@ -192,9 +192,9 @@ def main() -> None:
     if "Nova%20Casting%20and%20Auditions" in site:
         raise AssertionError("Casting CTA uses a name that is not on the allowlist")
     if snap["href"] not in site or snap["name"] not in plain:
-        raise AssertionError("Nova Snap catalog card is missing")
+        raise AssertionError("AMICOR Snap catalog card is missing")
     if snap["status"] != "Coming Soon":
-        raise AssertionError("Nova Snap card status must stay Coming Soon")
+        raise AssertionError("AMICOR Snap card status must stay Coming Soon")
     if "Join waitlist" not in site:
         raise AssertionError("Unfinished products are missing the waitlist CTA")
     if ">Available<" in site:
@@ -227,7 +227,7 @@ def main() -> None:
         drifted = sorted(set(allowlist) ^ set(expected_allow))
         raise AssertionError(f"Lead allowlist drifted from the registry: {drifted}")
     if snap["lead"] not in allowlist or casting["lead"] not in allowlist:
-        raise AssertionError("Nova Snap or Casting is missing from the lead allowlist")
+        raise AssertionError("AMICOR Snap or Casting is missing from the lead allowlist")
 
     early = (ROOT / "early-access" / "index.html").read_text(encoding="utf-8")
     option_pairs = inquiry_options_from_html(early)
@@ -241,7 +241,7 @@ def main() -> None:
         if product["lead"] != "VoiceLedger Pro" and labels[product["lead"]] != product["name"]:
             raise AssertionError(f"Inquiry label drifted: {product['id']}")
     if snap["lead"] not in options:
-        raise AssertionError("Nova Snap is missing from inquiry options")
+        raise AssertionError("AMICOR Snap is missing from inquiry options")
 
     repo = ROOT.parent
     mise = (repo / "mise.toml").read_text(encoding="utf-8")

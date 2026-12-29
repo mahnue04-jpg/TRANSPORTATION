@@ -1,4 +1,4 @@
-"""Nova Freight V1 Phase 6 — carrier payout, settlement, and TEST remittance."""
+"""AMICOR Freight V1 Phase 6 — carrier payout, settlement, and TEST remittance."""
 from __future__ import annotations
 
 from decimal import Decimal
@@ -379,7 +379,7 @@ def test_settlement_and_remittance_created(client: TestClient) -> None:
     assert settlement.json()["shipment_id"] == shipment["shipment_id"]
     assert remit.json()["mode"] == "SIMULATED_TEST"
     assert remit.json()["money_moved"] is False
-    assert "AMICOR Nova" in remit.json()["remittance_text"]
+    assert "AMICOR AI" in remit.json()["remittance_text"]
     assert shipment["shipment_id"] in remit.json()["remittance_text"]
     assert "1099" not in remit.json()["remittance_text"]
     rider_hidden = client.get(f"/api/nova/freight/payouts/{payout_id}/remittance", headers=_headers(client, "rider@amicor.local"))

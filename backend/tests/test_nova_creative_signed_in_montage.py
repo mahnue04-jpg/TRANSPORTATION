@@ -50,7 +50,7 @@ def test_signed_in_owner_polls_and_downloads_offline_montage(tmp_path, monkeypat
     created = client.post(
         "/api/nova/creative/projects",
         json={
-            "title": "AMICOR Nova 30s commercial",
+            "title": "AMICOR AI 30s commercial",
             "project_type": "short_video",
             "platform": "TikTok",
             "duration_target": 30,

@@ -46,7 +46,7 @@ def test_v2_ui_surfaces_present() -> None:
     assert "Pending Owner Approval" in WORK_HTML
     assert "Partial Payments" in WORK_HTML
     assert "Historical / Archived" in WORK_HTML
-    assert "NOT SENT BY NOVA" in WORK_HTML
+    assert "NOT SENT BY AMICOR AI" in WORK_HTML
     assert "RECEIVED CONFIRMED BY OWNER" in WORK_HTML
     assert "Approved / Waiting" in WORK_HTML
     assert "Audit Trail" in WORK_HTML

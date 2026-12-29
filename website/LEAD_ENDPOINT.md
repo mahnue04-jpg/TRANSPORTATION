@@ -48,13 +48,13 @@ The Cloudflare Pages Function in `functions/api/leads.js` implements this contra
 Allowed `product` values come from `catalog.py`. Current inquiry options:
 
 - Business Services
-- Nova Operations Agent
+- AMICOR Operations Agent
 - Work & Revenue
-- Nova Creative Studio
-- Nova Casting & Auditions
-- Ask Nova
-- Nova Snap
-- Nova Today
+- AMICOR Creative Studio
+- AMICOR Casting & Auditions
+- Ask AMICOR
+- AMICOR Snap
+- AMICOR Today
 - Lifesaver AI Care Cloud
 - Home Hub
 - AMICOR Farm App
@@ -66,9 +66,9 @@ Allowed `product` values come from `catalog.py`. Current inquiry options:
 Older strings still accepted by the lead store, and not shown as catalog cards:
 
 - Autonomous Operations Agent
-- AMICOR Nova Work & Revenue
-- AMICOR Nova Today
-- AMICOR Nova Create
+- AMICOR Work & Revenue
+- AMICOR Today
+- AMICOR Creative Studio
 - AMICOR Deliver
 
 Do not send medical records, diagnoses, insurance IDs, or other sensitive health information.

@@ -76,7 +76,7 @@
     $("login-form").classList.add("hidden");
     var ident = identity();
     $("session-meta").textContent = on
-      ? ((ident && (ident.name || ident.email)) || "Signed in") + " · Mrs. Nova Brain"
+      ? ((ident && (ident.name || ident.email)) || "Signed in") + " · AMICOR AI"
       : "Sign in to use Nova Government.";
   }
   function itemHtml(row, extraClass) {
@@ -150,7 +150,7 @@
   async function refresh() {
     if (!token()) {
       setSignedIn(false);
-      $("brain-output").textContent = "Mrs. Nova Brain is ready when you are signed in.";
+      $("brain-output").textContent = "AMICOR AI is ready when you are signed in.";
       return;
     }
     setSignedIn(true);
@@ -172,11 +172,11 @@
     } else {
       $("active-work").textContent = "No active government work item selected.";
     }
-    $("brain-output").textContent = "Mrs. Nova Brain is connected to Nova Government. AI SUGGESTION is not an official ruling.";
+    $("brain-output").textContent = "AMICOR AI is connected to AMICOR AI Government. AI SUGGESTION is not an official ruling.";
   }
   async function runBrain(action, question) {
     if (!token()) {
-      showBanner("Sign in to ask Mrs. Nova Brain.");
+      showBanner("Sign in to ask AMICOR AI.");
       $("login-form").classList.remove("hidden");
       return;
     }
@@ -192,9 +192,9 @@
     });
     await refresh();
 
-    $("brain-output").textContent = (result.fact_label || "AI SUGGESTION") + "\n\n" + (result.answer || "No response from Mrs. Nova Brain.");
+    $("brain-output").textContent = (result.fact_label || "AI SUGGESTION") + "\n\n" + (result.answer || "No response from AMICOR AI.");
     $("fact-label").textContent = result.fact_label || "AI SUGGESTION is not an official government ruling.";
-    showBanner("Mrs. Nova Brain used existing Nova intelligence. Nothing was filed or sent.", true);
+    showBanner("AMICOR AI used existing Nova intelligence. Nothing was filed or sent.", true);
   }
 
   if (session() && session().restore) session().restore();
@@ -332,7 +332,7 @@
           file_id: $("check-file").value || null
         })
       });
-      showBanner("Checklist item saved. Files stay in Nova Workspace.", true);
+      showBanner("Checklist item saved. Files stay in AMICOR Workspace.", true);
       await refresh();
     } catch (err) { showBanner(err.message); }
   });

@@ -1,4 +1,4 @@
-"""AMICOR Nova capability catalog and capability matching.
+"""AMICOR AI capability catalog and capability matching.
 
 This module teaches Nova what kinds of paid digital work it can actually perform
 as an AI-assisted business service. It is descriptive only: it never submits,

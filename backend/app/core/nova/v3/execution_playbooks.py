@@ -1,4 +1,4 @@
-"""Execution playbooks for AMICOR Nova sellable service capabilities.
+"""Execution playbooks for AMICOR AI sellable service capabilities.
 
 These playbooks define HOW Nova should execute work after a legitimate engagement
 exists. They do not authorize external submission, contract acceptance, client

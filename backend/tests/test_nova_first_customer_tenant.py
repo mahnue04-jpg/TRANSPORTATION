@@ -76,7 +76,7 @@ def _ensure_platform_support() -> None:
                 UserModel(
                     email=PLATFORM_SUPPORT_EMAIL,
                     hashed_password=hash_password(SEED_PASSWORD),
-                    display_name="Nova Platform Support",
+                    display_name="AMICOR Platform Support",
                     role=ROLE_SUPER_ADMIN_SUPPORT,
                     authorized_roles=_serialize_authorized_roles((ROLE_SUPER_ADMIN_SUPPORT,)),
                     session_role=ROLE_SUPER_ADMIN_SUPPORT,
@@ -502,7 +502,7 @@ def test_clean_isolated_demo_tenant_journey(monkeypatch) -> None:
         client,
         operator,
         other_password,
-        organization_name=f"AMICOR Nova Demo {uuid4()[:8]}",
+        organization_name=f"AMICOR AI Demo {uuid4()[:8]}",
         owner_email=other_email,
         owner_display_name="Nova Demo Other",
     )

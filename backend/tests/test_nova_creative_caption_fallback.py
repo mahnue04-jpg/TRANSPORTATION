@@ -8,7 +8,7 @@ from unittest import mock
 
 def test_active_caption_blank_after_last_cue():
     cues = [
-        {"start": 0.0, "end": 2.0, "text": "Meet AMICOR Nova"},
+        {"start": 0.0, "end": 2.0, "text": "Meet AMICOR AI"},
         {"start": 2.0, "end": 5.0, "text": "Visit getamicor.com"},
     ]
 
@@ -20,7 +20,7 @@ def test_active_caption_blank_after_last_cue():
             active = str(cues[0].get("text") or "")
         return active
 
-    assert active_at(1.0) == "Meet AMICOR Nova"
+    assert active_at(1.0) == "Meet AMICOR AI"
     assert active_at(3.0) == "Visit getamicor.com"
     assert active_at(5.5) == ""
     assert active_at(29.0) == ""
@@ -39,7 +39,7 @@ def test_verify_av_sync_flags_truncated_narration(tmp_path):
             video,
             audio,
             spoken_script="Meet AH-mih-kor Nova today.",
-            caption_cues=[{"start": 0, "end": 1, "text": "Meet AMICOR Nova today."}],
+            caption_cues=[{"start": 0, "end": 1, "text": "Meet AMICOR AI today."}],
             raw_narration_seconds=37.0,
         )
     assert result["speech_truncated"] is True
@@ -60,7 +60,7 @@ def test_verify_av_sync_ok_when_narration_fits(tmp_path):
             video,
             audio,
             spoken_script="Meet AH-mih-kor Nova today.",
-            caption_cues=[{"start": 0, "end": 1, "text": "Meet AMICOR Nova today."}],
+            caption_cues=[{"start": 0, "end": 1, "text": "Meet AMICOR AI today."}],
             raw_narration_seconds=26.4,
         )
     assert result["speech_truncated"] is False

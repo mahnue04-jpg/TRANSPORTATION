@@ -1,4 +1,4 @@
-"""Owner-controlled autonomous execution planning for Nova Work & Revenue."""
+"""Owner-controlled autonomous execution planning for AMICOR Work & Revenue."""
 from __future__ import annotations
 
 from typing import Any

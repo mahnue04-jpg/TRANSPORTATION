@@ -58,7 +58,7 @@ test('every bound static interface label has all five translations', () => {
   const html = fs.readFileSync(root + 'index.html','utf8');
   const keys = [...html.matchAll(/data-nova-(?:i18n|placeholder|label)="([^"]*)"/g)].map(m => m[1].replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#x27;/g,"'"));
   for (const key of keys) {
-    assert.ok(api.catalog[key] || key === 'Mrs. Nova Brain', 'missing interface translation: ' + key);
+    assert.ok(api.catalog[key] || key === 'AMICOR AI', 'missing interface translation: ' + key);
     if (api.catalog[key]) assert.equal(api.catalog[key].filter(Boolean).length, 5);
   }
 });

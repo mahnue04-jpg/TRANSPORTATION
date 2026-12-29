@@ -1,4 +1,4 @@
-"""SQLAlchemy persistence for Nova Creative Studio.
+"""SQLAlchemy persistence for AMICOR Creative Studio.
 
 Isolated from Health, Delivery, Freight, Stripe, Work Revenue, and secrets.
 Never store provider credentials or secrets in these tables.

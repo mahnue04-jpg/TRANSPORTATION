@@ -1,4 +1,4 @@
-"""Nova Freight V1 Phase 3 — shipment execution lifecycle."""
+"""AMICOR Freight V1 Phase 3 — shipment execution lifecycle."""
 from __future__ import annotations
 
 from pathlib import Path

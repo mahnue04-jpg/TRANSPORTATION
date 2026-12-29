@@ -5029,7 +5029,7 @@
     if (!creative && !growth) {
       return [
         '<section class="enterprise-panel-block" id="nova-creative-enterprise-strip">',
-        '<h4>Nova Creative Studio · Central sync</h4>',
+        '<h4>AMICOR Creative Studio · Central sync</h4>',
         '<p class="health-summary">Creative Studio status not present on this enterprise snapshot yet.</p>',
         '</section>',
       ].join('');
@@ -5051,7 +5051,7 @@
       : '—';
     return [
       '<section class="enterprise-panel-block" id="nova-creative-enterprise-strip">',
-      '<h4>Nova Creative Studio · Central sync</h4>',
+      '<h4>AMICOR Creative Studio · Central sync</h4>',
       '<div class="enterprise-inline-grid">',
       MetricCard('Studio link', connected && !unavailable ? 'connected' : 'offline', 'Enterprise nova_creative field from commercial products / disk ops', studioTone),
       MetricCard('Status', status, 'Prepare-only until owner publish approval', studioTone),

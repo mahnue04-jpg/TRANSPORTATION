@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>AMICOR Nova Today</title>
+  <title>AMICOR Today</title>
   <link rel="icon" href="/static/branding/favicon.ico" sizes="any" />
   <link rel="stylesheet" href="/static/branding/brand.css" />
   <link rel="stylesheet" href="/static/nova-today/today.css" />
@@ -13,12 +13,12 @@
     <div class="amicor-brand-lockup">
       <img class="amicor-logo-full" src="/static/branding/amicor-logo-full.png" alt="AMICOR" />
       <div>
-        <p class="brand-kicker">AMICOR NOVA</p>
+        <p class="brand-kicker">AMICOR AI</p>
         <h1>Today / Command Center</h1>
       </div>
     </div>
-    <nav class="today-nav" aria-label="Nova destinations">
-      <a href="/nova">Nova Home</a>
+    <nav class="today-nav" aria-label="AMICOR AI destinations">
+      <a href="/nova">AMICOR Home</a>
       <a href="/nova/today" aria-current="page">Today</a>
       <a href="/nova/workspace">Workspace</a>
       <a href="/nova/communications">Communications</a>
@@ -34,39 +34,39 @@
   </header>
 
   <main class="today-main">
-    <p class="disclaimer">Nova Today reads existing Nova Core records. It does not merge product databases, send email, file with agencies, charge cards, or create a ledger.</p>
+    <p class="disclaimer">AMICOR Today reads existing AMICOR AI Core records. It does not merge product databases, send email, file with agencies, charge cards, or create a ledger.</p>
     <ol class="workflow" aria-label="Owner workflow">
-      <li>Open Nova Today</li>
+      <li>Open AMICOR Today</li>
       <li>See Attention Now</li>
       <li>Review an item</li>
-      <li>Ask Nova</li>
+      <li>Ask AMICOR</li>
       <li>Approve or dismiss a safe action</li>
       <li>Re-check a source or result</li>
       <li>Record the result</li>
     </ol>
     <div id="banner" class="banner hidden"></div>
-    <div class="command-actions"><a class="button secondary" href="/nova/one-minute-demo">Watch Nova 60-second demo</a></div>
-    <p id="session-meta" class="hint">Sign in to use Nova Today.</p>
-    <p id="free-plan-notice" class="hint hidden">Free plan: Ask Nova, Today, Workspace, and live search. Upgrade for Communications, Government, Business, and Accounting.</p>
+    <div class="command-actions"><a class="button secondary" href="/nova/one-minute-demo">Watch AMICOR AI 60-second demo</a></div>
+    <p id="session-meta" class="hint">Sign in to use AMICOR Today.</p>
+    <p id="free-plan-notice" class="hint hidden">Free plan: Ask AMICOR, Today, Workspace, and live search. Upgrade for Communications, Government, Business, and Accounting.</p>
     <p id="trust-labels" class="hint">Trust labels: VERIFIED DATA · USER-SAVED INFORMATION · AI SUGGESTION · ACTION REQUIRES APPROVAL</p>
     <div id="source-health" class="health-pills" aria-label="Source status">Sign in to see source status.</div>
     <div class="command-actions">
       <button type="button" id="sign-in-toggle" class="secondary">Sign in</button>
       <button type="button" id="sign-out" class="secondary hidden">Sign out</button>
-      <a class="button secondary hidden" id="upgrade-nova-today" href="/nova">Upgrade Nova</a>
+      <a class="button secondary hidden" id="upgrade-nova-today" href="/nova">Upgrade AMICOR AI</a>
       <button type="button" id="compact-toggle" class="secondary" aria-pressed="true">Compact view: on</button>
     </div>
 
-    <section class="launch-strip" aria-label="Nova product launch">
+    <section class="launch-strip" aria-label="AMICOR AI product launch">
       <article>
         <span class="trust">PUBLIC PRODUCT</span>
-        <strong>Ask Nova</strong>
+        <strong>Ask AMICOR</strong>
         <span>7-day free trial with no card required. Upgrade only after you choose to continue.</span>
         <a href="/nova/signup">Start / upgrade</a>
       </article>
       <article>
         <span class="trust">PUBLIC PRODUCT</span>
-        <strong>Nova Anonymous Operations Agent</strong>
+        <strong>AMICOR Operations Agent</strong>
         <span>Same 7-day free trial account. After trial: $49 Starter Task · $99/month Launch Operations · $299/month Business Operations.</span>
         <a href="/nova/signup">Start / upgrade</a>
       </article>
@@ -80,19 +80,19 @@
 
     <section class="panel compact-panel" aria-label="Recent activity">
       <h2>Recent Activity</h2>
-      <p class="hint">Owner results from real Nova Today decisions. Empty means nothing has been approved or dismissed yet.</p>
+      <p class="hint">Owner results from real AMICOR Today decisions. Empty means nothing has been approved or dismissed yet.</p>
       <div id="activity-box" class="card-list activity-strip">No recent owner activity.</div>
     </section>
 
     <section class="panel compact-panel" aria-label="What needs attention now">
       <h2>Attention Now</h2>
-      <p class="hint">What needs attention now from real saved Nova records. Empty means there is no real item today.</p>
+      <p class="hint">What needs attention now from real saved AMICOR AI records. Empty means there is no real item today.</p>
       <div id="attention-box" class="card-list">Sign in to load today's ranked work.</div>
     </section>
 
     <section class="panel compact-panel" aria-label="Communications">
       <h2>Communications</h2>
-      <p class="hint">Unread and important saved or connector messages. Prepare draft only. Nova will not send mail.</p>
+      <p class="hint">Unread and important saved or connector messages. Prepare draft only. AMICOR AI will not send mail.</p>
       <div id="connector-health" class="hint">Connector status loads after sign-in.</div>
       <div class="card-actions">
         <button type="button" id="recheck-mailbox" class="secondary">Re-check mailbox</button>
@@ -102,13 +102,13 @@
 
     <section class="panel compact-panel" aria-label="Government / Compliance">
       <h2>Government / Compliance</h2>
-      <p class="hint">User-saved deadlines and renewals only. Nova does not invent filings or file them.</p>
+      <p class="hint">User-saved deadlines and renewals only. AMICOR AI does not invent filings or file them.</p>
       <div id="government-box" class="card-list">No government items loaded.</div>
     </section>
 
     <section class="panel compact-panel" aria-label="Business / Operations">
       <h2>Business / Operations</h2>
-      <p class="hint">Follow-ups and tasks already stored in Nova Business.</p>
+      <p class="hint">Follow-ups and tasks already stored in AMICOR Business.</p>
       <div id="business-box" class="card-list">No business items loaded.</div>
     </section>
 
@@ -157,35 +157,35 @@
 
     <section class="panel compact-panel" id="review-panel" aria-label="Review item">
       <h2>Review item</h2>
-      <p class="hint">Select an item to review, ask Nova about it, then approve or dismiss.</p>
+      <p class="hint">Select an item to review, ask AMICOR AI about it, then approve or dismiss.</p>
       <div id="review-box" class="card-list">No item selected.</div>
     </section>
 
-    <section class="brain-card compact-panel" id="ask-nova" aria-label="Ask Nova">
+    <section class="brain-card compact-panel" id="ask-nova" aria-label="Ask AMICOR">
       <div class="brain-layout">
         <div class="avatar-wrap">
-          <img class="mrs-nova-avatar" src="/static/branding/amicor-mark.png" alt="Mrs. Nova Brain" />
-          <p class="avatar-caption">Mrs. Nova Brain</p>
+          <img class="mrs-nova-avatar" src="/static/branding/amicor-mark.png" alt="AMICOR AI" />
+          <p class="avatar-caption">AMICOR AI</p>
         </div>
         <div class="brain-copy">
-          <h2>Ask Nova</h2>
-          <p class="hint">Mrs. Nova Brain can explain, summarize, search the live web, and return clickable source links. External actions such as sending, filing, paying, or calling remain controlled.</p>
+          <h2>Ask AMICOR</h2>
+          <p class="hint">AMICOR AI can explain, summarize, search the live web, and return clickable source links. External actions such as sending, filing, paying, or calling remain controlled.</p>
           <form id="ask-form" class="ask-row">
-            <label class="sr-only" for="ask-input">Ask Mrs. Nova Brain</label>
+            <label class="sr-only" for="ask-input">Ask AMICOR</label>
             <input id="ask-input" type="text" placeholder="What needs attention now?" />
-            <button type="button" id="ask-mic" class="secondary" aria-label="Talk to Nova">🎤 Talk</button>
-            <button type="button" id="stop-speaking" class="secondary" aria-label="Stop Nova speaking">⏹ Stop</button>
-            <button type="submit">Ask Nova</button>
+            <button type="button" id="ask-mic" class="secondary" aria-label="Talk to AMICOR AI">🎤 Talk</button>
+            <button type="button" id="stop-speaking" class="secondary" aria-label="Stop AMICOR AI speaking">⏹ Stop</button>
+            <button type="submit">Ask AMICOR</button>
           </form>
           <p id="voice-status" class="hint">Voice input ready when your browser supports microphone access.</p>
-          <pre id="brain-output">Mrs. Nova Brain is ready when you are signed in.</pre>
-          <div id="brain-sources" class="brain-sources hidden" aria-label="Nova answer sources"></div>
+          <pre id="brain-output">AMICOR AI is ready when you are signed in.</pre>
+          <div id="brain-sources" class="brain-sources hidden" aria-label="AMICOR AI answer sources"></div>
         </div>
       </div>
     </section>
 
 
-    <section class="panel compact-panel" aria-label="Mrs. Nova recommendations">
+    <section class="panel compact-panel" aria-label="Mrs. AMICOR AI recommendations">
       <h2>Recommendations</h2>
       <div id="recommendations-box" class="card-list">No recommendations loaded.</div>
     </section>

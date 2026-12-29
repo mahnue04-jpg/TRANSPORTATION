@@ -19,8 +19,8 @@
       .then(function (response) { return response.json(); })
       .then(function (body) {
         if (body.login_ready) {
-          statusCopy.textContent = "Your isolated AMICOR Nova tenant is active. 7-day introductory access has started.";
-          show("You can sign in and open Nova Today / Command Center.", true);
+          statusCopy.textContent = "Your isolated AMICOR AI tenant is active. 7-day introductory access has started.";
+          show("You can sign in and open AMICOR Today / Command Center.", true);
         } else {
           statusCopy.textContent = "Status: " + (body.status || "pending") + ". Activation happens after the Stripe webhook confirms checkout.";
         }

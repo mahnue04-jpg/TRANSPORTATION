@@ -95,7 +95,7 @@ def test_aging_page_layout_and_privacy_copy() -> None:
     assert "invoice_id" not in AGING_JS
     assert "routing" not in AGING_JS.lower()
     assert "sk_live" not in AGING_JS
-    assert 'href="/nova">Nova Home</a>' in AGING_HTML
+    assert 'href="/nova">AMICOR Home</a>' in AGING_HTML
     assert 'href="/nova/today">Today</a>' in AGING_HTML
     assert 'href="/nova/accounting">Accounting</a>' in AGING_HTML
     assert 'href="/nova/accounting/aging"' in AGING_HTML

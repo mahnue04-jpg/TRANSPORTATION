@@ -1,4 +1,4 @@
-"""Nova Work & Revenue Engine records. Isolated from Health, Delivery, Freight, Stripe, and Lifesaver."""
+"""AMICOR Work & Revenue Engine records. Isolated from Health, Delivery, Freight, Stripe, and Lifesaver."""
 from __future__ import annotations
 
 from datetime import datetime

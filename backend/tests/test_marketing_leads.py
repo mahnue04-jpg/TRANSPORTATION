@@ -213,8 +213,8 @@ def test_anonymous_operations_internal_inbox_and_status():
 def test_public_business_page_positions_ask_nova_and_operations_agent():
     response = client.get("/business")
     assert response.status_code == 200
-    assert "Ask Nova" in response.text
-    assert "Nova Anonymous Operations Agent" in response.text
+    assert "Ask AMICOR" in response.text
+    assert "AMICOR Operations Agent" in response.text
     assert 'href="/nova/signup"' in response.text
     assert 'href="/nova/anonymous-agent"' in response.text
     sitemap = client.get("/sitemap.xml")

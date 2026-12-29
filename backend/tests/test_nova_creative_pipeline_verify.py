@@ -30,7 +30,7 @@ def test_verify_av_sync_pronunciation_and_speech_flags(monkeypatch, tmp_path: Pa
         video,
         audio,
         spoken_script="Meet AH-mih-kor Nova for everyday business work.",
-        caption_cues=[{"text": "Meet AMICOR Nova", "start": 0, "end": 2}],
+        caption_cues=[{"text": "Meet AMICOR AI", "start": 0, "end": 2}],
     )
     assert ok["video_seconds"] == 30.0
     assert ok["audio_seconds"] == 29.9
@@ -43,7 +43,7 @@ def test_verify_av_sync_pronunciation_and_speech_flags(monkeypatch, tmp_path: Pa
     bad = verify_av_sync(
         video,
         audio,
-        spoken_script="Meet AMICOR Nova today",
+        spoken_script="Meet AMICOR AI today",
         caption_cues=[],
     )
     assert bad["speech_complete"] is False

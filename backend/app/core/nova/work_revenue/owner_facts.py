@@ -77,7 +77,7 @@ OWNER_APPROVED_SAFE_FACTS: dict[str, str] = {
     "insurance": "OWNER_SAYS_NOT_READY",
     "licenses": "NOT_APPLICABLE",
     "relevant_experience": (
-        "AMICOR Nova supports AI-assisted business research, administrative operations, data analysis, "
+        "AMICOR AI supports AI-assisted business research, administrative operations, data analysis, "
         "spreadsheet work, reporting, document preparation and analysis, workflow automation, "
         "customer-support operations, content operations, proposal/RFP support, and web/software support. "
         "Work remains subject to capability verification and owner approval."
@@ -95,7 +95,7 @@ OWNER_APPROVED_SAFE_FACTS: dict[str, str] = {
         "capacity, and owner approval."
     ),
     "workforce": (
-        "Owner-operated business using AMICOR Nova AI-assisted systems. Human owner approval remains "
+        "Owner-operated business using AMICOR AI-assisted systems. Human owner approval remains "
         "required for external commitments, submissions, contracts, and financial actions."
     ),
     "equipment": (
@@ -213,7 +213,7 @@ def system_verified_technology_capability() -> str:
     ]
     joined = "; ".join(labels)
     text = (
-        "Verified AMICOR Nova Capability & Work Execution Engine support (owner review required for "
+        "Verified AMICOR AI Capability & Work Execution Engine support (owner review required for "
         f"external use): {joined}. Nova is an AI system/tool under AMICOR/owner authorization, not a "
         "human employee."
     )

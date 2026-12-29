@@ -1,4 +1,4 @@
-"""Phase 2B: unified Amicor Nova shell inside /app/ai-assistant.
+"""Phase 2B: unified AMICOR AI shell inside /app/ai-assistant.
 
 UI/chrome only. Does not migrate /workspace conversation or change Health ISF engines.
 """

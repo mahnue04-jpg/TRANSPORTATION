@@ -1,4 +1,4 @@
-"""Ask Nova must recover after swallowed Today SQL errors poison the session."""
+"""Ask AMICOR must recover after swallowed Today SQL errors poison the session."""
 from __future__ import annotations
 
 from sqlalchemy import text

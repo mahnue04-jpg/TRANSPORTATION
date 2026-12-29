@@ -19,6 +19,15 @@ LEGACY_LEAD_NAMES = (
     "AMICOR Nova Today",
     "AMICOR Nova Create",
     "AMICOR Deliver",
+    # Display names accepted if a rebranded form posts the visible label.
+    "Ask AMICOR",
+    "AMICOR Operations Agent",
+    "AMICOR Creative Studio",
+    "AMICOR Casting & Auditions",
+    "AMICOR Snap",
+    "AMICOR Today",
+    "AMICOR Growth Agent",
+    "AMICOR Work & Revenue",
 )
 
 OTHER_INQUIRIES = ("Partnership", "Other")
@@ -162,7 +171,7 @@ PRODUCTS = [
     ),
     _item(
         id="ask-nova",
-        name="Ask Nova",
+        name="Ask AMICOR",
         status="Account access",
         table_status="ACCOUNT ACCESS",
         summary="Research, ideas and assisted drafts.",

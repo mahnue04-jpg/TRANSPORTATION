@@ -5,14 +5,14 @@ from app.core.nova.creative_studio.presenter_media import caption_cues, srt_text
 
 
 def test_alignment_keeps_reviewed_brand_and_every_script_word():
-    script = 'Welcome to AMICOR Nova. We prepare reports for your review.'
+    script = 'Welcome to AMICOR AI. We prepare reports for your review.'
     heard = 'Welcome to Amacore Nova We prepare reports for your review'.split()
     words = [{'word':w,'start':i*.4,'end':(i+1)*.4} for i,w in enumerate(heard)]
     cues = caption_cues(script, words, 4.)
     assert ' '.join(c['text'] for c in cues) == script
     assert all(a['end'] <= b['start'] for a,b in zip(cues,cues[1:]))
     assert cues[-1]['end'] == 4.
-    assert 'AMICOR Nova.' in srt_text(cues)
+    assert 'AMICOR AI.' in srt_text(cues)
 
 
 def test_unrelated_speech_cannot_be_silently_captioned_as_reviewed_script():

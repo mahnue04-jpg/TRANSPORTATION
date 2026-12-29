@@ -78,7 +78,7 @@ def draw_title_card(scene: dict[str, Any], dest: Path, *, width: int = 540, heig
     rect((0,0,540,960),(12,30,54))
     circle((325,90,650,415),(23,61,94))
     circle((-140,610,205,940),(23,58,79))
-    text(35,48,"AMICOR Nova",39)
+    text(35,48,"AMICOR AI",39)
     text(36,111,heading.upper(),29,(255,210,128))
     rect((30,210,510,735),(235,241,247),radius=30)
     rect((53,236,487,293),(24,56,91),radius=14)

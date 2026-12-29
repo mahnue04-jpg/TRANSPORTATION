@@ -96,8 +96,8 @@
     button.type = "button";
     button.className = "secondary";
     button.setAttribute("data-nova-read-result", "1");
-    button.setAttribute("data-nova-label", "Read Nova answer aloud");
-    button.setAttribute("aria-label", t("Read Nova answer aloud"));
+    button.setAttribute("data-nova-label", "Read AMICOR AI answer aloud");
+    button.setAttribute("aria-label", t("Read AMICOR AI answer aloud"));
     button.setAttribute("data-nova-i18n", "🎙 Read aloud");
     button.textContent = t("🎙 Read aloud");
     button.addEventListener("click", function () {
@@ -109,8 +109,8 @@
     stopButton.type = "button";
     stopButton.className = "secondary";
     stopButton.setAttribute("data-nova-read-stop", "1");
-    stopButton.setAttribute("data-nova-label", "Stop Nova reading");
-    stopButton.setAttribute("aria-label", t("Stop Nova reading"));
+    stopButton.setAttribute("data-nova-label", "Stop AMICOR AI reading");
+    stopButton.setAttribute("aria-label", t("Stop AMICOR AI reading"));
     stopButton.setAttribute("data-nova-i18n", "⏹ Stop");
     stopButton.textContent = t("⏹ Stop");
     stopButton.addEventListener("click", function () {
@@ -183,7 +183,7 @@
         if (event.results[i].isFinal && event.results[i][0]) words.push(event.results[i][0].transcript);
       }
       if (words.length) input.value = (input.value ? input.value + " " : "") + words.join(" ");
-      setStatus(host, "Listening through pauses. Press Stop when done, review the text, then Ask Nova.");
+      setStatus(host, "Listening through pauses. Press Stop when done, review the text, then Ask AMICOR.");
     };
     recognition.onerror = function (event) {
       var code = event && event.error ? event.error : "unavailable";
@@ -201,7 +201,7 @@
         }, 250);
       } else {
         activeRecognition = null;
-        setStatus(host, "Review your words, then press Ask Nova.");
+        setStatus(host, "Review your words, then press Ask AMICOR.");
       }
     };
     try { recognition.start(); }
@@ -222,24 +222,24 @@
     talk.className = "secondary";
     talk.setAttribute("data-nova-i18n", "🎤 Talk");
     talk.textContent = t("🎤 Talk");
-    talk.setAttribute("data-nova-label", "Talk to Nova");
-    talk.setAttribute("aria-label", t("Talk to Nova"));
+    talk.setAttribute("data-nova-label", "Talk to AMICOR AI");
+    talk.setAttribute("aria-label", t("Talk to AMICOR AI"));
 
     var start = document.createElement("button");
     start.type = "button";
     start.className = "secondary";
-    start.setAttribute("data-nova-i18n", "▶ Start Nova");
-    start.textContent = t("▶ Start Nova");
-    start.setAttribute("data-nova-label", "Start Nova with this request");
-    start.setAttribute("aria-label", t("Start Nova with this request"));
+    start.setAttribute("data-nova-i18n", "▶ Start AMICOR AI");
+    start.textContent = t("▶ Start AMICOR AI");
+    start.setAttribute("data-nova-label", "Start AMICOR AI with this request");
+    start.setAttribute("aria-label", t("Start AMICOR AI with this request"));
 
     var stop = document.createElement("button");
     stop.type = "button";
     stop.className = "secondary";
     stop.setAttribute("data-nova-i18n", "⏹ Stop");
     stop.textContent = t("⏹ Stop");
-    stop.setAttribute("data-nova-label", "Stop Nova voice");
-    stop.setAttribute("aria-label", t("Stop Nova voice"));
+    stop.setAttribute("data-nova-label", "Stop AMICOR AI voice");
+    stop.setAttribute("aria-label", t("Stop AMICOR AI voice"));
 
     var status = document.createElement("span");
     status.className = "hint";

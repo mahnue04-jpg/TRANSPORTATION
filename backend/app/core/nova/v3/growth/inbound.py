@@ -29,7 +29,7 @@ def turn(session: dict[str, Any], message: str) -> dict[str, Any]:
     if session.get("state") in {None, "GREETING"}:
         session["state"] = "NEED"
         reply = (
-            "Hello. I am the AMICOR Nova website assistant (synthetic). "
+            "Hello. I am the AMICOR AI website assistant (synthetic). "
             "What kind of business need are you exploring: delivery, operations automation, or health transportation?"
         )
         return _finish(session, reply, "NEED")
@@ -41,7 +41,7 @@ def turn(session: dict[str, Any], message: str) -> dict[str, Any]:
     if "nova" in lower or "automat" in lower or "admin" in lower or "ai" in lower:
         session["product"] = "nova"
         session["state"] = "TRIAL"
-        reply = APPROVED_FAQ["what is nova"] + " " + APPROVED_FAQ["trial"]
+        reply = APPROVED_FAQ["what is amicor ai"] + " " + APPROVED_FAQ["trial"]
         return _finish(session, reply, "TRIAL")
     if "transport" in lower or "health" in lower or "clinic ride" in lower:
         session["product"] = "health"

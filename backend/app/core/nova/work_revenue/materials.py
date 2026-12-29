@@ -226,7 +226,7 @@ def _primary_revenue_proposal_body(
         "scope and sample format.\n\n"
         "Best,\n"
         "Saye Monibah\n"
-        "AMICOR Nova\n\n"
+        "AMICOR AI\n\n"
         "Internal capability match:\n"
         f"{matched_caps}\n\n"
         "Internal execution plan:\n"

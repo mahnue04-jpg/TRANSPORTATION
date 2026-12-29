@@ -1,4 +1,4 @@
-"""Nova Freight V1 operations summary and completed-history views."""
+"""AMICOR Freight V1 operations summary and completed-history views."""
 from __future__ import annotations
 
 from datetime import datetime, timezone

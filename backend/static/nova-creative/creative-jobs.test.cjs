@@ -283,7 +283,7 @@ test('offline montage readiness stays preview-only and does not false-green the 
 
   await ctx.renderProductionReadiness({
     project: {project_type: "short_video"},
-    brand: {id: "brand-1", business_name: "AMICOR Nova"},
+    brand: {id: "brand-1", business_name: "AMICOR AI"},
     assets: [{
       id: "vid",
       kind: "video",
@@ -311,9 +311,9 @@ test('offline montage readiness stays preview-only and does not false-green the 
     return html.slice(Math.max(0, at - 220), at);
   }
   assert.match(item(diverted, "Brand profile"), /readiness-item ready/);
-  assert.match(item(diverted, "Nova click destination"), /readiness-item missing/);
+  assert.match(item(diverted, "AMICOR click destination"), /readiness-item missing/);
   assert.match(item(html, "Commercial complete"), /readiness-item missing/);
-  assert.match(item(html, "Nova click destination"), /readiness-item missing/);
+  assert.match(item(html, "AMICOR click destination"), /readiness-item missing/);
   assert.match(item(html, "Brand profile"), /readiness-item missing/);
 });
 

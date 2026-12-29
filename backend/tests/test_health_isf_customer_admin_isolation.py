@@ -73,7 +73,7 @@ def _ensure_platform_support() -> None:
                 UserModel(
                     email=PLATFORM_SUPPORT_EMAIL,
                     hashed_password=hash_password(SEED_PASSWORD),
-                    display_name="Nova Platform Support",
+                    display_name="AMICOR Platform Support",
                     role=ROLE_SUPER_ADMIN_SUPPORT,
                     authorized_roles=_serialize_authorized_roles((ROLE_SUPER_ADMIN_SUPPORT,)),
                     session_role=ROLE_SUPER_ADMIN_SUPPORT,

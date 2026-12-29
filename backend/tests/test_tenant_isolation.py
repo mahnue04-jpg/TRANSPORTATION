@@ -161,7 +161,7 @@ class TestNovaOrgScoping:
 
 class TestCrossTenantDenial:
     def test_dispatcher_cannot_request_other_org_context(self, client: TestClient):
-        """Supplying a foreign organization_id to Nova must return 400 or 403."""
+        """Supplying a foreign organization_id to AMICOR AI must return 400 or 403."""
         auth = _login(client, "dispatcher@amicor.local")
         headers = {"Authorization": f"Bearer {auth['access_token']}"}
         foreign_org = "foreign-org-aaaaaaaa-bbbb-cccc-dddd"

@@ -37,7 +37,7 @@ def _next_action(opportunity: dict[str, Any], application: NovaWorkApplication |
     if application and application.approval_state == "READY_FOR_OWNER_REVIEW":
         return "Owner review. Approval is not submission."
     if application and application.approved_for_future_submission and not application.manual_submission_recorded:
-        return "Record MANUAL_EXTERNAL_SUBMISSION only after the owner actually submits. NOT SENT BY NOVA."
+        return "Record MANUAL_EXTERNAL_SUBMISSION only after the owner actually submits. NOT SENT BY AMICOR AI."
     if status == "SUBMITTED":
         return "If won/accepted, convert to an internal engagement. Nova does not contact the client."
     if status == "WON":

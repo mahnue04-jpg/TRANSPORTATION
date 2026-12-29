@@ -1,4 +1,4 @@
-"""Secure engagement-level source inputs for Nova Work & Revenue."""
+"""Secure engagement-level source inputs for AMICOR Work & Revenue."""
 from __future__ import annotations
 
 import csv

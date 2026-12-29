@@ -1,4 +1,4 @@
-"""Nova Business OS APIs. Operations organization only. No ledger or autonomous send."""
+"""AMICOR Business OS APIs. Operations organization only. No ledger or autonomous send."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException

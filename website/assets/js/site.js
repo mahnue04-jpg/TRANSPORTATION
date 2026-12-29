@@ -45,13 +45,13 @@
     } catch (err) { return allowedSources.indexOf(campaignSource) !== -1 ? campaignSource : ""; }
   }
   var productAliases = {
-    "Autonomous Operations Agent": "Nova Operations Agent",
-    "AMICOR Nova Create": "Nova Creative Studio",
-    "Nova Create": "Nova Creative Studio",
-    "Creative Studio": "Nova Creative Studio",
-    "AMICOR Nova Today": "Nova Today",
-    "AMICOR Nova Work & Revenue": "Work & Revenue",
-    "Nova Work & Revenue": "Work & Revenue",
+    "Autonomous Operations Agent": "AMICOR Operations Agent",
+    "AMICOR Creative Studio": "AMICOR Creative Studio",
+    "Nova Create": "AMICOR Creative Studio",
+    "Creative Studio": "AMICOR Creative Studio",
+    "AMICOR Today": "AMICOR Today",
+    "AMICOR Work & Revenue": "Work & Revenue",
+    "AMICOR Work & Revenue": "Work & Revenue",
     "AMICOR Deliver": "AMICOR Delivery"
   };
   var product = document.getElementById("product");
@@ -61,7 +61,7 @@
   var message = document.querySelector("[name=message]");
   var selectedPlan = params.get("plan");
   var operationsPlans = ["Starter Plan", "Starter Task", "Launch Operations", "Business Operations"];
-  if (message && requestedProduct === "Nova Operations Agent" && operationsPlans.indexOf(selectedPlan) !== -1 && !message.value) {
+  if (message && requestedProduct === "AMICOR Operations Agent" && operationsPlans.indexOf(selectedPlan) !== -1 && !message.value) {
     message.value = "Requested Operations plan: " + selectedPlan + "\nBusiness goal or task:\n";
   }
 

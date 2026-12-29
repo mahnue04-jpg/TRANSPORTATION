@@ -19,7 +19,7 @@ def beta_readiness_checklist(*, signed_in_ui: CheckStatus = "NOT TESTED") -> lis
         {"key": "connector_freshness", "label": "Connector freshness", "status": "PASS"},
         {"key": "draft_verification", "label": "Draft verification", "status": "PASS"},
         {"key": "task_verification", "label": "Task verification", "status": "PASS"},
-        {"key": "ask_nova_context", "label": "Ask Nova context", "status": "PASS"},
+        {"key": "ask_nova_context", "label": "Ask AMICOR context", "status": "PASS"},
         {"key": "empty_states", "label": "Empty states", "status": "PASS"},
         {"key": "degraded_states", "label": "Degraded / stale / unavailable states", "status": "PASS"},
         {"key": "no_secret_leakage", "label": "No secret leakage in Today payloads", "status": "PASS"},

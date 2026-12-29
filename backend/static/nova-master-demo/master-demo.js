@@ -4,21 +4,21 @@
   var TOTAL_SECONDS = 30 * 60;
   var chapters = [
     {
-      title: "Opening — What AMICOR Nova is",
+      title: "Opening — What AMICOR AI is",
       route: "/nova",
       start: 0, end: 90,
-      caption: "Welcome to AMICOR Nova. Nova brings practical AI assistance into one owner-controlled workspace for everyday business operations.",
-      summary: "Introduce AMICOR Nova, who it is for, and the owner-controlled approach. Genova appears as the guide while the live Nova home experience is visible."
+      caption: "Welcome to AMICOR AI. Nova brings practical AI assistance into one owner-controlled workspace for everyday business operations.",
+      summary: "Introduce AMICOR AI, who it is for, and the owner-controlled approach. Genova appears as the guide while the live Nova home experience is visible."
     },
     {
-      title: "Nova Home & Today",
+      title: "AMICOR Home & Today",
       route: "/nova/today",
       start: 90, end: 210,
-      caption: "Nova Today brings priorities, review items, approvals, and the AI assistant into one focused operating view.",
-      summary: "Walk through Today, attention items, Review, Approve, Snooze, Dismiss, and the Ask Nova surface."
+      caption: "AMICOR Today brings priorities, review items, approvals, and the AI assistant into one focused operating view.",
+      summary: "Walk through Today, attention items, Review, Approve, Snooze, Dismiss, and the Ask AMICOR surface."
     },
     {
-      title: "Nova Workspace",
+      title: "AMICOR Workspace",
       route: "/nova/workspace",
       start: 210, end: 330,
       caption: "Workspace keeps ongoing business work together so Nova can help continue the work instead of starting over every time.",
@@ -81,10 +81,10 @@
       summary: "Owner-review chapter for product availability. Use only verified live modules in the 'available now' portion; keep roadmap items explicitly labeled as coming or expanding."
     },
     {
-      title: "Closing — Start with AMICOR Nova",
+      title: "Closing — Start with AMICOR AI",
       route: "/nova",
       start: 1740, end: 1800,
-      caption: "AMICOR Nova is built to help owners move faster while staying in control. Start with AMICOR Nova today.",
+      caption: "AMICOR AI is built to help owners move faster while staying in control. Start with AMICOR AI today.",
       summary: "Close with the owner-controlled value proposition and final call to action."
     }
   ];

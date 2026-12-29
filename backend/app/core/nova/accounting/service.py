@@ -189,11 +189,11 @@ def _saas_business_metrics(
         _metric(
             key="business_open_pipeline",
             label="Open opportunity pipeline",
-            definition="User-saved open Nova Business opportunity values.",
+            definition="User-saved open AMICOR Business opportunity values.",
             state="calculated",
             window=window,
             timestamp_field=timestamp,
-            source_note="Operational pipeline estimate from this customer's Nova Business records. Not collected cash.",
+            source_note="Operational pipeline estimate from this customer's AMICOR Business records. Not collected cash.",
             amount_usd=_usd(open_total),
             count=open_count,
         ),
@@ -215,18 +215,18 @@ def _saas_business_metrics(
             state="calculated",
             window=window,
             timestamp_field=timestamp,
-            source_note="Won opportunity value from Nova Business. This does not prove that cash was collected.",
+            source_note="Won opportunity value from AMICOR Business. This does not prove that cash was collected.",
             amount_usd=_usd(won_total),
             count=won_count,
         ),
         _metric(
             key="business_recorded_expenses",
             label="Recorded business expenses",
-            definition="User-saved Nova Business expense records.",
+            definition="User-saved AMICOR Business expense records.",
             state="calculated",
             window=window,
             timestamp_field=timestamp,
-            source_note="Expenses entered by this customer in Nova Business. Not bank-synced and not independently verified.",
+            source_note="Expenses entered by this customer in AMICOR Business. Not bank-synced and not independently verified.",
             amount_usd=_usd(expense_total),
             count=expense_count,
         ),
@@ -470,7 +470,7 @@ def summary(
             window_cutoff_utc=cutoff.isoformat() if cutoff else None,
             metrics=_saas_business_metrics(db, organization_id, resolved, cutoff),
             disclaimer=(
-                "Customer-safe read-only business finance view from this tenant's Nova Business records. "
+                "Customer-safe read-only business finance view from this tenant's AMICOR Business records. "
                 "Opportunity values are operational estimates, won values are not proof of collected cash, "
                 "and recorded expenses are user-entered. Internal AMICOR Health, Delivery, Freight, and "
                 "platform-payment ledgers are not read for Nova SaaS customers."

@@ -6,6 +6,10 @@ const PRODUCTS = new Set([
   "VoiceLedger Pro", "CFSS Budget Co-Pilot", "Nova Growth Agent",
   "Autonomous Operations Agent", "AMICOR Nova Work & Revenue", "AMICOR Nova Today",
   "AMICOR Nova Create", "AMICOR Deliver",
+  // Rebranded display labels accepted if a form posts the visible name.
+  "Ask AMICOR", "AMICOR Operations Agent", "AMICOR Creative Studio",
+  "AMICOR Casting & Auditions", "AMICOR Snap", "AMICOR Today",
+  "AMICOR Growth Agent", "AMICOR Work & Revenue",
 ]);
 
 const LIMITS = {

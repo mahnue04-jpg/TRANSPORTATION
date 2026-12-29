@@ -205,10 +205,14 @@ def test_every_inquiry_option_is_on_the_lead_allowlist() -> None:
     from catalog import accepted_lead_names, lead_names
 
     from check_catalog_package import inquiry_options_from_html
-    options = [value for value, _ in inquiry_options_from_html(HTML)]
+    option_pairs = inquiry_options_from_html(HTML)
+    options = [value for value, _ in option_pairs]
+    labels = dict(option_pairs)
     assert options == lead_names()
     assert "Nova Snap" in options
+    assert labels["Nova Snap"] == "AMICOR Snap"
     assert "Nova Casting & Auditions" in options
+    assert labels["Nova Casting & Auditions"] == "AMICOR Casting & Auditions"
     assert 'type="file"' not in HTML
     match = re.search(r"const PRODUCTS = new Set\(\[(.*?)\]\);", LEADS, re.S)
     assert match, "Lead allowlist is missing"
@@ -227,7 +231,7 @@ const { plain, onRequest } = await import("./functions/api/leads.js");
 const message = plain("Project goal:\nDeliverables needed:\r\nDeadline", 2000, true);
 if (message !== "Project goal:\nDeliverables needed:\nDeadline") process.exit(2);
 if (plain("A\nB", 20) !== "A B") process.exit(4);
-if (plain("Nova Casting & Auditions", 80) !== "Nova Casting & Auditions") process.exit(5);
+if (plain("AMICOR Casting & Auditions", 80) !== "AMICOR Casting & Auditions") process.exit(5);
 const store = { saved: "", async put(_key, value) { this.saved = value; } };
 const body = {
   name: "Ada Owner",
@@ -236,7 +240,7 @@ const body = {
   phone: "",
   industry: "Services",
   companySize: "1-10",
-  product: "Nova Casting & Auditions",
+  product: "AMICOR Casting & Auditions",
   message: "Project goal:\nDeadline",
   consent: true,
   middle_name_confirm: "",
@@ -252,10 +256,10 @@ if (response.status !== 202) {
   process.exit(6);
 }
 const stored = JSON.parse(store.saved);
-if (stored.product !== "Nova Casting & Auditions") process.exit(7);
+if (stored.product !== "AMICOR Casting & Auditions") process.exit(7);
 if (!stored.message.includes("\n")) process.exit(8);
 const rejected = await onRequest({
-  request: new Request("https://getamicor.com/api/leads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, product: "Nova Casting and Auditions" }) }),
+  request: new Request("https://getamicor.com/api/leads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, product: "AMICOR Casting and Auditions" }) }),
   env: { AMICOR_LEADS: store },
 });
 if (rejected.status !== 400) process.exit(9);
@@ -303,7 +307,7 @@ const store = { async put(_key, value) { saved.push(JSON.parse(value)); } };
 const base = {
   name: "Sample Owner", company: "Sample Co", email: "owner@example.com",
   phone: "", industry: "Services", companySize: "1-10",
-  product: "Nova Operations Agent", message: "Please contact me",
+  product: "AMICOR Operations Agent", message: "Please contact me",
   consent: true, middle_name_confirm: "",
 };
 for (const [source, expected] of [
