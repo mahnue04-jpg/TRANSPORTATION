@@ -9,6 +9,7 @@ import math
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 import wave
 from pathlib import Path
 
@@ -225,6 +226,7 @@ class ValidationCorrections(unittest.TestCase):
 
 from app.core.nova.creative_studio.movie_dialogue import line_binding, prepare_dialogue_validation
 from app.core.nova.creative_studio.movie_studio import MovieStudioError
+from app.core.nova.creative_studio import movie_encode
 from app.core.nova.creative_studio.soundtrack import _ffmpeg
 
 class MovieDialogueLinesTests(unittest.TestCase):
@@ -324,19 +326,32 @@ class MovieDialogueLinesTests(unittest.TestCase):
             soundtrack_id="m", soundtrack_path=tone("bed.wav", 2, 1000, 1.5, 2),
             sfx_id="s", sfx_path=tone("fx.wav", 0.4, 3000, 0, 0.4))
         output = self.root / "audio.mp4"
-        encode_imported_movie(prepare_dialogue_validation(package, plan, Path), output, width=160, height=90, max_seconds=90)
+        # The music was once lost on a CI runner and not reproduced, so report its peak at every step.
+        steps = []
+        fit = movie_encode._fit_wav
+
+        def recorded(source, dest, *args):
+            fit(source, dest, *args)
+            for path in (source, dest):
+                with wave.open(str(path)) as handle:
+                    data = array.array("h", handle.readframes(handle.getnframes()))
+                steps.append(f"{Path(path).name}: {len(data) / 24000:.2f}s peak {max(map(abs, data[12000:]), default=0)} after 0.5s")
+            return dest
+        with mock.patch.object(movie_encode, "_fit_wav", recorded):
+            encode_imported_movie(prepare_dialogue_validation(package, plan, Path), output, width=160, height=90, max_seconds=90)
         decoded = self.root / "out.wav"
         subprocess.run([_ffmpeg(), "-y", "-i", str(output), "-ac", "1", "-ar", "24000", str(decoded)], check=True, capture_output=True)
         with wave.open(str(decoded)) as handle:
             samples = array.array("h", handle.readframes(handle.getnframes()))
+        steps.append(f"movie: {len(samples) / 24000:.2f}s peak {max(map(abs, samples[36000:]), default=0)} after 1.5s")
 
         def level(hertz, start, end):
             part = samples[int(start * 24000):int(end * 24000)]
             real = sum(v * math.cos(2 * math.pi * hertz * n / 24000) for n, v in enumerate(part))
             imaginary = sum(v * math.sin(2 * math.pi * hertz * n / 24000) for n, v in enumerate(part))
             return math.hypot(real, imaginary) / len(part)
-        self.assertGreater(level(3000, 0.05, 0.35), 20 * level(3000, 1.05, 1.35))
-        self.assertGreater(level(1000, 1.6, 1.95), 20 * level(1000, 0.6, 0.95))
+        self.assertGreater(level(3000, 0.05, 0.35), 20 * level(3000, 1.05, 1.35), steps)
+        self.assertGreater(level(1000, 1.6, 1.95), 20 * level(1000, 0.6, 0.95), steps)
 
     def test_ninety_second_limit_counts_whole_frames(self):
         exact = prepare_dialogue_validation(*self.small([("A", 5)] * 18), Path)
