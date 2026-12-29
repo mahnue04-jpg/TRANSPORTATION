@@ -260,7 +260,7 @@ def encode_imported_movie(
             source_scene = scene.get("source_scene")
             if source_scene is None or source_scene != audio_scene:
                 audio_scene, scene_start = source_scene, encoded_seconds
-            audio_part = _scene_audio(scene, work, seconds, encoded_seconds - scene_start)
+            audio_part = _scene_audio(scene, work, seconds, float(scene.get("_long_audio_offset", encoded_seconds - scene_start)))
             drawn_ids: set[str] = set()
             transition = str(scene.get("transition") or "fade").strip().lower()
             fading = previous_tail is not None and transition in {"fade", "dissolve", "crossfade"}
@@ -273,9 +273,9 @@ def encode_imported_movie(
                     scene,
                     width=width,
                     height=height,
-                    frame_index=frame_index + local,
+                    frame_index=int(plan.get("_long_frame_offset", 0)) + frame_index + local,
                     viseme=viseme,
-                    blink=(frame_index + local) % 28 == 0,
+                    blink=(int(plan.get("_long_frame_offset", 0)) + frame_index + local) % 28 == 0,
                     segment_index=segment_index,
                     scene_progress=local / max(1, count - 1),
                     fps=fps,
@@ -329,6 +329,10 @@ def encode_imported_movie(
             )
             if joined.returncode != 0 or not audio.is_file():
                 raise MovieRenderError("AUDIO_CONCAT_FAILED", "Scene audio could not be sequenced.")
+        # Long-form assembly consumes PCM directly rather than joining AAC priming gaps.
+        # This path is supplied only by the internal segmented encoder.
+        if plan.get("_long_audio_output"):
+            _fit_wav(audio, Path(plan["_long_audio_output"]), encoded_seconds)
         # Stage on the output filesystem, then publish without overwriting.
         with tempfile.NamedTemporaryFile(prefix=".movie-validation-", suffix=".mp4", dir=output.parent, delete=False) as handle:
             staged = Path(handle.name)
@@ -397,3 +401,4 @@ def encode_imported_movie(
         if staged is not None:
             staged.unlink(missing_ok=True)
         shutil.rmtree(work, ignore_errors=True)
+

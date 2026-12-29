@@ -389,6 +389,15 @@ class MovieDialogueLinesTests(unittest.TestCase):
         # 90.0 seconds as typed, but every line rounds up to the next frame.
         self.refused("DIALOGUE_LIMIT", *self.small([("A", 4.99), ("A", 5.01)] * 9))
 
+    def test_long_form_keeps_all_recordings_without_relaxing_legacy_limit(self):
+        package, plan = self.small([("A", 20)] * 90)
+        with self.assertRaises(MovieRenderError):
+            prepare_dialogue_validation(package, plan, Path)
+        prepared = prepare_dialogue_validation(package, plan, Path, long_form=True)
+        self.assertEqual(len(prepared["scenes"]), 90)
+        self.assertEqual(sum(shot["duration_seconds"] for shot in prepared["scenes"]), 1800)
+        self.assertEqual(len(plan["scenes"]), 1)
+
     def test_storyboard_dialogue_can_use_the_scene_voice(self):
         package, plan = self.small([("A", 1)], scenes=2)
         plan["scenes"][1].update(dialogue="Storyboard only.", dialogue_path="")
@@ -481,4 +490,70 @@ class ValidationJobQueueTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from PIL import Image
+
+from app.core.nova.creative_studio.movie_long_form import plan_chunks, encode_segmented_movie
+from app.core.nova.creative_studio.movie_render import MovieRenderError
+
+
+class LongFormTest(unittest.TestCase):
+    def test_chunks_keep_whole_lines_and_audio_clock(self):
+        plan = {"scenes": [{"index": i+1, "source_scene": 1 if i < 4 else 2,
+                            "duration_seconds": 20} for i in range(6)]}
+        chunks, frames = plan_chunks(plan)
+        self.assertEqual([len(c) for c in chunks], [3, 3])
+        self.assertEqual(frames, 120 * 12)
+        self.assertEqual([s["_long_audio_offset"] for c in chunks for s in c],
+                         [0, 20, 40, 60, 0, 20])
+        self.assertEqual([s["index"] for c in chunks for s in c], list(range(1, 7)))
+
+    def test_full_1800_second_plan_and_limits(self):
+        chunks, frames = plan_chunks({"scenes": [{"duration_seconds": 20} for _ in range(90)]})
+        self.assertEqual(len(chunks), 30)
+        self.assertEqual(frames, 1800 * 12)
+        for scenes in [[{"duration_seconds": 61}], [{"duration_seconds": 60}] * 31]:
+            with self.assertRaises(MovieRenderError):
+                plan_chunks({"scenes": scenes})
+
+    def test_real_two_chunk_mp4(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "long.mp4"
+            plan = {"scenes": [{"index": 1, "duration_seconds": 46},
+                               {"index": 2, "duration_seconds": 46}]}
+            # Real ffmpeg encode/concat with a small original synthetic test frame,
+            # not character or audio evidence from the owner's film.
+            with patch("app.core.nova.creative_studio.movie_encode.render_imported_frame",
+                       side_effect=lambda scene, **kw: Image.new("RGB", (kw["width"], kw["height"]),
+                                                                  (scene["index"] * 70, 120, 150))):
+                result = encode_segmented_movie(plan, output, width=96, height=54, fps=1)
+            self.assertEqual(result["frame_count"], 92)
+            self.assertEqual(result["duration_seconds"], 92)
+            self.assertEqual(result["chunk_count"], 2)
+            self.assertTrue(result["release_stop"])
+            self.assertFalse(result["truncated"])
+            self.assertTrue(output.is_file())
+            with self.assertRaises(MovieRenderError):
+                encode_segmented_movie(plan, output, width=96, height=54, fps=1)
+
+    def test_failed_later_chunk_preserves_existing_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "long.mp4"
+            plan = {"scenes": [{"index": 1, "duration_seconds": 46},
+                               {"index": 2, "duration_seconds": 46}]}
+            with patch("app.core.nova.creative_studio.movie_long_form.encode_imported_movie",
+                       side_effect=[{"truncated": False, "scene_count": 1, "frame_count": 46},
+                                    MovieRenderError("FAIL", "failed")]):
+                with self.assertRaises(MovieRenderError):
+                    encode_segmented_movie(plan, output, fps=1)
+            self.assertFalse(output.exists())
+            self.assertEqual(list(Path(directory).iterdir()), [])
+
 

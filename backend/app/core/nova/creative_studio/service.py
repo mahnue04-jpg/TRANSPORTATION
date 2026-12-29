@@ -7472,9 +7472,9 @@ class CreativeStudioService(ShortDramaMixin):
     def save_movie_studio(self, owner_id: str, project_id: str) -> dict[str, Any]:
         return self._save_movie_package(owner_id, project_id, self._movie_package(owner_id, project_id))
 
-    def validation_encode_movie_studio(self, owner_id: str, project_id: str) -> dict[str, Any]:
+    def validation_encode_movie_studio(self, owner_id: str, project_id: str, *, allow_long_form: bool = False) -> dict[str, Any]:
         """Owner-only local validation encode. Release STOP stays active."""
-        from app.core.nova.creative_studio.movie_encode import encode_imported_movie
+        from app.core.nova.creative_studio.movie_encode import FPS, encode_imported_movie
         from app.core.nova.creative_studio.movie_render import MovieRenderError
         from app.core.nova.creative_studio.providers import _creative_media_root_and_prefix
 
@@ -7501,8 +7501,15 @@ class CreativeStudioService(ShortDramaMixin):
             owned_urls = {str(row.url) for row in self.store.list_assets(project_id, owner_id) if row.url}
             def resolve_owned_voice(url):
                 return _resolve_creative_media_url(url, allow_private_movie=True) if url in owned_urls else None
-            plan = prepare_dialogue_validation(self._movie_package(owner_id, project_id), plan, resolve_owned_voice)
-            encoded = encode_imported_movie(plan, output, max_seconds=90 if plan.get("full_dialogue_validation") else 24)
+            plan = prepare_dialogue_validation(self._movie_package(owner_id, project_id), plan, resolve_owned_voice, long_form=allow_long_form)
+            from math import ceil
+            planned_frames = (sum(max(1, ceil(float(shot.get("duration_seconds") or 4) * FPS - 1e-9)) for shot in plan["scenes"])
+                              if allow_long_form and plan.get("full_dialogue_validation") else 0)
+            if allow_long_form and plan.get("full_dialogue_validation") and planned_frames > 90 * FPS:
+                from app.core.nova.creative_studio.movie_long_form import encode_segmented_movie
+                encoded = encode_segmented_movie(plan, output)
+            else:
+                encoded = encode_imported_movie(plan, output, max_seconds=90 if plan.get("full_dialogue_validation") else 24)
         except MovieRenderError as exc:
             raise CreativeStudioError(exc.code, exc.message, http_status=422) from exc
         asset = self._save_text_asset(
@@ -7578,4 +7585,5 @@ def get_service(db=None) -> CreativeStudioService:
     if db is not None:
         return CreativeStudioService(get_db_store(db))
     return CreativeStudioService()
+
 
