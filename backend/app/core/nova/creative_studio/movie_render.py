@@ -8,10 +8,13 @@ image-to-video and not photoreal lip sync.
 
 from __future__ import annotations
 
+import array
 import json
 import math
 import subprocess
+import sys
 import wave
+from contextlib import ExitStack
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable
@@ -28,7 +31,7 @@ from app.core.nova.creative_studio.movie_capacity import (
     segment_cast,
 )
 from app.core.nova.creative_studio.movie_studio import names_match
-from app.core.nova.creative_studio.soundtrack import _ffmpeg, mix_narration_with_ducked_bed
+from app.core.nova.creative_studio.soundtrack import _ffmpeg
 from app.core.nova.creative_studio.talking_cartoon import PRESET_CHARACTERS
 
 PathResolver = Callable[[str], Path | None]
@@ -715,6 +718,54 @@ def _decode_wav(source: Path, dest: Path) -> Path:
     return dest
 
 
+def _mix_movie_pcm(dialogue: Path | None, bed: Path | None, sfx: Path | None, output: Path) -> None:
+    """Mix normalized PCM in bounded blocks, including completely silent stems.
+
+    Use explicit waveform ducking instead of FFmpeg's sidechain framesync here:
+    some runner builds drop an active bed when the padded sidechain is silent.
+    Never extend or repeat an effect, and keep the longest primary stem.
+    """
+    with ExitStack() as stack:
+        tracks = [stack.enter_context(wave.open(str(path), "rb")) if path else None
+                  for path in (dialogue, bed, sfx)]
+        for track in tracks:
+            if track and (track.getnchannels(), track.getsampwidth(), track.getframerate()) != (1, 2, 24000):
+                raise MovieRenderError("AUDIO_FORMAT_INVALID", "Movie stems must be normalized mono 24 kHz PCM.")
+        total = max(track.getnframes() for track in tracks[:2] if track)
+        out = stack.enter_context(wave.open(str(output), "wb"))
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(24000)
+        dual = dialogue is not None and bed is not None
+        bed_gain = 0.22 if dual else 1.0
+        for offset in range(0, total, 480):
+            size = min(480, total - offset)
+            samples = []
+            for track in tracks:
+                values = array.array("h")
+                if track:
+                    values.frombytes(track.readframes(size))
+                    if sys.byteorder != "little":
+                        values.byteswap()
+                values.extend([0] * (size - len(values)))
+                samples.append(values)
+            voice, music, effects = samples
+            rms = math.sqrt(sum(value * value for value in voice) / size)
+            target = (0.06 if rms > 400 else 0.22) if dual else 1.0
+            # Smooth speech attack (20 ms) and release (280 ms) without
+            # discarding quiet windows or altering the source recordings.
+            tau = 0.020 if target < bed_gain else 0.280
+            next_gain = target + (bed_gain - target) * math.exp(-size / (24000 * tau))
+            mixed = array.array("h", (
+                max(-31129, min(31129, round(v + m * (bed_gain + (next_gain - bed_gain) * i / size) + e * 0.55)))
+                for i, (v, m, e) in enumerate(zip(voice, music, effects))
+            ))
+            bed_gain = next_gain
+            if sys.byteorder != "little":
+                mixed.byteswap()
+            out.writeframesraw(mixed.tobytes())
+
+
 def mix_scene_audio(
     *,
     dialogue_wav: Path | None,
@@ -722,53 +773,21 @@ def mix_scene_audio(
     sfx_path: Path | None,
     output_wav: Path,
 ) -> dict[str, Any]:
-    """Mix assigned dialogue, soundtrack, and sound effects with local ffmpeg."""
+    """Mix assigned dialogue, soundtrack, and effects with FFmpeg decode and PCM mixing."""
     output_wav.parent.mkdir(parents=True, exist_ok=True)
     work = output_wav.parent
     dialogue = _decode_wav(dialogue_wav, work / f"{output_wav.stem}-dialogue.wav") if dialogue_wav else None
     bed = _decode_wav(soundtrack_path, work / f"{output_wav.stem}-bed.wav") if soundtrack_path else None
     sfx = _decode_wav(sfx_path, work / f"{output_wav.stem}-sfx.wav") if sfx_path else None
-    if dialogue and bed:
-        mix_narration_with_ducked_bed(
-            narration_wav=dialogue,
-            output_wav=output_wav,
-            bed_wav=bed,
-            bed_source="user_supplied",
-        )
-    elif dialogue:
+    if not dialogue and not bed:
+        raise MovieRenderError("AUDIO_REQUIRED", "A dialogue or soundtrack file is required for the scene mix.")
+    if dialogue and not bed and not sfx:
         output_wav.write_bytes(dialogue.read_bytes())
-    elif bed:
+    elif bed and not dialogue and not sfx:
         output_wav.write_bytes(bed.read_bytes())
     else:
-        raise MovieRenderError("AUDIO_REQUIRED", "A dialogue or soundtrack file is required for the scene mix.")
-
-    mixed_sfx = False
-    if sfx is not None:
-        staged = output_wav.with_name(output_wav.stem + "-with-sfx.wav")
-        command = [
-            _ffmpeg(),
-            "-y",
-            "-i",
-            str(output_wav),
-            "-i",
-            str(sfx),
-            "-filter_complex",
-            "[0:a]aformat=sample_fmts=fltp:channel_layouts=mono[base];"
-            "[1:a]aformat=sample_fmts=fltp:channel_layouts=mono,volume=0.55[sfx];"
-            "[base][sfx]amix=inputs=2:duration=first:dropout_transition=0,alimiter=limit=0.95[mix]",
-            "-map",
-            "[mix]",
-            "-ac",
-            "1",
-            "-ar",
-            "24000",
-            str(staged),
-        ]
-        run = subprocess.run(command, check=False, capture_output=True, text=True, timeout=60)
-        if run.returncode != 0 or not staged.is_file():
-            raise MovieRenderError("SFX_MIX_FAILED", "Sound effect could not be mixed into the scene.")
-        staged.replace(output_wav)
-        mixed_sfx = True
+        _mix_movie_pcm(dialogue, bed, sfx, output_wav)
+    mixed_sfx = sfx is not None
     with wave.open(str(output_wav), "rb") as handle:
         frames = handle.getnframes()
         rate = handle.getframerate() or 1
