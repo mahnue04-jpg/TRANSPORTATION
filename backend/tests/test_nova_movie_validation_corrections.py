@@ -49,6 +49,41 @@ class ValidationCorrections(unittest.TestCase):
             handle.writeframes(samples.tobytes())
         return path
 
+    def test_reference_sheet_pose_selection_preserves_source_and_alpha(self):
+        from app.core.nova.creative_studio.movie_render import _source_sprite
+        sheet = Image.new("RGBA", (120, 100), (0, 0, 255, 255))
+        sheet.paste((250, 0, 0, 255), (0, 0, 60, 100))
+        sheet.paste((250, 0, 0, 100), (10, 10, 30, 30))
+        sheet.save(self.art)
+        before = self.art.read_bytes()
+        actor = {**self.cast[0], "image_asset_id": "original", "rig": {
+            "source_image_asset_id": "original",
+            "source_crop": {"left": 0, "top": 0, "right": 0.5, "bottom": 1},
+            "source_outline": [[0, 0], [1, 0], [0, 1]],
+        }}
+        sprite = _source_sprite(actor)
+        self.assertEqual(sprite.size, (60, 100))
+        self.assertEqual(sprite.getpixel((20, 20)), (250, 0, 0, 100))
+        self.assertEqual(sprite.getpixel((59, 99))[3], 0)
+        self.assertEqual(self.art.read_bytes(), before)
+        frame = render_imported_frame({**self.scene, "cast": [actor]}, width=160, height=90)
+        self.assertFalse(any(b > 220 and r < 20 for (r, g, b) in frame.getdata()))
+        self.assertTrue(any(r > 220 and b < 20 for (r, g, b) in frame.getdata()))
+
+    def test_reference_sheet_invalid_or_stale_selection_fails_closed(self):
+        from app.core.nova.creative_studio.movie_render import _source_sprite
+        rig = {"source_image_asset_id": "original",
+               "source_crop": {"left": 0, "top": 0, "right": 0.5, "bottom": 1}}
+        actor = {**self.cast[0], "image_asset_id": "original", "rig": rig}
+        for bad in (
+            {**actor, "image_asset_id": "replacement"},
+            {**actor, "rig": {**rig, "source_crop": {"left": 0.9, "top": 0, "right": 0.5, "bottom": 1}}},
+            {**actor, "rig": {**rig, "source_outline": [[0, 0], [1, 2], [0, 1]]}},
+        ):
+            with self.assertRaises(MovieRenderError) as caught:
+                _source_sprite(bad)
+            self.assertEqual(caught.exception.code, "SPRITE_SELECTION_INVALID")
+
     def test_audio_clock_rests_in_silent_windows(self):
         voice = self.voice()
         shapes = voice_activity_visemes(voice, self.work, frames=12, fps=12)

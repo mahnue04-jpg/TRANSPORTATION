@@ -14,7 +14,7 @@ import wave
 from pathlib import Path
 from typing import Any, Callable
 
-from PIL import Image, ImageDraw, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageOps
 
 from app.core.nova.creative_studio.movie_capacity import (
     ARCHITECTURAL_CHARACTER_CEILING,
@@ -253,6 +253,57 @@ def build_render_plan(
 def _open_rgba(path: str) -> Image.Image:
     with Image.open(path) as image:
         return image.convert("RGBA")
+
+
+def _source_sprite(character: dict[str, Any]) -> Image.Image:
+    """Load the original artwork or isolate an explicitly selected pose.
+
+    Crop and optional polygon coordinates are normalized. The polygon is local
+    to the crop, not the reference sheet. Never guess a character's identity,
+    remove a guessed background, or rewrite the owner's original asset.
+    """
+    sprite = _open_rgba(str(character["image_path"]))
+    rig = character.get("rig") or {}
+    crop = rig.get("source_crop")
+    outline = rig.get("source_outline")
+    if crop is None and outline is None:
+        return sprite
+
+    def invalid(message: str) -> MovieRenderError:
+        return MovieRenderError("SPRITE_SELECTION_INVALID", f"{character.get('name') or 'Character'}: {message}")
+
+    if not character.get("image_asset_id") or rig.get("source_image_asset_id") != character.get("image_asset_id"):
+        raise invalid("Select the pose again for the current reference image.")
+    if not isinstance(crop, dict):
+        raise invalid("Provide a source_crop object with left, top, right and bottom.")
+    bounds = [_number(crop.get(key), -1.0) for key in ("left", "top", "right", "bottom")]
+    left, top, right, bottom = bounds
+    if not (0 <= left < right <= 1 and 0 <= top < bottom <= 1):
+        raise invalid("Crop bounds must be ordered normalized coordinates in [0, 1].")
+    box = (math.floor(left * sprite.width), math.floor(top * sprite.height),
+           math.ceil(right * sprite.width), math.ceil(bottom * sprite.height))
+    if box[2] - box[0] < 2 or box[3] - box[1] < 2:
+        raise invalid("Crop is too small.")
+    sprite = sprite.crop(box)
+    if outline is not None:
+        if not isinstance(outline, list) or not 3 <= len(outline) <= 512:
+            raise invalid("Outline must contain 3 to 512 normalized coordinate pairs.")
+        points = []
+        for item in outline:
+            if not isinstance(item, list) or len(item) != 2:
+                raise invalid("Outline points must be [x, y] pairs.")
+            x, y = (_number(value, -1.0) for value in item)
+            if not (0 <= x <= 1 and 0 <= y <= 1):
+                raise invalid("Outline coordinates must be in [0, 1].")
+            points.append((round(x * (sprite.width - 1)), round(y * (sprite.height - 1))))
+        if len(set(points)) < 3:
+            raise invalid("Outline has fewer than three distinct pixels.")
+        mask = Image.new("L", sprite.size, 0)
+        ImageDraw.Draw(mask).polygon(points, fill=255)
+        sprite.putalpha(ImageChops.multiply(sprite.getchannel("A"), mask))
+    if not sprite.getchannel("A").getbbox():
+        raise invalid("Selected pose is empty.")
+    return sprite
 
 
 def _fit_height(image: Image.Image, target_height: int) -> Image.Image:
@@ -500,7 +551,7 @@ def render_imported_frame(
             phase = frame_index / 3.5 + index * 1.7
         if shared_dance:
             phase += (index % 4) * 0.18
-        sprite = _open_rgba(image_path)
+        sprite = _source_sprite(character)
         articulate = detail == "full" or speaking or (detail == "medium" and role in {"main", "supporting", "dancer", "performer"})
         if articulate:
             motion = "wave" if shared_dance else actor_gesture

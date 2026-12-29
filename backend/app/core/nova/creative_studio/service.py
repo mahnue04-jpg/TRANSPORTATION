@@ -7267,6 +7267,11 @@ class CreativeStudioService(ShortDramaMixin):
                     "Import the character reference image before attaching rigging. No substitute character was created.",
                     http_status=422,
                 )
+            if "source_crop" in payload or "source_outline" in payload:
+                # A crop is tied to this exact owner-imported image. Replacing
+                # it requires importing an updated rig selection, not reusing
+                # coordinates from a different reference sheet.
+                payload["source_image_asset_id"] = str(character.get("image_asset_id") or "")
         asset = self._save_text_asset(
             owner_id=owner_id,
             project_id=project_id,
