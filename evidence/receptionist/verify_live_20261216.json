@@ -1,0 +1,89 @@
+{
+  "h799_base": "https://nova-receptionist-staging-h799.onrender.com",
+  "health_isf_base": "https://amicor-health-isf.onrender.com",
+  "probes": {
+    "h799_readiness": {
+      "url": "https://nova-receptionist-staging-h799.onrender.com/api/health/readiness",
+      "method": "GET",
+      "http_status": 200,
+      "body": "{\"status\":\"ok\",\"runtime\":\"receptionist\",\"commit\":\"9a4a41bff6aa\",\"voice_ready\":true}"
+    },
+    "h799_growth_html": {
+      "http_status": 404,
+      "title": null
+    },
+    "h799_static_index": {
+      "http_status": 404
+    },
+    "h799_auth_login": {
+      "http_status": 404
+    },
+    "h799_receptionist_status": {
+      "http_status": 401
+    },
+    "h799_simulator_run": {
+      "http_status": 401
+    },
+    "health_isf_receptionist_api": {
+      "http_status": 404
+    },
+    "health_isf_growth_page": {
+      "http_status": 200,
+      "title": "<title>AMICOR \u2014 Transport. Care. Connect.</title>"
+    }
+  },
+  "classification": {
+    "h799_health": {
+      "runtime": "receptionist",
+      "commit": "9a4a41bff6aa",
+      "voice_ready": true,
+      "is_slim_receptionist_runtime": true,
+      "implies_live_voice": false,
+      "live_voice_note": "voice_ready only signals route mount completion on the slim receptionist process; REAL_VOICE remains hard-off in code unless an owner-authorized controlled window is separately armed."
+    },
+    "h799_owner_surface": {
+      "owner_surface_restored": false,
+      "html_ok": false,
+      "static_ok": false,
+      "auth_mounted": false,
+      "receptionist_api_auth_gated": true,
+      "simulator_auth_gated": true,
+      "blockers": [
+        "owner_html_missing",
+        "static_assets_missing",
+        "auth_login_unmounted"
+      ]
+    },
+    "health_isf_main": {
+      "growth_agent_receptionist_on_health_isf": false,
+      "growth_agent_api_absent": true,
+      "nova_growth_serves_platform_shell": true,
+      "code_only_main_restore_feasible": false,
+      "reason": "backend/app/core/nova/growth_agent and receptionist mounts are not on origin/main; /nova/growth on Health ISF is the platform shell, not the Growth Agent owner UI."
+    },
+    "spend": {
+      "reuse_existing_h799_paid_db": {
+        "incremental_monthly_usd": 0,
+        "note": "nova-receptionist-staging-h799 + nova-receptionist-staging-db-h799 already exist per draft PR #529. Adopt/Manual Deploy only \u2014 do not re-apply the blueprint (duplicate resources)."
+      },
+      "new_isolated_postgres_while_490_holds_free_slot": {
+        "incremental_monthly_usd": 6,
+        "plan": "0.1c-256mb",
+        "blocked_unless_owner_approves": true,
+        "note": "Render allows one free Postgres per workspace. nova_ga_490_dispos holds that slot."
+      },
+      "new_free_web_if_hours_exhausted": {
+        "incremental_monthly_usd": 7,
+        "plan": "Starter web",
+        "blocked_unless_owner_approves": true
+      },
+      "agent_must_not_purchase": true
+    }
+  },
+  "verdict": {
+    "live_receptionist_fabricated": false,
+    "owner_surface_restored_on_h799": false,
+    "health_isf_main_has_receptionist": false,
+    "preferred_zero_incremental_spend_path": "Manual Deploy restore tip onto existing nova-receptionist-staging-h799 (paid DB already present). Do not purchase a second Postgres. Do not merge draft #528/#614 onto Health ISF main without separate owner migration approval."
+  }
+}

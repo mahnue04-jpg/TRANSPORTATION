@@ -1,0 +1,114 @@
+{
+  "captured_at_utc": "2026-12-16T06:59:16.719662+00:00",
+  "probes": [
+    {
+      "url": "https://nova-receptionist-staging-h799.onrender.com/api/health/readiness",
+      "method": "GET",
+      "http_status": 200,
+      "elapsed_s": 0.139,
+      "body_prefix": "{\"status\":\"ok\",\"runtime\":\"receptionist\",\"commit\":\"9a4a41bff6aa\",\"voice_ready\":true}"
+    },
+    {
+      "url": "https://nova-receptionist-staging-h799.onrender.com/nova/growth",
+      "method": "GET",
+      "http_status": 404,
+      "elapsed_s": 0.372,
+      "body_prefix": "{\"detail\":\"Not Found\"}"
+    },
+    {
+      "url": "https://nova-receptionist-staging-h799.onrender.com/static/nova-growth/index.html",
+      "method": "GET",
+      "http_status": 404,
+      "elapsed_s": 0.377,
+      "body_prefix": "{\"detail\":\"Not Found\"}"
+    },
+    {
+      "url": "https://nova-receptionist-staging-h799.onrender.com/api/nova/growth-agent/receptionist/status",
+      "method": "GET",
+      "http_status": 401,
+      "elapsed_s": 0.396,
+      "body_prefix": "{\"detail\":\"Authentication required\"}"
+    },
+    {
+      "url": "https://nova-receptionist-staging-h799.onrender.com/api/auth/login",
+      "method": "POST",
+      "http_status": 404,
+      "elapsed_s": 0.117,
+      "body_prefix": "{\"detail\":\"Not Found\"}"
+    },
+    {
+      "url": "https://nova-receptionist-staging-h799.onrender.com/api/nova/growth-agent/voice/simulator/run",
+      "method": "POST",
+      "http_status": 401,
+      "elapsed_s": 0.36,
+      "body_prefix": "{\"detail\":\"Authentication required\"}"
+    },
+    {
+      "url": "https://amicor-health-isf.onrender.com/api/nova/growth-agent/receptionist/status",
+      "method": "GET",
+      "http_status": 404,
+      "elapsed_s": 0.125,
+      "body_prefix": "{\"detail\":\"Not Found\"}"
+    },
+    {
+      "url": "https://amicor-health-isf.onrender.com/nova/growth",
+      "method": "GET",
+      "http_status": 200,
+      "elapsed_s": 0.158,
+      "body_prefix": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n            <meta charset=\"UTF-8\" />\n            <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, viewport-fit=cover\" />\n            <meta name=\"theme-color\" content=\"#0b6bcb\" />\n            <link rel=\"icon\" href=\"/static/branding/favicon.ico?v=0a53dc42d705\" sizes=\"any\" />\n            <link rel=\"icon\" href=\"/static/branding/amicor-mark.png?v=0a53dc42d705\" type=\"image/png\" />\n            <link rel=\"apple-touch-icon\" href=\"/static/branding/apple-touch-icon.png?v=0a53dc42d705\" />\n            <link rel=\"manifest\" href=\"/static/manifest.webmanifest?v=0a53dc42d705\" />\n            <link rel=\"stylesheet\" href=\"/static/branding/brand.css?v=0a53dc42d705\" />\n            <title>AMICOR \u2014 Transport. Care. Connect.</title>\n\n              <!--"
+    },
+    {
+      "url": "https://amicor-health-isf.onrender.com/api/health/readiness",
+      "method": "GET",
+      "http_status": 200,
+      "elapsed_s": 0.348,
+      "body_prefix": "{\"overall_status\":\"ready\",\"score\":95,\"environment\":{\"required_present\":true,\"issues\":[],\"warnings\":[\"Recommended env var not set: LOG_LEVEL\",\"Recommended env var not set: HEALTH_ISF_WS_MAX_ORG_CONNECTIONS\"],\"passed\":[\"DATABASE_URL\",\"SECRET_KEY\",\"JWT_SECRET\"]},\"production_environment\":{\"required_present\":true,\"issues\":[],\"passed\":[\"DATABASE_URL\",\"SECRET_KEY\",\"JWT_SECRET\",\"ALLOWED_ORIGINS\",\"AMICOR_PUBLIC_URL\",\"APP_VERSION\"],\"required_vars\":[\"DATABASE_URL\",\"SECRET_KEY\",\"JWT_SECRET\",\"ALLOWED_ORIGINS\",\"AMICOR_PUBLIC_URL\",\"APP_VERSION\"]},\"config_checks\":{\"cors_not_wildcard\":{\"passed\":true,\"detail\":\"CORS origins appear restricted\"},\"debug_disabled\":{\"passed\":true,\"detail\":\"Debug mode off\"},\"log_level_appropriate\":{\"passed\":true,\"detail\":\"Log level INFO is appropriate\"},\"app_version_set\":{\"passed\""
+    },
+    {
+      "url": "https://nova-receptionist-staging.onrender.com/api/health/readiness",
+      "method": "GET",
+      "http_status": 404,
+      "elapsed_s": 0.089,
+      "body_prefix": "Not Found\n"
+    },
+    {
+      "url": "https://nova-growth-validation-490.onrender.com/api/health/readiness",
+      "method": "GET",
+      "http_status": 503,
+      "elapsed_s": 0.379,
+      "body_prefix": "{\"overall_status\":\"not_ready\",\"score\":32,\"environment\":{\"required_present\":true,\"issues\":[],\"warnings\":[\"Recommended env var not set: LOG_LEVEL\",\"Recommended env var not set: HEALTH_ISF_WS_MAX_ORG_CONNECTIONS\"],\"passed\":[\"DATABASE_URL\",\"SECRET_KEY\",\"JWT_SECRET\"]},\"production_environment\":{\"required_present\":false,\"issues\":[\"Missing production env var: APP_VERSION\"],\"passed\":[\"DATABASE_URL\",\"SECRET_KEY\",\"JWT_SECRET\",\"ALLOWED_ORIGINS\",\"AMICOR_PUBLIC_URL\"],\"required_vars\":[\"DATABASE_URL\",\"SECRET_KEY\",\"JWT_SECRET\",\"ALLOWED_ORIGINS\",\"AMICOR_PUBLIC_URL\",\"APP_VERSION\"]},\"config_checks\":{\"cors_not_wildcard\":{\"passed\":true,\"detail\":\"CORS origins appear restricted\"},\"debug_disabled\":{\"passed\":true,\"detail\":\"Debug mode off\"},\"log_level_appropriate\":{\"passed\":true,\"detail\":\"Log level INFO is appropria"
+    }
+  ],
+  "h799_openapi": {
+    "title": {
+      "title": "AMICOR Nova Receptionist",
+      "version": "0.1.0"
+    },
+    "path_count": 23,
+    "paths": [
+      "/api/health/live",
+      "/api/health/readiness",
+      "/api/nova/growth-agent/calendar/disconnect",
+      "/api/nova/growth-agent/calendar/list",
+      "/api/nova/growth-agent/calendar/oauth/callback",
+      "/api/nova/growth-agent/calendar/oauth/start",
+      "/api/nova/growth-agent/calendar/select",
+      "/api/nova/growth-agent/calendar/sync-errors",
+      "/api/nova/growth-agent/calendar/sync/tick",
+      "/api/nova/growth-agent/handoffs",
+      "/api/nova/growth-agent/handoffs/{handoff_id}/acknowledge",
+      "/api/nova/growth-agent/notifications",
+      "/api/nova/growth-agent/notifications/tick",
+      "/api/nova/growth-agent/receptionist/readiness",
+      "/api/nova/growth-agent/receptionist/status",
+      "/api/nova/growth-agent/voice/media-stream/plan",
+      "/api/nova/growth-agent/voice/simulator/continuous",
+      "/api/nova/growth-agent/voice/simulator/missed-call",
+      "/api/nova/growth-agent/voice/simulator/run",
+      "/api/nova/growth-agent/voice/simulator/synthetic-duplex",
+      "/api/nova/growth-agent/voice/twilio/media-stream",
+      "/api/nova/growth-agent/voice/twilio/stream-status",
+      "/api/nova/growth-agent/voice/twilio/webhook"
+    ]
+  }
+}
