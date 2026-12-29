@@ -301,6 +301,11 @@ def _source_sprite(character: dict[str, Any]) -> Image.Image:
         mask = Image.new("L", sprite.size, 0)
         ImageDraw.Draw(mask).polygon(points, fill=255)
         sprite.putalpha(ImageChops.multiply(sprite.getchannel("A"), mask))
+    # Discard RGB from fully transparent pixels: neighboring poses and sheet
+    # labels must not survive as hidden color before rotation or resizing.
+    # Keep partially transparent source pixels and their original RGB intact.
+    transparent = sprite.getchannel("A").point([255] + [0] * 255)
+    sprite.paste((0, 0, 0, 0), mask=transparent)
     if not sprite.getchannel("A").getbbox():
         raise invalid("Selected pose is empty.")
     return sprite

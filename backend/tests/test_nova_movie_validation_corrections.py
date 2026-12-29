@@ -64,7 +64,7 @@ class ValidationCorrections(unittest.TestCase):
         sprite = _source_sprite(actor)
         self.assertEqual(sprite.size, (60, 100))
         self.assertEqual(sprite.getpixel((20, 20)), (250, 0, 0, 100))
-        self.assertEqual(sprite.getpixel((59, 99))[3], 0)
+        self.assertEqual(sprite.getpixel((59, 99)), (0, 0, 0, 0))
         self.assertEqual(self.art.read_bytes(), before)
         frame = render_imported_frame({**self.scene, "cast": [actor]}, width=160, height=90)
         self.assertFalse(any(b > 220 and r < 20 for (r, g, b) in frame.getdata()))
