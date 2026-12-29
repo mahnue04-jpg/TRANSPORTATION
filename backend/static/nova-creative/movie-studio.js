@@ -158,11 +158,12 @@
   }
 
   async function showImage(img, projectId, assetId) {
-    if (!img || !projectId || !assetId) return;
+    if (!img || !projectId || !assetId) return false;
     var dataUrl = await cachedImage(projectId, assetId);
-    if (!dataUrl || !img.isConnected || !token() || activeProjectId() !== projectId) return;
+    if (!dataUrl || !img.isConnected || !token() || activeProjectId() !== projectId) return false;
     img.src = dataUrl;
     img.style.display = "block";
+    return true;
   }
 
   function renderMovieStudio(state) {
@@ -220,7 +221,7 @@
         return '<label class="consent-row"><input type="checkbox" data-scene-character="' + escapeHtml(row.id || "") + '"' + checked + " /> " + escapeHtml(row.name || "") + "</label>";
       }).join("") || '<p class="hint">Import Character Library images before assigning this scene.</p>';
       var planned = (scene.characters || []).filter(Boolean).join(", ") || scene.character || "No characters named yet";
-      return '<article class="movie-scene-card" data-scene-index="' + escapeHtml(String(scene.index || "")) + '"><h4>Scene ' + escapeHtml(String(scene.index || "")) + " · " + escapeHtml(scene.heading || "") + "</h4><p class=\"hint\">" + escapeHtml(scene.description || "") + "</p><p>Scene cast: " + escapeHtml(planned) + "</p><p>" + escapeHtml(scene.dialogue || "No dialogue assigned yet.") + '</p><div class="movie-scene-cast">' + checks + '</div><div class="grid"><label>Speaker<select data-scene-field="speaker_id">' + optionList(characters, scene.speaker_id || scene.character_id || "") + '</select></label><label class="wide">Interaction<input data-scene-field="interaction" maxlength="240" value="' + escapeHtml(scene.interaction || "") + '" /></label><label>Environment<select data-scene-field="environment_id">' + optionList(pack.environments || [], scene.environment_id || "") + '</select></label><label>Movement<select data-scene-field="movement_id">' + optionList(pack.movements || [], scene.movement_id || "") + '</select></label><label>Voice<select data-scene-field="voice_id">' + optionList(pack.voices || [], scene.voice_id || "") + '</select></label><label>Soundtrack<select data-scene-field="soundtrack_id">' + optionList(pack.soundtracks || [], scene.soundtrack_id || "") + '</select></label><label>Sound effect<select data-scene-field="sfx_id">' + optionList(pack.sfx || [], scene.sfx_id || "") + "</select></label></div></article>";
+      return '<article class="movie-scene-card" data-scene-index="' + escapeHtml(String(scene.index || "")) + '"><h4>Scene ' + escapeHtml(String(scene.index || "")) + " · " + escapeHtml(scene.heading || "") + "</h4><p class=\"hint\">" + escapeHtml(scene.description || "") + "</p><p>Scene cast: " + escapeHtml(planned) + "</p><p>" + escapeHtml(scene.dialogue || "No dialogue assigned yet.") + '</p><div class="movie-scene-cast">' + checks + '</div><div class="grid"><label>Speaker<select data-scene-field="speaker_id">' + optionList(characters, scene.speaker_id || (scene.assignment_locked ? "" : scene.character_id) || "") + '</select></label><label class="wide">Interaction<input data-scene-field="interaction" maxlength="240" value="' + escapeHtml(scene.interaction || "") + '" /></label><label>Environment<select data-scene-field="environment_id">' + optionList(pack.environments || [], scene.environment_id || "") + '</select></label><label>Movement<select data-scene-field="movement_id">' + optionList(pack.movements || [], scene.movement_id || "") + '</select></label><label>Voice<select data-scene-field="voice_id">' + optionList(pack.voices || [], scene.voice_id || "") + '</select></label><label>Soundtrack<select data-scene-field="soundtrack_id">' + optionList(pack.soundtracks || [], scene.soundtrack_id || "") + '</select></label><label>Sound effect<select data-scene-field="sfx_id">' + optionList(pack.sfx || [], scene.sfx_id || "") + "</select></label></div></article>";
     }).join("") : '<p class="hint">Import a storyboard to assign characters, environments, movements, voices, and soundtracks to each scene.</p>';
 
     var missingRows = (state && state.missing_assets) || pack.missing_assets || [];
@@ -553,8 +554,9 @@
             var image = card.querySelector("img[data-asset-id]");
             if (!image || !character || !character.image_asset_id) throw new Error("No reference image is registered for this character.");
             imageCache[projectId + ":" + character.image_asset_id] = "";
-            await showImage(image, projectId, character.image_asset_id);
-            if (!image.src) throw new Error("Reference image preview requires the signed-in owner session.");
+            var opened = await showImage(image, projectId, character.image_asset_id);
+            if (activeProjectId() !== projectId) return;
+            if (!opened) throw new Error("Reference image preview requires the signed-in owner session.");
             showBanner("Reference image preview opened for " + (character.name || "this character") + ".", true);
             return;
           }
@@ -605,7 +607,7 @@
             var usage = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio/characters/" + encodeURIComponent(characterId) + "/usage");
             if (activeProjectId() !== projectId || !panel) return;
             var usageText = usage.in_use
-              ? ((character && character.name) || "This character") + " is used in " + (usage.scenes || []).map(function (row) { return "scene " + row.index; }).join(", ") + ((usage.dialogue || []).length ? " and assigned dialogue" : "") + "."
+              ? ((character && character.name) || "This character") + " is used in " + (usage.scenes || []).map(function (row) { return "scene " + row.index; }).concat((usage.dialogue || []).length ? ["assigned dialogue"] : []).join(", ") + "."
               : ((character && character.name) || "This character") + " is not assigned to a scene or dialogue line.";
             var usageNode = panel.querySelector(".movie-character-usage");
             if (usageNode) usageNode.textContent = usageText + " Removal stays recoverable.";

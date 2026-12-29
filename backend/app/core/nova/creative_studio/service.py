@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from copy import deepcopy
 import hashlib
 import json
 from pathlib import Path
@@ -6698,6 +6699,12 @@ class CreativeStudioService(ShortDramaMixin):
         except Exception as exc:
             self._movie_studio_error(exc)
             raise
+        if find_named(list(self._movie_package(owner_id, project_id).get("removed_characters") or []), character_name) is not None:
+            raise CreativeStudioError(
+                "CHARACTER_REMOVED",
+                "That character name is in the recoverable removal list. Restore it or choose another name.",
+                http_status=409,
+            )
         width, height = self._verify_movie_image(data)
         url, suffix, _dest = self._store_movie_file(
             owner_id,
@@ -6729,13 +6736,6 @@ class CreativeStudioService(ShortDramaMixin):
         )
         package = self._movie_package(owner_id, project_id)
         characters = list(package.get("characters") or [])
-        removed = list(package.get("removed_characters") or [])
-        if find_named(removed, character_name) is not None:
-            raise CreativeStudioError(
-                "CHARACTER_REMOVED",
-                "That character name is in the recoverable removal list. Restore it or choose another name.",
-                http_status=409,
-            )
         existing = find_named(characters, character_name)
         profile_text = clean_profile(profile)
         if existing is None:
@@ -6788,38 +6788,30 @@ class CreativeStudioService(ShortDramaMixin):
                 return row
         raise CreativeStudioError("CHARACTER_NOT_FOUND", "Character Library entry not found.", http_status=404)
 
-    def movie_character_usage(self, owner_id: str, project_id: str, character_id: str) -> dict[str, Any]:
-        from app.core.nova.creative_studio.movie_studio import names_match
+    @staticmethod
+    def _scene_uses_character(scene: dict[str, Any], character_id: str) -> bool:
+        """Match by library id. Script and storyboard names can outlive a reassignment."""
+        assigned = [str(value) for value in (scene.get("character_ids") or [])]
+        return character_id in (*assigned, str(scene.get("character_id") or ""), str(scene.get("speaker_id") or ""))
 
+    def movie_character_usage(self, owner_id: str, project_id: str, character_id: str) -> dict[str, Any]:
         self._project_or_404(owner_id, project_id)
         package = self._movie_package(owner_id, project_id)
         character = self._movie_character(package, character_id)
         character_id = str(character.get("id") or "")
-        character_name = str(character.get("name") or "")
-        scenes = []
-        for scene in package.get("scenes") or []:
-            ids = [str(value) for value in (scene.get("character_ids") or []) if str(value)]
-            if scene.get("character_id"):
-                ids.append(str(scene.get("character_id")))
-            if scene.get("speaker_id"):
-                ids.append(str(scene.get("speaker_id")))
-            named = [str(scene.get("character") or "")]
-            named.extend(str(value) for value in (scene.get("characters") or []))
-            if character_id in ids or any(names_match(name, character_name) for name in named if name):
-                scenes.append({
-                    "index": int(scene.get("index") or 0),
-                    "heading": str(scene.get("heading") or ""),
-                })
-        dialogue = []
-        for row in package.get("dialogue") or []:
-            if str(row.get("character_id") or "") == character_id or names_match(str(row.get("character") or ""), character_name):
-                dialogue.append({
-                    "scene": int(row.get("scene") or 0),
-                    "line": str(row.get("line") or ""),
-                })
+        scenes = [
+            {"index": int(scene.get("index") or 0), "heading": str(scene.get("heading") or "")}
+            for scene in package.get("scenes") or []
+            if self._scene_uses_character(scene, character_id)
+        ]
+        dialogue = [
+            {"scene": int(row.get("scene") or 0), "line": str(row.get("line") or "")}
+            for row in package.get("dialogue") or []
+            if str(row.get("character_id") or "") == character_id
+        ]
         return {
             "character_id": character_id,
-            "name": character_name,
+            "name": str(character.get("name") or ""),
             "scenes": scenes,
             "dialogue": dialogue,
             "in_use": bool(scenes or dialogue),
@@ -6840,8 +6832,9 @@ class CreativeStudioService(ShortDramaMixin):
         from app.core.nova.creative_studio.movie_studio import clean_name, clean_profile, find_named, names_match
 
         self._project_or_404(owner_id, project_id)
-        package = self._movie_package(owner_id, project_id)
+        package = deepcopy(self._movie_package(owner_id, project_id))
         character = self._movie_character(package, character_id)
+        character_id = str(character.get("id") or "")
         try:
             new_name = clean_name(name, label="Character name")
         except Exception as exc:
@@ -6863,6 +6856,8 @@ class CreativeStudioService(ShortDramaMixin):
         character["profile"] = clean_profile(profile)
         if not names_match(old_name, new_name):
             for scene in package.get("scenes") or []:
+                if not self._scene_uses_character(scene, character_id):
+                    continue
                 if names_match(str(scene.get("character") or ""), old_name):
                     scene["character"] = new_name
                 scene["characters"] = [
@@ -6870,9 +6865,8 @@ class CreativeStudioService(ShortDramaMixin):
                     for value in (scene.get("characters") or [])
                 ]
             for row in package.get("dialogue") or []:
-                if str(row.get("character_id") or "") == str(character.get("id") or "") or names_match(str(row.get("character") or ""), old_name):
+                if str(row.get("character_id") or "") == character_id and names_match(str(row.get("character") or ""), old_name):
                     row["character"] = new_name
-                    row["character_id"] = str(character.get("id") or "")
             for collection in ("voices", "rigs"):
                 for row in package.get(collection) or []:
                     bound = str(character.get("voice_id" if collection == "voices" else "rig_id") or "")
@@ -6963,56 +6957,59 @@ class CreativeStudioService(ShortDramaMixin):
                 f"{usage['name']} is assigned to {scene_list}. Confirm the scene usage before removing this character.",
                 http_status=409,
             )
-        package = self._movie_package(owner_id, project_id)
+        package = deepcopy(self._movie_package(owner_id, project_id))
         character = self._movie_character(package, character_id)
         character_id = str(character.get("id") or "")
         character_name = str(character.get("name") or "")
-        snapshot_scenes = []
+        character_voice = str(character.get("voice_id") or "")
+        # What was taken out is recorded on the scene or line itself. A reimported
+        # storyboard or script replaces those rows, so a stale record cannot be replayed.
         for scene in package.get("scenes") or []:
+            if not self._scene_uses_character(scene, character_id):
+                continue
             ids = [str(value) for value in (scene.get("character_ids") or []) if str(value)]
-            involved = character_id in ids or str(scene.get("character_id") or "") == character_id or str(scene.get("speaker_id") or "") == character_id
-            named = names_match(str(scene.get("character") or ""), character_name) or any(
-                names_match(str(value or ""), character_name) for value in (scene.get("characters") or [])
-            )
-            if not involved and not named:
-                continue
-            snapshot_scenes.append({
-                "index": int(scene.get("index") or 0),
-                "character_ids": list(scene.get("character_ids") or []),
-                "character_id": str(scene.get("character_id") or ""),
-                "speaker_id": str(scene.get("speaker_id") or ""),
-                "character": str(scene.get("character") or ""),
-                "characters": list(scene.get("characters") or []),
-                "assignment_locked": bool(scene.get("assignment_locked")),
-            })
+            names = [str(value or "") for value in (scene.get("characters") or [])]
+            was_lead = str(scene.get("character_id") or "") == character_id
+            was_speaker = str(scene.get("speaker_id") or "") == character_id
+            had_voice = bool(character_voice) and str(scene.get("voice_id") or "") == character_voice
+            had_label = names_match(str(scene.get("character") or ""), character_name)
+            scene["removed_cast"] = {
+                **(scene.get("removed_cast") or {}),
+                character_id: {
+                    "ids": ids,
+                    "names": names,
+                    "lead": was_lead,
+                    "speaker": was_speaker,
+                    "voice_id": character_voice if had_voice else "",
+                    "label": had_label,
+                },
+            }
             remaining = [value for value in ids if value != character_id]
+            remaining_names = [value for value in names if not names_match(value, character_name)]
             scene["character_ids"] = remaining
-            scene["characters"] = [
-                value for value in (scene.get("characters") or [])
-                if not names_match(str(value or ""), character_name)
-            ]
-            if str(scene.get("character_id") or "") == character_id or names_match(str(scene.get("character") or ""), character_name):
+            scene["characters"] = remaining_names
+            if was_lead:
                 scene["character_id"] = remaining[0] if remaining else ""
-                scene["character"] = str(scene["characters"][0]) if scene["characters"] else ""
-            if str(scene.get("speaker_id") or "") == character_id:
-                scene["speaker_id"] = remaining[0] if remaining else ""
-            scene["assignment_locked"] = True
-        snapshot_dialogue = []
+            if had_label:
+                scene["character"] = remaining_names[0] if remaining_names else ""
+            # Leave the speaker open. Handing the line to another cast member is the owner's choice.
+            if was_speaker:
+                scene["speaker_id"] = ""
+            if had_voice:
+                scene["voice_id"] = ""
+            if not scene.get("assignment_locked"):
+                scene["assignment_locked"] = True
+                scene["locked_by_removal"] = True
         for row in package.get("dialogue") or []:
-            if str(row.get("character_id") or "") != character_id and not names_match(str(row.get("character") or ""), character_name):
+            if str(row.get("character_id") or "") != character_id:
                 continue
-            snapshot_dialogue.append({
-                "scene": int(row.get("scene") or 0),
-                "line": str(row.get("line") or ""),
-                "character": str(row.get("character") or ""),
-                "character_id": str(row.get("character_id") or ""),
+            row["removed_assignment"] = {
+                "character_id": character_id,
                 "assignment_locked": bool(row.get("assignment_locked")),
-            })
+            }
             row["character_id"] = ""
             row["assignment_locked"] = True
-        removed = dict(character)
-        removed["removed_at"] = _now()
-        removed["previous_assignments"] = {"scenes": snapshot_scenes, "dialogue": snapshot_dialogue}
+        removed = {**character, "removed_at": _now()}
         package["characters"] = [row for row in package.get("characters") or [] if str(row.get("id") or "") != character_id]
         package["removed_characters"] = list(package.get("removed_characters") or []) + [removed]
         state = self._save_movie_package(owner_id, project_id, package)
@@ -7020,41 +7017,64 @@ class CreativeStudioService(ShortDramaMixin):
         state["usage"] = usage
         return state
 
+    @staticmethod
+    def _reinsert(current: list[str], original: list[str], value: str) -> list[str]:
+        """Put value back ahead of the entries that used to follow it."""
+        if value in current:
+            return current
+        followers = original[original.index(value) + 1:] if value in original else []
+        position = next((current.index(item) for item in followers if item in current), len(current))
+        return [*current[:position], value, *current[position:]]
+
     def restore_movie_character(self, owner_id: str, project_id: str, character_id: str) -> dict[str, Any]:
-        from app.core.nova.creative_studio.movie_studio import find_named
+        """Return a removed character, keeping assignments the owner changed after the removal."""
+        from app.core.nova.creative_studio.movie_studio import find_named, names_match
 
         self._project_or_404(owner_id, project_id)
-        package = self._movie_package(owner_id, project_id)
+        package = deepcopy(self._movie_package(owner_id, project_id))
         wanted = str(character_id or "").strip()
         removed_rows = list(package.get("removed_characters") or [])
         restored = next((row for row in removed_rows if str(row.get("id") or "") == wanted), None)
         if restored is None:
             raise CreativeStudioError("CHARACTER_NOT_FOUND", "No recoverable Character Library entry matches that removal.", http_status=404)
-        if find_named(list(package.get("characters") or []), str(restored.get("name") or "")) is not None:
+        name = str(restored.get("name") or "")
+        if find_named(list(package.get("characters") or []), name) is not None:
             raise CreativeStudioError("CHARACTER_NAME_TAKEN", "Restore is blocked because that character name is already in the library.", http_status=409)
-        previous = dict(restored.get("previous_assignments") or {})
-        character = {key: value for key, value in restored.items() if key not in {"removed_at", "previous_assignments"}}
+        character = {key: value for key, value in restored.items() if key != "removed_at"}
         package["characters"] = list(package.get("characters") or []) + [character]
         package["removed_characters"] = [row for row in removed_rows if str(row.get("id") or "") != wanted]
-        scenes = {int(scene.get("index") or 0): scene for scene in package.get("scenes") or []}
-        for snapshot in previous.get("scenes") or []:
-            scene = scenes.get(int(snapshot.get("index") or 0))
-            if scene is None:
+        for scene in package.get("scenes") or []:
+            pending = dict(scene.get("removed_cast") or {})
+            taken = pending.pop(wanted, None)
+            if taken is None:
                 continue
-            scene["character_ids"] = list(snapshot.get("character_ids") or [])
-            scene["character_id"] = str(snapshot.get("character_id") or "")
-            scene["speaker_id"] = str(snapshot.get("speaker_id") or "")
-            scene["character"] = str(snapshot.get("character") or "")
-            scene["characters"] = list(snapshot.get("characters") or [])
-            scene["assignment_locked"] = bool(snapshot.get("assignment_locked"))
-        dialogue_rows = list(package.get("dialogue") or [])
-        for snapshot in previous.get("dialogue") or []:
-            for row in dialogue_rows:
-                if int(row.get("scene") or 0) == int(snapshot.get("scene") or 0) and str(row.get("line") or "") == str(snapshot.get("line") or ""):
-                    row["character"] = str(snapshot.get("character") or "")
-                    row["character_id"] = str(snapshot.get("character_id") or "")
-                    row["assignment_locked"] = bool(snapshot.get("assignment_locked"))
-                    break
+            if wanted in taken["ids"]:
+                scene["character_ids"] = self._reinsert(list(scene.get("character_ids") or []), taken["ids"], wanted)
+            for value in taken["names"]:
+                if names_match(value, name):
+                    scene["characters"] = self._reinsert(list(scene.get("characters") or []), taken["names"], value)
+            if taken["lead"]:
+                scene["character_id"] = (scene.get("character_ids") or [wanted])[0]
+            if taken["label"] and str(scene.get("character_id") or "") == wanted:
+                scene["character"] = name
+            if taken["speaker"] and not scene.get("speaker_id"):
+                scene["speaker_id"] = wanted
+            if taken["voice_id"] and not scene.get("voice_id") and str(scene.get("speaker_id") or "") in {"", wanted}:
+                scene["voice_id"] = taken["voice_id"]
+            if pending:
+                scene["removed_cast"] = pending
+            else:
+                scene.pop("removed_cast", None)
+                if scene.pop("locked_by_removal", False):
+                    scene["assignment_locked"] = False
+        for row in package.get("dialogue") or []:
+            taken = row.get("removed_assignment") or {}
+            if str(taken.get("character_id") or "") != wanted:
+                continue
+            row.pop("removed_assignment", None)
+            if not row.get("character_id"):
+                row["character_id"] = wanted
+                row["assignment_locked"] = bool(taken.get("assignment_locked"))
         state = self._save_movie_package(owner_id, project_id, package)
         state["character"] = character
         return state
@@ -7351,6 +7371,7 @@ class CreativeStudioService(ShortDramaMixin):
                 if speaker_id and assigned_ids and speaker_id not in assigned_ids:
                     raise CreativeStudioError("INVALID_INPUT", f"Scene {index} speaker must be one of the characters assigned to that scene.", http_status=422)
                 item["assignment_locked"] = True
+                item.pop("locked_by_removal", None)
                 current[index] = item
             package["scenes"] = [current[index] for index in sorted(current)]
         if dialogue is not None:
@@ -7389,6 +7410,14 @@ class CreativeStudioService(ShortDramaMixin):
                         "assignment_locked": locked,
                     }
                 )
+                # A line left open by a removal can still be given back on restore.
+                if (
+                    prior.get("removed_assignment")
+                    and not character_id
+                    and assigned[-1]["line"] == str(prior.get("line") or "")
+                    and assigned[-1]["scene"] == int(prior.get("scene") or 0)
+                ):
+                    assigned[-1]["removed_assignment"] = prior["removed_assignment"]
             package["dialogue"] = assigned
         return self._save_movie_package(owner_id, project_id, package)
 

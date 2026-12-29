@@ -227,6 +227,144 @@ def test_character_library_routes_stay_owner_only(tmp_path, monkeypatch):
         assert blocked.status_code == 422
 
 
+def _cast(tmp_path, monkeypatch, scenes, script=None, names=("A", "B", "C")):
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc, owner = _service(), "owner-library-review"
+    project_id = _project(svc, owner)
+    ids = {n: _import(svc, owner, project_id, n, (40 * i + 20, 60, 90))["character"]["id"] for i, n in enumerate(names)}
+    _board(svc, owner, project_id, scenes)
+    if script:
+        svc.import_movie_script(
+            owner, project_id, data=json.dumps({"dialogue": script}).encode(), filename="script.json"
+        )
+    return svc, owner, project_id, ids
+
+
+def _board(svc, owner, project_id, scenes):
+    svc.import_movie_storyboard(
+        owner, project_id, data=json.dumps({"scenes": scenes}).encode(), filename="board.json"
+    )
+
+
+def _package(svc, owner, project_id):
+    return svc.movie_studio_state(owner, project_id)["package"]
+
+
+def _remove(svc, owner, project_id, character_id):
+    return svc.remove_movie_character(owner, project_id, character_id, confirm=True, acknowledge_scene_usage=True)
+
+
+SCENE = {"heading": "Gate", "characters": ["A", "B", "C"], "duration_seconds": 2}
+
+
+def test_rename_and_removal_leave_lines_assigned_to_someone_else(tmp_path, monkeypatch):
+    script = [{"character": "A", "line": line, "scene": 1} for line in ("Mine.", "Given to B.", "Cleared.")]
+    svc, owner, project_id, ids = _cast(tmp_path, monkeypatch, [SCENE], script)
+    rows = _package(svc, owner, project_id)["dialogue"]
+    wanted = [ids["A"], ids["B"], ""]
+    svc.assign_movie_studio(
+        owner, project_id, dialogue=[{**row, "character_id": value} for row, value in zip(rows, wanted)]
+    )
+    svc.update_movie_character(owner, project_id, ids["A"], name="Ada", role="main", clothing="", profile="")
+    rows = _package(svc, owner, project_id)["dialogue"]
+    assert [row["character_id"] for row in rows] == wanted
+    assert [row["character"] for row in rows] == ["Ada", "A", "A"]
+
+    svc.update_movie_character(owner, project_id, ids["A"], name="A", role="main", clothing="", profile="")
+    assert [row["line"] for row in svc.movie_character_usage(owner, project_id, ids["A"])["dialogue"]] == ["Mine."]
+    _remove(svc, owner, project_id, ids["A"])
+    assert [row["character_id"] for row in _package(svc, owner, project_id)["dialogue"]] == ["", ids["B"], ""]
+    svc.restore_movie_character(owner, project_id, ids["A"])
+    assert [row["character_id"] for row in _package(svc, owner, project_id)["dialogue"]] == wanted
+
+
+def test_restore_handles_repeated_lines_even_after_a_save(tmp_path, monkeypatch):
+    script = [{"character": name, "line": "Go!", "scene": 1} for name in ("B", "A", "A")]
+    svc, owner, project_id, ids = _cast(tmp_path, monkeypatch, [SCENE], script)
+    before = [row["character_id"] for row in _package(svc, owner, project_id)["dialogue"]]
+    assert before == [ids["B"], ids["A"], ids["A"]]
+    _remove(svc, owner, project_id, ids["A"])
+    rows = _package(svc, owner, project_id)["dialogue"]
+    assert [row["character_id"] for row in rows] == [ids["B"], "", ""]
+    # The page posts only these fields; the last line is handed to C meanwhile.
+    posted = [{key: row[key] for key in ("character", "line", "scene", "character_id")} for row in rows]
+    posted[2]["character_id"] = ids["C"]
+    svc.assign_movie_studio(owner, project_id, dialogue=posted)
+    svc.restore_movie_character(owner, project_id, ids["A"])
+    after = [row["character_id"] for row in _package(svc, owner, project_id)["dialogue"]]
+    assert after == [ids["B"], ids["A"], ids["C"]]
+
+
+def test_removal_leaves_the_speaker_open_and_restore_returns_it(tmp_path, monkeypatch):
+    svc, owner, project_id, ids = _cast(tmp_path, monkeypatch, [{**SCENE, "character": "A", "dialogue": "Hello."}])
+    svc.import_movie_audio(owner, project_id, data=_wav(), filename="a.wav", name="A", kind="voice", authorized=True)
+    before = _package(svc, owner, project_id)["scenes"][0]
+    assert before["speaker_id"] == ids["A"] and before["voice_id"]
+    _remove(svc, owner, project_id, ids["A"])
+    svc.save_movie_studio(owner, project_id)
+    scene = _package(svc, owner, project_id)["scenes"][0]
+    assert scene["character_ids"] == [ids["B"], ids["C"]]
+    assert scene["speaker_id"] == "" and scene["voice_id"] == ""
+    svc.restore_movie_character(owner, project_id, ids["A"])
+    after = _package(svc, owner, project_id)["scenes"][0]
+    assert {key: after.get(key) for key in before} == before
+    assert "removed_cast" not in after and "locked_by_removal" not in after
+
+
+def test_restore_keeps_later_scene_edits(tmp_path, monkeypatch):
+    svc, owner, project_id, ids = _cast(tmp_path, monkeypatch, [{**SCENE, "characters": ["A", "B"]}])
+    _remove(svc, owner, project_id, ids["A"])
+    svc.assign_movie_studio(
+        owner, project_id, scenes=[{"index": 1, "character_ids": [ids["B"], ids["C"]], "speaker_id": ids["C"]}]
+    )
+    svc.restore_movie_character(owner, project_id, ids["A"])
+    scene = _package(svc, owner, project_id)["scenes"][0]
+    assert scene["character_ids"] == [ids["A"], ids["B"], ids["C"]]
+    assert scene["characters"] == ["A", "B", "C"]
+    assert scene["speaker_id"] == ids["C"]
+    assert scene["assignment_locked"] is True
+
+
+def test_two_removals_restore_in_any_order(tmp_path, monkeypatch):
+    for index, order in enumerate((("A", "B"), ("B", "A"))):
+        svc, owner, project_id, ids = _cast(tmp_path / str(index), monkeypatch, [SCENE])
+        before = _package(svc, owner, project_id)["scenes"][0]
+        _remove(svc, owner, project_id, ids["A"])
+        _remove(svc, owner, project_id, ids["B"])
+        svc.restore_movie_character(owner, project_id, ids[order[0]])
+        scene = _package(svc, owner, project_id)["scenes"][0]
+        assert scene["character_ids"] == [ids[order[0]], ids["C"]]
+        svc.restore_movie_character(owner, project_id, ids[order[1]])
+        after = _package(svc, owner, project_id)["scenes"][0]
+        assert {key: after.get(key) for key in before} == before
+
+
+def test_restore_does_not_replay_onto_a_reimported_storyboard(tmp_path, monkeypatch):
+    svc, owner, project_id, ids = _cast(tmp_path, monkeypatch, [SCENE])
+    _remove(svc, owner, project_id, ids["A"])
+    _board(svc, owner, project_id, [{**SCENE, "characters": ["C"]}, {**SCENE, "characters": ["A", "B"]}])
+    svc.restore_movie_character(owner, project_id, ids["A"])
+    scenes = _package(svc, owner, project_id)["scenes"]
+    assert [scene["character_ids"] for scene in scenes] == [[ids["C"]], [ids["B"], ids["A"]]]
+
+
+def test_rejected_reimport_writes_no_file_or_asset(tmp_path, monkeypatch):
+    svc, owner, project_id, ids = _cast(tmp_path / "media", monkeypatch, [SCENE])
+    _remove(svc, owner, project_id, ids["A"])
+
+    def stored():
+        return sorted(tmp_path.rglob("imp_*")), len(svc.store.list_assets(project_id, owner))
+
+    before = stored()
+    try:
+        _import(svc, owner, project_id, "A", (1, 2, 3))
+    except CreativeStudioError as err:
+        assert err.code == "CHARACTER_REMOVED"
+    else:
+        raise AssertionError("A removed name was reimported")
+    assert before[0] and stored() == before
+
+
 def _wav() -> bytes:
     import wave
 

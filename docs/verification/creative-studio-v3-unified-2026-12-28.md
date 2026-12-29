@@ -6,13 +6,14 @@
 - Base: staging `amicor/creative-audio-offline-refinement` at `eeccf61812dbb29462ac4ac23b8e4308188cf7b0`
 - Import source reconciled: PR #750 commit `150ad9894b21f344360fbb1abe2e240699898466`
 - PR #750 is not merged.
-- Existing staging deployment is not overwritten.
+- Staging (`nova-studio-validation-350`) already runs an earlier commit of this branch. See Staging candidate.
 
 ## Rollback
 
 Redeploy staging from `amicor/creative-audio-offline-refinement` at `eeccf61812dbb29462ac4ac23b8e4308188cf7b0`.
-That commit is the rollback point for the seven-workspace dashboard and the six-character preset engine.
-This candidate stays undeployed until separately authorized.
+That commit is the full rollback point for the seven-workspace dashboard and the six-character preset engine. It predates Movie Studio, so imported projects are not usable there, and it lacks the block on public URLs for older imported media.
+To undo only the newest candidate, redeploy the commit Render lists as live before that deployment.
+The newest candidate stays undeployed until separately authorized.
 
 ## Release
 
@@ -79,9 +80,10 @@ A missing file stays missing. Creative Studio does not create a stand-in for Mah
 
 ## Staging candidate
 
-This branch is the staging candidate for the existing paid Render staging service. It is not deployed.
+This branch is the staging candidate for the existing paid Render staging service.
+On December 28 the staging page files matched `c9eb94db`, `76fb89d2`, and `8f130711`, whose compared page files are identical. Read the exact live commit from the Render dashboard. The Character Library management commits are not deployed.
 After owners authorize deployment, deploy this branch only to that existing staging service.
-Rollback remains a redeploy of `amicor/creative-audio-offline-refinement` at `eeccf61812dbb29462ac4ac23b8e4308188cf7b0`.
+For rollback, see the Rollback section.
 
 ## Limits
 
@@ -104,6 +106,6 @@ With the actual owner-supplied Mahyen, Issa and Yeawon character sheet crops kep
 
 ## Character Library management (December 28 evening)
 
-Character cards can edit name, role, clothing, and profile; replace a reference image while keeping assignments, rigging, and voice; preview and download the private reference image; and remove a character only after confirmation and a scene-usage check. Removal is recoverable and stays on the same project. Other owners cannot edit or download those files.
+Character cards can edit name, role, clothing, and profile; replace a reference image while keeping assignments, rigging, and voice; preview and download the private reference image; and remove a character only after confirmation and a scene-usage check. Removal is recoverable and stays on the same project. It leaves the scene speaker and voice open instead of handing them to another character, and restore keeps assignments changed after the removal. Characters are matched by library id, so lines reassigned to someone else are not touched. Other owners cannot edit or download those files.
 
 The live staging project Magical Forest Adventure — owner acceptance was not modified. This candidate is not deployed, staging does not yet expose the new Character Library routes, and the approved character sheets, storyboard, script, voices, rigs, forest environments, and authorized soundtrack were not available in this environment. Color-square fixtures were not imported as Mahyen, Issa, or Yeawon. Privacy fixture was removed only in a local automated project that also held those three names as test labels. Release STOP stayed active.

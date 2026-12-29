@@ -1,6 +1,7 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const vm = require('node:vm');
 
 const source = fs.readFileSync(__dirname + '/movie-studio.js', 'utf8');
 const html = fs.readFileSync(__dirname + '/index.html', 'utf8');
@@ -25,4 +26,19 @@ test('character management stays on the signed-in owner file route', () => {
   assert.doesNotMatch(source, /img alt=.*src="\/private\/nova-creative/);
   assert.match(css, /\.movie-library-edit\[hidden\]/);
   assert.match(css, /\.movie-library-remove\[hidden\]/);
+});
+
+test('preview reports failure when the owner file request fails, even with an older image showing', async () => {
+  const ctx = vm.createContext({ cachedImage: async () => '', token: () => 't', activeProjectId: () => 'p' });
+  vm.runInContext(source.slice(source.indexOf('  async function showImage('), source.indexOf('  function renderMovieStudio(')), ctx);
+  const img = { src: 'data:old', style: {}, isConnected: true };
+  assert.equal(await ctx.showImage(img, 'p', 'a'), false);
+  ctx.cachedImage = async () => 'data:new';
+  assert.equal(await ctx.showImage(img, 'p', 'a'), true);
+  assert.equal(img.src, 'data:new');
+  assert.match(source, /if \(!opened\) throw/);
+});
+
+test('a scene left without a speaker is not shown as spoken by its first character', () => {
+  assert.match(source, /scene\.speaker_id \|\| \(scene\.assignment_locked \? "" : scene\.character_id\)/);
 });
