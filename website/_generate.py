@@ -8,7 +8,7 @@ from urllib.parse import quote
 from catalog import footer_links, status_table
 
 ROOT = Path(__file__).resolve().parent
-CASTING_PRODUCT = "AMICOR Casting & Auditions"
+CASTING_PRODUCT = "Nova Casting & Auditions"
 CASTING_EARLY_ACCESS = "/early-access/?product=" + quote(CASTING_PRODUCT)
 # Official public origin. Cloudflare Pages host amicor-public.pages.dev remains the underlying project host only.
 ORIGIN = "https://getamicor.com"
@@ -122,10 +122,10 @@ def icon_step(number: str, name: str, title: str, body: str) -> str:
 
 def nova_shell() -> str:
     return """
-      <aside class="nova-shell" aria-label="Illustrative AMICOR AI interface">
+      <aside class="nova-shell" aria-label="Illustrative AMICOR interface">
         <div class="nova-shell-top">
           <div class="nova-dots" aria-hidden="true"><span></span><span></span><span></span></div>
-          <strong>AMICOR AI</strong>
+          <strong>AMICOR</strong>
           <span class="chip chip-early">Sample workspace</span>
         </div>
         <div class="nova-shell-body">
@@ -211,7 +211,9 @@ def page(
     "name": "AMICOR HEALTH ISF LLC",
     "alternateName": "AMICOR",
     "url": "{ORIGIN}/",
-    "description": "Minnesota technology company building an integrated ecosystem across health, transportation, delivery, AI operations, and future intelligent hardware.",
+    "description": "AMICOR is a Minnesota-based technology company developing AI-assisted software and providing human-reviewed business support. Our solutions focus on financial recordkeeping, business growth, digital operations, opportunity research, and creative production. We help individuals and businesses simplify everyday tasks, improve productivity, and organize their operations through technology.",
+    "logo": "https://getamicor.com/assets/logo.svg",
+    "@id": "https://getamicor.com/#organization",
     "email": "info@getamicor.com",
     "address": {{
       "@type": "PostalAddress",
@@ -332,7 +334,7 @@ add(
         <p class="lede">One parent brand. Distinct products. Status labels are the public source of truth.</p>
         <article class="panel featured featured-work" style="margin:28px 0 24px">
           <span class="chip chip-early">Early Access / In Development</span>
-          <h3>AMICOR AI Work &amp; Revenue</h3>
+          <h3>Work &amp; Revenue</h3>
           <p>Find work. Manage work. Track opportunities. Track owner-confirmed revenue. Stay in control.</p>
           <div class="cta-row">
             <a class="btn btn-primary" href="/work-revenue/">View Work &amp; Revenue</a>
@@ -342,7 +344,7 @@ add(
         <div class="grid grid-3">
           <article class="card">{card_visual("", "card-nova-today.jpg", "Illustrative AMICOR Today command center. Sample workspace, not live operator data.")}<span class="chip chip-early">Early Access</span><h3>AMICOR Today</h3><p>Intelligent daily command center for signed-in operators.</p><a class="card-link" href="/nova-today/">Learn more</a></article>
           <article class="card">{card_visual("", "card-nova-create.jpg", "Conceptual illustration of an image and video editing studio with storyboard frames.")}<span class="chip chip-dev">Supervised release</span><h3>AMICOR Creative Studio</h3><p>Plan scripts, storyboards, captions, and branded assets. This is not a separate AMICOR Creative Studio product.</p><a class="card-link" href="/nova-create/">Learn more</a></article>
-          <article class="card featured-work">{card_visual("", "card-work-revenue.jpg", "Illustrative AMICOR Work & Revenue workspace showing a sample pipeline, work queue, and owner-confirmed revenue labels. Not live customer or payment data.")}<span class="chip chip-early">Early Access</span><h3>AMICOR Work &amp; Revenue</h3><p>Find work. Manage work. Track owner-confirmed revenue.</p><a class="card-link" href="/work-revenue/">Learn more</a></article>
+          <article class="card featured-work">{card_visual("", "card-work-revenue.jpg", "Illustrative Work and Revenue workspace showing a sample pipeline, work queue, and owner-confirmed revenue labels. Not live customer or payment data.")}<span class="chip chip-early">Early Access</span><h3>Work &amp; Revenue</h3><p>Find work. Manage work. Track owner-confirmed revenue.</p><a class="card-link" href="/work-revenue/">Learn more</a></article>
           <article class="card">{card_visual("", "card-delivery.jpg", "Illustrative AMICOR Delivery operations map. Coming soon. Not a live ordering service.")}<span class="chip chip-soon">Coming Soon</span><h3>AMICOR Delivery</h3><p>Delivery technology and operations. Not commercially available.</p><a class="card-link" href="/deliver/">Learn more</a></article>
           <article class="card">{card_visual("", "card-lifesaver.jpg", "Illustrative Lifesaver connected-care concept. In development. Not a medical device or emergency service.")}<span class="chip chip-dev">In Development</span><h3>Lifesaver AI Care Cloud</h3><p>Connected care and health-technology initiative. Not a medical device or emergency service.</p><a class="card-link" href="/lifesaver/">Learn more</a></article>
           <article class="card">{card_visual("", "card-home-hub.jpg", "AMICOR Home Hub rotating tabletop smart hub concept. Future hardware. Not for sale.")}<span class="chip chip-future">Future Hardware</span><h3>AMICOR Home Hub</h3><p>Rotating tabletop smart hub for a connected home. Not for sale.</p><a class="card-link" href="/home-hub/">Learn more</a></article>
@@ -490,7 +492,7 @@ add(
       <div class="wrap">
         <article class="panel featured-work" style="margin-bottom:18px">
           <span class="chip chip-early">Early Access / In Development</span>
-          <h2>AMICOR AI Work &amp; Revenue</h2>
+          <h2>Work &amp; Revenue</h2>
           <p>Find work. Manage work. Track owner-confirmed revenue. Stay in control.</p>
           <a class="btn btn-primary" href="/work-revenue/">View product</a>
         </article>
@@ -951,7 +953,7 @@ add(
     "/products/",
     "products/index.html",
     "AMICOR Products — AMICOR AI, Delivery, Lifesaver, Hardware",
-    "AMICOR products include AMICOR Today, AMICOR Creative Studio, AMICOR Work & Revenue, Delivery, Lifesaver, Home Hub, and AMICOR Farm App. Status labels limit what is available today.",
+    "AMICOR products include AMICOR Today, AMICOR Creative Studio, Work & Revenue, Delivery, Lifesaver, Home Hub, and AMICOR Farm App. Status labels limit what is available today.",
     "/products/",
     1,
     f"""
@@ -964,8 +966,8 @@ add(
     </section>
     <section class="section">
       <div class="wrap grid grid-2">
-        <article class="card featured-work">{card_visual("../", "card-work-revenue.jpg", "Illustrative AMICOR Work & Revenue workspace showing a sample pipeline, work queue, and owner-confirmed revenue labels. Not live customer or payment data.")}<span class="chip chip-early">Early Access</span><h3>AMICOR Work &amp; Revenue</h3><p>Find work. Manage work. Track owner-confirmed revenue.</p><a class="card-link" href="/work-revenue/">Open product page</a></article>
-        <article class="card">{card_visual("../", "card-casting.jpg", "Illustrative AMICOR Casting & Auditions candidate review. Sandbox preview only; no public applications.")}<span class="chip chip-early">Sandbox Preview</span><h3>AMICOR Casting &amp; Auditions</h3><p>Explore consent-aware audition and casting workflows with human review. Public submissions are not enabled.</p><a class="card-link" href="{CASTING_EARLY_ACCESS}">Request preview</a></article>
+        <article class="card featured-work">{card_visual("../", "card-work-revenue.jpg", "Illustrative Work and Revenue workspace showing a sample pipeline, work queue, and owner-confirmed revenue labels. Not live customer or payment data.")}<span class="chip chip-early">Early Access</span><h3>Work &amp; Revenue</h3><p>Find work. Manage work. Track owner-confirmed revenue.</p><a class="card-link" href="/work-revenue/">Open product page</a></article>
+        <article class="card">{card_visual("../", "card-casting.jpg", "Illustrative AMICOR Casting and Auditions candidate review. Sandbox preview only; no public applications.")}<span class="chip chip-early">Sandbox Preview</span><h3>AMICOR Casting &amp; Auditions</h3><p>Explore consent-aware audition and casting workflows with human review. Public submissions are not enabled.</p><a class="card-link" href="{CASTING_EARLY_ACCESS}">Request preview</a></article>
         <article class="card">{card_visual("../", "card-nova-today.jpg", "Illustrative AMICOR Today command center. Sample workspace, not live operator data.")}<span class="chip chip-early">Early Access</span><h3>AMICOR Today</h3><p>Intelligent daily command center.</p><a class="card-link" href="/nova-today/">Open product page</a></article>
         <article class="card">{card_visual("../", "card-nova-create.jpg", "Conceptual illustration of an image and video editing studio with storyboard frames.")}<span class="chip chip-dev">Supervised release</span><h3>AMICOR Creative Studio</h3><p>Plan scripts, storyboards, captions, and branded assets.</p><a class="card-link" href="/nova-create/">Open product page</a></article>
         <article class="card">{card_visual("../", "card-delivery.jpg", "Illustrative AMICOR Delivery operations map. Coming soon. Not a live ordering service.")}<span class="chip chip-soon">Coming Soon</span><h3>AMICOR Delivery</h3><p>Delivery technology and operations.</p><a class="card-link" href="/deliver/">Open product page</a></article>
@@ -999,7 +1001,7 @@ add(
         <article class="card"><h3>Find and manage work</h3><p>Opportunity intake, work queues, and owner-review gates. <a href="/business-services/">Business Services</a>
           <a href="/ask-nova/">Ask AMICOR</a>
           <a href="/nova-operations/">Operations Agent</a>
-          <a href="/work-revenue/">AMICOR Work &amp; Revenue</a></p></article>
+          <a href="/work-revenue/">Work &amp; Revenue</a></p></article>
         <article class="card"><h3>Track revenue honestly</h3><p>Expected, billed, and received stay separate. Received means owner-confirmed. <a href="/work-revenue/">Revenue tracking</a></p></article>
         <article class="card"><h3>Daily command</h3><p>A signed-in Today view for operator attention. <a href="/nova-today/">AMICOR Today</a></p></article>
         <article class="card"><h3>Supervised operations AI</h3><p>Observe, recommend, approve, verify, audit. <a href="/nova-operations/">AMICOR Operations Agent</a></p></article>
@@ -1015,7 +1017,7 @@ add(
     "/pricing/",
     "pricing/index.html",
     "AMICOR Pricing — Preliminary Planning Figures",
-    "AMICOR publishes preliminary planning prices for the Autonomous Operations Agent. There is no checkout. AMICOR Work & Revenue pricing is available through Early Access conversation only.",
+    "AMICOR publishes preliminary planning prices for the Autonomous Operations Agent. There is no checkout. Work & Revenue pricing is available through Early Access conversation only.",
     "/pricing/",
     1,
     """
@@ -1024,7 +1026,7 @@ add(
         <p class="kicker">Pricing</p>
         <h1>Talk first. No checkout here.</h1>
         <p class="lede">This website does not sell software, rides, delivery, or hardware. Preliminary Operations Agent prices live on the product page and are subject to change.</p>
-        <p class="notice">AMICOR Work &amp; Revenue, AMICOR Today, and AMICOR Creative Studio do not have public list prices on this site. Use Early Access to start a conversation.</p>
+        <p class="notice">Work &amp; Revenue, AMICOR Today, and AMICOR Creative Studio do not have public list prices on this site. Use Early Access to start a conversation.</p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="/early-access/">Request Early Access</a>
           <a class="btn btn-ghost" href="/technologies/autonomous-operations-agent/">Operations Agent prices</a>
@@ -1088,15 +1090,15 @@ add(
 add(
     "/work-revenue/",
     "work-revenue/index.html",
-    "AMICOR Work & Revenue — Find Work. Manage Work. Track Revenue.",
-    "AMICOR Work & Revenue helps operators find work, manage work, and track owner-confirmed revenue. Early access. No live external submission or payment collection from this public site.",
+    "Work & Revenue — Find Work. Manage Work. Track Revenue.",
+    "Work & Revenue helps operators find work, manage work, and track owner-confirmed revenue. Early access. No live external submission or payment collection from this public site.",
     "/work-revenue/",
     1,
     f"""
     <section class="hero">
       <div class="wrap hero-split">
         <div>
-          <p class="kicker">AMICOR AI</p>
+          <p class="kicker">AMICOR software</p>
           <h1>Work &amp; Revenue</h1>
           <p class="lede">Find work. Manage work. Track revenue. Stay in control.</p>
           <p class="notice">Status: Early Access / In Development. This public page does not enable live external submissions, client contact, or financial execution.</p><p class="notice">Owner-reviewed opportunity intake and saved task/CSV processing are in staged development. This public site cannot autonomously submit job applications or confirm earned revenue. <a href="/launch-status/">See the current status of all AMICOR AI agents</a>.</p>
@@ -1147,7 +1149,7 @@ add(
     f"""
     <section class="hero">
       <div class="wrap">
-        <p class="kicker">AMICOR AI</p>
+        <p class="kicker">AMICOR software</p>
         <h1>AMICOR Today</h1>
         <p class="lede">Intelligent daily command center. Today surfaces work, approvals, and owner-confirmed revenue summaries for signed-in operators.</p>
         <p class="notice">Status: Early Access / In Development. This public website does not open a live operator workspace.</p>
@@ -1162,21 +1164,21 @@ add(
 add(
     "/nova-create/",
     "nova-create/index.html",
-    "AMICOR Creative Studio — $49 thirty-second commercial",
-    "Buy a $49 AMICOR-branded 30-second Creative Studio commercial. Scripts, storyboards, and staged media tools stay in the signed-in Studio.",
+    "AMICOR Creative Studio — Planned $49 Commercial",
+    "Explore the planned $49 AMICOR-branded 30-second Creative Studio commercial. Scripts, storyboards, and staged media tools stay in the signed-in Studio.",
     "/nova-create/",
     1,
     """
-    <section class="hero"><div class="wrap"><p class="kicker">AMICOR software · Commercial offer</p><h1>AMICOR Creative Studio</h1><p class="lede">Order a $49 AMICOR-branded 30-second walking commercial, or use the Studio to plan scripts, captions, storyboards, and staged assets. AMICOR Creative Studio is not a separate product.</p><div class="hero-actions"><a class="btn btn-primary" href="https://amicor-health-isf-py.onrender.com/nova/creative">Open Studio checkout</a><a class="btn btn-ghost" href="/early-access/?product=AMICOR%20Creative%20Studio&amp;intent=demo">Request a Demo</a></div></div></section>
+    <section class="hero"><div class="wrap"><p class="kicker">AMICOR software · Commercial offer</p><h1>AMICOR Creative Studio</h1><p class="lede">Explore the planned $49 AMICOR-branded 30-second walking commercial, or use the Studio to plan scripts, captions, storyboards, and staged assets. AMICOR Creative Studio is not a separate product.</p><div class="hero-actions"><a class="btn btn-primary" href="https://amicor-health-isf-py.onrender.com/nova/creative">Explore Creative Studio</a><a class="btn btn-ghost" href="/early-access/?product=Nova%20Creative%20Studio&amp;intent=demo">Request a Demo</a></div></div></section>
     <section class="section"><div class="wrap">
-      <div class="notice" role="note"><strong>Availability:</strong> The 30-second commercial is <strong>$49 one-time</strong> through signed-in Creative Studio checkout. LIVE Stripe billing stays owner-gated on the production host until explicitly enabled. Paid Genova / FAL / Kling / D-ID generation and public ad publish remain <strong>off</strong>. Starting checkout does not purchase provider credits.</div>
+      <div class="notice" role="note"><strong>Availability:</strong> The planned 30-second commercial is <strong>$49 one-time</strong> with paid checkout pending owner approval. LIVE Stripe billing stays owner-gated on the production host until explicitly enabled. Paid Genova / FAL / Kling / D-ID generation and public ad publish remain <strong>off</strong>. Starting checkout does not purchase provider credits.</div>
       <h2>Commercial offer</h2>
       <div class="grid grid-3">
         <article class="card" id="studio-commercial-49">
           <h3>30-second commercial</h3>
           <p><strong>$49 one-time</strong></p>
           <p>AMICOR-branded walking commercial with narration, captions, and receipt after paid checkout reconciles in Studio.</p>
-          <p><a class="btn btn-primary" href="https://amicor-health-isf-py.onrender.com/nova/creative">Purchase in Studio</a></p>
+          <p><a class="btn btn-primary" href="https://amicor-health-isf-py.onrender.com/nova/creative">View Studio availability</a></p>
         </article>
         <article class="card"><h3>What you get</h3><p>Up to 30 seconds H.264/AAC MP4 on the local walking-commercial path, job status, and a Studio receipt. Internal render-cost ceiling remains tracked separately from the customer price.</p></article>
         <article class="card"><h3>What stays off</h3><p>Automatic billing, third-party vendor checkout, unrestricted paid video generation, and changes to the approved 60-second demo commercial.</p></article>
@@ -1186,7 +1188,7 @@ add(
       <p>Purchases are subject to AMICOR <a href="/software-terms/">software terms</a> and <a href="/privacy/">privacy</a> practices.</p>
     </div></section>
     """,
-    "tech",
+    "corporate",
 )
 
 add(
@@ -1218,7 +1220,11 @@ def main() -> None:
     for item in PAGES:
         target = ROOT / str(item["filename"])
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(str(item["html"]), encoding="utf-8")
+        html = str(item["html"])
+        # Preserve whitespace-normalized output on these two pages.
+        if item["filename"] in ("nova-create/index.html", "farm-app/index.html"):
+            html = "\n".join(line.rstrip() for line in html.splitlines()) + "\n"
+        target.write_text(html, encoding="utf-8")
 
     routes = [
         "/business-services/", "/ask-nova/", "/nova-operations/", "/samples/", "/company-profile/",
@@ -1247,6 +1253,7 @@ def main() -> None:
         "/terms/",
         "/software-terms/",
         "/accessibility/",
+        "/nova-growth/",
     ]
     sitemap = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
     for route in routes:

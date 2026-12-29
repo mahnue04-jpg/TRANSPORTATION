@@ -15,24 +15,19 @@ COMMUNICATIONS_WORKSPACE = "https://amicor-health-isf-py.onrender.com/nova/commu
 # Older inquiry strings still accepted by the lead store. They are not catalog cards.
 LEGACY_LEAD_NAMES = (
     "Autonomous Operations Agent",
-    "AMICOR Work & Revenue",
-    "Work & Revenue",
-    "AMICOR Today",
-    "AMICOR Creative Studio",
-    "AMICOR Deliver",
-    # Pre-rebrand public inquiry labels (URL/form compatibility).
-    "Ask Nova",
-    "Nova Operations Agent",
-    "Nova Creative Studio",
-    "Nova Casting & Auditions",
-    "Nova Snap",
-    "Nova Today",
-    "Nova Growth Agent",
-    "AMICOR Nova",
-    "AMICOR Nova Create",
     "AMICOR Nova Work & Revenue",
     "AMICOR Nova Today",
-    "Nova Anonymous Operations Agent",
+    "AMICOR Nova Create",
+    "AMICOR Deliver",
+    # Display names accepted if a rebranded form posts the visible label.
+    "Ask AMICOR",
+    "AMICOR Operations Agent",
+    "AMICOR Creative Studio",
+    "AMICOR Casting & Auditions",
+    "AMICOR Snap",
+    "AMICOR Today",
+    "AMICOR Growth Agent",
+    "AMICOR Work & Revenue",
 )
 
 OTHER_INQUIRIES = ("Partnership", "Other")
@@ -72,11 +67,24 @@ SERVICES = [
 PRODUCTS = [
     _item(
         id="voiceledger-pro",
-        name="VoiceLedger Pro",
+        name="VoiceLedger Pro Personal",
         status="Free working preview",
         table_status="FREE WORKING PREVIEW",
-        summary="Record income, expenses and business mileage in a browser-local ledger. Free hosted preview; paid standalone delivery is not enabled.",
-        claim="Working free browser preview. Entries stay on-device unless the user exports; browser voice support varies. No paid checkout or automatic cloud sync.",
+        summary="For individuals and independent workers: track income, expenses and mileage. Both editions use the same free browser preview; separate paid editions are not available.",
+        claim="Shared free browser preview for both editions; entries stay on-device unless exported. Browser voice support varies. No separate paid editions, paid checkout or automatic cloud sync.",
+        href="https://voiceledger-pro-staging-v15.onrender.com/",
+        art="card-voiceledger.svg",
+        alt="Illustration of a ledger, mileage route and microphone controls. Conceptual artwork, not customer financial data.",
+        lead="VoiceLedger Pro",
+        group="software",
+    ),
+    _item(
+        id="voiceledger-pro-business",
+        name="VoiceLedger Pro Business",
+        status="Free working preview",
+        table_status="FREE WORKING PREVIEW",
+        summary="For small businesses: organize company income, expenses and business mileage. Both editions use the same free browser preview; separate paid editions are not available.",
+        claim="Shared free browser preview for both editions; entries stay on-device unless exported. Browser voice support varies. No separate paid editions, paid checkout or automatic cloud sync.",
         href="https://voiceledger-pro-staging-v15.onrender.com/",
         art="card-voiceledger.svg",
         alt="Illustration of a ledger, mileage route and microphone controls. Conceptual artwork, not customer financial data.",
@@ -99,32 +107,32 @@ PRODUCTS = [
     _item(
         id="nova-growth-agent",
         name="AMICOR Growth Agent",
-        status="Commercially Available",
-        table_status="COMMERCIALLY AVAILABLE",
-        summary="Website Audit — $49 one-time. Monthly Marketing — $99/month. Production checkout after sign-in. Owner-approved outreach only; unrestricted automatic outreach stays off.",
-        claim="Commercially available. Website Audit $49 one-time and Monthly Marketing $99/month with live Stripe checkout after sign-in. Customer terms apply. Unrestricted automatic outreach is not enabled.",
+        status="Early Access / paid checkout pending",
+        table_status="EARLY ACCESS / PAID CHECKOUT PENDING",
+        summary="Planned Website Audit — $49 one-time. Planned Monthly Marketing — $99/month. Paid checkout pending verification. Owner-approved outreach only; unrestricted automatic outreach stays off.",
+        claim="Planned Website Audit $49 one-time and Monthly Marketing $99/month; paid checkout pending verification. Unrestricted automatic outreach is not enabled.",
         href="/nova-growth/",
         art="card-growth-agent.svg",
         alt="Conceptual growth workflow illustration with contact pipeline and appointment calendar. Not actual customer records.",
-        lead="AMICOR Growth Agent",
+        lead="Nova Growth Agent",
         group="software",
     ),
     _item(
         id="nova-operations-agent",
         name="AMICOR Operations Agent",
-        status="Paid plans available",
-        table_status="PAID PLANS AVAILABLE",
-        summary="Self-service workspace from $9.99/month, plus scoped digital operations, research and managed task support with human review. No free trial.",
-        claim="Free scope check and four paid packages. Sign in to purchase; no free trial.",
+        status="Paid access pending",
+        table_status="PAID ACCESS PENDING",
+        summary="Self-service workspace planned; $9.99 starter plan closed, plus scoped digital operations, research and managed task support with human review. No free trial.",
+        claim="Free scope check; paid access pending verification. No free trial.",
         href="/nova-operations/",
         art="card-operations.jpg",
         alt="Conceptual illustration of a digital operations workspace with people reviewing a workflow. Not a live screenshot.",
-        lead="AMICOR Operations Agent",
+        lead="Nova Operations Agent",
         group="software",
     ),
     _item(
         id="work-revenue",
-        name="AMICOR Work & Revenue",
+        name="Work & Revenue",
         status="Early access",
         table_status="EARLY ACCESS / IN DEVELOPMENT",
         summary="Explore opportunities and organized work pipelines; no unverified application claims.",
@@ -132,7 +140,7 @@ PRODUCTS = [
         href="/work-revenue/",
         art="card-work-revenue.jpg",
         alt="Conceptual illustration of an opportunity pipeline on a studio display. Not live payment data.",
-        lead="AMICOR Work & Revenue",
+        lead="Work & Revenue",
         group="software",
     ),
     _item(
@@ -145,7 +153,7 @@ PRODUCTS = [
         href="/nova-create/",
         art="card-nova-create.jpg",
         alt="Conceptual illustration of an image and video editing studio with storyboard frames.",
-        lead="AMICOR Creative Studio",
+        lead="Nova Creative Studio",
         group="software",
     ),
     _item(
@@ -155,10 +163,10 @@ PRODUCTS = [
         table_status="SANDBOX PREVIEW",
         summary="Casting workflows and human-reviewed auditions; public submissions disabled.",
         claim="Authenticated preview for casting campaigns and human-reviewed auditions. Public audition intake is disabled.",
-        href="/early-access/?product=" + quote("AMICOR Casting & Auditions"),
+        href="/early-access/?product=" + quote("Nova Casting & Auditions"),
         art="card-casting.jpg",
         alt="Conceptual illustration of an audition camera and a reviewer at a monitor. Public submissions are off.",
-        lead="AMICOR Casting & Auditions",
+        lead="Nova Casting & Auditions",
         group="software",
     ),
     _item(
@@ -171,7 +179,7 @@ PRODUCTS = [
         href="/ask-nova/",
         art="card-ask-nova.jpg",
         alt="Conceptual illustration of a person asking a question at a laptop. Sign-in required. Not a live transcript.",
-        lead="Ask AMICOR",
+        lead="Ask Nova",
         group="software",
     ),
     _item(
@@ -184,7 +192,7 @@ PRODUCTS = [
         href="/nova-snap/",
         art="card-nova-snap.jpg",
         alt="Conceptual illustration of a person on a desk phone with handwritten message notes. Calling is not live. Not a video meeting and not a camera.",
-        lead="AMICOR Snap",
+        lead="Nova Snap",
         group="software",
     ),
     _item(
@@ -197,7 +205,7 @@ PRODUCTS = [
         href="/nova-today/",
         art="card-nova-today.jpg",
         alt="Conceptual illustration of a morning command desk. Not live operator data.",
-        lead="AMICOR Today",
+        lead="Nova Today",
         group="software",
     ),
     _item(
@@ -281,7 +289,7 @@ INQUIRY_ONLY_LEAD_NAMES = ()
 
 def lead_names() -> list[str]:
     names = ["Business Services"]
-    names.extend(product["lead"] for product in PRODUCTS)
+    names.extend(dict.fromkeys(product["lead"] for product in PRODUCTS))
     names.extend(INQUIRY_ONLY_LEAD_NAMES)
     names.extend(OTHER_INQUIRIES)
     return names
@@ -299,14 +307,14 @@ def card_action(product: dict) -> tuple[str, str]:
     """Public card CTA. Available is not used until a product is independently verified as generally usable."""
     status = product["status"].lower()
     table = product["table_status"].lower()
-    if product["id"] == "voiceledger-pro":
+    if product["id"] in ("voiceledger-pro", "voiceledger-pro-business"):
         return ("Try free preview", product["href"])
     if product["id"] == "cfss-budget-copilot":
         return ("Try fictional demo", product["href"])
     if product["id"] == "nova-operations-agent":
-        return ("Compare plans and purchase", product["href"] + "#plans")
+        return ("Compare planned offers", product["href"] + "#plans")
     if product["id"] == "nova-growth-agent":
-        return ("Purchase & sign in", product["href"])
+        return ("Request information", product["href"])
     unfinished = any(token in status for token in ("in development", "future hardware", "coming soon")) or "coming soon" in table
     if unfinished:
         return ("Join waitlist", "/early-access/?product=" + quote(product["lead"]))
@@ -317,8 +325,8 @@ def card_action(product: dict) -> tuple[str, str]:
 
 
 GROWTH_WORKSPACE = "https://nova-growth-pilot.apps.grok.bot/"
-GROWTH_AUDIT_CHECKOUT = GROWTH_WORKSPACE + "?offer=growth_website_audit_49"
-GROWTH_MONTHLY_CHECKOUT = GROWTH_WORKSPACE + "?offer=growth_monthly_marketing_99"
+GROWTH_AUDIT_CHECKOUT = "/early-access/?product=Nova%20Growth%20Agent"
+GROWTH_MONTHLY_CHECKOUT = "/early-access/?product=Nova%20Growth%20Agent"
 
 
 def visual_grid(prefix: str, *, eager: bool = False, grid_id: str = "product-catalog") -> str:
@@ -332,13 +340,13 @@ def visual_grid(prefix: str, *, eager: bool = False, grid_id: str = "product-cat
                 + _esc(product["status"])
                 + "</p><h3>"
                 + _esc(product["name"])
-                + "</h3><p>Website Audit — <strong>$49 one-time</strong>. Monthly Marketing — <strong>$99/month</strong>. Owner-approved outreach only; unrestricted automatic outreach stays off.</p>"
+                + "</h3><p>Planned Website Audit — <strong>$49 one-time</strong>. Planned Monthly Marketing — <strong>$99/month</strong>. Paid checkout pending verification. Owner-approved outreach only; unrestricted automatic outreach stays off.</p>"
                 + '<p><a class="card-link" href="'
                 + _esc(GROWTH_AUDIT_CHECKOUT)
-                + '">Purchase website audit</a></p>'
+                + '">Request website audit information</a></p>'
                 + '<p><a class="card-link" href="'
                 + _esc(GROWTH_MONTHLY_CHECKOUT)
-                + '">Purchase monthly marketing</a></p>'
+                + '">Request monthly marketing information</a></p>'
                 + '<p><a class="card-link" href="/signin/">Sign in</a> · <a class="card-link" href="'
                 + _esc(href)
                 + '">Growth offers</a></p>'
@@ -444,7 +452,13 @@ def status_table() -> str:
 
 def inquiry_options() -> str:
     service = '<optgroup label="Business services"><option>Business Services</option></optgroup>'
-    products = "".join("<option>" + _esc(product["lead"]) + "</option>" for product in PRODUCTS)
+    # Visible labels follow the catalog; legacy submitted values remain unchanged.
+    labels = {product["lead"]: product["name"] for product in PRODUCTS}
+    labels["VoiceLedger Pro"] = "VoiceLedger Pro Personal / Business (shared preview)"
+    products = "".join(
+        '<option value="' + _esc(name) + '">' + _esc(label) + '</option>'
+        for name, label in labels.items()
+    )
     products += "".join("<option>" + _esc(name) + "</option>" for name in INQUIRY_ONLY_LEAD_NAMES)
     other = "".join("<option>" + _esc(name) + "</option>" for name in OTHER_INQUIRIES)
     return (

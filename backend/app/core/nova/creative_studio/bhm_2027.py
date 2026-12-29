@@ -111,9 +111,9 @@ def black_history_month_project_template(
         "storyboard_slots": storyboard_slots,
         "audio_plan": {
             "documentary_narration": "edge-tts or spend-gated OpenAI voice when live-enabled",
-            "original_soundtrack": "NOT_IMPLEMENTED — music_mood_note placeholders only",
+            "original_soundtrack": "Original local genre scores are available. Commercial vocal clearance stays AMBER.",
             "sfx": "NOT_IMPLEMENTED",
-            "mix_master": "NOT_IMPLEMENTED",
+            "mix_master": "Local high-pass, compression, and peak limiting. Not a commercial master certification.",
         },
         "motion_plan": {
             "genuine_photoreal_walking": "requires owner-approved Kling/D-ID credits",

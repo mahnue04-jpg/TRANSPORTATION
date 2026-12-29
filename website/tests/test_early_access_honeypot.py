@@ -199,18 +199,20 @@ def test_nonempty_honeypot_still_blocks() -> None:
 
 
 def test_every_inquiry_option_is_on_the_lead_allowlist() -> None:
-    import html as html_lib
     import sys
 
     sys.path.insert(0, str(ROOT))
     from catalog import accepted_lead_names, lead_names
 
-    select = re.search(r'<select name="product"[^>]*>(.*?)</select>', HTML, re.S)
-    assert select, "Inquiry select is missing"
-    options = [html_lib.unescape(item) for item in re.findall(r"<option>([^<]+)</option>", select.group(1))]
+    from check_catalog_package import inquiry_options_from_html
+    option_pairs = inquiry_options_from_html(HTML)
+    options = [value for value, _ in option_pairs]
+    labels = dict(option_pairs)
     assert options == lead_names()
-    assert "AMICOR Snap" in options
-    assert "AMICOR Casting & Auditions" in options
+    assert "Nova Snap" in options
+    assert labels["Nova Snap"] == "AMICOR Snap"
+    assert "Nova Casting & Auditions" in options
+    assert labels["Nova Casting & Auditions"] == "AMICOR Casting & Auditions"
     assert 'type="file"' not in HTML
     match = re.search(r"const PRODUCTS = new Set\(\[(.*?)\]\);", LEADS, re.S)
     assert match, "Lead allowlist is missing"
