@@ -6675,9 +6675,16 @@ class CreativeStudioService(ShortDramaMixin):
         authorized: bool,
         role: str = "",
         clothing: str = "",
+        profile: str = "",
     ) -> dict[str, Any]:
         from app.core.nova.creative_studio.movie_capacity import normalize_role
-        from app.core.nova.creative_studio.movie_studio import IMAGE_FORMATS, MAX_IMAGE_BYTES, clean_name, find_named
+        from app.core.nova.creative_studio.movie_studio import (
+            IMAGE_FORMATS,
+            MAX_IMAGE_BYTES,
+            clean_name,
+            clean_profile,
+            find_named,
+        )
 
         self._project_or_404(owner_id, project_id)
         if not authorized:
@@ -6722,7 +6729,15 @@ class CreativeStudioService(ShortDramaMixin):
         )
         package = self._movie_package(owner_id, project_id)
         characters = list(package.get("characters") or [])
+        removed = list(package.get("removed_characters") or [])
+        if find_named(removed, character_name) is not None:
+            raise CreativeStudioError(
+                "CHARACTER_REMOVED",
+                "That character name is in the recoverable removal list. Restore it or choose another name.",
+                http_status=409,
+            )
         existing = find_named(characters, character_name)
+        profile_text = clean_profile(profile)
         if existing is None:
             existing = {
                 "id": new_id("mlib"),
@@ -6733,6 +6748,7 @@ class CreativeStudioService(ShortDramaMixin):
                 "voice_id": "",
                 "role": normalize_role(role or "main"),
                 "clothing": str(clothing or "").strip()[:80],
+                "profile": profile_text,
                 "source": "imported_reference_image",
                 "substitute": False,
             }
@@ -6744,6 +6760,9 @@ class CreativeStudioService(ShortDramaMixin):
                 existing["role"] = normalize_role(role)
             if clothing:
                 existing["clothing"] = str(clothing).strip()[:80]
+            if profile_text:
+                existing["profile"] = profile_text
+            existing.setdefault("profile", "")
             existing["substitute"] = False
         package["characters"] = characters
         library_asset = self._save_text_asset(
@@ -6760,6 +6779,284 @@ class CreativeStudioService(ShortDramaMixin):
         state["character"] = existing
         state["asset"] = image_asset.as_dict()
         state["library_asset"] = library_asset.as_dict()
+        return state
+
+    def _movie_character(self, package: dict[str, Any], character_id: str) -> dict[str, Any]:
+        wanted = str(character_id or "").strip()
+        for row in package.get("characters") or []:
+            if str(row.get("id") or "") == wanted:
+                return row
+        raise CreativeStudioError("CHARACTER_NOT_FOUND", "Character Library entry not found.", http_status=404)
+
+    def movie_character_usage(self, owner_id: str, project_id: str, character_id: str) -> dict[str, Any]:
+        from app.core.nova.creative_studio.movie_studio import names_match
+
+        self._project_or_404(owner_id, project_id)
+        package = self._movie_package(owner_id, project_id)
+        character = self._movie_character(package, character_id)
+        character_id = str(character.get("id") or "")
+        character_name = str(character.get("name") or "")
+        scenes = []
+        for scene in package.get("scenes") or []:
+            ids = [str(value) for value in (scene.get("character_ids") or []) if str(value)]
+            if scene.get("character_id"):
+                ids.append(str(scene.get("character_id")))
+            if scene.get("speaker_id"):
+                ids.append(str(scene.get("speaker_id")))
+            named = [str(scene.get("character") or "")]
+            named.extend(str(value) for value in (scene.get("characters") or []))
+            if character_id in ids or any(names_match(name, character_name) for name in named if name):
+                scenes.append({
+                    "index": int(scene.get("index") or 0),
+                    "heading": str(scene.get("heading") or ""),
+                })
+        dialogue = []
+        for row in package.get("dialogue") or []:
+            if str(row.get("character_id") or "") == character_id or names_match(str(row.get("character") or ""), character_name):
+                dialogue.append({
+                    "scene": int(row.get("scene") or 0),
+                    "line": str(row.get("line") or ""),
+                })
+        return {
+            "character_id": character_id,
+            "name": character_name,
+            "scenes": scenes,
+            "dialogue": dialogue,
+            "in_use": bool(scenes or dialogue),
+        }
+
+    def update_movie_character(
+        self,
+        owner_id: str,
+        project_id: str,
+        character_id: str,
+        *,
+        name: str,
+        role: str,
+        clothing: str,
+        profile: str,
+    ) -> dict[str, Any]:
+        from app.core.nova.creative_studio.movie_capacity import normalize_role
+        from app.core.nova.creative_studio.movie_studio import clean_name, clean_profile, find_named, names_match
+
+        self._project_or_404(owner_id, project_id)
+        package = self._movie_package(owner_id, project_id)
+        character = self._movie_character(package, character_id)
+        try:
+            new_name = clean_name(name, label="Character name")
+        except Exception as exc:
+            self._movie_studio_error(exc)
+            raise
+        taken = find_named(list(package.get("characters") or []), new_name)
+        if taken is not None and str(taken.get("id") or "") != str(character.get("id") or ""):
+            raise CreativeStudioError("CHARACTER_NAME_TAKEN", "Another Character Library entry already uses that name.", http_status=409)
+        if find_named(list(package.get("removed_characters") or []), new_name) is not None:
+            raise CreativeStudioError(
+                "CHARACTER_REMOVED",
+                "That character name is in the recoverable removal list. Restore it or choose another name.",
+                http_status=409,
+            )
+        old_name = str(character.get("name") or "")
+        character["name"] = new_name
+        character["role"] = normalize_role(role or character.get("role") or "main")
+        character["clothing"] = str(clothing or "").strip()[:80]
+        character["profile"] = clean_profile(profile)
+        if not names_match(old_name, new_name):
+            for scene in package.get("scenes") or []:
+                if names_match(str(scene.get("character") or ""), old_name):
+                    scene["character"] = new_name
+                scene["characters"] = [
+                    new_name if names_match(str(value or ""), old_name) else value
+                    for value in (scene.get("characters") or [])
+                ]
+            for row in package.get("dialogue") or []:
+                if str(row.get("character_id") or "") == str(character.get("id") or "") or names_match(str(row.get("character") or ""), old_name):
+                    row["character"] = new_name
+                    row["character_id"] = str(character.get("id") or "")
+            for collection in ("voices", "rigs"):
+                for row in package.get(collection) or []:
+                    bound = str(character.get("voice_id" if collection == "voices" else "rig_id") or "")
+                    if bound and str(row.get("id") or "") == bound and names_match(str(row.get("name") or ""), old_name):
+                        row["name"] = new_name
+        state = self._save_movie_package(owner_id, project_id, package)
+        state["character"] = character
+        return state
+
+    def replace_movie_character_image(
+        self,
+        owner_id: str,
+        project_id: str,
+        character_id: str,
+        *,
+        data: bytes,
+        filename: str,
+        authorized: bool,
+    ) -> dict[str, Any]:
+        from app.core.nova.creative_studio.movie_studio import IMAGE_FORMATS, MAX_IMAGE_BYTES
+
+        self._project_or_404(owner_id, project_id)
+        if not authorized:
+            raise CreativeStudioError(
+                "CHARACTER_IMAGE_NOT_AUTHORIZED",
+                "Authorize the character reference image before importing it.",
+                http_status=422,
+            )
+        package = self._movie_package(owner_id, project_id)
+        character = self._movie_character(package, character_id)
+        width, height = self._verify_movie_image(data)
+        url, _suffix, _dest = self._store_movie_file(
+            owner_id,
+            project_id,
+            data=data,
+            filename=filename,
+            allowed=IMAGE_FORMATS,
+            limit=MAX_IMAGE_BYTES,
+            label="Character reference image",
+            prefix_name="character",
+        )
+        image_asset = self._save_text_asset(
+            owner_id=owner_id,
+            project_id=project_id,
+            kind="image",
+            title=f"Character reference image · {character.get('name') or 'Character'}",
+            content="",
+            status="GENERATED",
+            url=url,
+            metadata={
+                "movie_studio_import": True,
+                "character_reference_image": True,
+                "character_name": str(character.get("name") or ""),
+                "character_id": str(character.get("id") or ""),
+                "width": width,
+                "height": height,
+                "authorized": True,
+                "substitute": False,
+                "replaced_image_asset_id": str(character.get("image_asset_id") or ""),
+            },
+        )
+        character["image_asset_id"] = image_asset.id
+        character["image_url"] = url
+        character["substitute"] = False
+        state = self._save_movie_package(owner_id, project_id, package)
+        state["character"] = character
+        state["asset"] = image_asset.as_dict()
+        return state
+
+    def remove_movie_character(
+        self,
+        owner_id: str,
+        project_id: str,
+        character_id: str,
+        *,
+        confirm: bool,
+        acknowledge_scene_usage: bool,
+    ) -> dict[str, Any]:
+        from app.core.nova.creative_studio.movie_studio import names_match
+
+        if not confirm:
+            raise CreativeStudioError("CONFIRMATION_REQUIRED", "Confirm removal before changing the Character Library.", http_status=422)
+        usage = self.movie_character_usage(owner_id, project_id, character_id)
+        if usage["in_use"] and not acknowledge_scene_usage:
+            scene_list = ", ".join(f"scene {row['index']}" for row in usage["scenes"]) or "dialogue"
+            raise CreativeStudioError(
+                "CHARACTER_IN_USE",
+                f"{usage['name']} is assigned to {scene_list}. Confirm the scene usage before removing this character.",
+                http_status=409,
+            )
+        package = self._movie_package(owner_id, project_id)
+        character = self._movie_character(package, character_id)
+        character_id = str(character.get("id") or "")
+        character_name = str(character.get("name") or "")
+        snapshot_scenes = []
+        for scene in package.get("scenes") or []:
+            ids = [str(value) for value in (scene.get("character_ids") or []) if str(value)]
+            involved = character_id in ids or str(scene.get("character_id") or "") == character_id or str(scene.get("speaker_id") or "") == character_id
+            named = names_match(str(scene.get("character") or ""), character_name) or any(
+                names_match(str(value or ""), character_name) for value in (scene.get("characters") or [])
+            )
+            if not involved and not named:
+                continue
+            snapshot_scenes.append({
+                "index": int(scene.get("index") or 0),
+                "character_ids": list(scene.get("character_ids") or []),
+                "character_id": str(scene.get("character_id") or ""),
+                "speaker_id": str(scene.get("speaker_id") or ""),
+                "character": str(scene.get("character") or ""),
+                "characters": list(scene.get("characters") or []),
+                "assignment_locked": bool(scene.get("assignment_locked")),
+            })
+            remaining = [value for value in ids if value != character_id]
+            scene["character_ids"] = remaining
+            scene["characters"] = [
+                value for value in (scene.get("characters") or [])
+                if not names_match(str(value or ""), character_name)
+            ]
+            if str(scene.get("character_id") or "") == character_id or names_match(str(scene.get("character") or ""), character_name):
+                scene["character_id"] = remaining[0] if remaining else ""
+                scene["character"] = str(scene["characters"][0]) if scene["characters"] else ""
+            if str(scene.get("speaker_id") or "") == character_id:
+                scene["speaker_id"] = remaining[0] if remaining else ""
+            scene["assignment_locked"] = True
+        snapshot_dialogue = []
+        for row in package.get("dialogue") or []:
+            if str(row.get("character_id") or "") != character_id and not names_match(str(row.get("character") or ""), character_name):
+                continue
+            snapshot_dialogue.append({
+                "scene": int(row.get("scene") or 0),
+                "line": str(row.get("line") or ""),
+                "character": str(row.get("character") or ""),
+                "character_id": str(row.get("character_id") or ""),
+                "assignment_locked": bool(row.get("assignment_locked")),
+            })
+            row["character_id"] = ""
+            row["assignment_locked"] = True
+        removed = dict(character)
+        removed["removed_at"] = _now()
+        removed["previous_assignments"] = {"scenes": snapshot_scenes, "dialogue": snapshot_dialogue}
+        package["characters"] = [row for row in package.get("characters") or [] if str(row.get("id") or "") != character_id]
+        package["removed_characters"] = list(package.get("removed_characters") or []) + [removed]
+        state = self._save_movie_package(owner_id, project_id, package)
+        state["removed_character"] = {"id": character_id, "name": character_name, "recoverable": True}
+        state["usage"] = usage
+        return state
+
+    def restore_movie_character(self, owner_id: str, project_id: str, character_id: str) -> dict[str, Any]:
+        from app.core.nova.creative_studio.movie_studio import find_named
+
+        self._project_or_404(owner_id, project_id)
+        package = self._movie_package(owner_id, project_id)
+        wanted = str(character_id or "").strip()
+        removed_rows = list(package.get("removed_characters") or [])
+        restored = next((row for row in removed_rows if str(row.get("id") or "") == wanted), None)
+        if restored is None:
+            raise CreativeStudioError("CHARACTER_NOT_FOUND", "No recoverable Character Library entry matches that removal.", http_status=404)
+        if find_named(list(package.get("characters") or []), str(restored.get("name") or "")) is not None:
+            raise CreativeStudioError("CHARACTER_NAME_TAKEN", "Restore is blocked because that character name is already in the library.", http_status=409)
+        previous = dict(restored.get("previous_assignments") or {})
+        character = {key: value for key, value in restored.items() if key not in {"removed_at", "previous_assignments"}}
+        package["characters"] = list(package.get("characters") or []) + [character]
+        package["removed_characters"] = [row for row in removed_rows if str(row.get("id") or "") != wanted]
+        scenes = {int(scene.get("index") or 0): scene for scene in package.get("scenes") or []}
+        for snapshot in previous.get("scenes") or []:
+            scene = scenes.get(int(snapshot.get("index") or 0))
+            if scene is None:
+                continue
+            scene["character_ids"] = list(snapshot.get("character_ids") or [])
+            scene["character_id"] = str(snapshot.get("character_id") or "")
+            scene["speaker_id"] = str(snapshot.get("speaker_id") or "")
+            scene["character"] = str(snapshot.get("character") or "")
+            scene["characters"] = list(snapshot.get("characters") or [])
+            scene["assignment_locked"] = bool(snapshot.get("assignment_locked"))
+        dialogue_rows = list(package.get("dialogue") or [])
+        for snapshot in previous.get("dialogue") or []:
+            for row in dialogue_rows:
+                if int(row.get("scene") or 0) == int(snapshot.get("scene") or 0) and str(row.get("line") or "") == str(snapshot.get("line") or ""):
+                    row["character"] = str(snapshot.get("character") or "")
+                    row["character_id"] = str(snapshot.get("character_id") or "")
+                    row["assignment_locked"] = bool(snapshot.get("assignment_locked"))
+                    break
+        state = self._save_movie_package(owner_id, project_id, package)
+        state["character"] = character
         return state
 
     def import_movie_environment(

@@ -6,7 +6,7 @@
   <title>AMICOR Creative Studio</title>
   <link rel="icon" href="/static/branding/favicon.ico" sizes="any" />
   <link rel="stylesheet" href="/static/branding/brand.css" />
-  <link rel="stylesheet" href="/static/nova-creative/creative.css?v=workspace-scale-20261228" />
+  <link rel="stylesheet" href="/static/nova-creative/creative.css?v=character-library-hidden-20261228" />
 </head>
 <body>
   <a class="skip-link" href="#studio-main">Skip to Creative Studio content</a>
@@ -317,6 +317,7 @@
       <div class="grid">
         <label>Character name<input id="movie-character-name" maxlength="40" /></label>
         <label>Clothing note<input id="movie-character-clothing" maxlength="80" placeholder="Optional wardrobe note" /></label>
+        <label class="wide">Character profile<textarea id="movie-character-profile" maxlength="240" placeholder="Optional identity, expression, and outfit notes"></textarea></label>
         <label>Character role
           <select id="movie-character-role">
             <option value="main" selected>Main</option>
@@ -336,6 +337,7 @@
         <button type="button" id="movie-import-character">Import character image</button>
       </div>
       <div id="movie-character-library" class="movie-library"></div>
+      <div id="movie-removed-characters" class="movie-library"></div>
 
       <h3>Production assets</h3>
       <div class="grid">
@@ -749,7 +751,7 @@
   <script src="/static/ux/sessionManager.js"></script>
   <script src="/static/nova-creative/auth-session-guard.js"></script>
   <script src="/static/nova-creative/creative.js?v=workspace-private-movie-20261228"></script>
-  <script src="/static/nova-creative/movie-studio.js?v=v3-private-movie-20261228"></script>
+  <script src="/static/nova-creative/movie-studio.js?v=character-library-20261228"></script>
 </body>
 </html>
 

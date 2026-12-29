@@ -1,0 +1,239 @@
+"""Character Library edit, replace, preview access, and recoverable removal."""
+
+from __future__ import annotations
+
+import io
+import json
+
+from PIL import Image
+
+from app.core.nova.creative_studio.movie_private_media import PRIVATE_MOVIE_PREFIX
+from app.core.nova.creative_studio.service import CreativeStudioError, CreativeStudioService
+from app.core.nova.creative_studio.store import CreativeStudioStore
+
+
+def _service() -> CreativeStudioService:
+    return CreativeStudioService(CreativeStudioStore())
+
+
+def _project(svc: CreativeStudioService, owner: str, title: str = "Library project") -> str:
+    return svc.create_project(
+        owner,
+        {"title": title, "project_type": "animated_movie", "platform": "YouTube", "duration_target": 30},
+    )["id"]
+
+
+def _png(color: tuple[int, int, int] = (32, 64, 96)) -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", (80, 120), color).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _import(svc, owner, project_id, name, color, **extra):
+    return svc.import_movie_character_image(
+        owner,
+        project_id,
+        data=_png(color),
+        filename=f"{name}.png",
+        name=name,
+        authorized=True,
+        **extra,
+    )
+
+
+def test_character_card_fields_can_be_edited_without_losing_bindings(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    owner = "owner-library-edit"
+    project_id = _project(svc, owner)
+    imported = _import(svc, owner, project_id, "Library Lead", (180, 40, 40), role="main", clothing="red coat", profile="Adventure leader")
+    character_id = imported["character"]["id"]
+    image_id = imported["character"]["image_asset_id"]
+    svc.import_movie_audio(
+        owner, project_id, data=_wav(), filename="lead.wav", name="Library Lead", kind="voice", authorized=True
+    )
+    svc.import_movie_manifest(
+        owner,
+        project_id,
+        data=json.dumps({"name": "Library Lead", "parts": []}).encode(),
+        filename="lead.json",
+        kind="rig",
+        name="Library Lead",
+    )
+    before = dict(svc.movie_studio_state(owner, project_id)["package"]["characters"][0])
+    updated = svc.update_movie_character(
+        owner,
+        project_id,
+        character_id,
+        name="Library Captain",
+        role="supporting",
+        clothing="blue coat",
+        profile="Problem solver",
+    )
+    character = updated["character"]
+    assert character["name"] == "Library Captain"
+    assert character["role"] == "supporting"
+    assert character["clothing"] == "blue coat"
+    assert character["profile"] == "Problem solver"
+    assert character["image_asset_id"] == image_id
+    assert character["voice_id"] == before["voice_id"]
+    assert character["rig_id"] == before["rig_id"]
+    voices = updated["package"]["voices"]
+    rigs = updated["package"]["rigs"]
+    assert voices[0]["name"] == "Library Captain"
+    assert rigs[0]["name"] == "Library Captain"
+
+
+def test_replacing_reference_image_keeps_assignments_rig_and_voice(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    owner = "owner-library-replace"
+    project_id = _project(svc, owner)
+    svc.import_movie_storyboard(
+        owner,
+        project_id,
+        data=json.dumps({"scenes": [{"heading": "Gate", "characters": ["Library Lead"], "duration_seconds": 2}]}).encode(),
+        filename="board.json",
+    )
+    imported = _import(svc, owner, project_id, "Library Lead", (20, 80, 140), role="main", clothing="travel cloak")
+    character_id = imported["character"]["id"]
+    svc.import_movie_audio(owner, project_id, data=_wav(), filename="lead.wav", name="Library Lead", kind="voice", authorized=True)
+    svc.import_movie_manifest(
+        owner, project_id, data=json.dumps({"name": "Library Lead"}).encode(), filename="rig.json", kind="rig", name="Library Lead"
+    )
+    assigned = svc.assign_movie_studio(
+        owner, project_id, scenes=[{"index": 1, "character_ids": [character_id], "speaker_id": character_id}]
+    )
+    before = dict(assigned["package"]["characters"][0])
+    replaced = svc.replace_movie_character_image(
+        owner, project_id, character_id, data=_png((10, 160, 40)), filename="replacement.png", authorized=True
+    )
+    character = replaced["character"]
+    assert character["id"] == character_id
+    assert character["image_asset_id"] != before["image_asset_id"]
+    assert character["image_url"].startswith(PRIVATE_MOVIE_PREFIX + "/")
+    assert character["image_url"] != before["image_url"]
+    assert character["voice_id"] == before["voice_id"]
+    assert character["rig_id"] == before["rig_id"]
+    assert character["clothing"] == "travel cloak"
+    assert replaced["package"]["scenes"][0]["character_ids"] == [character_id]
+    path, mime, _ = svc.open_asset_file(owner, project_id, character["image_asset_id"])
+    assert mime == "image/png" and path.is_file()
+    try:
+        svc.open_asset_file("different-owner", project_id, character["image_asset_id"])
+    except CreativeStudioError as err:
+        assert err.http_status == 404
+    else:
+        raise AssertionError("Replacement image escaped owner scope")
+
+
+def test_remove_requires_confirmation_and_scene_usage_then_restores(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    owner = "owner-library-remove"
+    project_id = _project(svc, owner, "Magical Forest Adventure — owner acceptance")
+    other_id = _project(svc, owner, "Other project")
+    ids = {}
+    for name, color in (
+        ("Mahyen", (180, 30, 30)),
+        ("Issa", (30, 60, 180)),
+        ("Yeawon", (200, 80, 140)),
+        ("Privacy fixture", (20, 20, 20)),
+    ):
+        ids[name] = _import(svc, owner, project_id, name, color)["character"]["id"]
+    other = _import(svc, owner, other_id, "Privacy fixture", (90, 90, 90))
+    svc.import_movie_storyboard(
+        owner,
+        project_id,
+        data=json.dumps({"scenes": [{"heading": "Forest", "characters": ["Mahyen", "Issa", "Yeawon", "Privacy fixture"], "duration_seconds": 2}]}).encode(),
+        filename="forest.json",
+    )
+    svc.assign_movie_studio(
+        owner,
+        project_id,
+        scenes=[{"index": 1, "character_ids": list(ids.values()), "speaker_id": ids["Mahyen"]}],
+    )
+    fixture_id = ids["Privacy fixture"]
+    usage = svc.movie_character_usage(owner, project_id, fixture_id)
+    assert usage["in_use"] is True
+    assert usage["scenes"][0]["index"] == 1
+    try:
+        svc.remove_movie_character(owner, project_id, fixture_id, confirm=False, acknowledge_scene_usage=True)
+    except CreativeStudioError as err:
+        assert err.code == "CONFIRMATION_REQUIRED"
+    else:
+        raise AssertionError("Removal proceeded without confirmation")
+    try:
+        svc.remove_movie_character(owner, project_id, fixture_id, confirm=True, acknowledge_scene_usage=False)
+    except CreativeStudioError as err:
+        assert err.code == "CHARACTER_IN_USE"
+    else:
+        raise AssertionError("Assigned character was removed without a scene-usage check")
+    removed = svc.remove_movie_character(owner, project_id, fixture_id, confirm=True, acknowledge_scene_usage=True)
+    names = [row["name"] for row in removed["package"]["characters"]]
+    assert names == ["Mahyen", "Issa", "Yeawon"]
+    assert [row["name"] for row in removed["package"]["removed_characters"]] == ["Privacy fixture"]
+    assert fixture_id not in removed["package"]["scenes"][0]["character_ids"]
+    assert set(removed["package"]["scenes"][0]["character_ids"]) == {ids["Mahyen"], ids["Issa"], ids["Yeawon"]}
+    other_names = [row["name"] for row in svc.movie_studio_state(owner, other_id)["package"]["characters"]]
+    assert other_names == ["Privacy fixture"]
+    assert other["character"]["id"]
+    restored = svc.restore_movie_character(owner, project_id, fixture_id)
+    assert [row["name"] for row in restored["package"]["characters"]] == ["Mahyen", "Issa", "Yeawon", "Privacy fixture"]
+    assert fixture_id in restored["package"]["scenes"][0]["character_ids"]
+    assert restored["package"]["removed_characters"] == []
+
+
+def test_character_library_routes_stay_owner_only(tmp_path, monkeypatch):
+    from fastapi import FastAPI, HTTPException, Request
+    from fastapi.testclient import TestClient
+    from types import SimpleNamespace
+    from importlib import import_module
+
+    monkeypatch.setenv("NOVA_CREATIVE_MEDIA_DIR", str(tmp_path))
+    svc = _service()
+    owner = "owner-library-http"
+    project_id = _project(svc, owner)
+    character_id = _import(svc, owner, project_id, "Library Lead", (40, 40, 40))["character"]["id"]
+    studio_router = import_module("app.core.nova.creative_studio.router")
+
+    def fixture_identity(request: Request):
+        who = request.headers.get("X-Library-Test-User")
+        if not who:
+            raise HTTPException(status_code=401, detail="Fixture sign-in required")
+        return SimpleNamespace(user_id=who, email=who + "@fixture.invalid")
+
+    fixture_identity.__annotations__["request"] = Request
+    app = FastAPI()
+    app.include_router(studio_router.router)
+    app.dependency_overrides[studio_router.get_current_user_context] = fixture_identity
+    app.dependency_overrides[studio_router.require_nova_access] = lambda: None
+    app.dependency_overrides[studio_router.get_db] = lambda: None
+    monkeypatch.setattr(studio_router, "get_service", lambda db: svc)
+    monkeypatch.setattr(studio_router, "_owner_emails", lambda: {owner + "@fixture.invalid", "other-owner@fixture.invalid"})
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    base = f"/api/nova/creative/projects/{project_id}/movie-studio/characters/{character_id}"
+    with TestClient(app) as client:
+        assert client.get(base + "/usage").status_code == 401
+        assert client.post(base, json={"name": "Nope", "role": "main", "clothing": "", "profile": ""}, headers={"X-Library-Test-User": "other-owner"}).status_code == 404
+        saved = client.post(
+            base,
+            json={"name": "Library Lead", "role": "main", "clothing": "cloak", "profile": "Owner profile"},
+            headers={"X-Library-Test-User": owner},
+        )
+        assert saved.status_code == 200
+        assert saved.json()["character"]["profile"] == "Owner profile"
+        blocked = client.post(base + "/remove", json={"confirm": False, "acknowledge_scene_usage": False}, headers={"X-Library-Test-User": owner})
+        assert blocked.status_code == 422
+
+
+def _wav() -> bytes:
+    import wave
+
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(8000)
+        handle.writeframes(b"\x00\x00" * 800)
+    return buffer.getvalue()

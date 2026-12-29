@@ -524,6 +524,33 @@ body {background:var(--bg); font-family: "Segoe UI", system-ui, sans-serif;}
   margin-top: 0.5rem;
 }
 
+.movie-library-actions,
+.movie-library-edit,
+.movie-library-replace,
+.movie-library-remove {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.65rem;
+}
+
+.movie-library-actions {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.movie-library-edit[hidden],
+.movie-library-remove[hidden],
+.movie-character-usage-ack[hidden] {
+  display: none !important;
+}
+
+.movie-removed-card {
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  padding: 0.85rem;
+  background: #fff;
+}
+
 .movie-scene-card h4,
 .movie-library-card h4 {
   margin: 0 0 0.4rem;

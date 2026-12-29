@@ -46,6 +46,7 @@ MAX_AUDIO_BYTES = 12 * 1024 * 1024
 MAX_SCENES = 40
 MAX_NAME = 40
 MAX_LINE = 600
+MAX_PROFILE = 240
 
 INTERFACE = {
     "page": "/nova/creative",
@@ -116,6 +117,7 @@ def empty_package() -> dict[str, Any]:
         "script": None,
         "dialogue": [],
         "characters": [],
+        "removed_characters": [],
         "required_cast": list(REQUIRED_PRODUCTION_CAST),
         "environments": [],
         "movements": [],
@@ -168,6 +170,10 @@ def clean_name(value: Any, *, label: str = "Name") -> str:
 
 def names_match(left: str, right: str) -> bool:
     return " ".join(str(left or "").split()).casefold() == " ".join(str(right or "").split()).casefold()
+
+
+def clean_profile(value: Any) -> str:
+    return " ".join(str(value or "").split())[:MAX_PROFILE]
 
 
 def find_named(rows: list[dict[str, Any]], name: str) -> dict[str, Any] | None:

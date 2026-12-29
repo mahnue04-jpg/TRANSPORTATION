@@ -18,6 +18,7 @@
   function resetCharacterImportForm() {
     if ($("movie-character-name")) $("movie-character-name").value = "";
     if ($("movie-character-clothing")) $("movie-character-clothing").value = "";
+    if ($("movie-character-profile")) $("movie-character-profile").value = "";
     if ($("movie-character-file")) $("movie-character-file").value = "";
     if ($("movie-character-authorized")) $("movie-character-authorized").checked = false;
     resetCharacterRoleChoice();
@@ -169,6 +170,7 @@
     libraryProject = activeProjectId();
     var pack = (state && state.package) || {};
     var library = $("movie-character-library");
+    var removedLibrary = $("movie-removed-characters");
     var dialogue = $("movie-dialogue-list");
     var board = $("movie-scene-board");
     var missing = $("movie-missing-assets");
@@ -187,8 +189,22 @@
       var artwork = row.image_asset_id ? "Artwork imported" : "Artwork missing";
       var rig = row.rig_id ? "Rigging imported" : "Rigging missing";
       var voice = row.voice_id ? "Voice imported" : "Voice missing";
-      return '<article class="movie-library-card" data-character-id="' + escapeHtml(row.id || "") + '"><h4>' + escapeHtml(row.name || "Character") + "</h4><p class=\"hint\">" + escapeHtml(row.role || "main") + " · " + artwork + " · " + rig + " · " + voice + (row.clothing ? " · " + escapeHtml(row.clothing) : "") + "</p>" + (row.image_asset_id ? '<img alt="' + escapeHtml(row.name || "Character") + ' reference" data-asset-id="' + escapeHtml(row.image_asset_id) + '" />' : "<p class=\"hint\">No reference image is registered for this character.</p>") + "</article>";
+      var roleOptions = ["main", "supporting", "background", "dancer", "performer", "crowd"].map(function (role) {
+        return '<option value="' + role + '"' + ((row.role || "main") === role ? " selected" : "") + ">" + role.charAt(0).toUpperCase() + role.slice(1) + "</option>";
+      }).join("");
+      return '<article class="movie-library-card" data-character-id="' + escapeHtml(row.id || "") + '"><h4>' + escapeHtml(row.name || "Character") + "</h4><p class=\"hint\">" + escapeHtml(row.role || "main") + " · " + artwork + " · " + rig + " · " + voice + (row.clothing ? " · " + escapeHtml(row.clothing) : "") + "</p>" + (row.profile ? "<p>" + escapeHtml(row.profile) + "</p>" : "") + (row.image_asset_id ? '<img alt="' + escapeHtml(row.name || "Character") + ' reference" data-asset-id="' + escapeHtml(row.image_asset_id) + '" />' : "<p class=\"hint\">No reference image is registered for this character.</p>") +
+        '<div class="movie-library-actions"><button type="button" class="secondary movie-character-preview">Preview reference image</button><button type="button" class="secondary movie-character-download">Download reference image</button><button type="button" class="secondary movie-character-edit-toggle">Edit character</button><button type="button" class="secondary movie-character-remove">Remove character</button></div>' +
+        '<div class="movie-library-edit" hidden><label>Name<input data-edit-name maxlength="40" value="' + escapeHtml(row.name || "") + '" /></label><label>Role<select data-edit-role>' + roleOptions + '</select></label><label>Clothing<input data-edit-clothing maxlength="80" value="' + escapeHtml(row.clothing || "") + '" /></label><label class="wide">Profile<textarea data-edit-profile maxlength="240">' + escapeHtml(row.profile || "") + '</textarea></label><button type="button" class="movie-character-save">Save character</button></div>' +
+        '<div class="movie-library-replace"><label>Replace reference image<input data-replace-file type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" /></label><label class="consent-row"><input data-replace-authorized type="checkbox" /> I authorize this replacement image for this project</label><button type="button" class="secondary movie-character-replace">Replace reference image</button></div>' +
+        '<div class="movie-library-remove" hidden><p class="movie-character-usage hint"></p><label class="consent-row"><input data-remove-confirm type="checkbox" /> I confirm removal of this character</label><label class="consent-row movie-character-usage-ack" hidden><input data-remove-usage type="checkbox" /> I understand this character is used in the listed scenes or dialogue</label><button type="button" class="movie-character-remove-confirm">Confirm removal</button></div></article>';
     }).join("") : '<p class="hint">Character Library is empty. Import a named reference image. No substitute character is created.</p>';
+    if (removedLibrary) {
+      var removed = pack.removed_characters || [];
+      removedLibrary.innerHTML = removed.length ? "<h4>Recoverable removals</h4>" + removed.map(function (row) {
+        return '<article class="movie-removed-card" data-character-id="' + escapeHtml(row.id || "") + '"><p><strong>' + escapeHtml(row.name || "Character") + "</strong> was removed from this project. The reference image stays private and can be restored.</p><button type=\"button\" class=\"secondary movie-character-restore\">Restore character</button></article>";
+      }).join("") : "";
+    }
+    bindCharacterLibraryActions();
 
     var dialogueRows = pack.dialogue || [];
     dialogue.innerHTML = dialogueRows.length ? dialogueRows.map(function (row, index) {
@@ -278,7 +294,7 @@
     libraryProject = null;
     privatePreviewEpoch += 1;
     imageCache = {};
-    ["movie-character-library", "movie-dialogue-list", "movie-scene-board", "movie-missing-assets"].forEach(function (id) {
+    ["movie-character-library", "movie-removed-characters", "movie-dialogue-list", "movie-scene-board", "movie-missing-assets"].forEach(function (id) {
       var node = $(id);
       if (node) node.textContent = "";
     });
@@ -386,6 +402,7 @@
         name: ($("movie-character-name") && $("movie-character-name").value) || "",
         role: roleToSend,
         clothing: ($("movie-character-clothing") && $("movie-character-clothing").value) || "",
+        profile: ($("movie-character-profile") && $("movie-character-profile").value) || "",
         authorized: "true"
       });
       if (!imported || imported.stale || activeProjectId() !== startedProject) return;
@@ -493,6 +510,145 @@
       dialogue: dialogue,
       production_kind: ($("movie-production-kind") && $("movie-production-kind").value) || ""
     };
+  }
+
+  function characterCard(button) {
+    return button && button.closest ? button.closest("[data-character-id]") : null;
+  }
+
+  async function downloadCharacterImage(projectId, assetId, fileName) {
+    var path = "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/assets/" + encodeURIComponent(assetId) + "/file";
+    var shared = window.AmiCorSession || null;
+    var res;
+    if (shared && typeof shared.ensureReady === "function") await shared.ensureReady();
+    if (shared && typeof shared.authFetch === "function") res = await shared.authFetch(path, { method: "GET" });
+    else res = await fetch(path, { headers: token() ? { Authorization: "Bearer " + token() } : {} });
+    if (!res.ok) throw new Error("Reference image could not be downloaded. (" + res.status + ")");
+    var blob = await res.blob();
+    var url = URL.createObjectURL(blob);
+    var link = document.createElement("a");
+    link.href = url;
+    link.download = fileName || "character-reference.png";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  function bindCharacterLibraryActions() {
+    var library = $("movie-character-library");
+    var removedLibrary = $("movie-removed-characters");
+    if (library && library.dataset.bound !== "true") {
+      library.dataset.bound = "true";
+      library.addEventListener("click", async function (event) {
+        var button = event.target && event.target.closest ? event.target.closest("button") : null;
+        if (!button || !library.contains(button)) return;
+        var card = characterCard(button);
+        var projectId = requireProject();
+        if (!card || !projectId) return;
+        var characterId = card.getAttribute("data-character-id") || "";
+        var character = ((movieState && movieState.package && movieState.package.characters) || []).find(function (row) { return row.id === characterId; });
+        try {
+          if (button.classList.contains("movie-character-preview")) {
+            var image = card.querySelector("img[data-asset-id]");
+            if (!image || !character || !character.image_asset_id) throw new Error("No reference image is registered for this character.");
+            imageCache[projectId + ":" + character.image_asset_id] = "";
+            await showImage(image, projectId, character.image_asset_id);
+            if (!image.src) throw new Error("Reference image preview requires the signed-in owner session.");
+            showBanner("Reference image preview opened for " + (character.name || "this character") + ".", true);
+            return;
+          }
+          if (button.classList.contains("movie-character-download")) {
+            if (!character || !character.image_asset_id) throw new Error("No reference image is registered for this character.");
+            await downloadCharacterImage(projectId, character.image_asset_id, (character.name || "character") + "-reference.png");
+            showBanner("Reference image download started for " + (character.name || "this character") + ".", true);
+            return;
+          }
+          if (button.classList.contains("movie-character-edit-toggle")) {
+            var edit = card.querySelector(".movie-library-edit");
+            if (edit) edit.hidden = !edit.hidden;
+            return;
+          }
+          if (button.classList.contains("movie-character-save")) {
+            var state = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio/characters/" + encodeURIComponent(characterId), {
+              method: "POST",
+              body: JSON.stringify({
+                name: (card.querySelector("[data-edit-name]") && card.querySelector("[data-edit-name]").value) || "",
+                role: (card.querySelector("[data-edit-role]") && card.querySelector("[data-edit-role]").value) || "main",
+                clothing: (card.querySelector("[data-edit-clothing]") && card.querySelector("[data-edit-clothing]").value) || "",
+                profile: (card.querySelector("[data-edit-profile]") && card.querySelector("[data-edit-profile]").value) || ""
+              })
+            });
+            if (activeProjectId() !== projectId) return;
+            renderMovieStudio(state);
+            showBanner("Character Library entry updated. Assignments, rigging, and voice stayed with this character.", true);
+            return;
+          }
+          if (button.classList.contains("movie-character-replace")) {
+            var fileInput = card.querySelector("[data-replace-file]");
+            var authorized = card.querySelector("[data-replace-authorized]");
+            var file = fileInput && fileInput.files && fileInput.files[0];
+            if (!authorized || !authorized.checked) throw new Error("Authorize the replacement reference image before saving it.");
+            if (!file) throw new Error("Choose a replacement reference image.");
+            var form = new FormData();
+            form.append("file", file);
+            form.append("authorized", "true");
+            var replaced = await formPost("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio/characters/" + encodeURIComponent(characterId) + "/image", form);
+            if (activeProjectId() !== projectId) return;
+            imageCache = {};
+            renderMovieStudio(replaced);
+            showBanner("Reference image replaced. Existing assignments, rigging, and voice settings were kept.", true);
+            return;
+          }
+          if (button.classList.contains("movie-character-remove")) {
+            var panel = card.querySelector(".movie-library-remove");
+            var usage = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio/characters/" + encodeURIComponent(characterId) + "/usage");
+            if (activeProjectId() !== projectId || !panel) return;
+            var usageText = usage.in_use
+              ? ((character && character.name) || "This character") + " is used in " + (usage.scenes || []).map(function (row) { return "scene " + row.index; }).join(", ") + ((usage.dialogue || []).length ? " and assigned dialogue" : "") + "."
+              : ((character && character.name) || "This character") + " is not assigned to a scene or dialogue line.";
+            var usageNode = panel.querySelector(".movie-character-usage");
+            if (usageNode) usageNode.textContent = usageText + " Removal stays recoverable.";
+            var ack = panel.querySelector(".movie-character-usage-ack");
+            if (ack) ack.hidden = !usage.in_use;
+            panel.hidden = false;
+            return;
+          }
+          if (button.classList.contains("movie-character-remove-confirm")) {
+            var removePanel = card.querySelector(".movie-library-remove");
+            var confirmed = removePanel && removePanel.querySelector("[data-remove-confirm]");
+            var usageAck = removePanel && removePanel.querySelector("[data-remove-usage]");
+            if (!confirmed || !confirmed.checked) throw new Error("Confirm removal before changing the Character Library.");
+            var removedState = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio/characters/" + encodeURIComponent(characterId) + "/remove", {
+              method: "POST",
+              body: JSON.stringify({ confirm: true, acknowledge_scene_usage: !!(usageAck && usageAck.checked) })
+            });
+            if (activeProjectId() !== projectId) return;
+            renderMovieStudio(removedState);
+            showBanner("Character removed from this project. The entry can be restored.", true);
+          }
+        } catch (err) { showBanner(err.message || "Character Library update failed.", false); }
+      });
+    }
+    if (removedLibrary && removedLibrary.dataset.bound !== "true") {
+      removedLibrary.dataset.bound = "true";
+      removedLibrary.addEventListener("click", async function (event) {
+        var button = event.target && event.target.closest ? event.target.closest(".movie-character-restore") : null;
+        if (!button) return;
+        var card = characterCard(button);
+        var projectId = requireProject();
+        if (!card || !projectId) return;
+        try {
+          var state = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio/characters/" + encodeURIComponent(card.getAttribute("data-character-id") || "") + "/restore", {
+            method: "POST",
+            body: "{}"
+          });
+          if (activeProjectId() !== projectId) return;
+          renderMovieStudio(state);
+          showBanner("Character restored with the saved assignments, rigging, and voice settings.", true);
+        } catch (err) { showBanner(err.message || "Character could not be restored.", false); }
+      });
+    }
   }
 
   bind("movie-save-assignments", async function () {

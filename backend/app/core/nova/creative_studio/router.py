@@ -3018,6 +3018,7 @@ async def import_movie_character_image(
     authorized: str = Form("false"),
     role: str = Form(""),
     clothing: str = Form(""),
+    profile: str = Form(""),
     user: UserContext = Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
@@ -3034,7 +3035,126 @@ async def import_movie_character_image(
             authorized=_authorized_flag(authorized),
             role=role,
             clothing=clothing,
+            profile=profile,
         )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+class MovieCharacterUpdateIn(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    role: str = Field(default="main", max_length=40)
+    clothing: str = Field(default="", max_length=80)
+    profile: str = Field(default="", max_length=240)
+
+
+class MovieCharacterRemoveIn(BaseModel):
+    confirm: bool = False
+    acknowledge_scene_usage: bool = False
+
+
+@router.get("/projects/{project_id}/movie-studio/characters/{character_id}/usage")
+def movie_character_usage(
+    project_id: str,
+    character_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """List scene and dialogue usage before a Character Library removal."""
+    _require_owner(user)
+    try:
+        return get_service(db).movie_character_usage(user.user_id, project_id, character_id)
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/characters/{character_id}")
+def update_movie_character(
+    project_id: str,
+    character_id: str,
+    payload: MovieCharacterUpdateIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Edit a Character Library name, role, clothing note, and profile."""
+    _require_owner(user)
+    try:
+        return get_service(db).update_movie_character(
+            user.user_id,
+            project_id,
+            character_id,
+            name=payload.name,
+            role=payload.role,
+            clothing=payload.clothing,
+            profile=payload.profile,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/characters/{character_id}/image")
+async def replace_movie_character_image(
+    project_id: str,
+    character_id: str,
+    file: UploadFile = File(...),
+    authorized: str = Form("false"),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Replace one reference image without dropping assignments, rigging, or voice."""
+    _require_owner(user)
+    try:
+        payload = await file.read(15 * 1024 * 1024 + 1)
+        return get_service(db).replace_movie_character_image(
+            user.user_id,
+            project_id,
+            character_id,
+            data=payload,
+            filename=file.filename or "character.png",
+            authorized=_authorized_flag(authorized),
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/characters/{character_id}/remove")
+def remove_movie_character(
+    project_id: str,
+    character_id: str,
+    payload: MovieCharacterRemoveIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Soft-remove one Character Library entry after confirmation and usage checks."""
+    _require_owner(user)
+    try:
+        return get_service(db).remove_movie_character(
+            user.user_id,
+            project_id,
+            character_id,
+            confirm=payload.confirm,
+            acknowledge_scene_usage=payload.acknowledge_scene_usage,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/characters/{character_id}/restore")
+def restore_movie_character(
+    project_id: str,
+    character_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Restore a soft-removed Character Library entry and its saved assignments."""
+    _require_owner(user)
+    try:
+        return get_service(db).restore_movie_character(user.user_id, project_id, character_id)
     except CreativeStudioError as exc:
         _raise(exc)
         raise
