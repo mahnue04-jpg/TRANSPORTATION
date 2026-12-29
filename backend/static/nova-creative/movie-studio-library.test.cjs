@@ -42,3 +42,12 @@ test('preview reports failure when the owner file request fails, even with an ol
 test('a scene left without a speaker is not shown as spoken by its first character', () => {
   assert.match(source, /scene\.speaker_id \|\| \(scene\.assignment_locked \? "" : scene\.character_id\)/);
 });
+
+test('replacing an image warns only when a selected pose belonged to the old image', () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(source.slice(source.indexOf('  function poseNeedsReselection('), source.indexOf('  function bindCharacterLibraryActions(')), ctx);
+  const state = (manifest) => ({ package: { characters: [{ id: 'c', rig_id: 'r', image_asset_id: 'new' }], rigs: [{ id: 'r', manifest }] } });
+  assert.equal(ctx.poseNeedsReselection(state({ source_crop: {}, source_image_asset_id: 'old' }), 'c'), true);
+  assert.equal(ctx.poseNeedsReselection(state({ source_crop: {}, source_image_asset_id: 'new' }), 'c'), false);
+  assert.equal(ctx.poseNeedsReselection(state({ parts: [] }), 'c'), false);
+});

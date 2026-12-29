@@ -536,6 +536,14 @@
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
   }
 
+  function poseNeedsReselection(state, characterId) {
+    var pack = (state && state.package) || {};
+    var character = (pack.characters || []).find(function (row) { return row.id === characterId; }) || {};
+    var rig = (pack.rigs || []).find(function (row) { return row.id === character.rig_id; }) || {};
+    var manifest = rig.manifest || {};
+    return !!(manifest.source_crop || manifest.source_outline) && manifest.source_image_asset_id !== character.image_asset_id;
+  }
+
   function bindCharacterLibraryActions() {
     var library = $("movie-character-library");
     var removedLibrary = $("movie-removed-characters");
@@ -599,7 +607,9 @@
             if (activeProjectId() !== projectId) return;
             imageCache = {};
             renderMovieStudio(replaced);
-            showBanner("Reference image replaced. Existing assignments, rigging, and voice settings were kept.", true);
+            showBanner(poseNeedsReselection(replaced, characterId)
+              ? "Reference image replaced. Assignments and voice were kept, but the selected pose belongs to the old image. Import updated rigging for this character before previewing or encoding."
+              : "Reference image replaced. Existing assignments, rigging, and voice settings were kept.", true);
             return;
           }
           if (button.classList.contains("movie-character-remove")) {
