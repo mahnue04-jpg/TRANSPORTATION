@@ -310,6 +310,7 @@
     var frame = $("movie-frame-preview");
     if (frame) { frame.removeAttribute("src"); frame.hidden = true; }
     hideValidation();
+    stopValidationWatch();
     resetCharacterImportForm();
   };
 
@@ -327,6 +328,7 @@
     }
     if (detail.movie_studio) {
       renderMovieStudio(detail.movie_studio);
+      resumeValidationJob(nextProject);
       return;
     }
     var projectId = (detail.project && detail.project.id) || activeProjectId();
@@ -334,6 +336,7 @@
     api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio").then(function (state) {
       if (activeProjectId() !== projectId) return;
       renderMovieStudio(state);
+      resumeValidationJob(projectId);
     }).catch(function (err) {
       setStatus(err.message || "Movie Studio could not be loaded.");
     });
@@ -720,6 +723,7 @@
       resetCharacterRoleChoice();
       renderMovieStudio(state);
       showBanner("Movie Studio project reloaded. Imported assets were restored.", true);
+      resumeValidationJob(projectId);
     } catch (err) { showBanner(err.message || "Movie Studio project could not be reloaded.", false); }
   });
   bind("movie-bind-renderer", async function () {
@@ -806,29 +810,95 @@
     video.hidden = false;
   }
 
+  // One watcher per active owner/project. Reloading or switching back reattaches
+  // to the persisted job; a status GET never submits a new encode.
+  var validationWatch = null;
+  function validationJobPath(projectId) {
+    return "/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio/validation-encode/jobs";
+  }
+
+  function watchStillCurrent(watch) {
+    return validationWatch === watch && activeProjectId() === watch.projectId && !!token();
+  }
+
+  function setValidationBusy(busy) {
+    var button = $("movie-validation-encode");
+    if (button) button.disabled = busy;
+  }
+
+  function stopValidationWatch() {
+    if (validationWatch && validationWatch.timer) clearTimeout(validationWatch.timer);
+    validationWatch = null;
+    setValidationBusy(false);
+  }
+
+  async function pollValidation(watch, initial) {
+    if (!watchStillCurrent(watch)) return;
+    try {
+      var status = initial || await api(validationJobPath(watch.projectId));
+      if (!watchStillCurrent(watch)) return;
+      var job = status && status.job;
+      if (!job) return stopValidationWatch();
+      if (job.status === "QUEUED" || job.status === "RUNNING") {
+        watch.wasRunning = true;
+        setValidationBusy(true);
+        setStatus(job.message || "Encoding private owner validation MP4.");
+        watch.timer = setTimeout(function () { pollValidation(watch); }, 3000);
+        return;
+      }
+      if (job.status === "GENERATED") {
+        var assetId = (job.result_asset_ids || [])[0];
+        if (assetId && (!movieState || !(movieState.package || {}).validation_asset_id ||
+            (movieState.package || {}).validation_asset_id !== assetId)) {
+          var state = await api("/api/nova/creative/projects/" + encodeURIComponent(watch.projectId) + "/movie-studio");
+          if (!watchStillCurrent(watch)) return;
+          renderMovieStudio(state);
+        }
+        if ((watch.explicit || watch.wasRunning) && movieState && (movieState.package || {}).validation_asset_id === assetId) {
+          showBanner("Owner validation MP4 ready. Release STOP stays active. Audio-clock mouth activity is not phoneme-aligned lip sync.", true);
+        }
+      } else {
+        showBanner(job.message || "Owner validation did not finish. Saved assets are preserved.", false);
+      }
+      stopValidationWatch();
+    } catch (err) {
+      if (!watchStillCurrent(watch)) return;
+      if (watch.explicit || watch.wasRunning) {
+        // A failed status check does not mean the background encode failed.
+        showBanner("Validation status temporarily unavailable. Reload Movie Studio to reconnect to the saved job; do not submit another render.", false);
+      }
+      stopValidationWatch();
+    }
+  }
+
+  function resumeValidationJob(projectId) {
+    if (!projectId || !token() || validationWatch) return;
+    var watch = { projectId: projectId, explicit: false, wasRunning: false, timer: null };
+    validationWatch = watch;
+    pollValidation(watch);
+  }
+
   window.playMovieValidation = playValidation;
   bind("movie-validation-encode", async function () {
     var projectId = requireProject();
     if (!projectId) return;
     var button = $("movie-validation-encode");
     if (button && button.disabled) return;
-    if (button) button.disabled = true;
+    stopValidationWatch();
+    var watch = { projectId: projectId, explicit: true, wasRunning: false, timer: null };
+    validationWatch = watch;
+    setValidationBusy(true);
     try {
-      var state = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio/validation-encode", {
-        method: "POST",
-        body: "{}"
-      });
-      if (activeProjectId() !== projectId) return;
-      renderMovieStudio(state);
-      var encoded = state.validation_encode || {};
-      await playValidation(projectId, encoded.asset_id || (state.package && state.package.validation_asset_id));
-      if (activeProjectId() !== projectId) return;
-      var note = encoded.timed_dialogue_scenes ? " Audio-clock mouth activity, not phoneme-aligned lip sync." : " Visual-only; no dialogue was assigned.";
-      if (encoded.truncated) note += " Preview limited to the validation duration.";
-      showBanner("Owner validation MP4 encoded inside Creative Studio. Release STOP stays active." + note, true);
+      var started = await api(validationJobPath(projectId), { method: "POST", body: "{}" });
+      if (!watchStillCurrent(watch)) return;
+      showBanner("Private owner validation queued. You can reload and reconnect while it renders. Release STOP stays active.", true);
+      await pollValidation(watch, started);
     } catch (err) {
-      if (activeProjectId() === projectId) showBanner(err.message || "Validation encode failed.", false);
-    } finally { if (button) button.disabled = false; }
+      if (!watchStillCurrent(watch)) return;
+      showBanner((err.message || "Unable to confirm validation submission.") + " Reload Movie Studio to check saved status before retrying.", false);
+      stopValidationWatch();
+      resumeValidationJob(projectId);
+    }
   });
   bind("movie-produce", async function () {
     var projectId = requireProject();
