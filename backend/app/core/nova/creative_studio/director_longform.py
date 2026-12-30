@@ -14,12 +14,10 @@ from typing import Any
 from app.core.nova.creative_studio.director_media import (
     DirectorMediaError,
     concat_videos,
-    draw_original_scene,
-    encode_still_video,
     sha256_file,
-    write_score_wav,
     write_srt,
 )
+from app.core.nova.creative_studio.director_motion import assemble_talking_clip
 from app.core.nova.creative_studio.director_protect import assert_fixture_is_original, assert_not_protected
 
 CHAPTER_PALETTES = (
@@ -159,33 +157,31 @@ def render_or_resume_longform(
             chapters_out.append(previous)
             continue
         chapter_dir.mkdir(parents=True, exist_ok=True)
-        still = chapter_dir / f"{spec['id']}.png"
         palette = CHAPTER_PALETTES[(spec["index"] - 1) % len(CHAPTER_PALETTES)]
-        draw_original_scene(
-            still,
+        seconds = float(spec["duration_seconds"])
+        caption_end = min(8.0, seconds)
+        write_srt(
+            chapter_dir / f"{spec['id']}.srt",
+            [(0.0, caption_end, spec["title"]), (caption_end, seconds, spec["heading"])],
+        )
+        if video_path.exists():
+            video_path.unlink()
+        encoded = assemble_talking_clip(
+            work=chapter_dir / "encode",
+            output=video_path,
+            seconds=seconds,
             width=width,
             height=height,
             palette=palette,
             title=spec["title"],
-            subtitle="Original isolated long-form fixture",
-            characters=characters,
-            badge=f"{spec['heading']} · illustrated local preview",
-        )
-        audio = chapter_dir / f"{spec['id']}.wav"
-        write_score_wav(audio, seconds=spec["duration_seconds"], mood="warm" if spec["index"] % 2 else "bright", genre="cinematic")
-        write_srt(
-            chapter_dir / f"{spec['id']}.srt",
-            [(0.0, min(4.0, spec["duration_seconds"]), spec["title"])],
-        )
-        if video_path.exists():
-            video_path.unlink()
-        encoded = encode_still_video(
-            image_path=still,
-            audio_path=audio,
-            output=video_path,
-            seconds=spec["duration_seconds"],
-            width=width,
-            height=height,
+            characters=characters or [{"name": "Wren Solace", "color": (200, 148, 84)}],
+            captions=[(0.0, caption_end, spec["title"]), (caption_end, seconds, spec["heading"])],
+            dialogue=[
+                f"{spec['heading']}. Wren traces the lantern map.",
+                "Bram counts the next harbor mark aloud.",
+            ],
+            mood="warm" if spec["index"] % 2 else "bright",
+            genre="cinematic",
         )
         if abs(float(encoded.get("duration_seconds") or 0) - spec["duration_seconds"]) > 2.0:
             raise DirectorMediaError(
@@ -239,13 +235,22 @@ def render_or_resume_longform(
         "duration_seconds": duration,
         "probe": joined,
         "plan_key": plan_key,
-        "render_mode": "segmented_ffmpeg_still_chapters",
+        "render_mode": "segmented_puppet_keyframe_chapters",
         "genuine_photoreal_motion": False,
         "lip_sync": False,
     }
     manifest["status"] = "joined"
     save_manifest(work, manifest)
     return {"ok": True, "resumed": False, "manifest": manifest, "output": manifest["joined"]}
+
+
+def cancel_longform(work: Path) -> dict[str, Any]:
+    manifest = load_manifest(work)
+    if not manifest:
+        manifest = {"status": "cancelled", "chapters": []}
+    manifest["status"] = "cancelled"
+    save_manifest(work, manifest)
+    return manifest
 
 
 def json_safe(value: Any) -> str:

@@ -97,6 +97,7 @@ def build_director_enterprise_report(
         "commercial_sale": "BLOCKED",
         "external_publishing": False,
         "paid_generation": False,
+        "live_ai": "BLOCKED",
         "revenue_confirmed": False,
         "revenue_note": "No verified payment records in this review candidate. Planning ranges are not prices.",
         "handoff": {

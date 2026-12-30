@@ -54,6 +54,7 @@ def test_director_panel_is_present_but_hidden_by_default():
     assert "CREATIVE_DIRECTOR_V2" not in CREATIVE_JS  # existing creative.js not rewritten as the director
     assert "/api/nova/creative/director/v2/status" in JS
     assert "Not live model intelligence" in HTML
+    assert "Live AI BLOCKED" in HTML
 
 
 def test_director_js_does_not_call_paid_providers():

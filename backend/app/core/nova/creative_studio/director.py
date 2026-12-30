@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from app.core.nova.creative_studio.director_intents import apply_plain_language, assistant_reply, is_injection
 from app.core.nova.creative_studio.director_protect import (
     ProtectedProjectError,
     assert_fixture_is_original,
@@ -345,6 +346,13 @@ def public_status() -> dict[str, Any]:
         "categories": public_categories(),
         "intelligence": "deterministic_templates",
         "live_model": False,
+        "live_ai": "BLOCKED",
+        "live_ai_prerequisite": (
+            "A verified zero-incremental-cost local inference runtime (for example an already-installed "
+            "included ollama model with no billed tokens) must be present. Paid providers including FAL "
+            "and OpenAI remain unused."
+        ),
+        "motion": "illustrated_puppet_keyframes",
         "release_stop_active": RELEASE_STOP_ACTIVE,
         "sales_enabled": False,
         "paid_generation": False,
@@ -353,7 +361,7 @@ def public_status() -> dict[str, Any]:
         "beginner_default": "guided",
         "message": (
             "AMICOR AI Creative Director is included in Studio when enabled for private review. "
-            "Guidance uses built-in templates, not a live paid model."
+            "Guidance uses built-in templates. Live AI is BLOCKED until a verified zero-cost local model is present."
             if enabled
             else "Creative Director V2 is installed but disabled. Existing Studio behavior is unchanged."
         ),
@@ -471,7 +479,8 @@ def _guidance(session: dict[str, Any]) -> dict[str, Any]:
     if missing:
         recovery = "Add the missing items listed, or skip optional ones, then continue."
     return {
-        "intelligence_label": "Built-in AMICOR templates. Not live model intelligence.",
+        "intelligence_label": "Built-in AMICOR templates. Live AI BLOCKED. Not live model intelligence.",
+        "live_ai": "BLOCKED",
         "mode": mode,
         "stage": stage,
         "stage_label": STAGE_LABELS.get(stage, stage),
@@ -696,7 +705,8 @@ class CreativeDirector:
             elif session["stage"] == "idea":
                 session["stage"] = "intake"
             session["chat"].append({"role": "user", "text": user_text, "at": _now()})
-            session["chat"].append(self._assistant_turn(session, user_text=user_text))
+            intent = apply_plain_language(session, user_text)
+            session["chat"].append(self._assistant_turn(session, user_text=user_text, intent=intent))
             self._maybe_autorun(session)
             session["stage_board"] = _stage_board(session["stage"])
             session["updated_at"] = _now()
@@ -832,6 +842,9 @@ class CreativeDirector:
             "stage_board": session.get("stage_board") or _stage_board(session["stage"]),
             "release_stop_active": RELEASE_STOP_ACTIVE,
             "intelligence": "deterministic_templates",
+            "live_ai": "BLOCKED",
+            "preferences": list(session.get("preferences") or []),
+            "memory": session.get("memory") or {},
         }
         if compact:
             return row
@@ -1247,20 +1260,17 @@ class CreativeDirector:
             }
         )
 
-    def _assistant_turn(self, session: dict[str, Any], *, user_text: str) -> dict[str, Any]:
-        spec = DIRECTOR_CATEGORIES.get(session.get("category") or "")
-        if spec:
-            text = (
-                f"I planned a {spec['label']} in Guided Production using built-in AMICOR templates "
-                f"(not a live paid model). Next: {STAGE_LABELS.get(session['stage'], session['stage'])}. "
-                f"Use the action button to continue. Paid generation and publishing stay off."
-            )
-        else:
-            text = (
-                "Tell me which of the eight production types you want, or pick one below. "
-                "I will build a private plan you can review before any files are made."
-            )
-        return {"role": "assistant", "text": text, "at": _now(), "user_echo": user_text[:200]}
+    def _assistant_turn(self, session: dict[str, Any], *, user_text: str, intent: dict[str, Any] | None = None) -> dict[str, Any]:
+        text = assistant_reply(session, user_text=user_text, intent=intent or apply_plain_language(session, user_text))
+        return {
+            "role": "assistant",
+            "text": text,
+            "at": _now(),
+            "user_echo": user_text[:200],
+            "live_ai": "BLOCKED",
+            "injection": bool(intent and intent.get("blocked") == "injection") or is_injection(user_text),
+            "applied": list((intent or {}).get("applied") or []),
+        }
 
     def _audit(self, session: dict[str, Any], *, action: str, result: str, request_id: str | None = None, approval_id: str | None = None, error_code: str | None = None) -> None:
         self.store.append_audit(

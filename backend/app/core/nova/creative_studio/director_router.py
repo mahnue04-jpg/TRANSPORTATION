@@ -14,7 +14,6 @@ from app.core.nova.router import require_nova_access
 from app.core.nova.creative_studio.director import CreativeDirector, DirectorError, public_status, seed_beginner_demo
 from app.core.nova.creative_studio.director_enterprise import build_director_enterprise_report
 from app.core.nova.creative_studio.director_protect import ProtectedProjectError
-from app.core.nova.creative_studio.router import _require_owner
 from app.core.nova.creative_studio.service import get_service
 from app.db.session import get_db
 
@@ -55,19 +54,25 @@ def _raise(exc: DirectorError) -> None:
     raise HTTPException(status_code=exc.http_status, detail={"code": exc.code, "message": exc.message})
 
 
+def _require_principal(user: UserContext) -> None:
+    """Authenticated Nova identity. Tenant/user_id scoped. Not an owner-privilege bypass."""
+    if not str(getattr(user, "user_id", "") or "").strip():
+        raise HTTPException(status_code=401, detail="Authentication required")
+
+
 def _director(db: Session) -> CreativeDirector:
     return CreativeDirector(studio_service=get_service(db))
 
 
 @router.get("/status")
 def director_status(user: UserContext = Depends(get_current_user_context)) -> dict[str, Any]:
-    _require_owner(user)
+    _require_principal(user)
     return public_status()
 
 
 @router.get("/categories")
 def director_categories(user: UserContext = Depends(get_current_user_context)) -> dict[str, Any]:
-    _require_owner(user)
+    _require_principal(user)
     status = public_status()
     return {"categories": status["categories"], "enabled": status["enabled"]}
 
@@ -77,7 +82,7 @@ def director_onboarding(
     user: UserContext = Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    _require_owner(user)
+    _require_principal(user)
     try:
         demo = seed_beginner_demo(_director(db), user.user_id)
     except DirectorError as exc:
@@ -97,7 +102,7 @@ def create_director_session(
     user: UserContext = Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    _require_owner(user)
+    _require_principal(user)
     try:
         return _director(db).create_session(
             user.user_id,
@@ -118,7 +123,7 @@ def list_director_sessions(
     user: UserContext = Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    _require_owner(user)
+    _require_principal(user)
     try:
         return {"sessions": _director(db).list_sessions(user.user_id)}
     except DirectorError as exc:
@@ -132,7 +137,7 @@ def get_director_session(
     user: UserContext = Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    _require_owner(user)
+    _require_principal(user)
     try:
         return _director(db).get_session(user.user_id, session_id)
     except DirectorError as exc:
@@ -147,7 +152,7 @@ def set_director_mode(
     user: UserContext = Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    _require_owner(user)
+    _require_principal(user)
     try:
         return _director(db).set_mode(user.user_id, session_id, payload.mode)
     except DirectorError as exc:
@@ -162,7 +167,7 @@ def director_message(
     user: UserContext = Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    _require_owner(user)
+    _require_principal(user)
     try:
         return _director(db).message(user.user_id, session_id, payload.text)
     except (DirectorError, ProtectedProjectError) as exc:
@@ -180,7 +185,7 @@ def director_action(
     user: UserContext = Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    _require_owner(user)
+    _require_principal(user)
     try:
         return _director(db).apply_action(
             user.user_id,
@@ -204,7 +209,7 @@ def download_director_artifact(
     user: UserContext = Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ) -> FileResponse:
-    _require_owner(user)
+    _require_principal(user)
     try:
         path = _director(db).artifact_file(user.user_id, session_id, artifact_name)
     except DirectorError as exc:
@@ -231,7 +236,7 @@ def director_approve(
     user: UserContext = Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    _require_owner(user)
+    _require_principal(user)
     try:
         return _director(db).approve(
             user.user_id,
@@ -249,7 +254,7 @@ def director_approve(
 def director_enterprise_report(
     user: UserContext = Depends(get_current_user_context),
 ) -> dict[str, Any]:
-    _require_owner(user)
+    _require_principal(user)
     return build_director_enterprise_report(
         user.user_id,
         organization_id=user.organization_id,

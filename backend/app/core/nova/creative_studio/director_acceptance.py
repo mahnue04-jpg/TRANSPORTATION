@@ -16,13 +16,13 @@ from app.core.nova.creative_studio.director_longform import render_or_resume_lon
 from app.core.nova.creative_studio.director_media import (
     burn_caption,
     draw_original_scene,
-    encode_still_video,
     probe_media,
     wav_peak_ratio,
     write_score_wav,
     write_srt,
     write_zip,
 )
+from app.core.nova.creative_studio.director_motion import assemble_talking_clip, motion_probe_frames
 from app.core.nova.creative_studio.director_protect import assert_fixture_is_original, assert_not_protected
 
 # Entirely original fictional identities. Do not reuse owner-project names.
@@ -235,40 +235,45 @@ def _artifact(kind: str, path: Path, extra: dict[str, Any] | None = None) -> dic
     return row
 
 
+def _timed_captions(captions: list[str], seconds: float) -> list[tuple[float, float, str]]:
+    if not captions:
+        return [(0.0, seconds, "Original illustrated scene")]
+    width = seconds / len(captions)
+    rows = []
+    for index, text in enumerate(captions):
+        start = index * width
+        end = seconds if index == len(captions) - 1 else (index + 1) * width
+        rows.append((start, end, text))
+    return rows
+
+
 def _render_social(work: Path, session: dict[str, Any]) -> dict[str, Any]:
     fx = _session_fixture("social_media_video", session)
-    still = work / "social-base.png"
-    captioned = work / "social-captioned.jpg"
-    audio = work / "social.wav"
     video = work / "A01-harbor-lamp-social.mp4"
     srt = work / "A01-harbor-lamp-social.srt"
-    draw_original_scene(
-        still,
-        width=fx["width"],
-        height=fx["height"],
-        palette=fx["palette"],
-        title=fx["title"],
-        subtitle=fx["brand"],
-        characters=fx["characters"],
-        badge="Vertical social · original illustrated",
-    )
-    burn_caption(still, captioned, fx["captions"][0], cta=fx["cta"])
     seconds = _test_seconds(fx["seconds"])
-    write_score_wav(audio, seconds=seconds, mood="bright", genre="instrumental")
-    write_srt(srt, [(0, min(2, seconds), fx["captions"][0]), (min(2, seconds), seconds, fx["captions"][2])])
-    probe = encode_still_video(
-        image_path=captioned,
-        audio_path=audio,
+    captions = _timed_captions(fx["captions"], seconds)
+    write_srt(srt, captions)
+    probe = assemble_talking_clip(
+        work=work / "encode",
         output=video,
         seconds=seconds,
         width=fx["width"],
         height=fx["height"],
-        replace=True,
+        palette=fx["palette"],
+        title=fx["title"],
+        characters=fx["characters"],
+        captions=captions,
+        dialogue=list(fx["captions"]),
+        cta=fx["cta"],
+        mood="bright",
+        genre="instrumental",
     )
+    evidence = motion_probe_frames(video, [0.2, min(0.9, seconds - 0.05), max(0.3, seconds - 0.15)], work / "frames")
     artifacts = [_artifact("video", video, probe), _artifact("caption", srt)]
     return {
         "ok": True,
-        "message": "Local vertical social preview assembled. Illustrated still + original score, not photoreal motion.",
+        "message": "Local vertical social preview assembled with timed puppet-keyframe motion, captions, and fictional CTA. Not photoreal.",
         "acceptance_id": "A01",
         "artifacts": artifacts,
         "quality": {
@@ -277,6 +282,8 @@ def _render_social(work: Path, session: dict[str, Any]) -> dict[str, Any]:
             "aspect": f"{fx['width']}x{fx['height']}",
             "genuine_photoreal_motion": False,
             "lip_sync": False,
+            "render_mode": "illustrated_puppet_keyframes",
+            "motion_probe": evidence,
         },
     }
 
@@ -284,118 +291,106 @@ def _render_social(work: Path, session: dict[str, Any]) -> dict[str, Any]:
 def _render_commercial(work: Path, session: dict[str, Any]) -> dict[str, Any]:
     fx = _session_fixture("business_commercial", session)
     artifacts = []
-    still = work / "commercial-base.png"
-    draw_original_scene(
-        still,
-        width=fx["width"],
-        height=fx["height"],
-        palette=fx["palette"],
-        title=fx["title"],
-        subtitle=fx["brand"],
-        characters=fx["characters"],
-        badge="Business commercial · original illustrated",
-    )
+    evidence = None
     for planned in fx["seconds_variants"]:
         seconds = _test_seconds(planned)
-        captioned = work / f"commercial-{planned}s.jpg"
-        burn_caption(still, captioned, fx["captions"][0], cta=fx["cta"])
-        audio = work / f"commercial-{planned}s.wav"
+        captions = _timed_captions(fx["captions"], seconds)
         video = work / f"A02-northwind-kettle-{planned}s.mp4"
-        write_score_wav(audio, seconds=seconds, mood="bright", genre="cinematic")
-        probe = encode_still_video(
-            image_path=captioned,
-            audio_path=audio,
+        probe = assemble_talking_clip(
+            work=work / f"encode-{planned}",
             output=video,
             seconds=seconds,
             width=fx["width"],
             height=fx["height"],
-            replace=True,
+            palette=fx["palette"],
+            title=fx["title"],
+            characters=fx["characters"],
+            captions=captions,
+            dialogue=list(fx["captions"]),
+            cta=fx["cta"],
+            mood="bright",
+            genre="cinematic",
         )
         artifacts.append(_artifact("video", video, probe))
-    write_srt(work / "A02-captions.srt", [(0, 8, fx["captions"][0]), (8, 20, fx["captions"][1])])
+        if planned == fx["seconds_variants"][0]:
+            evidence = motion_probe_frames(video, [0.15, max(0.4, seconds / 2), max(0.5, seconds - 0.12)], work / "frames")
+    write_srt(work / "A02-captions.srt", _timed_captions(fx["captions"], float(fx["seconds_variants"][-1])))
     artifacts.append(_artifact("caption", work / "A02-captions.srt"))
     return {
         "ok": True,
-        "message": "Local 15/30/60 commercial variants assembled. Illustrated continuity, not photoreal lip sync.",
+        "message": "Local 15/30/60 commercial variants assembled with moving puppet keyframes and shared brand cast. Not photoreal lip sync.",
         "acceptance_id": "A02",
         "artifacts": artifacts,
-        "quality": {"variants": list(fx["seconds_variants"]), "genuine_photoreal_motion": False, "lip_sync": False},
+        "quality": {
+            "variants": list(fx["seconds_variants"]),
+            "genuine_photoreal_motion": False,
+            "lip_sync": False,
+            "render_mode": "illustrated_puppet_keyframes",
+            "motion_probe": evidence,
+        },
     }
 
 
 def _render_story(work: Path, session: dict[str, Any]) -> dict[str, Any]:
     fx = _session_fixture("childrens_story", session)
-    still = work / "story-base.png"
-    captioned = work / "story-captioned.jpg"
-    audio = work / "story.wav"
     video = work / "A03-pip-paper-moon.mp4"
-    draw_original_scene(
-        still,
-        width=fx["width"],
-        height=fx["height"],
-        palette=fx["palette"],
-        title=fx["title"],
-        subtitle="Original children's story fixture",
-        characters=fx["characters"],
-        badge="Landscape story · original illustrated",
-    )
-    burn_caption(still, captioned, fx["captions"][0])
     seconds = _test_seconds(fx["seconds"])
-    write_score_wav(audio, seconds=seconds, mood="warm", genre="instrumental")
     marks = [0.0, seconds * 40 / 150, seconds * 90 / 150, seconds]
-    write_srt(
-        work / "A03-pip-paper-moon.srt",
-        [
-            (marks[0], max(marks[1], 0.2), fx["captions"][0]),
-            (min(marks[1], seconds), min(max(marks[2], marks[1] + 0.2), seconds), fx["captions"][1]),
-            (min(marks[2], seconds), seconds, fx["captions"][2]),
-        ],
-    )
-    probe = encode_still_video(
-        image_path=captioned,
-        audio_path=audio,
+    captions = [
+        (marks[0], max(marks[1], 0.2), fx["captions"][0]),
+        (min(marks[1], seconds), min(max(marks[2], marks[1] + 0.2), seconds), fx["captions"][1]),
+        (min(marks[2], seconds), seconds, fx["captions"][2]),
+    ]
+    write_srt(work / "A03-pip-paper-moon.srt", captions)
+    probe = assemble_talking_clip(
+        work=work / "encode",
         output=video,
         seconds=seconds,
         width=fx["width"],
         height=fx["height"],
-        replace=True,
+        palette=fx["palette"],
+        title=fx["title"],
+        characters=fx["characters"],
+        captions=captions,
+        dialogue=list(fx["captions"]),
+        mood="warm",
+        genre="instrumental",
     )
+    evidence = motion_probe_frames(video, [0.2, max(0.6, seconds / 2), max(0.8, seconds - 0.12)], work / "frames")
     return {
         "ok": True,
-        "message": "Original children's story preview assembled. Illustrated characters, not photoreal animation.",
+        "message": "Original children's story preview assembled with expressive puppet cast, timed dialogue captions, and original score. Not photoreal animation.",
         "acceptance_id": "A03",
         "artifacts": [_artifact("video", video, probe), _artifact("caption", work / "A03-pip-paper-moon.srt")],
-        "quality": {"duration_target": fx["seconds"], "genuine_photoreal_motion": False, "lip_sync": False},
+        "quality": {
+            "duration_target": fx["seconds"],
+            "genuine_photoreal_motion": False,
+            "lip_sync": False,
+            "render_mode": "illustrated_puppet_keyframes",
+            "motion_probe": evidence,
+        },
     }
 
 
 def _render_music_video(work: Path, session: dict[str, Any]) -> dict[str, Any]:
     fx = _session_fixture("music_video", session)
-    still = work / "music-base.png"
-    captioned = work / "music-captioned.jpg"
-    audio = work / "music.wav"
     video = work / "A04-copper-rail-trio.mp4"
-    draw_original_scene(
-        still,
-        width=fx["width"],
-        height=fx["height"],
-        palette=fx["palette"],
-        title=fx["title"],
-        subtitle="Original music video fixture",
-        characters=fx["characters"],
-        badge="Picture cuts follow original score sections",
-    )
-    burn_caption(still, captioned, fx["captions"][0], cta=fx["cta"])
     seconds = _test_seconds(fx["seconds"])
-    write_score_wav(audio, seconds=seconds, mood="bright", genre="hiphop")
-    probe = encode_still_video(
-        image_path=captioned,
-        audio_path=audio,
+    captions = _timed_captions(fx["captions"], seconds)
+    probe = assemble_talking_clip(
+        work=work / "encode",
         output=video,
         seconds=seconds,
         width=fx["width"],
         height=fx["height"],
-        replace=True,
+        palette=fx["palette"],
+        title=fx["title"],
+        characters=fx["characters"],
+        captions=captions,
+        dialogue=list(fx["captions"]),
+        cta=fx["cta"],
+        mood="bright",
+        genre="hiphop",
     )
     rights = work / "A04-rights.json"
     rights.write_text(
@@ -413,10 +408,15 @@ def _render_music_video(work: Path, session: dict[str, Any]) -> dict[str, Any]:
     )
     return {
         "ok": True,
-        "message": "Original music video preview assembled. Timing is score-length; not a licensed catalog.",
+        "message": "Original music video preview assembled with timed puppet motion against an original score. Not a licensed catalog.",
         "acceptance_id": "A04",
         "artifacts": [_artifact("video", video, probe), _artifact("rights", rights)],
-        "quality": {"genuine_photoreal_motion": False, "original_music": True},
+        "quality": {
+            "genuine_photoreal_motion": False,
+            "original_music": True,
+            "render_mode": "illustrated_puppet_keyframes",
+            "motion_probe": motion_probe_frames(video, [0.2, max(0.6, seconds / 2), max(0.8, seconds - 0.12)], work / "frames"),
+        },
     }
 
 
@@ -469,7 +469,7 @@ def _render_movie(work: Path, session: dict[str, Any], *, longform_seconds: floa
         "ok": True,
         "message": (
             f"Segmented long-form join wrote {result['output']['duration_seconds']} seconds. "
-            "Illustrated chapter stills with original scores, not photoreal cinematic animation."
+            "Illustrated puppet-keyframe chapters with original scores, not photoreal cinematic animation."
         ),
         "acceptance_id": "A06",
         "planned_seconds": fx["seconds"],
@@ -479,7 +479,7 @@ def _render_movie(work: Path, session: dict[str, Any], *, longform_seconds: floa
         "quality": {
             "genuine_photoreal_motion": False,
             "lip_sync": False,
-            "render_mode": "segmented_ffmpeg_still_chapters",
+            "render_mode": "segmented_puppet_keyframe_chapters",
             "resume": result.get("resumed"),
         },
     }

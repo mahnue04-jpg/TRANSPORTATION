@@ -13,7 +13,12 @@ from app.core.nova.creative_studio.director_acceptance import (
     movie_preview_seconds,
     render_category_preview,
 )
-from app.core.nova.creative_studio.director_longform import load_manifest, render_or_resume_longform, save_manifest
+from app.core.nova.creative_studio.director_longform import (
+    cancel_longform,
+    load_manifest,
+    render_or_resume_longform,
+    save_manifest,
+)
 from app.core.nova.creative_studio.director_protect import ProtectedProjectError
 
 
@@ -105,6 +110,10 @@ def test_social_and_commercial_local_mp4(tmp_path):
     video = next(row for row in social["artifacts"] if row["kind"] == "video")
     assert Path(video["path"]).is_file()
     assert social["quality"]["genuine_photoreal_motion"] is False
+    assert social["quality"]["render_mode"] == "illustrated_puppet_keyframes"
+    assert social["quality"]["motion_probe"]["stuck_frame"] is False
+    assert social["quality"]["motion_probe"]["black_frame"] is False
+    assert social["quality"]["motion_probe"]["unique_frames"] >= 2
     assert "harborlamp.example" in social["quality"]["cta"]
     commercial = render_category_preview(_session("owner-a", "business_commercial", "Northwind Kettle"), root)
     videos = [row for row in commercial["artifacts"] if row["kind"] == "video"]
@@ -273,6 +282,37 @@ def test_preview_uses_session_title(tmp_path):
     result = render_category_preview(session, root)
     assert result["ok"] is True
     assert session["title"] == "Maren Willow custom stills"
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required for segmented long-form")
+def test_longform_interrupt_rebuilds_only_missing_chapter(tmp_path):
+    work = tmp_path / "longform-interrupt"
+    first = render_or_resume_longform(
+        work,
+        title="The Lantern Cartographers",
+        total_seconds=4,
+        chapter_count=2,
+        resume=True,
+    )
+    chapter_one = Path(first["manifest"]["chapters"][0]["path"])
+    chapter_two = Path(first["manifest"]["chapters"][1]["path"])
+    stamp = chapter_one.stat().st_mtime
+    chapter_two.unlink()
+    manifest = load_manifest(work)
+    manifest["chapters"][1]["status"] = "pending"
+    manifest["joined"] = None
+    save_manifest(work, manifest)
+    resumed = render_or_resume_longform(
+        work,
+        title="The Lantern Cartographers",
+        total_seconds=4,
+        chapter_count=2,
+        resume=True,
+    )
+    assert Path(resumed["manifest"]["chapters"][0]["path"]).stat().st_mtime == stamp
+    assert Path(resumed["manifest"]["chapters"][1]["path"]).is_file()
+    cancelled = cancel_longform(work)
+    assert cancelled["status"] == "cancelled"
 
 
 def test_longform_refuses_protected_title(tmp_path):

@@ -76,7 +76,16 @@
       localStorage.setItem(SESSION_KEY, sessionId);
     }
     var guidance = (session && session.guidance) || {};
+    var chat = (session && session.chat) || [];
+    var lastAssistant = null;
+    for (var i = chat.length - 1; i >= 0; i--) {
+      if (chat[i] && chat[i].role === "assistant" && chat[i].text) {
+        lastAssistant = chat[i].text;
+        break;
+      }
+    }
     $("director-v2-guidance").textContent = [
+      lastAssistant || "",
       guidance.stage_label || "",
       guidance.next_action_label || "",
       guidance.why_needed || "",
@@ -242,6 +251,13 @@
       enabled = !!status.enabled;
       if (!enabled) return;
       panel.hidden = false;
+      if ($("director-v2-intelligence")) {
+        $("director-v2-intelligence").textContent = [
+          "Live AI " + (status.live_ai || "BLOCKED") + ".",
+          status.live_ai_prerequisite || "Deterministic templates only.",
+          "Paid generation stays off."
+        ].join(" ");
+      }
       renderCategories(status.categories || []);
       renderStages((status.stages || []).map(function (id) {
         return { id: id, label: (status.stage_labels || {})[id] || id, status: id === "idea" ? "in_progress" : "needs_customer_input" };

@@ -96,6 +96,8 @@ def creative_guardrails() -> dict[str, bool | str | dict]:
         "CREATIVE_DIRECTOR_V2_DEFAULT": False,
         "CREATIVE_DIRECTOR_INTELLIGENCE": "deterministic_templates",
         "CREATIVE_DIRECTOR_LIVE_MODEL": False,
+        "CREATIVE_DIRECTOR_LIVE_AI": "BLOCKED",
+        "CREATIVE_DIRECTOR_MOTION": "illustrated_puppet_keyframes",
         "IMAGE_PROVIDER_CONFIGURED": image_provider_configured(),
         "IMAGE_PROVIDER_LIVE_ENABLED": image_live,
         "VIDEO_PROVIDER_CONFIGURED": video_provider_configured(),

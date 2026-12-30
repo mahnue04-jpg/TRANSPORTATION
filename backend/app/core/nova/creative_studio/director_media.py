@@ -6,6 +6,7 @@ no Magical Forest Adventure assets, no copyrighted reconstruction.
 
 from __future__ import annotations
 
+import array
 import hashlib
 import json
 import math
@@ -378,6 +379,103 @@ def concat_videos(parts: list[Path], output: Path, *, work: Path, replace: bool 
     if result.returncode != 0 or not output.is_file():
         raise DirectorMediaError("JOIN_FAILED", (result.stderr or "ffmpeg concat failed")[-800:])
     return probe_media(output)
+
+
+def fit_wav_duration(source: Path, output: Path, *, seconds: float) -> Path:
+    """Pad or trim a WAV to an exact local duration. No paid provider."""
+    duration = float(seconds)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    ffmpeg = _ffmpeg()
+    result = subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            "-i",
+            str(source),
+            "-af",
+            f"apad=whole_dur={duration:.3f}",
+            "-t",
+            f"{duration:.3f}",
+            "-ar",
+            "24000",
+            "-ac",
+            "1",
+            str(output),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=90,
+    )
+    if result.returncode != 0 or not output.is_file():
+        raise DirectorMediaError("AUDIO_PAD_FAILED", (result.stderr or "ffmpeg pad failed")[-400:])
+    return output
+
+
+def mix_score_and_speech(speech: Path, score: Path, output: Path) -> Path:
+    """Duck original score under local speech. Copied in spirit from Movie Studio PCM mix; isolated files only."""
+    output.parent.mkdir(parents=True, exist_ok=True)
+    ffmpeg = _ffmpeg()
+    result = subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            "-i",
+            str(score),
+            "-i",
+            str(speech),
+            "-filter_complex",
+            (
+                "[1:a]aresample=24000,aformat=sample_fmts=s16:channel_layouts=mono[sp];"
+                "[0:a]aresample=24000,aformat=sample_fmts=s16:channel_layouts=mono[sc];"
+                "[sp]asplit[voice][scan];"
+                "[sc][scan]sidechaincompress=threshold=0.05:ratio=6:attack=20:release=180:makeup=2[ducked];"
+                "[ducked][voice]amix=inputs=2:duration=longest:dropout_transition=0,alimiter=limit=0.95[a]"
+            ),
+            "-map",
+            "[a]",
+            str(output),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=90,
+    )
+    if result.returncode == 0 and output.is_file() and output.stat().st_size > 44:
+        return output
+    return _mix_pcm_fallback(speech, score, output)
+
+
+def _mix_pcm_fallback(speech: Path, score: Path, output: Path) -> Path:
+    with wave.open(str(score), "rb") as handle:
+        channels, width, rate = handle.getnchannels(), handle.getsampwidth(), handle.getframerate()
+        music = handle.readframes(handle.getnframes())
+    with wave.open(str(speech), "rb") as handle:
+        voices = handle.readframes(handle.getnframes())
+        if handle.getsampwidth() != width:
+            shutil.copyfile(score, output)
+            return output
+    if width != 2:
+        shutil.copyfile(score, output)
+        return output
+    music_arr = array.array("h")
+    music_arr.frombytes(music)
+    voice_arr = array.array("h")
+    voice_arr.frombytes(voices)
+    n = min(len(music_arr), len(voice_arr))
+    mixed = array.array("h")
+    for index in range(n):
+        voice = voice_arr[index]
+        music_sample = music_arr[index]
+        duck = 0.22 if abs(voice) / 32768.0 > 0.04 else 0.55
+        sample = int(music_sample * duck + voice * 0.92)
+        mixed.append(max(-32768, min(32767, sample)))
+    with wave.open(str(output), "wb") as handle:
+        handle.setnchannels(channels)
+        handle.setsampwidth(width)
+        handle.setframerate(rate)
+        handle.writeframes(mixed.tobytes())
+    return output
 
 
 def wav_peak_ratio(path: Path) -> float:

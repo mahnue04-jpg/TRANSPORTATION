@@ -25,6 +25,7 @@ test("seven workspaces remain after director markup", () => {
 
 test("director script talks only to the flagged v2 API", () => {
   assert.match(js, /\/api\/nova\/creative\/director\/v2\/status/);
+  assert.match(js, /Live AI /);
   assert.doesNotMatch(js, /openai/i);
   assert.doesNotMatch(js, /magical forest/i);
 });

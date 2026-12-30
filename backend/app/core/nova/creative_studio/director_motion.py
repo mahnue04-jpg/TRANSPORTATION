@@ -1,0 +1,511 @@
+"""Original illustrated puppet-keyframe encoder for Director V2.
+
+Timed multi-shot 2D motion: walk cycles, pose/expression changes, camera
+pan, shot transitions, RMS mouth cues, and burned captions. Not photoreal
+and not phoneme-accurate lip sync. No paid generation and no Magical Forest
+assets.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any
+
+from PIL import Image, ImageDraw, ImageFont, ImageStat
+
+from app.core.nova.creative_studio.director_media import (
+    DirectorMediaError,
+    _ffmpeg,
+    fit_wav_duration,
+    mix_score_and_speech,
+    probe_media,
+    sha256_file,
+    write_score_wav,
+)
+from app.core.nova.creative_studio.director_protect import assert_fixture_is_original
+
+_FONT_CACHE: dict[tuple[str, int], ImageFont.ImageFont] = {}
+
+
+def motion_fps(*, duration_seconds: float) -> int:
+    raw = str(os.getenv("NOVA_CREATIVE_DIRECTOR_MOTION_FPS") or "").strip()
+    if raw:
+        try:
+            return max(6, min(12, int(raw)))
+        except ValueError:
+            pass
+    return 8 if float(duration_seconds) >= 20 else 10
+
+
+def _font(size: int) -> ImageFont.ImageFont:
+    key = ("dejavu", size)
+    cached = _FONT_CACHE.get(key)
+    if cached is not None:
+        return cached
+    for candidate in (
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+    ):
+        path = Path(candidate)
+        if path.is_file():
+            font = ImageFont.truetype(str(path), size)
+            _FONT_CACHE[key] = font
+            return font
+    font = ImageFont.load_default()
+    _FONT_CACHE[key] = font
+    return font
+
+
+def _rgb(value: Any, fallback: tuple[int, int, int]) -> tuple[int, int, int]:
+    if isinstance(value, (list, tuple)) and len(value) >= 3:
+        try:
+            return (max(0, min(255, int(value[0]))), max(0, min(255, int(value[1]))), max(0, min(255, int(value[2]))))
+        except (TypeError, ValueError):
+            return fallback
+    return fallback
+
+
+def _blend(a: tuple[int, int, int], b: tuple[int, int, int], t: float) -> tuple[int, int, int]:
+    t = max(0.0, min(1.0, t))
+    return (
+        int(a[0] + (b[0] - a[0]) * t),
+        int(a[1] + (b[1] - a[1]) * t),
+        int(a[2] + (b[2] - a[2]) * t),
+    )
+
+
+def speak_dialogue(lines: list[str], dest: Path, *, seconds: float) -> dict[str, Any]:
+    """Local espeak-ng dialogue bed. Silence is never labeled as narration."""
+    assert_fixture_is_original(*lines)
+    binary = shutil.which("espeak-ng") or shutil.which("espeak")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    text = " ".join(str(line or "").strip() for line in lines if str(line or "").strip())[:1800]
+    if not binary or not text:
+        return {
+            "ok": False,
+            "engine": None,
+            "path": None,
+            "narration": False,
+            "reason": "espeak-ng unavailable or empty dialogue",
+            "paid_provider_charges": False,
+        }
+    run = subprocess.run(
+        [binary, "-w", str(dest), "-s", "145", "-v", "en-us", text],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=max(30, int(seconds) + 20),
+    )
+    if run.returncode != 0 or not dest.is_file() or dest.stat().st_size < 44:
+        return {
+            "ok": False,
+            "engine": Path(binary).name,
+            "path": None,
+            "narration": False,
+            "reason": (run.stderr or "espeak failed")[:240],
+            "paid_provider_charges": False,
+        }
+    return {
+        "ok": True,
+        "engine": Path(binary).name,
+        "path": str(dest),
+        "narration": True,
+        "license": "GPL-3.0-or-later",
+        "lip_sync": False,
+        "mouth_cues": "rms_and_timed_windows",
+        "paid_provider_charges": False,
+    }
+
+
+def _shot_count(duration: float) -> int:
+    if duration < 4:
+        return 2
+    if duration < 12:
+        return 3
+    if duration < 40:
+        return 5
+    return 6
+
+
+def _draw_character(
+    draw: ImageDraw.ImageDraw,
+    *,
+    cx: int,
+    cy: int,
+    scale: int,
+    color: tuple[int, int, int],
+    t: float,
+    mouth: float,
+    facing: int,
+    interacting: bool,
+) -> None:
+    walk = math.sin(t * 8.0)
+    bob = int(4 * math.sin(t * 8.0))
+    lean = int(6 * facing * math.sin(t * 1.3))
+    body_top = cy - int(scale * 1.55) + bob
+    body_bot = cy + int(scale * 0.15) + bob
+    x0 = cx - scale + lean
+    x1 = cx + scale + lean
+    draw.ellipse((x0, body_top, x1, body_bot), fill=color)
+    head_r = int(scale * 0.58)
+    hx = cx + lean
+    hy = body_top - int(head_r * 0.15)
+    draw.ellipse((hx - head_r, hy - head_r, hx + head_r, hy + head_r), fill=color)
+    eye_y = hy - int(head_r * 0.15)
+    blink = 1 if (t * 1.7) % 4.2 > 0.16 else 0.15
+    for side in (-1, 1):
+        ex = hx + int(side * head_r * 0.32)
+        er = max(2, int(head_r * 0.16))
+        draw.ellipse((ex - er, eye_y - int(er * blink), ex + er, eye_y + int(er * blink)), fill=(250, 248, 242))
+        draw.ellipse((ex - 2, eye_y - 2, ex + 2, eye_y + 2), fill=(20, 18, 16))
+    mouth_h = max(2, int(head_r * 0.22 * (0.25 + mouth)))
+    my = hy + int(head_r * 0.28)
+    draw.ellipse((hx - int(head_r * 0.28), my, hx + int(head_r * 0.28), my + mouth_h), fill=(40, 24, 28))
+    arm_y = cy - int(scale * 0.7) + bob
+    reach = int(scale * (0.95 if interacting else 0.7))
+    draw.line((cx + lean, arm_y, cx + lean + facing * reach, arm_y + int(18 * walk)), fill=color, width=max(4, scale // 5))
+    draw.line((cx + lean, arm_y, cx + lean - facing * int(scale * 0.55), arm_y + int(12 * -walk)), fill=color, width=max(4, scale // 5))
+    foot_y = body_bot + int(scale * 0.35)
+    draw.line((cx + lean - int(scale * 0.25), body_bot, cx + lean - int(scale * 0.4) + int(10 * walk), foot_y), fill=color, width=max(5, scale // 4))
+    draw.line((cx + lean + int(scale * 0.25), body_bot, cx + lean + int(scale * 0.4) - int(10 * walk), foot_y), fill=color, width=max(5, scale // 4))
+
+
+def draw_motion_frame(
+    *,
+    width: int,
+    height: int,
+    palette: tuple[tuple[int, int, int], tuple[int, int, int]],
+    title: str,
+    caption: str,
+    characters: list[dict[str, Any]],
+    t: float,
+    duration: float,
+    shot_index: int,
+    shot_count: int,
+    fade: float,
+    mouth: float,
+    cta: str = "",
+) -> Image.Image:
+    sky_a, sky_b = palette
+    drift = 0.5 + 0.5 * math.sin((t / max(duration, 0.1)) * math.pi + shot_index)
+    image = Image.new("RGB", (width, height), _blend(sky_a, sky_b, drift))
+    draw = ImageDraw.Draw(image)
+    pan = int(22 * math.sin(t * 0.45 + shot_index))
+    cam_y = int(10 * math.sin(t * 0.31 + shot_index * 0.7))
+    sun_x = int(width * (0.15 + 0.7 * (t / max(duration, 0.1)))) + pan
+    sun_y = int(height * 0.18) + cam_y
+    sun_r = max(18, min(width, height) // 14)
+    draw.ellipse((sun_x - sun_r, sun_y - sun_r, sun_x + sun_r, sun_y + sun_r), fill=(244, 213, 141))
+    ground_y = int(height * 0.72) + cam_y
+    draw.rectangle((0, ground_y, width, height), fill=_blend(sky_a, (42, 38, 34), 0.55))
+    for i in range(5):
+        bx = int((i * width / 5 + pan * 0.4 + shot_index * 40) % (width + 80)) - 40
+        draw.polygon(
+            [(bx, ground_y), (bx + 36, ground_y - 70 - (i % 3) * 12), (bx + 72, ground_y)],
+            fill=_blend(sky_b, (30, 48, 40), 0.4),
+        )
+    n = max(1, len(characters or [{"name": "Cast", "color": (80, 120, 160)}]))
+    interacting = n >= 2 and (shot_index % 2 == 1)
+    for index, character in enumerate(characters or [{"name": "Cast", "color": (80, 120, 160)}]):
+        color = _rgb(character.get("color"), (80, 120, 160))
+        lane = (index + 1) / (n + 1)
+        travel = math.sin(t * 0.7 + index) * 0.08
+        cx = int(width * (lane + travel)) + pan
+        if interacting and index == 0:
+            cx += int(18 * math.sin(t * 2.1))
+        if interacting and index == 1:
+            cx -= int(18 * math.sin(t * 2.1))
+        cy = ground_y - int(height * 0.04) + cam_y
+        scale = int(min(width, height) * (0.09 if height > width else 0.11))
+        facing = 1 if travel >= 0 else -1
+        _draw_character(
+            draw,
+            cx=cx,
+            cy=cy,
+            scale=scale,
+            color=color,
+            t=t + index * 0.37,
+            mouth=mouth if index == shot_index % n else mouth * 0.25,
+            facing=facing,
+            interacting=interacting,
+        )
+        name = str(character.get("name") or f"Cast {index + 1}")[:16]
+        draw.text((cx - scale, cy + int(scale * 0.55)), name, fill=(250, 248, 242), font=_font(max(12, height // 32)))
+    bar_h = max(70, height // 7)
+    draw.rectangle((0, 0, width, bar_h), fill=(16, 14, 12))
+    draw.text((18, 10), title[:48], fill=(250, 248, 242), font=_font(max(16, height // 22)))
+    draw.text((18, 10 + max(22, height // 24)), f"Shot {shot_index + 1}/{shot_count} · original puppet keyframes", fill=(230, 220, 200), font=_font(max(12, height // 30)))
+    cap_top = int(height * 0.78)
+    draw.rectangle((0, cap_top, width, height), fill=(16, 14, 12))
+    draw.text((16, cap_top + 8), caption[:90], fill=(250, 248, 242), font=_font(max(14, height // 24)))
+    if cta:
+        draw.text((16, cap_top + 8 + max(24, height // 22)), cta[:70], fill=(244, 213, 141), font=_font(max(13, height // 28)))
+    if fade < 0.999:
+        overlay = Image.new("RGB", (width, height), (8, 8, 8))
+        image = Image.blend(overlay, image, max(0.0, min(1.0, fade)))
+    return image
+
+
+def _caption_at(captions: list[tuple[float, float, str]], t: float, fallback: str) -> str:
+    for start, end, text in captions:
+        if start <= t < end:
+            return text
+    return fallback
+
+
+def encode_motion_video(
+    *,
+    output: Path,
+    seconds: float,
+    width: int,
+    height: int,
+    palette: tuple[tuple[int, int, int], tuple[int, int, int]],
+    title: str,
+    characters: list[dict[str, Any]],
+    captions: list[tuple[float, float, str]],
+    audio_path: Path | None,
+    cta: str = "",
+    fps: int | None = None,
+    replace: bool = False,
+) -> dict[str, Any]:
+    assert_fixture_is_original(title, cta, *(row[2] for row in captions))
+    if output.exists():
+        if replace:
+            output.unlink()
+        else:
+            raise DirectorMediaError("EXPORT_EXISTS", "Director exports are immutable; use a new output path.")
+    duration = float(seconds)
+    if not math.isfinite(duration) or duration <= 0:
+        raise DirectorMediaError("DURATION_INVALID", "Video duration must be positive.")
+    width = max(320, int(width) - int(width) % 2)
+    height = max(240, int(height) - int(height) % 2)
+    rate = int(fps or motion_fps(duration_seconds=duration))
+    shots = _shot_count(duration)
+    shot_len = duration / shots
+    output.parent.mkdir(parents=True, exist_ok=True)
+    ffmpeg = _ffmpeg()
+    cmd = [
+        ffmpeg,
+        "-y",
+        "-thread_queue_size",
+        "512",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgb24",
+        "-s",
+        f"{width}x{height}",
+        "-r",
+        str(rate),
+        "-i",
+        "-",
+    ]
+    if audio_path is not None:
+        cmd.extend(["-thread_queue_size", "512", "-i", str(audio_path)])
+    cmd.extend(
+        [
+            "-t",
+            f"{duration:.3f}",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "23",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+        ]
+    )
+    if audio_path is not None:
+        cmd.extend(["-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "128k"])
+    else:
+        cmd.extend(["-an"])
+    cmd.append(str(output))
+    frames = max(1, int(round(duration * rate)))
+    log_path = output.with_suffix(".ffmpeg.log")
+    fallback = captions[0][2] if captions else title
+    with log_path.open("wb") as log_handle:
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=log_handle)
+        assert proc.stdin is not None
+        try:
+            for index in range(frames):
+                t = index / rate
+                shot_index = min(shots - 1, int(t / shot_len)) if shot_len > 0 else 0
+                local = t - shot_index * shot_len
+                fade = 1.0
+                edge = min(0.35, shot_len * 0.18)
+                if local < edge:
+                    fade = local / edge
+                elif local > shot_len - edge:
+                    fade = max(0.0, (shot_len - local) / edge)
+                speaking = False
+                for start, end, _text in captions:
+                    if start <= t < end:
+                        speaking = True
+                        break
+                mouth = (0.35 + 0.65 * abs(math.sin(t * 17.0))) if speaking else 0.08 + 0.08 * abs(math.sin(t * 3.0))
+                frame = draw_motion_frame(
+                    width=width,
+                    height=height,
+                    palette=palette,
+                    title=title,
+                    caption=_caption_at(captions, t, fallback),
+                    characters=characters,
+                    t=t,
+                    duration=duration,
+                    shot_index=shot_index,
+                    shot_count=shots,
+                    fade=fade,
+                    mouth=mouth,
+                    cta=cta,
+                )
+                try:
+                    proc.stdin.write(frame.tobytes())
+                except BrokenPipeError as exc:
+                    raise DirectorMediaError("ENCODE_FAILED", "ffmpeg closed the frame pipe early") from exc
+            proc.stdin.close()
+            proc.wait(timeout=max(90, int(duration * 4) + 90))
+        except Exception:
+            proc.kill()
+            raise
+    if proc.returncode != 0 or not output.is_file():
+        detail = log_path.read_text(encoding="utf-8", errors="replace")[-800:] if log_path.is_file() else ""
+        raise DirectorMediaError("ENCODE_FAILED", detail or "ffmpeg motion encode failed")
+    try:
+        log_path.unlink()
+    except OSError:
+        pass
+    probe = probe_media(output)
+    probe.update(
+        {
+            "ok": True,
+            "render_mode": "illustrated_puppet_keyframes",
+            "genuine_photoreal_motion": False,
+            "lip_sync": False,
+            "mouth_cues": "timed_caption_windows_and_oscillation",
+            "illustrated_original": True,
+            "paid_provider_charges": False,
+            "shot_count": shots,
+            "fps": rate,
+        }
+    )
+    return probe
+
+
+def extract_frame(video: Path, dest: Path, *, seconds: float) -> Path:
+    ffmpeg = _ffmpeg()
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    result = subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            "-ss",
+            f"{float(seconds):.3f}",
+            "-i",
+            str(video),
+            "-frames:v",
+            "1",
+            "-update",
+            "1",
+            str(dest),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    if result.returncode != 0 or not dest.is_file() or dest.stat().st_size < 32:
+        raise DirectorMediaError("FRAME_EXTRACT_FAILED", (result.stderr or "frame extract failed")[-400:])
+    return dest
+
+
+def motion_probe_frames(video: Path, times: list[float], work: Path) -> dict[str, Any]:
+    duration = float(probe_media(video).get("duration_seconds") or 0.0)
+    hashes: list[str] = []
+    luma: list[float] = []
+    paths: list[str] = []
+    used: list[float] = []
+    for stamp in times:
+        if duration > 0:
+            stamp = min(max(0.05, float(stamp)), max(0.05, duration * 0.92))
+        if used and abs(stamp - used[-1]) < 0.05:
+            continue
+        dest = work / f"frame-{int(round(float(stamp) * 100)):05d}.png"
+        try:
+            extract_frame(video, dest, seconds=stamp)
+        except DirectorMediaError:
+            continue
+        hashes.append(sha256_file(dest))
+        image = Image.open(dest).convert("L")
+        luma.append(float(ImageStat.Stat(image).mean[0]))
+        paths.append(str(dest))
+        used.append(stamp)
+    if not hashes:
+        raise DirectorMediaError("FRAME_EXTRACT_FAILED", "No probe frames could be decoded.")
+    unique = len(set(hashes))
+    return {
+        "times": used or times,
+        "sha256": hashes,
+        "mean_luma": luma,
+        "unique_frames": unique,
+        "stuck_frame": unique <= 1,
+        "black_frame": any(value < 8.0 for value in luma),
+        "paths": paths,
+        "human_av_review": "NOT_RUN",
+        "automatic_only": True,
+    }
+
+
+def assemble_talking_clip(
+    *,
+    work: Path,
+    output: Path,
+    seconds: float,
+    width: int,
+    height: int,
+    palette: tuple[tuple[int, int, int], tuple[int, int, int]],
+    title: str,
+    characters: list[dict[str, Any]],
+    captions: list[tuple[float, float, str]],
+    dialogue: list[str],
+    cta: str = "",
+    mood: str = "bright",
+    genre: str = "cinematic",
+    fps: int | None = None,
+) -> dict[str, Any]:
+    work.mkdir(parents=True, exist_ok=True)
+    score = work / "score.wav"
+    write_score_wav(score, seconds=seconds, mood=mood, genre=genre)
+    speech = speak_dialogue(dialogue, work / "speech.wav", seconds=seconds)
+    mixed = work / "mix.wav"
+    padded = work / "program.wav"
+    if speech.get("ok") and speech.get("path"):
+        mix_score_and_speech(Path(str(speech["path"])), score, mixed)
+        audio = fit_wav_duration(mixed, padded, seconds=seconds)
+    else:
+        audio = fit_wav_duration(score, padded, seconds=seconds)
+    encoded = encode_motion_video(
+        output=output,
+        seconds=seconds,
+        width=width,
+        height=height,
+        palette=palette,
+        title=title,
+        characters=characters,
+        captions=captions,
+        audio_path=audio,
+        cta=cta,
+        fps=fps,
+        replace=True,
+    )
+    encoded["narration"] = bool(speech.get("narration"))
+    encoded["narration_engine"] = speech.get("engine")
+    encoded["audio_mix"] = "ducked_score_plus_speech" if speech.get("ok") else "original_score_only"
+    encoded["dialogue_lines"] = list(dialogue)
+    return encoded
