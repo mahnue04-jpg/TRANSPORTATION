@@ -1157,8 +1157,9 @@ class CreativeDirector:
         session["plan_version"] = int(session.get("plan_version") or 1) + 1
         for approval in session.get("approvals") or []:
             approval["valid"] = False
-        session["stage"] = "review_revise"
-        session["next_action"] = "start_local_preview"
+        from app.core.nova.creative_studio.director_intents import route_after_plan_edit
+
+        route_after_plan_edit(session)
         diff = {"index": index, "before": before, "after": target, "unrelated_scenes_preserved": True}
         session.setdefault("change_history", []).append({"at": _now(), "field": "scene", "diff": diff})
         return {"ok": True, "message": "Scene updated. Unrelated scenes were kept. Re-approve before render.", "diff": diff}
@@ -1168,6 +1169,11 @@ class CreativeDirector:
 
         if RELEASE_STOP_ACTIVE and payload.get("lift_release_stop") is True:
             raise DirectorError("RELEASE_STOP", "Release STOP stays active. Local illustrated preview only.", http_status=409)
+        rights = (session.get("plan") or {}).get("rights") or {}
+        if rights.get("original_or_cleared") is not True:
+            raise DirectorError("RIGHTS_REQUIRED", "Confirm original or rights-cleared fixtures before preview.")
+        if not session.get("studio_project_id"):
+            raise DirectorError("NOT_READY", "Create the private Studio project before a local preview.")
         session["stage"] = "rendering"
         session["status"] = "in_progress"
         kwargs: dict[str, Any] = {}

@@ -28,6 +28,8 @@ from app.core.nova.creative_studio.director_media import (
 )
 from app.core.nova.creative_studio.director_protect import assert_fixture_is_original
 
+MOTION_VISIBLE_CAST = 6
+
 _FONT_CACHE: dict[tuple[str, int], ImageFont.ImageFont] = {}
 
 
@@ -208,9 +210,11 @@ def draw_motion_frame(
             [(bx, ground_y), (bx + 36, ground_y - 70 - (i % 3) * 12), (bx + 72, ground_y)],
             fill=_blend(sky_b, (30, 48, 40), 0.4),
         )
-    n = max(1, len(characters or [{"name": "Cast", "color": (80, 120, 160)}]))
+    cast = list(characters or [{"name": "Cast", "color": (80, 120, 160)}])[:MOTION_VISIBLE_CAST]
+    extras = max(0, len(characters or []) - len(cast))
+    n = max(1, len(cast))
     interacting = n >= 2 and (shot_index % 2 == 1)
-    for index, character in enumerate(characters or [{"name": "Cast", "color": (80, 120, 160)}]):
+    for index, character in enumerate(cast):
         color = _rgb(character.get("color"), (80, 120, 160))
         lane = (index + 1) / (n + 1)
         travel = math.sin(t * 0.7 + index) * 0.08
@@ -238,7 +242,13 @@ def draw_motion_frame(
     bar_h = max(70, height // 7)
     draw.rectangle((0, 0, width, bar_h), fill=(16, 14, 12))
     draw.text((18, 10), title[:48], fill=(250, 248, 242), font=_font(max(16, height // 22)))
-    draw.text((18, 10 + max(22, height // 24)), f"Shot {shot_index + 1}/{shot_count} · original puppet keyframes", fill=(230, 220, 200), font=_font(max(12, height // 30)))
+    extra_note = f" · +{extras} planned, shown not dropped" if extras else ""
+    draw.text(
+        (18, 10 + max(22, height // 24)),
+        f"Shot {shot_index + 1}/{shot_count} · original puppet keyframes{extra_note}"[:80],
+        fill=(230, 220, 200),
+        font=_font(max(12, height // 30)),
+    )
     cap_top = int(height * 0.78)
     draw.rectangle((0, cap_top, width, height), fill=(16, 14, 12))
     draw.text((16, cap_top + 8), caption[:90], fill=(250, 248, 242), font=_font(max(14, height // 24)))

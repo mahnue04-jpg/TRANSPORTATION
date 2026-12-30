@@ -48,10 +48,11 @@ def apply_plain_language(session: dict[str, Any], user_text: str) -> dict[str, A
     if plan is None:
         return {"applied": [], "notes": ["Pick a production type first."], "plan_changed": False}
 
+    category = str(session.get("category") or plan.get("category") or "")
     shorten = SHORTEN_RE.search(user_text)
     if shorten:
         index = _scene_index(plan, shorten.group(3))
-        if _scale_scene(plan, index, 0.65):
+        if _scale_scene(plan, index, 0.65, category=category):
             applied.append("shorten_scene")
             notes.append(f"Scene {index} is shorter. Preview/export approvals were cleared.")
             _bump_plan(session)
@@ -59,7 +60,7 @@ def apply_plain_language(session: dict[str, Any], user_text: str) -> dict[str, A
     lengthen = LENGTHEN_RE.search(user_text)
     if lengthen:
         index = _scene_index(plan, lengthen.group(4))
-        if _scale_scene(plan, index, 1.25):
+        if _scale_scene(plan, index, 1.25, category=category):
             applied.append("lengthen_scene")
             notes.append(f"Scene {index} is longer. Preview/export approvals were cleared.")
             _bump_plan(session)
@@ -135,25 +136,64 @@ def _scene_index(plan: dict[str, Any], raw: str | None) -> int:
     return 1
 
 
-def _scale_scene(plan: dict[str, Any], index: int, factor: float) -> bool:
+def _scene_duration(row: dict[str, Any], fallback: float) -> float:
+    raw = row.get("duration_seconds")
+    if raw is None:
+        raw = row.get("seconds")
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        value = 0.0
+    return value if value > 0 else fallback
+
+
+def _scale_scene(plan: dict[str, Any], index: int, factor: float, *, category: str = "") -> bool:
+    from app.core.nova.creative_studio.director import plan_duration_cap
+
     scenes = list(plan.get("scenes") or [])
     target = next((row for row in scenes if int(row.get("index") or 0) == index), None)
     if target is None:
         return False
-    current = float(target.get("duration_seconds") or target.get("seconds") or 4.0)
-    updated = max(2.0, min(300.0, round(current * factor, 3)))
+    count = max(1, len(scenes))
+    fallback = float(plan.get("duration_seconds") or 0) / count
+    for row in scenes:
+        row["duration_seconds"] = round(_scene_duration(row, fallback), 3)
+    current = float(target["duration_seconds"])
+    others = sum(float(row.get("duration_seconds") or 0) for row in scenes if int(row.get("index") or 0) != index)
+    cap = float(plan_duration_cap(category))
+    room = max(2.0, cap - others)
+    updated = max(2.0, min(300.0, room, round(current * factor, 3)))
+    if abs(updated - current) < 0.001:
+        return False
     target["duration_seconds"] = updated
-    target["seconds"] = updated
     plan["scenes"] = scenes
-    total = sum(float(row.get("seconds") or 0) for row in scenes)
-    if total > 0:
-        plan["duration_seconds"] = round(total, 3)
+    plan["duration_seconds"] = round(min(cap, others + updated), 3)
     return True
+
+
+def route_after_plan_edit(session: dict[str, Any]) -> None:
+    """Keep preview behind project + rights + preflight after a plan mutation."""
+    rights = (session.get("plan") or {}).get("rights") or {}
+    missing: list[str] = []
+    if not session.get("studio_project_id"):
+        missing.append("private Studio project")
+    if rights.get("original_or_cleared") is not True:
+        missing.append("rights acknowledgment")
+    session["missing"] = missing
+    if "private Studio project" in missing:
+        session["next_action"] = "create_project"
+        session["stage"] = "plan"
+        return
+    if "rights acknowledgment" in missing:
+        session["next_action"] = "acknowledge_rights"
+        session["stage"] = "assets_rights"
+        return
+    session["next_action"] = "validate_missing"
+    session["stage"] = "preflight"
 
 
 def _bump_plan(session: dict[str, Any]) -> None:
     session["plan_version"] = int(session.get("plan_version") or 1) + 1
     for approval in session.get("approvals") or []:
         approval["valid"] = False
-    session["stage"] = "review_revise"
-    session["next_action"] = "start_local_preview"
+    route_after_plan_edit(session)

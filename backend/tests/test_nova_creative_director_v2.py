@@ -338,6 +338,10 @@ def test_plain_language_shorten_scene_invalidates_approvals():
     last = after["chat"][-1]
     assert last["live_ai"] == "BLOCKED"
     assert "shorten_scene" in last["applied"]
+    assert after["next_action"] == "create_project"
+    other_total = sum(float(row["duration_seconds"]) for row in after["plan"]["scenes"][1:])
+    assert other_total > float(after["plan"]["scenes"][0]["duration_seconds"])
+    assert float(after["plan"]["duration_seconds"]) <= 180
     with pytest.raises(DirectorError) as exc:
         director.apply_action(
             "owner-a",
@@ -372,3 +376,64 @@ def test_session_survives_store_reload():
     restored = second.get_session("owner-a", session["id"])
     assert restored["id"] == session["id"]
     assert "warmer lantern light" in " ".join(restored.get("preferences") or [])
+
+
+def test_lengthen_scene_does_not_exceed_category_cap():
+    director = CreativeDirector()
+    session = director.create_session("owner-a", category="social_media_video", prompt="Harbor Lamp Co vertical video")
+    before = float(session["plan"]["duration_seconds"])
+    after = session
+    for _ in range(8):
+        after = director.message("owner-a", session["id"], "Please lengthen this scene for a slower open.")
+    assert float(after["plan"]["duration_seconds"]) <= 60
+    assert float(after["plan"]["duration_seconds"]) >= before * 0.9
+
+
+def test_preview_requires_rights_and_project():
+    director = CreativeDirector()
+    session = director.create_session("owner-a", category="social_media_video", prompt="Harbor Lamp Co vertical video")
+    approved = director.approve(
+        "owner-a",
+        session["id"],
+        action="start_local_preview",
+        plan_version=session["plan_version"],
+        effect="preview",
+    )
+    with pytest.raises(DirectorError) as exc:
+        director.apply_action(
+            "owner-a",
+            session["id"],
+            "start_local_preview",
+            {},
+            approval_id=approved["approval"]["id"],
+        )
+    assert exc.value.code in {"RIGHTS_REQUIRED", "NOT_READY"}
+
+
+def test_session_fixture_caps_visible_cast():
+    from app.core.nova.creative_studio.director_acceptance import _session_fixture
+    from app.core.nova.creative_studio.director_motion import MOTION_VISIBLE_CAST
+
+    session = {
+        "title": "Harbor Lamp Co",
+        "plan": {
+            "title": "Harbor Lamp Co",
+            "characters": [{"name": f"Cast {i}", "color": [80, 120, 160]} for i in range(40)],
+        },
+    }
+    fx = _session_fixture("social_media_video", session)
+    assert fx["cast_planned"] == 40
+    assert len(fx["characters"]) == MOTION_VISIBLE_CAST
+
+
+def test_scale_scene_sums_duration_seconds_without_seconds_alias():
+    from app.core.nova.creative_studio.director_intents import _scale_scene
+
+    plan = {
+        "duration_seconds": 180,
+        "scenes": [{"index": i + 1, "duration_seconds": 30.0} for i in range(6)],
+    }
+    assert _scale_scene(plan, 1, 0.65, category="childrens_story") is True
+    assert float(plan["scenes"][0]["duration_seconds"]) == pytest.approx(19.5)
+    assert all(float(row["duration_seconds"]) == 30.0 for row in plan["scenes"][1:])
+    assert float(plan["duration_seconds"]) == pytest.approx(169.5)

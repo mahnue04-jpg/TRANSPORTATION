@@ -189,3 +189,12 @@ Two fictional customer identities (`customer-a@amicor.test`, `customer-b@amicor.
 ### Honest limitations
 
 Puppet animation is geometric 8–10 fps 2D, not photoreal. Lip sync is not claimed. Human A/V review is **NOT RUN**. Automatic unique-frame probes distinguish motion from a slideshow; they do not certify entertainment quality. No public commercial readiness.
+
+## 14. Bugbot round 5 (this turn)
+
+Review comments on `54debbc0` addressed on this branch:
+
+- Scene lengthen/shorten now sums `duration_seconds` (filling missing rows from the plan total) and clamps the edited scene so the plan stays at or under `plan_duration_cap`.
+- After a plan mutation, `next_action` returns to `create_project` / `acknowledge_rights` / `validate_missing` instead of skipping to `start_local_preview`.
+- `start_local_preview` re-checks rights acknowledgment and a private Studio project id.
+- Motion frames and preview fixtures paint at most six characters; extra planned names stay on the plan and are labeled, not dropped from storage.

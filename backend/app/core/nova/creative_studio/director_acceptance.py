@@ -22,7 +22,7 @@ from app.core.nova.creative_studio.director_media import (
     write_srt,
     write_zip,
 )
-from app.core.nova.creative_studio.director_motion import assemble_talking_clip, motion_probe_frames
+from app.core.nova.creative_studio.director_motion import MOTION_VISIBLE_CAST, assemble_talking_clip, motion_probe_frames
 from app.core.nova.creative_studio.director_protect import assert_fixture_is_original, assert_not_protected
 
 # Entirely original fictional identities. Do not reuse owner-project names.
@@ -182,8 +182,10 @@ def _session_fixture(category: str, session: dict[str, Any]) -> dict[str, Any]:
                 color = fallback
         painted.append({"name": name[:40], "color": tuple(color)})
     if painted:
-        fx["characters"] = painted
+        fx["cast_planned"] = len(painted)
+        fx["characters"] = painted[:MOTION_VISIBLE_CAST]
         fx["character"] = painted[0]
+        fx["cast_shown"] = len(fx["characters"])
     if category != "movie" and plan.get("duration_seconds"):
         fx["seconds"] = min(max(float(plan["duration_seconds"]), 1.0), float(plan_duration_cap(category)))
     prompt = str(session.get("prompt") or plan.get("prompt") or "").strip()

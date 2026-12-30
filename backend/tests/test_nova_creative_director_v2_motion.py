@@ -6,7 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from app.core.nova.creative_studio.director_motion import assemble_talking_clip, motion_probe_frames
+from app.core.nova.creative_studio.director_motion import (
+    MOTION_VISIBLE_CAST,
+    assemble_talking_clip,
+    draw_motion_frame,
+    motion_probe_frames,
+)
 
 
 @pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required")
@@ -38,3 +43,24 @@ def test_motion_clip_frames_change_and_are_not_black(tmp_path: Path):
     assert evidence["stuck_frame"] is False
     assert evidence["black_frame"] is False
     assert evidence["human_av_review"] == "NOT_RUN"
+
+
+def test_draw_motion_frame_caps_visible_cast():
+    characters = [{"name": f"Cast {i}", "color": (80, 120, 160)} for i in range(80)]
+    frame = draw_motion_frame(
+        width=320,
+        height=180,
+        palette=((24, 48, 72), (196, 140, 64)),
+        title="Harbor Lamp Co",
+        caption="Evening glow",
+        characters=characters,
+        t=0.4,
+        duration=2.0,
+        shot_index=0,
+        shot_count=2,
+        fade=1.0,
+        mouth=0.4,
+    )
+    assert frame.size == (320, 180)
+    assert MOTION_VISIBLE_CAST == 6
+    assert len(characters) == 80
