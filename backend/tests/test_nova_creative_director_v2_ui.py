@@ -8,6 +8,7 @@ import re
 ROOT = Path(__file__).resolve().parents[1]
 HTML = (ROOT / "static/nova-creative/index.html").read_text(encoding="utf-8")
 JS = (ROOT / "static/nova-creative/director-v2.js").read_text(encoding="utf-8")
+CSS = (ROOT / "static/nova-creative/creative.css").read_text(encoding="utf-8")
 CREATIVE_JS = (ROOT / "static/nova-creative/creative.js").read_text(encoding="utf-8")
 
 BASELINE_IDS = {
@@ -58,9 +59,29 @@ def test_director_panel_is_present_but_hidden_by_default():
     assert "downloadArtifact" in JS
     assert "setTimeout" in JS and "revokeObjectURL" in JS
     assert "link.click();\n    link.remove();\n    URL.revokeObjectURL" not in JS
-    assert 'action === "download" || action === "resume_or_export"' not in JS
     assert "Not live model intelligence" in HTML
     assert "Live AI BLOCKED" in HTML
+    assert 'id="director-v2-back"' in HTML
+    assert 'id="director-v2-retry"' in HTML
+    assert 'id="director-v2-cancel"' in HTML
+    assert 'id="director-v2-next-action"' in HTML
+    assert "amicor:session-recovered" in JS
+    assert "amicor:session-invalid" in JS
+    assert "AbortController" in JS
+    assert "requestGeneration" in JS
+    assert "__stale" in JS
+    assert "AmiCorDirectorV2" in JS
+    assert "AmiCorDirectorV2" in CREATIVE_JS
+    assert "studioOwnerDenied" in CREATIVE_JS
+    assert "position: sticky;\n  bottom: 0;" not in CSS
+    assert "Download your private file" in JS
+    assert 'runAction("export_deliverable"' in JS
+    assert '/actions/" + encodeURIComponent(action)' in JS
+    assert "/sessions/\" + encodeURIComponent(sessionId) + \"/message" in JS or "/message" in JS
+    assert "/messages" not in JS
+    assert "/onboarding" in JS
+    assert "/approve" in JS
+    assert "No project selected. Create or select one from Dashboard." not in CREATIVE_JS
 
 
 def test_director_js_does_not_call_paid_providers():

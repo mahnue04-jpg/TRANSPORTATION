@@ -33,3 +33,17 @@ test("director script talks only to the flagged v2 API", () => {
   assert.doesNotMatch(js, /openai/i);
   assert.doesNotMatch(js, /magical forest/i);
 });
+
+test("director remounts after in-place auth and ignores stale responses", () => {
+  assert.match(js, /amicor:session-recovered/);
+  assert.match(js, /amicor:session-invalid/);
+  assert.match(js, /requestGeneration/);
+  assert.match(js, /AbortController/);
+  assert.match(js, /__stale/);
+  assert.match(js, /AmiCorDirectorV2/);
+  assert.match(html, /id="director-v2-back"/);
+  assert.match(html, /id="director-v2-retry"/);
+  assert.match(html, /id="director-v2-cancel"/);
+  assert.match(html, /id="director-v2-next-action"/);
+  assert.match(js, /Download your private file/);
+});

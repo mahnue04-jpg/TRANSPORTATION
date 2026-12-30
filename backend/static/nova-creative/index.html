@@ -73,7 +73,7 @@
         <label>Password<input id="login-password" type="password" autocomplete="current-password" required /></label>
         <button type="submit">Sign in</button>
       </form>
-    </section><div class="active-workspace-project">      <p id="active-project-label" class="hint path-active" role="status">No project selected yet.</p></div><div class="workspace-heading"><div><h2 id="workspace-title" tabindex="-1">Dashboard</h2><p id="workspace-description">Projects and brand profiles</p></div><a class="workspace-project-link" href="#workspace-dashboard" data-workspace-link="dashboard">New / select project</a></div>
+    </section><div class="active-workspace-project">      <p id="active-project-label" class="hint path-active" role="status">Sign in to use Creative Studio.</p></div><div class="workspace-heading"><div><h2 id="workspace-title" tabindex="-1">Dashboard</h2><p id="workspace-description">Projects and brand profiles</p></div><a class="workspace-project-link" href="#workspace-dashboard" data-workspace-link="dashboard">New / select project</a></div>
     <aside id="director-v2-panel" class="director-v2-panel" hidden>
       <button type="button" id="director-v2-toggle" class="director-v2-toggle" aria-expanded="true" aria-controls="director-v2-body">AI Creative Director</button>
       <div id="director-v2-body">
@@ -94,7 +94,9 @@
           <div id="director-v2-category-list" class="director-v2-category-grid"></div>
         </fieldset>
         <ol id="director-v2-stages" class="director-v2-stages" aria-label="Production stages"></ol>
-        <p id="director-v2-guidance" class="director-v2-guidance" role="status">Sign in, then start a project. One clear next action will appear here.</p>
+        <p id="director-v2-next-action" class="director-v2-next-action" role="status">Sign in, then start a project.</p>
+        <p id="director-v2-guidance" class="director-v2-guidance"></p>
+        <p id="director-v2-download-help" class="hint" hidden>Your file stays private. Use Download private file. Nothing is published.</p>
         <p id="director-v2-missing" class="hint"></p>
         <form id="director-v2-form" class="director-v2-form">
           <label for="director-v2-input">Describe the project
@@ -103,7 +105,10 @@
           <div class="director-v2-actions">
             <button type="submit" id="director-v2-send">Send</button>
             <button type="button" id="director-v2-speak" class="secondary" hidden>Speak</button>
-            <button type="button" id="director-v2-next" class="btn-primary">Do the next step</button>
+            <button type="button" id="director-v2-back" class="secondary" disabled aria-disabled="true">Back</button>
+            <button type="button" id="director-v2-retry" class="secondary" hidden disabled aria-disabled="true">Retry</button>
+            <button type="button" id="director-v2-cancel" class="secondary" disabled aria-disabled="true">Cancel</button>
+            <button type="button" id="director-v2-next" class="btn-primary" hidden>Continue</button>
           </div>
         </form>
         <div id="director-v2-artifacts" class="director-v2-artifacts" aria-label="Private Director downloads"></div>

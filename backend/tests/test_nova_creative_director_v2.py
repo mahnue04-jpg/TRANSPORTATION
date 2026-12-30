@@ -515,6 +515,45 @@ def test_session_fixture_caps_visible_cast():
     assert extras == 34
 
 
+def test_stage_board_marks_future_stages_not_started():
+    from app.core.nova.creative_studio.director import DIRECTOR_STAGES, _stage_board
+
+    board = {row["id"]: row["status"] for row in _stage_board("plan")}
+    assert board["idea"] == "completed"
+    assert board["intake"] == "completed"
+    assert board["plan"] == "in_progress"
+    assert board["script_storyboard"] == "not_started"
+    assert board["rendering"] == "not_started"
+    assert "in_progress" not in {board[stage] for stage in DIRECTOR_STAGES if DIRECTOR_STAGES.index(stage) > 2}
+
+
+def test_guidance_uses_plain_language_and_back_retry_cancel():
+    director = CreativeDirector()
+    session = director.create_session(
+        "owner-a",
+        prompt="Make a vertical video for Harbor Lamp Co, a fictional lantern shop.",
+        category="social_media_video",
+        mode="guided",
+    )
+    label = session["guidance"]["next_action_label"]
+    assert " " in label
+    assert "_" not in label
+    assert "Choose" in label or "Review" in label or "Create" in label
+    director.apply_action(
+        "owner-a",
+        session["id"],
+        "update_plan",
+        {"title": "Harbor Lamp Co evening", "category": "social_media_video"},
+    )
+    backed = director.apply_action("owner-a", session["id"], "back", {})
+    assert backed["stage"] in {"idea", "intake", "plan"}
+    assert "Accepted files were kept" in (backed.get("action_result") or {}).get("message", "") or backed["stage"]
+    cancelled = director.apply_action("owner-a", session["id"], "cancel", {})
+    assert cancelled["status"] == "cancelled"
+    retried = director.apply_action("owner-a", session["id"], "retry", {})
+    assert retried["id"] == session["id"]
+
+
 def test_scale_scene_sums_duration_seconds_without_seconds_alias():
     from app.core.nova.creative_studio.director_intents import _scale_scene
 

@@ -1,347 +1,651 @@
 (function () {
   var SESSION_KEY = "amicor_nova_creative_director_v2_session";
-  var tokenKey = "amicor_nova_creative_token";
-  var sessionId = localStorage.getItem(SESSION_KEY) || "";
-  var state = null;
-  var enabled = false;
+  var POLL_MS = 4000;
+  var AUTH_RECOVERED = "amicor:session-recovered";
+  var AUTH_INVALID = "amicor:session-invalid";
+  var sessionId = "";
+  var lastState = null;
+  var pollTimer = null;
+  var listenersBound = false;
+  var authBound = false;
+  var requestGeneration = 0;
+  var abortController = null;
+  var lastSafeAction = "";
+  var objectUrls = [];
 
-  function $(id) {
-    return document.getElementById(id);
-  }
-
+  function $(id) { return document.getElementById(id); }
   function token() {
-    var shared = window.AmiCorSession;
-    if (shared && typeof shared.getAccessToken === "function") {
-      var current = shared.getAccessToken();
-      if (current) return current;
+    try {
+      var identity = JSON.parse(localStorage.getItem("amicor_identity") || "null");
+      if (identity && identity.accessToken) return identity.accessToken;
+    } catch (err) {}
+    return localStorage.getItem("amicor_nova_creative_token") || "";
+  }
+  function bumpGeneration() {
+    requestGeneration += 1;
+    if (abortController && typeof abortController.abort === "function") {
+      try { abortController.abort(); } catch (err) {}
     }
-    return localStorage.getItem(tokenKey) || "";
+    abortController = typeof AbortController !== "undefined" ? new AbortController() : null;
+    if (pollTimer) {
+      clearTimeout(pollTimer);
+      pollTimer = null;
+    }
+    return requestGeneration;
   }
-
-  function detailText(body, fallback) {
-    if (!body) return fallback;
-    if (typeof body.detail === "string") return body.detail;
-    if (body.detail && body.detail.message) return body.detail.message;
-    if (body.message) return body.message;
-    return fallback;
+  function isCurrent(generation) {
+    return generation === requestGeneration;
   }
-
+  function revokeObjectUrls() {
+    objectUrls.forEach(function (url) {
+      try { URL.revokeObjectURL(url); } catch (err) {}
+    });
+    objectUrls = [];
+  }
+  function setStatus(text) {
+    var node = $("director-v2-status");
+    if (node) node.textContent = text || "";
+  }
+  function setGuidancePlain(nextText, whyText, downloadText) {
+    var nextNode = $("director-v2-next-action");
+    var whyNode = $("director-v2-guidance");
+    var helpNode = $("director-v2-download-help");
+    if (nextNode) nextNode.textContent = nextText || "";
+    if (whyNode) whyNode.textContent = whyText || "";
+    if (helpNode) {
+      if (downloadText) {
+        helpNode.hidden = false;
+        helpNode.textContent = downloadText;
+      } else {
+        helpNode.hidden = true;
+        helpNode.textContent = "";
+      }
+    }
+  }
+  function syncStudioProjectLabel(state) {
+    var label = $("active-project-label");
+    if (!label) return;
+    if (!token()) {
+      label.textContent = "Sign in to use Creative Studio.";
+      return;
+    }
+    var title = state && (state.title || (state.plan && state.plan.title) || "");
+    var projectId = state && state.studio_project_id;
+    if (projectId && title) {
+      label.textContent = "Active Director project: " + title + ".";
+      return;
+    }
+    if (projectId) {
+      label.textContent = "Active Director project selected.";
+      return;
+    }
+    if (state && state.id) {
+      label.textContent = "Director session restored. Create a private project when the plan is ready.";
+      return;
+    }
+    label.textContent = "No Director project yet. Start a project or choose a type.";
+  }
+  function clearPanelUi(signedOut) {
+    revokeObjectUrls();
+    lastState = null;
+    lastSafeAction = "";
+    renderCategories([]);
+    renderStages([]);
+    renderArtifacts([]);
+    var missing = $("director-v2-missing");
+    if (missing) missing.textContent = "";
+    var input = $("director-v2-input");
+    if (input) input.value = "";
+    var nextBtn = $("director-v2-next");
+    if (nextBtn) {
+      nextBtn.hidden = true;
+      nextBtn.textContent = "Continue";
+      nextBtn.disabled = false;
+    }
+    setControlEnabled("director-v2-back", false);
+    setControlEnabled("director-v2-retry", false);
+    setControlEnabled("director-v2-cancel", false);
+    var retry = $("director-v2-retry");
+    if (retry) retry.hidden = true;
+    if (signedOut) {
+      var panel = $("director-v2-panel");
+      if (panel) panel.hidden = true;
+      setGuidancePlain("Sign in, then start a project.", "", "");
+      setStatus("");
+      syncStudioProjectLabel(null);
+    } else {
+      setGuidancePlain("Start a project or choose what you want to make.", "", "");
+      setStatus("");
+      syncStudioProjectLabel(null);
+    }
+  }
+  function teardown(options) {
+    options = options || {};
+    bumpGeneration();
+    sessionId = "";
+    if (!options.keepStoredSession) {
+      try { localStorage.removeItem(SESSION_KEY); } catch (err) {}
+    }
+    clearPanelUi(!!options.signedOut);
+  }
+  function showPanel() {
+    var panel = $("director-v2-panel");
+    if (!panel) return;
+    panel.hidden = false;
+    panel.setAttribute("aria-busy", "false");
+    var intel = $("director-v2-intelligence");
+    if (intel) intel.textContent = "Built-in AMICOR templates. Live AI BLOCKED. Not live model intelligence. Paid generation stays off.";
+  }
+  function setBusy(busy) {
+    var panel = $("director-v2-panel");
+    if (panel) panel.setAttribute("aria-busy", busy ? "true" : "false");
+  }
+  function setControlEnabled(id, on) {
+    var node = $(id);
+    if (!node) return;
+    node.disabled = !on;
+    node.setAttribute("aria-disabled", on ? "false" : "true");
+  }
   async function api(path, options) {
     options = options || {};
+    var generation = options.generation != null ? options.generation : requestGeneration;
     var headers = Object.assign({ "Content-Type": "application/json" }, options.headers || {});
     if (token()) headers.Authorization = "Bearer " + token();
-    var res = await fetch(path, Object.assign({}, options, { headers: headers }));
+    var fetchOpts = { method: options.method || "GET", headers: headers };
+    if (abortController && abortController.signal) fetchOpts.signal = abortController.signal;
+    if (options.body) fetchOpts.body = JSON.stringify(options.body);
+    var res;
+    try {
+      res = await fetch(path, fetchOpts);
+    } catch (err) {
+      if (!isCurrent(generation)) return { __stale: true, generation: generation };
+      if (err && err.name === "AbortError") return { __stale: true, generation: generation, aborted: true };
+      throw err;
+    }
     var body = null;
     try { body = await res.json(); } catch (err) { body = null; }
+    if (!isCurrent(generation)) return { __stale: true, generation: generation };
     if (!res.ok) {
-      throw new Error(detailText(body, "Director request failed. (" + res.status + ")"));
+      var detail = (body && (body.detail || body.message || body.error)) || "";
+      if (typeof detail === "object") {
+        try { detail = JSON.stringify(detail); } catch (err) { detail = ""; }
+      }
+      var error = new Error(detail || ("Director request failed (" + res.status + ")."));
+      error.status = res.status;
+      error.code = (body && (body.code || body.error_code)) || "";
+      error.body = body;
+      throw error;
     }
     return body;
   }
-
-  function setStatus(message, ok) {
-    var el = $("director-v2-status");
-    if (!el) return;
-    el.textContent = message || "";
-    el.classList.toggle("error", ok === false);
+  function nextActionOf(state) {
+    if (!state) return "";
+    if (state.guidance && state.guidance.next_action) return String(state.guidance.next_action);
+    return String(state.next_action || "");
   }
-
-  function renderCategories(categories) {
-    var list = $("director-v2-category-list");
-    if (!list) return;
-    list.innerHTML = (categories || []).map(function (row) {
-      var pressed = state && state.category === row.id ? "true" : "false";
-      return '<button type="button" class="director-v2-category" data-category="' + row.id +
-        '" aria-pressed="' + pressed + '">' + row.label + "</button>";
-    }).join("");
-    Array.prototype.forEach.call(list.querySelectorAll("[data-category]"), function (button) {
-      button.addEventListener("click", function () {
-        chooseCategory(button.getAttribute("data-category"));
-      });
-    });
-  }
-
-  function renderStages(board) {
-    var list = $("director-v2-stages");
-    if (!list) return;
-    list.innerHTML = (board || []).map(function (row) {
-      return '<li data-status="' + (row.status || "") + '">' + (row.label || row.id) + "</li>";
-    }).join("");
-  }
-
-  function renderSession(session) {
-    state = session;
-    if (session && session.id) {
-      sessionId = session.id;
-      localStorage.setItem(SESSION_KEY, sessionId);
+  function nextActionLabelOf(state) {
+    if (state && state.guidance && state.guidance.next_action_label) {
+      return String(state.guidance.next_action_label);
     }
-    var guidance = (session && session.guidance) || {};
-    var chat = (session && session.chat) || [];
-    var lastAssistant = null;
-    for (var i = chat.length - 1; i >= 0; i--) {
-      if (chat[i] && chat[i].role === "assistant" && chat[i].text) {
-        lastAssistant = chat[i].text;
-        break;
-      }
-    }
-    $("director-v2-guidance").textContent = [
-      lastAssistant || "",
-      guidance.stage_label || "",
-      guidance.next_action_label || "",
-      guidance.why_needed || "",
-      guidance.expected_output || "",
-      (guidance.unsupported || []).join(" ")
-    ].filter(Boolean).join(" ");
-    var missing = (guidance.missing || session.missing || []);
-    $("director-v2-missing").textContent = missing.length ? ("Missing: " + missing.join(", ") + ". " + (guidance.recovery || "")) : (guidance.recovery || "");
-    if ($("director-v2-mode") && session.mode) $("director-v2-mode").value = session.mode;
-    renderStages(session.stage_board || []);
-    if (session.category) {
-      Array.prototype.forEach.call(document.querySelectorAll("#director-v2-category-list [data-category]"), function (button) {
-        button.setAttribute("aria-pressed", button.getAttribute("data-category") === session.category ? "true" : "false");
-      });
-    }
-    var next = $("director-v2-next");
-    if (next) next.textContent = session.next_action === "download" ? "Download private file" : "Do the next step";
-    renderArtifacts(session);
+    var action = nextActionOf(state);
+    if (action === "download") return "Download your private file. It is not published.";
+    if (action === "choose_category") return "Choose what you want to make.";
+    return action ? action.replace(/_/g, " ") : "Start a project or choose a type.";
   }
-
-  function renderArtifacts(session) {
-    var list = $("director-v2-artifacts");
-    if (!list) return;
-    list.textContent = "";
-    var rows = (session && session.artifacts) || [];
-    rows.forEach(function (row) {
-      var name = row && row.name;
-      if (!name) return;
+  function continueButtonLabel(state) {
+    var action = nextActionOf(state);
+    if (action === "download" || action === "resume_or_export") return "Download private file";
+    if (action === "export_deliverable") return "Prepare private download";
+    if (action === "start_local_preview") return "Start local preview";
+    if (action === "create_project") return "Create private project";
+    if (action === "acknowledge_rights") return "Confirm rights";
+    if (action === "update_plan") return "Update plan";
+    if (action === "generate_script") return "Create script";
+    if (action === "generate_storyboard") return "Create storyboard";
+    if (action === "resume") return "Continue saved project";
+    if (!state || !state.id) return "Start a project";
+    return "Continue";
+  }
+  function downloadHelpText(state) {
+    var action = nextActionOf(state);
+    var delivered = state && (state.stage === "delivered" || state.stage === "export_ready" || action === "download" || action === "resume_or_export");
+    var hasFile = !!(state && state.artifacts && state.artifacts.length);
+    if (!delivered && !hasFile) return "";
+    return "Your file stays on this private account. Use Download private file. Playback stays in this browser. Nothing is published.";
+  }
+  function renderGuidance(state) {
+    if (!state) {
+      setGuidancePlain("Start a project or choose what you want to make.", "", "");
+      return;
+    }
+    var nextLabel = nextActionLabelOf(state);
+    var why = (state.guidance && state.guidance.why_needed) || "";
+    var missing = (state.missing || (state.guidance && state.guidance.missing) || []).filter(Boolean);
+    if (missing.length) {
+      why = (why ? why + " " : "") + "Still needed: " + missing.join(", ") + ".";
+    }
+    if (state.status === "failed") {
+      why = (why ? why + " " : "") + "The last step failed. Use Retry for the safe step, or Back to edit the previous stage.";
+    }
+    if (state.status === "cancelled") {
+      why = (why ? why + " " : "") + "In-progress work was cancelled. Accepted files were kept.";
+    }
+    setGuidancePlain(nextLabel, why, downloadHelpText(state));
+    var missingNode = $("director-v2-missing");
+    if (missingNode) missingNode.textContent = missing.length ? ("Missing: " + missing.join(", ")) : "";
+  }
+  function renderCategories(rows) {
+    var host = $("director-v2-category-list");
+    if (!host) return;
+    host.innerHTML = "";
+    (rows || []).forEach(function (row) {
       var button = document.createElement("button");
       button.type = "button";
-      button.className = "director-v2-artifact";
-      button.textContent = "Download " + name;
-      button.setAttribute("data-artifact", name);
+      button.className = "director-v2-category";
+      button.dataset.category = row.id;
+      button.setAttribute("aria-pressed", lastState && lastState.category === row.id ? "true" : "false");
+      button.textContent = row.label || row.id;
       button.addEventListener("click", function () {
-        downloadArtifact(name).catch(function (err) {
-          setStatus(err.message, false);
+        document.querySelectorAll(".director-v2-category").forEach(function (node) {
+          node.setAttribute("aria-pressed", node === button ? "true" : "false");
         });
       });
-      list.appendChild(button);
+      host.appendChild(button);
     });
   }
-
-  async function downloadArtifact(name) {
+  function renderStages(rows) {
+    var host = $("director-v2-stages");
+    if (!host) return;
+    host.innerHTML = "";
+    (rows || []).forEach(function (row) {
+      var item = document.createElement("li");
+      item.className = "director-v2-stage";
+      item.dataset.status = row.status || "not_started";
+      item.textContent = row.label || row.id;
+      host.appendChild(item);
+    });
+  }
+  function renderArtifacts(rows) {
+    var host = $("director-v2-artifacts");
+    if (!host) return;
+    host.innerHTML = "";
+    (rows || []).forEach(function (row) {
+      var link = document.createElement("button");
+      link.type = "button";
+      link.className = "director-v2-chip";
+      link.textContent = "Download " + (row.name || row.title || row.kind || "private file");
+      link.addEventListener("click", function () { downloadArtifact(row); });
+      host.appendChild(link);
+    });
+  }
+  function updateControls(state) {
+    var nextBtn = $("director-v2-next");
+    var retryBtn = $("director-v2-retry");
+    var hasSession = !!(state && state.id);
+    if (nextBtn) {
+      nextBtn.hidden = !hasSession;
+      nextBtn.textContent = continueButtonLabel(state);
+      nextBtn.disabled = !hasSession;
+    }
+    var board = (state && state.stage_board) || [];
+    var canGoBack = board.some(function (row) { return row.status === "completed"; });
+    var failed = !!(state && (state.status === "failed" || lastSafeAction && state.status === "active" && state.guidance && false));
+    var retryable = !!(state && (state.status === "failed" || (state.jobs || []).some(function (job) { return job.status === "ERROR"; })));
+    var busy = !!(state && (state.stage === "rendering" || state.status === "rendering"));
+    setControlEnabled("director-v2-back", hasSession && canGoBack);
+    if (retryBtn) {
+      retryBtn.hidden = !retryable;
+      retryBtn.disabled = !retryable;
+      retryBtn.setAttribute("aria-disabled", retryable ? "false" : "true");
+    }
+    setControlEnabled("director-v2-cancel", hasSession && (busy || !!abortController));
+    void failed;
+  }
+  function applyState(state) {
+    lastState = state || null;
+    if (state && state.id) {
+      sessionId = state.id;
+      try { localStorage.setItem(SESSION_KEY, sessionId); } catch (err) {}
+    }
+    renderGuidance(state);
+    renderStages((state && state.stage_board) || []);
+    renderArtifacts((state && state.artifacts) || []);
+    updateControls(state);
+    syncStudioProjectLabel(state);
+    document.querySelectorAll(".director-v2-category").forEach(function (node) {
+      node.setAttribute("aria-pressed", state && state.category === node.dataset.category ? "true" : "false");
+    });
+    if (state && state.mode && $("director-v2-mode")) $("director-v2-mode").value = state.mode;
+    var chat = (state && state.chat) || [];
+    var lastAssistant = chat.filter(function (row) { return row.role === "assistant"; }).pop();
+    if (state && state.status === "failed") {
+      setStatus(state.guidance && state.guidance.recovery ? state.guidance.recovery : "The last step failed.");
+    } else if (lastAssistant && lastAssistant.text) {
+      setStatus(String(lastAssistant.text).slice(0, 280));
+    } else if (state && state.action_result && state.action_result.message) {
+      setStatus(state.action_result.message);
+    }
+  }
+  async function restoreOrStatus(generation) {
+    var status = await api("/api/nova/creative/director/v2/status", { generation: generation });
+    if (status && status.__stale) return status;
+    renderCategories(status.categories || []);
+    if (status && status.enabled === false) return status;
+    var stored = "";
+    try { stored = localStorage.getItem(SESSION_KEY) || ""; } catch (err) { stored = ""; }
+    if (stored) {
+      try {
+        var restored = await api("/api/nova/creative/director/v2/sessions/" + encodeURIComponent(stored), { generation: generation });
+        if (restored && restored.__stale) return restored;
+        applyState(restored);
+        return restored;
+      } catch (err) {
+        if (!isCurrent(generation)) return { __stale: true, generation: generation };
+        if (err.status === 404 || err.status === 403) {
+          try { localStorage.removeItem(SESSION_KEY); } catch (inner) {}
+          sessionId = "";
+          lastState = null;
+        } else {
+          throw err;
+        }
+      }
+    }
+    if (!lastState) {
+      renderStages([]);
+      renderGuidance(null);
+      updateControls(null);
+      syncStudioProjectLabel(null);
+    }
+    return status;
+  }
+  async function ensureSession(generation) {
+    if (sessionId) return sessionId;
+    var created = await api("/api/nova/creative/director/v2/sessions", {
+      method: "POST",
+      body: { prompt: ($("director-v2-input") && $("director-v2-input").value) || "", mode: ($("director-v2-mode") && $("director-v2-mode").value) || "guided" },
+      generation: generation,
+    });
+    if (created && created.__stale) return "";
+    applyState(created);
+    return sessionId;
+  }
+  function selectedCategory() {
+    var pressed = document.querySelector(".director-v2-category[aria-pressed='true']");
+    return pressed ? pressed.dataset.category : "";
+  }
+  async function sendMessage() {
+    var generation = requestGeneration;
+    var text = ($("director-v2-input") && $("director-v2-input").value || "").trim();
+    await ensureSession(generation);
+    if (!isCurrent(generation) || !sessionId) return;
+    var presented = await api("/api/nova/creative/director/v2/sessions/" + encodeURIComponent(sessionId) + "/message", {
+      method: "POST",
+      body: { text: text, category: selectedCategory() },
+      generation: generation,
+    });
+    if (presented && presented.__stale) return;
+    applyState(presented);
+  }
+  async function runAction(action, payload) {
+    var generation = requestGeneration;
+    await ensureSession(generation);
+    if (!isCurrent(generation) || !sessionId) return;
+    lastSafeAction = action;
+    var approvalId = null;
+    if (action === "start_local_preview" || action === "export_deliverable") {
+      var approved = await api("/api/nova/creative/director/v2/sessions/" + encodeURIComponent(sessionId) + "/approve", {
+        method: "POST",
+        body: {
+          action: action,
+          plan_version: (lastState && lastState.plan_version) || 1,
+          effect: action === "export_deliverable" ? "private_download" : "local_illustrated_preview",
+        },
+        generation: generation,
+      });
+      if (approved && approved.__stale) return;
+      approvalId = approved && approved.approval && approved.approval.id;
+    }
+    var presented = await api("/api/nova/creative/director/v2/sessions/" + encodeURIComponent(sessionId) + "/actions/" + encodeURIComponent(action), {
+      method: "POST",
+      body: { payload: payload || {}, approval_id: approvalId },
+      generation: generation,
+    });
+    if (presented && presented.__stale) return;
+    applyState(presented);
+    if (action === "start_local_preview" || nextActionOf(presented) === "poll_status") schedulePoll();
+  }
+  function schedulePoll() {
+    if (pollTimer) clearTimeout(pollTimer);
+    var generation = requestGeneration;
+    pollTimer = setTimeout(async function () {
+      if (!isCurrent(generation) || !sessionId || !token()) return;
+      try {
+        var presented = await api("/api/nova/creative/director/v2/sessions/" + encodeURIComponent(sessionId), { generation: generation });
+        if (presented && presented.__stale) return;
+        applyState(presented);
+        if (presented && presented.stage === "rendering") schedulePoll();
+      } catch (err) {
+        if (isCurrent(generation)) setStatus(err.message || "Could not refresh Director status.");
+      }
+    }, POLL_MS);
+  }
+  async function downloadArtifact(row) {
+    if (!row || !sessionId) return;
+    var generation = requestGeneration;
     var headers = {};
     if (token()) headers.Authorization = "Bearer " + token();
+    var fetchOpts = { headers: headers };
+    if (abortController && abortController.signal) fetchOpts.signal = abortController.signal;
+    var name = row.name || row.id;
+    if (!name) return;
     var res = await fetch(
       "/api/nova/creative/director/v2/sessions/" + encodeURIComponent(sessionId) + "/artifacts/" + encodeURIComponent(name),
-      { headers: headers }
+      fetchOpts
     );
+    if (!isCurrent(generation)) return;
     if (!res.ok) {
-      throw new Error("Private download failed. (" + res.status + ")");
+      var body = null;
+      try { body = await res.json(); } catch (err) { body = null; }
+      var detail = (body && (body.detail || body.message)) || ("Private download failed (" + res.status + ").");
+      throw new Error(typeof detail === "string" ? detail : "Private download failed.");
     }
     var blob = await res.blob();
+    if (!isCurrent(generation)) return;
     var url = URL.createObjectURL(blob);
+    objectUrls.push(url);
     var link = document.createElement("a");
     link.href = url;
-    link.download = name;
+    link.download = row.filename || row.name || (row.title || "private-file") + (row.kind === "video" ? ".mp4" : "");
     document.body.appendChild(link);
     link.click();
     link.remove();
     setTimeout(function () {
       URL.revokeObjectURL(url);
-    }, 60000);
+      objectUrls = objectUrls.filter(function (item) { return item !== url; });
+    }, 60 * 1000);
+    var player = document.createElement("video");
+    player.controls = true;
+    player.src = url;
+    player.setAttribute("aria-label", "Private Director playback");
+    var host = $("director-v2-artifacts");
+    if (host) host.appendChild(player);
   }
-
-  async function chooseCategory(category) {
-    try {
-      if (!sessionId) {
-        renderSession(await api("/api/nova/creative/director/v2/sessions", {
-          method: "POST",
-          body: JSON.stringify({ category: category, mode: $("director-v2-mode").value, prompt: $("director-v2-input").value })
-        }));
-      } else {
-        renderSession(await api("/api/nova/creative/director/v2/sessions/" + encodeURIComponent(sessionId) + "/actions/update_plan", {
-          method: "POST",
-          body: JSON.stringify({ payload: { category: category } })
-        }));
+  async function beginDemo() {
+    var generation = requestGeneration;
+    var body = await api("/api/nova/creative/director/v2/onboarding", { generation: generation });
+    if (body && body.__stale) return;
+    applyState(body.demo || body);
+    if (body && body.message) setStatus(body.message);
+  }
+  function continueFromState() {
+    var action = nextActionOf(lastState);
+    if (!action || action === "choose_category") {
+      if (!selectedCategory()) {
+        setStatus("Choose what you want to make, then continue.");
+        return Promise.resolve();
       }
-      setStatus("Production type saved. Review the plan, then use the next-step button.", true);
-    } catch (err) {
-      setStatus(err.message, false);
-    }
-  }
-
-  async function startProject() {
-    try {
-      renderSession(await api("/api/nova/creative/director/v2/sessions", {
-        method: "POST",
-        body: JSON.stringify({
-          prompt: $("director-v2-input").value,
-          mode: $("director-v2-mode").value
-        })
-      }));
-      setStatus("Project started in Guided Production. Pick a type or describe what you want.", true);
-    } catch (err) {
-      setStatus(err.message, false);
-    }
-  }
-
-  async function loadDemo() {
-    try {
-      var body = await api("/api/nova/creative/director/v2/onboarding");
-      renderSession(body.demo);
-      setStatus(body.message, true);
-    } catch (err) {
-      setStatus(err.message, false);
-    }
-  }
-
-  async function sendMessage(event) {
-    if (event) event.preventDefault();
-    if (!sessionId) return startProject();
-    try {
-      renderSession(await api("/api/nova/creative/director/v2/sessions/" + encodeURIComponent(sessionId) + "/message", {
-        method: "POST",
-        body: JSON.stringify({ text: $("director-v2-input").value })
-      }));
-      setStatus("Plan updated from your description.", true);
-    } catch (err) {
-      setStatus(err.message, false);
-    }
-  }
-
-  function nextActionName() {
-    if (!state) return "create_project";
-    return state.next_action || "validate_missing";
-  }
-
-  async function doNext() {
-    if (!sessionId) return startProject();
-    var action = nextActionName();
-    if (action === "choose_category") {
-      setStatus("Pick one of the eight production types first.", false);
-      return;
+      return runAction("update_plan", { category: selectedCategory() });
     }
     if (action === "download") {
-      var first = ((state && state.artifacts) || []).find(function (row) { return row && row.name; });
-      if (!first) {
-        setStatus("No private file is ready to download yet.", false);
-        return;
-      }
-      try {
-        await downloadArtifact(first.name);
-        setStatus("Private download started. Nothing was published.", true);
-      } catch (err) {
-        setStatus(err.message, false);
-      }
-      return;
+      var artifact = ((lastState && lastState.artifacts) || []).find(function (row) { return row && (row.name || row.id); });
+      if (artifact) return downloadArtifact(artifact);
+      setStatus("No private file is ready yet. Use Prepare private download first.");
+      return Promise.resolve();
     }
-    if (action === "resume_or_export") action = "export_deliverable";
-    if (action === "resume") action = "poll_status";
+    if (action === "resume_or_export") {
+      var existing = ((lastState && lastState.artifacts) || []).find(function (row) { return row && row.name; });
+      if (existing) return downloadArtifact(existing);
+      return runAction("export_deliverable", {});
+    }
+    if (action === "resume" || action === "poll_status") {
+      schedulePoll();
+      return restoreOrStatus(requestGeneration);
+    }
+    var payload = {};
+    if (action === "update_plan" && selectedCategory()) payload.category = selectedCategory();
+    if (action === "create_project") payload.title = (lastState && lastState.title) || "";
+    if (action === "acknowledge_rights") {
+      payload.original_or_cleared = true;
+      payload.consent_acknowledged = true;
+    }
+    return runAction(action, payload);
+  }
+  async function withStatus(work) {
+    var generation = requestGeneration;
+    setBusy(true);
     try {
-      var approvalId = null;
-      if (action === "start_local_preview" || action === "export_deliverable") {
-        var approved = await api("/api/nova/creative/director/v2/sessions/" + encodeURIComponent(sessionId) + "/approve", {
+      await work();
+    } catch (err) {
+      if (!isCurrent(generation)) return;
+      setStatus(err.message || "Director request failed.");
+      if ($("director-v2-retry")) {
+        $("director-v2-retry").hidden = false;
+        setControlEnabled("director-v2-retry", true);
+      }
+    } finally {
+      if (isCurrent(generation)) setBusy(false);
+    }
+  }
+  function bindUi() {
+    if (listenersBound) return;
+    listenersBound = true;
+    if ($("director-v2-toggle")) $("director-v2-toggle").addEventListener("click", function () {
+      var body = $("director-v2-body");
+      var open = body && body.hasAttribute("hidden");
+      if (body) body.toggleAttribute("hidden");
+      this.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+    if ($("director-v2-start")) $("director-v2-start").addEventListener("click", function () {
+      withStatus(function () { return ensureSession(requestGeneration); });
+    });
+    if ($("director-v2-demo")) $("director-v2-demo").addEventListener("click", function () {
+      withStatus(beginDemo);
+    });
+    if ($("director-v2-form")) $("director-v2-form").addEventListener("submit", function (event) {
+      event.preventDefault();
+      withStatus(sendMessage);
+    });
+    if ($("director-v2-next")) $("director-v2-next").addEventListener("click", function () {
+      withStatus(continueFromState);
+    });
+    if ($("director-v2-back")) $("director-v2-back").addEventListener("click", function () {
+      withStatus(function () { return runAction("back", {}); });
+    });
+    if ($("director-v2-retry")) $("director-v2-retry").addEventListener("click", function () {
+      withStatus(function () { return runAction("retry", {}); });
+    });
+    if ($("director-v2-cancel")) $("director-v2-cancel").addEventListener("click", function () {
+      bumpGeneration();
+      withStatus(function () { return runAction("cancel", {}); });
+    });
+    if ($("director-v2-mode")) $("director-v2-mode").addEventListener("change", function () {
+      if (!sessionId) return;
+      withStatus(async function () {
+        var generation = requestGeneration;
+        var presented = await api("/api/nova/creative/director/v2/sessions/" + encodeURIComponent(sessionId) + "/mode", {
           method: "POST",
-          body: JSON.stringify({
-            action: action,
-            plan_version: state.plan_version || 1,
-            effect: action === "export_deliverable" ? "private_download" : "local_illustrated_preview"
-          })
+          body: { mode: $("director-v2-mode").value },
+          generation: generation,
         });
-        approvalId = approved.approval && approved.approval.id;
-      }
-      var payload = {};
-      if (action === "acknowledge_rights") payload = { original_or_cleared: true, consent_acknowledged: true };
-      if (action === "create_project") payload = { title: (state && state.title) || $("director-v2-input").value || "Director project" };
-      renderSession(await api("/api/nova/creative/director/v2/sessions/" + encodeURIComponent(sessionId) + "/actions/" + encodeURIComponent(action), {
-        method: "POST",
-        body: JSON.stringify({ payload: payload, approval_id: approvalId })
-      }));
-      setStatus("Completed: " + action.replace(/_/g, " ") + ".", true);
-    } catch (err) {
-      setStatus(err.message, false);
-    }
-  }
-
-  async function changeMode() {
-    if (!sessionId) return;
-    try {
-      renderSession(await api("/api/nova/creative/director/v2/sessions/" + encodeURIComponent(sessionId) + "/mode", {
-        method: "POST",
-        body: JSON.stringify({ mode: $("director-v2-mode").value })
-      }));
-      setStatus("Mode updated. The project stayed the same.", true);
-    } catch (err) {
-      setStatus(err.message, false);
-    }
-  }
-
-  function setupSpeech() {
-    var Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
-    var button = $("director-v2-speak");
-    if (!Speech || !button) return;
-    button.hidden = false;
-    button.addEventListener("click", function () {
-      var rec = new Speech();
-      rec.lang = "en-US";
-      rec.onresult = function (event) {
-        $("director-v2-input").value = event.results[0][0].transcript;
-      };
-      rec.start();
+        if (presented && presented.__stale) return;
+        applyState(presented);
+      });
     });
-  }
-
-  function setupToggle() {
-    var toggle = $("director-v2-toggle");
-    var body = $("director-v2-body");
-    if (!toggle || !body) return;
-    toggle.addEventListener("click", function () {
-      var open = toggle.getAttribute("aria-expanded") !== "true";
-      toggle.setAttribute("aria-expanded", open ? "true" : "false");
-      body.hidden = !open;
-    });
-  }
-
-  async function boot() {
-    var panel = $("director-v2-panel");
-    if (!panel) return;
-    if (!token()) return;
-    try {
-      var status = await api("/api/nova/creative/director/v2/status");
-      enabled = !!status.enabled;
-      if (!enabled) return;
-      panel.hidden = false;
-      if ($("director-v2-intelligence")) {
-        $("director-v2-intelligence").textContent = [
-          "Live AI " + (status.live_ai || "BLOCKED") + ".",
-          status.live_ai_prerequisite || "Deterministic templates only.",
-          "Paid generation stays off."
-        ].join(" ");
-      }
-      renderCategories(status.categories || []);
-      renderStages((status.stages || []).map(function (id) {
-        return { id: id, label: (status.stage_labels || {})[id] || id, status: id === "idea" ? "in_progress" : "needs_customer_input" };
-      }));
-      if (sessionId) {
-        try {
-          renderSession(await api("/api/nova/creative/director/v2/sessions/" + encodeURIComponent(sessionId)));
-        } catch (err) {
-          localStorage.removeItem(SESSION_KEY);
-          sessionId = "";
+    document.addEventListener("keydown", function (event) {
+      if (event.key !== "Escape") return;
+      var panel = $("director-v2-panel");
+      if (!panel || panel.hidden) return;
+      var body = $("director-v2-body");
+      if (body && !body.hasAttribute("hidden")) {
+        body.setAttribute("hidden", "");
+        if ($("director-v2-toggle")) {
+          $("director-v2-toggle").setAttribute("aria-expanded", "false");
+          $("director-v2-toggle").focus();
         }
       }
-      $("director-v2-start").addEventListener("click", startProject);
-      $("director-v2-demo").addEventListener("click", loadDemo);
-      $("director-v2-form").addEventListener("submit", sendMessage);
-      $("director-v2-next").addEventListener("click", doNext);
-      $("director-v2-mode").addEventListener("change", changeMode);
-      setupSpeech();
-      setupToggle();
+    });
+  }
+  function onAuthRecovered(event) {
+    var reason = event && event.detail ? String(event.detail.reason || "") : "";
+    if (reason === "session_replaced") {
+      teardown({ signedOut: false, keepStoredSession: false });
+      boot();
+      return;
+    }
+    boot();
+  }
+  function onAuthInvalid() {
+    teardown({ signedOut: true, keepStoredSession: false });
+  }
+  function bindAuthLifecycle() {
+    if (authBound) return;
+    authBound = true;
+    window.addEventListener(AUTH_RECOVERED, onAuthRecovered);
+    window.addEventListener(AUTH_INVALID, onAuthInvalid);
+  }
+  async function boot() {
+    bindUi();
+    bindAuthLifecycle();
+    if (!token()) {
+      teardown({ signedOut: true, keepStoredSession: true });
+      return;
+    }
+    var generation = bumpGeneration();
+    showPanel();
+    setBusy(true);
+    try {
+      var status = await restoreOrStatus(generation);
+      if (!isCurrent(generation) || (status && status.__stale)) return;
+      if (status && status.enabled === false) {
+        teardown({ signedOut: false, keepStoredSession: true });
+        var panel = $("director-v2-panel");
+        if (panel) panel.hidden = true;
+        return;
+      }
     } catch (err) {
-      panel.hidden = true;
+      if (!isCurrent(generation)) return;
+      showPanel();
+      setStatus(err.message || "Director could not load.");
+      if (err.status === 401) {
+        teardown({ signedOut: true, keepStoredSession: true });
+      }
+    } finally {
+      if (isCurrent(generation)) setBusy(false);
     }
   }
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
-  else boot();
+  window.AmiCorDirectorV2 = {
+    boot: boot,
+    teardown: function () { teardown({ signedOut: true, keepStoredSession: false }); },
+    bindAuthLifecycle: bindAuthLifecycle,
+    isCurrentGeneration: isCurrent,
+    bumpGeneration: bumpGeneration,
+  };
+
+  bindAuthLifecycle();
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", boot, { once: true });
+  } else {
+    boot();
+  }
 })();

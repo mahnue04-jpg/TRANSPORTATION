@@ -440,8 +440,9 @@ button.btn-primary {
 
 /* Studio workspace shell; preserved production controls use existing styles. */
 :root { --bg:#f4f7f8; --ink:#17293b; --muted:#536677; --card:#fff; --line:#dce5e8; --accent:#087f73; }
+html, body {max-width:100%; overflow-x:clip;}
 body {background:var(--bg); font-family: "Segoe UI", system-ui, sans-serif;}
-.studio-header {max-width:none; padding:1rem 2rem; background:#fff; border-bottom:1px solid var(--line); display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap;}
+.studio-header {max-width:none; padding:1rem 2rem; background:#fff; border-bottom:1px solid var(--line); display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap; position:sticky; top:0; z-index:50;}
 .studio-header .amicor-brand-lockup {display:flex;align-items:center;gap:.75rem;}
 .studio-header .amicor-logo-full {width:112px;max-height:55px;object-fit:contain;}
 .studio-header .brand-kicker {margin:0;font-size:.7rem;letter-spacing:.11em;color:var(--accent);font-weight:700;}
@@ -460,7 +461,7 @@ body {background:var(--bg); font-family: "Segoe UI", system-ui, sans-serif;}
 .studio-content > .card {padding:1.15rem 1.3rem;margin:.85rem 0;box-shadow:0 3px 12px #17293b08;border-radius:14px;}
 .studio-content .card h2 {font-size:1.12rem;margin:0 0 .7rem;line-height:1.35;}
 .studio-content .card p {line-height:1.5;}
-.studio-content .session-card {display:flex;gap:.75rem;align-items:center;flex-wrap:wrap;}
+.studio-content .session-card {display:flex;gap:.75rem;align-items:center;flex-wrap:wrap;position:relative;z-index:5;background:var(--card);}
 .session-card > #session-meta {flex:1;min-width:200px;margin:0;}
 .session-card > form,.session-card > #staging-register-panel {flex:1 0 100%;}
 .active-workspace-project {display:flex;align-items:center;padding:.65rem .9rem;background:#e4f2ef;border-left:3px solid #087f73;border-radius:8px;margin:.75rem 0;}
@@ -589,15 +590,17 @@ body {background:var(--bg); font-family: "Segoe UI", system-ui, sans-serif;}
 }
 
 .director-v2-panel {
-  position: sticky;
-  bottom: 0;
-  z-index: 20;
+  position: relative;
+  z-index: 1;
   margin: 1rem 0;
   padding: 0.85rem 1rem 1rem;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: #fffdf8;
-  box-shadow: 0 -8px 24px rgba(28, 25, 20, 0.08);
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
 }
 .director-v2-panel[hidden] {
   display: none !important;
@@ -609,6 +612,7 @@ body {background:var(--bg); font-family: "Segoe UI", system-ui, sans-serif;}
   color: var(--ink);
   font-weight: 700;
   padding: 0.35rem 0;
+  min-height: 44px;
 }
 .director-v2-toolbar,
 .director-v2-actions {
@@ -617,10 +621,30 @@ body {background:var(--bg); font-family: "Segoe UI", system-ui, sans-serif;}
   gap: 0.5rem;
   align-items: end;
   margin: 0.65rem 0;
+  max-width: 100%;
+}
+.director-v2-toolbar button,
+.director-v2-actions button,
+.director-v2-toolbar select {
+  min-height: 44px;
+  max-width: 100%;
+}
+.director-v2-next-action {
+  margin: 0.35rem 0 0.15rem;
+  font-weight: 650;
+  font-size: 1rem;
+}
+.director-v2-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .director-v2-category-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
   gap: 0.5rem;
 }
 .director-v2-category {
@@ -657,8 +681,13 @@ body {background:var(--bg); font-family: "Segoe UI", system-ui, sans-serif;}
   color: #5c4300;
 }
 .director-v2-guidance {
-  margin: 0.5rem 0;
+  margin: 0.35rem 0 0.5rem;
   font-size: 0.95rem;
+}
+.director-v2-stages li[data-status="not_started"],
+.director-v2-stages li[data-status="needs_customer_input"] {
+  background: transparent;
+  color: var(--muted);
 }
 .director-v2-artifacts {
   display: flex;
@@ -674,11 +703,18 @@ body {background:var(--bg); font-family: "Segoe UI", system-ui, sans-serif;}
 }
 @media (max-width: 720px) {
   .director-v2-panel {
-    position: static;
+    position: relative;
   }
   .director-v2-toolbar,
   .director-v2-actions {
     flex-direction: column;
     align-items: stretch;
   }
+}
+@media (max-width: 400px) {
+  .studio-header { padding: 0.65rem 0.7rem; }
+  .studio-main { padding: 0.5rem; max-width: 100%; }
+  .studio-content > .card { padding: 0.75rem; }
+  .director-v2-panel { padding: 0.65rem; }
+  .grid { grid-template-columns: minmax(0, 1fr); }
 }

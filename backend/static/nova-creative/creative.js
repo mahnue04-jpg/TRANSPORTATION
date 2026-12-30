@@ -5,6 +5,7 @@
   var activeBrandId = null;
   var projectRowsCache = [];
   var presenterUiGeneration = 0;
+  var studioOwnerDenied = false;
 
   function clearPrivateMoviePreviews() {
     Array.prototype.forEach.call(document.querySelectorAll("[data-private-movie-preview]"), function (element) {
@@ -96,8 +97,13 @@
   function updateActiveProjectLabel() {
     var el = $("active-project-label");
     if (!el) return;
+    if (!token()) {
+      el.textContent = "Sign in to use Creative Studio.";
+      return;
+    }
     if (!activeProjectId) {
-      el.textContent = "No project selected. Create or select one from Dashboard.";
+      if (/Active Director project/i.test(el.textContent || "") || /Director session restored/i.test(el.textContent || "")) return;
+      el.textContent = "No dashboard project selected yet. The Director can still start a private project.";
       return;
     }
     var row = (typeof projectRowsCache !== "undefined" ? projectRowsCache : []).find(function (item) {
@@ -163,6 +169,19 @@
     el.textContent = message;
     el.classList.remove("hidden");
     el.classList.toggle("error", !ok);
+  }
+  function clearBanner() {
+    var el = $("banner");
+    if (!el) return;
+    el.textContent = "";
+    el.classList.add("hidden");
+    el.classList.remove("error");
+  }
+  function isOwnerDeniedError(err) {
+    if (!err) return false;
+    if (Number(err.status) === 403) return true;
+    var msg = String(err.message || "");
+    return /\(403\)/.test(msg) || /Access denied/i.test(msg) || /access required/i.test(msg);
   }
   function escapeHtml(value) {
     return String(value == null ? "" : value)
@@ -280,7 +299,11 @@
       setSignedIn(false);
       throw new Error("Session expired. Sign in again. (401)");
     }
-    if (res.status === 403) throw new Error("Access denied. (403)");
+    if (res.status === 403) {
+      var downloadDenied = new Error("Access denied. (403)");
+      downloadDenied.status = 403;
+      throw downloadDenied;
+    }
     if (res.status === 404) throw new Error("Not found. Check the selected project. (404)");
     if (!res.ok || contentType.indexOf("application/json") >= 0 || contentType.indexOf("text/html") >= 0) {
       var errBody = null;
@@ -762,7 +785,12 @@
       if (typeof $ === "function" && $("login-form")) $("login-form").classList.remove("hidden");
       throw new Error("Session expired. Sign in again. (401)");
     }
-    if (res.status === 403) throw new Error("Access denied. (403)");
+    if (res.status === 403) {
+      var denied = new Error(detailText(body, "Access denied. (403)"));
+      denied.status = 403;
+      denied.code = (body && body.detail && body.detail.code) || (body && body.code) || "FORBIDDEN";
+      throw denied;
+    }
     if (res.status === 404) throw new Error("Not found. Check the selected project. (404)");
     if (res.status === 422) throw new Error(detailText(body, "Validation failed. (422)"));
     if (res.status >= 500) {
@@ -866,7 +894,20 @@
     $("output").textContent = JSON.stringify(data, null, 2);
   }
   async function refreshProviders() {
-    var guards = await api("/api/nova/creative/guardrails");
+    if (studioOwnerDenied || !token()) return;
+    var guards;
+    try {
+      guards = await api("/api/nova/creative/guardrails");
+    } catch (err) {
+      if (isOwnerDeniedError(err)) {
+        studioOwnerDenied = true;
+        if ($("provider-status")) {
+          $("provider-status").innerHTML = "<div class=\"item muted\">Studio provider status is owner-only on this account. Director permissions are unchanged.</div>";
+        }
+        return;
+      }
+      throw err;
+    }
     var bits = (guards.providers || []).map(function (row) {
       return row.kind + ": " + row.status + " — " + row.message;
     });
@@ -893,6 +934,7 @@
     }
   }
   async function refreshProjects() {
+    if (studioOwnerDenied || !token()) return;
     var body = await api("/api/nova/creative/projects");
     var rows = (body && body.projects) || (Array.isArray(body) ? body : []) || [];
     projectRowsCache = rows.slice();
@@ -2419,16 +2461,38 @@
       // Confirm it with the server before showing the authenticated Studio controls.
       await api("/api/auth/me");
       setSignedIn(true);
-      await refreshProviders();
-      await refreshProjects();
+      try {
+        await refreshProviders();
+      } catch (err) {
+        if (!isOwnerDeniedError(err)) showBanner(err.message, false);
+      }
+      try {
+        await refreshProjects();
+      } catch (err) {
+        if (isOwnerDeniedError(err)) {
+          studioOwnerDenied = true;
+        } else {
+          showBanner(err.message, false);
+        }
+      }
       // Prefer the Second Commercial project so Build / Checkout never hit "select a project first".
-      if (!activeProjectId || !projectRowsCache.some(function (row) { return row.id === activeProjectId; })) {
-        await ensureSecondCommercialSelected();
+      if (!studioOwnerDenied) {
+        if (!activeProjectId || !projectRowsCache.some(function (row) { return row.id === activeProjectId; })) {
+          try { await ensureSecondCommercialSelected(); } catch (err) {
+            if (!isOwnerDeniedError(err)) showBanner(err.message, false);
+          }
+        } else {
+          updateActiveProjectLabel();
+        }
+        try { await refreshBrands(); } catch (err) {
+          if (!isOwnerDeniedError(err)) showBanner(err.message, false);
+        }
+        try { await refreshAssets(); } catch (err) {
+          if (!isOwnerDeniedError(err)) showBanner(err.message, false);
+        }
       } else {
         updateActiveProjectLabel();
       }
-      await refreshBrands();
-      await refreshAssets();
     } catch (err) {
       showBanner(err.message, false);
     }
@@ -2464,11 +2528,17 @@
     $("login-form").classList.toggle("hidden");
   });
   $("sign-out").addEventListener("click", function () {
+    studioOwnerDenied = false;
     setToken("");
     var shared = session();
     if (shared && typeof shared.clear === "function") shared.clear("creative_studio_signout");
     setActiveProjectId(null);
     setSignedIn(false);
+    projectRowsCache = [];
+    if (typeof window.AmiCorDirectorV2 === "object" && window.AmiCorDirectorV2 && typeof window.AmiCorDirectorV2.teardown === "function") {
+      window.AmiCorDirectorV2.teardown();
+    }
+    clearBanner();
     showBanner("Signed out.", true);
   });
   $("login-form").addEventListener("submit", async function (event) {
@@ -2497,8 +2567,13 @@
         if (typeof shared.applyAuthTokens === "function") shared.applyAuthTokens(body);
       }
       setToken(body.access_token || "");
+      studioOwnerDenied = false;
       setSignedIn(true); // hide Sign in immediately; only Sign out while session is active
+      clearBanner();
       showBanner("Signed in. Creative Studio session is ready.", true);
+      if (typeof window.AmiCorDirectorV2 === "object" && window.AmiCorDirectorV2 && typeof window.AmiCorDirectorV2.boot === "function") {
+        window.AmiCorDirectorV2.boot();
+      }
       boot();
     } catch (err) {
       showBanner(err.message, false);

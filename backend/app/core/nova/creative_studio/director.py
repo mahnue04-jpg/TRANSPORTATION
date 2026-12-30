@@ -72,6 +72,7 @@ STAGE_STATUS = (
     "completed",
     "in_progress",
     "needs_customer_input",
+    "not_started",
     "approval_required",
     "unavailable",
     "failed",
@@ -262,6 +263,55 @@ ACTION_REGISTRY = {
         "requires_approval": False,
         "description": "Pause and keep resume state.",
     },
+    "back": {
+        "reversible": True,
+        "requires_approval": False,
+        "description": "Return to the previous stage without deleting accepted files.",
+    },
+    "retry": {
+        "reversible": True,
+        "requires_approval": False,
+        "description": "Retry the last safe Director step.",
+    },
+}
+
+CUSTOMER_NEXT_ACTION = {
+    "choose_category": "Choose what you want to make.",
+    "update_plan": "Review or update the production plan.",
+    "create_project": "Create a private Studio project from this plan.",
+    "generate_script": "Create the original script.",
+    "generate_storyboard": "Create the original storyboard.",
+    "acknowledge_rights": "Confirm original or licensed fixtures, then continue.",
+    "validate_missing": "Add the missing items listed, then continue.",
+    "propose_soundtrack": "Propose an original local soundtrack.",
+    "revise_scene": "Edit one scene. Unrelated scenes stay as they are.",
+    "start_local_preview": "Approve, then start a local illustrated preview. Paid generation stays off.",
+    "poll_status": "Wait for the local preview to finish, or refresh this page.",
+    "export_deliverable": "Prepare a private download. Nothing is published.",
+    "download": "Download your private file. It is not published.",
+    "resume_or_export": "Continue this project or export a private file.",
+    "resume": "Continue this saved project.",
+    "cancel": "Cancel in-progress work. Accepted files are kept.",
+    "pause": "Pause and keep this project for later.",
+    "set_mode": "Stay in Guided, Automatic, or Professional. Permissions do not change.",
+    "back": "Return to the previous stage. Accepted files are kept.",
+    "retry": "Retry the last safe step.",
+}
+
+STAGE_NEXT_ACTION = {
+    "idea": "choose_category",
+    "intake": "update_plan",
+    "plan": "create_project",
+    "script_storyboard": "generate_script",
+    "assets_rights": "acknowledge_rights",
+    "cast_voice_rigging": "validate_missing",
+    "scene_timeline": "validate_missing",
+    "preflight": "validate_missing",
+    "approved_render": "start_local_preview",
+    "rendering": "poll_status",
+    "review_revise": "revise_scene",
+    "export_ready": "export_deliverable",
+    "delivered": "download",
 }
 
 RENDER_EXPORT_ACTIONS = frozenset({"start_local_preview", "export_deliverable"})
@@ -429,7 +479,7 @@ def _stage_board(current: str, *, blocked: str | None = None, failed: str | None
         elif index == current_index:
             status = "in_progress"
         else:
-            status = "needs_customer_input" if stage in {"intake", "plan", "assets_rights", "approved_render"} else "in_progress"
+            status = "needs_customer_input" if stage in {"intake", "plan", "assets_rights", "approved_render"} else "not_started"
         rows.append(
             {
                 "id": stage,
@@ -488,7 +538,9 @@ def _guidance(session: dict[str, Any]) -> dict[str, Any]:
         "stage": stage,
         "stage_label": STAGE_LABELS.get(stage, stage),
         "next_action": next_action,
-        "next_action_label": ACTION_REGISTRY.get(next_action, {}).get("description") or next_action.replace("_", " "),
+        "next_action_label": CUSTOMER_NEXT_ACTION.get(next_action)
+        or ACTION_REGISTRY.get(next_action, {}).get("description")
+        or next_action.replace("_", " "),
         "why_needed": why.get(stage, "Complete this stage to continue."),
         "expected_output": expected,
         "missing": missing,
@@ -949,6 +1001,36 @@ class CreativeDirector:
             session["status"] = "paused"
             session["next_action"] = "resume"
             return {"ok": True, "message": "Paused. Refresh or sign in again to resume this project."}
+        if action == "back":
+            current = session.get("stage") or "idea"
+            index = DIRECTOR_STAGES.index(current) if current in DIRECTOR_STAGES else 0
+            if index <= 0:
+                return {"ok": True, "message": "Already at the first stage."}
+            previous = DIRECTOR_STAGES[index - 1]
+            session["stage"] = previous
+            session["status"] = "active"
+            session["next_action"] = STAGE_NEXT_ACTION.get(previous, "resume")
+            session["stage_board"] = _stage_board(previous)
+            return {
+                "ok": True,
+                "message": f"Returned to {STAGE_LABELS.get(previous, previous)}. Accepted files were kept.",
+            }
+        if action == "retry":
+            last_failed = None
+            for job in reversed(session.get("jobs") or []):
+                if str(job.get("status") or "") == "ERROR":
+                    last_failed = str(job.get("kind") or "").strip()
+                    break
+            name = last_failed or str(session.get("next_action") or "").strip()
+            if name in RENDER_EXPORT_ACTIONS or name in PAID_OR_EXTERNAL_ACTIONS:
+                return {
+                    "ok": False,
+                    "message": "Preview and export still need a fresh approval. Use Approve, then continue.",
+                }
+            if name in ACTION_REGISTRY and name not in {"retry", "back", "cancel", "pause"}:
+                session["status"] = "active"
+                return self._dispatch(session, name, payload, request_id=request_id)
+            return {"ok": True, "message": "Nothing to retry. Continue from the next step shown."}
         raise DirectorError("UNKNOWN_ACTION", "That Director action is not in the allowlist.")
 
     def _update_plan(self, session: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:

@@ -1,0 +1,151 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+const vm = require("node:vm");
+
+const js = fs.readFileSync(path.join(__dirname, "director-v2.js"), "utf8");
+const css = fs.readFileSync(path.join(__dirname, "creative.css"), "utf8");
+const creative = fs.readFileSync(path.join(__dirname, "creative.js"), "utf8");
+
+function element(id) {
+  return {
+    id: id,
+    textContent: "",
+    hidden: id === "director-v2-panel" || id === "director-v2-next" || id === "director-v2-retry" || id === "director-v2-download-help",
+    disabled: false,
+    value: "",
+    innerHTML: "",
+    className: "",
+    attributes: id === "director-v2-panel" ? { hidden: "" } : {},
+    children: [],
+    style: {},
+    dataset: {},
+    classList: { add: function () {}, remove: function () {}, toggle: function () {} },
+    setAttribute: function (name, value) {
+      this.attributes[name] = String(value);
+      if (name === "hidden") this.hidden = true;
+      if (name === "aria-disabled") this.disabled = String(value) === "true";
+    },
+    getAttribute: function (name) { return this.attributes[name]; },
+    hasAttribute: function (name) { return Object.prototype.hasOwnProperty.call(this.attributes, name); },
+    removeAttribute: function (name) {
+      delete this.attributes[name];
+      if (name === "hidden") this.hidden = false;
+    },
+    toggleAttribute: function (name) {
+      if (this.hasAttribute(name)) this.removeAttribute(name);
+      else this.setAttribute(name, "");
+    },
+    addEventListener: function () {},
+    appendChild: function (child) { this.children.push(child); return child; },
+    remove: function () {},
+    focus: function () {},
+    click: function () {},
+    querySelectorAll: function () { return []; },
+  };
+}
+
+function loadDirector(fetchImpl) {
+  const nodes = {};
+  const ids = [
+    "director-v2-panel", "director-v2-toggle", "director-v2-body", "director-v2-status",
+    "director-v2-next-action", "director-v2-guidance", "director-v2-download-help",
+    "director-v2-missing", "director-v2-input", "director-v2-next", "director-v2-back",
+    "director-v2-retry", "director-v2-cancel", "director-v2-start", "director-v2-demo",
+    "director-v2-form", "director-v2-mode", "director-v2-category-list", "director-v2-stages",
+    "director-v2-artifacts", "active-project-label", "director-v2-speak",
+  ];
+  ids.forEach(function (id) { nodes[id] = element(id); });
+  const listeners = {};
+  const store = {};
+  const windowObj = {
+    addEventListener: function (name, fn) {
+      listeners[name] = listeners[name] || [];
+      listeners[name].push(fn);
+    },
+    dispatchEvent: function (event) {
+      (listeners[event.type] || []).forEach(function (fn) { fn(event); });
+      return true;
+    },
+    CustomEvent: function (type, init) {
+      this.type = type;
+      this.detail = init && init.detail;
+    },
+  };
+  const documentObj = {
+    readyState: "complete",
+    getElementById: function (id) { return nodes[id] || null; },
+    querySelectorAll: function () { return []; },
+    querySelector: function () { return null; },
+    addEventListener: function () {},
+    createElement: function (tag) {
+      return Object.assign(element(tag), { tagName: String(tag).toUpperCase() });
+    },
+    body: { appendChild: function () {}, contains: function () { return true; } },
+  };
+  const context = {
+    window: windowObj,
+    document: documentObj,
+    localStorage: {
+      getItem: function (key) { return Object.prototype.hasOwnProperty.call(store, key) ? store[key] : null; },
+      setItem: function (key, value) { store[key] = String(value); },
+      removeItem: function (key) { delete store[key]; },
+    },
+    fetch: fetchImpl,
+    AbortController: function () {
+      this.signal = { aborted: false };
+      this.abort = function () { this.signal.aborted = true; };
+    },
+    URL: { createObjectURL: function () { return "blob:test"; }, revokeObjectURL: function () {} },
+    setTimeout: function (fn) { return 0; },
+    clearTimeout: function () {},
+    console: console,
+  };
+  context.global = context;
+  context.window.window = windowObj;
+  context.window.document = documentObj;
+  context.window.localStorage = context.localStorage;
+  vm.createContext(context);
+  vm.runInContext(js, context);
+  return { context: context, nodes: nodes, listeners: listeners, store: store, window: windowObj };
+}
+
+test("sticky Director panel no longer covers the header", () => {
+  assert.doesNotMatch(css, /position:\s*sticky;\s*bottom:\s*0/);
+  assert.match(css, /min-height:\s*44px/);
+});
+
+test("studio login remounts Director and skips repeat 403 guardrails", () => {
+  assert.match(creative, /AmiCorDirectorV2\.boot/);
+  assert.match(creative, /AmiCorDirectorV2\.teardown/);
+  assert.match(creative, /studioOwnerDenied/);
+  assert.match(creative, /isOwnerDeniedError/);
+  assert.match(creative, /clearBanner/);
+});
+
+test("generation bump drops stale Director responses", async () => {
+  const calls = [];
+  const loaded = loadDirector(async function (url) {
+    calls.push(String(url));
+    return {
+      ok: false,
+      status: 403,
+      json: async function () { return { detail: "stale forbidden" }; },
+    };
+  });
+  const api = loaded.context.window.AmiCorDirectorV2;
+  assert.ok(api);
+  const first = api.bumpGeneration();
+  assert.equal(api.isCurrentGeneration(first), true);
+  const second = api.bumpGeneration();
+  assert.equal(api.isCurrentGeneration(first), false);
+  assert.equal(api.isCurrentGeneration(second), true);
+  loaded.store.amicor_identity = JSON.stringify({ accessToken: "tenant-a" });
+  await api.boot();
+  delete loaded.store.amicor_identity;
+  loaded.window.dispatchEvent(new loaded.window.CustomEvent("amicor:session-invalid", { detail: { reason: "creative_studio_signout" } }));
+  assert.equal(loaded.nodes["director-v2-panel"].hidden, true);
+  assert.match(loaded.nodes["active-project-label"].textContent, /Sign in/i);
+  assert.equal(loaded.store.amicor_nova_creative_director_v2_session, undefined);
+});
