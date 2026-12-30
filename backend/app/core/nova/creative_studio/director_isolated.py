@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import os
 import threading
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
@@ -201,11 +202,26 @@ def isolated_studio_service(paths: IsolatedReviewPaths | None = None) -> Creativ
     return CreativeStudioService(DbCreativeStudioStore(session))
 
 
-def isolated_director() -> Any:
+def close_isolated_studio_service(service: CreativeStudioService | None) -> None:
+    db = getattr(getattr(service, "store", None), "db", None)
+    if db is None:
+        return
+    try:
+        db.close()
+    except Exception:
+        pass
+
+
+@contextmanager
+def isolated_director() -> Iterator[Any]:
     from app.core.nova.creative_studio.director import CreativeDirector
 
     paths = require_isolated_review()
-    return CreativeDirector(studio_service=isolated_studio_service(paths))
+    service = isolated_studio_service(paths)
+    try:
+        yield CreativeDirector(studio_service=service)
+    finally:
+        close_isolated_studio_service(service)
 
 
 def refuse_protected_reference_before_lookup(

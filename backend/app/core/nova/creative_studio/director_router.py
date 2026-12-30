@@ -10,9 +10,9 @@ from pydantic import BaseModel, Field
 
 from app.auth import UserContext, get_current_user_context
 from app.core.nova.router import require_nova_access
-from app.core.nova.creative_studio.director import CreativeDirector, DirectorError, public_status, seed_beginner_demo
+from app.core.nova.creative_studio.director import DirectorError, public_status, seed_beginner_demo
 from app.core.nova.creative_studio.director_enterprise import build_director_enterprise_report
-from app.core.nova.creative_studio.director_isolated import isolated_director
+from app.core.nova.creative_studio.director_isolated import isolated_director, require_isolated_review
 from app.core.nova.creative_studio.director_protect import IsolatedReviewError, ProtectedProjectError
 from app.core.nova.creative_studio.flags import director_v2_enabled
 
@@ -71,10 +71,29 @@ def _require_enabled_flag() -> None:
         )
 
 
-def _director() -> CreativeDirector:
-    """Isolated review Director only. Never the shared Studio service or hosted DB session."""
+def _map_director_error(exc: IsolatedReviewError | ProtectedProjectError | DirectorError) -> None:
+    if isinstance(exc, IsolatedReviewError):
+        _raise(exc)
+        raise
+    if isinstance(exc, ProtectedProjectError):
+        raise HTTPException(status_code=403, detail={"code": exc.code, "message": exc.message}) from exc
+    _raise(exc)
+    raise
+
+
+def _with_director(callback):
+    """Open one isolated Director for the request and always close its SQLite session."""
     try:
-        return isolated_director()
+        with isolated_director() as director:
+            return callback(director)
+    except (IsolatedReviewError, ProtectedProjectError, DirectorError) as exc:
+        _map_director_error(exc)
+        raise
+
+
+def _require_isolated_review() -> None:
+    try:
+        require_isolated_review()
     except IsolatedReviewError as exc:
         _raise(exc)
         raise
@@ -101,14 +120,7 @@ def director_onboarding(
 ) -> dict[str, Any]:
     _require_principal(user)
     _require_enabled_flag()
-    try:
-        demo = seed_beginner_demo(_director(), user.user_id)
-    except IsolatedReviewError as exc:
-        _raise(exc)
-        raise
-    except DirectorError as exc:
-        _raise(exc)
-        raise
+    demo = _with_director(lambda director: seed_beginner_demo(director, user.user_id))
     return {
         "demo": demo,
         "billing": False,
@@ -124,22 +136,15 @@ def create_director_session(
 ) -> dict[str, Any]:
     _require_principal(user)
     _require_enabled_flag()
-    try:
-        return _director().create_session(
+    return _with_director(
+        lambda director: director.create_session(
             user.user_id,
             prompt=payload.prompt,
             category=payload.category,
             mode=payload.mode,
             tenant_id=user.organization_id,
         )
-    except IsolatedReviewError as exc:
-        _raise(exc)
-        raise
-    except (DirectorError, ProtectedProjectError) as exc:
-        if isinstance(exc, ProtectedProjectError):
-            raise HTTPException(status_code=403, detail={"code": exc.code, "message": exc.message}) from exc
-        _raise(exc)
-        raise
+    )
 
 
 @router.get("/sessions")
@@ -148,14 +153,7 @@ def list_director_sessions(
 ) -> dict[str, Any]:
     _require_principal(user)
     _require_enabled_flag()
-    try:
-        return {"sessions": _director().list_sessions(user.user_id)}
-    except IsolatedReviewError as exc:
-        _raise(exc)
-        raise
-    except DirectorError as exc:
-        _raise(exc)
-        raise
+    return {"sessions": _with_director(lambda director: director.list_sessions(user.user_id))}
 
 
 @router.get("/sessions/{session_id}")
@@ -165,14 +163,7 @@ def get_director_session(
 ) -> dict[str, Any]:
     _require_principal(user)
     _require_enabled_flag()
-    try:
-        return _director().get_session(user.user_id, session_id)
-    except IsolatedReviewError as exc:
-        _raise(exc)
-        raise
-    except DirectorError as exc:
-        _raise(exc)
-        raise
+    return _with_director(lambda director: director.get_session(user.user_id, session_id))
 
 
 @router.post("/sessions/{session_id}/mode")
@@ -183,14 +174,7 @@ def set_director_mode(
 ) -> dict[str, Any]:
     _require_principal(user)
     _require_enabled_flag()
-    try:
-        return _director().set_mode(user.user_id, session_id, payload.mode)
-    except IsolatedReviewError as exc:
-        _raise(exc)
-        raise
-    except DirectorError as exc:
-        _raise(exc)
-        raise
+    return _with_director(lambda director: director.set_mode(user.user_id, session_id, payload.mode))
 
 
 @router.post("/sessions/{session_id}/message")
@@ -201,16 +185,7 @@ def director_message(
 ) -> dict[str, Any]:
     _require_principal(user)
     _require_enabled_flag()
-    try:
-        return _director().message(user.user_id, session_id, payload.text)
-    except IsolatedReviewError as exc:
-        _raise(exc)
-        raise
-    except (DirectorError, ProtectedProjectError) as exc:
-        if isinstance(exc, ProtectedProjectError):
-            raise HTTPException(status_code=403, detail={"code": exc.code, "message": exc.message}) from exc
-        _raise(exc)
-        raise
+    return _with_director(lambda director: director.message(user.user_id, session_id, payload.text))
 
 
 @router.post("/sessions/{session_id}/actions/{action}")
@@ -222,8 +197,8 @@ def director_action(
 ) -> dict[str, Any]:
     _require_principal(user)
     _require_enabled_flag()
-    try:
-        return _director().apply_action(
+    return _with_director(
+        lambda director: director.apply_action(
             user.user_id,
             session_id,
             action,
@@ -231,14 +206,7 @@ def director_action(
             approval_id=payload.approval_id,
             request_id=payload.request_id,
         )
-    except IsolatedReviewError as exc:
-        _raise(exc)
-        raise
-    except (DirectorError, ProtectedProjectError) as exc:
-        if isinstance(exc, ProtectedProjectError):
-            raise HTTPException(status_code=403, detail={"code": exc.code, "message": exc.message}) from exc
-        _raise(exc)
-        raise
+    )
 
 
 @router.get("/sessions/{session_id}/artifacts/{artifact_name}")
@@ -249,14 +217,7 @@ def download_director_artifact(
 ) -> FileResponse:
     _require_principal(user)
     _require_enabled_flag()
-    try:
-        path = _director().artifact_file(user.user_id, session_id, artifact_name)
-    except IsolatedReviewError as exc:
-        _raise(exc)
-        raise
-    except DirectorError as exc:
-        _raise(exc)
-        raise
+    path = _with_director(lambda director: director.artifact_file(user.user_id, session_id, artifact_name))
     media = {
         ".mp4": "video/mp4",
         ".wav": "audio/wav",
@@ -279,20 +240,15 @@ def director_approve(
 ) -> dict[str, Any]:
     _require_principal(user)
     _require_enabled_flag()
-    try:
-        return _director().approve(
+    return _with_director(
+        lambda director: director.approve(
             user.user_id,
             session_id,
             action=payload.action,
             plan_version=payload.plan_version,
             effect=payload.effect,
         )
-    except IsolatedReviewError as exc:
-        _raise(exc)
-        raise
-    except DirectorError as exc:
-        _raise(exc)
-        raise
+    )
 
 
 @router.get("/enterprise-report")
@@ -301,6 +257,7 @@ def director_enterprise_report(
 ) -> dict[str, Any]:
     _require_principal(user)
     _require_enabled_flag()
+    _require_isolated_review()
     return build_director_enterprise_report(
         user.user_id,
         organization_id=user.organization_id,

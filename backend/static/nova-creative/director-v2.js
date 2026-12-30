@@ -102,7 +102,51 @@
       });
     }
     var next = $("director-v2-next");
-    if (next) next.textContent = session.next_action === "download" ? "Export is ready" : "Do the next step";
+    if (next) next.textContent = session.next_action === "download" ? "Download private file" : "Do the next step";
+    renderArtifacts(session);
+  }
+
+  function renderArtifacts(session) {
+    var list = $("director-v2-artifacts");
+    if (!list) return;
+    list.textContent = "";
+    var rows = (session && session.artifacts) || [];
+    rows.forEach(function (row) {
+      var name = row && row.name;
+      if (!name) return;
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "director-v2-artifact";
+      button.textContent = "Download " + name;
+      button.setAttribute("data-artifact", name);
+      button.addEventListener("click", function () {
+        downloadArtifact(name).catch(function (err) {
+          setStatus(err.message, false);
+        });
+      });
+      list.appendChild(button);
+    });
+  }
+
+  async function downloadArtifact(name) {
+    var headers = {};
+    if (token()) headers.Authorization = "Bearer " + token();
+    var res = await fetch(
+      "/api/nova/creative/director/v2/sessions/" + encodeURIComponent(sessionId) + "/artifacts/" + encodeURIComponent(name),
+      { headers: headers }
+    );
+    if (!res.ok) {
+      throw new Error("Private download failed. (" + res.status + ")");
+    }
+    var blob = await res.blob();
+    var url = URL.createObjectURL(blob);
+    var link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   }
 
   async function chooseCategory(category) {
@@ -175,7 +219,21 @@
       setStatus("Pick one of the eight production types first.", false);
       return;
     }
-    if (action === "download" || action === "resume_or_export") action = "export_deliverable";
+    if (action === "download") {
+      var first = ((state && state.artifacts) || []).find(function (row) { return row && row.name; });
+      if (!first) {
+        setStatus("No private file is ready to download yet.", false);
+        return;
+      }
+      try {
+        await downloadArtifact(first.name);
+        setStatus("Private download started. Nothing was published.", true);
+      } catch (err) {
+        setStatus(err.message, false);
+      }
+      return;
+    }
+    if (action === "resume_or_export") action = "export_deliverable";
     if (action === "resume") action = "poll_status";
     try {
       var approvalId = null;

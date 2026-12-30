@@ -660,6 +660,12 @@ body {background:var(--bg); font-family: "Segoe UI", system-ui, sans-serif;}
   margin: 0.5rem 0;
   font-size: 0.95rem;
 }
+.director-v2-artifacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 0;
+}
 .director-v2-form textarea:focus,
 .director-v2-panel button:focus-visible,
 .director-v2-panel select:focus-visible {

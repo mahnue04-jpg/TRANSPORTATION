@@ -408,7 +408,16 @@ def encode_motion_video(
             proc.stdin.close()
             proc.wait(timeout=max(90, int(duration * 4) + 90))
         except Exception:
+            try:
+                if proc.stdin:
+                    proc.stdin.close()
+            except Exception:
+                pass
             proc.kill()
+            try:
+                proc.wait(timeout=5)
+            except Exception:
+                pass
             raise
     if proc.returncode != 0 or not output.is_file():
         detail = log_path.read_text(encoding="utf-8", errors="replace")[-800:] if log_path.is_file() else ""

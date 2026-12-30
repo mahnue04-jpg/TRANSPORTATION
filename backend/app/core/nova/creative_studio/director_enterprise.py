@@ -14,6 +14,7 @@ from app.core.nova.creative_studio.creative_ops_report import (
     get_creative_ops_report,
 )
 from app.core.nova.creative_studio.director import IsolatedDirectorStore
+from app.core.nova.creative_studio.director_protect import is_protected_project, text_mentions_protected
 from app.core.nova.creative_studio.flags import RELEASE_STOP_ACTIVE, director_v2_enabled
 
 PLANNING_CATALOG = (
@@ -68,7 +69,16 @@ def build_director_enterprise_report(
     live_round_trip: bool = False,
 ) -> dict[str, Any]:
     store = IsolatedDirectorStore()
-    sessions = store.list(owner_id)
+    sessions = []
+    for row in store.list(owner_id):
+        if is_protected_project(
+            project_id=row.get("studio_project_id"),
+            title=row.get("title"),
+            metadata=row.get("metadata") if isinstance(row.get("metadata"), dict) else None,
+            extra_text=row.get("prompt"),
+        ) or text_mentions_protected(row.get("title"), row.get("prompt")):
+            continue
+        sessions.append(row)
     compact = [
         {
             "session_id": row.get("id"),

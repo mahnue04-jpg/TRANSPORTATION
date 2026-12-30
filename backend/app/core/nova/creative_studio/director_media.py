@@ -451,10 +451,14 @@ def _mix_pcm_fallback(speech: Path, score: Path, output: Path) -> Path:
         channels, width, rate = handle.getnchannels(), handle.getsampwidth(), handle.getframerate()
         music = handle.readframes(handle.getnframes())
     with wave.open(str(speech), "rb") as handle:
-        voices = handle.readframes(handle.getnframes())
-        if handle.getsampwidth() != width:
+        if (
+            handle.getsampwidth() != width
+            or handle.getnchannels() != channels
+            or handle.getframerate() != rate
+        ):
             shutil.copyfile(score, output)
             return output
+        voices = handle.readframes(handle.getnframes())
     if width != 2:
         shutil.copyfile(score, output)
         return output

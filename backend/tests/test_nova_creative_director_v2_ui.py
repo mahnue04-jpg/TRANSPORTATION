@@ -53,6 +53,10 @@ def test_director_panel_is_present_but_hidden_by_default():
     assert "director-v2.js" in HTML
     assert "CREATIVE_DIRECTOR_V2" not in CREATIVE_JS  # existing creative.js not rewritten as the director
     assert "/api/nova/creative/director/v2/status" in JS
+    assert 'id="director-v2-artifacts"' in HTML
+    assert "/artifacts/" in JS
+    assert "downloadArtifact" in JS
+    assert 'action === "download" || action === "resume_or_export"' not in JS
     assert "Not live model intelligence" in HTML
     assert "Live AI BLOCKED" in HTML
 

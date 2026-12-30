@@ -279,6 +279,49 @@ def test_plan_duration_is_capped_for_non_movie():
     assert movie_plan["plan"]["duration_seconds"] == 1800
 
 
+def test_create_project_refuses_protected_fixture_alias():
+    studio = CreativeStudioService(CreativeStudioStore())
+    director = CreativeDirector(studio_service=studio)
+    session = director.create_session(
+        "owner-a",
+        prompt="Harbor Lamp Co vertical video",
+        category="social_media_video",
+    )
+    with pytest.raises(DirectorError) as exc:
+        director.apply_action(
+            "owner-a",
+            session["id"],
+            "create_project",
+            {"title": "Harbor owl lantern"},
+        )
+    assert exc.value.http_status == 403
+    assert studio.list_projects("owner-a") == []
+
+
+def test_pcm_fallback_refuses_channel_or_rate_mismatch(tmp_path: Path):
+    import wave
+
+    from app.core.nova.creative_studio.director_media import _mix_pcm_fallback
+
+    def write_wav(path: Path, *, channels: int, rate: int, frames: int = 16) -> None:
+        with wave.open(str(path), "wb") as handle:
+            handle.setnchannels(channels)
+            handle.setsampwidth(2)
+            handle.setframerate(rate)
+            handle.writeframes(b"\x00\x10" * frames * channels)
+
+    score = tmp_path / "score.wav"
+    speech = tmp_path / "speech.wav"
+    output = tmp_path / "mix.wav"
+    write_wav(score, channels=1, rate=24000)
+    write_wav(speech, channels=2, rate=24000)
+    result = _mix_pcm_fallback(speech, score, output)
+    assert result == output
+    with wave.open(str(output), "rb") as handle:
+        assert handle.getnchannels() == 1
+        assert handle.getframerate() == 24000
+
+
 def test_protected_project_id_is_refused_before_studio_lookup(monkeypatch):
     monkeypatch.setenv("NOVA_CREATIVE_PROTECTED_PROJECT_IDS", "cproj_forest_hold")
 

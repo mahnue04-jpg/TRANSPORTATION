@@ -583,7 +583,10 @@ class CreativeDirector:
         row = self.store.get(owner_id, session_id)
         if row is None:
             raise DirectorError("NOT_FOUND", "Director session not found", http_status=404)
-        self._guard_session(row)
+        try:
+            self._guard_session(row)
+        except ProtectedProjectError as exc:
+            raise DirectorError(exc.code, exc.message, http_status=403) from exc
         return row
 
     def _guard_session(self, session: dict[str, Any], *, operation: str = "director_session") -> None:
@@ -666,7 +669,14 @@ class CreativeDirector:
 
     def list_sessions(self, owner_id: str) -> list[dict[str, Any]]:
         self.require_enabled()
-        return [self.present(row, compact=True) for row in self.store.list(owner_id)]
+        rows = []
+        for row in self.store.list(owner_id):
+            try:
+                self._guard_session(row)
+            except ProtectedProjectError:
+                continue
+            rows.append(self.present(row, compact=True))
+        return rows
 
     def get_session(self, owner_id: str, session_id: str) -> dict[str, Any]:
         self.require_enabled()
@@ -997,6 +1007,7 @@ class CreativeDirector:
             metadata=session.get("metadata") if isinstance(session.get("metadata"), dict) else None,
             operation="create_project",
         )
+        assert_fixture_is_original(title, session.get("prompt"))
         if client_id and client_id != str(existing_id or ""):
             raise DirectorError(
                 "ISOLATED_PROJECT_REQUIRED",
