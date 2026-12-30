@@ -362,6 +362,48 @@ def write_fictional_product_still(path: Path, *, kind: str, title: str) -> Path:
     return path
 
 
+def write_fictional_footage(path: Path, *, still: Path, seconds: float = 1.2) -> Path:
+    """Loop an original still into a short isolated MP4. Not Magical Forest footage."""
+    from app.core.nova.creative_studio.director_media import DirectorMediaError, _ffmpeg
+
+    assert_fixture_is_original(path.name, still.name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    ffmpeg = _ffmpeg()
+    result = subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            "-loop",
+            "1",
+            "-i",
+            str(still),
+            "-t",
+            f"{float(seconds):.3f}",
+            "-r",
+            "12",
+            "-vf",
+            "scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-g",
+            "12",
+            "-keyint_min",
+            "12",
+            "-an",
+            str(path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    if result.returncode != 0 or not path.is_file():
+        raise DirectorMediaError("ENCODE_FAILED", (result.stderr or "ffmpeg still-to-footage failed")[-400:])
+    return path
+
+
 def compose_imported_poster(
     output: Path,
     *,
@@ -428,19 +470,24 @@ def encode_imported_footage(
 ) -> dict[str, Any]:
     from app.core.nova.creative_studio.director_media import _ffmpeg
 
+    duration = float(seconds)
+    if duration <= 0:
+        raise DirectorMediaError("DURATION_INVALID", "Imported footage duration must be positive.")
+    clock = f"{duration:.3f}"
     output.parent.mkdir(parents=True, exist_ok=True)
     ffmpeg = _ffmpeg()
-    cmd = [ffmpeg, "-y", "-stream_loop", "-1", "-i", str(footage)]
+    cmd = [ffmpeg, "-y", "-stream_loop", "-1", "-t", clock, "-i", str(footage)]
     if audio_path is not None:
-        cmd.extend(["-i", str(audio_path)])
+        cmd.extend(["-t", clock, "-i", str(audio_path)])
     vf = (
         f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
-        f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,fps=12,format=yuv420p"
+        f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,fps=12,format=yuv420p,"
+        f"trim=duration={clock},setpts=PTS-STARTPTS"
     )
     cmd.extend(
         [
             "-t",
-            f"{float(seconds):.3f}",
+            clock,
             "-vf",
             vf,
             "-map",
@@ -453,12 +500,18 @@ def encode_imported_footage(
             "23",
             "-pix_fmt",
             "yuv420p",
+            "-g",
+            "12",
+            "-keyint_min",
+            "12",
             "-movflags",
             "+faststart",
         ]
     )
     if audio_path is not None:
-        cmd.extend(["-map", "1:a:0", "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "128k"])
+        cmd.extend(
+            ["-map", "1:a:0", "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "128k", "-shortest"]
+        )
     else:
         cmd.extend(["-an"])
     cmd.append(str(output))

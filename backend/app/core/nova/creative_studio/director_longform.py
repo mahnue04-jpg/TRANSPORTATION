@@ -233,7 +233,8 @@ def render_or_resume_longform(
             return {"ok": True, "resumed": True, "manifest": manifest, "output": joined_row}
         joined_path = work / "longform-joined-resume.mp4"
     parts = [Path(row["path"]) for row in chapters_out]
-    joiner = repair_chapter_open_seams if len(parts) > 1 else concat_videos
+    imported_join = imported_footage is not None or quality_class == "user_imported"
+    joiner = repair_chapter_open_seams if len(parts) > 1 and not imported_join else concat_videos
     joined = joiner(parts, joined_path, work=work / "join", replace=True)
     duration = float(joined.get("duration_seconds") or 0.0)
     if abs(duration - float(total_seconds)) > 2.0:
@@ -251,7 +252,13 @@ def render_or_resume_longform(
         "probe": joined,
         "plan_key": plan_key,
         "seam_repair": SEAM_REPAIR_VERSION,
-        "render_mode": "segmented_puppet_keyframe_chapters",
+        "render_mode": (
+            "imported_footage_composite"
+            if imported_footage is not None
+            else "imported_still_composite"
+            if quality_class == "user_imported"
+            else "segmented_puppet_keyframe_chapters"
+        ),
         "genuine_photoreal_motion": False,
         "lip_sync": False,
     }

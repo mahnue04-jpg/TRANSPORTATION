@@ -279,6 +279,24 @@ def _artifact(kind: str, path: Path, extra: dict[str, Any] | None = None) -> dic
     return row
 
 
+def _imported_audio_seconds(session: dict[str, Any], fallback: float) -> float:
+    """Imported soundtrack/narration duration controls music and score exports."""
+    from app.core.nova.creative_studio.director_library import imported_bundle
+    from app.core.nova.creative_studio.director_media import probe_media
+
+    bundle = imported_bundle(session)
+    audio = bundle.get("soundtrack") or bundle.get("narration")
+    if audio is None or not audio.is_file():
+        return float(fallback)
+    try:
+        probed = float(probe_media(audio).get("duration_seconds") or 0.0)
+    except Exception:  # noqa: BLE001 — unreadable import falls back to the plan length
+        return float(fallback)
+    if probed < 0.4:
+        return float(fallback)
+    return probed
+
+
 def _clip_imported_kwargs(session: dict[str, Any]) -> dict[str, Any]:
     from app.core.nova.creative_studio.director_library import imported_bundle, imported_quality_class
 
@@ -479,7 +497,7 @@ def _render_story(work: Path, session: dict[str, Any]) -> dict[str, Any]:
 def _render_music_video(work: Path, session: dict[str, Any]) -> dict[str, Any]:
     fx = _session_fixture("music_video", session)
     video = work / "A04-copper-rail-trio.mp4"
-    seconds = _test_seconds(fx["seconds"])
+    seconds = _test_seconds(_imported_audio_seconds(session, fx["seconds"]))
     captions = _timed_captions(fx["captions"], seconds)
     probe = assemble_talking_clip(
         work=work / "encode",
@@ -533,8 +551,8 @@ def _render_music_video(work: Path, session: dict[str, Any]) -> dict[str, Any]:
 def _render_soundtrack(work: Path, session: dict[str, Any]) -> dict[str, Any]:
     fx = _session_fixture("original_soundtrack", session)
     audio = work / "A05-copper-rail-platform.wav"
-    seconds = _test_seconds(fx["seconds"])
     imported = _clip_imported_kwargs(session)
+    seconds = _test_seconds(_imported_audio_seconds(session, fx["seconds"]))
     if imported.get("imported_audio"):
         from app.core.nova.creative_studio.director_media import fit_wav_duration
 

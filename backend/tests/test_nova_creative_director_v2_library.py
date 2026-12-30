@@ -9,7 +9,11 @@ from PIL import Image
 
 from app.core.nova.creative_studio.director import CreativeDirector, DirectorError
 from app.core.nova.creative_studio.director_acceptance import render_category_preview
-from app.core.nova.creative_studio.director_library import write_fictional_product_still
+from app.core.nova.creative_studio.director_library import (
+    encode_imported_footage,
+    write_fictional_footage,
+    write_fictional_product_still,
+)
 from app.core.nova.creative_studio.store import reset_store_for_tests
 
 
@@ -315,6 +319,92 @@ def test_clip_kwargs_do_not_skip_speech_for_commercial(monkeypatch, tmp_path: Pa
     assert kwargs["imported_narration"] == voice
     music = director_acceptance._clip_imported_kwargs({"category": "music_video"})
     assert music["skip_speech"] is True
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required for imported track duration")
+def test_imported_track_controls_music_and_score_duration(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    from app.core.nova.creative_studio.director_media import probe_media, write_score_wav
+
+    monkeypatch.delenv("NOVA_CREATIVE_DIRECTOR_ACCEPTANCE_SECONDS", raising=False)
+    director = CreativeDirector()
+    session, _approved = _ready(director, category="music_video", title="Copper Rail Trio — Last Platform Waltz")
+    wav = tmp_path / "copper-rail-original.wav"
+    write_score_wav(wav, seconds=3.0, mood="bright", genre="hiphop")
+    director.ingest_library(
+        "owner-a",
+        session["id"],
+        data=wav.read_bytes(),
+        filename="copper-rail-original.wav",
+        role="soundtrack",
+        authorized=True,
+    )
+    raw = director.store.get("owner-a", session["id"])
+    assert raw is not None
+    result = render_category_preview(raw, tmp_path / "music-duration")
+    videos = [Path(row["path"]) for row in result["artifacts"] if row.get("kind") == "video"]
+    assert videos
+    duration = float(probe_media(videos[0]).get("duration_seconds") or 0)
+    assert 2.6 <= duration <= 3.4
+
+    score_session, _approved = _ready(director, category="original_soundtrack", title="Copper Rail Trio — platform score")
+    director.ingest_library(
+        "owner-a",
+        score_session["id"],
+        data=wav.read_bytes(),
+        filename="copper-rail-original.wav",
+        role="soundtrack",
+        authorized=True,
+    )
+    score_raw = director.store.get("owner-a", score_session["id"])
+    assert score_raw is not None
+    scored = render_category_preview(score_raw, tmp_path / "score-duration")
+    waves = [Path(row["path"]) for row in scored["artifacts"] if row.get("kind") == "audio"]
+    assert waves
+    score_dur = float(probe_media(waves[0]).get("duration_seconds") or 0)
+    assert 2.6 <= score_dur <= 3.4
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required for imported footage duration")
+def test_imported_footage_encode_and_six_chapter_join_honor_plan(tmp_path: Path):
+    from app.core.nova.creative_studio.director_longform import render_or_resume_longform
+    from app.core.nova.creative_studio.director_media import probe_media, write_score_wav
+
+    still = tmp_path / "lantern-map.png"
+    write_fictional_product_still(still, kind="lamp", title="Lantern Cartographers")
+    footage = tmp_path / "lantern-walk.mp4"
+    write_fictional_footage(footage, still=still, seconds=1.2)
+    bed = tmp_path / "bed.wav"
+    write_score_wav(bed, seconds=2.0, mood="warm", genre="cinematic")
+    encoded = encode_imported_footage(
+        footage=footage,
+        audio_path=bed,
+        output=tmp_path / "chapter.mp4",
+        seconds=2.0,
+        width=640,
+        height=360,
+    )
+    assert abs(float(encoded.get("duration_seconds") or 0) - 2.0) <= 0.35
+    assert encoded.get("video")
+    assert encoded.get("audio")
+
+    joined = render_or_resume_longform(
+        tmp_path / "movie",
+        title="The Lantern Cartographers",
+        total_seconds=12.0,
+        chapter_count=6,
+        width=640,
+        height=360,
+        imported_still=still,
+        imported_footage=footage,
+        quality_class="user_imported",
+    )
+    duration = float(joined["output"]["duration_seconds"] or 0)
+    assert abs(duration - 12.0) <= 2.0
+    probe = probe_media(Path(joined["output"]["path"]))
+    assert probe.get("video")
+    assert probe.get("audio")
+    assert joined["manifest"]["status"] == "joined"
+    assert len(joined["manifest"]["chapters"]) == 6
 
 
 def test_import_after_review_does_not_rewind_stage(tmp_path: Path):
