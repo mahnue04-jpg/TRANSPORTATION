@@ -523,14 +523,8 @@
   async function runAction(action, payload) {
     var generation = requestGeneration;
     payload = payload || {};
-    if (
-      action === "export_deliverable" &&
-      pendingFullLength &&
-      lastState &&
-      lastState.category === "movie" &&
-      payload.full_length !== true
-    ) {
-      payload = Object.assign({}, payload, { full_length: true });
+    if (action === "cancel" || action === "pause" || action === "back") {
+      pendingFullLength = false;
     }
     await ensureSession(generation);
     if (!isCurrent(generation) || !sessionId) return;
@@ -549,16 +543,23 @@
       if (approved && approved.__stale) return;
       approvalId = approved && approved.approval && approved.approval.id;
     }
-    var presented = await api("/api/nova/creative/director/v2/sessions/" + encodeURIComponent(sessionId) + "/actions/" + encodeURIComponent(action), {
-      method: "POST",
-      body: { payload: payload || {}, approval_id: approvalId },
-      generation: generation,
-    });
-    if (presented && presented.__stale) return;
-    applyState(presented);
-    if (action === "export_deliverable" && payload.full_length === true) {
-      pendingFullLength = false;
+    var presented;
+    try {
+      presented = await api("/api/nova/creative/director/v2/sessions/" + encodeURIComponent(sessionId) + "/actions/" + encodeURIComponent(action), {
+        method: "POST",
+        body: { payload: payload || {}, approval_id: approvalId },
+        generation: generation,
+      });
+    } catch (err) {
+      if (action === "export_deliverable") pendingFullLength = false;
+      throw err;
     }
+    if (presented && presented.__stale) {
+      if (action === "export_deliverable") pendingFullLength = false;
+      return;
+    }
+    applyState(presented);
+    if (action === "export_deliverable") pendingFullLength = false;
     if (
       presented &&
       presented.stage === "rendering" &&

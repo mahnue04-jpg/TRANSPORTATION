@@ -132,3 +132,50 @@ def test_music_video_beats_measure_fitted_pcm(tmp_path: Path, monkeypatch: pytes
     with wave.open(str(measured[0]), "rb") as handle:
         assert handle.getsampwidth() == 2
     assert encoded.get("beat_cuts") is True
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required")
+def test_music_video_beats_follow_score_not_narration_mix(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    import wave
+
+    from app.core.nova.creative_studio.director_library import write_fictional_product_still
+    from app.core.nova.creative_studio.director_media import write_score_wav
+    from app.core.nova.creative_studio.director_motion import local_beat_times
+
+    still = tmp_path / "platform.png"
+    write_fictional_product_still(still, kind="lamp", title="Copper Rail Trio")
+    score = tmp_path / "score.wav"
+    write_score_wav(score, seconds=2.0, mood="warm", genre="cinematic")
+    narration = tmp_path / "narration.wav"
+    write_score_wav(narration, seconds=2.0, mood="bright", genre="cinematic")
+    measured: list[Path] = []
+    original = local_beat_times
+
+    def capture(wav, seconds, **kwargs):
+        measured.append(Path(wav))
+        return original(wav, seconds, **kwargs)
+
+    monkeypatch.setattr("app.core.nova.creative_studio.director_motion.local_beat_times", capture)
+    output = tmp_path / "music.mp4"
+    encoded = assemble_talking_clip(
+        work=tmp_path / "encode",
+        output=output,
+        seconds=2.0,
+        width=320,
+        height=180,
+        palette=((24, 48, 72), (196, 140, 64)),
+        title="Copper Rail Trio",
+        characters=[],
+        captions=[(0.0, 2.0, "Last platform waltz")],
+        dialogue=[],
+        skip_speech=True,
+        imported_still=still,
+        imported_audio=score,
+        imported_narration=narration,
+        fps=8,
+    )
+    assert measured
+    assert measured[0].name == "beat-score.wav"
+    with wave.open(str(measured[0]), "rb") as handle:
+        assert handle.getsampwidth() == 2
+    assert encoded.get("beat_cuts") is True
