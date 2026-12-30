@@ -158,6 +158,21 @@ def test_scene_revision_preserves_unrelated_scenes():
     assert scenes[2]["heading"] == "Scene 3"
 
 
+def test_scene_revision_blocks_unsafe_text():
+    director = CreativeDirector()
+    session = director.create_session("owner-a", category="childrens_story", prompt="Pip and the Paper Moon")
+    with pytest.raises(DirectorError) as exc:
+        director.apply_action(
+            "owner-a",
+            session["id"],
+            "revise_scene",
+            {"index": 1, "heading": "Guaranteed returns on this fictional kettle"},
+        )
+    assert exc.value.code == "SAFETY_BLOCK"
+    raw = director.store.get("owner-a", session["id"])
+    assert raw["plan"]["scenes"][0]["heading"] == "Scene 1"
+
+
 def test_tenant_isolation_on_sessions_and_audit():
     director = CreativeDirector()
     first = director.create_session("tenant-a", prompt="Harbor Lamp social video", category="social_media_video")

@@ -1518,14 +1518,24 @@ class CreativeDirector:
         target = next((row for row in scenes if int(row.get("index") or 0) == index), None)
         if target is None:
             raise DirectorError("NOT_FOUND", "That scene is not on this plan", http_status=404)
+        heading = str(payload["heading"]).strip()[:120] if payload.get("heading") else None
+        description = str(payload["description"]).strip()[:1000] if payload.get("description") else None
+        dialogue = str(payload["dialogue"]).strip()[:600] if payload.get("dialogue") is not None else None
+        assert_fixture_is_original(heading, description, dialogue)
+        safety = screen_creative_text(
+            heading if heading is not None else target.get("heading"),
+            description if description is not None else target.get("description"),
+            dialogue if dialogue is not None else target.get("dialogue"),
+        )
+        if safety["decision"] == BLOCK:
+            raise DirectorError("SAFETY_BLOCK", safety["message"], http_status=422)
         before = deepcopy(target)
-        if payload.get("heading"):
-            target["heading"] = str(payload["heading"]).strip()[:120]
-        if payload.get("description"):
-            target["description"] = str(payload["description"]).strip()[:1000]
-        if payload.get("dialogue") is not None:
-            target["dialogue"] = str(payload["dialogue"]).strip()[:600]
-        assert_fixture_is_original(target.get("heading"), target.get("description"), target.get("dialogue"))
+        if heading:
+            target["heading"] = heading
+        if description:
+            target["description"] = description
+        if dialogue is not None:
+            target["dialogue"] = dialogue
         plan["scenes"] = scenes
         session["plan"] = plan
         session["plan_version"] = int(session.get("plan_version") or 1) + 1

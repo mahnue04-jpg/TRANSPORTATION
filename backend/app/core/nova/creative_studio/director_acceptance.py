@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -16,6 +15,7 @@ from typing import Any
 from app.core.nova.creative_studio.director import plan_duration_cap
 from app.core.nova.creative_studio.director_longform import render_or_resume_longform
 from app.core.nova.creative_studio.director_media import (
+    _ffmpeg,
     burn_caption,
     draw_original_scene,
     probe_media,
@@ -567,7 +567,8 @@ def _render_music_video(work: Path, session: dict[str, Any]) -> dict[str, Any]:
         "artifacts": [_artifact("video", video, probe), _artifact("rights", rights)],
         "quality": {
             "genuine_photoreal_motion": False,
-            "original_music": True,
+            "original_music": not bool(imported.get("imported_audio")),
+            "imported_original_audio": bool(imported.get("imported_audio")),
             "render_mode": probe.get("render_mode") or "illustrated_puppet_keyframes",
             "quality_class": probe.get("quality_class") or "draft_placeholder",
             "motion_probe": motion_probe_frames(video, [0.2, max(0.6, seconds / 2), max(0.8, seconds - 0.12)], work / "frames"),
@@ -599,7 +600,7 @@ def _render_soundtrack(work: Path, session: dict[str, Any]) -> dict[str, Any]:
     mp3 = work / "A05-copper-rail-platform.mp3"
     fade_out_start = max(0.2, float(seconds) - 0.55)
     fade_cmd = [
-        shutil.which("ffmpeg") or "ffmpeg",
+        _ffmpeg(),
         "-y",
         "-i",
         str(audio),
@@ -614,7 +615,7 @@ def _render_soundtrack(work: Path, session: dict[str, Any]) -> dict[str, Any]:
         faded.replace(audio)
         info["fade"] = True
     mp3_cmd = [
-        shutil.which("ffmpeg") or "ffmpeg",
+        _ffmpeg(),
         "-y",
         "-i",
         str(audio),

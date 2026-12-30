@@ -551,6 +551,7 @@ def draw_imported_frame(
     cta_font, cta_lines = _fit(cta, max(12, min(20, height // 28)), 11, 2) if cta else (load_font(12), [])
     title_h = text_line_step(draw, title_font, minimum=max(18, height // 28))
     cap_h = text_line_step(draw, cap_font, minimum=max(18, height // 30))
+    cta_h = text_line_step(draw, cta_font, minimum=max(18, height // 30))
     bar_h = 10 + len(title_lines) * title_h + 10
     bar_h = max(bar_h, 56)
     draw.rectangle((0, 0, width, bar_h), fill=(16, 14, 12))
@@ -558,7 +559,7 @@ def draw_imported_frame(
     for line in title_lines:
         draw.text((margin, y), line, fill=(250, 248, 242), font=title_font)
         y += title_h
-    footer_h = 10 + (len(cap_lines) + len(cta_lines)) * cap_h + 8
+    footer_h = 10 + len(cap_lines) * cap_h + len(cta_lines) * cta_h + 8
     cap_top = max(bar_h + 8, height - footer_h)
     draw.rectangle((0, cap_top, width, height), fill=(16, 14, 12))
     y = cap_top + 6
@@ -567,7 +568,7 @@ def draw_imported_frame(
         y += cap_h
     for line in cta_lines:
         draw.text((margin, y), line, fill=(244, 213, 141), font=cta_font)
-        y += cap_h
+        y += cta_h
     return canvas
 
 

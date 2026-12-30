@@ -107,6 +107,8 @@ def test_director_panel_is_present_but_hidden_by_default():
     assert "assign_media" in JS
     assert "revise_scene" in JS
     assert "Edit this scene" in JS
+    assert "Type a scene heading" in JS
+    assert "payload.dialogue = draft.slice" not in JS
 
 
 def test_director_js_does_not_call_paid_providers():

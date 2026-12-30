@@ -674,14 +674,22 @@
     }
     if (action === "revise_scene") {
       var draft = ($("director-v2-input") && $("director-v2-input").value || "").trim();
-      payload.index = 1;
-      if (draft) {
-        payload.heading = draft.slice(0, 120);
-        payload.dialogue = draft.slice(0, 600);
-      } else {
-        payload.heading = (lastState && lastState.title) || "Revised scene";
-        payload.description = "Customer scene edit. Unrelated scenes stay as they are.";
+      if (!draft) {
+        setStatus("Type a scene heading, or scene 2: heading, then Edit this scene.");
+        return Promise.resolve();
       }
+      var index = 1;
+      var body = draft;
+      var tagged = draft.match(/^(?:scene\s*)?(\d+)\s*[:.\-]\s*(.+)$/i);
+      if (tagged) {
+        index = parseInt(tagged[1], 10) || 1;
+        body = tagged[2];
+      }
+      var lines = body.split(/\n/);
+      payload.index = index;
+      payload.heading = (lines[0] || "").trim().slice(0, 120);
+      var rest = lines.slice(1).join(" ").trim();
+      if (rest) payload.dialogue = rest.slice(0, 600);
     }
     return runAction(action, payload);
   }
