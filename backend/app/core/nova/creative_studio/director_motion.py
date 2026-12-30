@@ -29,6 +29,17 @@ from app.core.nova.creative_studio.director_media import (
 from app.core.nova.creative_studio.director_protect import assert_fixture_is_original
 
 MOTION_VISIBLE_CAST = 6
+_DEFAULT_CAST = [{"name": "Cast", "color": (80, 120, 160)}]
+
+
+def visible_cast(characters: list[dict[str, Any]] | None, *, planned_count: int | None = None) -> tuple[list[dict[str, Any]], int]:
+    """Paint at most six characters. extras is from the full planned list, not a pre-truncated preview list."""
+    source = list(characters) if characters else list(_DEFAULT_CAST)
+    cast = source[:MOTION_VISIBLE_CAST]
+    total = int(planned_count) if planned_count is not None else (len(characters) if characters else 0)
+    extras = max(0, total - len(cast))
+    return cast, extras
+
 
 _FONT_CACHE: dict[tuple[str, int], ImageFont.ImageFont] = {}
 
@@ -210,8 +221,7 @@ def draw_motion_frame(
             [(bx, ground_y), (bx + 36, ground_y - 70 - (i % 3) * 12), (bx + 72, ground_y)],
             fill=_blend(sky_b, (30, 48, 40), 0.4),
         )
-    cast = list(characters or [{"name": "Cast", "color": (80, 120, 160)}])[:MOTION_VISIBLE_CAST]
-    extras = max(0, len(characters or []) - len(cast))
+    cast, extras = visible_cast(characters)
     n = max(1, len(cast))
     interacting = n >= 2 and (shot_index % 2 == 1)
     for index, character in enumerate(cast):

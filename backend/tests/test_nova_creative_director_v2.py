@@ -412,7 +412,7 @@ def test_preview_requires_rights_and_project():
 
 def test_session_fixture_caps_visible_cast():
     from app.core.nova.creative_studio.director_acceptance import _session_fixture
-    from app.core.nova.creative_studio.director_motion import MOTION_VISIBLE_CAST
+    from app.core.nova.creative_studio.director_motion import MOTION_VISIBLE_CAST, visible_cast
 
     session = {
         "title": "Harbor Lamp Co",
@@ -423,7 +423,11 @@ def test_session_fixture_caps_visible_cast():
     }
     fx = _session_fixture("social_media_video", session)
     assert fx["cast_planned"] == 40
-    assert len(fx["characters"]) == MOTION_VISIBLE_CAST
+    assert len(fx["characters"]) == 40
+    assert fx["cast_shown"] == MOTION_VISIBLE_CAST
+    shown, extras = visible_cast(fx["characters"])
+    assert len(shown) == MOTION_VISIBLE_CAST
+    assert extras == 34
 
 
 def test_scale_scene_sums_duration_seconds_without_seconds_alias():

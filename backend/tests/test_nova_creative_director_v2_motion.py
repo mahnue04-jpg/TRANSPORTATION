@@ -11,6 +11,7 @@ from app.core.nova.creative_studio.director_motion import (
     assemble_talking_clip,
     draw_motion_frame,
     motion_probe_frames,
+    visible_cast,
 )
 
 
@@ -62,5 +63,7 @@ def test_draw_motion_frame_caps_visible_cast():
         mouth=0.4,
     )
     assert frame.size == (320, 180)
-    assert MOTION_VISIBLE_CAST == 6
+    shown, extras = visible_cast(characters)
+    assert len(shown) == MOTION_VISIBLE_CAST
+    assert extras == 74
     assert len(characters) == 80

@@ -183,9 +183,9 @@ def _session_fixture(category: str, session: dict[str, Any]) -> dict[str, Any]:
         painted.append({"name": name[:40], "color": tuple(color)})
     if painted:
         fx["cast_planned"] = len(painted)
-        fx["characters"] = painted[:MOTION_VISIBLE_CAST]
+        fx["characters"] = painted
         fx["character"] = painted[0]
-        fx["cast_shown"] = len(fx["characters"])
+        fx["cast_shown"] = min(len(painted), MOTION_VISIBLE_CAST)
     if category != "movie" and plan.get("duration_seconds"):
         fx["seconds"] = min(max(float(plan["duration_seconds"]), 1.0), float(plan_duration_cap(category)))
     prompt = str(session.get("prompt") or plan.get("prompt") or "").strip()
