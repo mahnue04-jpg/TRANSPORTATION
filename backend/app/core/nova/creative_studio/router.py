@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
@@ -132,6 +132,7 @@ def serve_owner_preview(token: str, db: Session = Depends(get_db)) -> FileRespon
             str(claims["owner_id"]),
             str(claims["project_id"]),
             str(claims["asset_id"]),
+            allow_private_movie=False,
         )
     except CreativeStudioError as exc:
         raise HTTPException(status_code=exc.http_status or 404, detail=exc.message) from exc
@@ -300,8 +301,8 @@ class DramaCharacterIn(BaseModel):
 
 class DramaIn(BaseModel):
     setting: str = Field(min_length=1, max_length=1000)
-    characters: list[DramaCharacterIn] = Field(min_length=2, max_length=2)
-    dialogue: str = Field(min_length=1, max_length=3500)
+    characters: list[DramaCharacterIn] = Field(min_length=2, max_length=2000)
+    dialogue: str = Field(min_length=1, max_length=20000)
 
 
 _drama_lock = threading.Lock()
@@ -1406,7 +1407,8 @@ class CartoonCharacterIn(BaseModel):
 class TalkingCartoonIn(BaseModel):
     character: CartoonCharacterIn | str | None = None
     second_character: CartoonCharacterIn | str | None = None
-    characters: list[CartoonCharacterIn | str] | None = Field(default=None, min_length=1, max_length=6)
+    characters: list[CartoonCharacterIn | str] | None = Field(default=None, min_length=1, max_length=2000)
+    cast_source: str = Field(default="", max_length=40)
     movie_soundtrack: bool = False
     background: str = Field(default="auto", max_length=40)
     mood: str = Field(default="bright", max_length=20)
@@ -2934,6 +2936,634 @@ def assemble_final_promo(
     }
 
 
+def _authorized_flag(value: str) -> bool:
+    return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+@router.get("/movie-studio/formats")
+def movie_studio_formats(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    """List Movie Studio interface location and supported import formats."""
+    _require_owner(user)
+    from app.core.nova.creative_studio.movie_studio import public_formats
+
+    return public_formats()
+
+
+@router.get("/projects/{project_id}/movie-studio")
+def get_movie_studio(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Reload saved Movie Studio imports, assignments, and missing assets."""
+    _require_owner(user)
+    try:
+        return get_service(db).movie_studio_state(user.user_id, project_id)
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/storyboard")
+async def import_movie_storyboard(
+    project_id: str,
+    file: UploadFile = File(...),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Import a storyboard into Movie Studio. This does not generate scenes or render a movie."""
+    _require_owner(user)
+    try:
+        payload = await file.read(1 * 1024 * 1024 + 1)
+        return get_service(db).import_movie_storyboard(
+            user.user_id,
+            project_id,
+            data=payload,
+            filename=file.filename or "storyboard.json",
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/script")
+async def import_movie_script(
+    project_id: str,
+    file: UploadFile = File(...),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Import a script and keep dialogue available for Character Library assignment."""
+    _require_owner(user)
+    try:
+        payload = await file.read(1 * 1024 * 1024 + 1)
+        return get_service(db).import_movie_script(
+            user.user_id,
+            project_id,
+            data=payload,
+            filename=file.filename or "script.txt",
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/characters/image")
+async def import_movie_character_image(
+    project_id: str,
+    file: UploadFile = File(...),
+    name: str = Form(...),
+    authorized: str = Form("false"),
+    role: str = Form(""),
+    clothing: str = Form(""),
+    profile: str = Form(""),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Import one character reference image and register it in the Character Library."""
+    _require_owner(user)
+    try:
+        payload = await file.read(15 * 1024 * 1024 + 1)
+        return get_service(db).import_movie_character_image(
+            user.user_id,
+            project_id,
+            data=payload,
+            filename=file.filename or "character.png",
+            name=name,
+            authorized=_authorized_flag(authorized),
+            role=role,
+            clothing=clothing,
+            profile=profile,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+class MovieCharacterUpdateIn(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    role: str = Field(default="main", max_length=40)
+    clothing: str = Field(default="", max_length=80)
+    profile: str = Field(default="", max_length=240)
+
+
+class MovieCharacterRemoveIn(BaseModel):
+    confirm: bool = False
+    acknowledge_scene_usage: bool = False
+
+
+@router.get("/projects/{project_id}/movie-studio/characters/{character_id}/usage")
+def movie_character_usage(
+    project_id: str,
+    character_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """List scene and dialogue usage before a Character Library removal."""
+    _require_owner(user)
+    try:
+        return get_service(db).movie_character_usage(user.user_id, project_id, character_id)
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/characters/{character_id}")
+def update_movie_character(
+    project_id: str,
+    character_id: str,
+    payload: MovieCharacterUpdateIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Edit a Character Library name, role, clothing note, and profile."""
+    _require_owner(user)
+    try:
+        return get_service(db).update_movie_character(
+            user.user_id,
+            project_id,
+            character_id,
+            name=payload.name,
+            role=payload.role,
+            clothing=payload.clothing,
+            profile=payload.profile,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/characters/{character_id}/image")
+async def replace_movie_character_image(
+    project_id: str,
+    character_id: str,
+    file: UploadFile = File(...),
+    authorized: str = Form("false"),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Replace one reference image without dropping assignments, rigging, or voice."""
+    _require_owner(user)
+    try:
+        payload = await file.read(15 * 1024 * 1024 + 1)
+        return get_service(db).replace_movie_character_image(
+            user.user_id,
+            project_id,
+            character_id,
+            data=payload,
+            filename=file.filename or "character.png",
+            authorized=_authorized_flag(authorized),
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/characters/{character_id}/remove")
+def remove_movie_character(
+    project_id: str,
+    character_id: str,
+    payload: MovieCharacterRemoveIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Soft-remove one Character Library entry after confirmation and usage checks."""
+    _require_owner(user)
+    try:
+        return get_service(db).remove_movie_character(
+            user.user_id,
+            project_id,
+            character_id,
+            confirm=payload.confirm,
+            acknowledge_scene_usage=payload.acknowledge_scene_usage,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/characters/{character_id}/restore")
+def restore_movie_character(
+    project_id: str,
+    character_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Restore a soft-removed Character Library entry and its saved assignments."""
+    _require_owner(user)
+    try:
+        return get_service(db).restore_movie_character(user.user_id, project_id, character_id)
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/environments")
+async def import_movie_environment(
+    project_id: str,
+    file: UploadFile = File(...),
+    name: str = Form(...),
+    authorized: str = Form("false"),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Import one environment image for later scene assignment."""
+    _require_owner(user)
+    try:
+        payload = await file.read(15 * 1024 * 1024 + 1)
+        return get_service(db).import_movie_environment(
+            user.user_id,
+            project_id,
+            data=payload,
+            filename=file.filename or "environment.png",
+            name=name,
+            authorized=_authorized_flag(authorized),
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/voices")
+async def import_movie_voice(
+    project_id: str,
+    file: UploadFile = File(...),
+    name: str = Form(...),
+    authorized: str = Form("false"),
+    dialogue_line: int = Form(0),
+    duration_seconds: float = Form(0),
+    offscreen: str = Form("false"),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Import a character voice file. The character must already be in the Character Library."""
+    _require_owner(user)
+    try:
+        payload = await file.read(12 * 1024 * 1024 + 1)
+        return get_service(db).import_movie_audio(
+            user.user_id,
+            project_id,
+            data=payload,
+            filename=file.filename or "voice.wav",
+            name=name,
+            dialogue_line=dialogue_line,
+            duration_seconds=duration_seconds,
+            offscreen=_authorized_flag(offscreen),
+            kind="voice",
+            authorized=_authorized_flag(authorized),
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/soundtracks")
+async def import_movie_soundtrack(
+    project_id: str,
+    file: UploadFile = File(...),
+    name: str = Form(...),
+    authorized: str = Form("false"),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Import a soundtrack file for scene assignment."""
+    _require_owner(user)
+    try:
+        payload = await file.read(12 * 1024 * 1024 + 1)
+        return get_service(db).import_movie_audio(
+            user.user_id,
+            project_id,
+            data=payload,
+            filename=file.filename or "soundtrack.wav",
+            name=name,
+            kind="soundtrack",
+            authorized=_authorized_flag(authorized),
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/rigs")
+async def import_movie_rig(
+    project_id: str,
+    file: UploadFile = File(...),
+    name: str = Form(""),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Import a JSON rig manifest for an existing Character Library entry."""
+    _require_owner(user)
+    try:
+        payload = await file.read(1 * 1024 * 1024 + 1)
+        return get_service(db).import_movie_manifest(
+            user.user_id,
+            project_id,
+            data=payload,
+            filename=file.filename or "rig.json",
+            kind="rig",
+            name=name,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/movements")
+async def import_movie_movement(
+    project_id: str,
+    file: UploadFile = File(...),
+    name: str = Form(""),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Import a JSON movement manifest for scene assignment."""
+    _require_owner(user)
+    try:
+        payload = await file.read(1 * 1024 * 1024 + 1)
+        return get_service(db).import_movie_manifest(
+            user.user_id,
+            project_id,
+            data=payload,
+            filename=file.filename or "movement.json",
+            kind="movement",
+            name=name,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+class MovieStudioAssignIn(BaseModel):
+    scenes: list[dict[str, Any]] | None = None
+    dialogue: list[dict[str, Any]] | None = None
+    production_kind: str | None = None
+
+
+@router.post("/projects/{project_id}/movie-studio/assign")
+def assign_movie_studio(
+    project_id: str,
+    payload: MovieStudioAssignIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Save scene and dialogue assignments. Missing assets stay listed."""
+    _require_owner(user)
+    try:
+        return get_service(db).assign_movie_studio(
+            user.user_id,
+            project_id,
+            scenes=payload.scenes,
+            dialogue=payload.dialogue,
+            production_kind=payload.production_kind,
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/save")
+def save_movie_studio(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Persist the current Movie Studio package on the project."""
+    _require_owner(user)
+    try:
+        return get_service(db).save_movie_studio(user.user_id, project_id)
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+# Owner-validation jobs use existing owner-scoped job storage and a bounded local
+# worker; no paid provider, new service, or production gate is involved.
+_MOVIE_VALIDATION_KIND = "movie_validation_encode"
+_movie_validation_lock = threading.Lock()
+_movie_validation_workers: set[str] = set()
+_movie_validation_capacity = threading.Semaphore(1)
+
+
+def _latest_movie_validation_job(service, owner_id: str, project_id: str):
+    service._project_or_404(owner_id, project_id)
+    rows = [row for row in service.store.list_jobs(project_id, owner_id)
+            if row.kind == _MOVIE_VALIDATION_KIND]
+    job = max(rows, key=lambda row: (row.created_at, row.id), default=None)
+    if job and job.status in {"QUEUED", "RUNNING"} and job.id not in _movie_validation_workers:
+        if service._studio_job_is_stale(job):
+            job = service._finish_job(
+                job, status="ERROR",
+                message="Owner validation was interrupted. Reload your saved movie or explicitly start a new encode.",
+                asset_ids=list(job.result_asset_ids or []),
+            )
+    return job
+
+
+def _run_movie_validation_background(owner_id: str, project_id: str, job_id: str) -> None:
+    stop = threading.Event()
+    heartbeat = threading.Thread(
+        target=_heartbeat_presenter_job, args=(owner_id, project_id, job_id, stop), daemon=True,
+    )
+    db = None
+    try:
+        heartbeat.start()
+        with _movie_validation_capacity:
+            db = SessionLocal()
+            service = get_service(db)
+            job = next((row for row in service.store.list_jobs(project_id, owner_id)
+                        if row.id == job_id and row.kind == _MOVIE_VALIDATION_KIND), None)
+            if not job or job.status not in {"QUEUED", "RUNNING"}:
+                return
+            service._finish_job(job, status="RUNNING", message="Encoding private owner validation MP4.", asset_ids=[])
+            state = service.validation_encode_movie_studio(owner_id, project_id, allow_long_form=True)
+            asset_id = str((state.get("validation_encode") or {}).get("asset_id") or "")
+            if not asset_id:
+                raise RuntimeError("Validation result did not include an asset")
+            service._finish_job(
+                job, status="GENERATED",
+                message="Owner validation MP4 ready. Release STOP stays active.",
+                asset_ids=[asset_id], provider="nova_imported_character_engine",
+            )
+    except Exception as exc:
+        logger.exception("Owner validation job failed: job=%s", job_id)
+        if db is not None:
+            db.rollback()
+        failure_db = SessionLocal()
+        try:
+            service = get_service(failure_db)
+            job = next((row for row in service.store.list_jobs(project_id, owner_id)
+                        if row.id == job_id and row.kind == _MOVIE_VALIDATION_KIND), None)
+            if job and job.status in {"QUEUED", "RUNNING"}:
+                message = exc.message if isinstance(exc, CreativeStudioError) else "Owner validation failed. Saved project and prior MP4 are preserved."
+                service._finish_job(job, status="ERROR", message=message, asset_ids=[])
+        finally:
+            failure_db.close()
+    finally:
+        stop.set()
+        if db is not None:
+            db.close()
+        with _movie_validation_lock:
+            _movie_validation_workers.discard(job_id)
+
+
+@router.get("/projects/{project_id}/movie-studio/validation-encode/jobs")
+def movie_validation_job_status(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Read saved status; never launch work from a GET."""
+    _require_owner(user)
+    try:
+        service = get_service(db)
+        with _movie_validation_lock:
+            job = _latest_movie_validation_job(service, user.user_id, project_id)
+        return {"job": job.as_dict() if job else None, "release_stop": True, "production_allowed": False}
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/validation-encode/jobs", status_code=202)
+def queue_movie_validation(
+    project_id: str,
+    background_tasks: BackgroundTasks,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Persist the job before responding; render outside the HTTP request."""
+    _require_owner(user)
+    try:
+        service = get_service(db)
+        with _movie_validation_lock:
+            job = _latest_movie_validation_job(service, user.user_id, project_id)
+            if job and job.status in {"QUEUED", "RUNNING"}:
+                return {"job": job.as_dict(), "already_running": True, "release_stop": True, "production_allowed": False}
+            if not service.movie_studio_render_plan(user.user_id, project_id).get("ready"):
+                raise CreativeStudioError("ASSETS_REQUIRED", "Import Character Library artwork and assign each scene before the owner validation encode.", http_status=422)
+            job = service._start_job(user.user_id, project_id, _MOVIE_VALIDATION_KIND)
+            job = service._finish_job(job, status="QUEUED", message="Private owner validation queued.", asset_ids=[])
+            _movie_validation_workers.add(job.id)
+            background_tasks.add_task(_run_movie_validation_background, user.user_id, project_id, job.id)
+        return {"job": job.as_dict(), "already_running": False, "release_stop": True, "production_allowed": False}
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/validation-encode")
+def validation_encode_movie_studio(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Encode a local owner validation MP4. Release STOP stays active."""
+    _require_owner(user)
+    try:
+        return get_service(db).validation_encode_movie_studio(user.user_id, project_id)
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/produce")
+def produce_movie_studio(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Fail closed. Release STOP blocks production and no stand-in movie is rendered."""
+    _require_owner(user)
+    try:
+        blocked = get_service(db).produce_movie_studio(user.user_id, project_id)
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+    raise HTTPException(
+        status_code=409,
+        detail={
+            "code": blocked.get("code") or "RELEASE_STOP",
+            "message": blocked.get("message"),
+            "missing_assets": blocked.get("missing_assets") or [],
+            "production_allowed": False,
+            "render_started": False,
+            "release_stop": True,
+        },
+    )
+
+
+
+@router.post("/projects/{project_id}/movie-studio/sfx")
+async def import_movie_sfx(
+    project_id: str,
+    file: UploadFile = File(...),
+    name: str = Form(...),
+    authorized: str = Form("false"),
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Import a sound-effect file for scene assignment."""
+    _require_owner(user)
+    try:
+        payload = await file.read(12 * 1024 * 1024 + 1)
+        return get_service(db).import_movie_audio(
+            user.user_id,
+            project_id,
+            data=payload,
+            filename=file.filename or "sfx.wav",
+            name=name,
+            kind="sfx",
+            authorized=_authorized_flag(authorized),
+        )
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.get("/projects/{project_id}/movie-studio/render-plan")
+def movie_studio_render_plan(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Bind imported Character Library assets to the renderer without starting a render."""
+    _require_owner(user)
+    try:
+        return get_service(db).movie_studio_render_plan(user.user_id, project_id)
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/projects/{project_id}/movie-studio/preview-frame")
+def preview_movie_studio_frame(
+    project_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Render one imported-character frame inside Creative Studio. Does not encode a movie."""
+    _require_owner(user)
+    try:
+        preview = get_service(db).preview_movie_studio_frame(user.user_id, project_id)
+    except CreativeStudioError as exc:
+        _raise(exc)
+        raise
+    return Response(
+        content=preview["png"],
+        media_type="image/png",
+        headers={
+            "X-Movie-Studio-Character-Count": str(preview["character_count"]),
+            "X-Movie-Studio-Drawn-Count": str(preview.get("drawn_character_count") or preview["character_count"]),
+            "X-Movie-Studio-Preset-Substituted": "false",
+            "X-Movie-Studio-Movie-Encoded": "false",
+            "X-Movie-Studio-Segmented": "true" if preview.get("segmented") else "false",
+        },
+    )
+
+
 @router.post("/projects/{project_id}/export")
 def export_project(
     project_id: str,
@@ -2949,4 +3579,5 @@ def export_project(
         raise
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
 

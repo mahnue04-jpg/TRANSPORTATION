@@ -5,10 +5,34 @@
   var activeBrandId = null;
   var projectRowsCache = [];
   var presenterUiGeneration = 0;
+  var studioOwnerDenied = false;
+
+  function clearPrivateMoviePreviews() {
+    Array.prototype.forEach.call(document.querySelectorAll("[data-private-movie-preview]"), function (element) {
+      if (element.src && element.src.indexOf("blob:") === 0) URL.revokeObjectURL(element.src);
+      if (element.pause) element.pause();
+      element.removeAttribute("src");
+      if (element.load) element.load();
+      element.style.display = "none";
+    });
+  }
+
+  function isPrivateMovieAsset(row) {
+    if (!row) return false;
+    var metadata = row.metadata || {};
+    if (metadata.movie_studio_import || metadata.movie_studio_validation) return true;
+    var url = String(row.url || "");
+    if (url.indexOf("/private/nova-creative/movie-media/") === 0) return true;
+    var name = url.split("/").pop() || "";
+    return /(?:-(?:character|environment|voice|soundtrack|sfx)-imp_[0-9a-f]{12}\.(?:png|jpg|jpeg|webp|wav|mp3|m4a)|-movie-studio-validation-val_[0-9a-f]{12}\.mp4)$/i.test(name);
+  }
 
   function setActiveProjectId(value) {
     var next = value || null;
     if (next !== activeProjectId) {
+      clearPrivateMoviePreviews();
+      var assetList = $("asset-list");
+      if (assetList) assetList.textContent = "";
       presenterUiGeneration += 1;
       activePresenterJobId = null;
       presenterRestoreQueued = null;
@@ -67,13 +91,19 @@
     if (activeProjectId) localStorage.setItem(activeProjectKey, activeProjectId);
     else localStorage.removeItem(activeProjectKey);
     updateActiveProjectLabel();
+    if (typeof window.noteMovieStudioProject === "function") window.noteMovieStudioProject(activeProjectId || "");
   }
 
   function updateActiveProjectLabel() {
     var el = $("active-project-label");
     if (!el) return;
+    if (!token()) {
+      el.textContent = "Sign in to use Creative Studio.";
+      return;
+    }
     if (!activeProjectId) {
-      el.textContent = "No project selected. Create or select one from Dashboard.";
+      if (/Active Director project/i.test(el.textContent || "") || /Director session restored/i.test(el.textContent || "")) return;
+      el.textContent = "No dashboard project selected yet. The Director can still start a private project.";
       return;
     }
     var row = (typeof projectRowsCache !== "undefined" ? projectRowsCache : []).find(function (item) {
@@ -139,6 +169,19 @@
     el.textContent = message;
     el.classList.remove("hidden");
     el.classList.toggle("error", !ok);
+  }
+  function clearBanner() {
+    var el = $("banner");
+    if (!el) return;
+    el.textContent = "";
+    el.classList.add("hidden");
+    el.classList.remove("error");
+  }
+  function isOwnerDeniedError(err) {
+    if (!err) return false;
+    if (Number(err.status) === 403) return true;
+    var msg = String(err.message || "");
+    return /\(403\)/.test(msg) || /Access denied/i.test(msg) || /access required/i.test(msg);
   }
   function escapeHtml(value) {
     return String(value == null ? "" : value)
@@ -256,7 +299,11 @@
       setSignedIn(false);
       throw new Error("Session expired. Sign in again. (401)");
     }
-    if (res.status === 403) throw new Error("Access denied. (403)");
+    if (res.status === 403) {
+      var downloadDenied = new Error("Access denied. (403)");
+      downloadDenied.status = 403;
+      throw downloadDenied;
+    }
     if (res.status === 404) throw new Error("Not found. Check the selected project. (404)");
     if (!res.ok || contentType.indexOf("application/json") >= 0 || contentType.indexOf("text/html") >= 0) {
       var errBody = null;
@@ -472,12 +519,12 @@
 
     var assets = detail.assets || [];
     var clips = assets.filter(function (row) {
-      return row.kind === "video" && row.url && String(row.status || "").toUpperCase() === "GENERATED";
+      return row.kind === "video" && row.url && String(row.status || "").toUpperCase() === "GENERATED" && !isPrivateMovieAsset(row);
     }).sort(function (a, b) {
       return sceneIndexFromAsset(a) - sceneIndexFromAsset(b);
     });
     var artwork = assets.filter(function (row) {
-      return row.kind === "image" && row.url && String(row.status || "").toUpperCase() === "GENERATED";
+      return row.kind === "image" && row.url && String(row.status || "").toUpperCase() === "GENERATED" && !isPrivateMovieAsset(row);
     });
 
     if (!clips.length && !artwork.length) {
@@ -485,7 +532,7 @@
     }
 
     var audioAssets = assets.filter(function (row) {
-      return row.kind === "audio" && row.url && String(row.status || "").toUpperCase() === "GENERATED";
+      return row.kind === "audio" && row.url && String(row.status || "").toUpperCase() === "GENERATED" && !isPrivateMovieAsset(row);
     });
     var voiceAsset = audioAssets.length ? audioAssets[audioAssets.length - 1] : null;
 
@@ -738,7 +785,12 @@
       if (typeof $ === "function" && $("login-form")) $("login-form").classList.remove("hidden");
       throw new Error("Session expired. Sign in again. (401)");
     }
-    if (res.status === 403) throw new Error("Access denied. (403)");
+    if (res.status === 403) {
+      var denied = new Error(detailText(body, "Access denied. (403)"));
+      denied.status = 403;
+      denied.code = (body && body.detail && body.detail.code) || (body && body.code) || "FORBIDDEN";
+      throw denied;
+    }
     if (res.status === 404) throw new Error("Not found. Check the selected project. (404)");
     if (res.status === 422) throw new Error(detailText(body, "Validation failed. (422)"));
     if (res.status >= 500) {
@@ -842,7 +894,20 @@
     $("output").textContent = JSON.stringify(data, null, 2);
   }
   async function refreshProviders() {
-    var guards = await api("/api/nova/creative/guardrails");
+    if (studioOwnerDenied || !token()) return;
+    var guards;
+    try {
+      guards = await api("/api/nova/creative/guardrails");
+    } catch (err) {
+      if (isOwnerDeniedError(err)) {
+        studioOwnerDenied = true;
+        if ($("provider-status")) {
+          $("provider-status").innerHTML = "<div class=\"item muted\">Studio provider status is owner-only on this account. Director permissions are unchanged.</div>";
+        }
+        return;
+      }
+      throw err;
+    }
     var bits = (guards.providers || []).map(function (row) {
       return row.kind + ": " + row.status + " — " + row.message;
     });
@@ -869,6 +934,7 @@
     }
   }
   async function refreshProjects() {
+    if (studioOwnerDenied || !token()) return;
     var body = await api("/api/nova/creative/projects");
     var rows = (body && body.projects) || (Array.isArray(body) ? body : []) || [];
     projectRowsCache = rows.slice();
@@ -1111,12 +1177,47 @@
   function fillDrama(plan) {
     $("drama-setting").value = plan.setting || "";
     $("drama-dialogue").value = plan.dialogue || "";
+    var extras = [];
     (plan.characters || []).forEach(function (character, index) {
-      var suffix = String(index + 1);
-      $("drama-name-" + suffix).value = character.name;
-      $("drama-description-" + suffix).value = character.description;
-      $("drama-voice-" + suffix).value = character.voice;
+      if (index < 2) {
+        var suffix = String(index + 1);
+        if ($("drama-name-" + suffix)) $("drama-name-" + suffix).value = character.name || "";
+        if ($("drama-description-" + suffix)) $("drama-description-" + suffix).value = character.description || "";
+        if ($("drama-voice-" + suffix)) $("drama-voice-" + suffix).value = character.voice || "";
+        return;
+      }
+      extras.push(JSON.stringify({name: character.name || "", description: character.description || "", voice: character.voice || ""}));
     });
+    if ($("drama-extra-characters")) $("drama-extra-characters").value = extras.join("\n");
+  }
+  function parseDramaExtraCharacter(line) {
+    var text = String(line || "").trim();
+    if (!text) return null;
+    if (text.charAt(0) === "{") {
+      try {
+        var parsed = JSON.parse(text);
+        if (parsed && parsed.name && parsed.description && parsed.voice) {
+          return {name: String(parsed.name), description: String(parsed.description), voice: String(parsed.voice)};
+        }
+      } catch (err) {}
+      return null;
+    }
+    var first = text.indexOf("|");
+    var last = text.lastIndexOf("|");
+    if (first < 0 || last <= first) return null;
+    return {name: text.slice(0, first).trim(), description: text.slice(first + 1, last).trim(), voice: text.slice(last + 1).trim()};
+  }
+  function dramaExtraCharacters() {
+    var extras = [];
+    String(($("drama-extra-characters") && $("drama-extra-characters").value) || "").split(/\n/).forEach(function (line) {
+      if (!String(line || "").trim()) return;
+      var row = parseDramaExtraCharacter(line);
+      if (!row || !row.name || !row.description || !row.voice) {
+        throw new Error("Each additional character line must include name, description, and voice.");
+      }
+      extras.push(row);
+    });
+    return extras;
   }
   function refreshDrama(detail) {
     var project = detail && detail.project;
@@ -1136,13 +1237,18 @@
       $("drama-progress").textContent = "Create or select a Short drama project to begin.";
       return;
     }
-    var shots = (detail.scenes || []).length;
+    var dramaScenes = (detail.scenes || []).filter(function (scene) {
+      return String(scene.transition_note || "") !== "movie_studio_import";
+    });
+    var dramaIndexes = {};
+    dramaScenes.forEach(function (scene) { dramaIndexes[scene.index] = true; });
+    var shots = dramaScenes.length;
     var motion = {}, voices = {};
     (detail.assets || []).forEach(function (asset) {
       if (asset.status !== "GENERATED" || !asset.url || asset.media_available === false) return;
       var metadata = asset.metadata || {};
       var provider = metadata.provider_result || {};
-      if (asset.kind === "video" && provider.brief && provider.brief.scene_index) motion[provider.brief.scene_index] = true;
+      if (asset.kind === "video" && provider.brief && provider.brief.scene_index && dramaIndexes[provider.brief.scene_index]) motion[provider.brief.scene_index] = true;
       if (asset.kind === "audio" && plan && metadata.drama_revision === plan.revision) voices[metadata.line_index] = true;
     });
     $("drama-progress").textContent = shots ? Object.keys(motion).length + "/" + shots + " motion shots · " + Object.keys(voices).length + "/" + shots + " dialogue voices. Final output needs lip-sync review." : "Save cast and dialogue to create your shots.";
@@ -1185,7 +1291,7 @@
             setting: $("drama-setting").value.trim(), dialogue: $("drama-dialogue").value.trim(),
             characters: [1, 2].map(function (i) {
               return {name: $("drama-name-" + i).value.trim(), description: $("drama-description-" + i).value.trim(), voice: $("drama-voice-" + i).value};
-            })
+            }).concat(dramaExtraCharacters())
           });
         }
         showBanner("Short drama " + action + " in progress…", true);
@@ -1287,6 +1393,7 @@
     if (typeof restorePresenterJob === "function") restorePresenterJob(detail);
     if (typeof restoreStillState === "function" && stillEpoch === stillUiEpoch) restoreStillState(detail);
     if (typeof restoreCartoonState === "function" && cartoonEpoch === cartoonUiEpoch) restoreCartoonState(detail);
+    if (typeof window !== "undefined" && typeof window.restoreMovieStudio === "function") window.restoreMovieStudio(detail);
     if ($("project-audience")) $("project-audience").value = project.audience || "";
     if ($("project-tone")) $("project-tone").value = project.tone || "";
     if ($("project-objective")) $("project-objective").value = project.objective || "";
@@ -1299,10 +1406,25 @@
     refreshDrama(detail);
     renderProductionReadiness(detail);
     renderJobStrip(detail);
+    clearPrivateMoviePreviews();
     $("asset-list").innerHTML = (detail.assets || []).map(function (row) {
       var media = "";
       var mediaAvailable = row.media_available !== false;
-      if (row.kind === "image" && row.url && mediaAvailable) {
+      var moviePrivate = isPrivateMovieAsset(row);
+      if (moviePrivate && row.url && row.id && mediaAvailable &&
+          ["image", "audio", "video", "presenter_video"].indexOf(row.kind) >= 0) {
+        var privateFile = "/api/nova/creative/projects/" + encodeURIComponent(activeProjectId) + "/assets/" + encodeURIComponent(row.id) + "/file";
+        var tag = row.kind === "image" ? "img" : row.kind === "audio" ? "audio" : "video";
+        var attrs = tag === "img" ? ' alt="Private Movie Studio artwork"' : ' controls preload="none"' + (tag === "video" ? " playsinline" : "");
+        media = '<div class="generated-media"><' + tag + attrs + ' data-private-movie-preview style="display:none">' +
+          (tag === "img" ? "" : "</" + tag + ">") + '</div>' +
+          '<button type="button" class="secondary private-movie-preview" data-private-file="' + escapeHtml(privateFile) +
+          '">Open private preview</button> <button type="button" class="secondary asset-auth-download" data-download-url="' +
+          escapeHtml(privateFile) + '" data-download-name="movie-studio-media">Download private media</button>';
+      } else if (moviePrivate) {
+        // Never fall through to a public URL, even if data is missing.
+        media = "";
+      } else if (row.kind === "image" && row.url && mediaAvailable) {
         var isAmicor = String(row.content || "").toUpperCase().indexOf("AMICOR") >= 0;
         media = "<figure class=\"generated-media\"><img src=\"" + escapeHtml(row.url) + "\" alt=\"" +
           escapeHtml(row.title || "Nova generated image") + "\" loading=\"lazy\" />" +
@@ -1408,6 +1530,37 @@
       video.addEventListener("timeupdate", updatePresenterCaption);
       video.addEventListener("play", updatePresenterCaption);
       video.addEventListener("ended", function () { caption.textContent = ""; });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll("#asset-list .private-movie-preview"), function (button) {
+      button.addEventListener("click", async function () {
+        button.disabled = true;
+        var projectId = activeProjectId;
+        var target = button.parentElement.querySelector("[data-private-movie-preview]");
+        try {
+          if (!token() || !target) throw new Error("Sign in to open private media.");
+          var path = button.getAttribute("data-private-file");
+          var shared = session();
+          var res;
+          if (shared && typeof shared.authFetch === "function") res = await shared.authFetch(path, { method: "GET" });
+          else res = await fetch(path, { headers: { Authorization: "Bearer " + token() } });
+          if (!res.ok) throw new Error("Private media could not be opened. (" + res.status + ")");
+          var blob = await res.blob();
+          if (!target.isConnected || !token() || activeProjectId !== projectId) return;
+          if (target.src && target.src.indexOf("blob:") === 0) URL.revokeObjectURL(target.src);
+          if (target.tagName === "IMG") {
+            var dataUrl = await new Promise(function (resolve, reject) {
+              var reader = new FileReader();
+              reader.onload = function () { resolve(String(reader.result || "")); };
+              reader.onerror = reject;
+              reader.readAsDataURL(blob);
+            });
+            if (!target.isConnected || !token() || activeProjectId !== projectId) return;
+            target.src = dataUrl;
+          } else target.src = URL.createObjectURL(blob);
+          target.style.display = "block";
+        } catch (err) { showBanner(err.message || "Private preview failed.", false); }
+        finally { button.disabled = false; }
+      });
     });
     Array.prototype.forEach.call(document.querySelectorAll("#asset-list .asset-auth-download"), function (button) {
       button.addEventListener("click", async function () {
@@ -1812,6 +1965,82 @@
         walkingPresenterButton,
         "Rendering the 5–6s static/illustrated preview. No paid provider is charged. This is not walking or lip sync.",
         "5s presenter preview ready. Download the MP4 from assets. Preview only — not genuine walking or lip sync."
+      );
+    });
+  }
+
+  async function ensureShortDramaProject() {
+    await refreshProjects();
+    var activeRow = projectRowsCache.find(function (row) { return row.id === activeProjectId; }) || null;
+    if (activeRow && activeRow.project_type === "short_drama") return activeProjectId;
+    var dramaProject = projectRowsCache.find(function (row) { return row.project_type === "short_drama"; });
+    if (!dramaProject) {
+      $("project-type").value = "short_drama";
+      $("project-title").value = $("project-title").value.trim() || "Nova Short Drama";
+      showBanner("No Short drama project exists yet. I selected Short drama above; click Create project, then use this button again.", false);
+      var createButton = $("project-create-btn");
+      revealWorkspace(createButton);
+      if (createButton && createButton.scrollIntoView) createButton.scrollIntoView({ behavior: "smooth", block: "center" });
+      return "";
+    }
+    setActiveProjectId(dramaProject.id);
+    await refreshProjects();
+    await refreshAssets();
+    showBanner("Switched to Short drama project: " + dramaProject.title + ".", true);
+    return dramaProject.id;
+  }
+  async function encodeImportedValidation(button, readyMessage, failMessage, requireShortDrama) {
+    button.disabled = true;
+    try {
+    if (requireShortDrama) {
+      var dramaId = await ensureShortDramaProject();
+      if (!dramaId) return;
+    }
+    if (!activeProjectId) {
+      showBanner("Create or select a project first.", false);
+      return;
+    }
+    var projectId = activeProjectId;
+    try {
+      var state = await api("/api/nova/creative/projects/" + encodeURIComponent(projectId) + "/movie-studio/validation-encode", {
+        method: "POST",
+        body: "{}"
+      });
+      if (activeProjectId !== projectId) return;
+      if (typeof window.restoreMovieStudio === "function") window.restoreMovieStudio({ project: { id: projectId }, movie_studio: state });
+      var encoded = state.validation_encode || {};
+      if (typeof window.playMovieValidation === "function") {
+        await window.playMovieValidation(projectId, encoded.asset_id || (state.package && state.package.validation_asset_id));
+      }
+      if (activeProjectId !== projectId) return;
+      var note = encoded.timed_dialogue_scenes ? " Audio-clock mouth activity; not phoneme-aligned lip sync." : " Visual-only; no dialogue was assigned.";
+      if (encoded.truncated) note += " Preview limited to the validation duration.";
+      showBanner(readyMessage + note, true);
+    } catch (err) {
+      if (activeProjectId === projectId) showBanner(err.message || failMessage, false);
+    }
+    } finally {
+      button.disabled = false;
+    }
+  }
+  var commercialImportedButton = $("commercial-imported-encode");
+  if (commercialImportedButton) {
+    commercialImportedButton.addEventListener("click", function () {
+      return encodeImportedValidation(
+        commercialImportedButton,
+        "Imported-character commercial validation MP4 encoded. Release STOP stays active.",
+        "Imported-character commercial validation failed."
+      );
+    });
+  }
+  var dramaImportedButton = $("drama-imported-encode");
+  if (dramaImportedButton) {
+    dramaImportedButton.addEventListener("click", function () {
+      return encodeImportedValidation(
+        dramaImportedButton,
+        "Imported-character drama validation MP4 encoded. Release STOP stays active.",
+        "Imported-character drama validation failed.",
+        true
       );
     });
   }
@@ -2232,16 +2461,38 @@
       // Confirm it with the server before showing the authenticated Studio controls.
       await api("/api/auth/me");
       setSignedIn(true);
-      await refreshProviders();
-      await refreshProjects();
+      try {
+        await refreshProviders();
+      } catch (err) {
+        if (!isOwnerDeniedError(err)) showBanner(err.message, false);
+      }
+      try {
+        await refreshProjects();
+      } catch (err) {
+        if (isOwnerDeniedError(err)) {
+          studioOwnerDenied = true;
+        } else {
+          showBanner(err.message, false);
+        }
+      }
       // Prefer the Second Commercial project so Build / Checkout never hit "select a project first".
-      if (!activeProjectId || !projectRowsCache.some(function (row) { return row.id === activeProjectId; })) {
-        await ensureSecondCommercialSelected();
+      if (!studioOwnerDenied) {
+        if (!activeProjectId || !projectRowsCache.some(function (row) { return row.id === activeProjectId; })) {
+          try { await ensureSecondCommercialSelected(); } catch (err) {
+            if (!isOwnerDeniedError(err)) showBanner(err.message, false);
+          }
+        } else {
+          updateActiveProjectLabel();
+        }
+        try { await refreshBrands(); } catch (err) {
+          if (!isOwnerDeniedError(err)) showBanner(err.message, false);
+        }
+        try { await refreshAssets(); } catch (err) {
+          if (!isOwnerDeniedError(err)) showBanner(err.message, false);
+        }
       } else {
         updateActiveProjectLabel();
       }
-      await refreshBrands();
-      await refreshAssets();
     } catch (err) {
       showBanner(err.message, false);
     }
@@ -2277,11 +2528,17 @@
     $("login-form").classList.toggle("hidden");
   });
   $("sign-out").addEventListener("click", function () {
+    studioOwnerDenied = false;
     setToken("");
     var shared = session();
     if (shared && typeof shared.clear === "function") shared.clear("creative_studio_signout");
     setActiveProjectId(null);
     setSignedIn(false);
+    projectRowsCache = [];
+    if (typeof window.AmiCorDirectorV2 === "object" && window.AmiCorDirectorV2 && typeof window.AmiCorDirectorV2.teardown === "function") {
+      window.AmiCorDirectorV2.teardown();
+    }
+    clearBanner();
     showBanner("Signed out.", true);
   });
   $("login-form").addEventListener("submit", async function (event) {
@@ -2310,8 +2567,13 @@
         if (typeof shared.applyAuthTokens === "function") shared.applyAuthTokens(body);
       }
       setToken(body.access_token || "");
+      studioOwnerDenied = false;
       setSignedIn(true); // hide Sign in immediately; only Sign out while session is active
+      clearBanner();
       showBanner("Signed in. Creative Studio session is ready.", true);
+      if (typeof window.AmiCorDirectorV2 === "object" && window.AmiCorDirectorV2 && typeof window.AmiCorDirectorV2.boot === "function") {
+        window.AmiCorDirectorV2.boot();
+      }
       boot();
     } catch (err) {
       showBanner(err.message, false);
@@ -3210,6 +3472,7 @@
     var castMode = ($("cartoon-cast") && $("cartoon-cast").value) || "legacy";
     var cast = castMode === "four" ? ["leo", "bella", "ellie", "oliver"] :
                castMode === "six" ? ["leo", "bella", "ellie", "oliver", "milo", "luna"] : null;
+    var castSource = castMode === "imported" ? "imported" : "";
     var roles = ["primary", "second", "third", "fourth", "fifth", "sixth"];
     var scenes = [];
     var anyLine = false;
@@ -3232,6 +3495,7 @@
       character: character,
       second_character: second,
       characters: cast,
+      cast_source: castSource,
       movie_soundtrack: !!($("cartoon-movie-soundtrack") && $("cartoon-movie-soundtrack").checked),
       background: ($("cartoon-background") && $("cartoon-background").value) || "auto",
       mood: ($("cartoon-mood") && $("cartoon-mood").value) || "bright",
@@ -3411,7 +3675,7 @@
     if ($("cartoon-movie-soundtrack")) $("cartoon-movie-soundtrack").checked = !!draft.movie_soundtrack;
     if ($("cartoon-cast")) {
       var saved = draft.characters || [];
-      $("cartoon-cast").value = saved.length === 4 ? "four" : saved.length === 6 ? "six" : "legacy";
+      $("cartoon-cast").value = draft.cast_source === "imported" ? "imported" : saved.length === 4 ? "four" : saved.length === 6 ? "six" : "legacy";
     }
     (draft.scenes || []).forEach(function (scene, index) {
       var slot = index + 1;
