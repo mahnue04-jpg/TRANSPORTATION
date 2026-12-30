@@ -24,7 +24,8 @@ from app.core.nova.creative_studio.soundtrack import SoundtrackError, write_orig
 
 FONT_PATH = Path(__file__).resolve().parent / "fonts" / "DejaVuSans.ttf"
 MAX_SCORE_SECONDS = 120.0
-SEAM_REPAIR_VERSION = 1
+SEAM_REPAIR_VERSION = 2
+AUDIO_MIX_VERSION = 2
 
 
 class DirectorMediaError(RuntimeError):
@@ -220,6 +221,8 @@ def probe_media(path: Path) -> dict[str, Any]:
                 "width": (video or {}).get("width"),
                 "height": (video or {}).get("height"),
                 "avg_frame_rate": (video or {}).get("avg_frame_rate"),
+                "duration": float((video or {}).get("duration") or 0.0),
+                "nb_frames": (video or {}).get("nb_frames"),
             }
             if video
             else None,
@@ -227,6 +230,7 @@ def probe_media(path: Path) -> dict[str, Any]:
                 "codec": (audio or {}).get("codec_name"),
                 "channels": (audio or {}).get("channels"),
                 "sample_rate": (audio or {}).get("sample_rate"),
+                "duration": float((audio or {}).get("duration") or 0.0),
             }
             if audio
             else None,
@@ -443,11 +447,69 @@ def _stream_fps(path: Path) -> int:
     return max(6, min(12, int(round(fps))))
 
 
+def _video_track_timescale(path: Path) -> int:
+    """Keep a rewritten GOP on the source chapter clock so concat cannot stretch time."""
+    ffprobe = _ffprobe()
+    if not ffprobe or not path.is_file():
+        return 10240
+    result = subprocess.run(
+        [
+            ffprobe,
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=time_base",
+            "-of",
+            "csv=p=0",
+            str(path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    raw = (result.stdout or "").strip().split(",")[0].strip()
+    if "/" in raw:
+        numerator, denominator = raw.split("/", 1)
+        try:
+            if float(numerator) == 1.0:
+                scale = int(float(denominator))
+                if scale > 0:
+                    return scale
+        except ValueError:
+            pass
+    return 10240
+
+
+def _opening_frame_is_black(path: Path, work: Path) -> bool:
+    """True only when the chapter opens on a full-black frame."""
+    frame = work / f"{path.stem}-open-check.png"
+    result = subprocess.run(
+        [_ffmpeg(), "-y", "-i", str(path), "-frames:v", "1", str(frame)],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    if result.returncode != 0 or not frame.is_file():
+        return False
+    image = Image.open(frame).convert("RGB")
+    pixels = list(image.get_flattened_data() if hasattr(image, "get_flattened_data") else image.getdata())
+    if not pixels:
+        return False
+    dark = sum(1 for red, green, blue in pixels if red < 12 and green < 12 and blue < 12)
+    return (dark / len(pixels)) >= 0.98
+
+
 def repair_chapter_open_seams(parts: list[Path], output: Path, *, work: Path, replace: bool = False) -> dict[str, Any]:
     """Replace a later chapter's opening full-black frame with a hold of the next live frame.
 
     Re-encodes only the opening GOP of chapters after the first. Audio is copied
     on the same clock so duration stays aligned. Not a full long-form re-render.
+    Live openers stay untouched. The rewritten GOP keeps the source timescale so
+    the joined MP4 stays on the planned duration.
     """
     if len(parts) < 2:
         return concat_videos(parts, output, work=work, replace=replace)
@@ -455,7 +517,7 @@ def repair_chapter_open_seams(parts: list[Path], output: Path, *, work: Path, re
     work.mkdir(parents=True, exist_ok=True)
     repaired: list[Path] = []
     for index, part in enumerate(parts):
-        if index == 0:
+        if index == 0 or not _opening_frame_is_black(part, work):
             repaired.append(part)
             continue
         fps = _stream_fps(part)
@@ -465,6 +527,7 @@ def repair_chapter_open_seams(parts: list[Path], output: Path, *, work: Path, re
         if gop_end <= frame_dur:
             repaired.append(part)
             continue
+        timescale = _video_track_timescale(part)
         head = work / f"open-{index:02d}.mp4"
         tail = work / f"rest-{index:02d}.mp4"
         joined_part = work / f"repaired-{index:02d}.mp4"
@@ -497,7 +560,7 @@ def repair_chapter_open_seams(parts: list[Path], output: Path, *, work: Path, re
                 "-keyint_min",
                 str(fps),
                 "-video_track_timescale",
-                "16384",
+                str(timescale),
                 "-c:a",
                 "aac",
                 "-ar",
@@ -535,8 +598,23 @@ def repair_chapter_open_seams(parts: list[Path], output: Path, *, work: Path, re
         if tail_run.returncode != 0 or not tail.is_file():
             raise DirectorMediaError("SEAM_REPAIR_FAILED", (tail_run.stderr or "chapter tail copy failed")[-800:])
         concat_videos([head, tail], joined_part, work=work / f"join-{index:02d}", replace=True)
+        original_seconds = float(probe_media(part).get("duration_seconds") or 0.0)
+        repaired_seconds = float(probe_media(joined_part).get("duration_seconds") or 0.0)
+        if original_seconds <= 0 or abs(repaired_seconds - original_seconds) > 0.35:
+            raise DirectorMediaError(
+                "SEAM_REPAIR_DURATION",
+                f"{part.name} seam repair changed duration from {original_seconds} to {repaired_seconds}.",
+            )
         repaired.append(joined_part)
-    return concat_videos(repaired, output, work=work / "final", replace=replace)
+    joined = concat_videos(repaired, output, work=work / "final", replace=replace)
+    planned = sum(float(probe_media(part).get("duration_seconds") or 0.0) for part in parts)
+    actual = float(joined.get("duration_seconds") or 0.0)
+    if planned > 0 and abs(actual - planned) > 0.75:
+        raise DirectorMediaError(
+            "JOIN_DURATION",
+            f"Joined duration {actual} drifted from chapter total {planned}.",
+        )
+    return joined
 
 
 def ensure_pcm_wav(source: Path, output: Path, *, sample_rate: int = 24000) -> Path:
@@ -616,6 +694,37 @@ def fit_wav_duration(source: Path, output: Path, *, seconds: float) -> Path:
     )
     if result.returncode != 0 or not output.is_file():
         raise DirectorMediaError("AUDIO_PAD_FAILED", (result.stderr or "ffmpeg pad failed")[-400:])
+    return output
+
+
+def loop_wav_duration(source: Path, output: Path, *, seconds: float) -> Path:
+    """Repeat a short original bed so a chapter keeps audible score for its full clock."""
+    duration = float(seconds)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    ffmpeg = _ffmpeg()
+    result = subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            "-stream_loop",
+            "-1",
+            "-i",
+            str(source),
+            "-t",
+            f"{duration:.3f}",
+            "-ar",
+            "24000",
+            "-ac",
+            "1",
+            str(output),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=max(90, int(duration) + 30),
+    )
+    if result.returncode != 0 or not output.is_file():
+        raise DirectorMediaError("AUDIO_LOOP_FAILED", (result.stderr or "ffmpeg loop failed")[-400:])
     return output
 
 
