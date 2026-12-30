@@ -1903,7 +1903,7 @@ class CreativeDirector:
                 )
             if session.get("category") != "movie":
                 raise DirectorError("NOT_READY", "Full-length export is only for a movie session.")
-            if session.get("status") in {"cancelled", "paused"} or _cancel_flag(owner_id, session_id).is_set():
+            if session.get("status") in {"cancelled", "paused"}:
                 session["pending_full_length"] = False
                 session["updated_at"] = _now()
                 self.store.save(session)

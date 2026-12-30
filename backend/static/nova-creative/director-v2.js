@@ -413,8 +413,8 @@
       sessionId = state.id;
       try { localStorage.setItem(SESSION_KEY, sessionId); } catch (err) {}
     }
-    if (state && Object.prototype.hasOwnProperty.call(state, "pending_full_length")) {
-      pendingFullLength = !!(state.category === "movie" && state.pending_full_length);
+    if (state && state.category === "movie" && state.pending_full_length) {
+      pendingFullLength = true;
     }
     renderGuidance(state);
     renderStages((state && state.stage_board) || []);
@@ -749,8 +749,8 @@
         setControlEnabled("director-v2-retry", true);
       }
     } finally {
-      inFlightCount = Math.max(0, inFlightCount - 1);
       if (isCurrent(generation)) {
+        inFlightCount = Math.max(0, inFlightCount - 1);
         setBusy(false);
         updateControls(lastState);
       }

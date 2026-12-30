@@ -531,6 +531,42 @@ def test_cancelled_session_does_not_rearm_full_length(monkeypatch):
     assert presented.get("pending_full_length") is not True
 
 
+def test_back_after_cancel_allows_full_length(monkeypatch):
+    calls: list[dict] = []
+
+    def fake_render(session, root, **kwargs):
+        calls.append(kwargs)
+        return {
+            "ok": True,
+            "artifacts": [{"name": "movie-full.mp4", "kind": "video", "path": "movie-full.mp4"}],
+            "rendered_seconds": kwargs.get("longform_seconds"),
+        }
+
+    monkeypatch.setattr(
+        "app.core.nova.creative_studio.director_acceptance.render_category_preview",
+        fake_render,
+    )
+    director = CreativeDirector()
+    session_id = _movie_ready_for_export(director)
+    director.apply_action("owner-a", session_id, "cancel", {})
+    director.apply_action("owner-a", session_id, "back", {})
+    raw = director.store.get("owner-a", session_id)
+    assert raw is not None
+    raw["stage"] = "review_revise"
+    raw["next_action"] = "export_deliverable"
+    raw["status"] = "active"
+    director.store.save(raw)
+    presented = director.apply_action(
+        "owner-a",
+        session_id,
+        "export_deliverable",
+        {"full_length": True},
+        approval_id=_approve_export(director, session_id),
+    )
+    assert calls and calls[0].get("longform_seconds") == 1800
+    assert presented["action_result"].get("full_length") is True
+
+
 def test_failed_full_length_export_stays_reviewable_for_retry(monkeypatch):
     def fail_render(session, root, **kwargs):
         raise RuntimeError("encode failed")
