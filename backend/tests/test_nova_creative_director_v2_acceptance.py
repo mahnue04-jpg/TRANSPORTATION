@@ -658,6 +658,26 @@ def test_retry_does_not_clear_in_flight_cancel_during_full_length(monkeypatch):
     assert final.get("pending_full_length") is not True
 
 
+def test_retry_after_cancel_and_update_plan_retries_safe_step():
+    director = CreativeDirector()
+    session_id = _movie_ready_for_export(director)
+    raw = director.store.get("owner-a", session_id)
+    assert raw is not None
+    raw.setdefault("jobs", []).append({"kind": "generate_script", "status": "ERROR", "request_id": "job-retry"})
+    director.store.save(raw)
+    director.apply_action("owner-a", session_id, "cancel", {})
+    director.apply_action(
+        "owner-a",
+        session_id,
+        "update_plan",
+        {"category": "movie", "title": "The Lantern Cartographers"},
+    )
+    presented = director.apply_action("owner-a", session_id, "retry", {})
+    assert presented["action_result"].get("message") != "Cancelled. Accepted files were kept."
+    assert presented["status"] != "cancelled"
+    assert _cancel_flag("owner-a", session_id).is_set() is False
+
+
 def test_failed_full_length_export_stays_reviewable_for_retry(monkeypatch):
     def fail_render(session, root, **kwargs):
         raise RuntimeError("encode failed")

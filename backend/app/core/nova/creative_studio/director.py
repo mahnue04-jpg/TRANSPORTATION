@@ -1287,7 +1287,11 @@ class CreativeDirector:
             if name in ACTION_REGISTRY and name not in {"retry", "back", "cancel", "pause"}:
                 owner_id = str(session.get("owner_id") or "")
                 session_id = str(session.get("id") or "")
-                if _cancel_flag(owner_id, session_id).is_set() and session.get("status") not in {"cancelled", "paused"}:
+                if (
+                    _cancel_flag(owner_id, session_id).is_set()
+                    and str(session.get("stage") or "") == "rendering"
+                    and str(session.get("status") or "") == "in_progress"
+                ):
                     return {"ok": True, "message": "Cancelled. Accepted files were kept."}
                 session["status"] = "active"
                 _cancel_flag(owner_id, session_id).clear()
