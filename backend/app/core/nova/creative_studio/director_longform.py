@@ -32,6 +32,17 @@ CHAPTER_PALETTES = (
 )
 
 
+def _character_fingerprint(characters: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    rows = []
+    for row in characters or []:
+        item = row or {}
+        color = item.get("color")
+        if isinstance(color, tuple):
+            color = list(color)
+        rows.append({"name": str(item.get("name") or ""), "color": color})
+    return rows
+
+
 def longform_manifest_path(work: Path) -> Path:
     return work / "longform-manifest.json"
 
@@ -105,7 +116,9 @@ def render_or_resume_longform(
         "title": title,
         "total_seconds": round(float(total_seconds), 3),
         "chapter_count": int(chapter_count),
-        "characters": [str((row or {}).get("name") or "") for row in (characters or [])],
+        "width": int(width),
+        "height": int(height),
+        "characters": _character_fingerprint(characters),
     }
     manifest = load_manifest(work) if resume else {
         "schema": "amicor_director_longform_v1",
@@ -114,6 +127,11 @@ def render_or_resume_longform(
         "status": "planned",
     }
     same_plan = bool(resume and manifest.get("plan_key") == plan_key)
+    if not same_plan:
+        manifest["joined"] = None
+        manifest["plan_key"] = plan_key
+        if resume:
+            save_manifest(work, manifest)
     planned = plan_chapters(
         title=title,
         total_seconds=total_seconds,
@@ -188,12 +206,17 @@ def render_or_resume_longform(
         save_manifest(work, manifest)
 
     joined_path = work / "longform-joined.mp4"
-    if same_plan and manifest.get("joined") and Path(str(manifest["joined"].get("path") or "")).is_file():
-        joined_file = Path(manifest["joined"]["path"])
-        joined_duration = float(manifest["joined"].get("duration_seconds") or 0)
-        checksum_ok = manifest["joined"].get("sha256") == sha256_file(joined_file)
+    joined_row = manifest.get("joined") or {}
+    if (
+        same_plan
+        and joined_row.get("plan_key") == plan_key
+        and Path(str(joined_row.get("path") or "")).is_file()
+    ):
+        joined_file = Path(joined_row["path"])
+        joined_duration = float(joined_row.get("duration_seconds") or 0)
+        checksum_ok = joined_row.get("sha256") == sha256_file(joined_file)
         if checksum_ok and abs(joined_duration - float(total_seconds)) <= 2.0:
-            return {"ok": True, "resumed": True, "manifest": manifest, "output": manifest["joined"]}
+            return {"ok": True, "resumed": True, "manifest": manifest, "output": joined_row}
         joined_path = work / "longform-joined-resume.mp4"
     parts = [Path(row["path"]) for row in chapters_out]
     joined = concat_videos(parts, joined_path, work=work / "join", replace=True)
@@ -211,6 +234,7 @@ def render_or_resume_longform(
         "size_bytes": joined["size_bytes"],
         "duration_seconds": duration,
         "probe": joined,
+        "plan_key": plan_key,
         "render_mode": "segmented_ffmpeg_still_chapters",
         "genuine_photoreal_motion": False,
         "lip_sync": False,

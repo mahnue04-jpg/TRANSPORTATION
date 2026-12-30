@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+from app.core.nova.creative_studio.director import plan_duration_cap
 from app.core.nova.creative_studio.director_longform import render_or_resume_longform
 from app.core.nova.creative_studio.director_media import (
     burn_caption,
@@ -184,8 +185,7 @@ def _session_fixture(category: str, session: dict[str, Any]) -> dict[str, Any]:
         fx["characters"] = painted
         fx["character"] = painted[0]
     if category != "movie" and plan.get("duration_seconds"):
-        fixture_cap = float(FIXTURES[category].get("seconds") or 180)
-        fx["seconds"] = min(max(float(plan["duration_seconds"]), 1.0), fixture_cap)
+        fx["seconds"] = min(max(float(plan["duration_seconds"]), 1.0), float(plan_duration_cap(category)))
     prompt = str(session.get("prompt") or plan.get("prompt") or "").strip()
     if prompt and fx.get("captions"):
         captions = list(fx["captions"])

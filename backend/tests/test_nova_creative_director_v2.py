@@ -245,13 +245,28 @@ def test_update_plan_reuses_existing_studio_project():
 def test_plan_duration_is_capped_for_non_movie():
     director = CreativeDirector()
     session = director.create_session("owner-a", category="social_media_video")
+    social_60 = director.apply_action(
+        "owner-a",
+        session["id"],
+        "update_plan",
+        {"category": "social_media_video", "title": "Harbor Lamp Co evening", "duration_seconds": 60},
+    )
+    assert social_60["plan"]["duration_seconds"] == 60
     updated = director.apply_action(
         "owner-a",
         session["id"],
         "update_plan",
         {"category": "social_media_video", "title": "Harbor Lamp Co evening", "duration_seconds": 99999},
     )
-    assert updated["plan"]["duration_seconds"] == 45
+    assert updated["plan"]["duration_seconds"] == 60
+    commercial = director.create_session("owner-a", category="business_commercial")
+    commercial_plan = director.apply_action(
+        "owner-a",
+        commercial["id"],
+        "update_plan",
+        {"category": "business_commercial", "title": "Northwind Kettle", "duration_seconds": 60},
+    )
+    assert commercial_plan["plan"]["duration_seconds"] == 60
     movie = director.create_session("owner-a", category="movie")
     movie_plan = director.apply_action(
         "owner-a",
@@ -260,6 +275,21 @@ def test_plan_duration_is_capped_for_non_movie():
         {"category": "movie", "title": "The Lantern Cartographers", "duration_seconds": 99999},
     )
     assert movie_plan["plan"]["duration_seconds"] == 1800
+
+
+def test_missing_studio_project_is_recreated():
+    studio = CreativeStudioService(CreativeStudioStore())
+    director = CreativeDirector(studio_service=studio)
+    session = director.create_session("owner-a", category="social_media_video")
+    director.apply_action("owner-a", session["id"], "create_project", {"title": "Harbor Lamp Co evening"})
+    raw = director.store.get("owner-a", session["id"])
+    assert raw is not None
+    raw["studio_project_id"] = "cproj-missing"
+    director.store.save(raw)
+    again = director.apply_action("owner-a", session["id"], "create_project", {"title": "Harbor Lamp Co evening rebuilt"})
+    assert again["studio_project_id"] != "cproj-missing"
+    titles = {row["title"] for row in studio.list_projects("owner-a")}
+    assert "Harbor Lamp Co evening rebuilt" in titles
 
 
 def test_automatic_message_does_not_rewind_after_rights():

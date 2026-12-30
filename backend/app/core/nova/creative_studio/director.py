@@ -165,6 +165,26 @@ DIRECTOR_CATEGORIES: dict[str, dict[str, Any]] = {
     },
 }
 
+# Longest local preview allowed per category (defaults in DIRECTOR_CATEGORIES may be shorter).
+PLAN_DURATION_CAPS = {
+    "movie": 1800,
+    "business_commercial": 60,
+    "music_video": 210,
+    "original_soundtrack": 150,
+    "social_media_video": 60,
+    "childrens_story": 180,
+    "business_production_package": 60,
+}
+
+
+def plan_duration_cap(category: str) -> int:
+    if category in PLAN_DURATION_CAPS:
+        return int(PLAN_DURATION_CAPS[category])
+    default = DIRECTOR_CATEGORIES.get(category, {}).get("duration_seconds")
+    if default:
+        return int(default)
+    return 180
+
 ACTION_REGISTRY = {
     "create_project": {
         "reversible": True,
@@ -927,8 +947,7 @@ class CreativeDirector:
                 duration = int(payload["duration_seconds"])
             except (TypeError, ValueError) as exc:
                 raise DirectorError("INVALID_INPUT", "duration_seconds must be an integer") from exc
-            cap = 1800 if category == "movie" else int(DIRECTOR_CATEGORIES[category].get("duration_seconds") or 180)
-            plan["duration_seconds"] = max(1, min(duration, cap))
+            plan["duration_seconds"] = max(1, min(duration, plan_duration_cap(category)))
         plan["version"] = int(plan.get("version") or 1) + 1
         session["plan"] = plan
         session["plan_version"] = int(session.get("plan_version") or 0) + 1
@@ -948,28 +967,44 @@ class CreativeDirector:
         spec = DIRECTOR_CATEGORIES[session["category"]]
         session["title"] = title
         session["plan"]["title"] = title
-        if session.get("studio_project_id"):
-            if self.studio is not None:
-                try:
-                    self.studio.update_project(
-                        session["owner_id"],
-                        session["studio_project_id"],
-                        {
-                            "title": title,
-                            "project_type": spec["studio_project_type"],
-                            "platform": spec["platform"],
-                            "objective": session.get("prompt") or title,
-                            "audience": session["plan"].get("audience") or "",
-                        },
-                    )
-                except CreativeStudioError:
-                    pass
+        existing_id = session.get("studio_project_id")
+        if existing_id and self.studio is not None:
+            try:
+                self.studio.update_project(
+                    session["owner_id"],
+                    existing_id,
+                    {
+                        "title": title,
+                        "project_type": spec["studio_project_type"],
+                        "platform": spec["platform"],
+                        "objective": session.get("prompt") or title,
+                        "audience": session["plan"].get("audience") or "",
+                    },
+                )
+            except CreativeStudioError as exc:
+                if exc.code == "NOT_FOUND" or int(getattr(exc, "http_status", 0) or 0) == 404:
+                    session["studio_project_id"] = None
+                    existing_id = None
+                else:
+                    raise DirectorError(
+                        "STUDIO_UPDATE_FAILED",
+                        f"The Studio project could not be updated. {exc.message}",
+                    ) from exc
+            else:
+                session["stage"] = "script_storyboard"
+                session["next_action"] = "generate_script"
+                return {
+                    "ok": True,
+                    "message": "Using the existing private Studio project. Title and plan metadata were updated; the project was not duplicated.",
+                    "studio_project_id": existing_id,
+                }
+        if existing_id and self.studio is None:
             session["stage"] = "script_storyboard"
             session["next_action"] = "generate_script"
             return {
                 "ok": True,
                 "message": "Using the existing private Studio project. Title and plan metadata were updated; the project was not duplicated.",
-                "studio_project_id": session["studio_project_id"],
+                "studio_project_id": existing_id,
             }
         if self.studio is not None:
             created = self.studio.create_project(

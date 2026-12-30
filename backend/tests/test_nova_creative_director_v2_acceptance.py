@@ -13,7 +13,7 @@ from app.core.nova.creative_studio.director_acceptance import (
     movie_preview_seconds,
     render_category_preview,
 )
-from app.core.nova.creative_studio.director_longform import render_or_resume_longform
+from app.core.nova.creative_studio.director_longform import load_manifest, render_or_resume_longform, save_manifest
 from app.core.nova.creative_studio.director_protect import ProtectedProjectError
 
 
@@ -47,6 +47,21 @@ def test_session_fixture_falls_back_on_invalid_character_colors():
     fx = _session_fixture("childrens_story", session)
     assert fx["characters"][0]["name"] == "Pip Quill"
     assert fx["characters"][0]["color"] == FIXTURES["childrens_story"]["characters"][0]["color"]
+
+
+def test_session_fixture_keeps_default_plan_duration():
+    session = {
+        "title": "Pip and the Paper Moon",
+        "plan": {"title": "Pip and the Paper Moon", "duration_seconds": 180},
+    }
+    fx = _session_fixture("childrens_story", session)
+    assert fx["seconds"] == 180
+    music = {
+        "title": "Copper Rail Trio — Last Platform Waltz",
+        "plan": {"title": "Copper Rail Trio — Last Platform Waltz", "duration_seconds": 210},
+    }
+    music_fx = _session_fixture("music_video", music)
+    assert music_fx["seconds"] == 210
 
 
 def test_fixtures_are_original_and_not_protected():
@@ -150,6 +165,57 @@ def test_longform_rebuilds_when_title_changes(tmp_path):
     assert rebuilt.is_file()
     assert rebuilt.stat().st_mtime >= stamp
     assert changed.get("resumed") is not True
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required for segmented long-form")
+def test_longform_rebuilds_when_character_color_changes(tmp_path):
+    work = tmp_path / "longform-color"
+    first = render_or_resume_longform(
+        work,
+        title="The Lantern Cartographers",
+        total_seconds=4,
+        chapter_count=2,
+        resume=True,
+        characters=[{"name": "Wren Solace", "color": [200, 148, 84]}],
+    )
+    first_sha = first["output"]["sha256"]
+    changed = render_or_resume_longform(
+        work,
+        title="The Lantern Cartographers",
+        total_seconds=4,
+        chapter_count=2,
+        resume=True,
+        characters=[{"name": "Wren Solace", "color": [84, 116, 148]}],
+    )
+    assert changed.get("resumed") is not True
+    assert changed["output"]["sha256"] != first_sha
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required for segmented long-form")
+def test_stale_joined_output_is_not_resumed_after_plan_key_rewrite(tmp_path):
+    work = tmp_path / "longform-stale-join"
+    first = render_or_resume_longform(
+        work,
+        title="The Lantern Cartographers",
+        total_seconds=4,
+        chapter_count=2,
+        resume=True,
+    )
+    old_sha = first["output"]["sha256"]
+    manifest = load_manifest(work)
+    rewritten = dict(manifest.get("plan_key") or {})
+    rewritten["title"] = "The Lantern Cartographers rewritten"
+    manifest["plan_key"] = rewritten
+    save_manifest(work, manifest)
+    resumed = render_or_resume_longform(
+        work,
+        title="The Lantern Cartographers rewritten",
+        total_seconds=4,
+        chapter_count=2,
+        resume=True,
+    )
+    assert resumed.get("resumed") is not True
+    assert resumed["output"]["sha256"] != old_sha
 
 
 def test_movie_preview_defaults_to_short_not_1800():
