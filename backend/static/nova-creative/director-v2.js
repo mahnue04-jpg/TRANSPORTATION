@@ -678,16 +678,16 @@
         setStatus("Type a scene heading, or scene 2: heading, then Edit this scene.");
         return Promise.resolve();
       }
+      var lines = draft.split(/\n/);
+      var first = (lines[0] || "").trim();
       var index = 1;
-      var body = draft;
-      var tagged = draft.match(/^(?:scene\s*)?(\d+)\s*[:.\-]\s*(.+)$/i);
+      var tagged = first.match(/^scene\s+(\d+)\s*[:.\-]\s*(.+)$/i);
       if (tagged) {
         index = parseInt(tagged[1], 10) || 1;
-        body = tagged[2];
+        first = tagged[2].trim();
       }
-      var lines = body.split(/\n/);
       payload.index = index;
-      payload.heading = (lines[0] || "").trim().slice(0, 120);
+      payload.heading = first.slice(0, 120);
       var rest = lines.slice(1).join(" ").trim();
       if (rest) payload.dialogue = rest.slice(0, 600);
     }
