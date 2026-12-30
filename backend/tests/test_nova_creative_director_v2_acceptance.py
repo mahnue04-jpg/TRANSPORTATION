@@ -466,6 +466,7 @@ def test_cancel_during_full_length_export_does_not_mark_delivered(monkeypatch):
     final = director.get_session("owner-a", presented["id"])
     assert final["status"] == "cancelled"
     assert final["stage"] != "delivered"
+    assert final.get("pending_full_length") is not True
 
 
 def _movie_ready_for_export(director: CreativeDirector) -> str:
@@ -527,6 +528,7 @@ def test_failed_full_length_export_stays_reviewable_for_retry(monkeypatch):
     assert failed["status"] == "failed"
     assert failed["stage"] == "review_revise"
     assert failed["next_action"] == "export_deliverable"
+    assert failed.get("pending_full_length") is True
 
     calls: list[dict] = []
 
@@ -551,6 +553,7 @@ def test_failed_full_length_export_stays_reviewable_for_retry(monkeypatch):
     )
     assert calls and calls[0].get("longform_seconds") == 1800
     assert retried["action_result"].get("full_length") is True
+    assert retried.get("pending_full_length") is not True
 
 
 def test_full_length_export_refuses_lift_release_stop(monkeypatch):

@@ -983,6 +983,7 @@ class CreativeDirector:
             "preferences": list(session.get("preferences") or []),
             "memory": session.get("memory") or {},
             "quality_class": session.get("quality_class") or "draft_placeholder",
+            "pending_full_length": bool(session.get("pending_full_length")),
         }
         if compact:
             return row
@@ -1206,6 +1207,7 @@ class CreativeDirector:
             return self._export_deliverable(session, payload)
         if action == "cancel":
             session["status"] = "cancelled"
+            session["pending_full_length"] = False
             has_file = any(
                 row.get("path") or row.get("name") or row.get("filename")
                 for row in session.get("artifacts") or []
@@ -1224,6 +1226,7 @@ class CreativeDirector:
             return {"ok": True, "message": "Cancelled. Accepted files were kept."}
         if action == "pause":
             session["status"] = "paused"
+            session["pending_full_length"] = False
             if session.get("stage") == "rendering":
                 has_file = any(
                     row.get("path") or row.get("name") or row.get("filename")
@@ -1234,6 +1237,7 @@ class CreativeDirector:
             session["stage_board"] = _stage_board(session["stage"])
             return {"ok": True, "message": "Paused. Refresh or sign in again to resume this project."}
         if action == "back":
+            session["pending_full_length"] = False
             current = session.get("stage") or "idea"
             index = DIRECTOR_STAGES.index(current) if current in DIRECTOR_STAGES else 0
             if index <= 0:
@@ -1610,6 +1614,7 @@ class CreativeDirector:
             session["preview_epoch"] = int(session.get("preview_epoch") or 0) + 1
             session["stage"] = "rendering"
             session["status"] = "in_progress"
+            session["pending_full_length"] = False
             session["stage_board"] = _stage_board("rendering")
             session["updated_at"] = _now()
             self.store.save(session)
@@ -1783,15 +1788,20 @@ class CreativeDirector:
             return False
         return True
 
-    def _mark_preview_failed(self, session: dict[str, Any]) -> None:
+    def _mark_preview_failed(self, session: dict[str, Any], *, action: str | None = None) -> None:
         if session.get("stage") != "rendering" or session.get("status") != "in_progress":
             return
         session["status"] = "failed"
         has_file = any(
             row.get("path") or row.get("name") or row.get("filename") for row in session.get("artifacts") or []
         )
-        session["stage"] = "review_revise" if has_file else "approved_render"
-        session["next_action"] = "export_deliverable" if has_file else "start_local_preview"
+        if action == "export_deliverable" and has_file:
+            session["stage"] = "review_revise"
+            session["next_action"] = "export_deliverable"
+            session["pending_full_length"] = True
+        else:
+            session["stage"] = "approved_render"
+            session["next_action"] = "start_local_preview"
         session["stage_board"] = _stage_board(session["stage"], failed=session["stage"])
 
     def _mark_preview_cancelled(self, session: dict[str, Any], owner_id: str, session_id: str) -> bool:
@@ -1922,6 +1932,7 @@ class CreativeDirector:
             session["preview_epoch"] = int(session.get("preview_epoch") or 0) + 1
             session["stage"] = "rendering"
             session["status"] = "in_progress"
+            session["pending_full_length"] = True
             session["stage_board"] = _stage_board("rendering")
             session["updated_at"] = _now()
             self.store.save(session)
@@ -1935,7 +1946,7 @@ class CreativeDirector:
                 session = self._session_or_404(owner_id, session_id)
                 if self._preview_is_current(session, working) and session.get("status") == "in_progress":
                     if not self._mark_preview_cancelled(session, owner_id, session_id):
-                        self._mark_preview_failed(session)
+                        self._mark_preview_failed(session, action="export_deliverable")
                     self.store.save(session)
                     self._audit(
                         session,
@@ -1958,7 +1969,7 @@ class CreativeDirector:
                 session = self._session_or_404(owner_id, session_id)
                 if self._preview_is_current(session, working) and session.get("status") == "in_progress":
                     if not self._mark_preview_cancelled(session, owner_id, session_id):
-                        self._mark_preview_failed(session)
+                        self._mark_preview_failed(session, action="export_deliverable")
                     self.store.save(session)
                     self._audit(session, action="export_deliverable", result="error", error_code=type(exc).__name__, request_id=req)
             raise DirectorError(
@@ -1992,6 +2003,7 @@ class CreativeDirector:
                 session["stage"] = "delivered"
                 session["next_action"] = "download"
                 session["status"] = "delivered"
+                session["pending_full_length"] = False
                 result = {
                     "ok": True,
                     "message": (

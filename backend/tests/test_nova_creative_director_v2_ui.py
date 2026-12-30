@@ -116,6 +116,7 @@ def test_director_panel_is_present_but_hidden_by_default():
     assert "is still requested" in JS
     assert 'if (pendingFullLength) return runAction("export_deliverable", movieFullLengthPayload())' in JS
     assert 'pendingFullLength || (state && (state.status === "failed"' in JS
+    assert "state.pending_full_length" in JS
     assert 'action !== "export_deliverable") pendingFullLength = false' in JS
     assert 'action === "cancel" || action === "pause" || action === "back" || action === "start_local_preview"' in JS
     assert 'return runAction("export_deliverable", {})' in JS

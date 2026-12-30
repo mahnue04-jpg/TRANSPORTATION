@@ -75,6 +75,7 @@ test("director remounts after in-place auth and ignores stale responses", () => 
   assert.match(js, /is still requested/);
   assert.match(js, /if \(pendingFullLength\) return runAction\("export_deliverable", movieFullLengthPayload\(\)\)/);
   assert.match(js, /pendingFullLength \|\| \(state && \(state\.status === "failed"/);
+  assert.match(js, /state\.pending_full_length/);
   assert.match(js, /action !== "export_deliverable"\) pendingFullLength = false/);
   assert.match(js, /action === "cancel" \|\| action === "pause" \|\| action === "back" \|\| action === "start_local_preview"/);
   assert.match(js, /return runAction\("export_deliverable", \{\}\)/);

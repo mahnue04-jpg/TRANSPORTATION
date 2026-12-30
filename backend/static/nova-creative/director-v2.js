@@ -413,6 +413,9 @@
       sessionId = state.id;
       try { localStorage.setItem(SESSION_KEY, sessionId); } catch (err) {}
     }
+    if (state && state.category === "movie" && state.pending_full_length) {
+      pendingFullLength = true;
+    }
     renderGuidance(state);
     renderStages((state && state.stage_board) || []);
     renderArtifacts((state && state.artifacts) || []);
@@ -425,7 +428,9 @@
     if (state && state.mode && $("director-v2-mode")) $("director-v2-mode").value = state.mode;
     var chat = (state && state.chat) || [];
     var lastAssistant = chat.filter(function (row) { return row.role === "assistant"; }).pop();
-    if (state && state.status === "failed") {
+    if (pendingFullLength) {
+      setStatus("Full-length movie export requested. Continue or Retry retries it. Cancel drops it.");
+    } else if (state && state.status === "failed") {
       setStatus(state.guidance && state.guidance.recovery ? state.guidance.recovery : "The last step failed.");
     } else if (lastAssistant && lastAssistant.text) {
       setStatus(String(lastAssistant.text).slice(0, 280));
