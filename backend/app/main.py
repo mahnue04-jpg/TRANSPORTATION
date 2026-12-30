@@ -95,6 +95,7 @@ from app.core.nova.billing.router import router as nova_billing_router  # type: 
 from app.core.nova.marketplace.router import router as nova_marketplace_router  # type: ignore
 from app.core.nova.creative_studio.router import router as nova_creative_router  # type: ignore
 from app.core.nova.creative_studio.router import webhook_router as nova_creative_webhook_router  # type: ignore
+from app.core.nova.creative_studio.director_router import router as nova_creative_director_router  # type: ignore
 from app.core.nova.creative_studio.casting_router_draft import router as nova_casting_router  # type: ignore
 from app.core.nova.moneymaker.router import public_router as nova_moneymaker_public_router  # type: ignore
 from app.core.nova.moneymaker.router import router as nova_moneymaker_router  # type: ignore
@@ -504,6 +505,7 @@ app.include_router(nova_signup_router)
 app.include_router(nova_billing_router)
 app.include_router(nova_marketplace_router)
 app.include_router(nova_creative_router)
+app.include_router(nova_creative_director_router)
 app.include_router(nova_creative_webhook_router)
 app.include_router(nova_casting_router)
 app.include_router(nova_moneymaker_router)

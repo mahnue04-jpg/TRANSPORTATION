@@ -1,0 +1,325 @@
+"""Isolated original fixtures for Director V2 acceptance categories."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from app.core.nova.creative_studio.director import CreativeDirector
+from app.core.nova.creative_studio.director_acceptance import (
+    FIXTURES,
+    _session_fixture,
+    movie_preview_seconds,
+    render_category_preview,
+)
+from app.core.nova.creative_studio.director_longform import (
+    cancel_longform,
+    load_manifest,
+    render_or_resume_longform,
+    save_manifest,
+)
+from app.core.nova.creative_studio.director_protect import ProtectedProjectError
+
+
+@pytest.fixture(autouse=True)
+def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_ROOT", str(tmp_path / "director"))
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_V2_ENABLED", "true")
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_ACCEPTANCE_SECONDS", "2")
+    yield
+
+
+def _session(owner: str, category: str, title: str) -> dict:
+    director = CreativeDirector()
+    presented = director.create_session(owner, prompt=title, category=category, mode="guided")
+    director.apply_action(owner, presented["id"], "update_plan", {"category": category, "title": title})
+    director.apply_action(owner, presented["id"], "acknowledge_rights", {"original_or_cleared": True, "consent_acknowledged": True})
+    raw = director.store.get(owner, presented["id"])
+    assert raw is not None
+    return raw
+
+
+def test_session_fixture_falls_back_on_invalid_character_colors():
+    session = {
+        "title": "Pip and the Paper Moon",
+        "plan": {
+            "title": "Pip and the Paper Moon",
+            "characters": [{"name": "Pip Quill", "color": ["navy", None, 12]}],
+            "duration_seconds": 10,
+        },
+    }
+    fx = _session_fixture("childrens_story", session)
+    assert fx["characters"][0]["name"] == "Pip Quill"
+    assert fx["characters"][0]["color"] == FIXTURES["childrens_story"]["characters"][0]["color"]
+
+
+def test_session_fixture_keeps_default_plan_duration():
+    session = {
+        "title": "Pip and the Paper Moon",
+        "plan": {"title": "Pip and the Paper Moon", "duration_seconds": 180},
+    }
+    fx = _session_fixture("childrens_story", session)
+    assert fx["seconds"] == 180
+    music = {
+        "title": "Copper Rail Trio — Last Platform Waltz",
+        "plan": {"title": "Copper Rail Trio — Last Platform Waltz", "duration_seconds": 210},
+    }
+    music_fx = _session_fixture("music_video", music)
+    assert music_fx["seconds"] == 210
+
+
+def test_fixtures_are_original_and_not_protected():
+    blob = str(FIXTURES)
+    assert "Magical Forest" not in blob
+    assert "Mahyen" not in blob
+    assert "Issa" not in blob
+    assert "Yeawon" not in blob
+    for key in (
+        "social_media_video",
+        "business_commercial",
+        "childrens_story",
+        "music_video",
+        "original_soundtrack",
+        "movie",
+        "business_production_package",
+        "image_production",
+    ):
+        assert key in FIXTURES
+
+
+def test_image_and_soundtrack_artifacts(tmp_path):
+    root = tmp_path / "accept"
+    images = render_category_preview(_session("owner-a", "image_production", "Willow stills"), root)
+    assert images["acceptance_id"] == "A08"
+    for row in images["artifacts"]:
+        if row["kind"] == "image":
+            assert Path(row["path"]).is_file()
+            assert Path(row["path"]).stat().st_size > 100
+    score = render_category_preview(_session("owner-a", "original_soundtrack", "Copper Rail score"), root)
+    assert score["acceptance_id"] == "A05"
+    audio = next(row for row in score["artifacts"] if row["kind"] == "audio")
+    assert Path(audio["path"]).is_file()
+    assert score["quality"]["clipping"] is False
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required for local illustrated encodes")
+def test_social_and_commercial_local_mp4(tmp_path):
+    root = tmp_path / "accept"
+    social = render_category_preview(_session("owner-a", "social_media_video", "Harbor Lamp social"), root)
+    video = next(row for row in social["artifacts"] if row["kind"] == "video")
+    assert Path(video["path"]).is_file()
+    assert social["quality"]["genuine_photoreal_motion"] is False
+    assert social["quality"]["render_mode"] == "illustrated_puppet_keyframes"
+    assert social["quality"]["motion_probe"]["stuck_frame"] is False
+    assert social["quality"]["motion_probe"]["black_frame"] is False
+    assert social["quality"]["motion_probe"]["unique_frames"] >= 2
+    assert "harborlamp.example" in social["quality"]["cta"]
+    commercial = render_category_preview(_session("owner-a", "business_commercial", "Northwind Kettle"), root)
+    videos = [row for row in commercial["artifacts"] if row["kind"] == "video"]
+    assert len(videos) == 3
+    assert all(Path(row["path"]).is_file() for row in videos)
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required for segmented long-form")
+def test_longform_resume_does_not_redo_verified_chapters(tmp_path):
+    work = tmp_path / "longform"
+    first = render_or_resume_longform(
+        work,
+        title="The Lantern Cartographers",
+        total_seconds=6,
+        chapter_count=2,
+        resume=True,
+    )
+    assert first["ok"] is True
+    chapter = Path(first["manifest"]["chapters"][0]["path"])
+    stamp = chapter.stat().st_mtime
+    second = render_or_resume_longform(
+        work,
+        title="The Lantern Cartographers",
+        total_seconds=6,
+        chapter_count=2,
+        resume=True,
+    )
+    assert second["resumed"] is True or Path(second["output"]["path"]).is_file()
+    assert chapter.stat().st_mtime == stamp
+    joined = Path(second["output"]["path"])
+    assert joined.is_file()
+    duration = float(second["output"]["duration_seconds"])
+    assert abs(duration - 6) <= 2.0
+    assert second["output"]["genuine_photoreal_motion"] is False
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required for segmented long-form")
+def test_longform_rebuilds_when_title_changes(tmp_path):
+    work = tmp_path / "longform-title"
+    first = render_or_resume_longform(
+        work,
+        title="The Lantern Cartographers",
+        total_seconds=4,
+        chapter_count=2,
+        resume=True,
+    )
+    chapter = Path(first["manifest"]["chapters"][0]["path"])
+    stamp = chapter.stat().st_mtime
+    changed = render_or_resume_longform(
+        work,
+        title="The Lantern Cartographers revised",
+        total_seconds=4,
+        chapter_count=2,
+        resume=True,
+        characters=[{"name": "Wren Solace"}],
+    )
+    rebuilt = Path(changed["manifest"]["chapters"][0]["path"])
+    assert rebuilt.is_file()
+    assert rebuilt.stat().st_mtime >= stamp
+    assert changed.get("resumed") is not True
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required for segmented long-form")
+def test_longform_rebuilds_when_character_color_changes(tmp_path):
+    work = tmp_path / "longform-color"
+    first = render_or_resume_longform(
+        work,
+        title="The Lantern Cartographers",
+        total_seconds=4,
+        chapter_count=2,
+        resume=True,
+        characters=[{"name": "Wren Solace", "color": [200, 148, 84]}],
+    )
+    first_sha = first["output"]["sha256"]
+    changed = render_or_resume_longform(
+        work,
+        title="The Lantern Cartographers",
+        total_seconds=4,
+        chapter_count=2,
+        resume=True,
+        characters=[{"name": "Wren Solace", "color": [84, 116, 148]}],
+    )
+    assert changed.get("resumed") is not True
+    assert changed["output"]["sha256"] != first_sha
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required for segmented long-form")
+def test_stale_joined_output_is_not_resumed_after_plan_key_rewrite(tmp_path):
+    work = tmp_path / "longform-stale-join"
+    first = render_or_resume_longform(
+        work,
+        title="The Lantern Cartographers",
+        total_seconds=4,
+        chapter_count=2,
+        resume=True,
+    )
+    old_sha = first["output"]["sha256"]
+    manifest = load_manifest(work)
+    rewritten = dict(manifest.get("plan_key") or {})
+    rewritten["title"] = "The Lantern Cartographers rewritten"
+    manifest["plan_key"] = rewritten
+    save_manifest(work, manifest)
+    resumed = render_or_resume_longform(
+        work,
+        title="The Lantern Cartographers rewritten",
+        total_seconds=4,
+        chapter_count=2,
+        resume=True,
+    )
+    assert resumed.get("resumed") is not True
+    assert resumed["output"]["sha256"] != old_sha
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required for segmented long-form")
+def test_stale_chapters_are_not_resumed_after_plan_key_rewrite(tmp_path):
+    work = tmp_path / "longform-stale-chapters"
+    first = render_or_resume_longform(
+        work,
+        title="The Lantern Cartographers",
+        total_seconds=4,
+        chapter_count=2,
+        resume=True,
+        characters=[{"name": "Wren Solace", "color": [200, 148, 84]}],
+    )
+    old_sha = first["manifest"]["chapters"][0]["sha256"]
+    manifest = load_manifest(work)
+    rewritten = dict(manifest.get("plan_key") or {})
+    rewritten["characters"] = [{"name": "Wren Solace", "color": [84, 116, 148]}]
+    manifest["plan_key"] = rewritten
+    save_manifest(work, manifest)
+    retried = render_or_resume_longform(
+        work,
+        title="The Lantern Cartographers",
+        total_seconds=4,
+        chapter_count=2,
+        resume=True,
+        characters=[{"name": "Wren Solace", "color": [84, 116, 148]}],
+    )
+    assert retried["manifest"]["chapters"][0]["sha256"] != old_sha
+    assert retried["manifest"]["chapters"][0].get("plan_key") == rewritten
+
+
+def test_movie_preview_defaults_to_short_not_1800():
+    assert movie_preview_seconds() <= 30
+    assert movie_preview_seconds() < 1800
+
+
+def test_second_image_preview_replaces_isolated_output(tmp_path):
+    root = tmp_path / "accept"
+    session = _session("owner-a", "image_production", "Willow stills")
+    first = render_category_preview(session, root)
+    character = next(Path(row["path"]) for row in first["artifacts"] if row["kind"] == "image" and "character" in row["name"])
+    stamp = character.stat().st_mtime
+    session["title"] = "Willow stills revised"
+    session["plan"]["title"] = "Willow stills revised"
+    second = render_category_preview(session, root)
+    again = next(Path(row["path"]) for row in second["artifacts"] if row["kind"] == "image" and "character" in row["name"])
+    assert again == character
+    assert again.is_file()
+    assert again.stat().st_mtime >= stamp
+
+
+def test_preview_uses_session_title(tmp_path):
+    root = tmp_path / "accept"
+    session = _session("owner-a", "image_production", "Maren Willow custom stills")
+    result = render_category_preview(session, root)
+    assert result["ok"] is True
+    assert session["title"] == "Maren Willow custom stills"
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required for segmented long-form")
+def test_longform_interrupt_rebuilds_only_missing_chapter(tmp_path):
+    work = tmp_path / "longform-interrupt"
+    first = render_or_resume_longform(
+        work,
+        title="The Lantern Cartographers",
+        total_seconds=4,
+        chapter_count=2,
+        resume=True,
+    )
+    chapter_one = Path(first["manifest"]["chapters"][0]["path"])
+    chapter_two = Path(first["manifest"]["chapters"][1]["path"])
+    stamp = chapter_one.stat().st_mtime
+    chapter_two.unlink()
+    manifest = load_manifest(work)
+    manifest["chapters"][1]["status"] = "pending"
+    manifest["joined"] = None
+    save_manifest(work, manifest)
+    resumed = render_or_resume_longform(
+        work,
+        title="The Lantern Cartographers",
+        total_seconds=4,
+        chapter_count=2,
+        resume=True,
+    )
+    assert Path(resumed["manifest"]["chapters"][0]["path"]).stat().st_mtime == stamp
+    assert Path(resumed["manifest"]["chapters"][1]["path"]).is_file()
+    cancelled = cancel_longform(work)
+    assert cancelled["status"] == "cancelled"
+
+
+def test_longform_refuses_protected_title(tmp_path):
+    with pytest.raises(ProtectedProjectError):
+        render_or_resume_longform(
+            tmp_path / "blocked",
+            title="Magical Forest Adventure",
+            total_seconds=4,
+            chapter_count=2,
+        )

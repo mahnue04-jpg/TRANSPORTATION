@@ -6,7 +6,7 @@
   <title>AMICOR Creative Studio</title>
   <link rel="icon" href="/static/branding/favicon.ico" sizes="any" />
   <link rel="stylesheet" href="/static/branding/brand.css" />
-  <link rel="stylesheet" href="/static/nova-creative/creative.css?v=character-library-hidden-20261228" />
+  <link rel="stylesheet" href="/static/nova-creative/creative.css?v=director-v2-20261230" />
 </head>
 <body>
   <a class="skip-link" href="#studio-main">Skip to Creative Studio content</a>
@@ -73,7 +73,43 @@
         <label>Password<input id="login-password" type="password" autocomplete="current-password" required /></label>
         <button type="submit">Sign in</button>
       </form>
-    </section><div class="active-workspace-project">      <p id="active-project-label" class="hint path-active" role="status">No project selected yet.</p></div><div class="workspace-heading"><div><h2 id="workspace-title" tabindex="-1">Dashboard</h2><p id="workspace-description">Projects and brand profiles</p></div><a class="workspace-project-link" href="#workspace-dashboard" data-workspace-link="dashboard">New / select project</a></div><section class="workspace-launch" data-workspaces="dashboard" aria-label="Choose a workspace"><a class="workspace-tile" href="#workspace-movie" data-workspace-link="movie"><span class="workspace-symbol" aria-hidden="true">▶</span><strong>Movie Studio</strong><span>Cartoons and multi-character movies</span><span class="workspace-arrow" aria-hidden="true">→</span></a>
+    </section><div class="active-workspace-project">      <p id="active-project-label" class="hint path-active" role="status">No project selected yet.</p></div><div class="workspace-heading"><div><h2 id="workspace-title" tabindex="-1">Dashboard</h2><p id="workspace-description">Projects and brand profiles</p></div><a class="workspace-project-link" href="#workspace-dashboard" data-workspace-link="dashboard">New / select project</a></div>
+    <aside id="director-v2-panel" class="director-v2-panel" hidden>
+      <button type="button" id="director-v2-toggle" class="director-v2-toggle" aria-expanded="true" aria-controls="director-v2-body">AI Creative Director</button>
+      <div id="director-v2-body">
+        <p id="director-v2-intelligence" class="hint">Built-in AMICOR templates. Live AI BLOCKED. Not live model intelligence. Paid generation stays off.</p>
+        <div class="director-v2-toolbar">
+          <button type="button" id="director-v2-start" class="btn-primary">Start a project</button>
+          <button type="button" id="director-v2-demo" class="secondary">Beginner example</button>
+          <label>Mode
+            <select id="director-v2-mode" aria-label="Creative Director mode">
+              <option value="guided" selected>Guided (default)</option>
+              <option value="automatic">Automatic</option>
+              <option value="professional">Professional</option>
+            </select>
+          </label>
+        </div>
+        <fieldset class="director-v2-categories">
+          <legend>What would you like to make?</legend>
+          <div id="director-v2-category-list" class="director-v2-category-grid"></div>
+        </fieldset>
+        <ol id="director-v2-stages" class="director-v2-stages" aria-label="Production stages"></ol>
+        <p id="director-v2-guidance" class="director-v2-guidance" role="status">Sign in, then start a project. One clear next action will appear here.</p>
+        <p id="director-v2-missing" class="hint"></p>
+        <form id="director-v2-form" class="director-v2-form">
+          <label for="director-v2-input">Describe the project
+            <textarea id="director-v2-input" rows="3" maxlength="2000" placeholder="Example: a 45 second vertical video for a fictional lantern shop"></textarea>
+          </label>
+          <div class="director-v2-actions">
+            <button type="submit" id="director-v2-send">Send</button>
+            <button type="button" id="director-v2-speak" class="secondary" hidden>Speak</button>
+            <button type="button" id="director-v2-next" class="btn-primary">Do the next step</button>
+          </div>
+        </form>
+        <p id="director-v2-status" class="hint" role="status"></p>
+      </div>
+    </aside>
+    <section class="workspace-launch" data-workspaces="dashboard" aria-label="Choose a workspace"><a class="workspace-tile" href="#workspace-movie" data-workspace-link="movie"><span class="workspace-symbol" aria-hidden="true">▶</span><strong>Movie Studio</strong><span>Cartoons and multi-character movies</span><span class="workspace-arrow" aria-hidden="true">→</span></a>
 <a class="workspace-tile" href="#workspace-commercial" data-workspace-link="commercial"><span class="workspace-symbol" aria-hidden="true">◉</span><strong>Commercial Studio</strong><span>Presenter videos and promotions</span><span class="workspace-arrow" aria-hidden="true">→</span></a>
 <a class="workspace-tile" href="#workspace-music" data-workspace-link="music"><span class="workspace-symbol" aria-hidden="true">♫</span><strong>Music Studio</strong><span>Soundtracks, vocals and music videos</span><span class="workspace-arrow" aria-hidden="true">→</span></a>
 <a class="workspace-tile" href="#workspace-image" data-workspace-link="image"><span class="workspace-symbol" aria-hidden="true">▧</span><strong>Image Studio</strong><span>Image generation and editing</span><span class="workspace-arrow" aria-hidden="true">→</span></a>
@@ -755,6 +791,7 @@
   <script src="/static/nova-creative/auth-session-guard.js"></script>
   <script src="/static/nova-creative/creative.js?v=workspace-private-movie-20261228"></script>
   <script src="/static/nova-creative/movie-studio.js?v=line-voices-review-20261229"></script>
+  <script src="/static/nova-creative/director-v2.js?v=director-v2-20261230b"></script>
 </body>
 </html>
 

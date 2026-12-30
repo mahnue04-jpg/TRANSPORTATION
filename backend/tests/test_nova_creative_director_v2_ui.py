@@ -1,0 +1,66 @@
+"""Director V2 UI is additive and hidden by default. Legacy controls stay."""
+
+from __future__ import annotations
+
+from pathlib import Path
+import re
+
+ROOT = Path(__file__).resolve().parents[1]
+HTML = (ROOT / "static/nova-creative/index.html").read_text(encoding="utf-8")
+JS = (ROOT / "static/nova-creative/director-v2.js").read_text(encoding="utf-8")
+CREATIVE_JS = (ROOT / "static/nova-creative/creative.js").read_text(encoding="utf-8")
+
+BASELINE_IDS = {
+    "studio-main",
+    "project-create-btn",
+    "movie-studio",
+    "movie-produce",
+    "start-talking-cartoon",
+    "start-animated-movie",
+    "start-original-soundtrack",
+    "start-music-video",
+    "build-walking-commercial-15s",
+    "build-walking-commercial-30s",
+    "build-walking-commercial-60s",
+    "build-final-promo",
+    "director-import-json",
+    "import-growth-plan",
+    "workspace-title",
+    "asset-list",
+    "cartoon-character",
+    "interactive-player",
+}
+
+
+def test_seven_workspaces_and_baseline_controls_remain():
+    for name in ("dashboard", "movie", "commercial", "music", "image", "media", "production"):
+        assert f'data-workspace-link="{name}"' in HTML
+    ids = set(re.findall(r'\bid="([^"]+)"', HTML))
+    missing = BASELINE_IDS - ids
+    assert not missing, missing
+    assert "Six-character forest friends" in HTML
+    assert "Make talking cartoon" in HTML
+    assert ids >= BASELINE_IDS
+    assert len(ids) >= 257
+
+
+def test_director_panel_is_present_but_hidden_by_default():
+    assert 'id="director-v2-panel"' in HTML
+    assert "hidden" in HTML.split('id="director-v2-panel"', 1)[1].split(">", 1)[0]
+    assert "Start a project" in HTML
+    assert "Guided (default)" in HTML
+    assert "AI Creative Director" in HTML
+    assert "director-v2.js" in HTML
+    assert "CREATIVE_DIRECTOR_V2" not in CREATIVE_JS  # existing creative.js not rewritten as the director
+    assert "/api/nova/creative/director/v2/status" in JS
+    assert "Not live model intelligence" in HTML
+    assert "Live AI BLOCKED" in HTML
+
+
+def test_director_js_does_not_call_paid_providers():
+    low = JS.lower()
+    assert "openai" not in low
+    assert "fal.ai" not in low
+    assert "stripe" not in low
+    assert "magical forest" not in low
+    assert "mahyen" not in low
