@@ -102,7 +102,7 @@ A07 ZIP members (full-duration package): `brand-brief.txt`, `caption/A01-harbor-
 | Human A/V review of illustrated still+score quality | **NOT RUN** |
 | Hosted / staging validation | **NOT RUN** (Release STOP; no deploy) |
 
-CI on this PR: `render-backend-diagnostic.yml` now also runs the four director pytest files and `director-v2.test.cjs`.
+CI on this PR: `render-backend-diagnostic.yml` runs Director V2 pytest and `director-v2.test.cjs` in a dedicated step after Movie Studio tests, so a Movie Studio audio flake cannot skip Director evidence. Movie Studio encode was not changed.
 
 ## 5. Blockers
 
