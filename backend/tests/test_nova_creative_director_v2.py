@@ -644,7 +644,221 @@ def test_cancel_during_preview_keeps_cancelled_status(monkeypatch):
     assert errors == []
     final = director.get_session("owner-a", session["id"])
     assert final["status"] == "cancelled"
+    assert final["stage"] != "rendering"
+
+
+def test_second_preview_while_rendering_does_not_start_another_encode(monkeypatch):
+    import threading
+
+    import app.core.nova.creative_studio.director_acceptance as acceptance
+
+    started = threading.Event()
+    release = threading.Event()
+    calls = {"n": 0}
+
+    def fake_render(session, root, **kwargs):
+        calls["n"] += 1
+        started.set()
+        assert release.wait(5)
+        return {"ok": True, "message": "preview", "artifacts": [{"name": "preview.mp4", "kind": "video", "path": "preview.mp4"}]}
+
+    monkeypatch.setattr(acceptance, "render_category_preview", fake_render)
+    studio = CreativeStudioService(CreativeStudioStore())
+    director = CreativeDirector(studio_service=studio)
+    session = director.create_session(
+        "owner-a",
+        prompt="Make a vertical video for Harbor Lamp Co, a fictional lantern shop.",
+        category="social_media_video",
+        mode="guided",
+    )
+    director.apply_action(
+        "owner-a",
+        session["id"],
+        "update_plan",
+        {"title": "Harbor Lamp Co evening", "category": "social_media_video"},
+    )
+    director.apply_action("owner-a", session["id"], "create_project", {"title": "Harbor Lamp Co evening"})
+    director.apply_action(
+        "owner-a",
+        session["id"],
+        "acknowledge_rights",
+        {"original_or_cleared": True, "consent_acknowledged": True},
+    )
+    approved = director.approve(
+        "owner-a",
+        session["id"],
+        action="start_local_preview",
+        plan_version=director.get_session("owner-a", session["id"])["plan_version"],
+        effect="local_illustrated_preview",
+    )
+    errors: list[BaseException] = []
+
+    def run_preview() -> None:
+        try:
+            director.apply_action(
+                "owner-a",
+                session["id"],
+                "start_local_preview",
+                {},
+                approval_id=approved["approval"]["id"],
+            )
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    worker = threading.Thread(target=run_preview)
+    worker.start()
+    assert started.wait(5)
+    duplicate = director.apply_action(
+        "owner-a",
+        session["id"],
+        "start_local_preview",
+        {},
+        approval_id=approved["approval"]["id"],
+    )
+    assert duplicate["stage"] == "rendering"
+    assert calls["n"] == 1
+    release.set()
+    worker.join(10)
+    assert errors == []
+    assert calls["n"] == 1
+
+
+def test_preview_keeps_later_back_instead_of_overwriting_stage(monkeypatch):
+    import threading
+
+    import app.core.nova.creative_studio.director_acceptance as acceptance
+
+    started = threading.Event()
+    release = threading.Event()
+
+    def fake_render(session, root, **kwargs):
+        started.set()
+        assert release.wait(5)
+        return {"ok": True, "message": "preview", "artifacts": [{"name": "preview.mp4", "kind": "video", "path": "preview.mp4"}]}
+
+    monkeypatch.setattr(acceptance, "render_category_preview", fake_render)
+    studio = CreativeStudioService(CreativeStudioStore())
+    director = CreativeDirector(studio_service=studio)
+    session = director.create_session(
+        "owner-a",
+        prompt="Make a vertical video for Harbor Lamp Co, a fictional lantern shop.",
+        category="social_media_video",
+        mode="guided",
+    )
+    director.apply_action(
+        "owner-a",
+        session["id"],
+        "update_plan",
+        {"title": "Harbor Lamp Co evening", "category": "social_media_video"},
+    )
+    director.apply_action("owner-a", session["id"], "create_project", {"title": "Harbor Lamp Co evening"})
+    director.apply_action(
+        "owner-a",
+        session["id"],
+        "acknowledge_rights",
+        {"original_or_cleared": True, "consent_acknowledged": True},
+    )
+    approved = director.approve(
+        "owner-a",
+        session["id"],
+        action="start_local_preview",
+        plan_version=director.get_session("owner-a", session["id"])["plan_version"],
+        effect="local_illustrated_preview",
+    )
+    errors: list[BaseException] = []
+
+    def run_preview() -> None:
+        try:
+            director.apply_action(
+                "owner-a",
+                session["id"],
+                "start_local_preview",
+                {},
+                approval_id=approved["approval"]["id"],
+            )
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    worker = threading.Thread(target=run_preview)
+    worker.start()
+    assert started.wait(5)
+    backed = director.apply_action("owner-a", session["id"], "back", {})
+    assert backed["stage"] != "rendering"
+    kept_stage = backed["stage"]
+    release.set()
+    worker.join(10)
+    assert errors == []
+    final = director.get_session("owner-a", session["id"])
+    assert final["stage"] == kept_stage
     assert final["stage"] != "review_revise"
+
+
+def test_preview_encode_error_keeps_cancelled_status(monkeypatch):
+    import threading
+
+    import app.core.nova.creative_studio.director_acceptance as acceptance
+
+    started = threading.Event()
+    release = threading.Event()
+
+    def fake_render(session, root, **kwargs):
+        started.set()
+        assert release.wait(5)
+        raise RuntimeError("encode failed")
+
+    monkeypatch.setattr(acceptance, "render_category_preview", fake_render)
+    studio = CreativeStudioService(CreativeStudioStore())
+    director = CreativeDirector(studio_service=studio)
+    session = director.create_session(
+        "owner-a",
+        prompt="Make a vertical video for Harbor Lamp Co, a fictional lantern shop.",
+        category="social_media_video",
+        mode="guided",
+    )
+    director.apply_action(
+        "owner-a",
+        session["id"],
+        "update_plan",
+        {"title": "Harbor Lamp Co evening", "category": "social_media_video"},
+    )
+    director.apply_action("owner-a", session["id"], "create_project", {"title": "Harbor Lamp Co evening"})
+    director.apply_action(
+        "owner-a",
+        session["id"],
+        "acknowledge_rights",
+        {"original_or_cleared": True, "consent_acknowledged": True},
+    )
+    approved = director.approve(
+        "owner-a",
+        session["id"],
+        action="start_local_preview",
+        plan_version=director.get_session("owner-a", session["id"])["plan_version"],
+        effect="local_illustrated_preview",
+    )
+    errors: list[BaseException] = []
+
+    def run_preview() -> None:
+        try:
+            director.apply_action(
+                "owner-a",
+                session["id"],
+                "start_local_preview",
+                {},
+                approval_id=approved["approval"]["id"],
+            )
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    worker = threading.Thread(target=run_preview)
+    worker.start()
+    assert started.wait(5)
+    director.apply_action("owner-a", session["id"], "cancel", {})
+    release.set()
+    worker.join(10)
+    assert errors
+    final = director.get_session("owner-a", session["id"])
+    assert final["status"] == "cancelled"
+    assert final["stage"] != "rendering"
 
 
 def test_guidance_uses_plain_language_and_back_retry_cancel():

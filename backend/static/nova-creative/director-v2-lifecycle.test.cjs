@@ -54,7 +54,16 @@ function element(id) {
           return String(child.tagName || "").toLowerCase() === "video";
         }) || null;
       }
+      if (sel === "[data-director-files]") {
+        return this.children.find(function (child) {
+          return child.attributes && Object.prototype.hasOwnProperty.call(child.attributes, "data-director-files");
+        }) || null;
+      }
       return null;
+    },
+    insertBefore: function (node) {
+      this.children.unshift(node);
+      return node;
     },
   };
 }
@@ -130,6 +139,16 @@ test("sticky Director panel no longer covers the header", () => {
   assert.match(css, /min-height:\s*44px/);
 });
 
+test("Director uses session authFetch and does not rewind the same category", () => {
+  const js = require("node:fs").readFileSync(require("node:path").join(__dirname, "director-v2.js"), "utf8");
+  assert.match(js, /AmiCorSession/);
+  assert.match(js, /authFetch/);
+  assert.match(js, /lastState && lastState\.category === category/);
+  assert.match(js, /data-director-files/);
+  assert.match(js, /function renderArtifacts[\s\S]*list\.innerHTML = ""/);
+  assert.doesNotMatch(js, /function renderArtifacts[\s\S]*host\.innerHTML = ""/);
+});
+
 test("studio login remounts Director and skips repeat 403 guardrails", () => {
   assert.match(creative, /AmiCorDirectorV2\.boot/);
   assert.match(creative, /AmiCorDirectorV2\.teardown/);
@@ -188,7 +207,9 @@ test("idle restored session keeps Cancel off, skips nameless artifacts, and 401 
   assert.equal(loaded.nodes["director-v2-panel"].hidden, false);
   assert.equal(loaded.nodes["director-v2-cancel"].disabled, true);
   assert.equal(loaded.nodes["director-v2-retry"].hidden, true);
-  assert.equal(loaded.nodes["director-v2-artifacts"].children.length, 0);
+  const files = loaded.nodes["director-v2-artifacts"].querySelector("[data-director-files]");
+  assert.ok(files);
+  assert.equal(files.children.length, 0);
   assert.equal(loaded.nodes["director-v2-speak"].hidden, false);
   loaded.store.amicor_nova_creative_director_v2_session = "cdir_1";
   await api.boot();

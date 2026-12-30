@@ -90,6 +90,11 @@
   }
   function clearPanelUi(signedOut) {
     revokeObjectUrls();
+    var artifactsHost = $("director-v2-artifacts");
+    if (artifactsHost) {
+      var player = artifactsHost.querySelector("video");
+      if (player) player.remove();
+    }
     lastState = null;
     lastSafeAction = "";
     renderCategories([]);
@@ -159,7 +164,12 @@
     if (options.body) fetchOpts.body = JSON.stringify(options.body);
     var res;
     try {
-      res = await fetch(path, fetchOpts);
+      var shared = typeof window !== "undefined" ? window.AmiCorSession : null;
+      if (shared && typeof shared.authFetch === "function") {
+        res = await shared.authFetch(path, fetchOpts);
+      } else {
+        res = await fetch(path, fetchOpts);
+      }
     } catch (err) {
       if (!isCurrent(generation)) return { __stale: true, generation: generation };
       if (err && err.name === "AbortError") return { __stale: true, generation: generation, aborted: true };
@@ -277,12 +287,20 @@
   function fileArtifactName(row) {
     return row && (row.name || row.filename) ? String(row.name || row.filename) : "";
   }
+  function artifactFileList(host) {
+    var list = host.querySelector("[data-director-files]");
+    if (!list) {
+      list = document.createElement("div");
+      list.setAttribute("data-director-files", "");
+      host.insertBefore(list, host.firstChild);
+    }
+    return list;
+  }
   function renderArtifacts(rows) {
     var host = $("director-v2-artifacts");
     if (!host) return;
-    var existingPlayer = host.querySelector("video");
-    host.innerHTML = "";
-    if (existingPlayer) host.appendChild(existingPlayer);
+    var list = artifactFileList(host);
+    list.innerHTML = "";
     (rows || []).forEach(function (row) {
       var name = fileArtifactName(row);
       if (!name) return;
@@ -295,33 +313,32 @@
           setStatus((err && err.message) || "Private download failed.");
         });
       });
-      host.appendChild(link);
+      list.appendChild(link);
     });
   }
   function updateControls(state) {
     var nextBtn = $("director-v2-next");
     var retryBtn = $("director-v2-retry");
     var hasSession = !!(state && state.id);
+    var cancelled = !!(state && state.status === "cancelled");
+    var busy = !cancelled && !!(state && state.stage === "rendering");
     if (nextBtn) {
       nextBtn.hidden = !hasSession;
       nextBtn.textContent = continueButtonLabel(state);
-      nextBtn.disabled = !hasSession;
+      nextBtn.disabled = !hasSession || busy;
     }
     var board = (state && state.stage_board) || [];
     var canGoBack = board.some(function (row) { return row.status === "completed"; });
-    var failed = !!(state && (state.status === "failed" || lastSafeAction && state.status === "active" && state.guidance && false));
     var retryable = !!(state && (state.status === "failed" || (state.jobs || []).some(function (job) {
       return job.status === "ERROR" && !META_ACTIONS[job.kind];
     })));
-    var busy = !!(state && (state.stage === "rendering" || state.status === "rendering" || state.status === "in_progress" && state.stage === "rendering"));
-    setControlEnabled("director-v2-back", hasSession && canGoBack);
+    setControlEnabled("director-v2-back", hasSession && canGoBack && !busy);
     if (retryBtn) {
       retryBtn.hidden = !retryable;
       retryBtn.disabled = !retryable;
       retryBtn.setAttribute("aria-disabled", retryable ? "false" : "true");
     }
-    setControlEnabled("director-v2-cancel", hasSession && (busy || inFlightCount > 0));
-    void failed;
+    setControlEnabled("director-v2-cancel", hasSession && !cancelled && (busy || inFlightCount > 0));
   }
   function applyState(state) {
     lastState = state || null;
@@ -407,6 +424,18 @@
     if (!sessionId) {
       return withStatus(function () { return ensureSession(requestGeneration, category); });
     }
+    if (lastState && lastState.category === category) {
+      return Promise.resolve();
+    }
+    var stage = lastState && lastState.stage;
+    var early = !stage || stage === "idea" || stage === "intake" || stage === "plan";
+    if (!early) {
+      setStatus("That would restart the plan. Use Back first if you want a different type.");
+      document.querySelectorAll(".director-v2-category").forEach(function (node) {
+        node.setAttribute("aria-pressed", lastState && lastState.category === node.dataset.category ? "true" : "false");
+      });
+      return Promise.resolve();
+    }
     return withStatus(function () { return runAction("update_plan", { category: category }); });
   }
   async function sendMessage() {
@@ -448,7 +477,13 @@
     });
     if (presented && presented.__stale) return;
     applyState(presented);
-    if (action === "start_local_preview" || nextActionOf(presented) === "poll_status") schedulePoll();
+    if (
+      presented &&
+      presented.status !== "cancelled" &&
+      (action === "start_local_preview" || presented.stage === "rendering" || nextActionOf(presented) === "poll_status")
+    ) {
+      schedulePoll();
+    }
   }
   function schedulePoll() {
     if (pollTimer) clearTimeout(pollTimer);
@@ -459,7 +494,7 @@
         var presented = await api("/api/nova/creative/director/v2/sessions/" + encodeURIComponent(sessionId), { generation: generation });
         if (presented && presented.__stale) return;
         applyState(presented);
-        if (presented && presented.stage === "rendering") schedulePoll();
+        if (presented && presented.stage === "rendering" && presented.status !== "cancelled") schedulePoll();
       } catch (err) {
         if (isCurrent(generation)) setStatus(err.message || "Could not refresh Director status.");
       }
@@ -478,10 +513,11 @@
       if (token()) headers.Authorization = "Bearer " + token();
       var fetchOpts = { headers: headers };
       if (abortController && abortController.signal) fetchOpts.signal = abortController.signal;
-      var res = await fetch(
-        "/api/nova/creative/director/v2/sessions/" + encodeURIComponent(sessionId) + "/artifacts/" + encodeURIComponent(name),
-        fetchOpts
-      );
+      var shared = typeof window !== "undefined" ? window.AmiCorSession : null;
+      var artifactPath = "/api/nova/creative/director/v2/sessions/" + encodeURIComponent(sessionId) + "/artifacts/" + encodeURIComponent(name);
+      var res = shared && typeof shared.authFetch === "function"
+        ? await shared.authFetch(artifactPath, fetchOpts)
+        : await fetch(artifactPath, fetchOpts);
       if (!isCurrent(generation)) return;
       if (!res.ok) {
         if (res.status === 401) {

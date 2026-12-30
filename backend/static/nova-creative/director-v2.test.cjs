@@ -52,6 +52,8 @@ test("director remounts after in-place auth and ignores stale responses", () => 
   assert.match(js, /setupSpeech/);
   assert.match(js, /chooseCategory/);
   assert.match(js, /inFlightCount/);
-  assert.match(js, /busy \|\| inFlightCount > 0/);
+  assert.match(js, /authFetch/);
+  assert.match(js, /data-director-files/);
+  assert.match(js, /That would restart the plan/);
   assert.match(js, /res\.status === 401/);
 });
