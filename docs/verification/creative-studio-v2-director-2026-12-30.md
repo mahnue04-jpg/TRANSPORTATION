@@ -197,4 +197,4 @@ Review comments on `54debbc0` addressed on this branch:
 - Scene lengthen/shorten now sums `duration_seconds` (filling missing rows from the plan total) and clamps the edited scene so the plan stays at or under `plan_duration_cap`.
 - After a plan mutation, `next_action` returns to `create_project` / `acknowledge_rights` / `validate_missing` instead of skipping to `start_local_preview`.
 - `start_local_preview` re-checks rights acknowledgment and a private Studio project id.
-- Motion frames paint at most six characters. Preview fixtures keep the full planned list so the on-frame extras label can appear; extra names stay on the plan, not dropped from storage.
+- Motion frames paint at most six characters. Preview fixtures keep the full planned list. The extras label is a separate width-safe line (`+N more planned` on vertical frames), not a suffix that clips off the shot line. Extra names stay on the plan, not dropped from storage.

@@ -10,6 +10,7 @@ from app.core.nova.creative_studio.director_motion import (
     MOTION_VISIBLE_CAST,
     assemble_talking_clip,
     draw_motion_frame,
+    extras_overlay_text,
     motion_probe_frames,
     visible_cast,
 )
@@ -67,3 +68,21 @@ def test_draw_motion_frame_caps_visible_cast():
     assert len(shown) == MOTION_VISIBLE_CAST
     assert extras == 74
     assert len(characters) == 80
+    assert extras_overlay_text(74, width=320) == "+74 more planned"
+    assert extras_overlay_text(74, width=540) == "+74 more planned"
+    assert extras_overlay_text(74, width=960) == "+74 more planned, not dropped"
+    social = draw_motion_frame(
+        width=540,
+        height=960,
+        palette=((24, 48, 72), (196, 140, 64)),
+        title="Harbor Lamp Co",
+        caption="Evening glow",
+        characters=characters,
+        t=0.4,
+        duration=2.0,
+        shot_index=0,
+        shot_count=2,
+        fade=1.0,
+        mouth=0.4,
+    )
+    assert social.size == (540, 960)

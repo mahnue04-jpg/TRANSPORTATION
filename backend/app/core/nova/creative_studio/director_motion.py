@@ -41,6 +41,15 @@ def visible_cast(characters: list[dict[str, Any]] | None, *, planned_count: int 
     return cast, extras
 
 
+def extras_overlay_text(extras: int, *, width: int) -> str:
+    """Width-safe extras line. Never appended to the shot line (vertical frames clip that)."""
+    if extras <= 0:
+        return ""
+    if int(width) < 640:
+        return f"+{extras} more planned"
+    return f"+{extras} more planned, not dropped"
+
+
 _FONT_CACHE: dict[tuple[str, int], ImageFont.ImageFont] = {}
 
 
@@ -249,16 +258,23 @@ def draw_motion_frame(
         )
         name = str(character.get("name") or f"Cast {index + 1}")[:16]
         draw.text((cx - scale, cy + int(scale * 0.55)), name, fill=(250, 248, 242), font=_font(max(12, height // 32)))
-    bar_h = max(70, height // 7)
+    shot_font = _font(max(12, height // 30))
+    extras_font = _font(max(12, height // 32))
+    shot_y = 10 + max(22, height // 24)
+    extras_line = extras_overlay_text(extras, width=width)
+    extras_y = shot_y + max(16, height // 28)
+    bar_h = max(70, height // 7, (extras_y + max(16, height // 28) + 8) if extras_line else 0)
     draw.rectangle((0, 0, width, bar_h), fill=(16, 14, 12))
     draw.text((18, 10), title[:48], fill=(250, 248, 242), font=_font(max(16, height // 22)))
-    extra_note = f" · +{extras} planned, shown not dropped" if extras else ""
-    draw.text(
-        (18, 10 + max(22, height // 24)),
-        f"Shot {shot_index + 1}/{shot_count} · original puppet keyframes{extra_note}"[:80],
-        fill=(230, 220, 200),
-        font=_font(max(12, height // 30)),
-    )
+    max_line = max(40, width - 36)
+    shot_line = f"Shot {shot_index + 1}/{shot_count} · original puppet keyframes"
+    while shot_line and draw.textbbox((0, 0), shot_line, font=shot_font)[2] > max_line:
+        shot_line = shot_line[:-1]
+    draw.text((18, shot_y), shot_line.rstrip(" ·"), fill=(230, 220, 200), font=shot_font)
+    if extras_line:
+        while extras_line and draw.textbbox((0, 0), extras_line, font=extras_font)[2] > max_line:
+            extras_line = extras_line[:-1]
+        draw.text((18, extras_y), extras_line.rstrip(" ·,"), fill=(244, 213, 141), font=extras_font)
     cap_top = int(height * 0.78)
     draw.rectangle((0, cap_top, width, height), fill=(16, 14, 12))
     draw.text((16, cap_top + 8), caption[:90], fill=(250, 248, 242), font=_font(max(14, height // 24)))
