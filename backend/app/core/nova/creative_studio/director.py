@@ -1027,6 +1027,7 @@ class CreativeDirector:
                 session["preview_epoch"] = int(session.get("preview_epoch") or 0) + 1
             session["quality_class"] = imported_quality_class(session)
             self._refresh_media_gate(session)
+            session["stage_board"] = _stage_board(session["stage"])
             session["updated_at"] = _now()
             session.setdefault("jobs", []).append(
                 {
@@ -1128,7 +1129,17 @@ class CreativeDirector:
 
     def _refresh_media_gate(self, session: dict[str, Any]) -> None:
         rights = (session.get("plan") or {}).get("rights") or {}
-        if rights.get("original_or_cleared") is True and session.get("studio_project_id"):
+        if rights.get("original_or_cleared") is not True or not session.get("studio_project_id"):
+            return
+        from app.core.nova.creative_studio.director_library import recommended_missing
+
+        recommended = recommended_missing(session)
+        if recommended:
+            session["library_hint"] = recommended
+        else:
+            session.pop("library_hint", None)
+        # Preflight only: unlock professional assign_media without rewinding review/export/delivery.
+        if str(session.get("stage") or "") == "preflight":
             self._validate_missing(session)
 
     def _apply_mode(self, session: dict[str, Any], mode: str) -> dict[str, Any]:
@@ -1597,14 +1608,38 @@ class CreativeDirector:
         except DirectorMediaError as exc:
             with _session_lock(owner_id, session_id):
                 session = self._session_or_404(owner_id, session_id)
-                if self._preview_is_current(session, working) and session.get("status") == "in_progress":
-                    if not self._mark_preview_cancelled(session, owner_id, session_id):
+                current = self._preview_is_current(session, working)
+                if current and session.get("status") == "in_progress":
+                    cancelled = self._mark_preview_cancelled(session, owner_id, session_id)
+                    if not cancelled:
                         self._mark_preview_failed(session)
                     self.store.save(session)
-                    self._audit(session, action="start_local_preview", result="error", error_code="MEDIA_UNUSABLE", request_id=req)
+                    self._audit(
+                        session,
+                        action="start_local_preview",
+                        result="error",
+                        error_code=exc.code,
+                        request_id=req,
+                    )
+                    if cancelled:
+                        presented = self.present(session)
+                        presented["action_result"] = {
+                            "ok": True,
+                            "message": "Cancelled. Accepted files were kept.",
+                            "artifacts": session.get("artifacts") or [],
+                        }
+                        return presented
+                if not current:
+                    presented = self.present(session)
+                    presented["action_result"] = {
+                        "ok": True,
+                        "message": "Local preview finished. Your later edits were kept.",
+                        "artifacts": session.get("artifacts") or [],
+                    }
+                    return presented
             raise DirectorError(
-                "MEDIA_UNUSABLE",
-                "The imported file could not be encoded. Import a replacement, then start preview again.",
+                exc.code or "ACTION_FAILED",
+                exc.message or "Local preview failed. Retry the safe step.",
                 http_status=409,
             ) from exc
         except DirectorError as exc:

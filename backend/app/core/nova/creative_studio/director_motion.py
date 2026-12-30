@@ -24,6 +24,7 @@ from app.core.nova.creative_studio.director_media import (
     DirectorMediaError,
     _ffmpeg,
     _pcm_mono_s16,
+    ensure_pcm_wav,
     fit_wav_duration,
     mix_score_and_speech,
     probe_media,
@@ -803,13 +804,14 @@ def assemble_talking_clip(
     work.mkdir(parents=True, exist_ok=True)
     score = work / "score.wav"
     if imported_audio is not None and imported_audio.is_file():
-        score = imported_audio
+        score = ensure_pcm_wav(imported_audio, work / "imported-score.wav")
     else:
         write_score_wav(score, seconds=seconds, mood=mood, genre=genre)
     timed = timed_speech_cues(list(captions or []), list(dialogue or []), seconds)
     speech = {"ok": False}
     if imported_narration is not None and imported_narration.is_file():
-        speech = {"ok": True, "path": str(imported_narration), "narration": True, "engine": "imported_audio"}
+        narration = ensure_pcm_wav(imported_narration, work / "imported-narration.wav")
+        speech = {"ok": True, "path": str(narration), "narration": True, "engine": "imported_audio"}
     elif not skip_speech:
         speech = speak_timed_cues(timed, work / "speech.wav", seconds=seconds)
     mixed = work / "mix.wav"

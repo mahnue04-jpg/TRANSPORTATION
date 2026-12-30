@@ -303,3 +303,16 @@ HTTP: `POST /api/nova/creative/director/v2/sessions/{id}/library` (multipart) an
 | Unbounded upload buffer | Chunked read with per-role `max_bytes`; HTTP 413 `MEDIA_TOO_LARGE` |
 
 Local pytest: Director V2 suite **115 passed** (library + HTTP + UI + acceptance + motion + AV). Node director tests also run. Human A/V review remains **NOT TESTED**.
+
+## 18. Library follow-up (Bugbot on `760034d6`, local patch)
+
+**Review candidate only. Do not merge or deploy. Autofix not used.**
+
+| Issue | Fix |
+|---|---|
+| All `DirectorMediaError` returned as `MEDIA_UNUSABLE` | Pass through `exc.code`. Cancelled/superseded preview returns the kept-edits result instead of a media error |
+| Media refresh rewound review/export/delivery | `_refresh_media_gate` only runs `_validate_missing` on `preflight` (professional unlock). Later stages keep `stage`/`next_action`. Hints still refresh |
+| Import left `stage_board` stale | `ingest_library` rebuilds `stage_board` after the gate |
+| Imported MP3/M4A failed speech mix | `ensure_pcm_wav` decodes to PCM before `mix_score_and_speech` |
+
+Local pytest after this patch: **118 passed**.

@@ -150,6 +150,8 @@ def test_professional_import_unlocks_local_preview(tmp_path: Path):
     )
     assert imported["next_action"] == "start_local_preview"
     assert imported["stage"] == "approved_render"
+    current = next(row for row in imported["stage_board"] if row.get("status") == "in_progress")
+    assert current["id"] == "approved_render"
 
 
 def test_unusable_imported_still_surfaces_a_remedy(tmp_path: Path):
@@ -305,3 +307,74 @@ def test_clip_kwargs_do_not_skip_speech_for_commercial(monkeypatch, tmp_path: Pa
     assert kwargs["imported_narration"] == voice
     music = director_acceptance._clip_imported_kwargs({"category": "music_video"})
     assert music["skip_speech"] is True
+
+
+def test_import_after_review_does_not_rewind_stage(tmp_path: Path):
+    director = CreativeDirector()
+    session, _approved = _ready(director, category="business_commercial", title="Northwind Kettle — morning boil")
+    raw = director.store.get("owner-a", session["id"])
+    assert raw is not None
+    raw["stage"] = "review_revise"
+    raw["next_action"] = "export_deliverable"
+    raw["status"] = "in_progress"
+    director.store.save(raw)
+    kettle = tmp_path / "northwind-kettle.png"
+    write_fictional_product_still(kettle, kind="kettle", title="Northwind Kettle")
+    imported = director.ingest_library(
+        "owner-a",
+        session["id"],
+        data=kettle.read_bytes(),
+        filename="northwind-kettle.png",
+        role="product",
+        authorized=True,
+    )
+    assert imported["stage"] == "review_revise"
+    assert imported["next_action"] == "export_deliverable"
+
+
+def test_draft_preview_media_error_keeps_encode_code(monkeypatch):
+    from app.core.nova.creative_studio.director_media import DirectorMediaError
+
+    director = CreativeDirector()
+    session, approved = _ready(director, category="social_media_video", title="Harbor Lamp Co evening")
+
+    def _boom(*_args, **_kwargs):
+        raise DirectorMediaError("JOIN_FAILED", "ffmpeg concat failed")
+
+    monkeypatch.setattr(
+        "app.core.nova.creative_studio.director_acceptance.render_category_preview",
+        _boom,
+    )
+    with pytest.raises(DirectorError) as exc:
+        director.apply_action(
+            "owner-a",
+            session["id"],
+            "start_local_preview",
+            {},
+            approval_id=approved["approval"]["id"],
+        )
+    assert exc.value.code == "JOIN_FAILED"
+    assert exc.value.code != "MEDIA_UNUSABLE"
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required to decode imported mp3")
+def test_ensure_pcm_wav_decodes_mp3(tmp_path: Path):
+    import subprocess
+
+    from app.core.nova.creative_studio.director_media import ensure_pcm_wav, write_score_wav, wav_duration_seconds
+
+    wav = tmp_path / "score.wav"
+    write_score_wav(wav, seconds=0.4, mood="warm", genre="cinematic")
+    mp3 = tmp_path / "score.mp3"
+    encoded = subprocess.run(
+        ["ffmpeg", "-y", "-i", str(wav), "-codec:a", "libmp3lame", "-q:a", "7", str(mp3)],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    if encoded.returncode != 0 or not mp3.is_file():
+        pytest.skip("ffmpeg could not write a test mp3")
+    decoded = ensure_pcm_wav(mp3, tmp_path / "decoded.wav")
+    assert decoded.suffix == ".wav"
+    assert wav_duration_seconds(decoded) > 0.2

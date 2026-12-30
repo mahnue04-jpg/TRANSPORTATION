@@ -539,6 +539,42 @@ def repair_chapter_open_seams(parts: list[Path], output: Path, *, work: Path, re
     return concat_videos(repaired, output, work=work / "final", replace=replace)
 
 
+def ensure_pcm_wav(source: Path, output: Path, *, sample_rate: int = 24000) -> Path:
+    """Decode imported audio to a PCM WAV the mixer can measure. ffmpeg only."""
+    if not source.is_file():
+        raise DirectorMediaError("AUDIO_REQUIRED", "Original score WAV is required.")
+    if source.suffix.lower() == ".wav":
+        try:
+            with wave.open(str(source), "rb"):
+                return source
+        except wave.Error:
+            pass
+    output.parent.mkdir(parents=True, exist_ok=True)
+    ffmpeg = _ffmpeg()
+    result = subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            "-i",
+            str(source),
+            "-ar",
+            str(int(sample_rate)),
+            "-ac",
+            "1",
+            "-c:a",
+            "pcm_s16le",
+            str(output),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=90,
+    )
+    if result.returncode != 0 or not output.is_file():
+        raise DirectorMediaError("AUDIO_PAD_FAILED", (result.stderr or "ffmpeg audio decode failed")[-400:])
+    return output
+
+
 def wav_duration_seconds(path: Path) -> float:
     """Measured WAV clock from the file itself. Never a hardcoded program length."""
     if not path.is_file():
