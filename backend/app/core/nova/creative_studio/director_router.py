@@ -242,7 +242,27 @@ async def upload_director_library(
 ) -> dict[str, Any]:
     _require_principal(user)
     _require_enabled_flag()
-    data = await file.read()
+    from app.core.nova.creative_studio.director_library import ROLE_SPEC
+
+    chosen = str(role or "product").strip().lower()
+    limit = int((ROLE_SPEC.get(chosen) or {}).get("max_bytes") or 80 * 1024 * 1024)
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(1024 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > limit:
+            raise HTTPException(
+                status_code=413,
+                detail={
+                    "code": "MEDIA_TOO_LARGE",
+                    "message": f"{chosen} files must be between 1 byte and {limit // (1024 * 1024)} MB.",
+                },
+            )
+        chunks.append(chunk)
+    data = b"".join(chunks)
     accepted = str(authorized or "").strip().lower() in {"1", "true", "yes", "on"}
     return _with_director(
         lambda director: director.ingest_library(

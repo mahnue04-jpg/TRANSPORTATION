@@ -284,15 +284,20 @@ def _clip_imported_kwargs(session: dict[str, Any]) -> dict[str, Any]:
 
     bundle = imported_bundle(session)
     still = bundle.get("product") or bundle.get("presenter") or bundle.get("character") or bundle.get("background")
-    audio = bundle.get("soundtrack") or bundle.get("narration")
+    score = bundle.get("soundtrack")
+    voice = bundle.get("narration")
     footage = bundle.get("footage")
     category = str(session.get("category") or "")
-    skip_speech = bool(audio is not None and category in {"music_video", "original_soundtrack"})
+    skip_speech = category in {"music_video", "original_soundtrack"}
     kwargs: dict[str, Any] = {"quality_class": imported_quality_class(session), "skip_speech": skip_speech}
     if still is not None:
         kwargs["imported_still"] = still
-    if audio is not None:
-        kwargs["imported_audio"] = audio
+    if score is not None:
+        kwargs["imported_audio"] = score
+    elif skip_speech and voice is not None:
+        kwargs["imported_audio"] = voice
+    if voice is not None and kwargs.get("imported_audio") != voice:
+        kwargs["imported_narration"] = voice
     if footage is not None:
         kwargs["imported_footage"] = footage
     return kwargs
@@ -595,6 +600,8 @@ def _render_movie(work: Path, session: dict[str, Any], *, longform_seconds: floa
         resume=True,
         imported_still=imported.get("imported_still"),
         imported_audio=imported.get("imported_audio"),
+        imported_footage=imported.get("imported_footage"),
+        imported_narration=imported.get("imported_narration"),
         quality_class=imported.get("quality_class") or "draft_placeholder",
     )
     output = Path(result["output"]["path"])
@@ -603,8 +610,8 @@ def _render_movie(work: Path, session: dict[str, Any], *, longform_seconds: floa
         "message": (
             f"Segmented long-form join wrote {result['output']['duration_seconds']} seconds. "
             + (
-                "Chapters composited from imported original stills. User-imported media. Not a 30-minute customer-quality cinematic export."
-                if imported.get("imported_still")
+                "Chapters composited from imported original stills or footage. User-imported media. Not a 30-minute customer-quality cinematic export."
+                if imported.get("imported_still") or imported.get("imported_footage")
                 else "Illustrated puppet-keyframe chapters with original scores, not photoreal cinematic animation. Full customer-quality 30-minute export remains pending."
             )
         ),
@@ -616,7 +623,11 @@ def _render_movie(work: Path, session: dict[str, Any], *, longform_seconds: floa
         "quality": {
             "genuine_photoreal_motion": False,
             "lip_sync": False,
-            "render_mode": "segmented_puppet_keyframe_chapters",
+            "render_mode": (
+                "imported_footage_composite"
+                if imported.get("imported_footage")
+                else "segmented_puppet_keyframe_chapters"
+            ),
             "quality_class": imported.get("quality_class") or "draft_placeholder",
             "full_length_customer_quality": False,
             "resume": result.get("resumed"),
@@ -644,11 +655,32 @@ def _render_images(work: Path, session: dict[str, Any]) -> dict[str, Any]:
     source_still = imported.get("imported_still")
     work.mkdir(parents=True, exist_ok=True)
     if source_still is not None:
-        from shutil import copyfile
+        from app.core.nova.creative_studio.director_library import compose_imported_poster
 
-        copyfile(source_still, character)
-        copyfile(source_still, background)
-        copyfile(source_still, marketing_png)
+        compose_imported_poster(
+            character,
+            width=1024,
+            height=1024,
+            title=str(fx.get("character", {}).get("name") or brand),
+            caption="Original character artwork",
+            product=source_still,
+        )
+        compose_imported_poster(
+            background,
+            width=1920,
+            height=1080,
+            title=f"{brand} storefront",
+            caption="Original background",
+            product=source_still,
+        )
+        compose_imported_poster(
+            marketing_png,
+            width=1080,
+            height=1350,
+            title=brand,
+            caption="Fictional marketing still",
+            product=source_still,
+        )
     else:
         draw_original_scene(
             character,

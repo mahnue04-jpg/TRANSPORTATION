@@ -796,6 +796,7 @@ def assemble_talking_clip(
     imported_still: Path | None = None,
     imported_audio: Path | None = None,
     imported_footage: Path | None = None,
+    imported_narration: Path | None = None,
     skip_speech: bool = False,
     quality_class: str = "draft_placeholder",
 ) -> dict[str, Any]:
@@ -803,12 +804,13 @@ def assemble_talking_clip(
     score = work / "score.wav"
     if imported_audio is not None and imported_audio.is_file():
         score = imported_audio
-        skip_speech = True
     else:
         write_score_wav(score, seconds=seconds, mood=mood, genre=genre)
     timed = timed_speech_cues(list(captions or []), list(dialogue or []), seconds)
     speech = {"ok": False}
-    if not skip_speech:
+    if imported_narration is not None and imported_narration.is_file():
+        speech = {"ok": True, "path": str(imported_narration), "narration": True, "engine": "imported_audio"}
+    elif not skip_speech:
         speech = speak_timed_cues(timed, work / "speech.wav", seconds=seconds)
     mixed = work / "mix.wav"
     padded = work / "program.wav"
@@ -831,6 +833,14 @@ def assemble_talking_clip(
         raise DirectorError(
             "MEDIA_UNUSABLE",
             "The imported still is missing or unreadable. Import a replacement, then start preview again.",
+            http_status=409,
+        )
+    if imported_narration is not None and not imported_narration.is_file():
+        from app.core.nova.creative_studio.director import DirectorError
+
+        raise DirectorError(
+            "MEDIA_UNUSABLE",
+            "The imported narration is missing or unreadable. Import a replacement, then start preview again.",
             http_status=409,
         )
     if imported_audio is not None and not imported_audio.is_file():

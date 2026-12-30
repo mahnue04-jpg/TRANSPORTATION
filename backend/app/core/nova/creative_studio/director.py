@@ -1023,7 +1023,10 @@ class CreativeDirector:
             from app.core.nova.creative_studio.director_library import imported_quality_class, ingest_bytes
 
             row = ingest_bytes(session, data=data, filename=filename, role=role, authorized=authorized)
+            if session.get("stage") == "rendering":
+                session["preview_epoch"] = int(session.get("preview_epoch") or 0) + 1
             session["quality_class"] = imported_quality_class(session)
+            self._refresh_media_gate(session)
             session["updated_at"] = _now()
             session.setdefault("jobs", []).append(
                 {
@@ -1054,11 +1057,13 @@ class CreativeDirector:
 
     def _assign_media(self, session: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
         from app.core.nova.creative_studio.director_library import (
+            ROLE_SPEC,
             imported_quality_class,
             library_rows,
             public_library,
             recommended_missing,
             _bind_plan,
+            _unbind_role,
         )
 
         asset_id = str(payload.get("asset_id") or "").strip()
@@ -1073,6 +1078,17 @@ class CreativeDirector:
             raise DirectorError("NOT_FOUND", "Director library file not found", http_status=404)
         role = str(payload.get("role") or match.get("role") or "").strip().lower()
         if role:
+            spec = ROLE_SPEC.get(role)
+            if spec is None:
+                raise DirectorError("INVALID_ROLE", "Choose a library role such as product, presenter, soundtrack, or footage.")
+            if spec["kind"] != match.get("kind") or str(match.get("suffix") or "") not in spec["suffixes"]:
+                raise DirectorError(
+                    "INVALID_ROLE",
+                    f"That file cannot be used as {role}. Import a matching {spec['kind']} file instead.",
+                )
+            previous = str(match.get("role") or "")
+            if previous and previous != role:
+                _unbind_role(session, previous)
             match["role"] = role
             for index, row in enumerate(session.get("library") or []):
                 if str(row.get("id") or "") == asset_id:
@@ -1100,12 +1116,20 @@ class CreativeDirector:
             )
             plan["media_assignments"] = assignments
         session["quality_class"] = imported_quality_class(session)
+        if session.get("stage") == "rendering":
+            session["preview_epoch"] = int(session.get("preview_epoch") or 0) + 1
+        self._refresh_media_gate(session)
         return {
             "ok": True,
             "message": f"Assigned {match.get('name')} as {match.get('role')}. User-imported media.",
             "library": public_library(session),
             "quality_class": session["quality_class"],
         }
+
+    def _refresh_media_gate(self, session: dict[str, Any]) -> None:
+        rights = (session.get("plan") or {}).get("rights") or {}
+        if rights.get("original_or_cleared") is True and session.get("studio_project_id"):
+            self._validate_missing(session)
 
     def _apply_mode(self, session: dict[str, Any], mode: str) -> dict[str, Any]:
         chosen = str(mode or "").strip().lower()
@@ -1417,10 +1441,12 @@ class CreativeDirector:
         from app.core.nova.creative_studio.director_library import recommended_missing
 
         recommended = recommended_missing(session)
+        if recommended:
+            session["library_hint"] = recommended
+        else:
+            session.pop("library_hint", None)
         if session.get("mode") == "professional" and recommended:
             missing.extend(recommended)
-        elif recommended:
-            session["library_hint"] = recommended
         session["missing"] = missing
         if missing:
             if "private Studio project" in missing:
@@ -1441,11 +1467,10 @@ class CreativeDirector:
             }
         session["stage"] = "approved_render"
         session["next_action"] = "start_local_preview"
-        hint = session.get("library_hint") or recommended
         message = "Preflight passed for a local illustrated preview. Approve render to continue."
-        if hint:
-            message += " Import original media to replace the labeled draft placeholder. Missing: " + "; ".join(hint)
-        return {"ok": True, "ready": True, "missing": [], "recommended_media": hint, "message": message}
+        if recommended:
+            message += " Import original media to replace the labeled draft placeholder. Missing: " + "; ".join(recommended)
+        return {"ok": True, "ready": True, "missing": [], "recommended_media": recommended, "message": message}
 
     def _propose_soundtrack(self, session: dict[str, Any]) -> dict[str, Any]:
         from app.core.nova.creative_studio.director_media import write_score_wav
@@ -1512,6 +1537,7 @@ class CreativeDirector:
     ) -> dict[str, Any]:
         """Encode without holding the session lock so cancel can land mid-preview."""
         from app.core.nova.creative_studio.director_acceptance import movie_preview_seconds, render_category_preview
+        from app.core.nova.creative_studio.director_media import DirectorMediaError
 
         req = str(request_id or payload.get("request_id") or "").strip() or new_id("req")
         with _session_lock(owner_id, session_id):
@@ -1568,6 +1594,19 @@ class CreativeDirector:
                     self.store.save(session)
                     self._audit(session, action="start_local_preview", result="error", error_code=exc.code, request_id=req)
             raise DirectorError(exc.code, exc.message, http_status=403) from exc
+        except DirectorMediaError as exc:
+            with _session_lock(owner_id, session_id):
+                session = self._session_or_404(owner_id, session_id)
+                if self._preview_is_current(session, working) and session.get("status") == "in_progress":
+                    if not self._mark_preview_cancelled(session, owner_id, session_id):
+                        self._mark_preview_failed(session)
+                    self.store.save(session)
+                    self._audit(session, action="start_local_preview", result="error", error_code="MEDIA_UNUSABLE", request_id=req)
+            raise DirectorError(
+                "MEDIA_UNUSABLE",
+                "The imported file could not be encoded. Import a replacement, then start preview again.",
+                http_status=409,
+            ) from exc
         except DirectorError as exc:
             with _session_lock(owner_id, session_id):
                 session = self._session_or_404(owner_id, session_id)

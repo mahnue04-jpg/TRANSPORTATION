@@ -128,6 +128,30 @@ def test_professional_preview_requires_imported_media():
     assert exc.value.code == "MEDIA_REQUIRED"
 
 
+def test_professional_import_unlocks_local_preview(tmp_path: Path):
+    director = CreativeDirector()
+    session, _approved = _ready(
+        director,
+        category="business_commercial",
+        title="Northwind Kettle — morning boil",
+        mode="professional",
+    )
+    blocked = director.apply_action("owner-a", session["id"], "validate_missing", {})
+    assert blocked["next_action"] == "assign_media"
+    kettle = tmp_path / "northwind-kettle.png"
+    write_fictional_product_still(kettle, kind="kettle", title="Northwind Kettle")
+    imported = director.ingest_library(
+        "owner-a",
+        session["id"],
+        data=kettle.read_bytes(),
+        filename="northwind-kettle.png",
+        role="product",
+        authorized=True,
+    )
+    assert imported["next_action"] == "start_local_preview"
+    assert imported["stage"] == "approved_render"
+
+
 def test_unusable_imported_still_surfaces_a_remedy(tmp_path: Path):
     director = CreativeDirector()
     session, _approved = _ready(
@@ -211,3 +235,73 @@ def test_imported_soundtrack_skips_synthetic_score(tmp_path: Path):
     result = render_category_preview(raw, tmp_path / "score")
     assert result["quality"]["quality_class"] == "user_imported"
     assert "Imported original" in result["message"]
+
+
+def test_safe_name_keeps_extension_on_long_filenames():
+    from app.core.nova.creative_studio.director_library import _safe_name
+
+    name = _safe_name(("harbor-lamp-product-still-" * 8) + ".png")
+    assert name.endswith(".png")
+    assert len(name) <= 80
+
+
+def test_role_reassignment_rejects_kind_mismatch(tmp_path: Path):
+    director = CreativeDirector()
+    session, _approved = _ready(director, category="business_commercial", title="Northwind Kettle — morning boil")
+    kettle = tmp_path / "northwind-kettle.png"
+    write_fictional_product_still(kettle, kind="kettle", title="Northwind Kettle")
+    imported = director.ingest_library(
+        "owner-a",
+        session["id"],
+        data=kettle.read_bytes(),
+        filename="northwind-kettle.png",
+        role="product",
+        authorized=True,
+    )
+    with pytest.raises(DirectorError) as exc:
+        director.apply_action(
+            "owner-a",
+            session["id"],
+            "assign_media",
+            {"asset_id": imported["imported"]["id"], "role": "soundtrack"},
+        )
+    assert exc.value.code == "INVALID_ROLE"
+
+
+def test_validate_missing_clears_stale_library_hint(tmp_path: Path):
+    director = CreativeDirector()
+    session, _approved = _ready(director, category="social_media_video", title="Harbor Lamp Co evening")
+    first = director.apply_action("owner-a", session["id"], "validate_missing", {})
+    assert first["action_result"]["recommended_media"]
+    lamp = tmp_path / "harbor-lamp.png"
+    write_fictional_product_still(lamp, kind="lamp", title="Harbor Lamp Co")
+    director.ingest_library(
+        "owner-a",
+        session["id"],
+        data=lamp.read_bytes(),
+        filename="harbor-lamp.png",
+        role="product",
+        authorized=True,
+    )
+    later = director.apply_action("owner-a", session["id"], "validate_missing", {})
+    assert later["action_result"]["recommended_media"] == []
+    raw = director.store.get("owner-a", session["id"])
+    assert raw is not None
+    assert not raw.get("library_hint")
+
+
+def test_clip_kwargs_do_not_skip_speech_for_commercial(monkeypatch, tmp_path: Path):
+    from app.core.nova.creative_studio import director_acceptance
+    from app.core.nova.creative_studio import director_library
+
+    score = tmp_path / "score.wav"
+    voice = tmp_path / "voice.wav"
+    score.write_bytes(b"RIFF")
+    voice.write_bytes(b"RIFF")
+    monkeypatch.setattr(director_library, "imported_bundle", lambda session: {"soundtrack": score, "narration": voice})
+    kwargs = director_acceptance._clip_imported_kwargs({"category": "business_commercial"})
+    assert kwargs["skip_speech"] is False
+    assert kwargs["imported_audio"] == score
+    assert kwargs["imported_narration"] == voice
+    music = director_acceptance._clip_imported_kwargs({"category": "music_video"})
+    assert music["skip_speech"] is True

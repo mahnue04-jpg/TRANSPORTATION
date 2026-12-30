@@ -283,3 +283,23 @@ Director V2 now has an owner-scoped isolated media adapter (`director_library.py
 A/B rehearsal: the same Northwind commercial fixture with an imported kettle still vs the unlabeled-import draft. Technical difference is `user_imported` + kettle pixels in `imported-poster.png` vs `draft_placeholder` puppet keyframes. That is not human entertainment-quality approval.
 
 HTTP: `POST /api/nova/creative/director/v2/sessions/{id}/library` (multipart) and `GET .../library/{asset_id}`. UI: `#director-v2-library` strip with role, rights checkbox, and quality label. Cache-bust `director-v2-20261230i`.
+
+## 17. Library ingest gates (Bugbot on `71f5837a`, local patch)
+
+**Review candidate only. Do not merge or deploy. Autofix not used. A01/A06/A07 not regenerated.**
+
+| Issue | Fix |
+|---|---|
+| Professional import left preview blocked | Successful ingest/assign runs `_refresh_media_gate` so `next_action` becomes `start_local_preview` |
+| Import during preview treated as current | Ingest/assign while `stage=rendering` bumps `preview_epoch` |
+| Role reassignment left stale bindings | Kind/suffix check; previous role unbound; plan keys re-bound |
+| Stale `library_hint` | Cleared when `recommended_media` is empty |
+| Unreadable audio/footage accepted | ffprobe after write; `MEDIA_UNUSABLE` deletes the bytes |
+| Long filenames lost extensions | Stem truncated to 72; suffix kept |
+| Footage ignored duration/mix | `-stream_loop -1`, explicit `-map 0:v:0` / `-map 1:a:0`, no `-shortest` |
+| Movie preview ignored footage | Footage + narration passed through longform; `render_mode=imported_footage_composite` when footage is present |
+| Image export copied stills raw | `compose_imported_poster` for character/background/marketing stills |
+| Imported audio suppressed dialogue | `skip_speech` only for music_video / original_soundtrack; commercial keeps speech + score |
+| Unbounded upload buffer | Chunked read with per-role `max_bytes`; HTTP 413 `MEDIA_TOO_LARGE` |
+
+Local pytest: Director V2 suite **115 passed** (library + HTTP + UI + acceptance + motion + AV). Node director tests also run. Human A/V review remains **NOT TESTED**.

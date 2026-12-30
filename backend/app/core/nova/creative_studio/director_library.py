@@ -82,8 +82,9 @@ def library_dir(session: dict[str, Any]) -> Path:
 
 def _safe_name(filename: str) -> str:
     raw = Path(str(filename or "asset")).name
-    cleaned = "".join(ch if ch.isalnum() or ch in {".", "-", "_"} else "_" for ch in raw)[:80]
-    return cleaned or "asset.bin"
+    suffix = Path(raw).suffix.lower()[:8]
+    stem = "".join(ch if ch.isalnum() or ch in {"-", "_"} else "_" for ch in Path(raw).stem)[:72]
+    return (stem or "asset") + suffix
 
 
 def _contained_path(path: Path, *, owner_id: str) -> Path:
@@ -127,7 +128,7 @@ def assigned_asset(session: dict[str, Any], role: str) -> dict[str, Any] | None:
     if not wanted:
         return None
     for row in library_rows(session):
-        if str(row.get("id") or "") == wanted:
+        if str(row.get("id") or "") == wanted and str(row.get("role") or "") == role:
             return row
     return None
 
@@ -197,8 +198,8 @@ def ingest_bytes(
             http_status=409,
         )
     spec = ROLE_SPEC[chosen]
+    suffix = Path(str(filename or "")).suffix.lower() or Path(_safe_name(filename)).suffix.lower()
     name = _safe_name(filename)
-    suffix = Path(name).suffix.lower()
     if suffix not in spec["suffixes"]:
         _director_error(
             "UNSUPPORTED_FORMAT",
@@ -227,6 +228,8 @@ def ingest_bytes(
     dest = library_dir(session) / f"{asset_id}_{name}"
     dest.write_bytes(data)
     resolved = _contained_path(dest, owner_id=str(session.get("owner_id") or ""))
+    if spec["kind"] in {"audio", "video"}:
+        _verify_av(resolved, kind=spec["kind"], role=chosen)
     row = {
         "id": asset_id,
         "role": chosen,
@@ -248,9 +251,30 @@ def ingest_bytes(
     return row
 
 
+def _unbind_role(session: dict[str, Any], role: str, *, keep_id: str | None = None) -> None:
+    plan = session.setdefault("plan", {})
+    plan["brand_assets"] = [
+        item
+        for item in (plan.get("brand_assets") or [])
+        if not (
+            isinstance(item, dict)
+            and str(item.get("role") or "") == role
+            and (keep_id is None or str(item.get("asset_id") or "") != keep_id)
+        )
+    ]
+    if role in {"soundtrack", "sfx", "narration"}:
+        audio = plan.setdefault("audio", {})
+        current = str(audio.get(f"{role}_asset_id") or "")
+        if keep_id is None or current != keep_id:
+            audio.pop(f"{role}_asset_id", None)
+        if role == "soundtrack" and audio.get("soundtrack") == "imported_original" and keep_id is None:
+            audio.pop("soundtrack", None)
+
+
 def _bind_plan(session: dict[str, Any], row: dict[str, Any]) -> None:
     plan = session.setdefault("plan", {})
     role = str(row.get("role") or "")
+    _unbind_role(session, role, keep_id=str(row.get("id") or "") or None)
     assets = [item for item in (plan.get("brand_assets") or []) if not (isinstance(item, dict) and item.get("role") == role)]
     assets.append({"asset_id": row["id"], "role": role, "name": row.get("name")})
     plan["brand_assets"] = assets
@@ -272,6 +296,26 @@ def _verify_image(data: bytes) -> None:
     width, height = image.size
     if width < 64 or height < 64:
         _director_error("IMAGE_TOO_SMALL", "Imported stills must be at least 64×64 pixels.")
+
+
+def _verify_av(path: Path, *, kind: str, role: str) -> None:
+    try:
+        probe = probe_media(path)
+    except DirectorMediaError:
+        path.unlink(missing_ok=True)
+        _director_error(
+            "MEDIA_UNUSABLE",
+            f"The {role} file could not be read. Import a replacement {kind} file.",
+            http_status=409,
+        )
+    needed = "video" if kind == "video" else "audio"
+    if not probe.get(needed):
+        path.unlink(missing_ok=True)
+        _director_error(
+            "MEDIA_UNUSABLE",
+            f"The {role} file has no usable {needed} stream. Import a replacement, then continue.",
+            http_status=409,
+        )
 
 
 def public_library(session: dict[str, Any]) -> list[dict[str, Any]]:
@@ -386,16 +430,35 @@ def encode_imported_footage(
 
     output.parent.mkdir(parents=True, exist_ok=True)
     ffmpeg = _ffmpeg()
-    cmd = [ffmpeg, "-y", "-i", str(footage)]
+    cmd = [ffmpeg, "-y", "-stream_loop", "-1", "-i", str(footage)]
     if audio_path is not None:
         cmd.extend(["-i", str(audio_path)])
     vf = (
         f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
         f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,fps=12,format=yuv420p"
     )
-    cmd.extend(["-t", f"{float(seconds):.3f}", "-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart"])
+    cmd.extend(
+        [
+            "-t",
+            f"{float(seconds):.3f}",
+            "-vf",
+            vf,
+            "-map",
+            "0:v:0",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "23",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+        ]
+    )
     if audio_path is not None:
-        cmd.extend(["-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "128k", "-shortest"])
+        cmd.extend(["-map", "1:a:0", "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "128k"])
     else:
         cmd.extend(["-an"])
     cmd.append(str(output))

@@ -109,6 +109,8 @@ def render_or_resume_longform(
     resume: bool = True,
     imported_still: Path | None = None,
     imported_audio: Path | None = None,
+    imported_footage: Path | None = None,
+    imported_narration: Path | None = None,
     quality_class: str = "draft_placeholder",
 ) -> dict[str, Any]:
     assert_fixture_is_original(title, json_safe(characters))
@@ -190,6 +192,8 @@ def render_or_resume_longform(
             genre="cinematic",
             imported_still=imported_still,
             imported_audio=imported_audio,
+            imported_footage=imported_footage,
+            imported_narration=imported_narration,
             quality_class=quality_class,
         )
         if abs(float(encoded.get("duration_seconds") or 0) - spec["duration_seconds"]) > 2.0:
